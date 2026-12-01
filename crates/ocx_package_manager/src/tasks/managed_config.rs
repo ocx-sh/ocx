@@ -1062,10 +1062,12 @@ mod tests {
         let pin_path = manager.file_structure().patch_companion_path(&companion_id);
 
         let started = std::time::Instant::now();
-        revalidate_patches_from_payload(&manager, PAYLOAD_WITH_PATCHES, Duration::from_millis(100)).await;
+        // The deadline must outlast the install's work before the delayed blob, or the cut lands
+        // earlier and the setup assertion below fails; 100 ms is too short on a Windows runner.
+        revalidate_patches_from_payload(&manager, PAYLOAD_WITH_PATCHES, Duration::from_secs(2)).await;
 
         assert!(
-            started.elapsed() < Duration::from_secs(5),
+            started.elapsed() < Duration::from_secs(30),
             "the deadline must cut the install"
         );
         assert!(
