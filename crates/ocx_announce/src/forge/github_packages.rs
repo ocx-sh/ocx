@@ -590,6 +590,9 @@ mod tests {
     const PACKAGE: &str = "tool";
 
     /// A loopback HTTP peer: every request is recorded as `"METHOD /path?query"` and answered by `route`.
+    ///
+    /// It serves over a real socket, so a test using it must not pause the clock: auto-advance fires
+    /// the client's request timeout while a reply is still in flight.
     struct Fake {
         base: String,
         requests: Arc<Mutex<Vec<String>>>,
@@ -1163,7 +1166,7 @@ mod tests {
         .await
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_404_on_a_listed_root_whose_tag_is_still_served_is_delete_denied() {
         let graph = graph(&["old"], None);
         let served = Digest::try_from(digest("served").as_str()).expect("a digest");
@@ -1191,7 +1194,7 @@ mod tests {
         assert!(report.deleted.is_empty(), "{:?}", report.deleted);
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_404_on_a_root_whose_tag_is_gone_is_reported_deleted() {
         let graph = graph(&["old"], None);
         confirm_all_gone(&graph.data, 1);
