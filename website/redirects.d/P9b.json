@@ -62,6 +62,7 @@
       "keys-trust-scope-set": "/docs/user-guide/#supply-chain-trust-policy-scope",
       "keys-trust-signers": "/docs/user-guide/#supply-chain-trust-policy-signers",
       "keys-trust-signers-publish": "/docs/user-guide/#supply-chain-trust-policy-signers",
+      "keys-trust-sigstore": "/docs/reference/configuration/#keys-sigstore",
       "keys-trust-sigstore-ladder": "/docs/in-depth/self-hosted-sigstore/#trusted-root-fields",
       "keys-trust-sigstore-publish": "/docs/in-depth/self-hosted-sigstore/#trusted-root-fields",
       "keys-trust-sigstore-system-lock": "/docs/in-depth/self-hosted-sigstore/#trusted-root-fields",
