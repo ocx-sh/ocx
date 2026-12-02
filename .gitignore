@@ -133,6 +133,8 @@ test/manual/announce-e2e/results/*
 !.agents/skills/
 # A `.agents` directory below the root stays ignored, as the old bare `.agents/` made it.
 */**/.agents/
+# Except checker fixtures in grim-installed skills: committed grim output that grim:check compares.
+!**/skills/*/checks/fixtures/**/.agents/
 
 # Rendered project toolchain home (`activate`): derived from `ocx.lock` by any
 # lock-reading trigger, so it is a cache, never a source. Relocatable via
