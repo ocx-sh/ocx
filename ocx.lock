@@ -1,9 +1,9 @@
 [metadata]
 lock_version = 3
 declaration_hash_version = 1
-declaration_hash = "sha256:6c900133287ba3c18a9427475f9b3b5ce2f2a1989e017a83e70a3ac754d4ee06"
+declaration_hash = "sha256:a75f50132df4bdf80e1861cbe0f5ce8d553c84fdd638e241b2852e980024e7e0"
 generated_by = "ocx 0.6.5"
-generated_at = "2026-11-19T20:33:55Z"
+generated_at = "2026-12-02T17:40:49Z"
 
 [[tool]]
 name = "actionlint"
@@ -241,12 +241,12 @@ group = "lint"
 repository = "ocx.sh/grimoire/cli"
 
 [tool.platforms]
-"darwin/amd64" = "sha256:4500862653390bbebd11ed5f6f70ec6d60b8a14a82b8a144156f36ca6f20f55f"
-"darwin/arm64" = "sha256:f19647fabf9bdf82e4151669b6c2b8fbc1f0904c93d20e3f4f6fca968c6adcae"
-"linux/amd64" = "sha256:2ef5983e907167704b14505fc9a4d0bfdc41ad0413d52cbf0621721616111cf7"
-"linux/arm64" = "sha256:1831d9efc4af07333783556f6aa2b246149e0d1bc685fcd929137264103f3814"
-"windows/amd64" = "sha256:ec6f779fd9b9a4c429feb1a841d410b210934a2c013cf7eb3732302ef2a9eb4a"
-"windows/arm64" = "sha256:bcfb88fc6063a6b0808b78a1a943a6c2de633f896747e81e1029651d75c70044"
+"darwin/amd64" = "sha256:9be69f48319c8405904b23211c5728ed94f4f81947ef5752b7d04abbdac15ec2"
+"darwin/arm64" = "sha256:ea49c2d893257cbd93042dbb68ef4b3846b88f863f792d12a96ccf27e51219c3"
+"linux/amd64" = "sha256:6ded85d7023473badf827e0d57aabbf33ab5a1005403e01e5da694a8e02e9d1e"
+"linux/arm64" = "sha256:39621e68eec86528775014d3c2f7648bc81052b73f37dfe688d984ea22b72475"
+"windows/amd64" = "sha256:277180acc2dc9bdab3efc517e82e5ada3c25a4c3727a4cc97084626595d96948"
+"windows/arm64" = "sha256:bbe716e52644f6cdbd3047b199920f3621f28479e83d8fffa3c3ec3fdc69a2b8"
 
 [[tool]]
 name = "prek"

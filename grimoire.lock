@@ -4,24 +4,28 @@ agent = []
 lock_version = 1
 declaration_hash_version = 1
 declaration_hash = "sha256:c0dc166ac07493f7f0fa4eec633276e411024e8290cec940cffc270798882f8f"
-generated_by = "grim 0.14.3"
-generated_at = "2026-11-14T10:40:51Z"
+generated_by = "grim 0.17.0"
+generated_at = "2026-12-02T17:39:04Z"
 
 [[skill]]
 name = "bazel-adopt"
-pinned = "ghcr.io/ocx-sh/lore/bazel-adopt@sha256:73f16eff8f4a57542fd9ecddb5210801c21a5dcc57ca7bbc594d5ad97059b112"
+pinned = "ghcr.io/ocx-sh/lore/bazel-adopt:latest@sha256:73f16eff8f4a57542fd9ecddb5210801c21a5dcc57ca7bbc594d5ad97059b112"
 bundle = "ghcr.io/ocx-sh/lore/bazel-essentials"
 bundle_tag = "latest"
 
 [[skill]]
 name = "bazel-diagnose"
-pinned = "ghcr.io/ocx-sh/lore/bazel-diagnose@sha256:5dd87b6bd47e14f2212eb682ba7db2b369151f33c583dbae1bdf43511e0c3cc5"
+pinned = "ghcr.io/ocx-sh/lore/bazel-diagnose:latest@sha256:b21469cb32481105c15610a3c76eda4e1b15b23b2107088f492f06940e12e2a6"
 bundle = "ghcr.io/ocx-sh/lore/bazel-essentials"
 bundle_tag = "latest"
 
 [[skill]]
+name = "bazel-quality-reference"
+pinned = "ghcr.io/ocx-sh/lore/bazel-quality-reference:0@sha256:a81a26ebf40382b4055f2a6f345f1f670303eab95e17d83e8960da52e68949ec"
+
+[[skill]]
 name = "code-docs-cleanup"
-pinned = "ghcr.io/ocx-sh/lore/code-docs-cleanup@sha256:4b312606567dab8769e98fcf9770072bc425e6f2e9d1b71a3638e9c60bcaed18"
+pinned = "ghcr.io/ocx-sh/lore/code-docs-cleanup:latest@sha256:3951e99376a27f2a4e542f59164e44211f5ad8f299bf62432e254f1f114ad6ba"
 
 [[skill.bundles]]
 repo = "ghcr.io/ocx-sh/lore/code-docs-essentials"
@@ -44,122 +48,163 @@ repo = "ghcr.io/ocx-sh/lore/typescript-essentials"
 tag = "latest"
 
 [[skill]]
+name = "code-docs-reference"
+pinned = "ghcr.io/ocx-sh/lore/code-docs-reference:0@sha256:2e8564f0cd61424e2921040f61f40e578fae61cdfac37736d7edcabc436b857a"
+
+[[skill]]
 name = "docs-instrument"
-pinned = "ghcr.io/ocx-sh/lore/docs-instrument@sha256:e6a5459c18f7d8192ec81efc70bc674809edfbdc305d96bc60bf3cb14b3b790d"
+pinned = "ghcr.io/ocx-sh/lore/docs-instrument:latest@sha256:9ef3f683001dd05f0297b2515bab4231826a1518d62a00f18c47c20a276badcc"
 bundle = "ghcr.io/ocx-sh/lore/docs-essentials"
 bundle_tag = "latest"
 
 [[skill]]
 name = "docs-plan"
-pinned = "ghcr.io/ocx-sh/lore/docs-plan@sha256:cbff12650842b27b1af5513caf447c516bb33b72735121902b48576fa0840778"
+pinned = "ghcr.io/ocx-sh/lore/docs-plan:latest@sha256:311b5da3a083e04e82a06f83a13983e731eee27512e57ca26d3e1da4c5852b0e"
 bundle = "ghcr.io/ocx-sh/lore/docs-essentials"
 bundle_tag = "latest"
 
 [[skill]]
+name = "docs-quality-reference"
+pinned = "ghcr.io/ocx-sh/lore/docs-quality-reference:0@sha256:a7cf6bd0a284f9c0ee7d36b5a8ba56251cca0f5822b68cce1f47fb9a281658a6"
+
+[[skill]]
 name = "docs-review"
-pinned = "ghcr.io/ocx-sh/lore/docs-review@sha256:6008173170905e2f0e0562a10d840b5120496a7fb99564d985fce6bbeb05ac5f"
+pinned = "ghcr.io/ocx-sh/lore/docs-review:latest@sha256:ab38a96db2d2106b657fd0cc91ff3f0ee68fe6e7f737744e92b1e7655a296700"
 bundle = "ghcr.io/ocx-sh/lore/docs-essentials"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-architect"
-pinned = "ghcr.io/michael-herwig/arcana/hex-architect@sha256:fe82336b75b7ec77723f95c4280791c166e0a4c5b998c80ec6f5309794ef2bfa"
+pinned = "ghcr.io/michael-herwig/arcana/hex-architect:latest@sha256:fe82336b75b7ec77723f95c4280791c166e0a4c5b998c80ec6f5309794ef2bfa"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-core"
-pinned = "ghcr.io/michael-herwig/arcana/hex-core@sha256:64bedd5231c6d5c40bdae408861b53224128e2fec8d761d53e67f019b5fb2c39"
+pinned = "ghcr.io/michael-herwig/arcana/hex-core:latest@sha256:64bedd5231c6d5c40bdae408861b53224128e2fec8d761d53e67f019b5fb2c39"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-discuss"
-pinned = "ghcr.io/michael-herwig/arcana/hex-discuss@sha256:b0e014bb782defe9ef3d3cf24836bd6d37ba06de756cc369cc6a9c4d158584ed"
+pinned = "ghcr.io/michael-herwig/arcana/hex-discuss:latest@sha256:b0e014bb782defe9ef3d3cf24836bd6d37ba06de756cc369cc6a9c4d158584ed"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-execute"
-pinned = "ghcr.io/michael-herwig/arcana/hex-execute@sha256:b74c31371e0861a500b15b48b2f80733477ac454b449967d816b19a9ddbe01c2"
+pinned = "ghcr.io/michael-herwig/arcana/hex-execute:latest@sha256:b74c31371e0861a500b15b48b2f80733477ac454b449967d816b19a9ddbe01c2"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-finalize"
-pinned = "ghcr.io/michael-herwig/arcana/hex-finalize@sha256:d2522bd7ec97a6dc8775f1bcdc5c7ad1134df5d89732a5d174d0edc82378fb21"
+pinned = "ghcr.io/michael-herwig/arcana/hex-finalize:latest@sha256:d2522bd7ec97a6dc8775f1bcdc5c7ad1134df5d89732a5d174d0edc82378fb21"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-init"
-pinned = "ghcr.io/michael-herwig/arcana/hex-init@sha256:1a5635f72309ae4f19ff141440fe29dca59ef924333182de723474a7a157d46b"
+pinned = "ghcr.io/michael-herwig/arcana/hex-init:latest@sha256:1a5635f72309ae4f19ff141440fe29dca59ef924333182de723474a7a157d46b"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-loop"
-pinned = "ghcr.io/michael-herwig/arcana/hex-loop@sha256:59ccc12245adfa8e0f7531ae3edb819acefeda012f8f37b2c8e8df4402b3ff7f"
+pinned = "ghcr.io/michael-herwig/arcana/hex-loop:latest@sha256:59ccc12245adfa8e0f7531ae3edb819acefeda012f8f37b2c8e8df4402b3ff7f"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-plan"
-pinned = "ghcr.io/michael-herwig/arcana/hex-plan@sha256:e594ea45774a01d1cf0e7e09822ebde72bab7000dcbdc5ec53652e2a2b839684"
+pinned = "ghcr.io/michael-herwig/arcana/hex-plan:latest@sha256:e594ea45774a01d1cf0e7e09822ebde72bab7000dcbdc5ec53652e2a2b839684"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-retro"
-pinned = "ghcr.io/michael-herwig/arcana/hex-retro@sha256:963b6d3a969afc311d4283ea11ea6a8c31ef56a20a45f5c5cb14101cc223ae88"
+pinned = "ghcr.io/michael-herwig/arcana/hex-retro:latest@sha256:963b6d3a969afc311d4283ea11ea6a8c31ef56a20a45f5c5cb14101cc223ae88"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "hex-review"
-pinned = "ghcr.io/michael-herwig/arcana/hex-review@sha256:843ba7b434ad2a1d9cc7935b219b79286ce0767c7e1f2d6f95b324bb1acce536"
+pinned = "ghcr.io/michael-herwig/arcana/hex-review:latest@sha256:843ba7b434ad2a1d9cc7935b219b79286ce0767c7e1f2d6f95b324bb1acce536"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
 name = "installer-script"
-pinned = "ghcr.io/ocx-sh/lore/installer-script@sha256:916d113c1d8abfae9c2809b47a2a6c55cf82b2b26a80c4a16757a9ab14589e72"
+pinned = "ghcr.io/ocx-sh/lore/installer-script:latest@sha256:9a1ec43a79eb11ad4c2f59e716444e63d385db126bb2729c04ec9b1054fe2195"
 bundle = "ghcr.io/ocx-sh/lore/shell-essentials"
 bundle_tag = "latest"
 
 [[skill]]
 name = "nox-review"
-pinned = "ghcr.io/michael-herwig/arcana/nox-review@sha256:a74d455996a2b0f1f8fa3e753ff8000fdeab0138ac55db91ab8a6e7751026668"
+pinned = "ghcr.io/michael-herwig/arcana/nox-review:latest@sha256:a74d455996a2b0f1f8fa3e753ff8000fdeab0138ac55db91ab8a6e7751026668"
 bundle = "ghcr.io/michael-herwig/arcana/nox"
 bundle_tag = "latest"
 
 [[skill]]
+name = "powershell-quality-reference"
+pinned = "ghcr.io/ocx-sh/lore/powershell-quality-reference:0@sha256:ccc927f5f375bd3d8ce1dbdd4807f8766031d50ce6b98d94d9e7694794982ac2"
+
+[[skill]]
+name = "python-packaging-reference"
+pinned = "ghcr.io/ocx-sh/lore/python-packaging-reference:0@sha256:41817945902f7d62eeb9618a5aa401f44d8a3669eb6f27ead834332089bfea01"
+
+[[skill]]
+name = "python-quality-reference"
+pinned = "ghcr.io/ocx-sh/lore/python-quality-reference:0@sha256:2aa907f9fa4f424f9e99f6dd321ca32476453e2d3a34ec08cdad7ac17a9be823"
+
+[[skill]]
+name = "rust-cargo-reference"
+pinned = "ghcr.io/ocx-sh/lore/rust-cargo-reference:0@sha256:bfb998874d2c8b10cd6d7e79854ec033b5b9604d757b7ca55058f008e2d5384d"
+
+[[skill]]
+name = "rust-quality-reference"
+pinned = "ghcr.io/ocx-sh/lore/rust-quality-reference:0@sha256:6246fab3da9b88ea1fa8a8c3cb7806f22a7de955e56c4d2231f5702202b9652b"
+
+[[skill]]
 name = "shell-diagnose"
-pinned = "ghcr.io/ocx-sh/lore/shell-diagnose@sha256:5c36130dceb8ae2bf8ea331d9b4731a9c4c9da5e0bdf822810945ae84f2d29dd"
+pinned = "ghcr.io/ocx-sh/lore/shell-diagnose:latest@sha256:08238fbb4bf65b2065090e951f3f3d342e1990537ca16a86dd9c4dcf07c23b13"
 bundle = "ghcr.io/ocx-sh/lore/shell-essentials"
 bundle_tag = "latest"
 
 [[skill]]
 name = "shell-integration"
-pinned = "ghcr.io/ocx-sh/lore/shell-integration@sha256:f6955152349af754cf26ddc73a936d0c0e21cb289525eb21b02dd67f028ef994"
+pinned = "ghcr.io/ocx-sh/lore/shell-integration:latest@sha256:f6955152349af754cf26ddc73a936d0c0e21cb289525eb21b02dd67f028ef994"
 bundle = "ghcr.io/ocx-sh/lore/shell-essentials"
 bundle_tag = "latest"
 
 [[skill]]
 name = "shell-port"
-pinned = "ghcr.io/ocx-sh/lore/shell-port@sha256:b05c189ec9d8681729a882ccfc68dbcd8a50c72744f11a89a03cb58ef41c8550"
+pinned = "ghcr.io/ocx-sh/lore/shell-port:latest@sha256:09da7af83d6c4de994c6e23bbddc089b5a6675415d820a2ecb30dc89129ca8ac"
 bundle = "ghcr.io/ocx-sh/lore/shell-essentials"
 bundle_tag = "latest"
 
+[[skill]]
+name = "shell-quality-reference"
+pinned = "ghcr.io/ocx-sh/lore/shell-quality-reference:0@sha256:74a9fa32d403772a98785836ba22ab4e53eceb27f55745fa1b738ed06eac82c1"
+
+[[skill]]
+name = "typescript-quality-reference"
+pinned = "ghcr.io/ocx-sh/lore/typescript-quality-reference:0@sha256:0e50a254808aabdb2a50b57f524c280fef73e17b75384eef6df974907c4749f2"
+
 [[rule]]
 name = "bazel-quality"
-pinned = "ghcr.io/ocx-sh/lore/bazel-quality@sha256:bc650fb78d735f26353a83b88525ee581a2259a7159cc991b560b9996ff3737a"
+pinned = "ghcr.io/ocx-sh/lore/bazel-quality:latest@sha256:b4867790b38ef2e9a4ac61f1b281788f3f93755a4854e799077c750c35f91f1b"
 bundle = "ghcr.io/ocx-sh/lore/bazel-essentials"
 bundle_tag = "latest"
 
+[[rule.requires]]
+kind = "skill"
+name = "bazel-quality-reference"
+id = "./bazel-quality-reference:0"
+
 [[rule]]
 name = "code-docs"
-pinned = "ghcr.io/ocx-sh/lore/code-docs@sha256:9ee9c2e3c6198cfd5926ab48b793bcbc874ecfe751b434d65c0c5bd22d576141"
+pinned = "ghcr.io/ocx-sh/lore/code-docs:latest@sha256:8ff5b00d106dfc077892d78a43beeb4c82438aedd4af4f2834368083c1454f13"
 
 [[rule.bundles]]
 repo = "ghcr.io/ocx-sh/lore/code-docs-essentials"
@@ -181,65 +226,110 @@ tag = "latest"
 repo = "ghcr.io/ocx-sh/lore/typescript-essentials"
 tag = "latest"
 
+[[rule.requires]]
+kind = "skill"
+name = "code-docs-reference"
+id = "./code-docs-reference:0"
+
 [[rule]]
 name = "docs-quality"
-pinned = "ghcr.io/ocx-sh/lore/docs-quality@sha256:d9ab2df9ccff688f98f539ab1f1c3c9cf56fdfefa91b7d190dfca70d0afed09e"
+pinned = "ghcr.io/ocx-sh/lore/docs-quality:latest@sha256:607b47b4f22092611fdc3eddd3f56f4f03bfef9b96ed1727d333db8185b41bfe"
 bundle = "ghcr.io/ocx-sh/lore/docs-essentials"
 bundle_tag = "latest"
 
+[[rule.requires]]
+kind = "skill"
+name = "docs-quality-reference"
+id = "./docs-quality-reference:0"
+
 [[rule]]
 name = "hex-state"
-pinned = "ghcr.io/michael-herwig/arcana/hex-state@sha256:c06128ffd9ea8af07de24f950d351b9fb04358748cc0c3be522be03d8489a52f"
+pinned = "ghcr.io/michael-herwig/arcana/hex-state:latest@sha256:c06128ffd9ea8af07de24f950d351b9fb04358748cc0c3be522be03d8489a52f"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[rule]]
 name = "powershell-quality"
-pinned = "ghcr.io/ocx-sh/lore/powershell-quality@sha256:d2b1e694db41e39d56d6f1ccd4b87c9046fac5c026e374f594bde494b2aab917"
+pinned = "ghcr.io/ocx-sh/lore/powershell-quality:latest@sha256:ce415b045e8852c9cfa34953214f3eaadeea4b35340a48eedcadf5b97ca6c333"
 bundle = "ghcr.io/ocx-sh/lore/shell-essentials"
 bundle_tag = "latest"
+
+[[rule.requires]]
+kind = "skill"
+name = "powershell-quality-reference"
+id = "./powershell-quality-reference:0"
 
 [[rule]]
 name = "python-packaging"
-pinned = "ghcr.io/ocx-sh/lore/python-packaging@sha256:caa8b2d586442c289ee718117b2a424e02ed8089ea669b444088ef1aa74f6af1"
+pinned = "ghcr.io/ocx-sh/lore/python-packaging:latest@sha256:5991892aa879f4f52d02fad15d25847d4946ba11e10d0cdb23af15447221c66c"
 bundle = "ghcr.io/ocx-sh/lore/python-essentials"
 bundle_tag = "latest"
+
+[[rule.requires]]
+kind = "skill"
+name = "python-packaging-reference"
+id = "./python-packaging-reference:0"
 
 [[rule]]
 name = "python-quality"
-pinned = "ghcr.io/ocx-sh/lore/python-quality@sha256:02cbac6b635220fbda58b6fed76abcab840969d3d0670c559070e739a29db964"
+pinned = "ghcr.io/ocx-sh/lore/python-quality:latest@sha256:17aa774292bd4e56efb508d9ffddaad917ee8668b7017c65612fee266cea1cf4"
 bundle = "ghcr.io/ocx-sh/lore/python-essentials"
 bundle_tag = "latest"
 
+[[rule.requires]]
+kind = "skill"
+name = "python-quality-reference"
+id = "./python-quality-reference:0"
+
 [[rule]]
 name = "rust-cargo"
-pinned = "ghcr.io/ocx-sh/lore/rust-cargo@sha256:a47a13cae30ed6a96538c89ad4445ba43668638eb2ffdd173b9e6044719a4ff8"
+pinned = "ghcr.io/ocx-sh/lore/rust-cargo:latest@sha256:67fcb8d0365c8bb0dd95da2a3b7acfb3d2c72b9823a9f363f9d4264376e9038b"
 bundle = "ghcr.io/ocx-sh/lore/rust-essentials"
 bundle_tag = "latest"
+
+[[rule.requires]]
+kind = "skill"
+name = "rust-cargo-reference"
+id = "./rust-cargo-reference:0"
 
 [[rule]]
 name = "rust-quality"
-pinned = "ghcr.io/ocx-sh/lore/rust-quality@sha256:083595eda2b89b416560ceecabf692807a0833481846b5056bac6c746b05c834"
+pinned = "ghcr.io/ocx-sh/lore/rust-quality:latest@sha256:42dc57dac19dadbe90b2567ab78a91cc9f58fa4622296c0888067eb84cde6c74"
 bundle = "ghcr.io/ocx-sh/lore/rust-essentials"
 bundle_tag = "latest"
 
+[[rule.requires]]
+kind = "skill"
+name = "rust-quality-reference"
+id = "./rust-quality-reference:0"
+
 [[rule]]
 name = "shell-quality"
-pinned = "ghcr.io/ocx-sh/lore/shell-quality@sha256:737adb8dfab155b1569aec93c709fea413c07af612ec0976e1e1d3aada95cef7"
+pinned = "ghcr.io/ocx-sh/lore/shell-quality:latest@sha256:e5b6c5adb298346e3652c345a0c60cb8cf4050acac76694ed1d8771838f5cd7e"
 bundle = "ghcr.io/ocx-sh/lore/shell-essentials"
 bundle_tag = "latest"
 
+[[rule.requires]]
+kind = "skill"
+name = "shell-quality-reference"
+id = "./shell-quality-reference:0"
+
 [[rule]]
 name = "typescript-packaging"
-pinned = "ghcr.io/ocx-sh/lore/typescript-packaging@sha256:07292079463d943fd5be01d40c3c9f7b3fd88c3a3eb308c0fe119e1a354820f2"
+pinned = "ghcr.io/ocx-sh/lore/typescript-packaging:latest@sha256:a3f315e3aeabc2d711d500dfd5e1deba4dcc20b353806e61a37074da6c5c469a"
 bundle = "ghcr.io/ocx-sh/lore/typescript-essentials"
 bundle_tag = "latest"
 
 [[rule]]
 name = "typescript-quality"
-pinned = "ghcr.io/ocx-sh/lore/typescript-quality@sha256:0531d9e5197a2634a3be9c287eadabb17ddb81e06cb049adbb28b970d85c951d"
+pinned = "ghcr.io/ocx-sh/lore/typescript-quality:latest@sha256:a610f17d64ddf8d097223916b3e8c0ad13bfd4accc4d2780cfd1b93cf1e2955d"
 bundle = "ghcr.io/ocx-sh/lore/typescript-essentials"
 bundle_tag = "latest"
+
+[[rule.requires]]
+kind = "skill"
+name = "typescript-quality-reference"
+id = "./typescript-quality-reference:0"
 
 [[bundle]]
 name = "bazel-essentials"

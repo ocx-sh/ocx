@@ -1,15 +1,4 @@
 {
-  "claudeMdExcludes": [
-    "**/.claude/rules/rust-cargo/**",
-    "**/.claude/rules/rust-quality/**",
-    "**/.claude/rules/bazel-quality/**",
-    "**/.claude/rules/docs-quality/**",
-    "**/.claude/rules/python-quality/**",
-    "**/.claude/rules/typescript-quality/**",
-    "**/.claude/rules/code-docs/**",
-    "**/.claude/rules/powershell-quality/**",
-    "**/.claude/rules/shell-quality/**"
-  ],
   "enableAllProjectMcpServers": true,
   "hooks": {
     "SessionStart": [
