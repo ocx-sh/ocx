@@ -172,7 +172,6 @@ impl App {
             )
             .await
             .map_err(fail)?;
-            command::deprecated::warn_renamed_flags(&context, &matches);
             let Some(command) = &cli.command else {
                 unreachable!("None handled in static-command bypass above");
             };
@@ -372,7 +371,6 @@ fn should_check_for_update(command: &Option<command::Command>) -> bool {
                 | command::Command::Self_(_)
                 | command::Command::Config(_)
                 | command::Command::Exec(_)
-                | command::Command::DeprecatedRun(_)
                 | command::Command::Launcher(_)
                 | command::Command::Env(_)
                 | command::Command::Direnv(_)
@@ -393,7 +391,6 @@ fn should_check_toolchain_drift(command: &command::Command) -> bool {
         | Command::Self_(_)
         | Command::Config(_)
         | Command::Exec(_)
-        | Command::DeprecatedRun(_)
         | Command::Launcher(_)
         | Command::Env(_)
         | Command::Direnv(_)
@@ -532,10 +529,6 @@ mod tests {
         use clap::Parser as _;
         use ocx_package_manager::record::FrameCommand;
 
-        // The deprecated `ocx run` is deliberately absent: it reports `"run"`
-        // through the error envelope (a released binary already emitted that)
-        // while its record says `"exec"`. The record states what executed, and
-        // both spellings execute the project tier.
         let rows: [(FrameCommand, &[&str]); 4] = [
             (FrameCommand::Exec, &["ocx", "exec", "--", "true"]),
             (
@@ -916,8 +909,7 @@ mod tests {
     /// predicate that skips everything.
     ///
     /// `Exec` is what a rendered `<home>/toolchain/active/bin/<name>` trampoline
-    /// `exec`s, `DeprecatedRun` is its still-shipped `ocx run` spelling,
-    /// `Launcher` is what every generated package launcher runs
+    /// `exec`s, `Launcher` is what every generated package launcher runs
     /// (`ocx_package_manager::launcher::body`), and `Env`/`Direnv` are what a shell
     /// evaluates — `.envrc` re-runs `ocx direnv export` on every directory
     /// change. On any of them the probe's live tag listing plus `ocx --format
@@ -930,7 +922,6 @@ mod tests {
     fn should_check_for_update_skips_the_machine_driven_surfaces() {
         use clap::Parser as _;
         let exec = command::toolchain_exec::ToolchainExec::parse_from(["exec", "--", "true"]);
-        let deprecated_run = command::toolchain_exec::ToolchainExec::parse_from(["run", "--", "true"]);
         let env = command::toolchain_env::ToolchainEnv::parse_from(["env"]);
         let direnv = command::direnv::Direnv::parse_from(["direnv"]);
         let launcher_exec = parse_command(&["launcher", "exec", "/pkg", "--", "cmake"]);
@@ -944,7 +935,6 @@ mod tests {
 
         for (label, cmd) in [
             ("exec", command::Command::Exec(exec)),
-            ("run", command::Command::DeprecatedRun(deprecated_run)),
             ("launcher exec", launcher_exec),
             ("launcher shim", launcher_shim),
             ("env", command::Command::Env(env)),
@@ -1186,7 +1176,6 @@ mod tests {
             &["lock"],
             &["version"],
             &["exec", "--", "true"],
-            &["run", "--", "true"],
             &["launcher", "exec", "/pkg", "--", "cmake"],
             &["env"],
             &["direnv"],

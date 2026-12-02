@@ -160,9 +160,9 @@ written.
 - **The publisher's announce step names no package at all.**
   `ocx-e2e-publisher` `.github/workflows/e2e-publish.yml:228` invokes
   `ocx package announce --tags-file … --fork … --index-repo …`, but the
-  shipped CLI requires the package — as the positional the deprecated
-  `--package` flag became (`crates/ocx_cli/src/command/package_announce.rs`,
-  the `package_selector` group). That is a clap usage error, not a soft skip.
+  shipped CLI requires the package, as a positional
+  (`crates/ocx_cli/src/command/package_announce.rs`). That is a clap usage
+  error, not a soft skip.
   Track C's repo owns the fix; the sequenced and machine-lane drivers both
   depend on that step producing a pull request.
 - **Everything downstream of "the HTTPS request leaves the container"** is

@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use ocx_console::UserInterface;
 
-use crate::command::deprecated;
 use crate::error::UsageError;
 use ocx_announce::forge::{ForgeCredentials, ForgeError, ForgeKind, RepoCoordinate, WriteTransport};
 
@@ -17,7 +16,7 @@ const PUSH_IDENTITY_NOTICE: &str = "in a GitLab job, --transport git pushes with
 
 /// The write-target flags every forge-writing command shares.
 ///
-/// Arg ids: `index_repo`, `forge`, `transport`, `fork`, `output`, `deprecated_out`.
+/// Arg ids: `index_repo`, `forge`, `transport`, `fork`, `output`.
 #[derive(clap::Args, Clone, Debug)]
 pub struct ForgeWriteOptions {
     /// Index repository the request targets, as `[HOST/]NAMESPACE/PROJECT`.
@@ -58,7 +57,7 @@ pub struct ForgeWriteOptions {
     /// Whichever of the two you choose, the change lands as a pull or merge
     /// request, never as a direct commit to the index's default branch.
     /// `--output` writes locally instead and opens neither.
-    #[clap(long = "fork", value_name = "REPOSITORY", conflicts_with_all = ["output", deprecated::ANNOUNCE_OUT.arg_id()])]
+    #[clap(long = "fork", value_name = "REPOSITORY", conflicts_with = "output")]
     pub fork: Option<RepoCoordinate>,
 
     /// Write the rendered index entry under this directory instead of opening
@@ -67,17 +66,13 @@ pub struct ForgeWriteOptions {
     // The `--fork` conflict lives on both fields: the flattening command has no field to hang it on.
     #[clap(long = "output", short = 'o', value_name = "DIRECTORY", conflicts_with = "fork")]
     output: Option<PathBuf>,
-
-    // 0.7 removal: the `--out` spelling of `--output`.
-    #[clap(id = deprecated::ANNOUNCE_OUT.arg_id(), long = "out", value_name = "DIRECTORY", hide = true, conflicts_with_all = ["output", "fork"])]
-    deprecated_out: Option<PathBuf>,
 }
 
 impl ForgeWriteOptions {
-    /// The directory `--output` names, under either spelling.
+    /// The directory `--output` names.
     #[must_use]
     pub fn output(&self) -> Option<&Path> {
-        self.output.as_deref().or(self.deprecated_out.as_deref())
+        self.output.as_deref()
     }
 
     /// Refuses every argv fault decidable from these five flags alone and
@@ -255,8 +250,8 @@ mod tests {
         );
         assert_eq!(
             derived,
-            vec!["index-repo", "forge", "transport", "fork", "output", "out"],
-            "the five shared flags plus the deprecated `--out`, and nothing command-specific"
+            vec!["index-repo", "forge", "transport", "fork", "output"],
+            "the five shared flags, and nothing command-specific"
         );
 
         let claim = PackageClaim::command();
@@ -290,16 +285,6 @@ mod tests {
             "--output and --fork together must be a clap usage error, declared on the flatten"
         );
         assert!(probe(&["--output", "d"]).is_ok(), "--output alone parses");
-        assert!(
-            probe(&["--out", "d", "--fork", "o/r"]).is_err(),
-            "the deprecated --out conflicts with --fork too"
-        );
-        assert!(
-            probe(&["--out", "d", "--output", "e"]).is_err(),
-            "both spellings together are refused"
-        );
-        let deprecated = probe(&["--out", "d"]).expect("the deprecated --out still parses");
-        assert_eq!(deprecated.output(), Some(std::path::Path::new("d")));
         assert!(probe(&["--fork", "o/r"]).is_ok(), "--fork alone parses");
     }
 

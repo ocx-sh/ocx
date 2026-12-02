@@ -9,21 +9,17 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use crate::error::UsageError;
 use clap::Parser;
 use ocx_announce::announce::{self, AnnounceRequest, AnnounceTarget, TagSelection};
 use ocx_announce::forge::{ForgeCredentials, WriteTransport};
 
-use crate::{api::data::announce::AnnounceReport, command::deprecated, options};
+use crate::{api::data::announce::AnnounceReport, options};
 
 /// The tag-selection flags other than `--tags`, named once: a mode added to one attribute but not
 /// the other would be silently accepted beside `--tags`.
 const TAG_SELECTION_SIBLINGS_OF_TAGS: [&str; 3] = ["tags_file", "tags_from_registry", "refresh"];
 
 /// Observe an owner-curated set of registry tags and publish the rebuilt entry into the index.
-//
-// `override_usage`: a required `ArgGroup` renders every member regardless of `Arg::hide`, so without
-// it `--help` advertises the deprecated `--package`.
 #[derive(Parser)]
 #[command(long_about = "\
     Observe an owner-curated set of registry tags and publish the rebuilt entry into the index.\n\n\
@@ -76,28 +72,12 @@ const TAG_SELECTION_SIBLINGS_OF_TAGS: [&str; 3] = ["tags_file", "tags_from_regis
     is deleted with it unless another row still references it. `--tags` keeps replace semantics, \
     so a committed tag it does not name is dropped.\n\n\
     Additions and removals travel in one announce, so a pipeline makes one index change.")]
-#[command(override_usage = "ocx package announce [OPTIONS] <PACKAGE>")]
-// 0.7 removal: goes with `command/deprecated.rs`. `.required(true)` alone is exactly-one: both spellings
-// is `ArgumentConflict`, neither `MissingRequiredArgument`, both exit 64.
-#[clap(group(
-    clap::ArgGroup::new("package_selector")
-        .args(["package", "package_flag"])
-        .required(true),
-))]
 pub struct PackageAnnounce {
     /// Package to announce, as `<namespace>/<package>` (e.g. `acme/widget`).
     ///
-    /// The positional is the canonical form; flags come before it.
-    //
-    // `Option` only while `--package` may supply it; the `package_selector` group makes one required.
+    /// Flags come before it.
     #[clap(value_name = "PACKAGE")]
-    package: Option<options::Identifier>,
-
-    /// Package to announce, as `<namespace>/<package>` (e.g. `acme/widget`).
-    //
-    // 0.7 removal: a hidden `Arg`, never a clap alias: an alias is invisible to `ArgMatches`, so it could not warn.
-    #[clap(long = "package", value_name = "PACKAGE", hide = true)]
-    package_flag: Option<options::Identifier>,
+    package: options::Identifier,
 
     /// Replace the curated tag set with this comma-separated list. A
     /// currently-committed tag that is not named here is dropped. So is a
@@ -165,34 +145,12 @@ pub struct PackageAnnounce {
 }
 
 impl PackageAnnounce {
-    /// The package from whichever spelling the `package_selector` group admitted.
-    ///
-    /// Call once: the deprecated spelling warns here, so a second call warns twice.
-    ///
-    /// # Errors
-    ///
-    /// A usage error (exit 64) if neither spelling reached the merge.
-    fn selected_package(&self, context: &crate::app::Context) -> anyhow::Result<&options::Identifier> {
-        match (&self.package, &self.package_flag) {
-            (Some(positional), None) => Ok(positional),
-            (None, Some(flag)) => {
-                // `ui().warn` keeps the notice off stdout, so a `--format json` run stays one document.
-                context.ui().warn(deprecated::package_flag_notice());
-                Ok(flag)
-            }
-            // Unreachable through clap; a usage error rather than a panic, in case clap's semantics move.
-            _ => Err(UsageError::new("name the package once, as a positional argument").into()),
-        }
-    }
-
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
         // Argv faults before the credential check, so a malformed command reports exit 64, not a
         // missing token found only after the operator fixes the command.
         let kind = self.forge.validate()?;
 
-        let package = self
-            .selected_package(&context)?
-            .with_domain(context.default_registry())?;
+        let package = self.package.with_domain(context.default_registry())?;
 
         let curated = if self.refresh {
             TagSelection::Refresh
@@ -345,133 +303,26 @@ mod tests {
     use crate::command::package_claim::PackageClaim;
     use crate::options::ForgeWriteOptions;
 
-    // ── the `--package` deprecation window ─────────────────────────────
+    // ── the package positional ─────────────────────────────────────────
 
-    /// The positional is the canonical spelling, and the value binds to the
-    /// **positional** arg id.
+    /// The package is the positional, and the value binds to it.
     ///
-    /// "Accepts" is satisfied by any grammar that parses, which is why the
-    /// binding is asserted rather than `is_ok()`: a declaration that
-    /// routed the bare argument into the deprecated `package_flag` id would
-    /// parse exactly as happily and then warn every caller of the canonical form
-    /// to migrate to the form they already use.
-    ///
-    /// **Green on arrival** — the stub declares the whole grammar.
-    /// Mutation: swap the two `#[clap]` attribute blocks between `package` and
-    /// `package_flag`; the parse still succeeds and both assertions red.
+    /// Mutation: bind the argument to another field; the assertion reds.
     #[test]
     fn announce_accepts_positional() {
         let args = PackageAnnounce::try_parse_from(["announce", "--tags", "1.0.0", "--output", "d", "acme/widget"])
-            .expect("the positional is the canonical spelling");
-        assert!(
-            args.package_flag.is_none(),
-            "a bare argument must not bind to the deprecated `--package` id"
-        );
-        assert_eq!(
-            args.package.expect("the positional binds the value").raw(),
-            "acme/widget"
-        );
+            .expect("the positional is the package spelling");
+        assert_eq!(args.package.raw(), "acme/widget");
     }
 
-    /// The deprecated spelling still parses, into its **own** arg id, and
-    /// stays hidden from `--help`.
+    /// No package is a **missing required argument**, exit 64.
     ///
-    /// Renamed from the inventory's `announce_hidden_package_flag_warns_once`.
-    /// Once-ness is **not observable at unit scope**: one
-    /// process dispatches one command, so "once" holds by construction here
-    /// whatever the code does. The property that can actually break — a merge
-    /// moved into an accessor `execute` reads more than once — is only visible
-    /// against a real process, so the once-ness half is
-    /// `test/tests/test_announce.py::test_deprecated_package_flag_warns_once_on_stderr_only`,
-    /// which counts the needle in one run's stderr.
+    /// The `ErrorKind` is asserted, never `is_err()`: another refusal of this argv
+    /// would pass `is_err()` too.
     ///
-    /// What this half holds is the two facts that make the notice possible at
-    /// all: a distinct arg id (a clap *alias* would be invisible to `ArgMatches`
-    /// and could not be warned about) and `hide`.
-    ///
-    /// **Green on arrival** — the stub declares both.
-    /// Mutation: replace the hidden `Arg` with `#[clap(alias = "package")]` on
-    /// the positional (the id assertion reds); or delete `hide = true` (the
-    /// `--help` assertion in `announce_usage_does_not_advertise_the_deprecated_flag`
-    /// reds).
+    /// Mutation: make the positional an `Option`; the argv parses `Ok` and this reds.
     #[test]
-    fn announce_hidden_package_flag_binds_to_its_own_arg_id() {
-        let args = PackageAnnounce::try_parse_from([
-            "announce",
-            "--tags",
-            "1.0.0",
-            "--output",
-            "d",
-            "--package",
-            "acme/widget",
-        ])
-        .expect("the deprecated spelling still executes for one release pair");
-        assert!(
-            args.package.is_none(),
-            "the deprecated flag must not bind the positional id, or nothing could tell the two apart"
-        );
-        assert_eq!(
-            args.package_flag.expect("the deprecated flag binds its own id").raw(),
-            "acme/widget"
-        );
-
-        let declared = PackageAnnounce::command();
-        let flag = declared
-            .get_arguments()
-            .find(|arg| arg.get_long() == Some("package"))
-            .expect("the deprecated long is still declared, so it can be warned about");
-        assert!(flag.is_hide_set(), "the deprecated spelling is hidden from --help");
-    }
-
-    /// Both spellings together is a **conflict**, exit 64.
-    ///
-    /// The `ErrorKind` is asserted, never `is_err()`: a mis-declared
-    /// group refuses this argv too, with `MissingRequiredArgument`, so
-    /// `is_err()` cannot tell a working exactly-one rule from a broken one.
-    /// `clap_parse::parse` maps every non-help clap error to
-    /// `ExitCode::UsageError`, which is where the 64 comes from.
-    ///
-    /// **Green on arrival** — the stub declares the `ArgGroup`.
-    /// Mutation: delete the `package_selector` group; both spellings then parse
-    /// together and this reds. (Dropping only `.required(true)` leaves this
-    /// green and reds its sibling below — two guards over one rule, which is the
-    /// case `quality-core.md` § Unchecked Green describes, not a weak check.)
-    #[test]
-    fn announce_both_forms_is_usage_error() {
-        // `expect_err` would need `PackageAnnounce: Debug`, which is a
-        // production derive added for a test's convenience; the match reads the
-        // same and stays inside the test.
-        let Err(error) = PackageAnnounce::try_parse_from([
-            "announce",
-            "--tags",
-            "1.0.0",
-            "--output",
-            "d",
-            "--package",
-            "acme/widget",
-            "acme/widget",
-        ]) else {
-            panic!("naming the package in both spellings must be refused");
-        };
-        assert_eq!(
-            error.kind(),
-            ErrorKind::ArgumentConflict,
-            "both spellings together is a conflict, not a missing argument: {error}"
-        );
-    }
-
-    /// Neither spelling is a **missing required argument**, exit 64.
-    ///
-    /// The sibling of the conflict above, and the half that
-    /// `.required(true)` alone defends. The existing
-    /// `package_is_required` asserts only `is_err()` and therefore cannot
-    /// distinguish this from the conflict; it stays as the cheaper net.
-    ///
-    /// **Green on arrival** — the stub declares `.required(true)`.
-    /// Mutation: drop `.required(true)` from the group; the argv parses `Ok`
-    /// with both fields `None` and this reds.
-    #[test]
-    fn announce_neither_form_is_usage_error() {
+    fn announce_without_a_package_is_usage_error() {
         let Err(error) = PackageAnnounce::try_parse_from(["announce", "--tags", "1.0.0", "--output", "d"]) else {
             panic!("naming no package at all must be refused");
         };
@@ -482,57 +333,30 @@ mod tests {
         );
     }
 
-    /// The deprecated spelling appears in **no** rendered help.
+    /// The usage line names the positional and the option block still renders.
     ///
-    /// A required `ArgGroup` renders every member in the usage line regardless
-    /// of `Arg::hide`, and clap 4.6's `ArgGroup` carries no `hide` of its own —
-    /// measured on this workspace's clap, both directions. Without the
-    /// `override_usage` beside the group, the first line of
-    /// `ocx package announce --help` reads
-    /// `Usage: announce [OPTIONS] <PACKAGE|--package <PACKAGE>>` and advertises
-    /// the spelling the window exists to retire, which `quality-cli-help.md`
-    /// § Forbidden makes a Block-tier incorrect statement of behaviour once 0.7
-    /// deletes the flag.
-    ///
-    /// The positive halves (`<PACKAGE>` in the usage line, `--tags` in the long
-    /// help) are what keep the two negatives from passing over a string that
-    /// stopped being rendered at all.
-    ///
-    /// **Green on arrival** — the stub carries `override_usage` and `hide`.
-    /// Mutation: delete `override_usage` (the usage assertion reds); delete
-    /// `hide = true` (the long-help assertion reds). Two attributes, two
-    /// independent reds.
+    /// The `--tags` row is the positive control: without it a `contains` on the usage
+    /// line could pass over help that stopped rendering at all.
     #[test]
-    fn announce_usage_does_not_advertise_the_deprecated_flag() {
+    fn announce_usage_names_the_package_positional() {
         let usage = PackageAnnounce::command().render_usage().to_string();
         assert!(
             usage.contains("<PACKAGE>"),
-            "the usage line still names the canonical positional: {usage}"
+            "the usage line names the positional: {usage}"
         );
-        assert!(
-            !usage.contains("--package"),
-            "a required ArgGroup renders every member; override_usage is what keeps the deprecated \
-             spelling out of the first line of --help: {usage}"
-        );
-
         let help = PackageAnnounce::command().render_long_help().to_string();
         assert!(
             help.contains("--tags"),
             "the long help still renders the option block: {help}"
-        );
-        assert!(
-            !help.contains("--package"),
-            "a hidden Arg is absent from the option block too: {help}"
         );
     }
 
     /// Both write commands expose the whole shared grammar, and neither
     /// re-declares a flag the flatten already contributes.
     ///
-    /// Membership, never set equality: `get_arguments()` yields announce's
-    /// hidden `--package` too, so an exact-equality assertion over announce's
-    /// longs would either fail spuriously or be "fixed" by filtering hidden args
-    /// — which would equally hide a real regression. The claim-side sibling
+    /// Membership, never set equality: each command declares flags of its own beside
+    /// the shared ones, so an exact-equality assertion over a command's longs would
+    /// fail on every command-specific flag. The claim-side sibling
     /// (`options/forge_write.rs::shared_forge_write_options_derived_set_matches_claim`)
     /// is membership-based for the same reason.
     ///
@@ -676,10 +500,7 @@ mod tests {
     fn package_parses_namespace_and_name() {
         let args = PackageAnnounce::try_parse_from(["announce", "--tags", "1.0.0", "--output", "d", "acme/widget"])
             .expect("valid invocation parses");
-        assert_eq!(
-            args.package.expect("the positional is the canonical spelling").raw(),
-            "acme/widget"
-        );
+        assert_eq!(args.package.raw(), "acme/widget");
     }
 
     /// The four tag-selection modes, in the argv form each is given.

@@ -17,7 +17,6 @@ pub mod config_setup;
 pub mod config_test;
 pub mod config_update;
 pub mod contract;
-pub mod deprecated;
 pub mod deps;
 pub mod deselect;
 pub mod direnv;
@@ -418,9 +417,6 @@ pub enum Command {
         `PATH` outright; write `--env PATH:path=...` to prepend.")]
     #[command(visible_alias = "x")]
     Exec(toolchain_exec::ToolchainExec),
-    /// Deprecated spelling of `ocx exec`; removed in 0.7.
-    #[command(name = "run", hide = true)]
-    DeprecatedRun(toolchain_exec::ToolchainExec),
     /// Write every package the project lock pins to a directory or archive file.
     #[command(long_about = "\
         Write every package the project lock pins to a directory or archive file.\n\n\
@@ -541,13 +537,6 @@ impl Command {
             Command::Exec(exec) => boxed(move || exec.execute(context)).await,
             Command::Export(export) => boxed(move || export.execute(context)).await,
             Command::Import(import) => boxed(move || import.execute(context)).await,
-            Command::DeprecatedRun(exec) => {
-                boxed(move || {
-                    deprecated::warn_renamed(&context, &deprecated::RUN);
-                    exec.execute(context)
-                })
-                .await
-            }
             Command::Shell(shell) => boxed(move || shell.execute(context)).await,
             Command::Self_(group) => boxed(move || group.execute(context)).await,
             Command::Status(status) => boxed(move || status.execute(context)).await,

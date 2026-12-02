@@ -9,7 +9,6 @@ use ocx_package_manager::managed_config::{
     ManagedConfigPublishOptions, publish_managed_config, read_candidate_payload, validate_managed_config_payload,
 };
 
-use crate::command::deprecated;
 use crate::options;
 
 /// Arguments for `ocx config push`.
@@ -25,10 +24,6 @@ pub struct ConfigPushArgs {
     /// fleets adopting a shorter tag pick up the new version automatically.
     #[clap(long = "cascade")]
     cascade: bool,
-
-    // 0.7 removal: the `-c` spelling of `--cascade`.
-    #[clap(id = deprecated::CONFIG_PUSH_C.arg_id(), short = 'c', hide = true)]
-    deprecated_c: bool,
 
     /// Platform entry written into the package index. Defaults to `any`.
     ///
@@ -59,7 +54,7 @@ impl ConfigPushArgs {
             &identifier,
             &self.config,
             ManagedConfigPublishOptions {
-                cascade: self.cascade || self.deprecated_c,
+                cascade: self.cascade,
                 platform: self.platform.clone(),
             },
         )

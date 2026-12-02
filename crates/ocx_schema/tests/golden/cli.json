@@ -1573,37 +1573,6 @@
                 "help": "Update rolling variant tags derived from the version tag"
               },
               {
-                "id": "deprecated_c",
-                "short": "c",
-                "value": {
-                  "type": "switch"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 0,
-                  "max": 0
-                },
-                "global": false,
-                "hidden": true,
-                "deprecated": {
-                  "replacement": "config push --cascade",
-                  "removal": "0.7"
-                },
-                "default": [
-                  "false"
-                ],
-                "requires": [],
-                "conflicts": [],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": ""
-              },
-              {
                 "id": "platform",
                 "long": "platform",
                 "short": "p",
@@ -1941,37 +1910,6 @@
                 "trailing_var_arg": false,
                 "stdin_secret": false,
                 "help": "List tags for each repository in the catalog"
-              },
-              {
-                "id": "deprecated_tags",
-                "long": "tags",
-                "value": {
-                  "type": "switch"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 0,
-                  "max": 0
-                },
-                "global": false,
-                "hidden": true,
-                "deprecated": {
-                  "replacement": "index catalog --with-tags",
-                  "removal": "0.7"
-                },
-                "default": [
-                  "false"
-                ],
-                "requires": [],
-                "conflicts": [],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": ""
               },
               {
                 "id": "registries",
@@ -4355,7 +4293,7 @@
               "package",
               "announce"
             ],
-            "version": 1,
+            "version": 2,
             "summary": "Observe an owner-curated set of registry tags and publish the rebuilt entry into the index",
             "hidden": false,
             "external_subcommands": false,
@@ -4372,10 +4310,8 @@
                 "value": {
                   "type": "identifier"
                 },
-                "required": false,
-                "required_unless": [
-                  "package_flag"
-                ],
+                "required": true,
+                "required_unless": [],
                 "num_args": {
                   "min": 1,
                   "max": 1
@@ -4384,38 +4320,7 @@
                 "hidden": false,
                 "default": [],
                 "requires": [],
-                "conflicts": [
-                  "package_flag"
-                ],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "Package to announce, as `<namespace>/<package>` (e.g. `acme/widget`)"
-              },
-              {
-                "id": "package_flag",
-                "long": "package",
-                "value": {
-                  "type": "identifier"
-                },
-                "required": false,
-                "required_unless": [
-                  "package"
-                ],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": true,
-                "default": [],
-                "requires": [],
-                "conflicts": [
-                  "package"
-                ],
+                "conflicts": [],
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": false,
@@ -4695,7 +4600,6 @@
                 "default": [],
                 "requires": [],
                 "conflicts": [
-                  "deprecated_out",
                   "output"
                 ],
                 "overrides": [],
@@ -4724,7 +4628,6 @@
                 "default": [],
                 "requires": [],
                 "conflicts": [
-                  "deprecated_out",
                   "fork"
                 ],
                 "overrides": [],
@@ -4734,38 +4637,6 @@
                 "trailing_var_arg": false,
                 "stdin_secret": false,
                 "help": "Write the rendered index entry under this directory instead of opening a request. Works without a credential"
-              },
-              {
-                "id": "deprecated_out",
-                "long": "out",
-                "value": {
-                  "type": "path"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": true,
-                "deprecated": {
-                  "replacement": "package announce --output",
-                  "removal": "0.7"
-                },
-                "default": [],
-                "requires": [],
-                "conflicts": [
-                  "fork",
-                  "output"
-                ],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": ""
               },
               {
                 "id": "yank",
@@ -4847,17 +4718,7 @@
                 "help": "Reason recorded on every tag named by `--yank` in this run"
               }
             ],
-            "groups": [
-              {
-                "id": "package_selector",
-                "args": [
-                  "package",
-                  "package_flag"
-                ],
-                "required": true,
-                "multiple": false
-              }
-            ],
+            "groups": [],
             "commands": []
           },
           {
@@ -5639,7 +5500,6 @@
                 "default": [],
                 "requires": [],
                 "conflicts": [
-                  "deprecated_out",
                   "output"
                 ],
                 "overrides": [],
@@ -5668,7 +5528,6 @@
                 "default": [],
                 "requires": [],
                 "conflicts": [
-                  "deprecated_out",
                   "fork"
                 ],
                 "overrides": [],
@@ -5678,38 +5537,6 @@
                 "trailing_var_arg": false,
                 "stdin_secret": false,
                 "help": "Write the rendered index entry under this directory instead of opening a request. Works without a credential"
-              },
-              {
-                "id": "deprecated_out",
-                "long": "out",
-                "value": {
-                  "type": "path"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": true,
-                "deprecated": {
-                  "replacement": "package claim --output",
-                  "removal": "0.7"
-                },
-                "default": [],
-                "requires": [],
-                "conflicts": [
-                  "fork",
-                  "output"
-                ],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": ""
               },
               {
                 "id": "repository",
@@ -6000,37 +5827,6 @@
                 "help": "Recompute the rolling tags (`1.4`, `1`, `latest`) at the target"
               },
               {
-                "id": "deprecated_c",
-                "short": "c",
-                "value": {
-                  "type": "switch"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 0,
-                  "max": 0
-                },
-                "global": false,
-                "hidden": true,
-                "deprecated": {
-                  "replacement": "package copy --cascade",
-                  "removal": "0.7"
-                },
-                "default": [
-                  "false"
-                ],
-                "requires": [],
-                "conflicts": [],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": ""
-              },
-              {
                 "id": "keep_tag",
                 "long": "keep-tag",
                 "value": {
@@ -6172,37 +5968,6 @@
                 "trailing_var_arg": false,
                 "stdin_secret": false,
                 "help": "Also copy the repository description (`__ocx.desc`): README and logo"
-              },
-              {
-                "id": "deprecated_description",
-                "long": "description",
-                "value": {
-                  "type": "switch"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 0,
-                  "max": 0
-                },
-                "global": false,
-                "hidden": true,
-                "deprecated": {
-                  "replacement": "package copy --with-description",
-                  "removal": "0.7"
-                },
-                "default": [
-                  "false"
-                ],
-                "requires": [],
-                "conflicts": [],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": ""
               },
               {
                 "id": "annotation",
@@ -6490,9 +6255,7 @@
                   "default"
                 ],
                 "requires": [],
-                "conflicts": [
-                  "deprecated_l"
-                ],
+                "conflicts": [],
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": false,
@@ -6500,51 +6263,6 @@
                 "trailing_var_arg": false,
                 "stdin_secret": false,
                 "help": "Compression level to use for the package bundle"
-              },
-              {
-                "id": "deprecated_l",
-                "short": "l",
-                "value": {
-                  "type": "choice",
-                  "choices": [
-                    {
-                      "value": "fast",
-                      "hidden": false
-                    },
-                    {
-                      "value": "best",
-                      "hidden": false
-                    },
-                    {
-                      "value": "default",
-                      "hidden": false
-                    }
-                  ]
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": true,
-                "deprecated": {
-                  "replacement": "package create --compression-level",
-                  "removal": "0.7"
-                },
-                "default": [],
-                "requires": [],
-                "conflicts": [
-                  "compression_level"
-                ],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": ""
               },
               {
                 "id": "threads",
@@ -7036,319 +6754,6 @@
                 "commands": []
               }
             ]
-          },
-          {
-            "path": [
-              "package",
-              "describe"
-            ],
-            "version": 1,
-            "summary": "Deprecated spelling of `ocx package description push`; removed in 0.7",
-            "hidden": true,
-            "deprecated": {
-              "replacement": "package description push",
-              "removal": "0.7"
-            },
-            "external_subcommands": false,
-            "output": [
-              {
-                "type": "empty"
-              }
-            ],
-            "args": [
-              {
-                "id": "from",
-                "long": "from",
-                "value": {
-                  "type": "identifier"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": false,
-                "default": [],
-                "requires": [],
-                "conflicts": [
-                  "description",
-                  "keywords",
-                  "logo",
-                  "readme",
-                  "title"
-                ],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "Copy the whole description from another package repository; a source with no description or no repository exits 79 and leaves the target untouched"
-              },
-              {
-                "id": "readme",
-                "long": "readme",
-                "value": {
-                  "type": "path"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": false,
-                "default": [],
-                "requires": [],
-                "conflicts": [
-                  "from"
-                ],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "Path to the README markdown file; required on the first push to a repository with no description"
-              },
-              {
-                "id": "logo",
-                "long": "logo",
-                "value": {
-                  "type": "path"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": false,
-                "default": [],
-                "requires": [],
-                "conflicts": [
-                  "from"
-                ],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "Path to an optional logo image (PNG or SVG); bytes that do not match the extension exit 65 and leave the published description untouched"
-              },
-              {
-                "id": "title",
-                "long": "title",
-                "value": {
-                  "type": "string"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": false,
-                "default": [],
-                "requires": [],
-                "conflicts": [
-                  "from"
-                ],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "Short title for catalog display (sets org.opencontainers.image.title)"
-              },
-              {
-                "id": "description",
-                "long": "description",
-                "value": {
-                  "type": "string"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": false,
-                "default": [],
-                "requires": [],
-                "conflicts": [
-                  "from"
-                ],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "One-line summary for catalog display (sets org.opencontainers.image.description)"
-              },
-              {
-                "id": "keywords",
-                "long": "keywords",
-                "value": {
-                  "type": "string"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": false,
-                "default": [],
-                "requires": [],
-                "conflicts": [
-                  "from"
-                ],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "Comma-separated search keywords (sets sh.ocx.keywords)"
-              },
-              {
-                "id": "identifier",
-                "position": 1,
-                "value": {
-                  "type": "identifier"
-                },
-                "required": true,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": false,
-                "default": [],
-                "requires": [],
-                "conflicts": [],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "The package repository. Tag is ignored; always pushes to __ocx.desc"
-              }
-            ],
-            "groups": [],
-            "commands": []
-          },
-          {
-            "path": [
-              "package",
-              "info"
-            ],
-            "version": 1,
-            "summary": "Deprecated spelling of `ocx package description pull`; removed in 0.7",
-            "hidden": true,
-            "deprecated": {
-              "replacement": "package description pull",
-              "removal": "0.7"
-            },
-            "external_subcommands": false,
-            "output": [
-              {
-                "type": "report",
-                "root": "PackageDescriptions"
-              }
-            ],
-            "args": [
-              {
-                "id": "save_readme",
-                "long": "save-readme",
-                "value": {
-                  "type": "path"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": false,
-                "default": [],
-                "requires": [],
-                "conflicts": [],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "Save the README to this file or directory (single package only)"
-              },
-              {
-                "id": "save_logo",
-                "long": "save-logo",
-                "value": {
-                  "type": "path"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1,
-                  "max": 1
-                },
-                "global": false,
-                "hidden": false,
-                "default": [],
-                "requires": [],
-                "conflicts": [],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "Save the logo to this file or directory (single package only)"
-              },
-              {
-                "id": "packages",
-                "position": 1,
-                "value": {
-                  "type": "identifier"
-                },
-                "required": true,
-                "required_unless": [],
-                "num_args": {
-                  "min": 1
-                },
-                "repeatable": true,
-                "global": false,
-                "hidden": false,
-                "default": [],
-                "requires": [],
-                "conflicts": [],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": "Package repositories to query"
-              }
-            ],
-            "groups": [],
-            "commands": []
           },
           {
             "path": [
@@ -9019,37 +8424,6 @@
                 "trailing_var_arg": false,
                 "stdin_secret": false,
                 "help": "Will cascade rolling releases, ie. pushing 1.2.3 will also update 1.2, 1, etc"
-              },
-              {
-                "id": "deprecated_c",
-                "short": "c",
-                "value": {
-                  "type": "switch"
-                },
-                "required": false,
-                "required_unless": [],
-                "num_args": {
-                  "min": 0,
-                  "max": 0
-                },
-                "global": false,
-                "hidden": true,
-                "deprecated": {
-                  "replacement": "package push --cascade",
-                  "removal": "0.7"
-                },
-                "default": [
-                  "false"
-                ],
-                "requires": [],
-                "conflicts": [],
-                "overrides": [],
-                "require_equals": false,
-                "allow_hyphen_values": false,
-                "last": false,
-                "trailing_var_arg": false,
-                "stdin_secret": false,
-                "help": ""
               },
               {
                 "id": "default",
@@ -13477,409 +12851,6 @@
         "version": 1,
         "summary": "Run a command with the composed environment from the project toolchain",
         "hidden": false,
-        "external_subcommands": false,
-        "output": [
-          {
-            "type": "passthrough"
-          }
-        ],
-        "args": [
-          {
-            "id": "groups",
-            "long": "group",
-            "short": "g",
-            "value": {
-              "type": "string"
-            },
-            "required": false,
-            "required_unless": [],
-            "num_args": {
-              "min": 1,
-              "max": 1
-            },
-            "repeatable": true,
-            "global": false,
-            "hidden": false,
-            "default": [],
-            "requires": [],
-            "conflicts": [],
-            "overrides": [],
-            "require_equals": false,
-            "allow_hyphen_values": false,
-            "last": false,
-            "trailing_var_arg": false,
-            "stdin_secret": false,
-            "help": "Restrict to the named group(s)"
-          },
-          {
-            "id": "isolate",
-            "long": "isolate",
-            "value": {
-              "type": "switch"
-            },
-            "required": false,
-            "required_unless": [],
-            "num_args": {
-              "min": 0,
-              "max": 0
-            },
-            "global": false,
-            "hidden": false,
-            "default": [
-              "false"
-            ],
-            "requires": [],
-            "conflicts": [
-              "clean"
-            ],
-            "overrides": [],
-            "require_equals": false,
-            "allow_hyphen_values": false,
-            "last": false,
-            "trailing_var_arg": false,
-            "stdin_secret": false,
-            "help": "Remove every value OCX applied to the calling environment before composing"
-          },
-          {
-            "id": "clean",
-            "long": "clean",
-            "value": {
-              "type": "switch"
-            },
-            "required": false,
-            "required_unless": [],
-            "num_args": {
-              "min": 0,
-              "max": 0
-            },
-            "global": false,
-            "hidden": false,
-            "default": [
-              "false"
-            ],
-            "requires": [],
-            "conflicts": [
-              "isolate"
-            ],
-            "overrides": [],
-            "require_equals": false,
-            "allow_hyphen_values": false,
-            "last": false,
-            "trailing_var_arg": false,
-            "stdin_secret": false,
-            "help": "Start the child from an empty environment holding only the composed variables (plus `SystemRoot` on Windows)"
-          },
-          {
-            "id": "env",
-            "long": "env",
-            "value": {
-              "type": "string"
-            },
-            "required": false,
-            "required_unless": [],
-            "num_args": {
-              "min": 1,
-              "max": 1
-            },
-            "repeatable": true,
-            "global": false,
-            "hidden": false,
-            "default": [],
-            "requires": [],
-            "conflicts": [],
-            "overrides": [],
-            "require_equals": false,
-            "allow_hyphen_values": false,
-            "last": false,
-            "trailing_var_arg": false,
-            "stdin_secret": false,
-            "help": "Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64"
-          },
-          {
-            "id": "lazy_mode",
-            "long": "lazy-mode",
-            "value": {
-              "type": "choice",
-              "choices": [
-                {
-                  "value": "never",
-                  "hidden": false
-                },
-                {
-                  "value": "always",
-                  "hidden": false
-                }
-              ]
-            },
-            "required": false,
-            "required_unless": [],
-            "num_args": {
-              "min": 1,
-              "max": 1
-            },
-            "global": false,
-            "hidden": false,
-            "default": [],
-            "requires": [],
-            "conflicts": [],
-            "overrides": [],
-            "require_equals": false,
-            "allow_hyphen_values": false,
-            "last": false,
-            "trailing_var_arg": false,
-            "stdin_secret": false,
-            "help": "Control when a package's content downloads: now, or on first use"
-          },
-          {
-            "id": "pinned",
-            "long": "pinned",
-            "value": {
-              "type": "switch"
-            },
-            "required": false,
-            "required_unless": [],
-            "num_args": {
-              "min": 0,
-              "max": 0
-            },
-            "global": false,
-            "hidden": false,
-            "default": [
-              "false"
-            ],
-            "requires": [],
-            "conflicts": [],
-            "overrides": [],
-            "require_equals": false,
-            "allow_hyphen_values": false,
-            "last": false,
-            "trailing_var_arg": false,
-            "stdin_secret": false,
-            "help": "Compose digest paths instead of the toolchain links"
-          },
-          {
-            "id": "no_pinned",
-            "long": "no-pinned",
-            "value": {
-              "type": "switch"
-            },
-            "required": false,
-            "required_unless": [],
-            "num_args": {
-              "min": 0,
-              "max": 0
-            },
-            "global": false,
-            "hidden": false,
-            "default": [
-              "false"
-            ],
-            "requires": [],
-            "conflicts": [],
-            "overrides": [],
-            "require_equals": false,
-            "allow_hyphen_values": false,
-            "last": false,
-            "trailing_var_arg": false,
-            "stdin_secret": false,
-            "help": "Compose through the toolchain links instead of digest paths"
-          },
-          {
-            "id": "dir",
-            "long": "records-dir",
-            "value": {
-              "type": "path"
-            },
-            "required": false,
-            "required_unless": [],
-            "num_args": {
-              "min": 1,
-              "max": 1
-            },
-            "global": false,
-            "hidden": false,
-            "default": [],
-            "requires": [],
-            "conflicts": [],
-            "overrides": [],
-            "require_equals": false,
-            "allow_hyphen_values": false,
-            "last": false,
-            "trailing_var_arg": false,
-            "stdin_secret": false,
-            "help": "Directory to write this invocation's execution record into"
-          },
-          {
-            "id": "name",
-            "long": "records-name",
-            "value": {
-              "type": "string"
-            },
-            "required": false,
-            "required_unless": [],
-            "num_args": {
-              "min": 1,
-              "max": 1
-            },
-            "global": false,
-            "hidden": false,
-            "default": [],
-            "requires": [],
-            "conflicts": [],
-            "overrides": [],
-            "require_equals": false,
-            "allow_hyphen_values": false,
-            "last": false,
-            "trailing_var_arg": false,
-            "stdin_secret": false,
-            "help": "Filename template for the record, e.g. `{time}-{host}-{pid}.json`"
-          },
-          {
-            "id": "with",
-            "long": "with",
-            "value": {
-              "type": "identifier"
-            },
-            "required": false,
-            "required_unless": [],
-            "num_args": {
-              "min": 1,
-              "max": 1
-            },
-            "repeatable": true,
-            "global": false,
-            "hidden": false,
-            "default": [],
-            "requires": [],
-            "conflicts": [],
-            "overrides": [],
-            "require_equals": false,
-            "allow_hyphen_values": false,
-            "last": false,
-            "trailing_var_arg": false,
-            "stdin_secret": false,
-            "help": "Add a package that `ocx.toml` does not pin to the composed environment"
-          },
-          {
-            "id": "consent",
-            "long": "consent",
-            "value": {
-              "type": "switch"
-            },
-            "required": false,
-            "required_unless": [],
-            "num_args": {
-              "min": 0,
-              "max": 0
-            },
-            "global": false,
-            "hidden": false,
-            "default": [
-              "false"
-            ],
-            "requires": [],
-            "conflicts": [],
-            "overrides": [],
-            "require_equals": false,
-            "allow_hyphen_values": false,
-            "last": false,
-            "trailing_var_arg": false,
-            "stdin_secret": false,
-            "help": "Record a consent stamp (the default unless OCX_NO_CONSENT is set)"
-          },
-          {
-            "id": "no_consent",
-            "long": "no-consent",
-            "value": {
-              "type": "switch"
-            },
-            "required": false,
-            "required_unless": [],
-            "num_args": {
-              "min": 0,
-              "max": 0
-            },
-            "global": false,
-            "hidden": false,
-            "default": [
-              "false"
-            ],
-            "requires": [],
-            "conflicts": [],
-            "overrides": [],
-            "require_equals": false,
-            "allow_hyphen_values": false,
-            "last": false,
-            "trailing_var_arg": false,
-            "stdin_secret": false,
-            "help": "Run without consenting to this project's shell activation"
-          },
-          {
-            "id": "names",
-            "position": 1,
-            "value": {
-              "type": "string"
-            },
-            "required": false,
-            "required_unless": [],
-            "num_args": {
-              "min": 0
-            },
-            "repeatable": true,
-            "global": false,
-            "hidden": false,
-            "default": [],
-            "requires": [],
-            "conflicts": [],
-            "overrides": [],
-            "require_equals": false,
-            "allow_hyphen_values": false,
-            "last": false,
-            "trailing_var_arg": false,
-            "value_terminator": "--",
-            "stdin_secret": false,
-            "help": "Binding names to compose into the child env. Each name must resolve unambiguously inside the selected scope. Only the named tools are resolved to a host leaf, so an unrelated tool in scope that ships no leaf for this host does not block the run. An empty list means \"every binding in scope\"; then every tool must resolve"
-          },
-          {
-            "id": "argv",
-            "position": 2,
-            "value": {
-              "type": "string"
-            },
-            "required": true,
-            "required_unless": [],
-            "num_args": {
-              "min": 1
-            },
-            "repeatable": true,
-            "global": false,
-            "hidden": false,
-            "default": [],
-            "requires": [],
-            "conflicts": [],
-            "overrides": [],
-            "require_equals": false,
-            "allow_hyphen_values": true,
-            "last": true,
-            "trailing_var_arg": false,
-            "stdin_secret": false,
-            "help": "Command to execute, with arguments. The command runs with the composed package env. `--` is mandatory and at least one argv token is required"
-          }
-        ],
-        "groups": [],
-        "commands": []
-      },
-      {
-        "path": [
-          "run"
-        ],
-        "version": 1,
-        "summary": "Deprecated spelling of `ocx exec`; removed in 0.7",
-        "hidden": true,
-        "deprecated": {
-          "replacement": "exec",
-          "removal": "0.7"
-        },
         "external_subcommands": false,
         "output": [
           {

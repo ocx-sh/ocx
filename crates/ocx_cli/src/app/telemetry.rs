@@ -40,7 +40,6 @@ pub fn class(leaf: Option<Leaf>, shell_flag: bool) -> Class {
     };
     match leaf {
         Leaf::Exec
-        | Leaf::Run
         | Leaf::PackageExec
         | Leaf::LauncherExec
         | Leaf::LauncherShim
@@ -83,13 +82,11 @@ pub fn class(leaf: Option<Leaf>, shell_flag: bool) -> Class {
         | Leaf::PackageCopy
         | Leaf::PackageCreate
         | Leaf::PackageDeps
-        | Leaf::PackageDescribe
         | Leaf::PackageDescriptionPull
         | Leaf::PackageDescriptionPush
         | Leaf::PackageDeselect
         | Leaf::PackageExport
         | Leaf::PackageImport
-        | Leaf::PackageInfo
         | Leaf::PackageInspect
         | Leaf::PackageInstall
         | Leaf::PackagePrune
@@ -361,7 +358,6 @@ mod tests {
     /// ocx itself, so they never export.
     const NEVER: &[Leaf] = &[
         Leaf::Exec,
-        Leaf::Run,
         Leaf::PackageExec,
         Leaf::LauncherExec,
         Leaf::LauncherShim,

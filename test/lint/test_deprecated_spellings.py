@@ -1,41 +1,20 @@
-"""Repo-wide structural check for every spelling the deprecation window retires.
+"""Repo-wide structural check for every spelling a deprecation window retires.
 
-Three kinds of spelling are retired at once, and all are swept here:
+Nothing in this repository may keep *using* an old spelling: ocx would otherwise
+instruct an operator to run a form ocx itself warns about, and at the removal
+release a form that does not exist.  The spellings are read from the published
+``cli.json``, so the Rust side is the single authority:
 
-* the renamed **flag** (C-062) — ``ocx package announce`` took ``--package
-  <PACKAGE>`` until the positional replaced it;
-* every renamed **command** and **flag**, read out of the ``deprecated`` field of
-  the published ``cli.json`` so the Rust side is the single authority;
-* every renamed **environment variable**, out of the in-window ``retired`` rows
-  beside it, stale wherever a whole token names it outside a declaring file.
+* a renamed **command** or **flag**, out of the ``deprecated`` object on a command
+  or an argument;
+* a renamed **environment variable**, out of the ``retired`` rows whose ``status``
+  is ``window``, stale wherever a whole token names it outside a declaring file.
 
-Nothing in this repository may keep *using* an old spelling — ocx would
-otherwise instruct an operator to run a form ocx itself warns about, and at the
-removal release a form that does not exist.
+No spelling is in flight, so every table here is empty and the sweep has nothing to
+find.  It re-arms by itself when ``cli.json`` publishes a row.
 
-The flag half's contract is C-062, quoted verbatim rather than paraphrased,
-because a check whose predicate is restated in the author's own words gets
-written to whatever makes it green:
-
-    **The predicate, stated so the check cannot be written green.**
-    "Invocation" means a *rendered ``ocx package announce`` command line
-    carrying ``--package``* -- which exempts prose that discusses the flag
-    (``test/manual/announce-e2e/CLAIM.md``) and the one explanatory comment in
-    ``crates/ocx_cli/src/command/package_cascade_repair.rs``, and catches
-    format strings, shell scripts, YAML and markdown code fences alike.  Scope
-    is **repo-wide**, excluding ``.git``, ``target``, ``external``,
-    ``.agents``, ``node_modules``, ``website/dist`` (build output,
-    gitignored) and ``.claude/artifacts/**`` + ``.claude/state/**``
-    (historical records that must not be rewritten).  Exactly one dedicated
-    test retains the hidden ``--package`` form and is the check's sole allowed
-    hit.  The check is **red-proved by adding a tenth invocation to a scratch
-    file and observing it fail**, then removing it.
-
-C-062 enumerated its exclusions as directory names because it was written
-against an ``os.walk``.  That walk is gone -- see :func:`_scan_files` -- and
-with it every exclusion but one: the file list now comes from git, so
-``.gitignore`` maintains the set and no future cache directory can re-enter
-scope by nobody having thought of it.
+The file list comes from git (:func:`_scan_files`), so ``.gitignore`` maintains the
+set and no future cache directory can re-enter scope by nobody having thought of it.
 
 Three renderings of "a rendered command line" exist in this tree, and the check
 decides each one mechanically -- see :data:`_SPELLED_RE`, :data:`_ARGV_RE` and
@@ -87,20 +66,15 @@ SOLE_ALLOWED_HIT: dict[str, Path] = {
     # Keyed by spelling, because each deprecated form needs its own positive
     # control: one exemption vouching for a different spelling's sweep would
     # make that sweep's green indistinguishable from a check that never ran.
-    "--package": PROJECT_ROOT / "test" / "tests" / "test_announce.py",
 }
 """Spelling -> the one dedicated test that retains it (C-062).
 
-``test_announce.py::test_deprecated_package_flag_warns_once_on_stderr_only``
-invokes the deprecated flag for real, because the deprecation window's own
-behaviour -- it still executes, it warns once, the notice never reaches
-stdout -- has no other way to be observed.
+Empty: no spelling is in a deprecation window, so no behavioural test invokes one.
+A new window row whose old spelling must survive in one dedicated test gets its entry here.
 
-**A rename with no dedicated behavioural test gets no entry.** None of the
-renamed commands has one today, so none is exempt anywhere, and the sweep over
-them is a plain negative.  Adding an entry here is how a future behavioural
-test declares itself; adding one without such a test would hand a stray
-invocation a permanent hiding place.
+**A rename with no dedicated behavioural test gets no entry.** Adding an entry
+here is how a future behavioural test declares itself; adding one without such a
+test would hand a stray invocation a permanent hiding place.
 """
 
 # Held on two lines, and every pattern below is assembled from them with
@@ -124,6 +98,10 @@ def _published_cli() -> dict[str, Any]:
     document = json.loads(_CLI_JSON.read_text(encoding="utf-8"))
     assert document["root"]["commands"], "cli.json lists no commands, so the sweep has no input"
     assert "retired" in document, "cli.json has no `retired` key, so the environment sweep has no input"
+    # Rows are never deleted, so an empty list means the reader lost the key's contents.
+    assert document["retired"], "cli.json `retired` is empty, so the environment sweep read nothing"
+    statuses = {row.get("status") for row in document["retired"]}
+    assert statuses <= {"window", "removed"}, f"cli.json `retired` rows carry an unknown status: {statuses}"
     return document
 
 
@@ -134,14 +112,16 @@ def renamed_spellings() -> tuple[tuple[str, str], ...]:
     argument, rather than restated: the Rust rows are the single authority, and a rename
     that opens a window cannot be forgotten on this side.  A flag's old spelling is its
     command path plus the spelling as typed (``package push -c``), its new one the
-    published ``replacement``.  The Rust side guards its own half --
-    ``deprecated::tests`` count the dispatch sites against the rows -- so the two halves
-    together close the loop from "a command warns" to "no invocation of it survives".
+    published ``replacement``.
     """
     commands: list[tuple[str, str]] = []
     flags: list[tuple[str, str]] = []
 
+    visited = 0
+
     def walk(command: dict[str, Any]) -> None:
+        nonlocal visited
+        visited += 1
         path = command["path"]
         if "deprecated" in command:
             commands.append((" ".join(path), command["deprecated"]["replacement"]))
@@ -152,7 +132,13 @@ def renamed_spellings() -> tuple[tuple[str, str], ...]:
         for sub in command["commands"]:
             walk(sub)
 
-    walk(_published_cli()["root"])
+    root = _published_cli()["root"]
+    walk(root)
+    # The walk must reach below the top level, or a changed document shape reads as "nothing deprecated".
+    top = root["commands"]
+    assert visited >= 1 + len(top), "the command walk skipped top-level commands"
+    if any(command["commands"] for command in top):
+        assert visited > 1 + len(top), "the command walk never descended into a subcommand"
     return (*commands, *flags)
 
 
@@ -189,51 +175,11 @@ Beyond the registry rows, these are the generated reference page and SDK table r
 them, and the spawn conformance case that fixes which inherited variables pass through to the child.
 """
 
-ENV_FROZEN_BODIES: dict[str, frozenset[Path]] = {
-    "OCX_GLOBAL": frozenset(
-        {
-            PROJECT_ROOT / "crates" / "ocx_package_manager" / "src" / "launcher" / "body.rs",
-            PROJECT_ROOT / "crates" / "ocx_package_manager" / "src" / "tasks" / "render_toolchain.rs",
-            PROJECT_ROOT / "crates" / "ocx_shim" / "src" / "main.rs",
-            PROJECT_ROOT / "crates" / "ocx_shim" / "src" / "core.rs",
-            PROJECT_ROOT / "crates" / "ocx_shim" / "tests" / "direct_launch.rs",
-            PROJECT_ROOT / "crates" / "ocx_config" / "src" / "env.rs",
-            PROJECT_ROOT / "crates" / "ocx_package" / "src" / "metadata" / "env" / "apply.rs",
-            PROJECT_ROOT / "crates" / "ocx_package_manager" / "src" / "launcher" / "env_tests.rs",
-            PROJECT_ROOT / "test" / "src" / "launcher_fixtures.py",
-            PROJECT_ROOT / "test" / "tests" / "test_launcher_exec.py",
-            PROJECT_ROOT / "test" / "tests" / "test_lazy_loading.py",
-            PROJECT_ROOT / "test" / "tests" / "test_toolchain_cli.py",
-            PROJECT_ROOT / "test" / "tests" / "data" / "exec_env" / "v0.6.5" / "trampoline.sh.in",
-            PROJECT_ROOT / "website" / "src" / "content" / "docs" / "explanation" / "toolchain-activation.mdx",
-        }
-    ),
-}
-"""Per spelling, the files that keep it on purpose.
+ENV_FROZEN_BODIES: dict[str, frozenset[Path]] = {}
+"""Per in-window spelling, the files that keep it on purpose; a window row adds its entry here."""
 
-Published trampoline bodies are frozen, and the Windows shim strips the withdrawn
-``OCX_GLOBAL`` from the environment it hands a child, so both must keep naming it. The
-config, metadata and launcher tests, the launcher acceptance modules that export it to see the
-launcher delete it from the child, and the acceptance fixture build those frozen
-bodies byte for byte (the v0.6.5 trampoline is a verbatim copy of the published one), and the
-toolchain-activation page prints one.
-"""
-
-ENV_IGNORED_PROOFS: dict[str, tuple[Path, ...]] = {
-    "OCX_GLOBAL": (
-        PROJECT_ROOT / "test" / "tests" / "test_global_toolchain.py",
-        PROJECT_ROOT / "test" / "tests" / "test_project_config_home_walk.py",
-        PROJECT_ROOT / "test" / "tests" / "test_trampoline_exec.py",
-        PROJECT_ROOT / "test" / "tests" / "test_hardening_input.py",
-        PROJECT_ROOT / "crates" / "ocx_cli" / "src" / "app" / "context_options.rs",
-    ),
-}
-"""Per withdrawn spelling, the tests that export it to prove it is ignored.
-
-A withdrawn variable selects nothing, so the only way to show that is to set it and watch
-nothing happen. The first entry is also the sweep's positive control for the spelling,
-standing in for :data:`ENV_WINDOW_TEST`, which an honoured-and-warned rename uses.
-"""
+ENV_IGNORED_PROOFS: dict[str, tuple[Path, ...]] = {}
+"""Per withdrawn spelling, the tests that export it to prove it is ignored; the first is the sweep's control."""
 
 ENV_WINDOW_TEST: Path = PROJECT_ROOT / "test" / "tests" / "test_env_contract.py"
 """The acceptance module that sets every old environment spelling for real.

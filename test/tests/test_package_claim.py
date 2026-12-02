@@ -2288,9 +2288,7 @@ def test_announce_unclaimed_package_exits_79(
     rules out the confusion the pair exists to prevent, and an exit-code-only
     row would pass for either.
 
-    **Written in the post-WP-15 grammar**: the package is a POSITIONAL. The
-    deprecated `--package` form is deliberately absent — it would be a
-    hundredth in-repository invocation that WP-18's repo-wide check reds on.
+    The package is a POSITIONAL; `--package` no longer exists.
 
     Mutation: reclassify `UnclaimedPackage` as a data error — the code moves
     off 79.

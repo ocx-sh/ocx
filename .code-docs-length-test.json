@@ -40,7 +40,6 @@
   "crates/ocx_cli/src/app/seam.rs": 12,
   "crates/ocx_cli/src/command.rs": 38,
   "crates/ocx_cli/src/command/config_test.rs": 13,
-  "crates/ocx_cli/src/command/deprecated.rs": 19,
   "crates/ocx_cli/src/command/index_catalog.rs": 24,
   "crates/ocx_cli/src/command/index_common.rs": 42,
   "crates/ocx_cli/src/command/index_regenerate.rs": 39,

@@ -18,7 +18,7 @@ mod tests;
 mod vars;
 
 pub use reference::{MAX_REFERENCED_SECRET_BYTES, ReferenceError, SecretReference};
-pub use retired::{Change, REMOVAL_RELEASE, RETIRED, Release, Replacement, Retired, Status, retired_hits};
+pub use retired::{Change, RETIRED, Release, Replacement, Retired, Status, retired_hits};
 pub use vars::*;
 
 /// One declared environment variable.

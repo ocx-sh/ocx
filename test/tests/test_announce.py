@@ -1906,24 +1906,16 @@ def test_an_empty_ocx_variable_falls_through_to_the_job_token_rung(
     )
 
 
-# ── the `--package` deprecation window (C-062, S-034) ──────────────────────
+# ── the package positional (C-062) ─────────────────────────────────────────
 
 
 def test_announce_accepts_the_positional_package(
     ocx: OcxRunner, fake_forge: FakeForge, unique_repo: str, tmp_path: Path
 ) -> None:
-    """C-062: the positional is the canonical spelling, and a run that uses it
-    says nothing about the deprecation.
+    """C-062: the package is the positional, and a run that names it succeeds
+    with a report naming that package and no notice on stderr.
 
-    The negative half is what makes the sibling below discriminating. A notice
-    emitted unconditionally satisfies `"positional" in stderr` on the deprecated
-    form just as well, while telling every caller of the canonical form to
-    migrate to the form they are already using — a state no exit code shows.
-
-    Red at the stub: `selected_package` is `unimplemented!()`, so the process
-    panics before it reports (exit 101, empty stdout).
-    Mutation once implemented: warn unconditionally instead of only on the
-    `package_flag` arm; the stderr assertion reds.
+    Mutation: warn unconditionally; the stderr assertion reds.
     """
     make_package(ocx, unique_repo, "1.0.0", tmp_path, cascade=False)
     package = f"acme/{unique_repo}"
@@ -1938,69 +1930,3 @@ def test_announce_accepts_the_positional_package(
     assert "positional" not in result.stderr, (
         f"the canonical spelling has nothing to warn about: {result.stderr}"
     )
-
-
-def test_deprecated_package_flag_warns_once_on_stderr_only(
-    ocx: OcxRunner, fake_forge: FakeForge, unique_repo: str, tmp_path: Path
-) -> None:
-    """S-034 / DX-69: `--package` still works, warns **once**, on stderr, and
-    leaves stdout a parseable JSON report.
-
-    The half of `announce_warning_never_reaches_stdout` that no Rust test can
-    reach: `Printer` writes the real streams and `Cell` exposes no text, so a
-    unit test observes neither channel. The mechanism is already proved in both
-    directions at `test_tag_reserved.py:131,137`, where a `ui().warn` lands on
-    stderr while `json.loads(result.stdout)` succeeds in the same run — this is
-    that shape, applied to the deprecation notice.
-
-    "Once" is the assertion a single process **can** carry: the merge of the two
-    arg ids happens at the head of `execute`, and moving it into an accessor
-    that `execute` calls at each of its reads would warn twice.
-
-    Red at the stub: `selected_package` is `unimplemented!()`, so the process
-    panics and stdout is not JSON at all.
-    Mutation once implemented: route the notice through `data.print_hint`
-    (the stdout halves red); merge the two ids in an accessor and call it at both
-    read sites (the count reds at 2).
-    """
-    make_package(ocx, unique_repo, "1.0.0", tmp_path, cascade=False)
-    package = f"acme/{unique_repo}"
-    physical = f"oci://{ocx.registry}/{unique_repo}"
-    seed_empty_root(fake_forge, package, physical)
-    configure_trusted_hosts(ocx, ocx.registry, [registry_host(ocx.registry)])
-
-    result = announce(ocx, fake_forge, "--package", package, "--tags", "1.0.0", "--output", str(tmp_path / "out"))
-
-    assert result.returncode == 0, f"the deprecated spelling still executes: {result.stderr}"
-    report = json.loads(result.stdout)
-    assert report["package"] == package, "stdout carries the report, and only the report"
-    assert "--package" not in result.stdout, f"the notice must not reach stdout: {result.stdout}"
-    assert result.stderr.count("positional") == 1, (
-        f"the notice fires exactly once, naming the form that replaces the flag: {result.stderr}"
-    )
-    assert "0.7" in result.stderr, f"the notice names the release that removes the flag: {result.stderr}"
-
-
-def test_deprecated_out_flag_warns_once_and_keeps_stdout(
-    ocx: OcxRunner, fake_forge: FakeForge, unique_repo: str, tmp_path: Path
-) -> None:
-    """The renamed `--out` still writes the entry, warns once on stderr naming
-    its replacement and the removal release, and prints the report `--output`
-    prints.
-
-    Mutation: drop the `warn_renamed_flags` call (the count reds at 0), or warn
-    through the report printer (the stdout equality reds).
-    """
-    make_package(ocx, unique_repo, "1.0.0", tmp_path, cascade=False)
-    package = f"acme/{unique_repo}"
-    seed_empty_root(fake_forge, package, f"oci://{ocx.registry}/{unique_repo}")
-    configure_trusted_hosts(ocx, ocx.registry, [registry_host(ocx.registry)])
-
-    current = announce(ocx, fake_forge, "--tags", "1.0.0", "--output", str(tmp_path / "current"), package)
-    old = announce(ocx, fake_forge, "--tags", "1.0.0", "--out", str(tmp_path / "old"), package)
-
-    assert json.loads(old.stdout) == json.loads(current.stdout), "the old spelling changes nothing on stdout"
-    assert (tmp_path / "old" / "p" / f"{package}.json").is_file(), "the old spelling still writes the entry"
-    assert old.stderr.count("is renamed to") == 1, f"one warning, once: {old.stderr}"
-    assert "--output" in old.stderr and "0.7" in old.stderr, f"names the replacement and the release: {old.stderr}"
-    assert "is renamed to" not in current.stderr, f"the current spelling warns about nothing: {current.stderr}"
