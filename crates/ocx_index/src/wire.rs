@@ -140,6 +140,8 @@ pub struct CatalogDocument {
 }
 
 /// RFC 3339 with whole seconds and a `Z` suffix, the one spelling the signed bytes carry.
+///
+/// The read is copied in `ocx_sign`'s `detached.rs` (`expires_rfc3339`); keep the two in step.
 mod expires_rfc3339 {
     use chrono::{DateTime, SecondsFormat, Utc};
     use serde::{Deserialize, Deserializer, Serializer};
@@ -192,6 +194,17 @@ impl CatalogDocument {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Mirrors `ocx_sign`'s `detached.rs` test of the same name: the two `expires` reads must agree.
+    #[test]
+    fn expires_accepts_and_refuses_the_same_rfc3339_forms_as_the_sign_crate() {
+        let read = |text: &str| {
+            serde_json::from_str::<CatalogDocument>(&format!(r#"{{"format_version":1,"expires":"{text}"}}"#))
+        };
+        let accepted = read("2026-06-01T02:00:00+02:00").expect("an offset form parses");
+        assert_eq!(accepted.expires, "2026-06-01T00:00:00Z".parse().ok());
+        assert!(read("tomorrow").is_err());
+    }
 
     // ── IndexFormatConfig (config.json) ───────────────────────────────────
 

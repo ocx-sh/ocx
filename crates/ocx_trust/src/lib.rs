@@ -16,11 +16,13 @@ use serde::{Deserialize, Serialize};
 use key_ref::MAX_KEY_PEM_BYTES;
 
 pub mod claims;
+pub mod index_signers;
 pub mod instance;
 pub mod key_ref;
 pub mod publishers;
 
 pub use claims::{ClaimEncoding, ClaimKeyError, ClaimSelector, CompiledClaim};
+pub use index_signers::{OCX_SH_REGISTRY, built_in_index_publishers};
 pub use instance::{
     PUBLIC_AUTHORITY, PUBLIC_FULCIO_URL, PUBLIC_REKOR_URL, SigstoreAuthority, SigstoreAuthorityError, SigstoreInstance,
     SigstoreInstances,
