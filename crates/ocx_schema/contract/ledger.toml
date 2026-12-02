@@ -348,3 +348,10 @@ subjects = ["InspectReport"]
 rule = "doc"
 pointer = "/$defs/SurfaceOut/properties/env"
 reason = "reworded: the rows name their package and carry the author's value text since the additive package and value fields; the rows' meaning is unchanged"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G13"
+pointer = "/env/11"
+reason = "OCX_GLOBAL, withdrawn in favour of the --global flag, is no longer a declared variable; a set value is ignored"

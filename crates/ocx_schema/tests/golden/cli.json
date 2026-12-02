@@ -16302,16 +16302,6 @@
       "on_invalid": "error"
     },
     {
-      "name": "OCX_GLOBAL",
-      "value": "bool",
-      "visibility": "public",
-      "summary": " Withdrawn — no longer read; pass `--global` instead.",
-      "secret": false,
-      "accepts_reference": false,
-      "propagation": "user_input",
-      "on_invalid": "default"
-    },
-    {
       "name": "OCX_INDEX",
       "value": "path",
       "visibility": "public",
@@ -17729,13 +17719,6 @@
       "replacement": "OCX_LOG_LEVEL",
       "change": "rename",
       "status": "removed"
-    },
-    {
-      "name": "OCX_GLOBAL",
-      "replacement": "--global",
-      "change": "withdrawn",
-      "status": "window",
-      "removal": "0.7.0"
     }
   ]
 }

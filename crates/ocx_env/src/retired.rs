@@ -108,14 +108,6 @@ pub static RETIRED: &[Retired] = &[
         change: Change::Rename,
         status: Status::Removed,
     },
-    Retired {
-        name: "OCX_GLOBAL",
-        replacement: Replacement::Flag("--global"),
-        change: Change::Withdrawn,
-        status: Status::Window {
-            removal: REMOVAL_RELEASE,
-        },
-    },
 ];
 
 /// The [`RETIRED`] entries `env` uses: a retired name that is set, or a retired value spelling that is set.
@@ -198,29 +190,6 @@ mod tests {
             change: Change::Rename,
             status,
         }
-    }
-
-    #[test]
-    fn a_set_ocx_global_is_one_withdrawn_hit_naming_the_flag() {
-        let env = overrides::lock();
-        env.set(&crate::OCX_GLOBAL, "1");
-        let found = retired_hits(&crate::snapshot());
-        let global: Vec<_> = found.iter().filter(|entry| entry.name == "OCX_GLOBAL").collect();
-        assert_eq!(global.len(), 1);
-        assert_eq!(global[0].change, Change::Withdrawn);
-        assert_eq!(global[0].replacement.name(), "--global");
-        assert_eq!(
-            global[0].status,
-            Status::Window {
-                removal: REMOVAL_RELEASE
-            }
-        );
-        env.remove(&crate::OCX_GLOBAL);
-        assert!(
-            retired_hits(&crate::snapshot())
-                .iter()
-                .all(|entry| entry.name != "OCX_GLOBAL")
-        );
     }
 
     #[test]

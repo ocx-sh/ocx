@@ -108,12 +108,6 @@ crate::env_vars! {
     /// Set it in a pipeline or image, not an interactive profile: exported globally, growing a lock
     /// past the stamped sources leaves the project inert.
     pub OCX_NO_CONSENT: Bool, Public, on_invalid = Error, propagation = UserInput;
-    /// Withdrawn — no longer read; pass `--global` instead.
-    ///
-    /// A set value is never honoured. Each process prints one notice naming `--global` and carries
-    /// on, so a leaked environment keeps working. The name stays declared until 0.7 only as the
-    /// target of that notice.
-    pub OCX_GLOBAL: Bool, Public, propagation = UserInput;
     /// Path to the local index directory. Mirrors `--index`.
     ///
     /// Swaps the whole local index collection (default `$OCX_HOME/index/`) for a shipped one, never
