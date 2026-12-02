@@ -36,6 +36,7 @@ const PUBLISHED = [
   'project-lock/v4.json',
   'project/v1.json',
   'reports/v1.json',
+  'vendor-manifest/v2.json',
 ];
 const REQUIRE_DIST = process.env.WEBSITE_REQUIRE_DIST === '1';
 
