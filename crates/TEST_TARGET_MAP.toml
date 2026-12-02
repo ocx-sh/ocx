@@ -271,7 +271,7 @@ cases = 35
 [[target]]
 label = "//crates/ocx_setup:ocx_setup_test"
 crate = "ocx_setup"
-cases = 247
+cases = 237
 
 [[target]]
 label = "//crates/ocx_shell:ocx_shell_test"
