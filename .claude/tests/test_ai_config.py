@@ -2208,11 +2208,8 @@ class TestSubsystemCliCommandsTableCoverage:
         "index_common",
         "package_cascade",
         # `package_description.rs` = the nested `package description`
-        # dispatcher, whose two leaves are documented individually;
-        # `deprecated.rs` = the 0.6 deprecated-spelling warnings (deleted
-        # whole in 0.7), not a command.
+        # dispatcher, whose two leaves are documented individually.
         "package_description",
-        "deprecated",
         # `package_sign_common.rs` = shared OIDC/signing helpers for
         # `package sign` and `package attest` (not a command).
         "package_sign_common",

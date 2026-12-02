@@ -70,7 +70,7 @@ Each rule names the lint that enforces it. A rule with no lint is held by the se
 - Does this change what an existing value, field or description *means* under the same name? Then it is a `semantic` ledger entry and a bumped version, not an edit. A version above 1 on an item the baseline does not hold needs a ledger entry that lists it. An `OCX_*` variable is the exception, next item.
 - Does it change what an `OCX_*` variable's value means? Move the `cli.json` field that carries the change (`value`, `choices`, `on_invalid`, `secret`, `accepts_reference`, `propagation`, or a reworded `summary` (ungated)), and write a `!` commit subject that names the variable and the new reading. Write no ledger entry: a variable has no version, and the gate sees only G13 and G14. If no field moves, stop: that is the ADR § Env contract revisit condition.
 - Does it add an enum value or union variant? Additive, but every success check on it must still fail closed.
-- Does it rename or remove a flag, env name, slug or field? It is a break: the retired name goes into the registry, and an in-flight spelling into `deprecated.rs`.
+- Does it rename or remove a flag, env name, slug or field? It is a break: the retired name goes into the registry, and a spelling kept alive for a window into `command/deprecated.rs`, which exists only while a window is open. A retired env name stays in `RETIRED` permanently, as `Removed` once its window closes.
 - Does it add an exit code or an `error.kind`? Cite the row of `adr_exit_code_taxonomy.md` for its new next action; a feature is a slug, not a code.
 
 ## Override of the vendored exit-code rows

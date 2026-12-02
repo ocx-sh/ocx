@@ -149,6 +149,8 @@ task release:tag
 
 The gate runs before any file is touched, so a refused release leaves the tree as it was. `.claude/tests/test_hooks.py::TestReleasePrepareGuard` holds the order and each hook's body against the rendered `task --dry release:prepare`; a renamed hook, a verify hook that runs the suite and a gate without its provenance step or with a pre-bump readiness call each turn it red.
 
+After the tag exists, `task contract:rotate TAG=vX.Y.Z` rotates the contract baseline and clears the ledger.
+
 After the dispatch, CI takes over: readiness gate → stamped build → provenance scan → sign and publish to the registry → tag and GitHub Release → announce → docker and sdkgen publish.
 
 ### Recovery: publish green, a later job red
@@ -167,4 +169,4 @@ Afterwards check: git tag, GitHub release, index row, and the post jobs.
 
 ### Version Between Releases
 
-Between releases, `Cargo.toml` retains version from last `release:prepare` run. The task computes the correct next version from commit history via `git-cliff --bumped-version` at release time (or takes `VERSION=`). No automated post-release version bump — `release:prepare` = single versioning mechanism.
+Between releases, `Cargo.toml` normally retains version from last `release:prepare` run. Main may also carry the next version ahead of its tag when a change needs it (the contract gate lets a hidden deprecated entry leave only once the crate version reaches its removal release). Then all four version files move together (`Cargo.toml`, `Cargo.lock`, `MODULE.bazel`, `bazel/release/version.bzl`; `bazel:pin:check` holds them equal), canary builds are named after the next version and still sort below its release, and the release runs `task release:prepare VERSION=<that version>`, whose bump hook is then a no-op. The task computes the correct next version from commit history via `git-cliff --bumped-version` at release time (or takes `VERSION=`). No automated post-release version bump — `release:prepare` = single versioning mechanism.

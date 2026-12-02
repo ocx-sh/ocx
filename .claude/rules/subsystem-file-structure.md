@@ -107,7 +107,7 @@ deleted" above.
 | `state/projects/<key>/render_stamp.v2.json` | **Per-project toolchain render stamp** (C-003, D-V13; v2, `RenderStampV2`) — beside the consent stamp, same `<key>` derivation, same deletable-at-any-time lifetime, swept by the same `state/projects/<key>/` sweep. Carries `home`, a tagged `scope` (`project` with the canonical project dir, or `global`), `shell_dir` and `previous_shell_dir` (the two render directories `ocx clean` keeps), `fingerprint` (`render_fingerprint`, 64 hex), `generation`, the exposed name set and a bin fingerprint over `shells/<shell_dir>/bin` (records included). No field is `Option`-shaped and none covers mtime — a dropped key is a deserialize error, which reads as absent. A v1 `render_stamp.json` an older release wrote is read by the prompt gate and never written. |
 | `state/render_stamp.v2.json` | **Global toolchain render stamp** — `StateStore::global_render_stamp_v2_file()`, directly under `state/` and never under `projects/<key>/`: `consent::record_in` refuses to stamp `$OCX_HOME` at all (A-44), and `ocx clean` classifies a `state/projects/<key>/` whose stamp records `$OCX_HOME` as `SweepReason::OcxHome` and removes the whole directory, which would delete the global stamp on every sweep. |
 
-`$OCX_HOME/projects.json` and `$OCX_HOME/.projects.lock` from the prior JSON ledger are obsolete — safe to delete. `ocx clean` removes them opportunistically with a single debug log if encountered.
+`$OCX_HOME/projects.json` and `$OCX_HOME/.projects.lock` from the prior JSON ledger are obsolete — safe to delete by hand; `ocx clean` leaves them alone.
 
 ## Ten Stores
 
