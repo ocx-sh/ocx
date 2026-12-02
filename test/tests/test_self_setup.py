@@ -16,8 +16,8 @@ hard order (bootstrap FIRST, then shims, then profiles):
 
 Re-running is safe: an unchanged setup is a no-op; a stale ocx-authored fence
 is rewritten (format-upgrade); a fence the user edited is reported dirty and
-left untouched (exit 81) unless ``--force`` is passed; a legacy
-``# BEGIN ocx`` block is migrated to the v1 fence.
+left untouched (exit 81) unless ``--force`` is passed; a
+``# BEGIN ocx`` block written before 0.3.6 is no ocx footprint at all and is left as it is.
 
 Test isolation: each test seeds a pre-placed candidate binary under the
 isolated ``OCX_HOME`` so the offline bootstrap resolves ``already_present`` and
@@ -437,36 +437,31 @@ def test_setup_force_rewrites_dirty_block(ocx: OcxRunner, tmp_path: Path) -> Non
 
 
 # ---------------------------------------------------------------------------
-# Legacy migration: # BEGIN ocx / # END ocx -> v1 fence
+# An old # BEGIN ocx / # END ocx block is not migrated
 # ---------------------------------------------------------------------------
 
 
-def test_setup_migrates_legacy_block(ocx: OcxRunner, tmp_path: Path) -> None:
-    """A legacy ``# BEGIN ocx`` / ``# END ocx`` block is migrated to the v1 fence.
+def test_setup_leaves_an_old_begin_end_block_and_appends_the_fence(ocx: OcxRunner, tmp_path: Path) -> None:
+    """A ``# BEGIN ocx`` / ``# END ocx`` block written before 0.3.6 stays byte-for-byte.
 
-    The legacy block (written by the now-deleted installer scaffold) is stripped
-    and replaced with the versioned, content-hashed v1 fence in one pass; user
-    content outside the block survives. Status ``migrated``, exit 0.
+    Setup no longer recognises it: the current v1 fence is appended after it
+    and the run reports ``completed``.
     """
     _seed_candidate(ocx)
     profile = tmp_path / "profile"
-    profile.write_text(
-        '# header\n# BEGIN ocx\n. "$OCX_HOME/env.sh"\n# END ocx\nexport KEEP=1\n'
-    )
+    old = '# header\n# BEGIN ocx\n. "$OCX_HOME/env.sh"\n# END ocx\nexport KEEP=1\n'
+    profile.write_text(old)
 
     result = _setup(ocx, profile=profile)
-    assert result.returncode == 0, f"legacy migration must exit 0; stderr:\n{result.stderr}"
+    assert result.returncode == 0, f"setup must exit 0; stderr:\n{result.stderr}"
 
     payload = json.loads(result.stdout)
-    assert payload["status"] == "migrated", f"legacy migration status must be 'migrated'; got: {payload!r}"
+    assert payload["status"] == "completed", f"an old block is ignored, the fence is appended; got: {payload!r}"
 
     content = profile.read_text()
-    assert "# BEGIN ocx" not in content and "# END ocx" not in content, (
-        f"legacy block markers must be removed; got:\n{content}"
-    )
+    assert content.startswith(old), f"the old block and its neighbours must be untouched; got:\n{content}"
     marker = _canonical_hash(_FENCE_BODY)
-    assert f"# >>> ocx v1 {marker} >>>" in content, f"v1 fence must replace the legacy block; got:\n{content}"
-    assert "export KEEP=1" in content, f"user content outside the block must survive; got:\n{content}"
+    assert f"# >>> ocx v1 {marker} >>>" in content, f"the v1 fence must be appended; got:\n{content}"
 
 
 # ---------------------------------------------------------------------------

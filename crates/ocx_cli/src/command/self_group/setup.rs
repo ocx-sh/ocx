@@ -33,7 +33,7 @@ use crate::options::{ModifyPath, Profiles};
 ///
 /// | Outcome | Exit |
 /// |---|---|
-/// | completed / no-op / migrated | 0 |
+/// | completed / no-op | 0 |
 /// | managed config adopted / refreshed / already adopted / cleared | 0 |
 /// | managed-config refresh of an already-adopted seed failed (snapshot kept) | 0 |
 /// | bad VERSION syntax | 64 |

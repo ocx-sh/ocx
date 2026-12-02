@@ -5182,10 +5182,6 @@
         {
           "value": "skipped",
           "description": "At least one profile carried user edits and was left untouched."
-        },
-        {
-          "value": "migrated",
-          "description": "A legacy footprint was migrated to the v1 fence."
         }
       ]
     },
@@ -5257,10 +5253,6 @@
         {
           "value": "no_op",
           "description": "The managed block was already current."
-        },
-        {
-          "value": "migrated",
-          "description": "A legacy footprint was migrated to the current fence."
         },
         {
           "value": "skipped_dirty",
@@ -9737,7 +9729,7 @@
         "schema_version": {
           "description": "The version of this root's shape; a breaking change increments it.",
           "type": "integer",
-          "const": 1
+          "const": 2
         },
         "status": {
           "$ref": "#/$defs/SelfSetupStatus",

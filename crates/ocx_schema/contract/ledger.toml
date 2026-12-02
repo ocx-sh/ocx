@@ -369,3 +369,17 @@ subjects = ["package announce"]
 rule = "G02"
 pointer = "/root/commands/14/commands/0/args/1"
 reason = "the hidden --package flag, never published as deprecated, is removed; the package positional replaces it"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "B05"
+pointer = "/$defs/ProfileOutcomeKind/x-ocx-enum/2"
+reason = "the profile outcome migrated is gone: setup no longer recognises or rewrites a profile block written before 0.3.6"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "B05"
+pointer = "/$defs/SelfSetupStatus/x-ocx-enum/3"
+reason = "the status migrated is gone: setup no longer migrates a profile block written before 0.3.6"

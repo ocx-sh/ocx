@@ -17,8 +17,6 @@
 //! with the on-disk and canonical body gives a [`BlockState`]
 //! (`.claude/artifacts/adr_self_setup.md`).
 
-use std::sync::OnceLock;
-
 use regex::Regex;
 use sha2::{Digest, Sha256};
 
@@ -32,9 +30,6 @@ pub const OCX_LABEL: &str = "ocx";
 
 /// Fence label of the `--managed-config` `[managed]` seed block.
 pub const MANAGED_LABEL: &str = "ocx managed";
-
-/// Closer of the [`OCX_LABEL`] fence, for [`strip_block`], which only that label needs.
-const CLOSER: &str = "# <<< ocx <<<";
 
 /// A managed block as it appears on disk, with the spans needed to splice it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -274,69 +269,6 @@ fn apply_line_ending(normalized: &str, crlf: bool) -> String {
     }
 }
 
-/// Remove the ocx footprint from `content`: the v1 (and any `v\d+`) fence, the
-/// legacy `# BEGIN ocx` / `# END ocx` block, `ocx shell init` dot-source lines,
-/// and the extensionless `$OCX_HOME/env` references.
-pub fn strip_block(content: &str) -> String {
-    let crlf = dominant_is_crlf(content);
-    let normalized = content.replace("\r\n", "\n").replace('\r', "\n");
-    let trailing_newline = normalized.ends_with('\n');
-    let lines: Vec<&str> = normalized.lines().collect();
-    let regex = opener_regex(OCX_LABEL);
-
-    let mut output: Vec<&str> = Vec::with_capacity(lines.len());
-    let mut index = 0;
-    while index < lines.len() {
-        let line = lines[index];
-
-        if regex.is_match(line) {
-            let mut scan = index + 1;
-            let mut closer = None;
-            while scan < lines.len() {
-                if lines[scan].trim() == CLOSER {
-                    closer = Some(scan);
-                    break;
-                }
-                scan += 1;
-            }
-            if let Some(closer) = closer {
-                index = closer + 1;
-                continue;
-            }
-        }
-
-        if line.trim() == "# BEGIN ocx" {
-            let mut scan = index + 1;
-            let mut end = None;
-            while scan < lines.len() {
-                if lines[scan].trim() == "# END ocx" {
-                    end = Some(scan);
-                    break;
-                }
-                scan += 1;
-            }
-            if let Some(end) = end {
-                index = end + 1;
-                continue;
-            }
-        }
-
-        if is_legacy_init_line(line) || is_legacy_env_line(line) {
-            index += 1;
-            continue;
-        }
-
-        output.push(line);
-        index += 1;
-    }
-
-    let mut joined = output.join("\n");
-    if trailing_newline && !joined.is_empty() {
-        joined.push('\n');
-    }
-    apply_line_ending(&joined, crlf)
-}
-
 /// Removes every fence carrying `label`; `content` stays byte-identical when none exists.
 pub fn remove_block(content: &str, label: &str) -> String {
     let blocks = find_all_blocks(content, label);
@@ -367,44 +299,10 @@ pub fn remove_block(content: &str, label: &str) -> String {
     apply_line_ending(&joined, crlf)
 }
 
-/// Whether `content` carries a pre-v1 ocx footprint [`strip_block`] would remove.
-///
-/// A v1 fence is not legacy: collapsing it is a format upgrade, not a migration.
-pub fn has_legacy_artifacts(content: &str) -> bool {
-    let normalized = content.replace("\r\n", "\n").replace('\r', "\n");
-    let lines: Vec<&str> = normalized.lines().collect();
-
-    let mut index = 0;
-    while index < lines.len() {
-        let line = lines[index];
-        if line.trim() == "# BEGIN ocx" {
-            return true;
-        }
-        if is_legacy_init_line(line) || is_legacy_env_line(line) {
-            return true;
-        }
-        index += 1;
-    }
-    false
-}
-
-/// `^\s*\. .*\.ocx/init\.` — legacy `ocx shell init` dot-source line.
-fn is_legacy_init_line(line: &str) -> bool {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^\s*\. .*\.ocx/init\.").expect("legacy init regex is compile-time-valid"))
-        .is_match(line)
-}
-
-/// `^\s*\. .*\.ocx/env"?\s*$` — extensionless `$OCX_HOME/env` dot-source line.
-fn is_legacy_env_line(line: &str) -> bool {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"^\s*\. .*\.ocx/env"?\s*$"#).expect("legacy env regex is compile-time-valid"))
-        .is_match(line)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    const CLOSER: &str = "# <<< ocx <<<";
 
     const POSIX_BODY: &str = r#"if [ -f "${OCX_HOME:-$HOME/.ocx}/env.sh" ]; then
     . "${OCX_HOME:-$HOME/.ocx}/env.sh"
@@ -637,121 +535,6 @@ if ([System.IO.File]::Exists($_ocxEnv)) { . $_ocxEnv }"#;
         assert_eq!(blocks.len(), 1);
         assert_eq!(blocks[0].version, CURRENT_VERSION);
         assert_eq!(blocks[0].body, POSIX_BODY);
-    }
-
-    // ── strip_block legacy cases ────────────────────────────────────
-
-    #[test]
-    fn strip_removes_legacy_begin_end_block() {
-        let content = "before\n# BEGIN ocx\n. \"$HOME/.ocx/env.sh\"\n# END ocx\nafter\n";
-        let stripped = strip_block(content);
-        assert!(!stripped.contains("# BEGIN ocx"));
-        assert!(!stripped.contains("# END ocx"));
-        assert!(!stripped.contains("env.sh"));
-        assert!(stripped.contains("before"));
-        assert!(stripped.contains("after"));
-    }
-
-    #[test]
-    fn strip_removes_shell_init_dot_source() {
-        let content = "x\n. \"$HOME/.ocx/init.sh\"\ny\n";
-        let stripped = strip_block(content);
-        assert!(!stripped.contains(".ocx/init."));
-        assert!(stripped.contains('x'));
-        assert!(stripped.contains('y'));
-    }
-
-    #[test]
-    fn strip_removes_extensionless_env_line() {
-        let content = "a\n. \"$HOME/.ocx/env\"\nb\n";
-        let stripped = strip_block(content);
-        assert!(!stripped.contains(".ocx/env\""));
-        assert!(stripped.contains('a'));
-        assert!(stripped.contains('b'));
-    }
-
-    #[test]
-    fn strip_removes_v1_fence() {
-        let content = apply("keep\n", POSIX_BODY, false, OCX_LABEL).unwrap().unwrap();
-        let stripped = strip_block(&content);
-        assert!(!stripped.contains("# >>> ocx"));
-        assert!(!stripped.contains(CLOSER));
-        assert!(stripped.contains("keep"));
-    }
-
-    #[test]
-    fn strip_handles_mixed_legacy_and_v1() {
-        let fence_hash = canonical_hash(POSIX_BODY);
-        let content = format!(
-            "top\n# BEGIN ocx\n. \"$HOME/.ocx/env.sh\"\n# END ocx\nmid\n# >>> ocx v1 {fence_hash} >>>\n{POSIX_BODY}\n{CLOSER}\nbottom\n"
-        );
-        let stripped = strip_block(&content);
-        assert!(!stripped.contains("# BEGIN ocx"));
-        assert!(!stripped.contains("# >>> ocx"));
-        assert!(stripped.contains("top"));
-        assert!(stripped.contains("mid"));
-        assert!(stripped.contains("bottom"));
-    }
-
-    #[test]
-    fn strip_preserves_crlf() {
-        let content = "a\r\n# BEGIN ocx\n. \"$HOME/.ocx/env.sh\"\r\n# END ocx\r\nb\r\n";
-        let stripped = strip_block(content);
-        assert!(stripped.contains("\r\n"));
-        assert!(!stripped.contains("# BEGIN ocx"));
-    }
-
-    // ── has_legacy_artifacts (migration trigger) ────────────────────
-
-    #[test]
-    fn has_legacy_detects_begin_end_block() {
-        let content = "before\n# BEGIN ocx\n. \"$HOME/.ocx/env.sh\"\n# END ocx\nafter\n";
-        assert!(has_legacy_artifacts(content));
-    }
-
-    #[test]
-    fn has_legacy_detects_shell_init_and_extensionless_env() {
-        assert!(has_legacy_artifacts(". \"$HOME/.ocx/init.bash\"\n"));
-        assert!(has_legacy_artifacts(". \"$HOME/.ocx/env\"\n"));
-    }
-
-    #[test]
-    fn has_legacy_ignores_a_clean_v1_fence() {
-        // A v1 fence is a format-upgrade surface, not a legacy artifact: it must
-        // NOT trigger migration.
-        let content = apply("", POSIX_BODY, false, OCX_LABEL).unwrap().unwrap();
-        assert!(!has_legacy_artifacts(&content));
-    }
-
-    #[test]
-    fn has_legacy_false_for_plain_profile() {
-        assert!(!has_legacy_artifacts("export PATH=/usr/bin\n"));
-    }
-
-    #[test]
-    fn guarded_posix_body_is_not_matched_by_legacy_strippers() {
-        // Regression guard for the `$OCX_HOME`-unset fence fix: the new guarded
-        // POSIX body sources `${OCX_HOME:-$HOME/.ocx}/env.sh`, which must NOT
-        // collide with the legacy `\.ocx/env"?$` / `\.ocx/init\.` strippers — the
-        // `}` between `.ocx` and `/env.sh` breaks the `\.ocx/env` literal. If it
-        // did match, every clean re-run would be misclassified as a legacy
-        // migration instead of a no-op.
-        for line in POSIX_BODY.lines() {
-            assert!(
-                !is_legacy_env_line(line),
-                "guarded POSIX body line must not look like a legacy env source: {line:?}"
-            );
-            assert!(
-                !is_legacy_init_line(line),
-                "guarded POSIX body line must not look like a legacy init source: {line:?}"
-            );
-        }
-        // A profile carrying the freshly written guarded fence is not legacy.
-        let content = apply("", POSIX_BODY, false, OCX_LABEL).unwrap().unwrap();
-        assert!(
-            !has_legacy_artifacts(&content),
-            "the guarded v1 fence must not trigger legacy migration"
-        );
     }
 
     // ── reflowed-opener degradation ─────────────────────────────────
