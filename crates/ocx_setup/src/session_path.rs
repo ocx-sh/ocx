@@ -15,7 +15,7 @@ pub mod linux;
 pub mod macos;
 pub mod windows;
 
-/// What one session-PATH store did during a register or deregister run.
+/// What one session-PATH store did during a register run.
 ///
 /// A `--dry-run` reports the outcome the write would have produced, never [`Self::Failed`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +24,7 @@ pub enum SessionPathOutcome {
     Written,
     /// The store already carried the directories in order; nothing was written.
     Unchanged,
-    /// The directories were subtracted; a store without them reports [`Self::Unchanged`].
+    /// No longer produced; kept so the published `removed` value of the `self setup` report stays valid.
     Removed,
     /// `--no-modify-path` or a truthy `OCX_NO_MODIFY_PATH` suppressed the arm; nothing was called.
     SkippedOptOut,
@@ -212,52 +212,6 @@ pub fn register_in(
     }
 }
 
-/// Subtract exactly `directories` from this host's session-PATH store; never clears a whole variable.
-///
-/// # Errors
-///
-/// Same as [`register_session_path`], raised before the store is read.
-pub fn deregister_session_path(
-    ocx_home: &Path,
-    directories: &[PathBuf],
-    dry_run: bool,
-) -> Result<Vec<(PathBuf, SessionPathOutcome)>, SessionPathError> {
-    let home = super::home_env_from_environment(ocx_home);
-    deregister_in(&home, directories, dry_run)
-}
-
-/// [`deregister_session_path`] over an injectable [`HomeEnv`].
-///
-/// # Errors
-///
-/// Same as [`deregister_session_path`].
-pub fn deregister_in(
-    home: &HomeEnv,
-    directories: &[PathBuf],
-    dry_run: bool,
-) -> Result<Vec<(PathBuf, SessionPathOutcome)>, SessionPathError> {
-    // Ahead of the cfg dispatch, so every host applies it before touching a store.
-    refuse_relative(directories)?;
-    #[cfg(windows)]
-    {
-        let _ = home;
-        Ok(vec![windows::deregister(directories, dry_run)?])
-    }
-    #[cfg(target_os = "linux")]
-    {
-        Ok(vec![linux::deregister(home, directories, dry_run)?])
-    }
-    #[cfg(target_os = "macos")]
-    {
-        Ok(vec![macos::deregister(home, directories, dry_run)?])
-    }
-    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-    {
-        let _ = (home, directories, dry_run);
-        Ok(unsupported())
-    }
-}
-
 /// The one pair a host with no session-PATH facility reports.
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn unsupported() -> Vec<(PathBuf, SessionPathOutcome)> {
@@ -430,10 +384,7 @@ mod tests {
         };
         let relative = vec![PathBuf::from("ocxhome/toolchain/bin")];
 
-        for (label, result) in [
-            ("register_in", register_in(&home, &relative, false)),
-            ("deregister_in", deregister_in(&home, &relative, false)),
-        ] {
+        for (label, result) in [("register_in", register_in(&home, &relative, false))] {
             match result {
                 Err(SessionPathError::NotAbsolute { path, .. }) => {
                     assert_eq!(path, relative[0], "{label} must name the offending directory");
@@ -486,8 +437,8 @@ mod tests {
     ///
     /// - `launchctl unsetenv` deletes the entire session-wide `PATH`, stripping
     ///   every other tool's segment from every GUI application launched
-    ///   afterwards. Deregistration subtracts two segments and re-`setenv`s the
-    ///   remainder.
+    ///   afterwards. Registration merges two segments into the existing
+    ///   session `PATH` and re-`setenv`s the result.
     /// - `RegDeleteValue` deletes `HKCU\Environment\Path` outright. The value is
     ///   **edited**, never removed.
     /// - `toml_edit` here would be C-042's forbidden second write site. The
@@ -625,48 +576,6 @@ mod tests {
         );
     }
 
-    /// **C-084 — the retirement is wired into `setup::run`, and it runs first.**
-    ///
-    /// Two claims, each red on its own:
-    ///
-    /// 1. `run` calls the deregistrar. Without it the entry an unreleased build
-    ///    wrote at `<root>/bin` is never subtracted, and on Windows and macOS —
-    ///    which merge into the stored value and never subtract — it survives
-    ///    every future run.
-    /// 2. It calls it **before** the registrar. Reversed, the subtraction would
-    ///    take out the entry the registration just added on any store where the
-    ///    two spellings overlap, and would report a `--dry-run` outcome the real
-    ///    run does not produce.
-    ///
-    /// A source assertion because the behavioural red is **not reachable on
-    /// Linux**, which regenerates `ocx.conf` wholesale from the directories it
-    /// is handed and therefore self-heals whether or not this call exists — the
-    /// same observation ADR item 46 makes about its own acceptance row. The
-    /// platform where dropping the call is observable is one no CI leg here
-    /// runs, so the choice is this check or none.
-    #[test]
-    fn the_retirement_runs_before_the_registration_in_setup_run() {
-        let code = shipped_code(include_str!("lib.rs"));
-
-        let deregister = code
-            .find("deregister_session_path(")
-            .expect("C-084: `setup::run` must subtract the retired `<root>/bin` entry");
-        let register = code
-            .find("register_session_path(&ocx_home, &directories")
-            .expect("the registrar call must still be findable, or the ordering below proves nothing");
-
-        assert!(
-            deregister < register,
-            "C-084: the retirement must precede the registration; found deregister at {deregister} \
-             and register at {register}"
-        );
-        assert!(
-            code.contains("let retired = retired_session_path_directories("),
-            "C-084: the retired path is one named derivation, never a literal join at the call site — \
-             and this needle is the *call*, not the definition it would otherwise match in this same file"
-        );
-    }
-
     /// C-036's never-block rule, enforced by the type rather than by review.
     ///
     /// A `From<io::Error>` impl on the refusal type would let a stray `?` on a
@@ -752,7 +661,7 @@ mod tests {
             .count();
         assert!(
             arms >= 4,
-            "`stores_for`, `register_in`, `deregister_in` and the `unsupported` pair each need the fallback arm; \
+            "`stores_for`, `register_in` and the `unsupported` pair each need the fallback arm; \
              found {arms}"
         );
         assert!(
@@ -815,12 +724,6 @@ mod tests {
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         {
             let error = register_in(&home, &hostile, false).expect_err("a NUL cannot be encoded for any format");
-            assert!(matches!(
-                error,
-                SessionPathError::Unencodable { character: '\u{0}', .. }
-            ));
-
-            let error = deregister_in(&home, &hostile, false).expect_err("the remove path validates too");
             assert!(matches!(
                 error,
                 SessionPathError::Unencodable { character: '\u{0}', .. }

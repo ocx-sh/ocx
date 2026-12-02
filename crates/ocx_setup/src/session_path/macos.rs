@@ -219,40 +219,6 @@ where
     std::process::Command::new(LAUNCHCTL_BINARY).args(arguments).output()
 }
 
-/// The current session-wide `PATH`, as `launchctl getenv PATH` reports it.
-///
-/// `Ok(None)` when unset or the read was declined: `getenv` of an unset variable has no documented
-/// exit status, so treating non-zero as an error fails a fresh login.
-// `OsString`: `to_string_lossy` would write U+FFFD back into another tool's segment.
-#[cfg(target_os = "macos")]
-fn launchctl_getenv_path() -> std::io::Result<Option<std::ffi::OsString>> {
-    use std::os::unix::ffi::OsStringExt as _;
-
-    let output = launchctl(["getenv", "PATH"])?;
-    if !output.status.success() {
-        return Ok(None);
-    }
-    let mut bytes = output.stdout;
-    while bytes.last() == Some(&b'\n') {
-        bytes.pop();
-    }
-    Ok((!bytes.is_empty()).then(|| std::ffi::OsString::from_vec(bytes)))
-}
-
-/// Set the session-wide `PATH` to `value`.
-// No `unsetenv` wrapper exists on purpose: it strips every tool's segment from every later GUI app.
-#[cfg(target_os = "macos")]
-fn launchctl_setenv_path(value: &std::ffi::OsStr) -> std::io::Result<()> {
-    let output = launchctl([std::ffi::OsStr::new("setenv"), std::ffi::OsStr::new("PATH"), value])?;
-    if output.status.success() {
-        return Ok(());
-    }
-    Err(std::io::Error::other(format!(
-        "launchctl setenv PATH exited with {}",
-        output.status
-    )))
-}
-
 /// Boot the agent out of the current GUI domain, reporting the exit status unjudged.
 // A service target: the bare domain `gui/<uid>` would end the user's whole login session.
 #[cfg(target_os = "macos")]
@@ -332,155 +298,9 @@ fn write_and_load(path: &Path, contents: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Boot the agent out, delete the plist, then subtract the directories from the live session value.
-///
-/// # Errors
-///
-/// [`SessionPathError`] from [`encode`], so a never-writable value is diagnosed, not reported removed.
-#[cfg(target_os = "macos")]
-pub(crate) fn deregister(
-    home: &HomeEnv,
-    directories: &[PathBuf],
-    dry_run: bool,
-) -> Result<(PathBuf, SessionPathOutcome), SessionPathError> {
-    // The only `?`, before the store is touched.
-    let mut encoded = Vec::with_capacity(directories.len());
-    for directory in directories {
-        encoded.push(encode(directory)?);
-    }
-    let path = plist_path(home);
-
-    if dry_run {
-        // The same two pieces of evidence the real run acts on, so the prediction cannot disagree.
-        let present = plist_carries_any(&path, &encoded) || session_carries_any(&encoded);
-        let outcome = if present {
-            SessionPathOutcome::Removed
-        } else {
-            SessionPathOutcome::Unchanged
-        };
-        return Ok((path, outcome));
-    }
-
-    let outcome = match remove_agent(&path, &encoded) {
-        Ok(true) => SessionPathOutcome::Removed,
-        Ok(false) => SessionPathOutcome::Unchanged,
-        Err(error) => {
-            tracing::debug!(path = ?path, %error, "LaunchAgent removal failed");
-            SessionPathOutcome::Failed
-        }
-    };
-    Ok((path, outcome))
-}
-
-/// Boot the agent out (booted first, or it re-adds the directories before the `setenv`), delete its
-/// plist, and subtract `directories` from the live session value; `Ok(false)` when nothing changed.
-// Only the plist can fail this: a live-value fault would report `Failed` for a removed store and
-// advise re-running setup, a registration, to remedy a removal.
-#[cfg(target_os = "macos")]
-fn remove_agent(path: &Path, directories: &[&str]) -> std::io::Result<bool> {
-    // Gated on content, not presence: setup deregisters every run, so a presence gate would reload the
-    // agent each time and report `written` where `unchanged` is promised.
-    let changed = if plist_carries_any(path, directories) {
-        let uid = gui_domain_uid();
-        // Ignored: `bootout` of a not-loaded agent, the state after a manual removal, exits non-zero.
-        let _ = boot_agent_out(uid);
-        match std::fs::remove_file(path) {
-            Ok(()) => true,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-            Err(error) => return Err(error),
-        }
-    } else {
-        false
-    };
-
-    let session_changed = match subtract_from_session(directories) {
-        Ok(subtracted) => subtracted,
-        Err(error) => {
-            tracing::debug!(%error, "subtracting the ocx directories from the live session PATH failed");
-            false
-        }
-    };
-    Ok(changed || session_changed)
-}
-
-/// Subtract `directories` from the live `launchctl` PATH, writing back the
-/// remainder and nothing else. `Ok(false)` when there was nothing to take away.
-#[cfg(target_os = "macos")]
-fn subtract_from_session(directories: &[&str]) -> std::io::Result<bool> {
-    let Some(current) = launchctl_getenv_path()? else {
-        return Ok(false);
-    };
-    let mut remainder = current.clone();
-    for directory in directories {
-        remainder = ocx_launch::remove_segment(&remainder, std::ffi::OsStr::new(directory));
-    }
-    if remainder == current {
-        return Ok(false);
-    }
-    launchctl_setenv_path(&remainder)?;
-    Ok(true)
-}
-
-/// Whether the plist at `path` carries any of `directories`; an unreadable one carries nothing.
-#[cfg(target_os = "macos")]
-fn plist_carries_any(path: &Path, directories: &[&str]) -> bool {
-    std::fs::read_to_string(path).is_ok_and(|contents| carries_any(&contents, directories))
-}
-
-/// Whether a rendered plist's text carries any of `directories`.
-// The whole `='<dir>'\n` assignment, never a bare substring, which also matches a directory an
-// assignment merely begins with; unforgeable because `encode` refuses `'` and newline.
-pub fn carries_any(contents: &str, directories: &[&str]) -> bool {
-    directories
-        .iter()
-        .any(|directory| contents.contains(&format!("='{directory}'\n")))
-}
-
-/// Whether the live session value still carries any of `directories`.
-#[cfg(target_os = "macos")]
-fn session_carries_any(directories: &[&str]) -> bool {
-    let Ok(Some(current)) = launchctl_getenv_path() else {
-        return false;
-    };
-    directories
-        .iter()
-        .any(|directory| ocx_launch::remove_segment(&current, std::ffi::OsStr::new(directory)) != current)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// **C-036 / C-084, on every host.** The retirement `ocx self setup`
-    /// performs on every run names a directory the published plist does not
-    /// carry, and a plist that carries nothing named must be left where it is:
-    /// deleting it boots the login agent out and makes the registration that
-    /// follows a write, so every re-run reports `written` where C-036 promises
-    /// `unchanged`.
-    ///
-    /// "Carries" is the whole assignment line, not any text in the document —
-    /// which is what a bare `contains` would answer, for a prefix of an
-    /// assignment as readily as for the assignment itself.
-    #[test]
-    fn a_plist_carries_a_directory_only_as_a_whole_assignment() {
-        let current = PathBuf::from("/home/u/.ocx/toolchain/active/bin");
-        let plist = render_plist(std::slice::from_ref(&current)).expect("no refusal");
-
-        assert!(
-            carries_any(&plist, &[current.to_str().expect("utf-8")]),
-            "the directory the plist prepends is one it carries"
-        );
-        for absent in ["/home/u/.ocx/toolchain/bin", "/home/u/.ocx/toolchain/active"] {
-            assert!(
-                !carries_any(&plist, &[absent]),
-                "`{absent}` is not a directory this plist prepends"
-            );
-        }
-        assert!(
-            !carries_any("", &["/home/u/.ocx/toolchain/bin"]),
-            "an empty store carries nothing"
-        );
-    }
 
     /// C-040: the location and the label are the contract, and the plist stem
     /// is the label — so a reader who knows one knows the other.
@@ -974,7 +794,7 @@ mod tests {
         }
     }
 
-    /// D-V26: deregistration targets the **service**,
+    /// D-V26: `boot_agent_out` targets the **service**,
     /// `launchctl bootout gui/<uid>/sh.ocx.path`, never the bare domain
     /// `gui/<uid>` — which boots out the user's entire GUI login domain and
     /// ends their graphical session. The plan and the ADR both carried the
@@ -987,13 +807,13 @@ mod tests {
     /// not the implementation. The positive assertion is what reds — a
     /// denylist alone would be green on a file with no `bootout` at all.
     #[test]
-    fn deregistration_boots_out_the_service_and_never_the_gui_domain() {
+    fn the_agent_boot_out_targets_the_service_and_never_the_gui_domain() {
         let code = shipped_code(include_str!("macos.rs"));
 
         let bootout_lines: Vec<&str> = code.lines().filter(|line| line.contains("bootout")).collect();
         assert!(
             !bootout_lines.is_empty(),
-            "the deregistration path must reach for `launchctl bootout`; found none in the shipped code"
+            "the agent boot-out must reach for `launchctl bootout`; found none in the shipped code"
         );
         for line in &bootout_lines {
             assert!(

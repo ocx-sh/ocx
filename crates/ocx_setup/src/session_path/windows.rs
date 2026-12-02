@@ -48,7 +48,7 @@ pub fn encode(directory: &Path) -> Result<&str, SessionPathError> {
 /// The spellings of `directory` that name the same directory but differ from it by a single trailing
 /// separator.
 ///
-/// The merge and subtraction drop these first: `move_to_front` is segment-exact, so the value would
+/// The merge drops these first: `move_to_front` is segment-exact, so the value would
 /// otherwise grow by one segment per run. A drive root yields nothing, since `C:` is the drive's
 /// current directory, not `C:\`.
 pub fn trailing_separator_twins(directory: &str) -> Vec<String> {
@@ -92,16 +92,6 @@ pub fn merged_value(existing: &str, directories: &[&str]) -> String {
     // Reversed, so `directories[0]` ends up in front.
     for directory in directories.iter().rev() {
         value = ocx_launch::move_to_front(&value, std::ffi::OsStr::new(directory));
-    }
-    into_value(value)
-}
-
-/// The value for `HKCU\Environment\Path` with `directories` subtracted and nothing else changed.
-#[cfg(windows)]
-pub fn subtracted_value(existing: &str, directories: &[&str]) -> String {
-    let mut value = drop_trailing_separator_twins(existing, directories);
-    for directory in directories {
-        value = ocx_launch::remove_segment(&value, std::ffi::OsStr::new(directory));
     }
     into_value(value)
 }
@@ -195,7 +185,7 @@ fn read_user_path() -> std::io::Result<Option<(String, u32)>> {
 }
 
 /// Write `value` to `HKCU\Environment\Path` under `kind`.
-// Deregistration passes the type it read, or a surviving foreign `%` segment starts expanding.
+// The one caller passes `REG_EXPAND_SZ`, so a foreign `%` segment keeps expanding.
 #[cfg(windows)]
 fn write_user_path(value: &str, kind: u32) -> std::io::Result<()> {
     use windows_sys::Win32::Foundation::ERROR_SUCCESS;
@@ -313,62 +303,6 @@ fn merge_into_registry(directories: &[&str], dry_run: bool) -> std::io::Result<S
     write_user_path(&composed, REG_EXPAND_SZ)?;
     broadcast_environment_change();
     Ok(SessionPathOutcome::Written)
-}
-
-/// Subtract `directories` from `HKCU\Environment\Path`, leaving every other
-/// segment in place.
-///
-/// # Errors
-///
-/// Same as [`register`].
-#[cfg(windows)]
-pub(crate) fn deregister(
-    directories: &[PathBuf],
-    dry_run: bool,
-) -> Result<(PathBuf, SessionPathOutcome), SessionPathError> {
-    // The only `?`, before the key is opened.
-    let mut encoded = Vec::with_capacity(directories.len());
-    for directory in directories {
-        encoded.push(encode(directory)?);
-    }
-    let location = PathBuf::from(REGISTRY_LOCATION);
-    let outcome = match subtract_from_registry(&encoded, dry_run) {
-        Ok(outcome) => outcome,
-        Err(error) => {
-            tracing::debug!(%error, "user PATH registry subtraction failed");
-            SessionPathOutcome::Failed
-        }
-    };
-    Ok((location, outcome))
-}
-
-/// Read, subtract, and write back: the body [`deregister`] maps to an outcome.
-///
-/// Keyed on content alone: a foreign `REG_SZ` value keeps the type its owner chose.
-#[cfg(windows)]
-fn subtract_from_registry(directories: &[&str], dry_run: bool) -> std::io::Result<SessionPathOutcome> {
-    let current = match read_user_path() {
-        Ok(current) => current,
-        // A dry run never reports `Failed`; an unreadable store predicts nothing removed.
-        Err(error) if dry_run => {
-            tracing::debug!(%error, "user PATH registry read failed during a dry run");
-            return Ok(SessionPathOutcome::Unchanged);
-        }
-        Err(error) => return Err(error),
-    };
-    let Some((existing, kind)) = current else {
-        return Ok(SessionPathOutcome::Unchanged);
-    };
-    let composed = subtracted_value(&existing, directories);
-    if composed == existing {
-        return Ok(SessionPathOutcome::Unchanged);
-    }
-    if dry_run {
-        return Ok(SessionPathOutcome::Removed);
-    }
-    write_user_path(&composed, kind)?;
-    broadcast_environment_change();
-    Ok(SessionPathOutcome::Removed)
 }
 
 #[cfg(test)]
@@ -567,9 +501,9 @@ mod tests {
         assert!(trailing_separator_twins("").is_empty());
     }
 
-    // ── C-038: the merge and subtraction arithmetic (Windows leg) ────────
+    // ── C-038: the merge arithmetic (Windows leg) ────────
     //
-    // `merged_value` and `subtracted_value` are `cfg(windows)` because the
+    // `merged_value` is `cfg(windows)` because the
     // shipped `utility::path` helpers they delegate to key their separator and
     // their ASCII case fold on `cfg!(windows)` at compile time. These run on
     // the Windows test leg — `.github/workflows/verify-deep.yml` runs the whole
@@ -669,11 +603,6 @@ mod tests {
             3,
             "the trailing-separator spellings must not survive as extra segments: {composed}"
         );
-        assert_eq!(
-            subtracted_value(&existing, &[BIN, TOOLCHAIN]),
-            r"C:\Windows",
-            "the subtraction sees through the same spelling, or deregistration leaves them forever"
-        );
     }
 
     /// C-038 / item 4 / E-W9: Windows paths are case-insensitive, so an
@@ -730,41 +659,5 @@ mod tests {
             composed.contains(r"%LOCALAPPDATA%\Microsoft\WindowsApps"),
             "a foreign unexpanded variable must survive: {composed}"
         );
-    }
-
-    /// **S-014, the survivor half, on Windows.** Subtraction removes exactly
-    /// the two segments its sibling added; a foreign segment planted before
-    /// `ocx self setup` ran is still there afterwards, and the value is never
-    /// cleared.
-    ///
-    /// The survivor is asserted explicitly: asserting only that OCX's segments
-    /// are gone would pass for an implementation that emptied the whole value.
-    #[cfg(windows)]
-    #[test]
-    fn subtraction_removes_only_our_segments_and_keeps_the_foreign_ones() {
-        let existing = format!(r"{BIN};C:\Program Files\foreign\bin;{TOOLCHAIN};C:\Windows");
-        let composed = subtracted_value(&existing, &[BIN, TOOLCHAIN]);
-        assert_eq!(composed, r"C:\Program Files\foreign\bin;C:\Windows");
-        assert!(!composed.is_empty(), "the variable is never cleared: {composed}");
-    }
-
-    /// S-014 / C-036: removal is a no-op when neither segment is present — the
-    /// value comes back with every foreign segment intact and nothing else
-    /// changed.
-    #[cfg(windows)]
-    #[test]
-    fn subtraction_is_a_no_op_when_neither_segment_is_present() {
-        let existing = r"C:\Windows;C:\Windows\System32";
-        assert_eq!(subtracted_value(existing, &[BIN, TOOLCHAIN]), existing);
-    }
-
-    /// S-014 / E-W9: the subtraction folds case exactly as the merge does, or a
-    /// differently-cased entry the merge would have de-duplicated survives
-    /// deregistration forever.
-    #[cfg(windows)]
-    #[test]
-    fn subtraction_folds_case_the_same_way_the_merge_does() {
-        let existing = format!("{};C:\\Windows", BIN.to_lowercase());
-        assert_eq!(subtracted_value(&existing, &[BIN, TOOLCHAIN]), r"C:\Windows");
     }
 }
