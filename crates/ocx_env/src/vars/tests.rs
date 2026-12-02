@@ -51,7 +51,7 @@ fn duplicate_names(vars: &[&EnvVar], retired: &[Retired]) -> Vec<String> {
     let mut seen = BTreeSet::new();
     let retired_names = retired
         .iter()
-        // A value rename shares its variable's name; a withdrawn row keeps its declaration on purpose.
+        // A value rename shares its variable's name; a withdrawn row may keep its declaration.
         .filter(|entry| !matches!(entry.change, Change::ValueRename { .. } | Change::Withdrawn))
         .map(|entry| entry.name);
     vars.iter()

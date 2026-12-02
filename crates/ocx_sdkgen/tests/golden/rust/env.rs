@@ -119,12 +119,6 @@ pub const PUBLIC: &[EnvVar] = &[
         secret: false,
     },
     EnvVar {
-        name: "OCX_GLOBAL",
-        value: "bool",
-        summary: "Withdrawn — no longer read; pass `--global` instead.",
-        secret: false,
-    },
-    EnvVar {
         name: "OCX_HOME",
         value: "path",
         summary: "The OCX data root — `$OCX_HOME`, else `~/.ocx`.",

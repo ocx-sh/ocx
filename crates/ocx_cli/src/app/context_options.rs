@@ -299,7 +299,7 @@ mod tests {
     fn an_exported_ocx_global_never_selects_the_global_tier() {
         let env = ocx_env::overrides::lock();
         env.hermetic(std::env::temp_dir());
-        env.set(&ocx_env::OCX_GLOBAL, "1");
+        env.set_raw("OCX_GLOBAL", "1");
         let mut options = ContextOptions::try_parse_from(["ocx"]).expect("args parse");
         options.apply_env().expect("every variable holds a boolean");
         assert!(!options.global);

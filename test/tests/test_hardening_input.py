@@ -1132,7 +1132,7 @@ def test_the_relaxing_classification_lists_every_hostile_field(ocx: OcxRunner) -
 
 @_POSIX_ONLY
 @pytest.mark.parametrize("value", ["1", "true", "garbage", ""])
-def test_a_stale_ocx_global_is_one_notice_and_changes_nothing(
+def test_a_stale_ocx_global_is_silently_ignored_and_changes_nothing(
     ocx: OcxRunner, isolate_project: Path, value: str
 ) -> None:
     done = _run(
@@ -1144,10 +1144,7 @@ def test_a_stale_ocx_global_is_one_notice_and_changes_nothing(
         cwd=isolate_project,
     )
     assert done.returncode == 0, done.stderr
-    if value:
-        assert (
-            len([line for line in done.stderr.splitlines() if "--global" in line]) == 1
-        ), done.stderr
+    assert "--global" not in done.stderr and "OCX_GLOBAL" not in done.stderr, done.stderr
 
 
 @pytest.fixture

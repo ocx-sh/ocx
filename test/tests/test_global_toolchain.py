@@ -391,43 +391,41 @@ def test_global_and_project_flags_conflict(
 
 
 # ---------------------------------------------------------------------------
-# 7b. An exported OCX_GLOBAL is withdrawn, so it conflicts with nothing
+# 7b. An exported OCX_GLOBAL is not a variable, so it conflicts with nothing
 # ---------------------------------------------------------------------------
 
 
-def _assert_ignored_with_one_notice(result: subprocess.CompletedProcess[str]) -> None:
+def _assert_ignored_silently(result: subprocess.CompletedProcess[str]) -> None:
     assert result.returncode == 0, (
         f"an exported OCX_GLOBAL is ignored and never exits 64; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
-    notices = [line for line in result.stderr.splitlines() if "OCX_GLOBAL" in line]
-    assert len(notices) == 1 and "--global" in notices[0], (
-        f"expected exactly one notice naming --global, got {notices!r}"
-    )
+    notices = [line for line in result.stderr.splitlines() if "OCX_GLOBAL" in line or "--global" in line]
+    assert notices == [], f"an exported OCX_GLOBAL is silently ignored, got {notices!r}"
 
 
-def test_env_global_with_explicit_project_flag_is_ignored(
+def test_env_global_with_explicit_project_flag_is_ignored_silently(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
-    """``OCX_GLOBAL=1`` plus ``--project <file>``: the variable is never honoured, so the explicit
-    project is used, one stderr notice names ``--global``, and the exit is not 64."""
+    """``OCX_GLOBAL=1`` plus ``--project <file>``: the variable is never read, so the explicit
+    project is used, stderr stays silent about it, and the exit is not 64."""
     make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=["gtool"])
     fq = f"{ocx.registry}/{unique_repo}:1.0.0"
     explicit = tmp_path / "explicit.toml"
     explicit.write_text("[tools]\n")
 
     result = _run_cmd(ocx, tmp_path, "--project", str(explicit), "add", fq, extra_env={"OCX_GLOBAL": "1"})
-    _assert_ignored_with_one_notice(result)
+    _assert_ignored_silently(result)
 
 
-def test_env_global_with_env_project_is_ignored(ocx: OcxRunner, unique_repo: str, tmp_path: Path) -> None:
-    """``OCX_PROJECT=<file> OCX_GLOBAL=1``, no flags: still ignored with one notice, not 64."""
+def test_env_global_with_env_project_is_ignored_silently(ocx: OcxRunner, unique_repo: str, tmp_path: Path) -> None:
+    """``OCX_PROJECT=<file> OCX_GLOBAL=1``, no flags: still ignored silently, not 64."""
     make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=["gtool"])
     fq = f"{ocx.registry}/{unique_repo}:1.0.0"
     explicit = tmp_path / "explicit.toml"
     explicit.write_text("[tools]\n")
 
     result = _run_cmd(ocx, tmp_path, "add", fq, extra_env={"OCX_GLOBAL": "1", "OCX_PROJECT": str(explicit)})
-    _assert_ignored_with_one_notice(result)
+    _assert_ignored_silently(result)
 
 
 # ---------------------------------------------------------------------------
@@ -1014,11 +1012,11 @@ def test_global_remove_leaves_user_selection_to_package_uninstall(
 # ---------------------------------------------------------------------------
 
 
-def test_exported_ocx_global_is_ignored_with_one_notice(
+def test_exported_ocx_global_is_ignored_silently(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """grimoire#297: ``OCX_GLOBAL=1`` is withdrawn. The project the walk finds stays in
-    effect, one stderr notice names ``--global``, and the exit code is unchanged."""
+    """grimoire#297: ``OCX_GLOBAL=1`` is not read. The project the walk finds stays in
+    effect, stderr stays silent about it, and the exit code is unchanged."""
     project = tmp_path / "proj"
     project.mkdir()
     _write_ocx_toml(project, "[tools]\n")
@@ -1038,5 +1036,5 @@ def test_exported_ocx_global_is_ignored_with_one_notice(
     assert Path(json.loads(result.stdout)["project_dir"]).resolve() == project.resolve(), (
         "a leaked OCX_GLOBAL must not make $OCX_HOME the project"
     )
-    notices = [line for line in result.stderr.splitlines() if "OCX_GLOBAL" in line]
-    assert len(notices) == 1 and "--global" in notices[0], f"stderr:\n{result.stderr}"
+    notices = [line for line in result.stderr.splitlines() if "OCX_GLOBAL" in line or "--global" in line]
+    assert notices == [], f"stderr:\n{result.stderr}"
