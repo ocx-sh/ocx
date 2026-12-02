@@ -173,9 +173,11 @@ impl ToolchainExec {
                 self.lazy_mode.mode(),
             ),
         }));
-        // Deliberate deviation from `ocx env` = `ocx exec`: under the credential-helper marker nothing
+        // Deliberate deviation from `ocx env` = `ocx exec`: under the credential-helper narrowing nothing
         // installs, or the install waits on the pull that is waiting on this helper (#623).
-        let from_credential_helper = ocx_env::__OCX_CREDENTIAL_HELPER.bool_or(false)?;
+        let from_credential_helper = ocx_config::exec_state::Inherited::from_process_env()
+            .narrowing()
+            .credential_helper;
         let materialization = if from_credential_helper {
             Materialization::LocalOnly
         } else {

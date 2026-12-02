@@ -1534,7 +1534,7 @@ fn slot_seams(slot: &PolicyLayer) -> Result<SlotSeams, ocx_config::mirror::Mirro
 }
 
 /// The `set_helper_env` pairs of a credential helper: a fixed state (header `2;n=credential_helper`,
-/// default payload), the memoised pin, and the legacy marker kept until 0.7. They override the ambient
+/// default payload) and the memoised pin. They override the ambient
 /// values the helper would otherwise inherit.
 fn helper_env_pairs(pin: Option<&Path>) -> Vec<(String, String)> {
     let state = ExecState {
@@ -1553,7 +1553,6 @@ fn helper_env_pairs(pin: Option<&Path>) -> Vec<(String, String)> {
     // empty pin reads as unset, so an ambient pin never reaches it.
     let pin = pin.map(|pin| pin.to_string_lossy().into_owned()).unwrap_or_default();
     pairs.push((name(&ocx_env::OCX_BINARY_PIN), pin));
-    pairs.push((name(&ocx_env::__OCX_CREDENTIAL_HELPER), "1".to_owned()));
     pairs
 }
 
@@ -1908,8 +1907,7 @@ mod tests {
             }
         );
         assert_eq!(get(&ocx_env::OCX_BINARY_PIN), Some("/pinned/ocx"));
-        assert_eq!(get(&ocx_env::__OCX_CREDENTIAL_HELPER), Some("1"));
-        assert_eq!(pairs.len(), 3);
+        assert_eq!(pairs.len(), 2);
     }
 
     /// With no pin the pair is still written, empty: `set_helper_env` can only add to the inherited

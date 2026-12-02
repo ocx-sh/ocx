@@ -191,10 +191,10 @@ impl ContextOptions {
         }
         // The received header's narrowing outlives a child's `OCX_OFFLINE=0`; `credential_helper`
         // implies `offline`, so a helper's ocx never reaches the registry it resolves credentials for.
-        // The legacy marker stays read until 0.7. None of this is a typed root flag.
+        // None of this is a typed root flag.
         let inherited = Inherited::from_process_env();
         let received = inherited.narrowing();
-        self.offline |= received.offline || ocx_env::__OCX_CREDENTIAL_HELPER.bool_or(false)?;
+        self.offline |= received.offline;
         self.frozen |= received.frozen;
         // `remote` is neutral: the typed flag, then the parent's value, then the ambient variable.
         if !typed.remote
@@ -279,21 +279,6 @@ mod tests {
         assert!(!from_env.frozen);
     }
 
-    /// An ocx started by a credential helper never reaches a registry, whatever else is set.
-    #[test]
-    fn the_credential_helper_marker_forces_offline() {
-        let env = ocx_env::overrides::lock();
-        env.hermetic(std::env::temp_dir());
-        let mut options = ContextOptions::try_parse_from(["ocx"]).expect("args parse");
-        options.apply_env().expect("no variable is set");
-        assert!(!options.offline);
-
-        env.set(&ocx_env::__OCX_CREDENTIAL_HELPER, "1");
-        let mut options = ContextOptions::try_parse_from(["ocx", "--remote"]).expect("args parse");
-        options.apply_env().expect("the marker is a boolean");
-        assert!(options.offline);
-    }
-
     /// An exported `OCX_GLOBAL` selects nothing: only the `--global` flag does.
     #[test]
     fn an_exported_ocx_global_never_selects_the_global_tier() {
@@ -367,7 +352,7 @@ mod tests {
         );
     }
 
-    /// The header's `credential_helper` narrowing implies offline without the legacy marker.
+    /// The header's `credential_helper` narrowing implies offline.
     #[test]
     fn a_received_credential_helper_narrowing_forces_offline() {
         let env = ocx_env::overrides::lock();

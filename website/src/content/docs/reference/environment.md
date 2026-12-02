@@ -266,17 +266,6 @@ are unaffected. The flag takes precedence; combining with `OCX_REMOTE` is a usag
 - Value: `bool`
 - Flag: [`--frozen`](./command-line/index.md#arg-frozen)
 
-## `OCX_GLOBAL` {#ocx-global}
-
-Withdrawn — no longer read; pass `--global` instead.
-
-A set value is never honoured. Each process prints one notice naming `--global` and carries on, so a leaked environment keeps working.
-
-The name stays declared until 0.7 only as the target of that notice.
-
-- Audience: public
-- Value: `bool`
-
 ## `OCX_HOME` {#ocx-home}
 
 The OCX data root — `$OCX_HOME`, else `~/.ocx`.
@@ -854,17 +843,6 @@ always bypasses it.
 ## Internal {#internal}
 
 Variables OCX writes and reads for its own plumbing. Do not set them by hand unless an entry says so.
-
-## `__OCX_CREDENTIAL_HELPER` {#ocx-credential-helper}
-
-Set by OCX on every credential helper it starts until 0.7; an OCX running under it never downloads.
-
-A helper installed through OCX is a trampoline that starts `ocx exec`; without the marker that
-OCX would install the package the outer OCX is still pulling and wait on its lock. Under the
-marker OCX behaves as if `--offline` were given.
-
-- Audience: plumbing
-- Value: `bool`
 
 ## `__OCX_ENV_PWD` {#ocx-env-pwd}
 

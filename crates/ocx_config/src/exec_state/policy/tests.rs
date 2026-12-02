@@ -344,9 +344,8 @@ fn from_ambient_reads_only_explicitly_set_variables() {
     env.set(&ocx_env::OCX_RECORDS_NAME, "name");
     let home = ocx_test_support::paths::abs("/ocx-home");
     env.set(&ocx_env::OCX_HOME, home.to_str().expect("utf-8"));
-    env.set(&ocx_env::__OCX_CREDENTIAL_HELPER, "1");
     let layer = PolicyLayer::from_ambient();
-    assert!(layer.narrowing.offline && layer.narrowing.credential_helper);
+    assert!(layer.narrowing.offline && !layer.narrowing.credential_helper);
     assert!(!layer.narrowing.frozen && !layer.narrowing.no_consent);
     assert_eq!(
         layer.policy.no_config_refresh,

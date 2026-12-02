@@ -72,7 +72,7 @@ graph TB
 | Generated SDK runtime | System | Writes `OCX_BINARY_PIN`; strips nothing: child = parent snapshot, caller pairs, pin last (D-45); may parse the header grammar | `crates/ocx_sdkgen/templates/rust/spawn.rs:36-66` |
 | Plugin | System | Receives the projected environment (layer, no composition, no credentials, secret inputs inherited) | `crates/ocx_cli/src/app/plugin_dispatch.rs:94-120` |
 | ocx-mirror | System | Lockstep consumer of `ocx_env`, `ocx_config`, `ocx_package`; reads received policy through `ocx_config::exec_state` | `scripts/crate_map.toml`; `task satellite:verify` |
-| Credential helper | System | Receives a fixed minimal state built once at init (header `2;n=credential_helper`, an encoded default payload), the pin, and `__OCX_CREDENTIAL_HELPER=1` until 0.7 for an older ocx inside the helper. OQ-3 is only whether the spawn inherits the ambient environment | `crates/ocx_cli/src/app/context.rs:111-116`; `crates/ocx_env/src/vars.rs:513-518` |
+| Credential helper | System | Receives a fixed minimal state built once at init (header `2;n=credential_helper`, an encoded default payload), the pin, and, until 0.7, `__OCX_CREDENTIAL_HELPER=1` for an older ocx inside the helper (gone as of 0.7; the header narrowing is the only signal). OQ-3 is only whether the spawn inherits the ambient environment | `crates/ocx_cli/src/app/context.rs:111-116`; `crates/ocx_env/src/vars.rs:513-518` |
 | CI env files, direnv caches | Persisted copies | Hold an exporter's fresh minimal state for the rest of a job or a shell's life; read later by any ocx version | ADR C9 |
 | Leaf tool | System | Receives the projected environment. May itself run `ocx` or a launcher | n/a |
 
@@ -466,7 +466,7 @@ Replaces the template's "API Design". These are the externally observable surfac
 | Every other `Forward`-declared public `OCX_*` (`crates/ocx_env/src/vars.rs`) | forwarded, set-or-remove (`crates/ocx_config/src/env.rs:207-294`) | user input only; inherited untouched |
 | `OCX_GLOBAL` | read as the global selector | `Withdrawn` retired row: one stderr notice per process naming `--global`, never honoured, removed in 0.7 |
 | `OCX_ENV`, `__OCX_EXEC_SCOPE`, `__OCX_LAUNCH_IDENTITIES` | declared | deleted; names inert |
-| `__OCX_CREDENTIAL_HELPER` | written into the helper spawn | still written as `1` into that one exempt spawn until 0.7, for an older ocx inside the helper; read by no new ocx; then deleted (ADR Other decisions) |
+| `__OCX_CREDENTIAL_HELPER` | written into the helper spawn | still written as `1` into that one exempt spawn until 0.7, for an older ocx inside the helper; read by `toolchain_exec` until 0.7; deleted in 0.7, the header narrowing is the only signal (ADR Other decisions) |
 
 ### Diagnostic report
 
@@ -989,7 +989,7 @@ graph LR
 | Pid reuse where no start time is readable | Low | Low | named residual; WP4 adds start-time readers |
 | Windows junction defeats the pin rule | Low | Low | fallback to the exact running binary (OQ-1) |
 | Credential helper spawn clears the env | Low | Medium | read the submodule before WP5 (OQ-3) |
-| An older ocx inside a credential helper deadlocks on the outer pull's lock | Low | High | `__OCX_CREDENTIAL_HELPER=1` stays in the helper spawn until 0.7 |
+| An older ocx inside a credential helper deadlocks on the outer pull's lock | Low | High | `__OCX_CREDENTIAL_HELPER=1` stayed in the helper spawn until 0.7; gone as of 0.7 |
 | A user edits the inherited project in an exec-spawned shell and expects a reload | Medium | Low | exec = snapshot is the owner's trade; docs present `ocx shell` as the live form; `shell state` lists `inherited_scopes` |
 | Rung 3 loses `inherited_scopes`, or a chain of more than 16 distinct scopes makes the encoder drop the oldest (`MAX_INHERITED_SCOPES`) | Low | Low | path and list re-application is idempotent; constants re-set; warned |
 | ocx-mirror uses `apply_ocx_config` | Unknown | Medium | `task satellite:verify` in the same series |
