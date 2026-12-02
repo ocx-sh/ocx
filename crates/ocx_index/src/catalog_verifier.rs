@@ -120,6 +120,36 @@ impl TrustFailure {
     }
 }
 
+/// How a fetched root (or its absence) disagrees with a verified catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RootCheckFailure {
+    /// `sha256(root bytes)` is not the digest the catalog lists for the repository.
+    RootDigestMismatch,
+    /// A root was served for a repository the catalog does not list.
+    PackageNotInCatalog,
+    /// The catalog lists the repository and the source served no root.
+    RootNotFound,
+}
+
+/// The rule every reader of a remote root applies against a **verified** `catalog`: the root's sha256 must equal
+/// the catalog entry, and a root the catalog does not list is refused.
+///
+/// # Errors
+/// [`RootCheckFailure`] naming the disagreement.
+pub fn check_root_against_catalog(
+    catalog: &CatalogDocument,
+    repository: &str,
+    root_bytes: Option<&[u8]>,
+) -> Result<(), RootCheckFailure> {
+    match (catalog.packages.get(repository), root_bytes) {
+        (None, None) => Ok(()),
+        (None, Some(_)) => Err(RootCheckFailure::PackageNotInCatalog),
+        (Some(_), None) => Err(RootCheckFailure::RootNotFound),
+        (Some(digest), Some(bytes)) if *digest == ocx_oci::Algorithm::Sha256.hash(bytes).to_string() => Ok(()),
+        (Some(_), Some(_)) => Err(RootCheckFailure::RootDigestMismatch),
+    }
+}
+
 /// One fetched generation of a source's catalog and its verdict.
 #[derive(Debug)]
 pub(crate) struct CatalogState {
@@ -326,15 +356,15 @@ impl CatalogCheck {
         repository: &str,
         root_bytes: Option<&[u8]>,
     ) -> Option<TrustFailure> {
-        let listed = state.document.as_ref()?.packages.get(repository);
+        let document = state.document.as_ref()?;
         let package = repository.to_string();
-        match (listed, root_bytes) {
-            (None, None) => None,
-            (None, Some(_)) => Some(TrustFailure::PackageNotInCatalog { package }),
-            (Some(_), None) => Some(TrustFailure::RootNotFound { package }),
-            (Some(digest), Some(bytes)) => (*digest != ocx_oci::Algorithm::Sha256.hash(bytes).to_string())
-                .then_some(TrustFailure::RootDigestMismatch { package }),
-        }
+        check_root_against_catalog(document, repository, root_bytes)
+            .err()
+            .map(|failure| match failure {
+                RootCheckFailure::RootDigestMismatch => TrustFailure::RootDigestMismatch { package },
+                RootCheckFailure::PackageNotInCatalog => TrustFailure::PackageNotInCatalog { package },
+                RootCheckFailure::RootNotFound => TrustFailure::RootNotFound { package },
+            })
     }
 
     /// Applies the mode to `failure`: `enforce` refuses, `warn` logs once per source and carries on.
@@ -1706,5 +1736,51 @@ mod tests {
         assert_eq!(source.check.as_ref().unwrap().warnings(), 0, "the probe warned");
         source.fetch_root_uncached(&repository).await.unwrap().unwrap();
         assert_eq!(source.check.as_ref().unwrap().warnings(), 1, "the command still warns");
+    }
+}
+
+#[cfg(test)]
+mod root_check_tests {
+    use super::*;
+
+    fn catalog(root: &[u8]) -> CatalogDocument {
+        CatalogDocument {
+            format_version: 1,
+            packages: [("cmake".to_string(), ocx_oci::Algorithm::Sha256.hash(root).to_string())].into(),
+            expires: None,
+        }
+    }
+
+    #[test]
+    fn a_root_matching_its_catalog_entry_holds() {
+        assert_eq!(
+            check_root_against_catalog(&catalog(b"root"), "cmake", Some(b"root")),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_root_with_another_digest_is_a_mismatch() {
+        assert_eq!(
+            check_root_against_catalog(&catalog(b"root"), "cmake", Some(b"tampered")),
+            Err(RootCheckFailure::RootDigestMismatch)
+        );
+    }
+
+    #[test]
+    fn a_root_the_catalog_does_not_list_is_refused() {
+        assert_eq!(
+            check_root_against_catalog(&catalog(b"root"), "ninja", Some(b"root")),
+            Err(RootCheckFailure::PackageNotInCatalog)
+        );
+    }
+
+    #[test]
+    fn a_listed_repository_with_no_root_is_not_found() {
+        assert_eq!(
+            check_root_against_catalog(&catalog(b"root"), "cmake", None),
+            Err(RootCheckFailure::RootNotFound)
+        );
+        assert_eq!(check_root_against_catalog(&catalog(b"root"), "ninja", None), Ok(()));
     }
 }

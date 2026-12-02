@@ -754,6 +754,9 @@ def sample_tree() -> tuple[str, dict]:
     filegroups = 0
     # Every package but the shim and the proc-macro holds a lib and its unit test; the shim holds one test.
     integration_budget = CRATES_TEST_TARGETS - CRATE_PACKAGES + 1
+    # A crate may hold several integration targets: what one per lib cannot
+    # spend goes to the first libs as a second one.
+    second_integrations = max(0, integration_budget - CRATES_LIB_TARGETS)
     for index, directory in enumerate(directories):
         package = f"crates/{directory}"
         name = "ocx" if directory == "ocx_cli" else directory
@@ -812,14 +815,18 @@ def sample_tree() -> tuple[str, dict]:
                 )
             )
             doc_tests += 1
-            if integration_budget > 0:
+            suffixes = ["_integration"] if integration_budget > 0 else []
+            if second_integrations > 0:
+                suffixes.append("_integration_2")
+                second_integrations -= 1
+            for suffix in suffixes:
                 # The integration target, carrying the self-edge back onto its
                 # own lib — the label Cargo never spells in a manifest.
                 records.append(
                     _rule(
                         package,
                         "rust_test",
-                        f"{directory}_integration",
+                        f"{directory}{suffix}",
                         deps=[f"//crates/{directory}:{directory}"],
                         proc_macro=[],
                     )

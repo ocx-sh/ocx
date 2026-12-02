@@ -4,9 +4,11 @@
 //! Detached in-toto statements: a signature over a file's bytes that lives in a file beside it,
 //! not in a registry referrer. The bundle is the same Sigstore v0.3 DSSE bundle a package attestation carries.
 
+use chrono::{DateTime, Duration, Utc};
 use ocx_oci::Algorithm;
-use ocx_trust::CompiledPolicy;
 use ocx_trust::key_ref::KeyBackendKind;
+use ocx_trust::{CompiledPolicy, PolicyBackend};
+use serde::Deserialize;
 use url::Url;
 
 use crate::attest::predicate::PredicateType;
@@ -147,6 +149,217 @@ pub async fn verify_statement(
     })
 }
 
+/// The one file in a source's catalog the signature covers, and the statement's subject name.
+const CATALOG_SUBJECT: &str = "c/index.json";
+/// The longest an `expires` may lie ahead; the signer's own maximum is 366 days.
+const MAX_EXPIRES_AHEAD_DAYS: i64 = 400;
+
+/// Whether an expired catalog is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogExpiry {
+    Check,
+    Ignore,
+}
+
+/// What [`judge_catalog`] concluded about a signed catalog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CatalogJudgement {
+    /// The signature and signer hold, and the expiry does too unless [`CatalogExpiry::Ignore`] was asked, which
+    /// makes no freshness claim.
+    Verified {
+        expires: Option<DateTime<Utc>>,
+        /// A display description of the matched signer, never certificate contents.
+        signer: String,
+        /// The index into the `trust_roots` argument of the root that verified; the one a caller may cache.
+        root_index: usize,
+    },
+    /// The signature, the signed statement or the catalog does not hold; `reason` is for a human.
+    Invalid { reason: String },
+    /// The signature is genuine and its signer is not on the list.
+    PublisherMismatch,
+    /// The signature holds and its validity window has ended, or it names no end.
+    Expired { expires: Option<DateTime<Utc>> },
+    /// The signer lists hold no entry this build understands.
+    Unrecognized,
+}
+
+/// The `expires` of a catalog document, read the way the index crate reads it.
+#[derive(Deserialize)]
+struct CatalogExpiryField {
+    #[serde(default, deserialize_with = "expires_rfc3339")]
+    expires: Option<DateTime<Utc>>,
+}
+
+// A copy of the `expires` read in `ocx_index`'s `wire.rs` (`expires_rfc3339::deserialize`); this crate may not
+// depend on `ocx_index`. Change both together: the tests of the two sites pin the same accepted and refused forms.
+fn expires_rfc3339<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<DateTime<Utc>>, D::Error> {
+    let Some(text) = Option::<String>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    DateTime::parse_from_rfc3339(&text)
+        .map(|instant| Some(instant.with_timezone(&Utc)))
+        .map_err(serde::de::Error::custom)
+}
+
+/// Judges a catalog's detached signature against `signers` as one any-of list: subject `c/index.json`,
+/// the index-catalog predicate type, `registry` in the predicate, and an expiry at most 400 days ahead.
+/// `trust_roots` holds one root per Sigstore instance a keyless entry names; one accepting root is enough.
+///
+/// A caller must still:
+/// - parse the whole catalog after `Verified`, since only `expires` was read here;
+/// - apply its own high-water rollback bound to `expires`;
+/// - decide what an absent signature means: an absent one is never judged;
+/// - hand `ocx_index::check_root_against_catalog` a verified catalog only;
+/// - seed a trust-root cache only from a root that was actually fetched.
+pub async fn judge_catalog(
+    catalog_bytes: &[u8],
+    signature: &[u8],
+    registry: &str,
+    signers: &[CompiledPolicy],
+    trust_roots: &[TrustRoot],
+    expiry: CatalogExpiry,
+    now: DateTime<Utc>,
+) -> CatalogJudgement {
+    let backends: Vec<PolicyBackend> = signers
+        .iter()
+        .flat_map(|policy| policy.backends.iter().cloned())
+        .collect();
+    if backends.is_empty() {
+        return CatalogJudgement::Unrecognized;
+    }
+    let policy = CompiledPolicy {
+        builder: None,
+        backends,
+    };
+    let (signer, root_index) =
+        match verify_against_roots(catalog_bytes, signature, registry, &policy, trust_roots).await {
+            Ok(accepted) => accepted,
+            Err(judgement) => return judgement,
+        };
+
+    let document: CatalogExpiryField = match serde_json::from_slice(catalog_bytes) {
+        Ok(document) => document,
+        Err(error) => {
+            return CatalogJudgement::Invalid {
+                reason: format!("the catalog does not parse: {error}"),
+            };
+        }
+    };
+    if let Some(expires) = document.expires
+        && expires - now > Duration::days(MAX_EXPIRES_AHEAD_DAYS)
+    {
+        return CatalogJudgement::Invalid {
+            reason: format!("the catalog expires {expires}, more than {MAX_EXPIRES_AHEAD_DAYS} days ahead"),
+        };
+    }
+    let expired = document.expires.is_none_or(|expires| now >= expires);
+    if expired && expiry == CatalogExpiry::Check {
+        return CatalogJudgement::Expired {
+            expires: document.expires,
+        };
+    }
+    CatalogJudgement::Verified {
+        expires: document.expires,
+        signer,
+        root_index,
+    }
+}
+
+/// Verifies the signature against each root; one root that accepts it is enough, and its index is returned with
+/// the signer.
+async fn verify_against_roots(
+    catalog_bytes: &[u8],
+    signature: &[u8],
+    registry: &str,
+    policy: &CompiledPolicy,
+    trust_roots: &[TrustRoot],
+) -> Result<(String, usize), CatalogJudgement> {
+    let keyless_only = !policy
+        .backends
+        .iter()
+        .any(|backend| matches!(backend, PolicyBackend::Key(_)));
+    // A key entry needs no root; the empty one stands in when no keyless instance supplied any.
+    let stand_in;
+    let roots: &[TrustRoot] = match (trust_roots.is_empty(), keyless_only) {
+        (false, _) => trust_roots,
+        // Keyless entries only, and none names an instance with a local table: nobody can match.
+        (true, true) => return Err(CatalogJudgement::PublisherMismatch),
+        (true, false) => {
+            stand_in = [TrustRoot::default()];
+            &stand_in
+        }
+    };
+    // The registry a refused predicate named: the generic refusal calls a registry mismatch a type mismatch.
+    let signed_for = std::sync::Mutex::new(None::<String>);
+    let registry_is = |predicate: &serde_json::Value| {
+        let signed = predicate.get("registry").and_then(serde_json::Value::as_str);
+        let accepted = signed == Some(registry);
+        if !accepted && let Ok(mut slot) = signed_for.lock() {
+            *slot = Some(signed.unwrap_or("no registry").to_owned());
+        }
+        accepted
+    };
+    let mut outcomes = Vec::with_capacity(roots.len());
+    for (index, root) in roots.iter().enumerate() {
+        let outcome = verify_statement(
+            catalog_bytes,
+            signature,
+            CATALOG_SUBJECT,
+            INDEX_CATALOG_PREDICATE_TYPE,
+            &registry_is,
+            policy,
+            root,
+        )
+        .await
+        .map(|verified| (describe(&verified.signer), index));
+        let accepted = outcome.is_ok();
+        outcomes.push(outcome);
+        if accepted {
+            break;
+        }
+    }
+
+    let mut failure = None;
+    for outcome in outcomes {
+        match outcome {
+            Ok(accepted) => return Ok(accepted),
+            Err(VerifyErrorKind::IdentityMismatch | VerifyErrorKind::IssuerMismatch) => {
+                failure.get_or_insert(CatalogJudgement::PublisherMismatch);
+            }
+            // A refusal that is not a plain mismatch outranks one: it says the signature itself is bad.
+            Err(error) => {
+                if matches!(failure, None | Some(CatalogJudgement::PublisherMismatch)) {
+                    let registry_refusal = match error {
+                        VerifyErrorKind::PredicateTypeMismatch { .. } => {
+                            signed_for.lock().ok().and_then(|slot| slot.clone())
+                        }
+                        _ => None,
+                    };
+                    let reason = match registry_refusal {
+                        Some(signed) => {
+                            format!("the catalog is signed for registry {signed:?}, but this source is {registry:?}")
+                        }
+                        None => error.to_string(),
+                    };
+                    failure = Some(CatalogJudgement::Invalid { reason });
+                }
+            }
+        }
+    }
+    Err(failure.unwrap_or(CatalogJudgement::PublisherMismatch))
+}
+
+/// A display description of a signer: its certificate identity and issuer, or its key hint.
+fn describe(signer: &SignerIdentity) -> String {
+    match signer {
+        SignerIdentity::Keyless {
+            certificate_identity,
+            certificate_oidc_issuer,
+        } => format!("{certificate_identity} ({certificate_oidc_issuer})"),
+        SignerIdentity::Key { public_key_hint, .. } => format!("key {public_key_hint}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -155,6 +368,15 @@ mod tests {
     use crate::sign::key_backend::{KeyBackend, StubKeyBackend};
     use crate::sign::key_signer::KeySigner;
     use ocx_trust::PolicyBackend;
+
+    /// Mirrors `ocx_index`'s `wire.rs` test of the same name: the two `expires` reads must agree.
+    #[test]
+    fn expires_accepts_and_refuses_the_same_rfc3339_forms_as_the_index_crate() {
+        let read = |text: &str| serde_json::from_str::<CatalogExpiryField>(&format!(r#"{{"expires":"{text}"}}"#));
+        let accepted = read("2026-06-01T02:00:00+02:00").expect("an offset form parses");
+        assert_eq!(accepted.expires, "2026-06-01T00:00:00Z".parse().ok());
+        assert!(read("tomorrow").is_err());
+    }
 
     const PREDICATE_TYPE: &str = INDEX_CATALOG_PREDICATE_TYPE;
     const SUBJECT: &str = "c/index.json";
@@ -487,6 +709,245 @@ mod tests {
         assert_eq!(statement["subject"][0]["name"], SUBJECT);
         assert_eq!(statement["predicateType"], PREDICATE_TYPE);
         assert_eq!(statement["predicate"], serde_json::json!({ "registry": "ocx.sh" }));
+    }
+
+    const GOLDEN_KEY: &[u8] = include_bytes!("../../../test/tests/fixtures/golden/keys/cosign.key");
+    const OTHER_PUBLIC_KEY: &str = "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHKf0zqUEudwCix/9rS4Fn7nEjpG3\nIJt/JQukjC1J2EuX6CcB6cX/2wtIoc1arumQbrlNjFWMT6QAz3SEHOOcjA==\n-----END PUBLIC KEY-----\n";
+
+    fn now() -> DateTime<Utc> {
+        "2026-06-01T00:00:00Z".parse().expect("a fixed instant")
+    }
+
+    fn catalog(expires: Option<&str>) -> Vec<u8> {
+        let mut document = serde_json::json!({ "format_version": 1, "packages": {} });
+        if let Some(expires) = expires {
+            document["expires"] = expires.into();
+        }
+        serde_json::to_vec(&document).expect("a catalog serializes")
+    }
+
+    async fn golden_sign(payload: &[u8], predicate: serde_json::Value, predicate_type: &str) -> Vec<u8> {
+        use crate::sign::key_backend::PemKeyBackend;
+        use ocx_trust::key_ref::KeyBackendKind;
+        let backend = PemKeyBackend::from_encrypted_pem(GOLDEN_KEY, b"ocxtest", KeyBackendKind::File)
+            .expect("the golden key decrypts");
+        let signer = KeySigner::new(Arc::new(backend), None);
+        let (fulcio, rekor) = urls();
+        let endpoints = SigningEndpoints {
+            fulcio_url: &fulcio,
+            rekor_url: &rekor,
+            token: None,
+            trusted_hosts: &[],
+        };
+        sign_statement(payload, SUBJECT, predicate_type, &predicate, &signer, &endpoints)
+            .await
+            .expect("a key signer signs")
+            .bundle
+    }
+
+    async fn judged(
+        payload: &[u8],
+        bundle: &[u8],
+        signers: &[CompiledPolicy],
+        roots: &[TrustRoot],
+        expiry: CatalogExpiry,
+    ) -> CatalogJudgement {
+        judge_catalog(payload, bundle, "ocx.sh", signers, roots, expiry, now()).await
+    }
+
+    async fn judged_by_golden_key(expires: Option<&str>, expiry: CatalogExpiry) -> CatalogJudgement {
+        let payload = catalog(expires);
+        let bundle = golden_sign(
+            &payload,
+            serde_json::json!({ "registry": "ocx.sh" }),
+            INDEX_CATALOG_PREDICATE_TYPE,
+        )
+        .await;
+        judged(
+            &payload,
+            &bundle,
+            &[key_policy_from_pem(GOLDEN_PUBLIC_KEY_PEM)],
+            &[],
+            expiry,
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn judge_verifies_a_catalog_signed_by_a_listed_key() {
+        let judgement = judged_by_golden_key(Some("2026-07-01T00:00:00Z"), CatalogExpiry::Check).await;
+        let CatalogJudgement::Verified {
+            expires,
+            signer,
+            root_index,
+        } = judgement
+        else {
+            panic!("expected verified: {judgement:?}");
+        };
+        assert_eq!(expires, "2026-07-01T00:00:00Z".parse().ok());
+        assert!(signer.starts_with("key "), "{signer}");
+        assert_eq!(root_index, 0);
+    }
+
+    #[tokio::test]
+    async fn judge_reports_the_root_that_verified() {
+        let payload = catalog(Some("2026-07-01T00:00:00Z"));
+        let bundle = golden_sign(
+            &payload,
+            serde_json::json!({ "registry": "ocx.sh" }),
+            INDEX_CATALOG_PREDICATE_TYPE,
+        )
+        .await;
+        let roots = [TrustRoot::default(), TrustRoot::default()];
+        let judgement = judged(
+            &payload,
+            &bundle,
+            &[key_policy_from_pem(GOLDEN_PUBLIC_KEY_PEM)],
+            &roots,
+            CatalogExpiry::Check,
+        )
+        .await;
+        assert!(
+            matches!(judgement, CatalogJudgement::Verified { root_index: 0, .. }),
+            "{judgement:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn judge_refuses_an_unlisted_key_changed_catalog_and_other_registry_or_predicate_as_invalid() {
+        let payload = catalog(Some("2026-07-01T00:00:00Z"));
+        let bundle = golden_sign(
+            &payload,
+            serde_json::json!({ "registry": "ocx.sh" }),
+            INDEX_CATALOG_PREDICATE_TYPE,
+        )
+        .await;
+        let golden = [key_policy_from_pem(GOLDEN_PUBLIC_KEY_PEM)];
+        let unlisted = judged(
+            &payload,
+            &bundle,
+            &[key_policy_from_pem(OTHER_PUBLIC_KEY)],
+            &[],
+            CatalogExpiry::Check,
+        )
+        .await;
+        assert!(matches!(unlisted, CatalogJudgement::Invalid { .. }), "{unlisted:?}");
+        let changed = judged(
+            &catalog(Some("2026-07-02T00:00:00Z")),
+            &bundle,
+            &golden,
+            &[],
+            CatalogExpiry::Check,
+        )
+        .await;
+        assert!(matches!(changed, CatalogJudgement::Invalid { .. }), "{changed:?}");
+
+        let other_registry = golden_sign(
+            &payload,
+            serde_json::json!({ "registry": "other.example" }),
+            INDEX_CATALOG_PREDICATE_TYPE,
+        )
+        .await;
+        let CatalogJudgement::Invalid { reason } =
+            judged(&payload, &other_registry, &golden, &[], CatalogExpiry::Check).await
+        else {
+            panic!("invalid");
+        };
+        assert!(
+            reason.contains("other.example") && reason.contains("ocx.sh"),
+            "{reason}"
+        );
+        assert!(!reason.contains("predicate type mismatch"), "{reason}");
+
+        let other_type = golden_sign(
+            &payload,
+            serde_json::json!({ "registry": "ocx.sh" }),
+            "https://example.com/other/v1",
+        )
+        .await;
+        let other_type = judged(&payload, &other_type, &golden, &[], CatalogExpiry::Check).await;
+        assert!(matches!(other_type, CatalogJudgement::Invalid { .. }), "{other_type:?}");
+    }
+
+    #[tokio::test]
+    async fn judge_reports_keyless_entries_without_a_root_as_a_publisher_mismatch() {
+        let payload = catalog(Some("2026-07-01T00:00:00Z"));
+        let bundle = golden_sign(
+            &payload,
+            serde_json::json!({ "registry": "ocx.sh" }),
+            INDEX_CATALOG_PREDICATE_TYPE,
+        )
+        .await;
+        let list = serde_json::json!([{
+            "kind": "keyless", "identity": "me", "oidc_issuer": "https://token.actions.githubusercontent.com"
+        }]);
+        let keyless = ocx_trust::parse_publishers(&list).compile().expect("compiles");
+        let judgement = judged(&payload, &bundle, &[keyless], &[], CatalogExpiry::Check).await;
+        assert_eq!(judgement, CatalogJudgement::PublisherMismatch);
+    }
+
+    #[tokio::test]
+    async fn judge_reports_an_empty_signer_list_as_unrecognized() {
+        let payload = catalog(None);
+        let judgement = judged(&payload, b"not judged", &[], &[], CatalogExpiry::Check).await;
+        assert_eq!(judgement, CatalogJudgement::Unrecognized);
+    }
+
+    /// `(expires, mode, expected)` against `now()` = 2026-06-01T00:00:00Z.
+    #[tokio::test]
+    async fn judge_expiry_boundaries() {
+        use CatalogExpiry::{Check, Ignore};
+        let cases = [
+            (Some("2026-06-01T00:00:00Z"), Check, "expired"),
+            (Some("2026-05-31T23:59:59Z"), Check, "expired"),
+            (Some("2026-06-01T00:00:01Z"), Check, "verified"),
+            (Some("2026-06-01T00:00:00Z"), Ignore, "verified"),
+            (None, Check, "expired"),
+            (None, Ignore, "verified"),
+            (Some("2027-07-06T00:00:00Z"), Check, "verified"),
+            (Some("2027-07-06T00:00:01Z"), Check, "invalid"),
+            (Some("2027-07-06T00:00:01Z"), Ignore, "invalid"),
+        ];
+        for (expires, mode, expected) in cases {
+            let name = match judged_by_golden_key(expires, mode).await {
+                CatalogJudgement::Verified { .. } => "verified",
+                CatalogJudgement::Expired { .. } => "expired",
+                CatalogJudgement::Invalid { .. } => "invalid",
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(name, expected, "{expires:?} {mode:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn judge_names_when_a_catalog_expired() {
+        let judgement = judged_by_golden_key(Some("2026-05-31T23:59:59Z"), CatalogExpiry::Check).await;
+        assert_eq!(
+            judgement,
+            CatalogJudgement::Expired {
+                expires: "2026-05-31T23:59:59Z".parse().ok()
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn judge_refuses_a_malformed_expires_in_a_signed_catalog() {
+        let payload = br#"{"format_version":1,"packages":{},"expires":"tomorrow"}"#.to_vec();
+        let bundle = golden_sign(
+            &payload,
+            serde_json::json!({ "registry": "ocx.sh" }),
+            INDEX_CATALOG_PREDICATE_TYPE,
+        )
+        .await;
+        let judgement = judged(
+            &payload,
+            &bundle,
+            &[key_policy_from_pem(GOLDEN_PUBLIC_KEY_PEM)],
+            &[],
+            CatalogExpiry::Check,
+        )
+        .await;
+        assert!(matches!(judgement, CatalogJudgement::Invalid { .. }), "{judgement:?}");
     }
 
     fn base64_decode(text: &str) -> Vec<u8> {

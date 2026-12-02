@@ -7,43 +7,17 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use ocx_config::{IndexExpiryMode, IndexSignatureMode, RegistryConfig};
 use ocx_index::{CatalogDocument, CatalogVerdict, CatalogVerifier};
-use ocx_sign::detached::{INDEX_CATALOG_PREDICATE_TYPE, verify_statement};
-use ocx_sign::sign::SignerIdentity;
+use ocx_sign::detached::{CatalogExpiry, CatalogJudgement, judge_catalog};
 use ocx_sign::sign::state::SigningStatePaths;
-use ocx_sign::verify::{ResolvedRoot, TrustRoot, VerifyErrorKind, resolve_policy_trust_roots};
+use ocx_sign::verify::{ResolvedRoot, VerifyErrorKind, resolve_policy_trust_roots};
 use ocx_trust::{
-    CompiledPolicy, PolicyBackend, PublisherEntry, SigstoreAuthority, SigstoreInstances, parse_publishers,
+    CompiledPolicy, OCX_SH_REGISTRY, PublisherEntry, SigstoreAuthority, SigstoreInstances, built_in_index_publishers,
+    parse_publishers,
 };
 use tokio::sync::OnceCell;
-
-/// The one file in a source's catalog the signature covers, and the statement's subject name.
-const CATALOG_SUBJECT: &str = "c/index.json";
-/// The longest an `expires` may lie ahead; the signer's own maximum is 366 days.
-const MAX_EXPIRES_AHEAD_DAYS: i64 = 400;
-
-/// The one signer the built-in `ocx.sh` list holds: the workflow that renders and deploys the index.
-pub struct BuiltInIndexSigner {
-    pub identity: &'static str,
-    pub issuer: &'static str,
-    /// Fulcio certificate claims, as `(claim name, expected value)`.
-    pub claims: &'static [(&'static str, &'static str)],
-}
-
-/// The registry the built-in signer list applies to.
-pub const OCX_SH_REGISTRY: &str = "ocx.sh";
-
-/// The built-in `ocx.sh` signer. It names no Sigstore instance, so the public one verifies it.
-pub const OCX_SH_INDEX_SIGNER: BuiltInIndexSigner = BuiltInIndexSigner {
-    identity: "https://github.com/ocx-sh/index/.github/workflows/render-deploy.yml@refs/heads/main",
-    issuer: "https://token.actions.githubusercontent.com",
-    claims: &[
-        ("source_repository_identifier", "1297393033"),
-        ("source_repository_owner_identifier", "263156444"),
-    ],
-};
 
 /// Resolves the convention path of an instance's trusted root.
 pub type HomeRootOf = Box<dyn Fn(&SigstoreAuthority) -> Option<PathBuf> + Send + Sync>;
@@ -118,17 +92,8 @@ pub fn resolve_index_signing(
 
 /// The built-in `ocx.sh` signer as a compiled policy.
 fn built_in_policy() -> Result<CompiledPolicy, String> {
-    let claims: serde_json::Map<String, serde_json::Value> = OCX_SH_INDEX_SIGNER
-        .claims
-        .iter()
-        .map(|(name, value)| ((*name).to_owned(), serde_json::Value::String((*value).to_owned())))
-        .collect();
-    let entry = serde_json::json!([{
-        "kind": "keyless",
-        "identity": OCX_SH_INDEX_SIGNER.identity,
-        "oidc_issuer": OCX_SH_INDEX_SIGNER.issuer,
-        "claims": claims,
-    }]);
+    let entry =
+        built_in_index_publishers(OCX_SH_REGISTRY).ok_or_else(|| "the built-in signer list is missing".to_owned())?;
     let set = parse_publishers(&entry);
     if let Some(PublisherEntry::Invalid { reason, .. } | PublisherEntry::Unrecognised { reason, .. }) = set
         .entries
@@ -182,19 +147,6 @@ impl IndexTrust {
         &self.registry
     }
 
-    /// Every entry of every list as one any-of policy, or `None` when no list holds an entry.
-    fn merged_policy(&self) -> Option<CompiledPolicy> {
-        let backends: Vec<PolicyBackend> = self
-            .signers
-            .iter()
-            .flat_map(|policy| policy.backends.iter().cloned())
-            .collect();
-        (!backends.is_empty()).then_some(CompiledPolicy {
-            builder: None,
-            backends,
-        })
-    }
-
     /// One trust root per Sigstore instance a keyless entry names, resolved once and kept on success.
     async fn trust_roots(&self) -> Result<&[ResolvedRoot], VerifyErrorKind> {
         let roots = self
@@ -220,40 +172,50 @@ impl IndexTrust {
 
     /// [`CatalogVerifier::check`] at the instant `now`.
     async fn check_at(&self, catalog_bytes: &[u8], signature: Option<&[u8]>, now: DateTime<Utc>) -> CatalogVerdict {
-        let Some(policy) = self.merged_policy() else {
+        if self.signers.iter().all(|policy| policy.backends.is_empty()) {
             return CatalogVerdict::Unrecognized;
-        };
+        }
         let Some(signature) = signature else {
             return CatalogVerdict::Unsigned;
         };
-        let roots = match self.trust_roots().await {
+        let resolved = match self.trust_roots().await {
             Ok(roots) => roots,
             Err(error) => return CatalogVerdict::Invalid(error.to_string()),
         };
-        let (signer, verified_by) = match self.verify_against(roots, &policy, catalog_bytes, signature).await {
-            Ok(accepted) => accepted,
-            Err(verdict) => return verdict,
+        let roots: Vec<_> = resolved.iter().map(|resolved| resolved.root.clone()).collect();
+        let expiry = match self.expiry {
+            IndexExpiryMode::Check => CatalogExpiry::Check,
+            IndexExpiryMode::Ignore => CatalogExpiry::Ignore,
         };
-
-        let document: CatalogDocument = match serde_json::from_slice(catalog_bytes) {
-            Ok(document) => document,
-            Err(error) => return CatalogVerdict::Invalid(format!("the catalog does not parse: {error}")),
-        };
-        if let Some(expires) = document.expires
-            && expires - now > Duration::days(MAX_EXPIRES_AHEAD_DAYS)
-        {
-            return CatalogVerdict::Invalid(format!(
-                "the catalog expires {expires}, more than {MAX_EXPIRES_AHEAD_DAYS} days ahead"
-            ));
+        let judgement = judge_catalog(
+            catalog_bytes,
+            signature,
+            &self.registry,
+            &self.signers,
+            &roots,
+            expiry,
+            now,
+        )
+        .await;
+        match judgement {
+            CatalogJudgement::Verified { signer, root_index, .. } => {
+                let document = match parse_document(catalog_bytes) {
+                    Ok(document) => document,
+                    Err(verdict) => return verdict,
+                };
+                if let Some(verified_by) = resolved.get(root_index) {
+                    self.seed_trust_root_cache(verified_by).await;
+                }
+                CatalogVerdict::Verified { document, signer }
+            }
+            CatalogJudgement::Expired { expires } => match parse_document(catalog_bytes) {
+                Ok(_) => CatalogVerdict::Expired { expires },
+                Err(verdict) => verdict,
+            },
+            CatalogJudgement::Invalid { reason } => CatalogVerdict::Invalid(reason),
+            CatalogJudgement::PublisherMismatch => CatalogVerdict::PublisherMismatch,
+            CatalogJudgement::Unrecognized => CatalogVerdict::Unrecognized,
         }
-        let expired = document.expires.is_none_or(|expires| now >= expires);
-        if expired && self.expiry == IndexExpiryMode::Check {
-            return CatalogVerdict::Expired {
-                expires: document.expires,
-            };
-        }
-        self.seed_trust_root_cache(&verified_by).await;
-        CatalogVerdict::Verified { document, signer }
     }
 
     /// Records the root that verified the catalog, so a later process skips the TUF fetch.
@@ -273,101 +235,12 @@ impl IndexTrust {
             .cache_after_verdict(&from.rekor_cache_key, &from.state)
             .await;
     }
-
-    /// Verifies the signature against each instance's root; one root that accepts it is enough, and it is returned
-    /// with the signer.
-    async fn verify_against(
-        &self,
-        roots: &[ResolvedRoot],
-        policy: &CompiledPolicy,
-        catalog_bytes: &[u8],
-        signature: &[u8],
-    ) -> Result<(String, ResolvedRoot), CatalogVerdict> {
-        let keyless_only = !policy
-            .backends
-            .iter()
-            .any(|backend| matches!(backend, PolicyBackend::Key(_)));
-        // A key entry needs no root; the empty one stands in when no keyless instance supplied any.
-        let roots = match (roots.is_empty(), keyless_only) {
-            (false, _) => roots.to_vec(),
-            // Keyless entries only, and none names an instance with a local table: nobody can match.
-            (true, true) => return Err(CatalogVerdict::PublisherMismatch),
-            (true, false) => vec![ResolvedRoot {
-                root: TrustRoot::default(),
-                fetched: false,
-            }],
-        };
-        // The registry a refused predicate named: the generic refusal calls a registry mismatch a type mismatch.
-        let signed_for = std::sync::Mutex::new(None::<String>);
-        let registry_is = |predicate: &serde_json::Value| {
-            let signed = predicate.get("registry").and_then(serde_json::Value::as_str);
-            let accepted = signed == Some(self.registry.as_str());
-            if !accepted && let Ok(mut slot) = signed_for.lock() {
-                *slot = Some(signed.unwrap_or("no registry").to_owned());
-            }
-            accepted
-        };
-        let mut outcomes = Vec::with_capacity(roots.len());
-        for resolved in &roots {
-            let outcome = verify_statement(
-                catalog_bytes,
-                signature,
-                CATALOG_SUBJECT,
-                INDEX_CATALOG_PREDICATE_TYPE,
-                &registry_is,
-                policy,
-                &resolved.root,
-            )
-            .await
-            .map(|verified| (describe(&verified.signer), resolved.clone()));
-            let accepted = outcome.is_ok();
-            outcomes.push(outcome);
-            if accepted {
-                break;
-            }
-        }
-
-        let mut failure = None;
-        for outcome in outcomes {
-            match outcome {
-                Ok(accepted) => return Ok(accepted),
-                Err(VerifyErrorKind::IdentityMismatch | VerifyErrorKind::IssuerMismatch) => {
-                    failure.get_or_insert(CatalogVerdict::PublisherMismatch);
-                }
-                // A refusal that is not a plain mismatch outranks one: it says the signature itself is bad.
-                Err(error) => {
-                    if matches!(failure, None | Some(CatalogVerdict::PublisherMismatch)) {
-                        let registry_refusal = match error {
-                            VerifyErrorKind::PredicateTypeMismatch { .. } => {
-                                signed_for.lock().ok().and_then(|slot| slot.clone())
-                            }
-                            _ => None,
-                        };
-                        let message = match registry_refusal {
-                            Some(signed) => format!(
-                                "the catalog is signed for registry {signed:?}, but this source is {:?}",
-                                self.registry
-                            ),
-                            None => error.to_string(),
-                        };
-                        failure = Some(CatalogVerdict::Invalid(message));
-                    }
-                }
-            }
-        }
-        Err(failure.unwrap_or(CatalogVerdict::PublisherMismatch))
-    }
 }
 
-/// A display description of a signer: its certificate identity and issuer, or its key hint.
-fn describe(signer: &SignerIdentity) -> String {
-    match signer {
-        SignerIdentity::Keyless {
-            certificate_identity,
-            certificate_oidc_issuer,
-        } => format!("{certificate_identity} ({certificate_oidc_issuer})"),
-        SignerIdentity::Key { public_key_hint, .. } => format!("key {public_key_hint}"),
-    }
+/// The full catalog document, which the judgement only read the `expires` of.
+fn parse_document(catalog_bytes: &[u8]) -> Result<CatalogDocument, CatalogVerdict> {
+    serde_json::from_slice(catalog_bytes)
+        .map_err(|error| CatalogVerdict::Invalid(format!("the catalog does not parse: {error}")))
 }
 
 #[async_trait]
@@ -381,9 +254,10 @@ impl CatalogVerifier for IndexTrust {
 mod tests {
     use std::sync::Arc;
 
-    use ocx_sign::detached::{SigningEndpoints, sign_statement};
+    use ocx_sign::detached::{INDEX_CATALOG_PREDICATE_TYPE, SigningEndpoints, sign_statement};
     use ocx_sign::sign::key_backend::PemKeyBackend;
     use ocx_sign::sign::key_signer::KeySigner;
+    use ocx_sign::verify::TrustRoot;
     use ocx_trust::key_ref::KeyBackendKind;
     use url::Url;
 
@@ -392,6 +266,7 @@ mod tests {
     const GOLDEN_KEY: &[u8] = include_bytes!("../../../test/tests/fixtures/golden/keys/cosign.key");
     const GOLDEN_PUBLIC_KEY: &str = include_str!("../../../test/tests/fixtures/golden/keys/cosign.pub");
     const OTHER_PUBLIC_KEY: &str = "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHKf0zqUEudwCix/9rS4Fn7nEjpG3\nIJt/JQukjC1J2EuX6CcB6cX/2wtIoc1arumQbrlNjFWMT6QAz3SEHOOcjA==\n-----END PUBLIC KEY-----\n";
+    const CATALOG_SUBJECT: &str = "c/index.json";
     const ISSUER: &str = "https://token.actions.githubusercontent.com";
 
     fn now() -> DateTime<Utc> {
@@ -479,39 +354,6 @@ mod tests {
 
     fn registry_config(toml_text: &str) -> RegistryConfig {
         toml::from_str(toml_text).expect("a registry table parses")
-    }
-
-    #[test]
-    fn built_in_signer_pins_the_render_deploy_workflow() {
-        assert_eq!(
-            OCX_SH_INDEX_SIGNER.identity,
-            "https://github.com/ocx-sh/index/.github/workflows/render-deploy.yml@refs/heads/main"
-        );
-        assert_eq!(
-            OCX_SH_INDEX_SIGNER.issuer,
-            "https://token.actions.githubusercontent.com"
-        );
-        assert_eq!(
-            OCX_SH_INDEX_SIGNER.claims,
-            &[
-                ("source_repository_identifier", "1297393033"),
-                ("source_repository_owner_identifier", "263156444"),
-            ]
-        );
-    }
-
-    /// The constant compiles to exactly one keyless entry on the public instance, carrying both claims.
-    #[test]
-    fn built_in_signer_compiles_to_one_public_keyless_entry_with_both_claims() {
-        let signing = resolve_index_signing("ocx.sh", None).expect("ocx.sh resolves");
-        let [policy] = signing.signers.as_slice() else {
-            panic!("one policy expected");
-        };
-        let [PolicyBackend::Keyless(keyless)] = policy.backends.as_slice() else {
-            panic!("one keyless entry expected");
-        };
-        assert_eq!(keyless.instance, SigstoreAuthority::public());
-        assert_eq!(keyless.claims.len(), 2);
     }
 
     /// `(registry, registry table, expected list length, expected mode)`.
@@ -785,6 +627,46 @@ mod tests {
         )
         .await;
         assert_eq!(verdict_name(&verdict), "invalid");
+    }
+
+    /// A signed body whose `expires` reads but which is not a catalog is refused after the judgement, on every branch.
+    #[tokio::test]
+    async fn a_signed_body_that_is_not_a_catalog_is_invalid_whatever_its_expiry() {
+        let cases = [
+            // `(body, mode)`: valid future `expires`, no `format_version`.
+            (
+                br#"{"packages":{},"expires":"2026-07-01T00:00:00Z"}"#.as_slice(),
+                IndexExpiryMode::Check,
+            ),
+            (
+                br#"{"packages":{},"expires":"2026-07-01T00:00:00Z"}"#.as_slice(),
+                IndexExpiryMode::Ignore,
+            ),
+            // A non-map `packages`.
+            (
+                br#"{"format_version":1,"packages":[],"expires":"2026-07-01T00:00:00Z"}"#.as_slice(),
+                IndexExpiryMode::Check,
+            ),
+            (
+                br#"{"format_version":1,"packages":[],"expires":"2026-07-01T00:00:00Z"}"#.as_slice(),
+                IndexExpiryMode::Ignore,
+            ),
+            // A past `expires` under `Check` reaches the `Expired` branch, which parses the whole body too.
+            (
+                br#"{"packages":{},"expires":"2026-05-31T23:59:59Z"}"#.as_slice(),
+                IndexExpiryMode::Check,
+            ),
+        ];
+        for (payload, mode) in cases {
+            let bundle = sign_catalog(payload).await;
+            let verdict = judge(&trust(key_policy(GOLDEN_PUBLIC_KEY), mode), payload, Some(&bundle)).await;
+            assert_eq!(
+                verdict_name(&verdict),
+                "invalid",
+                "{} {mode:?}",
+                String::from_utf8_lossy(payload)
+            );
+        }
     }
 
     fn root_pinning(rekor_key: &[u8]) -> TrustRoot {

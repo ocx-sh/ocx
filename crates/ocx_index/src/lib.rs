@@ -15,7 +15,7 @@ pub mod error;
 pub use self::ocx_index::{
     Freshness, IndexBase, IndexFetch, IndexTransport, OcxIndex, OcxIndexConfig, ReqwestIndexTransport,
 };
-pub use catalog_verifier::{CatalogVerdict, CatalogVerifier};
+pub use catalog_verifier::{CatalogVerdict, CatalogVerifier, RootCheckFailure, check_root_against_catalog};
 pub use file_transport::FileIndexTransport;
 pub use local_index::Config as LocalConfig;
 pub use local_index::LocalIndex;

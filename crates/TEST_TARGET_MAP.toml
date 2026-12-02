@@ -143,7 +143,7 @@ cases = 1
 [[target]]
 label = "//crates/ocx_index:ocx_index_test"
 crate = "ocx_index"
-cases = 487
+cases = 600
 skipped = 1
 
 [[target]]
@@ -181,7 +181,7 @@ cases = 4
 [[target]]
 label = "//crates/ocx_package_manager:ocx_package_manager_test"
 crate = "ocx_package_manager"
-cases = 1193
+cases = 1600
 skipped = 4
 ignored = 1
 
@@ -297,7 +297,12 @@ cases = 0
 [[target]]
 label = "//crates/ocx_sign:ocx_sign_test"
 crate = "ocx_sign"
-cases = 477
+cases = 587
+
+[[target]]
+label = "//crates/ocx_sign:verify_public_api"
+crate = "ocx_sign"
+cases = 1
 
 [[target]]
 label = "//crates/ocx_store:ocx_store_test"
@@ -338,7 +343,7 @@ cases = 24
 [[target]]
 label = "//crates/ocx_trust:ocx_trust_test"
 crate = "ocx_trust"
-cases = 96
+cases = 115
 
 [[target]]
 label = "//crates/ocx_util:ocx_util_test"
