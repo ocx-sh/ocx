@@ -18,7 +18,7 @@ vars:
   # No hook directory is listed any more: `scripts/pre-push.sh` carries the
   # suffix precisely so it is linted like every other script, and git is
   # handed a copy under the name it insists on (`task git:hooks`).
-  SHELL_GLOB: "'*.sh' ':(exclude)website/src/_scripts/' ':(exclude,glob)**/docs-quality/checks/fixtures/**'"
+  SHELL_GLOB: "'*.sh' ':(exclude)website/src/_scripts/' ':(exclude,glob)**/docs-quality-reference/checks/fixtures/**'"
 
 tasks:
   verify:
