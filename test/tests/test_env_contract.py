@@ -32,11 +32,11 @@ INVALID_VALUE = "perhaps-later"
 
 OLD = "OCX_NO_COMPLETIONS"
 NEW = "OCX_NO_COMPLETION"
-NOTICE = f"{OLD} is renamed to {NEW}"
+REFUSAL = f"{OLD} is no longer read; set {NEW} instead"
 
 OLD_LOG = "OCX_LOG"
 NEW_LOG = "OCX_LOG_LEVEL"
-LOG_NOTICE = f"{OLD_LOG} is renamed to {NEW_LOG}"
+LOG_REFUSAL = f"{OLD_LOG} is no longer read; set {NEW_LOG} instead"
 
 DEBUG_LINE = re.compile(r"^\S+\s+DEBUG\s", re.MULTILINE)
 
@@ -66,19 +66,17 @@ def test_an_invalid_hardening_value_exits_78_naming_the_key(ocx: OcxRunner, key:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the bash completion block is POSIX activation output")
-def test_the_renamed_completion_switch_works_under_both_names(ocx: OcxRunner) -> None:
-    assert "complete -F" in _activate(ocx), "control: an interactive bash activation must load completions"
+def test_the_new_completion_switch_suppresses_completions(ocx: OcxRunner) -> None:
+    assert "complete -F" in _activate(ocx), "control: completions load without the switch"
     assert "complete -F" not in _activate(ocx, {NEW: "1"}), f"{NEW}=1 must suppress completions"
-    assert "complete -F" not in _activate(ocx, {OLD: "1"}), f"{OLD}=1 must still suppress completions"
 
 
-def test_the_old_completion_switch_warns_once_on_stderr_only(ocx: OcxRunner) -> None:
-    result = _run(ocx, ["about"], {OLD: "1"}, format="json")
+def test_the_old_completion_switch_is_refused_naming_its_replacement(ocx: OcxRunner) -> None:
+    result = _run(ocx, ["about"], {OLD: "1"})
 
-    assert result.returncode == 0, f"about failed (rc={result.returncode})\nstderr: {result.stderr}"
-    json.loads(result.stdout)
-    assert OLD not in result.stdout, "the rename notice reached stdout"
-    assert result.stderr.count(NOTICE) == 1, f"expected one notice naming both spellings; stderr:\n{result.stderr}"
+    assert result.returncode == 78, f"a set {OLD} must refuse with 78, got {result.returncode}\nstderr: {result.stderr}"
+    assert REFUSAL in result.stderr, f"stderr must name the replacement; got:\n{result.stderr}"
+    assert result.stdout == "", f"a refusal wrote to stdout:\n{result.stdout}"
 
 
 def test_the_new_completion_switch_warns_nothing(ocx: OcxRunner) -> None:
@@ -88,8 +86,8 @@ def test_the_new_completion_switch_warns_nothing(ocx: OcxRunner) -> None:
     assert "is renamed to" not in result.stderr, f"the current spelling warned; stderr:\n{result.stderr}"
 
 
-@pytest.mark.parametrize("key", [NEW_LOG, OLD_LOG])
-def test_the_log_level_variable_sets_the_level_under_both_names(ocx: OcxRunner, key: str) -> None:
+def test_the_log_level_variable_sets_the_level(ocx: OcxRunner) -> None:
+    key = NEW_LOG
     quiet = _run(ocx, ["about"])
     assert not DEBUG_LINE.search(quiet.stderr), f"control: the default level rendered DEBUG; stderr:\n{quiet.stderr}"
 
@@ -99,13 +97,14 @@ def test_the_log_level_variable_sets_the_level_under_both_names(ocx: OcxRunner, 
     assert DEBUG_LINE.search(loud.stderr), f"{key}=debug rendered no DEBUG line; stderr:\n{loud.stderr}"
 
 
-def test_the_old_log_level_variable_warns_once_on_stderr_only(ocx: OcxRunner) -> None:
-    result = _run(ocx, ["about"], {OLD_LOG: "warn"}, format="json")
+def test_the_old_log_level_variable_is_refused_naming_its_replacement(ocx: OcxRunner) -> None:
+    secret = "never-echoed-value"
+    result = _run(ocx, ["about"], {OLD_LOG: secret})
 
-    assert result.returncode == 0, f"about failed (rc={result.returncode})\nstderr: {result.stderr}"
-    json.loads(result.stdout)
-    assert OLD_LOG not in result.stdout, "the rename notice reached stdout"
-    assert result.stderr.count(LOG_NOTICE) == 1, f"expected one notice naming both spellings; stderr:\n{result.stderr}"
+    assert result.returncode == 78, f"a set {OLD_LOG} must refuse with 78, got {result.returncode}\nstderr: {result.stderr}"
+    assert LOG_REFUSAL in result.stderr, f"stderr must name the replacement; got:\n{result.stderr}"
+    assert secret not in result.stderr + result.stdout, "the refused value was echoed"
+    assert result.stdout == "", f"a refusal wrote to stdout:\n{result.stdout}"
 
 
 def test_the_new_log_level_variable_warns_nothing(ocx: OcxRunner) -> None:
