@@ -81,21 +81,6 @@ pub(crate) async fn collect_project_roots(
 ) -> crate::Result<CollectedRoots> {
     let registry = ProjectRegistry::new(ocx_home);
 
-    // The obsolete JSON ledger is benign, so it is removed at debug, never WARN.
-    let legacy_json = ocx_home.join("projects.json");
-    let legacy_lock = ocx_home.join(".projects.lock");
-    let legacy_present =
-        ocx_util::fs::path_exists_lossy(&legacy_json).await || ocx_util::fs::path_exists_lossy(&legacy_lock).await;
-    if legacy_present {
-        log::debug!(
-            "Removing obsolete legacy project ledger files ('{}', '{}').",
-            legacy_json.display(),
-            legacy_lock.display()
-        );
-        let _ = tokio::fs::remove_file(&legacy_json).await;
-        let _ = tokio::fs::remove_file(&legacy_lock).await;
-    }
-
     // Propagated, never degraded to an empty root set, which would collect every live project's packages.
     let project_dirs = registry.live_projects().await?;
     let mut entries: Vec<PathBuf> = project_dirs.into_iter().map(|dir| dir.join("ocx.lock")).collect();
