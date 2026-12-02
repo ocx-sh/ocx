@@ -21,7 +21,7 @@ zot = "ocx.sh/project-zot/zot:2.1.21"
 [group.lint.tools]
 prek = "ocx.sh/prek/prek:0.5.3"
 gitleaks = "ocx.sh/gitleaks/gitleaks:8.30.1"
-grim = "ocx.sh/grimoire/cli:0.14.3"
+grim = "ocx.sh/grimoire/cli:0.17.0"
 uv = "ocx.sh/astral-sh/uv:0.12.5"
 actionlint = "ocx.sh/actionlint/actionlint:1.7.12"
 

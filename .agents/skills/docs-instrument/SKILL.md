@@ -34,7 +34,9 @@ a check. Both are the failure this whole gate exists to prevent.
 
 ## Before you start
 
-- Read `rules/docs-quality/checks.md`. It carries one row per script: what it
+- Read `checks.md` in the `docs-quality-reference` skill
+  (`.claude/skills/docs-quality-reference/checks.md`, `~/.claude/skills/` when installed
+  globally). It carries one row per script: what it
   checks, how to run it, its exit codes and its fixtures. Every flag beyond the
   common four lives there. Never invent a script name or a flag.
 - Every Python check shares one interface:
@@ -151,7 +153,8 @@ Two passes, and they answer different questions (DOC-OBS-01, DOC-OBS-02).
 measured sites already pass through `mkdocs build --strict` rather than through a
 separate checker (`wave2-calibration-a.md` section 3). Do not replace a working
 strict build with lychee. Where no strict mode exists, run
-`lychee --include-fragments <build-dir>` after the build, with `<build-dir>`
+`lychee --root-dir "$PWD/<build-dir>" --include-fragments <build-dir>` after
+the build, with `<build-dir>`
 taken from the generator row in
 [references/wiring-by-generator.md](references/wiring-by-generator.md).
 
@@ -216,7 +219,7 @@ In ascending cost:
 | Hand-measured, dated time to first working result | one person, one run | DOC-OBS-07 |
 | Trigger matrix mapping source globs to the docs they invalidate | one file | DOC-OBS-03 |
 | Zero-result search beacon and its sink | free tier to about 20 a month | DOC-NAV-10 |
-| Privacy-preserving page analytics with custom events | free tier to about 45 a month | DOC-OBS-16 |
+| Privacy-preserving page analytics with custom events, only after MKT-MEAS-01 to 04 hold (`marketing-measurement`) | free tier to about 45 a month | DOC-OBS-16 |
 | Feedback widget | deferred until a real traffic denominator exists | DOC-OBS-16, DOC-OBS-17 |
 
 Sinks, vendor comparison, the cost bands and the deferral form are in
@@ -266,18 +269,21 @@ Fixture and measurement shapes are in [references/rollout.md](references/rollout
 
 ```sh
 # every shipped check proves itself against its own fixtures
-for s in checks/*.py; do python3 "$s" --self-test || echo "SELF-TEST FAILED $s"; done
+git ls-files -z --cached --others --exclude-standard -- ':(glob)checks/*.py' \
+  | xargs -0 -r -n1 sh -c 'python3 "$0" --self-test || echo "SELF-TEST FAILED $0"'
 
 # every path any rule or config names resolves on disk
-grep -ohE 'checks/[A-Za-z0-9_.-]+' rules/docs-quality*.md rules/docs-quality/*.md \
+git ls-files -z --cached --others --exclude-standard -- ':(glob)rules/docs-quality.md' ':(glob)skills/docs-quality-reference/*.md' \
+  | xargs -0 -r -n1 grep -o -E -e 'checks/[A-Za-z0-9_.-]+' -- \
   | sort -u | while read -r p; do test -e "$p" || echo "MISSING $p"; done
 
 # no unwired gate is described as coverage
-grep -rniE 'tracked, not built|future gate|not implemented yet|(gate|check).{0,15}TODO' \
-  rules/ .github/ 2>/dev/null
+git ls-files -z --cached --others --exclude-standard -- ':(glob)rules/**' ':(glob)skills/*-reference/**' ':(glob).github/**' \
+  | xargs -0 -r grep -H -n -i -E -e 'tracked, not built' -e 'future gate' -e 'not implemented yet' -e '(gate|check).{0,15}TODO' --
 
 # no absolute or repository-specific path leaked into a template or fixture
-grep -rnE '/(home|Users)/|(crates|services|packages)/' checks/ | grep -v Binary
+git ls-files -z --cached --others --exclude-standard -- ':(glob)checks/**' \
+  | xargs -0 -r grep -H -n -E -e '/(home|Users)/' -e '(crates|services|packages)/' -- | grep -v Binary
 ```
 
 Then plant one violation per wired check, watch it go red, and revert it.
