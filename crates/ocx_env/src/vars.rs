@@ -529,12 +529,6 @@ crate::env_vars! {
     /// Kept by a shell hook that cannot hold an unexported variable across prompts (elvish); removed at
     /// every projected spawn, so it never reaches a child. Never set it by hand.
     pub __OCX_ENV_STOOD_DOWN: String, Plumbing, propagation = HookLocal;
-    /// Set by OCX on every credential helper it starts until 0.7; an OCX running under it never downloads.
-    ///
-    /// A helper installed through OCX is a trampoline that starts `ocx exec`; without the marker that
-    /// OCX would install the package the outer OCX is still pulling and wait on its lock. Under the
-    /// marker OCX behaves as if `--offline` were given.
-    pub __OCX_CREDENTIAL_HELPER: Bool, Plumbing, propagation = HookLocal;
     /// How many launchers have started one another in this process chain; a launcher refuses past the limit.
     ///
     /// Written by a launcher into the child it starts and passed on unchanged by every other spawn, so a

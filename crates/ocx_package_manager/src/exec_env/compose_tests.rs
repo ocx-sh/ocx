@@ -262,7 +262,6 @@ fn credentials_and_hook_local_variables_are_removed_in_every_mode() {
         let lock = hermetic();
         lock.set(ocx_env::OCX_SIGNING_KEY.declaration(), "fixture-secret-value");
         lock.set(&ocx_env::__OCX_ENV_PWD, "fixture-hook-bookkeeping");
-        lock.set(&ocx_env::__OCX_CREDENTIAL_HELPER, "1");
         lock.set(&ocx_env::__OCX_ENV_STOOD_DOWN, "fixture-stood-down");
         let fixture = Fixture::new(mode);
 

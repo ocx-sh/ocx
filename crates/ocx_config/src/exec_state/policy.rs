@@ -97,7 +97,7 @@ impl PolicyLayer {
                 offline: flag(&ocx_env::OCX_OFFLINE),
                 frozen: flag(&ocx_env::OCX_FROZEN),
                 no_consent: flag(&ocx_env::OCX_NO_CONSENT),
-                credential_helper: flag(&ocx_env::__OCX_CREDENTIAL_HELPER),
+                ..Narrowing::default()
             },
             // A header home is absolute; a relative `OCX_HOME` is the seam's to absolutize.
             home: path(&ocx_env::OCX_HOME).filter(|home| home.is_absolute()),

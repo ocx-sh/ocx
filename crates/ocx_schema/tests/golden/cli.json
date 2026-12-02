@@ -16827,16 +16827,6 @@
       "on_invalid": "default"
     },
     {
-      "name": "__OCX_CREDENTIAL_HELPER",
-      "value": "bool",
-      "visibility": "plumbing",
-      "summary": " Set by OCX on every credential helper it starts until 0.7; an OCX running under it never downloads.",
-      "secret": false,
-      "accepts_reference": false,
-      "propagation": "hook_local",
-      "on_invalid": "default"
-    },
-    {
       "name": "__OCX_LAUNCHER_DEPTH",
       "value": "integer",
       "visibility": "plumbing",

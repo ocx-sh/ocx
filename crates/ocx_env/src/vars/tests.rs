@@ -313,10 +313,7 @@ fn the_singleton_classes_hold_the_variables_the_adr_names() {
     assert_eq!(keys(Propagation::State), ["__OCX_ENV_STATE"]);
     assert_eq!(keys(Propagation::BinaryPin), ["OCX_BINARY_PIN"]);
     assert_eq!(keys(Propagation::SetupWritten), ["OCX_HOME"]);
-    assert_eq!(
-        keys(Propagation::HookLocal),
-        ["__OCX_ENV_PWD", "__OCX_ENV_STOOD_DOWN", "__OCX_CREDENTIAL_HELPER"]
-    );
+    assert_eq!(keys(Propagation::HookLocal), ["__OCX_ENV_PWD", "__OCX_ENV_STOOD_DOWN"]);
     let secret_inputs: BTreeSet<_> = keys_with(Propagation::SecretInput).collect();
     assert_eq!(
         secret_inputs,
