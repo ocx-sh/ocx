@@ -123,6 +123,7 @@ golden is the one copy of the published document this tier can always read.
 def _published_cli() -> dict[str, Any]:
     document = json.loads(_CLI_JSON.read_text(encoding="utf-8"))
     assert document["root"]["commands"], "cli.json lists no commands, so the sweep has no input"
+    assert "retired" in document, "cli.json has no `retired` key, so the environment sweep has no input"
     return document
 
 
@@ -152,7 +153,6 @@ def renamed_spellings() -> tuple[tuple[str, str], ...]:
             walk(sub)
 
     walk(_published_cli()["root"])
-    assert commands and flags, "cli.json publishes no deprecated command or flag — the sweep would report clean over nothing"
     return (*commands, *flags)
 
 
@@ -165,7 +165,6 @@ def renamed_env_spellings() -> tuple[tuple[str, str], ...]:
     does not carry, so it fails here rather than being swept as its bare name.
     """
     rows = [row for row in _published_cli()["retired"] if row["status"] == "window"]
-    assert rows, "cli.json publishes no in-window retired row — the environment sweep would report clean over nothing"
     unsupported = [row["name"] for row in rows if row["change"] == "value_rename"]
     assert not unsupported, f"cli.json does not carry the old value of {unsupported}; publish it before sweeping for it"
     return tuple((row["name"], row["replacement"]) for row in rows)
@@ -584,6 +583,8 @@ class Hit(NamedTuple):
 def find_invocations() -> list[Hit]:
     """Every rendered invocation of every deprecated spelling in the tree."""
     renamed = renamed_spellings()
+    # The flag half is a row like any other: once its window closes there is nothing to sweep for.
+    flag_in_flight = f"{_COMMAND} {_DEPRECATED_FLAG}" in {old for old, _new in renamed}
     hits: list[Hit] = []
     for path in _scan_files():
         if not _is_text(path):
@@ -593,7 +594,7 @@ def find_invocations() -> list[Hit]:
         except OSError:
             continue
         argv_applies = _rendering_applies(path)
-        if _DEPRECATED_FLAG in text:
+        if flag_in_flight and _DEPRECATED_FLAG in text:
             hits.extend(
                 Hit(_DEPRECATED_FLAG, path, number, line)
                 for number, line in hits_in_text(text, argv_applies=argv_applies)
@@ -644,6 +645,8 @@ def test_no_deprecated_spelling_survives_outside_its_own_deprecation_test() -> N
     )
 
     for spelling, allowed in SOLE_ALLOWED_HIT.items():
+        if f"{_COMMAND} {spelling}" not in renamed:
+            continue  # no longer a row: nothing retains it, nothing to control
         assert any(hit.spelling == spelling and hit.path == allowed for hit in hits), (
             f"{allowed.relative_to(PROJECT_ROOT)} no longer invokes the deprecated `{spelling}` "
             "spelling, so this check can no longer tell a complete sweep from a check that never "
@@ -705,9 +708,8 @@ def test_the_rename_renderings_separate_an_invocation_from_prose() -> None:
     * a multi-word spelling handed to a process as adjacent argv elements is an
       invocation, and is invisible to SPELLED because no line names the command.
     """
-    old, _new = renamed_spellings()[0]
-    multi = next((pair[0] for pair in renamed_spellings() if " " in pair[0]), None)
-    assert multi is not None, "no multi-word rename left — the ARGV rendering is unreachable"
+    # Invented, like the flag test below: the published rows may be empty.
+    old = multi = "tool make"
 
     assert rename_hits_in_text(f"ocx {old} --help\n", old, argv_applies=False), (
         "a command line starting with the old spelling must be seen"
@@ -796,7 +798,7 @@ def test_the_env_token_rule_separates_the_old_spelling_from_its_neighbours() -> 
     do not -- a replacement can be a prefix of its old name, so a bare
     substring rule would read every use of one name as a use of the other.
     """
-    old, new = renamed_env_spellings()[0]
+    old, new = "OCX_RENAMED_THING", "OCX_RENAMED"
 
     assert env_hits_in_text(f"export {old}=1\n", old) == [(1, f"export {old}=1")]
     assert env_hits_in_text(f'    env={{"{old}": "1"}}\n', old), "a dict key is a use"
