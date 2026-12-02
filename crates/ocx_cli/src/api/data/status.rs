@@ -156,7 +156,7 @@ fn env_out(env: &ProjectEnv) -> BTreeMap<String, EnvValueOut> {
             (
                 key.clone(),
                 EnvValueOut {
-                    kind: declared.kind.clone(),
+                    kind: declared.kind,
                     separator: declared.separator.clone(),
                     value: declared.value.clone(),
                 },

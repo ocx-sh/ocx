@@ -56,6 +56,7 @@ Structural tests in `.claude/tests/test_ai_config.py` fail when catalog drifts f
 | CLI exit code design (Rust) | [quality-rust.md](./rules/quality-rust.md), [quality-rust-exit_codes.md](./rules/quality-rust-exit_codes.md) |
 | Env composition / visibility / entrypoints | [subsystem-package-manager.md](./rules/subsystem-package-manager.md), [subsystem-package.md](./rules/subsystem-package.md), website `reference/env-composition.md` |
 | Starlark host API (`ocx package test --script`, typed values) | [subsystem-script.md](./rules/subsystem-script.md), [subsystem-tests.md](./rules/subsystem-tests.md) |
+| The launcher (`ocx_shim`) or `ocx_launch`: size budget, allowed dependencies, record invariants, command lookup | [subsystem-launcher.md](./rules/subsystem-launcher.md), [subsystem-ci.md](./rules/subsystem-ci.md) (shim workflow), [subsystem-package-manager.md](./rules/subsystem-package-manager.md) (launcher writer) |
 | Taskfiles / build pipeline / caching | [subsystem-taskfiles.md](./rules/subsystem-taskfiles.md) |
 | A Bazel build that never worked on this host (toolchain pin, `~/.bazelrc`, cache credential) | skill `init-bazel-config`, `task bazel:doctor` — [bazel-quality.md](./rules/bazel-quality.md) is the ruleset, this is the machine |
 | Releases | [workflow-release.md](./rules/workflow-release.md) |
@@ -90,6 +91,7 @@ Mirrors subsystem table in `AGENTS.md`. Catalog = single source of truth — `AG
 | CLI commands/API | [subsystem-cli.md](./rules/subsystem-cli.md) | `crates/ocx_cli/src/**` |
 | Acceptance tests | [subsystem-tests.md](./rules/subsystem-tests.md) | `test/**` |
 | Script host API | [subsystem-script.md](./rules/subsystem-script.md) | `crates/ocx_script/src/**` |
+| Launcher | [subsystem-launcher.md](./rules/subsystem-launcher.md) | `crates/ocx_shim/**`, `crates/ocx_launch/**` |
 | Website/docs | [subsystem-website.md](./rules/subsystem-website.md) | `website/**` |
 | CI / workflows | [subsystem-ci.md](./rules/subsystem-ci.md) | `.github/workflows/**` |
 | Dependencies | [subsystem-deps.md](./rules/subsystem-deps.md) | `Cargo.toml`, `deny.toml`, `.licenserc.toml` |
@@ -108,6 +110,7 @@ Mirrors subsystem table in `AGENTS.md`. Catalog = single source of truth — `AG
 | `crates/ocx_oci/**`, `crates/ocx_index/**`, `crates/ocx_sign/**`, `external/rust-oci-client/**`, `external/sigstore-rs/**` | + [subsystem-oci.md](./rules/subsystem-oci.md) |
 | `crates/ocx_store/src/**`, `crates/ocx_util/src/fs/symlink.rs` | + [subsystem-file-structure.md](./rules/subsystem-file-structure.md) |
 | `crates/ocx_script/src/**`, `test/tests/test_package_test_script.py` | + [subsystem-script.md](./rules/subsystem-script.md) |
+| `crates/ocx_shim/**`, `crates/ocx_launch/**` | + [subsystem-launcher.md](./rules/subsystem-launcher.md) |
 | `crates/ocx_package/src/**` | + [subsystem-package.md](./rules/subsystem-package.md) |
 | `crates/ocx_package_manager/src/**` | + [subsystem-package-manager.md](./rules/subsystem-package-manager.md) |
 | `crates/ocx_package/src/metadata/**`, `crates/ocx_schema/**` | + [subsystem-metadata-schema.md](./rules/subsystem-metadata-schema.md) |

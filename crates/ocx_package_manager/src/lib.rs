@@ -21,6 +21,7 @@ pub mod index_trust;
 pub mod launcher;
 pub mod managed_config;
 pub mod mutate;
+pub mod report;
 
 pub mod tasks;
 
@@ -482,6 +483,7 @@ pub use tasks::toolchain_drift::{DRIFT_DEADLINE, DriftedTool};
 pub use tasks::update_check::{
     HandoffFailure, HandoffState, HandoffStdio, SelfUpdateResult, SkippedReason, TagProbe, UpdateCheckResult,
 };
+pub use tasks::vendor::{VendorContent, VendorError, VendorOutcome, VendorRequest, VendorSelection, VendoredPackage};
 pub use tasks::verify::{VerifyOptions, VerifyReport};
 
 use crate::patch::PatchSnapshot;
@@ -824,6 +826,7 @@ impl PackageManager {
             value: encoded.value?,
             kind: ocx_package::metadata::env::modifier::ModifierKind::Constant,
             separator: None,
+            package: None,
         })
     }
 

@@ -19,9 +19,11 @@ pub mod launch;
 pub mod libc_lint;
 pub mod metadata;
 pub mod prune;
+pub mod report;
 pub mod resolved_package;
 pub mod tag;
 pub mod upgrade_target;
+pub mod vendor;
 pub mod version;
 
 pub use install_info::InstallInfo;

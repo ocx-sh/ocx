@@ -13,9 +13,11 @@ use clap::Parser;
 use ocx_package_manager::InspectOptions;
 use ocx_project::{SelectedTool, ToolSource, check_duplicate_selection, resolve_selected_tools, select_tool_set};
 
-use crate::api::data::package_inspect::{InspectReport, PackageInspect};
+use ocx_package::report::{InspectReport, PackageInspect};
+
 use crate::app::project_context::{filter_by_names, load_project_with_lock};
 use crate::{conventions, options};
+use ocx_package_manager::report::{env_entries, package_inspect, package_inspect_locked};
 
 /// Inspect what the project toolchain resolves to, without installing.
 ///
@@ -109,11 +111,7 @@ impl Inspect {
         let mut env = ocx_project::project_env_entries(&ctx.config, &ctx.config_path, &expanded);
         env.extend(env_overrides);
 
-        let report = InspectReport::new(
-            selects_platform.then_some(&platform),
-            packages,
-            conventions::env_entries(&env),
-        );
+        let report = InspectReport::new(selects_platform.then_some(&platform), packages, env_entries(&env));
         context.api().report(&report)?;
 
         Ok(conventions::inspect_exit_code(&report))
@@ -147,7 +145,7 @@ impl Inspect {
             .zip(declared)
             .zip(results)
             .map(|((tool, declared), result)| {
-                PackageInspect::new(tool.binding.clone(), declared.clone(), platform.clone(), result)
+                package_inspect(tool.binding.clone(), declared.clone(), platform.clone(), result)
             })
             .collect::<Result<_, _>>()?)
     }
@@ -163,10 +161,10 @@ fn locked_packages(
         .zip(declared)
         .map(|(tool, declared)| match &tool.source {
             ToolSource::Locked(bound) => {
-                PackageInspect::locked(tool.binding.clone(), declared.clone(), &bound.locked().platforms)
+                package_inspect_locked(tool.binding.clone(), declared.clone(), &bound.locked().platforms)
             }
             // Unreachable: `inspect` passes no positionals, so every selection is lock-backed.
-            ToolSource::Explicit(_) => PackageInspect::locked(
+            ToolSource::Explicit(_) => package_inspect_locked(
                 tool.binding.clone(),
                 declared.clone(),
                 &std::collections::BTreeMap::new(),

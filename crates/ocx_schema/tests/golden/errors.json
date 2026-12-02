@@ -1389,6 +1389,11 @@
           "exit_code": 65
         },
         {
+          "value": "launcher_record_refused",
+          "description": "A launch record breaks a rule the launcher enforces when it reads it",
+          "exit_code": 65
+        },
+        {
           "value": "launcher_unsafe_character",
           "description": "A value baked into a generated launcher contains an unsafe character",
           "exit_code": 65
@@ -2977,6 +2982,16 @@
           "value": "users_api_unavailable",
           "description": "The forge offers no users API to resolve owners through",
           "exit_code": 64
+        },
+        {
+          "value": "vendor_output_not_empty",
+          "description": "The vendor output directory exists and is not an empty directory",
+          "exit_code": 64
+        },
+        {
+          "value": "vendor_path_unrepresentable",
+          "description": "A symbolic link dangles, escapes its package, loops, forms a cycle or exceeds the copy limit, or a name or path breaks the manifest's path rules",
+          "exit_code": 65
         },
         {
           "value": "version_invalid",

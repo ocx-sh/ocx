@@ -13,7 +13,7 @@ The action is `rust_doc`'s own: `rustdoc_compile_action` is private
 re-shapes it fails at analysis. One that changes what it reads off `ctx.attr`
 need not: an aspect's `ctx.attr` holds only the aspect's own attributes, so any
 rule attribute the function starts reading is silently absent here. Today that
-drops `crate_features` (guarded below), `data` and `version`; the crate's
+drops `crate_features` (passed as `--cfg` below), `data` and `version`; the crate's
 `CARGO_PKG_*` environment still arrives, through `crate_info.rustc_env`.
 """
 
@@ -24,14 +24,11 @@ load("@rules_rust//rust/private:utils.bzl", "find_toolchain")
 
 visibility("private")
 
-# The features rustdoc may be run without. `construct_arguments` reads
-# `crate_features` off `ctx.attr`, which on an aspect is the aspect's own, so
-# no `--cfg feature=` reaches rustdoc. That matches `cargo doc --no-deps`,
-# which enables only default features, and no workspace crate has one — these
-# two are test-only switches cargo doc never sees either. Any other feature
-# would be documented by cargo and not here, so the crate's diagnostics action
-# fails instead — an action, not analysis: the aspect sits on every bare
-# `build`, and only a build asking for the `rustdoc_diagnostics` group runs it.
+# Test-only switches `cargo doc --no-deps` never enables, so rustdoc runs
+# without them. Every other entry of a rule's `crate_features` is passed below
+# as `--cfg feature=`: `construct_arguments` reads `crate_features` off the
+# aspect's own `ctx.attr`, so without that flag a feature cargo documents
+# (workspace unification) would be compiled out here and its docs unchecked.
 _UNDOCUMENTED_FEATURES = ["__testing", "__test_scaffolding"]
 
 # rules_rust's `error_format` setting rule, re-exported for root
@@ -47,21 +44,7 @@ def _rustdoc_diagnostics_aspect_impl(target, ctx):
     if crate_info.is_test:
         return []
     diagnostics = ctx.actions.declare_file(ctx.label.name + ".rustdoc.diagnostics")
-    extra = [f for f in getattr(ctx.rule.attr, "crate_features", []) if f not in _UNDOCUMENTED_FEATURES]
-    if extra:
-        message = ("{} enables crate_features {}, which rustdoc_diagnostics_aspect cannot pass to rustdoc " +
-                   "(an aspect does not see the rule's crate_features). Pass them explicitly as `--cfg` " +
-                   "flags in rustdoc_diagnostics.bzl, or add them to _UNDOCUMENTED_FEATURES if cargo doc " +
-                   "does not enable them either.").format(target.label, extra)
-        ctx.actions.run_shell(
-            mnemonic = "RustdocDiagnostics",
-            progress_message = "Rustdoc diagnostics %{label}",
-            outputs = [diagnostics],
-            command = 'printf "%s\\n" "$1" >&2; exit 1',
-            arguments = [message],
-        )
-        return [OutputGroupInfo(rustdoc_diagnostics = depset([diagnostics]))]
-
+    features = [f for f in getattr(ctx.rule.attr, "crate_features", []) if f not in _UNDOCUMENTED_FEATURES]
     html = ctx.actions.declare_directory(ctx.label.name + ".rustdoc_html")
 
     # `cargo doc --no-deps` under the `RUSTDOCFLAGS=--cap-lints warn` of the
@@ -70,6 +53,8 @@ def _rustdoc_diagnostics_aspect_impl(target, ctx):
     # never written. A binary crate gets cargo's two extra flags for binaries.
     flags = ctx.actions.args()
     flags.add("--cap-lints=warn")
+    for feature in features:
+        flags.add("--cfg=feature=\"{}\"".format(feature))
     if crate_info.type == "bin":
         flags.add("--document-private-items")
         flags.add("-Arustdoc::private-intra-doc-links")

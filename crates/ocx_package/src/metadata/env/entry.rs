@@ -17,4 +17,6 @@ pub struct Entry {
     /// [`reconcile_list_separators`](crate::metadata::env::apply::reconcile_list_separators)
     /// settles before the fold.
     pub separator: Option<String>,
+    /// The package whose metadata declared this row; `None` for rows no package declared.
+    pub package: Option<ocx_oci::PinnedPackageRef>,
 }

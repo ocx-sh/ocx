@@ -19,6 +19,11 @@ use ocx_package::metadata::env::apply::reconcile_list_separators;
 ///
 /// Each positional accepts an OCI identifier (e.g. `node:20`).
 /// Packages are resolved through the index and auto-installed when missing.
+///
+/// The command is looked up on the composed `PATH`; a toolchain launcher found there is refused
+/// (exit 65), also under a path that is not UTF-8. On Windows only the extensions of the child's
+/// `PATHEXT` are tried. A name already ending in one is tried as given only. A `PATHEXT` entry
+/// holding `/`, `\`, `:` or `..` is ignored.
 #[derive(Parser)]
 pub struct Exec {
     #[clap(flatten)]
@@ -68,7 +73,7 @@ pub struct Exec {
     /// `always` composes a package as a generated shim: its declared names
     /// reach the child's `PATH` immediately and its content downloads the first
     /// time one of them runs. The shim directory sits *below* the package's own
-    /// `entrypoints/` and `bin/`, so a second invocation of the same name
+    /// `launchers/` and `bin/`, so a second invocation of the same name
     /// inside the same child resolves to the materialized binary directly.
     ///
     /// Only this flag and `OCX_LAZY_MODE` apply here: the `ocx.toml` tiers
@@ -187,6 +192,7 @@ impl Exec {
         // Resolved once for record and launch, or the audit trail could misname the binary. An
         // unprovided name is 65 here, never an ambient `PATH` lookup.
         let resolved = process_env.resolve_command(command)?;
+        let deferred_root = context.file_structure().deferred_root();
         let launch = Launch::recording(
             process_env,
             RecordInputs {
@@ -194,7 +200,7 @@ impl Exec {
                 admitted: &admitted,
                 executable: &resolved,
                 store_root: context.file_structure().packages.root(),
-                shim_root: context.file_structure().shims.root(),
+                shim_root: &deferred_root,
                 argv: &self.command,
                 config: context.recorded_config(),
                 insecure_registries: context.insecure_hosts(),

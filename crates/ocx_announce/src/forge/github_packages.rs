@@ -1166,6 +1166,8 @@ mod tests {
         .await
     }
 
+    // Real time, not `start_paused`: a paused clock jumps to the client's 5 s timeout whenever the runtime waits on
+    // the loopback socket, so a slow runner times the request out (macOS CI) instead of answering it.
     #[tokio::test]
     async fn a_404_on_a_listed_root_whose_tag_is_still_served_is_delete_denied() {
         let graph = graph(&["old"], None);

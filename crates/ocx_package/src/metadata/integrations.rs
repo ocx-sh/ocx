@@ -785,6 +785,7 @@ mod tests {
             value: "s3cr3t".to_owned(),
             kind: ModifierKind::Constant,
             separator: None,
+            package: None,
         });
         let resolver = TemplateResolver::new(dir.path(), &contexts)
             .usage(INTEGRATION_TOKENS)

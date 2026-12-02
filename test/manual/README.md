@@ -309,9 +309,9 @@ Reading the tree against the bootstrapped graph:
   the consumer's `PATH`. **`surface.private`** additionally admits leaf-b
   (visible on the package's own private axis). Each surface's **env** branch
   summarizes every env key the admitted packages on that axis expose, each
-  attributed to its package with its modifier kind. Values are omitted —
-  they are `${installPath}`-templated and only concrete after install; the
-  summary answers *which* keys, not *to what*.
+  attributed to its package with its modifier kind and the author's value
+  text, `${installPath}`-style keys unexpanded: they are only concrete after
+  install.
 
 The JSON form is the machine contract — one `closure` object holding a flat,
 already-deduped `deps` array plus the two `surface` projections:

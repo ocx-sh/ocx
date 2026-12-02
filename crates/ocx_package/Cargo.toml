@@ -27,6 +27,7 @@ ocx_env.workspace = true
 # The classification vocabulary: error types declare their exit code and `error.detail` slug with `#[derive(Classify)]`.
 ocx_exit.workspace = true
 # `FileError`, the archive helpers, the extension-trait prelude.
+ocx_launch = { workspace = true, features = ["schema"] }
 ocx_util.workspace = true
 
 async-trait.workspace = true
@@ -53,6 +54,7 @@ serde_json.workspace = true
 serde_repr.workspace = true
 # The description artifact's front matter.
 serde_yaml_ng.workspace = true
+sha2.workspace = true
 # "did you mean" suggestions for an unrecognised interpolation token.
 strsim.workspace = true
 thiserror.workspace = true

@@ -1456,10 +1456,12 @@ impl Unknowns for ClaimReport {
     }
 }
 
-/// Objects, temp directories and consent stamps a clean removed, or would remove in a dry run.
+/// Objects, temp directories, consent stamps and launcher directories a clean removed, or would
+/// remove in a dry run.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Clean {
-    /// One entry per resource: objects, then temp directories, then consent stamps.
+    /// One entry per resource: objects, then temp directories, then consent stamps, then launcher
+    /// directories.
     pub items: Vec<CleanEntry>,
 }
 
@@ -1502,6 +1504,8 @@ pub enum CleanKind {
     Temp,
     /// A `state/projects/<key>/` directory whose consent stamp was swept.
     Consent,
+    /// A superseded launcher generation directory.
+    Launchers,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -1513,6 +1517,7 @@ impl CleanKind {
             Self::Object => "object",
             Self::Temp => "temp",
             Self::Consent => "consent",
+            Self::Launchers => "launchers",
             Self::Unknown(value) => value,
         }
     }
@@ -1523,6 +1528,7 @@ impl CleanKind {
             "object" => Self::Object,
             "temp" => Self::Temp,
             "consent" => Self::Consent,
+            "launchers" => Self::Launchers,
             _ => Self::Unknown(value),
         }
     }
@@ -2521,6 +2527,9 @@ pub struct EnvEntry {
     /// The separator a `list` entry folds with; absent on every other kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub separator: Option<String>,
+    /// The package that declared this row; absent for project `\[env\]` and `--env` rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package: Option<String>,
     /// Origin annotation under `--show-patches`: absent for a package-native entry, the patch
     /// provenance object for a companion overlay entry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2533,6 +2542,7 @@ impl Unknowns for EnvEntry {
         field(pointer, out, "value", &self.value);
         field(pointer, out, "kind", &self.kind);
         field(pointer, out, "separator", &self.separator);
+        field(pointer, out, "package", &self.package);
         field(pointer, out, "source", &self.source);
     }
 }
@@ -2685,8 +2695,8 @@ impl Unknowns for EnvValueOut {
     }
 }
 
-/// One env key exposed on the interface surface, attributed to the package that declares it. No
-/// value: values are `${installPath}`-templated and only concrete after install.
+/// One env key exposed on the interface surface, attributed to the package that declares it, with
+/// the author's value text.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EnvVarAttribution {
     /// The environment variable name.
@@ -2700,6 +2710,9 @@ pub struct EnvVarAttribution {
     /// The declaring package.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package: Option<String>,
+    /// The author's value text, `${…}` keys unexpanded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
 }
 
 impl Unknowns for EnvVarAttribution {
@@ -2708,6 +2721,7 @@ impl Unknowns for EnvVarAttribution {
         field(pointer, out, "kind", &self.kind);
         field(pointer, out, "separator", &self.separator);
         field(pointer, out, "package", &self.package);
+        field(pointer, out, "value", &self.value);
     }
 }
 
@@ -3348,6 +3362,8 @@ pub enum ErrorDetail {
     LaunchSpawnFailed,
     /// A path baked into a generated launcher is not valid UTF-8
     LauncherPathNotUtf8,
+    /// A launch record breaks a rule the launcher enforces when it reads it
+    LauncherRecordRefused,
     /// A value baked into a generated launcher contains an unsafe character
     LauncherUnsafeCharacter,
     /// Resolving a layer layout failed with an unclassified cause
@@ -3986,6 +4002,11 @@ pub enum ErrorDetail {
     Usage,
     /// The forge offers no users API to resolve owners through
     UsersApiUnavailable,
+    /// The vendor output directory exists and is not an empty directory
+    VendorOutputNotEmpty,
+    /// A symbolic link dangles, escapes its package, loops, forms a cycle or exceeds the copy
+    /// limit, or a name or path breaks the manifest's path rules
+    VendorPathUnrepresentable,
     /// A package version does not parse
     VersionInvalid,
     /// A source answered a digest request with different content
@@ -4238,6 +4259,7 @@ impl ErrorDetail {
             Self::KeyUnreadable => "key_unreadable",
             Self::LaunchSpawnFailed => "launch_spawn_failed",
             Self::LauncherPathNotUtf8 => "launcher_path_not_utf8",
+            Self::LauncherRecordRefused => "launcher_record_refused",
             Self::LauncherUnsafeCharacter => "launcher_unsafe_character",
             Self::LayerLayoutFailed => "layer_layout_failed",
             Self::LayerNotStaged => "layer_not_staged",
@@ -4556,6 +4578,8 @@ impl ErrorDetail {
             Self::UpdateSectionInProject => "update_section_in_project",
             Self::Usage => "usage",
             Self::UsersApiUnavailable => "users_api_unavailable",
+            Self::VendorOutputNotEmpty => "vendor_output_not_empty",
+            Self::VendorPathUnrepresentable => "vendor_path_unrepresentable",
             Self::VersionInvalid => "version_invalid",
             Self::WalkedDigestMismatch => "walked_digest_mismatch",
             Self::WrongLayerCount => "wrong_layer_count",
@@ -4801,6 +4825,7 @@ impl ErrorDetail {
             "key_unreadable" => Self::KeyUnreadable,
             "launch_spawn_failed" => Self::LaunchSpawnFailed,
             "launcher_path_not_utf8" => Self::LauncherPathNotUtf8,
+            "launcher_record_refused" => Self::LauncherRecordRefused,
             "launcher_unsafe_character" => Self::LauncherUnsafeCharacter,
             "layer_layout_failed" => Self::LayerLayoutFailed,
             "layer_not_staged" => Self::LayerNotStaged,
@@ -5119,6 +5144,8 @@ impl ErrorDetail {
             "update_section_in_project" => Self::UpdateSectionInProject,
             "usage" => Self::Usage,
             "users_api_unavailable" => Self::UsersApiUnavailable,
+            "vendor_output_not_empty" => Self::VendorOutputNotEmpty,
+            "vendor_path_unrepresentable" => Self::VendorPathUnrepresentable,
             "version_invalid" => Self::VersionInvalid,
             "walked_digest_mismatch" => Self::WalkedDigestMismatch,
             "wrong_layer_count" => Self::WrongLayerCount,
@@ -7938,7 +7965,7 @@ impl Unknowns for PatchesView {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PathKind {
-    /// The package root: the parent of `content/` and `entrypoints/`.
+    /// The package root: the parent of `content/` and `launchers/`.
     Package,
     /// The generated shim directory of a deferred tool. Its `bin/` holds one launcher per declared
     /// name; the package directory does not exist yet.
@@ -11071,8 +11098,9 @@ pub struct SurfaceOut {
     pub binaries: Vec<BinaryAttribution>,
     /// Admitted `entrypoints` claims on this axis, attributed to their packages.
     pub entrypoints: Vec<BinaryAttribution>,
-    /// Env keys each admitted node exposes on this axis, attributed to the declaring package.
-    /// Values are omitted — they are `${installPath}`- templated and only concrete after install.
+    /// Env keys each admitted node exposes on this axis, attributed to the declaring package
+    /// (`package`), with the author's value text (`value`), `${installPath}`-style keys unexpanded:
+    /// they are only concrete after install.
     pub env: Vec<EnvVarAttribution>,
     /// Integration namespace keys each admitted node declares, attributed to the declaring package.
     /// Payload-free — a closure node is not installed, so `${installPath}` has no value and the
@@ -12039,6 +12067,114 @@ impl Unknowns for VarVisibility {
         if matches!(self, Self::Unknown(_)) {
             out.push(pointer.clone());
         }
+    }
+}
+
+/// Whether the run wrote package content.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum VendorContentWord {
+    /// Package content and launchers were written.
+    Present,
+    /// Only `manifest.json` was written.
+    Absent,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl VendorContentWord {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Present => "present",
+            Self::Absent => "absent",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "present" => Self::Present,
+            "absent" => Self::Absent,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for VendorContentWord {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for VendorContentWord {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for VendorContentWord {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for VendorContentWord {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
+    }
+}
+
+/// Result of `ocx vendor` and `ocx package vendor`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VendorReport {
+    /// The `ocx` that wrote the directory.
+    pub ocx_version: String,
+    /// The vendor directory, absolute.
+    pub output_dir: AbsolutePath,
+    /// The written `manifest.json`, absolute.
+    pub manifest_path: AbsolutePath,
+    /// `present`, or `absent` under `--manifest-only`.
+    pub content: VendorContentWord,
+    /// The platform the set was resolved for.
+    pub platform: Platform,
+    /// One entry per package, in manifest order.
+    pub packages: Vec<VendoredPackageRow>,
+    /// Launchers the manifest lists; 0 under `--manifest-only`.
+    pub tool_count: i64,
+    /// Bytes this run wrote.
+    pub written_size: ByteSize,
+}
+
+impl Unknowns for VendorReport {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "ocx_version", &self.ocx_version);
+        field(pointer, out, "output_dir", &self.output_dir);
+        field(pointer, out, "manifest_path", &self.manifest_path);
+        field(pointer, out, "content", &self.content);
+        field(pointer, out, "platform", &self.platform);
+        field(pointer, out, "packages", &self.packages);
+        field(pointer, out, "tool_count", &self.tool_count);
+        field(pointer, out, "written_size", &self.written_size);
+    }
+}
+
+/// One package of a vendored set.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VendoredPackageRow {
+    /// The package as resolved, pinned by digest.
+    pub identifier: PackageRef,
+    /// The platform manifest digest.
+    pub digest: Digest,
+}
+
+impl Unknowns for VendoredPackageRow {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "digest", &self.digest);
     }
 }
 

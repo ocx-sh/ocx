@@ -1,0 +1,1166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VendorManifest",
+  "description": "The vendor manifest, `https://ocx.sh/schemas/vendor-manifest/v1.json`: the inspect report plus the `vendor` object.\n\nEvery path field of `vendor` is relative to `DIR`, `/`-separated.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "description": "Always [`SCHEMA_VERSION`].",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "const": 1
+    },
+    "platform": {
+      "description": "The platform the run selected; absent when it selected none.",
+      "$ref": "#/$defs/Platform"
+    },
+    "packages": {
+      "description": "One entry per inspected package, in request order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PackageInspect"
+      }
+    },
+    "env": {
+      "description": "The composed project-tier environment in application order; empty when nothing applies.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EnvEntry"
+      }
+    },
+    "vendor": {
+      "description": "Absent after `--manifest-only`: nothing is on disk.",
+      "$ref": "#/$defs/VendorTree"
+    }
+  },
+  "required": [
+    "schema_version",
+    "packages",
+    "env"
+  ],
+  "$defs": {
+    "Platform": {
+      "description": "An OCI image-spec platform object. `Platform::Any` writes os and architecture as \"any\".",
+      "type": "object",
+      "properties": {
+        "architecture": {
+          "description": "CPU architecture (`amd64`, `arm64`, …).",
+          "type": "string"
+        },
+        "os": {
+          "description": "Operating system (`linux`, `darwin`, `windows`, …).",
+          "type": "string"
+        },
+        "os.version": {
+          "description": "Operating system version the image requires.",
+          "type": "string"
+        },
+        "os.features": {
+          "description": "Features the image requires of the host (`libc.glibc`, …).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "variant": {
+          "description": "CPU variant (`v7`, `v8`, …).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "architecture",
+        "os"
+      ]
+    },
+    "PackageInspect": {
+      "description": "One inspected package. `pinned_identifier` and `pinned_digest` appear together, only when the entry pinned one artifact. The other keys come from one shape: `candidates` (an image index or an `ocx.lock` binding), `metadata` + `layers` (a manifest), or `platform` + `metadata` + `layers` + `resolution` (a resolved package); `closure` joins the last two under `--closure`.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The package as the caller addressed it.",
+          "type": "string"
+        },
+        "identifier": {
+          "description": "The expanded request.",
+          "$ref": "#/$defs/PackageRef"
+        },
+        "pinned_identifier": {
+          "description": "The one artifact this entry pinned.",
+          "$ref": "#/$defs/PinnedPackageRef"
+        },
+        "pinned_digest": {
+          "description": "The digest of `pinned_identifier`.",
+          "$ref": "#/$defs/Digest"
+        },
+        "candidates": {
+          "description": "The platform children of an image index, or the platforms an `ocx.lock` binding pins.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CandidateOut"
+          }
+        },
+        "platform": {
+          "description": "The platform `--resolve` selected.",
+          "$ref": "#/$defs/Platform"
+        },
+        "metadata": {
+          "description": "The package metadata.",
+          "$ref": "#/$defs/Metadata"
+        },
+        "layers": {
+          "description": "The selected manifest's layers, in order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Layer"
+          }
+        },
+        "resolution": {
+          "description": "The resolution walk `--resolve` took.",
+          "$ref": "#/$defs/Resolution"
+        },
+        "closure": {
+          "description": "The dependency closure `--closure` computed.",
+          "$ref": "#/$defs/ClosureOut"
+        }
+      },
+      "required": [
+        "name",
+        "identifier"
+      ]
+    },
+    "PackageRef": {
+      "description": "OCI identifier in the format 'registry/repository[:tag][@digest]'.",
+      "type": "string"
+    },
+    "PinnedPackageRef": {
+      "description": "Pinned OCI identifier with a required digest and an optional advisory tag: 'registry/repository[:tag]@digest'.",
+      "type": "string"
+    },
+    "Digest": {
+      "description": "OCI content-addressed digest (e.g. 'sha256:abcdef...').",
+      "type": "string",
+      "pattern": "^sha(256|384|512):[0-9a-f]+$"
+    },
+    "CandidateOut": {
+      "description": "One platform child of an image index, or one locked platform leaf.",
+      "type": "object",
+      "properties": {
+        "digest": {
+          "description": "The candidate manifest's digest.",
+          "$ref": "#/$defs/Digest"
+        },
+        "pinned": {
+          "description": "This candidate as a pullable reference — the entry's identifier with\nthis child's digest attached. Emitted for the same reason the entry\ncarries `pinned_identifier`: splicing one by hand means knowing where\nthe tag goes relative to the digest.",
+          "$ref": "#/$defs/PinnedPackageRef"
+        },
+        "platform": {
+          "description": "The platform the candidate serves.",
+          "$ref": "#/$defs/Platform"
+        },
+        "media_type": {
+          "description": "Absent for a lock-projected candidate: `ocx.lock` records the leaf\ndigest per platform, not the descriptor that pointed at it.",
+          "type": "string"
+        },
+        "size": {
+          "description": "The candidate manifest's size; absent for a lock-projected candidate.",
+          "$ref": "#/$defs/ByteSize"
+        }
+      },
+      "required": [
+        "digest",
+        "pinned",
+        "platform"
+      ]
+    },
+    "ByteSize": {
+      "description": "Size in bytes.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "Metadata": {
+      "description": "OCX package metadata.\n\nDeclares a package's type, extraction options, environment variables, and\ndependencies. Currently only the `bundle` type is supported.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "bundle"
+            }
+          },
+          "$ref": "#/$defs/Bundle",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "x-ocx-unknown-variant": true,
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "bundle"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "BundleMetadataVersion": {
+      "description": "Bundle metadata format version.",
+      "type": "integer",
+      "x-ocx-enum": [
+        {
+          "value": 1,
+          "description": "The first bundle metadata format."
+        }
+      ]
+    },
+    "Env": {
+      "description": "A package's declared environment variables, in declaration order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Var"
+      }
+    },
+    "Var": {
+      "description": "An environment variable declaration.\n\nEach variable has a key (the variable name), a modifier that determines\nhow the value is resolved, and a visibility that controls which exec\nsurfaces load the entry. The modifier's type and fields are flattened into\nthis object in JSON.\n\n`visibility` defaults to `private`: publishers must opt in explicitly to\nexpose entries on the consumer axis. `\"sealed\"` is rejected at parse time —\na variable invisible on every surface is dead config.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "The environment variable name (e.g. `PATH`, `JAVA_HOME`).",
+          "type": "string"
+        },
+        "visibility": {
+          "description": "Visibility on the entry axis — controls which exec surface (interface vs private)\nsees this entry. Defaults to `private` — publishers explicitly mark\ncontract entries as `public` or `interface` to expose them to consumers.\n`\"sealed\"` is rejected at parse time.",
+          "type": "string",
+          "x-ocx-enum": [
+            {
+              "value": "private",
+              "description": "Visible to the package's own runtime only."
+            },
+            {
+              "value": "public",
+              "description": "Visible to the package's own runtime and to consumers."
+            },
+            {
+              "value": "interface",
+              "description": "Visible to consumers only."
+            }
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "visibility"
+      ],
+      "oneOf": [
+        {
+          "description": "A path variable is prepended to any existing value of the environment variable.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "path"
+            }
+          },
+          "$ref": "#/$defs/Path",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "A constant variable replaces any existing value of the environment variable.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "constant"
+            }
+          },
+          "$ref": "#/$defs/Constant",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "A list variable is appended to any existing value of the environment\nvariable, joined by its own separator, with earlier occurrences of the\nsame contribution removed.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "list"
+            }
+          },
+          "$ref": "#/$defs/List",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "x-ocx-unknown-variant": true,
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "path",
+                  "constant",
+                  "list"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Path": {
+      "description": "A path-type environment variable.\n\nPath variables are prepended to any existing value of the environment variable.\nInterpolation tokens in `value` are replaced at resolution time.",
+      "type": "object",
+      "properties": {
+        "required": {
+          "description": "Whether the resolved path must exist on disk. If `true` and the path is missing, installation fails.\nDefaults to `false`.",
+          "type": "boolean"
+        },
+        "value": {
+          "description": "The value template. `${self.installPath}` — or its alias `${installPath}` — is this package's\ncontent directory, `${deps.NAME.installPath}` a declared dependency's, and `${self.env.KEY}` the\nresolved value of a variable declared earlier in this same list. Append `:native` or `:posix` to\npick the path style. Every other `${...}` is rejected; write `$${` for a literal `${`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "required",
+        "value"
+      ]
+    },
+    "Constant": {
+      "description": "A constant-type environment variable.\n\nConstant variables replace any existing value of the environment variable.\nInterpolation tokens in `value` are replaced at resolution time.",
+      "type": "object",
+      "properties": {
+        "value": {
+          "description": "The value template. `${self.installPath}` — or its alias `${installPath}` — is this package's\ncontent directory, `${deps.NAME.installPath}` a declared dependency's, and `${self.env.KEY}` the\nresolved value of a variable declared earlier in this same list. Append `:native` or `:posix` to\npick the path style. Every other `${...}` is rejected; write `$${` for a literal `${`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "List": {
+      "description": "A list-type environment variable.\n\nList variables are appended to any existing value of the environment\nvariable, with every earlier occurrence of the same contribution removed\nfirst, so re-applying moves the contribution to the back rather than\nduplicating it. Interpolation tokens in `value` are replaced at\nresolution time.\n\nThe contribution is opaque: ocx never splits it into elements, so a value\ncarrying the separator is still one contribution.",
+      "type": "object",
+      "properties": {
+        "separator": {
+          "description": "The string joining this contribution to the variable's existing value —\na single space for `JDK_JAVA_OPTIONS`, a comma for `GODEBUG`.\n\nRequired in package metadata; `ocx.toml` and `ocx exec --env` may omit it.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The value template. `${self.installPath}` — or its alias `${installPath}` — is this package's\ncontent directory, `${deps.NAME.installPath}` a declared dependency's, and `${self.env.KEY}` the\nresolved value of a variable declared earlier in this same list. Append `:native` or `:posix` to\npick the path style. Every other `${...}` is rejected; write `$${` for a literal `${`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "separator",
+        "value"
+      ]
+    },
+    "Dependencies": {
+      "description": "Ordered list of package dependencies; array position is the environment import order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Dependency"
+      }
+    },
+    "Dependency": {
+      "description": "A pinned dependency descriptor.\n\nThe digest references either an OCI Image Index (for platform-aware\nresolution) or a single manifest (for explicit platform pinning).\nFor cross-compilation, pin the platform-specific manifest digest directly.",
+      "type": "object",
+      "properties": {
+        "identifier": {
+          "description": "Fully qualified pinned OCX identifier with required explicit registry\nand digest. The tag portion is advisory (for update tooling) — only\nthe digest is used for resolution.",
+          "$ref": "#/$defs/PinnedPackageRef"
+        },
+        "visibility": {
+          "description": "Controls how this dependency's environment variables propagate.\nDefault: `sealed` — no env contribution. One of four levels: `sealed`,\n`private`, `public`, `interface`.",
+          "$ref": "#/$defs/Visibility"
+        },
+        "name": {
+          "description": "Optional name for this dependency used in `${deps.NAME.installPath}` interpolation.\n\nWhen set, overrides the default name (last path segment of the OCI repository).\nUse to resolve collisions when two dependencies share the same repository basename.",
+          "$ref": "#/$defs/DependencyName"
+        }
+      },
+      "required": [
+        "identifier",
+        "visibility"
+      ]
+    },
+    "Visibility": {
+      "description": "Two-axis visibility of a dependency edge or env entry: whether it reaches the package's own runtime, its consumers, both or neither.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "sealed",
+          "description": "Visible to neither the package's own runtime nor its consumers."
+        },
+        {
+          "value": "private",
+          "description": "Visible to the package's own runtime only."
+        },
+        {
+          "value": "public",
+          "description": "Visible to the package's own runtime and to consumers."
+        },
+        {
+          "value": "interface",
+          "description": "Visible to consumers only."
+        }
+      ]
+    },
+    "DependencyName": {
+      "description": "Interpolation name for this dependency. Must match ^[a-z0-9][a-z0-9_-]*$ (max 64 chars).",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+      "maxLength": 64
+    },
+    "Entrypoints": {
+      "description": "Map of entrypoint names to entrypoint definitions. Each key is the user-invokable command name; the value object carries an optional `command` field naming the binary the generated launcher dispatches to when it differs from the invokable name (omit it and the name is dispatched directly). An optional `args` array supplies fixed leading arguments the generated launcher prepends before user args; each element may carry `${self.installPath}` (or its alias `${installPath}`), optionally suffixed `:native` or `:posix`, while `${deps.*}` and `${self.env.*}` are not permitted in args and every other `${...}` is rejected — write `$${` for a literal `${`.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Entrypoint"
+      },
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9_-]*$",
+        "maxLength": 64
+      }
+    },
+    "Entrypoint": {
+      "description": "A single named entrypoint for a package.\n\nThe map key in `entrypoints` supplies the *invocable name* — the filename\nof the generated launcher; this object holds the per-entry value. The\nlauncher re-enters via `ocx launcher exec '<package-root>' -- <name> [args...]`,\npreserving clean-env execution semantics, and resolves the *dispatch\ncommand* against the composed `PATH` from the package's `env` block:\n`command` when set, otherwise the invocable name itself.",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "Dispatch target resolved on the composed `PATH`, when it differs from\nthe invocable name. Absent means the entrypoint name *is* the command\n(the common case): a package may expose `hello` while dispatching a\ndifferently named binary such as `hello-bin`.",
+          "$ref": "#/$defs/EntrypointName"
+        },
+        "args": {
+          "description": "Fixed leading arguments the generated launcher prepends before the user's\nown arguments. Each element may carry `${self.installPath}` — or its alias\n`${installPath}` — optionally suffixed `:native` or `:posix`; `${deps.*}`\nand `${self.env.*}` are NOT permitted here, and every other `${...}` is rejected\n(write `$${` for a literal `${`). Absent/empty serializes to nothing.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "EntrypointName": {
+      "description": "Entrypoint name for invocation by users. Must match ^[a-z0-9][a-z0-9_-]*$ and be at most 64 characters.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+      "maxLength": 64
+    },
+    "Binaries": {
+      "description": "Publisher-declared, unverified claim of interface-surface executable names exposed on PATH by this package. Absent means undeclared; an empty array means the publisher asserts zero interface binaries. On Windows the claim reflects the default executable-resolution set (.exe/.com/.bat/.cmd); a customized child PATHEXT may resolve fewer.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "Integrations": {
+      "description": "A package's declared `integrations` map: namespace key → opaque payload.\n\nAbsent on the wire and empty are the **same** state: nothing distinguishes\n\"declares none\" from \"did not say\".",
+      "type": "object",
+      "additionalProperties": true
+    },
+    "Bundle": {
+      "description": "Bundle package metadata.\n\nDeclares the format version, optional extraction options, environment variables,\ndependencies, and entrypoints that OCX should expose when running commands with\nthis package.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "description": "The version of the bundle metadata format.\nReserved for future schema evolution.",
+          "$ref": "#/$defs/BundleMetadataVersion"
+        },
+        "strip_components": {
+          "description": "Number of leading path components to strip when extracting the bundle.\nThis is a convenient feature for archives not created by OCX, which often contain a single top-level directory.\nBy default, OCX will not strip any components, and will extract the archive as-is.",
+          "type": "integer",
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "env": {
+          "description": "Environment variables the package declares, in declaration order.",
+          "$ref": "#/$defs/Env"
+        },
+        "dependencies": {
+          "description": "Ordered list of package dependencies, pinned by digest.\nArray order defines environment import order.",
+          "$ref": "#/$defs/Dependencies"
+        },
+        "entrypoints": {
+          "description": "Named entrypoints that `ocx install` generates launchers for.\n\nEach entry produces a launcher `NAME` (`NAME.exe` on Windows) and its\n`NAME.launch` record under the package's `launchers/<generation>/`\ndirectory at install time.\nAbsent or empty means no launchers are generated.",
+          "$ref": "#/$defs/Entrypoints"
+        },
+        "binaries": {
+          "description": "Publisher-declared, unverified claim of interface-surface executable\nnames exposed on `PATH` by this package. Absent means undeclared\n(predates this field); `[]` means the publisher asserts zero interface\nbinaries. Deliberately distinct wire states.",
+          "$ref": "#/$defs/Binaries"
+        },
+        "integrations": {
+          "description": "Vendor-namespaced configuration blocks for tools OCX does not model.\nKeys are namespaces (reverse-DNS by convention, not enforced); values\nare opaque JSON OCX never interprets, merges, or validates the contents\nof. Absent and empty are the same state.",
+          "$ref": "#/$defs/Integrations"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    },
+    "Layer": {
+      "description": "A single layer descriptor from the inspected manifest (default mode) or the\nplatform-selected manifest (`--resolve`).",
+      "type": "object",
+      "properties": {
+        "digest": {
+          "description": "The layer's digest.",
+          "$ref": "#/$defs/Digest"
+        },
+        "media_type": {
+          "description": "The layer's media type.",
+          "type": "string"
+        },
+        "size": {
+          "description": "The layer's size; absent when the descriptor records a negative one.",
+          "$ref": "#/$defs/ByteSize"
+        }
+      },
+      "required": [
+        "digest",
+        "media_type"
+      ]
+    },
+    "Resolution": {
+      "description": "The OCI resolution chain for the selected platform. Carries only the walk\n(`index` → `manifest` → `config`); the platform-selected manifest's layers\nare rendered alongside the metadata, not inside the chain.",
+      "type": "object",
+      "properties": {
+        "pinned": {
+          "description": "The resolved artifact, digest-pinned.",
+          "$ref": "#/$defs/PinnedPackageRef"
+        },
+        "chain": {
+          "description": "The blobs walked, in order: index when there is one, manifest, config.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChainOut"
+          }
+        }
+      },
+      "required": [
+        "pinned",
+        "chain"
+      ]
+    },
+    "ChainOut": {
+      "description": "One blob in the resolution chain. Same descriptor surface as a layer\n(digest, media type, size) plus the OCI `role` so a consumer can tell\nthe index from the manifest from the config without decoding digests.",
+      "type": "object",
+      "properties": {
+        "digest": {
+          "description": "The blob's digest.",
+          "$ref": "#/$defs/Digest"
+        },
+        "role": {
+          "description": "What the blob is in the walk: `index`, `manifest` or `config`.",
+          "type": "string"
+        },
+        "media_type": {
+          "description": "The blob's media type.",
+          "type": "string"
+        },
+        "size": {
+          "description": "The blob's size; absent when it is unknown.",
+          "$ref": "#/$defs/ByteSize"
+        }
+      },
+      "required": [
+        "digest",
+        "role",
+        "media_type"
+      ]
+    },
+    "ClosureOut": {
+      "description": "The dependency closure emitted with `--closure`. Everything nests under one\nobject: `deps` (the transitive dependencies in transitive-closure order),\n`surface` (the interface + private projections), and interface-projection\n`conflicts`.",
+      "type": "object",
+      "properties": {
+        "deps": {
+          "description": "Transitive dependencies in transitive-closure order (deps before\ndependents). The inspected root is NOT listed here — it is named by the\ntop-level `identifier` and appears in each surface's attributions.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClosureDepOut"
+          }
+        },
+        "surface": {
+          "description": "What would land on each axis if the root were installed.",
+          "$ref": "#/$defs/SurfacesOut"
+        },
+        "conflicts": {
+          "description": "Conditions on the interface projection that install would refuse.",
+          "$ref": "#/$defs/ConflictsOut"
+        }
+      },
+      "required": [
+        "deps",
+        "surface",
+        "conflicts"
+      ]
+    },
+    "ClosureDepOut": {
+      "description": "One transitive dependency in the `--closure` object, in transitive-closure order.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Short display name — the repository's final path segment (e.g.\n`deps-mid`). The flat plain tree labels each dep by this.",
+          "type": "string"
+        },
+        "identifier": {
+          "description": "Always digest-pinned — a closure node is a resolved artifact, never a\ntag. There is no separate `digest` key because this one already ends in\nit.",
+          "$ref": "#/$defs/PinnedPackageRef"
+        },
+        "effective_visibility": {
+          "description": "The visibility composed from the root down to this dependency.",
+          "$ref": "#/$defs/Visibility"
+        },
+        "binaries": {
+          "description": "Tri-state, mirrors `Bundle.binaries`: key absent = undeclared,\n`Some(empty)` = publisher asserts zero interface executables.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "entrypoints": {
+          "description": "The dep's declared entrypoint names.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "integrations": {
+          "description": "The dep's own declared integration namespace keys, lexicographically\nordered. Keys only — a closure node is not installed, so\n`${installPath}` has no value and an interpolated payload would be a\nhalf-truth. Always present, `[]` when the dep declares none: absent and\nempty are the same state here (unlike `binaries`' tri-state).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dependencies": {
+          "description": "The dep's own declared dependency edges (as authored) — lets a consumer\nrebuild the DAG from the flat list.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClosureEdgeOut"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "identifier",
+        "entrypoints",
+        "integrations",
+        "dependencies"
+      ]
+    },
+    "ClosureEdgeOut": {
+      "description": "A declared dependency edge (as authored) of one closure dependency.",
+      "type": "object",
+      "properties": {
+        "identifier": {
+          "description": "The dependency, digest-pinned.",
+          "$ref": "#/$defs/PinnedPackageRef"
+        },
+        "visibility": {
+          "description": "The visibility the edge declares.",
+          "$ref": "#/$defs/Visibility"
+        },
+        "name": {
+          "description": "The dependency's name as the edge declares it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "identifier",
+        "visibility",
+        "name"
+      ]
+    },
+    "SurfacesOut": {
+      "description": "The two symmetric surface projections of a closure — \"what binaries /\nentrypoints / env keys would land, and on which axis, if this were\ninstalled\", without installing.",
+      "type": "object",
+      "properties": {
+        "interface": {
+          "description": "Consumer-facing: what reaches someone installing the root.",
+          "$ref": "#/$defs/SurfaceOut"
+        },
+        "private": {
+          "description": "Internal: what is visible on the package's own private axis. Public\nentries appear in both surfaces (public crosses both axes).",
+          "$ref": "#/$defs/SurfaceOut"
+        }
+      },
+      "required": [
+        "interface",
+        "private"
+      ]
+    },
+    "SurfaceOut": {
+      "description": "One projected surface — binaries/entrypoints/env/integrations admitted on\na single axis.",
+      "type": "object",
+      "properties": {
+        "binaries": {
+          "description": "Admitted `binaries` claims on this axis, attributed to their packages.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BinaryAttribution"
+          }
+        },
+        "entrypoints": {
+          "description": "Admitted `entrypoints` claims on this axis, attributed to their packages.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BinaryAttribution"
+          }
+        },
+        "env": {
+          "description": "Env keys each admitted node exposes on this axis, attributed to the\ndeclaring package (`package`), with the author's value text (`value`),\n`${installPath}`-style keys unexpanded: they are only concrete after install.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EnvVarAttribution"
+          }
+        },
+        "integrations": {
+          "description": "Integration namespace keys each admitted node declares, attributed to\nthe declaring package. Payload-free — a closure node is not installed,\nso `${installPath}` has no value and the payload would be a half-truth,\nthe same reason `env` omits values.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NamespaceAttribution"
+          }
+        },
+        "binaries_complete": {
+          "description": "`false` iff any admitted node has undeclared `binaries`\n(\"couldn't determine \\u{2260} determined zero\"). Entrypoints have no\nsuch flag — the entrypoint map keys are always authoritative.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "binaries",
+        "entrypoints",
+        "env",
+        "integrations",
+        "binaries_complete"
+      ]
+    },
+    "BinaryAttribution": {
+      "description": "A single admitted `binaries`/`entrypoints` claim, attributed to the\npackage that declared it.\n\nAn absent `package` means \"attribution unknown\", never \"this package has\nzero binaries\".",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The claimed executable or entrypoint name.",
+          "type": "string"
+        },
+        "package": {
+          "description": "The declaring package; absent when attribution is unknown.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "EnvVarAttribution": {
+      "description": "One env key exposed on the interface surface, attributed to the package that\ndeclares it, with the author's value text.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "The environment variable name.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "How the value combines with the variable's existing value.",
+          "$ref": "#/$defs/ModifierKind"
+        },
+        "separator": {
+          "description": "The declared separator for a `list`-kind entry; `None` for every other\nkind. Skipped in JSON when `None`.",
+          "type": "string"
+        },
+        "package": {
+          "description": "The declaring package.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The author's value text, `${…}` keys unexpanded.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "kind"
+      ]
+    },
+    "ModifierKind": {
+      "description": "How a declared value combines with the variable's existing value.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "path",
+          "description": "Prepended to any existing value of the variable."
+        },
+        {
+          "value": "constant",
+          "description": "Replaces any existing value of the variable."
+        },
+        {
+          "value": "list",
+          "description": "Appended to any existing value of the variable, joined by its separator."
+        }
+      ]
+    },
+    "NamespaceAttribution": {
+      "description": "One integration namespace a closure node declares, attributed to the\ndeclaring package.\n\nNo `value`: the closure envelope is payload-free — a closure node is not\ninstalled, so `${installPath}` has no value.",
+      "type": "object",
+      "properties": {
+        "namespace": {
+          "description": "The integration namespace key.",
+          "type": "string"
+        },
+        "package": {
+          "description": "The declaring package.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "namespace"
+      ]
+    },
+    "ConflictsOut": {
+      "description": "Install/compose-gate conditions detected over the interface projection.\nBoth arrays always present; empty means the surface is\nrealizable. Inspect stays a view, not a gate — exit 0 either way.",
+      "type": "object",
+      "properties": {
+        "entrypoints": {
+          "description": "Entrypoint names claimed by more than one package.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EntrypointConflictOut"
+          }
+        },
+        "repositories": {
+          "description": "Repositories resolved to more than one digest.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RepositoryConflictOut"
+          }
+        }
+      },
+      "required": [
+        "entrypoints",
+        "repositories"
+      ]
+    },
+    "EntrypointConflictOut": {
+      "description": "Two or more interface-admitted closure nodes declare the same entrypoint\nname.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The contested entrypoint name.",
+          "type": "string"
+        },
+        "packages": {
+          "description": "Every package claiming it.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "packages"
+      ]
+    },
+    "RepositoryConflictOut": {
+      "description": "One repository resolved to two or more distinct digests on the interface\nprojection.",
+      "type": "object",
+      "properties": {
+        "repository": {
+          "description": "The contested repository.",
+          "type": "string"
+        },
+        "digests": {
+          "description": "Every digest it resolved to.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Digest"
+          }
+        }
+      },
+      "required": [
+        "repository",
+        "digests"
+      ]
+    },
+    "EnvEntry": {
+      "description": "A single resolved environment variable entry, tagged with its modifier kind.\n\n`source` is present only under `--show-patches`, and only for an entry that\ncame from a companion overlay. `separator` carries the fold separator of a\n`list` entry, absent only when nothing in the composition declared one;\nevery other kind omits it.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "The environment variable name.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The resolved value this entry contributes.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "How the value combines with the variable's existing value.",
+          "$ref": "#/$defs/ModifierKind"
+        },
+        "separator": {
+          "description": "The separator a `list` entry folds with; absent on every other kind.",
+          "type": "string"
+        },
+        "package": {
+          "description": "The package that declared this row; absent for project `[env]` and `--env` rows.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Origin annotation under `--show-patches`: absent for a package-native\nentry, the patch provenance object for a companion overlay entry.",
+          "$ref": "#/$defs/EntrySource"
+        }
+      },
+      "required": [
+        "key",
+        "value",
+        "kind"
+      ]
+    },
+    "EntrySource": {
+      "description": "Origin of a resolved environment variable entry, shown under `--show-patches`.\n\nA package-native entry has no `source` object at all. A companion patch\noverlay entry carries `{\"type\": \"patch\", \"rule\": \"<glob>\", \"companion\":\n\"<companion-id>\"}`, exactly these three keys.",
+      "oneOf": [
+        {
+          "description": "Declared by the package itself.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "package"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Contributed by a companion patch overlay.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "patch"
+            },
+            "rule": {
+              "description": "The descriptor rule glob that admitted the companion for the base.",
+              "type": "string"
+            },
+            "companion": {
+              "description": "The identifier of the companion that produced the entry.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rule",
+            "companion"
+          ]
+        },
+        {
+          "x-ocx-unknown-variant": true,
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "not": {
+                "enum": [
+                  "package",
+                  "patch"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "VendorTree": {
+      "description": "What a full run put on disk.",
+      "type": "object",
+      "properties": {
+        "link_mode": {
+          "description": "The link modes that were applied.",
+          "$ref": "#/$defs/LinkModes"
+        },
+        "packages": {
+          "description": "One row per package of the closure.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VendorPackage"
+          }
+        },
+        "launchers": {
+          "description": "One row per name on the interface surface.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VendorLauncher"
+          }
+        }
+      },
+      "required": [
+        "link_mode",
+        "packages",
+        "launchers"
+      ]
+    },
+    "LinkModes": {
+      "description": "The mode applied to each link kind.",
+      "type": "object",
+      "properties": {
+        "symlink": {
+          "description": "Mode for symbolic links.",
+          "$ref": "#/$defs/LinkMode"
+        },
+        "hardlink": {
+          "description": "Mode for hard links.",
+          "$ref": "#/$defs/LinkMode"
+        }
+      },
+      "required": [
+        "symlink",
+        "hardlink"
+      ]
+    },
+    "LinkMode": {
+      "description": "How one kind of link is written.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "keep",
+          "description": "Write the link."
+        },
+        {
+          "value": "copy",
+          "description": "Write what the link resolves to."
+        },
+        {
+          "value": "skip",
+          "description": "Write no link."
+        }
+      ]
+    },
+    "VendorPackage": {
+      "description": "One package of the closure on disk.",
+      "type": "object",
+      "properties": {
+        "identifier": {
+          "description": "Pinned identifier `registry/repository[:tag]@sha256:<hex>`.",
+          "type": "string"
+        },
+        "package_dir": {
+          "description": "`p/<HEX16>`.",
+          "type": "string"
+        },
+        "content_dir": {
+          "description": "`<package_dir>/c`.",
+          "type": "string"
+        },
+        "entrypoints_dir": {
+          "description": "The package's entry-point directory, when it has one.",
+          "type": "string"
+        },
+        "symlinks": {
+          "description": "Every symlink of the content; sorted by `path`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SymlinkEntry"
+          }
+        },
+        "hardlinks": {
+          "description": "Every group of hard-linked names; sorted.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HardlinkGroup"
+          }
+        }
+      },
+      "required": [
+        "identifier",
+        "package_dir",
+        "content_dir",
+        "symlinks",
+        "hardlinks"
+      ]
+    },
+    "SymlinkEntry": {
+      "description": "A symlink of a package's content.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Relative to `DIR`.",
+          "type": "string"
+        },
+        "target": {
+          "description": "The link text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "target"
+      ]
+    },
+    "HardlinkGroup": {
+      "description": "Every name of one hard-linked file.",
+      "type": "object",
+      "properties": {
+        "paths": {
+          "description": "Relative to `DIR`; sorted; two or more.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "paths"
+      ]
+    },
+    "VendorLauncher": {
+      "description": "A launcher under `l/`.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The exposed name.",
+          "type": "string"
+        },
+        "launcher_path": {
+          "description": "`l/<name>[.exe]`.",
+          "type": "string"
+        },
+        "record_path": {
+          "description": "`l/<name>.launch`, the record the launcher reads.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "launcher_path",
+        "record_path"
+      ]
+    }
+  },
+  "$id": "https://ocx.sh/schemas/vendor-manifest/v1.json"
+}

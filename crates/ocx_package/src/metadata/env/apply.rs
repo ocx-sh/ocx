@@ -138,13 +138,13 @@ pub fn reconcile_list_separators<'a>(
     Ok(())
 }
 
-impl From<ModifierKind> for ValueKind {
-    fn from(kind: ModifierKind) -> Self {
-        match kind {
-            ModifierKind::Path => Self::Path,
-            ModifierKind::List => Self::List,
-            ModifierKind::Constant => Self::Constant,
-        }
+/// The execution-state kind of a modifier kind; a free function because both types are foreign to this crate.
+#[must_use]
+pub fn value_kind(kind: ModifierKind) -> ValueKind {
+    match kind {
+        ModifierKind::Path => ValueKind::Path,
+        ModifierKind::List => ValueKind::List,
+        ModifierKind::Constant => ValueKind::Constant,
     }
 }
 
@@ -153,7 +153,7 @@ impl From<&Entry> for ComposedValue {
         Self {
             key: entry.key.clone(),
             value: entry.value.clone(),
-            kind: entry.kind.clone().into(),
+            kind: value_kind(entry.kind),
             separator: entry.separator.clone(),
         }
     }
@@ -220,6 +220,7 @@ mod tests {
             value: value.to_string(),
             kind: crate::metadata::env::modifier::ModifierKind::List,
             separator: Some(separator.to_string()),
+            package: None,
         }
     }
 
@@ -233,6 +234,7 @@ mod tests {
             value: "/opt/java".to_string(),
             kind: ModifierKind::Constant,
             separator: None,
+            package: None,
         }];
         env.apply_entries(&entries);
         assert_eq!(env.get("JAVA_HOME").unwrap(), "/opt/java");
@@ -249,6 +251,7 @@ mod tests {
             value: "/opt/bin".to_string(),
             kind: ModifierKind::Path,
             separator: None,
+            package: None,
         }];
         env.apply_entries(&entries);
         let path = env.get("PATH").unwrap().to_str().unwrap();
@@ -267,12 +270,14 @@ mod tests {
                 value: "/home/user".to_string(),
                 kind: ModifierKind::Constant,
                 separator: None,
+                package: None,
             },
             Entry {
                 key: "PATH".to_string(),
                 value: "/opt/bin".to_string(),
                 kind: ModifierKind::Path,
                 separator: None,
+                package: None,
             },
         ];
         env.apply_entries(&entries);
@@ -303,6 +308,7 @@ mod tests {
             value: "-ea".to_string(),
             kind: ModifierKind::List,
             separator: None,
+            package: None,
         }]);
         assert_eq!(env.get("JDK_JAVA_OPTIONS").unwrap(), "-Xmx2g -ea");
     }
@@ -322,6 +328,7 @@ mod tests {
                 value: "-replaced".to_string(),
                 kind: ModifierKind::Constant,
                 separator: None,
+                package: None,
             },
             list_entry("OPTS", "-last", " "),
         ]);
@@ -349,6 +356,7 @@ mod tests {
                 value: "madvdontneed=1".to_string(),
                 kind: ModifierKind::List,
                 separator: None,
+                package: None,
             },
         ];
         reconcile_list_separators(&mut entries).expect("one explicit separator is agreement");
@@ -371,6 +379,7 @@ mod tests {
                 value: "madvdontneed=1".to_string(),
                 kind: ModifierKind::List,
                 separator: None,
+                package: None,
             },
             list_entry("GODEBUG", "gctrace=1", ","),
         ];
@@ -390,6 +399,7 @@ mod tests {
             value: "-ea".to_string(),
             kind: ModifierKind::List,
             separator: None,
+            package: None,
         }];
         reconcile_list_separators(&mut entries).expect("no declaration is not a conflict");
         assert_eq!(entries[0].separator, None);
@@ -430,6 +440,7 @@ mod tests {
                 value: "/opt/bin".to_string(),
                 kind: ModifierKind::Path,
                 separator: None,
+                package: None,
             },
         ];
         reconcile_list_separators(&mut entries).expect("different keys never conflict");
@@ -452,6 +463,7 @@ mod tests {
             value: "madvdontneed=1".to_string(),
             kind: ModifierKind::List,
             separator: None,
+            package: None,
         }];
 
         reconcile_list_separators(composed.iter_mut().chain(project.iter_mut()))
@@ -479,6 +491,7 @@ mod tests {
                 value: ",madvdontneed=1".to_string(),
                 kind: ModifierKind::List,
                 separator: None,
+                package: None,
             },
         ];
         let error = reconcile_list_separators(&mut entries).expect_err("an inherited separator must still be checked");
@@ -501,6 +514,7 @@ mod tests {
                 value: value.to_string(),
                 kind: ModifierKind::List,
                 separator: None,
+                package: None,
             }];
             let error =
                 reconcile_list_separators(&mut entries).expect_err("the default separator is an effective separator");
@@ -524,6 +538,7 @@ mod tests {
                 value: "asyncpreemptoff=1".to_string(),
                 kind: ModifierKind::List,
                 separator: None,
+                package: None,
             },
         ];
         reconcile_list_separators(&mut entries).expect("an interior separator is not an edge");
@@ -549,6 +564,7 @@ mod tests {
             key: key.to_string(),
             value: dir.to_str().unwrap().to_string(),
             kind: crate::metadata::env::modifier::ModifierKind::Path,
+            package: None,
         }
     }
 
@@ -934,14 +950,15 @@ mod tests {
             value: "value".to_owned(),
             kind,
             separator: separator.map(str::to_owned),
+            package: None,
         }
     }
 
     #[test]
     fn modifier_kind_maps_to_value_kind() {
-        assert_eq!(ValueKind::from(ModifierKind::Path), ValueKind::Path);
-        assert_eq!(ValueKind::from(ModifierKind::List), ValueKind::List);
-        assert_eq!(ValueKind::from(ModifierKind::Constant), ValueKind::Constant);
+        assert_eq!(value_kind(ModifierKind::Path), ValueKind::Path);
+        assert_eq!(value_kind(ModifierKind::List), ValueKind::List);
+        assert_eq!(value_kind(ModifierKind::Constant), ValueKind::Constant);
     }
 
     #[test]

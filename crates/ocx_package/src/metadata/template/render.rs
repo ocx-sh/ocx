@@ -40,13 +40,11 @@ impl Host {
 #[must_use]
 pub fn render(value: &str, modifier: RenderModifier, host: Host) -> Cow<'_, str> {
     // No `_` arm, so a new variant on either enum is a compile error, not a silent identity.
-    match modifier {
-        RenderModifier::Native => Cow::Borrowed(value),
-        RenderModifier::Posix => match host {
-            Host::Windows => Cow::Owned(value.replace('\\', "/")),
-            Host::Unix => Cow::Borrowed(value),
-        },
-    }
+    let core_modifier = match modifier {
+        RenderModifier::Native => ocx_launch::template::Modifier::Native,
+        RenderModifier::Posix => ocx_launch::template::Modifier::Posix,
+    };
+    ocx_launch::template::render_path(value, Some(core_modifier), host == Host::Windows)
 }
 
 #[cfg(test)]

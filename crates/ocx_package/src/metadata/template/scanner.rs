@@ -10,6 +10,8 @@
 //! installPath   self.installPath   self.env.KEY   deps.NAME.installPath
 //! ```
 
+use ocx_launch::template::{Key as CoreKey, Modifier as CoreModifier, Segment as CoreSegment};
+
 use super::render::RenderModifier;
 use super::{TemplateError, UnknownTokenHint};
 use crate::metadata::dependency::DependencyName;
@@ -154,11 +156,19 @@ fn parse_token<'a>(source: &'a str, body: &'a str) -> Result<Token<'a>, Template
         None => (body, None),
     };
 
-    let shape = parse_shape(source, base)?;
-    let modifier = match suffix {
-        Some(suffix) if !shape.takes_modifier() => return Err(modifier_not_applicable(source, suffix)),
-        Some(suffix) => Some(parse_modifier(suffix)?),
-        None => None,
+    let validated = parse_shape(source, base)?;
+    match suffix {
+        Some(suffix) if !validated.takes_modifier() => return Err(modifier_not_applicable(source, suffix)),
+        Some(suffix) => {
+            parse_modifier(suffix)?;
+        }
+        None => {}
+    }
+
+    // The checks above own every diagnostic; the shared core owns the shape and the modifier.
+    let (shape, modifier) = match ocx_launch::template::scan(source).as_deref() {
+        Ok([CoreSegment::Key(key, modifier)]) => (core_shape(key, validated), modifier.map(core_modifier)),
+        _ => return Err(unknown_token(source, base)),
     };
 
     Ok(Token {
@@ -166,6 +176,22 @@ fn parse_token<'a>(source: &'a str, body: &'a str) -> Result<Token<'a>, Template
         modifier,
         source,
     })
+}
+
+/// The package-side shape of a core key; `validated` carries the checked `DependencyName`.
+fn core_shape<'a>(key: &CoreKey<'a>, validated: TokenShape<'a>) -> TokenShape<'a> {
+    match key {
+        CoreKey::InstallPath | CoreKey::SelfInstallPath => TokenShape::InstallPath,
+        CoreKey::SelfEnv(key) => TokenShape::SelfEnv { key },
+        CoreKey::Dep(_) => validated,
+    }
+}
+
+fn core_modifier(modifier: CoreModifier) -> RenderModifier {
+    match modifier {
+        CoreModifier::Native => RenderModifier::Native,
+        CoreModifier::Posix => RenderModifier::Posix,
+    }
 }
 
 /// Matches a modifier-free body against the grammar, then against the four bodies.

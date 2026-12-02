@@ -108,7 +108,7 @@ pub fn visit_report_roots(visitor: &mut impl RootVisitor) {
     visitor.root::<data::package_cascade_repair::PackageCascadeRepair>();
     visitor.root::<data::package_copy::CopyReport>();
     visitor.root::<data::package_description::PackageDescriptions>();
-    visitor.root::<data::package_inspect::InspectReport>();
+    visitor.root::<ocx_package::report::InspectReport>();
     visitor.root::<data::package_prune::PackagePrune>();
     visitor.root::<data::package_receipt::PackageReceipt>();
     visitor.root::<data::patch_freeze::PatchFreezeReport>();
@@ -137,6 +137,7 @@ pub fn visit_report_roots(visitor: &mut impl RootVisitor) {
     visitor.root::<data::update::VerboseUpdateReport>();
     visitor.root::<data::upgrade::UpgradeReport>();
     visitor.root::<data::upgrade::VerboseUpgradeReport>();
+    visitor.root::<data::vendor::VendorReport>();
     visitor.root::<data::verification::VerificationReport>();
     visitor.root::<data::version::VerboseVersionData>();
     visitor.root::<data::version::VersionData>();
@@ -279,7 +280,7 @@ mod tests {
     #[test]
     fn every_registered_root_has_a_version_of_at_least_one() {
         let versions = report_versions();
-        assert_eq!(versions.len(), 59, "{versions:?}");
+        assert_eq!(versions.len(), 60, "{versions:?}");
         assert!(versions.values().all(|version| *version >= 1), "{versions:?}");
     }
 

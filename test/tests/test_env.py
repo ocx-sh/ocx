@@ -1342,3 +1342,37 @@ def test_integrations_bare_token_is_refused_at_publish(
     assert UNRECOGNISED_TOKEN in result.stderr, (
         f"the refusal must name the offending token; stderr:\n{result.stderr}"
     )
+
+
+def test_project_env_json_rows_name_the_declaring_package(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """`ocx env --format json` rows carry `package` where a
+    package declared the variable; project `[env]` and `--env` rows have none."""
+    pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=["hello"])
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "ocx.toml").write_text(
+        f'[tools]\ntool = "{pkg.fq}"\n\n[env]\nFROM_PROJECT = "p"\n', encoding="utf-8"
+    )
+
+    def run(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(ocx.binary), *args],
+            cwd=project,
+            capture_output=True,
+            text=True,
+            env=ocx.env,
+            check=False,
+        )
+
+    for step in ("lock", "pull"):
+        assert run(step).returncode == 0
+    result = run("--format", "json", "env", "--env", "FROM_FLAG=f")
+    assert result.returncode == 0, result.stderr
+
+    rows = {row["key"]: row for row in json.loads(result.stdout)["items"]}
+    assert "package" in rows["PATH"], rows["PATH"]
+    assert unique_repo in rows["PATH"]["package"], rows["PATH"]
+    assert "package" not in rows["FROM_PROJECT"], rows["FROM_PROJECT"]
+    assert "package" not in rows["FROM_FLAG"], rows["FROM_FLAG"]

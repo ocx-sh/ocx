@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "platform": {
+    "architecture": "amd64",
+    "os": "linux"
+  },
+  "packages": [
+    {
+      "name": "cmake",
+      "identifier": "ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988",
+      "pinned_identifier": "ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988",
+      "pinned_digest": "sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988",
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      },
+      "metadata": {
+        "type": "bundle",
+        "version": 1
+      },
+      "layers": [
+        {
+          "digest": "sha256:9c8b7a6f5e4d3c2b9c8b7a6f5e4d3c2b9c8b7a6f5e4d3c2b9c8b7a6f5e4d3c2b",
+          "media_type": "application/vnd.oci.image.layer.v1.tar+xz"
+        }
+      ],
+      "resolution": {
+        "pinned": "ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988",
+        "chain": []
+      },
+      "closure": {
+        "deps": [],
+        "surface": {
+          "interface": {
+            "binaries": [
+              {
+                "name": "cmake",
+                "package": "sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988"
+              },
+              {
+                "name": "ctest",
+                "package": "sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988"
+              }
+            ],
+            "entrypoints": [
+              {
+                "name": "cmake-gui",
+                "package": "sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988"
+              }
+            ],
+            "env": [
+              {
+                "key": "CMAKE_ROOT",
+                "kind": "constant",
+                "package": "sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988",
+                "value": "${installPath}/share/cmake-3.31"
+              }
+            ],
+            "integrations": [],
+            "binaries_complete": true
+          },
+          "private": {
+            "binaries": [
+              {
+                "name": "cmake",
+                "package": "sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988"
+              },
+              {
+                "name": "ctest",
+                "package": "sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988"
+              }
+            ],
+            "entrypoints": [
+              {
+                "name": "cmake-gui",
+                "package": "sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988"
+              }
+            ],
+            "env": [],
+            "integrations": [],
+            "binaries_complete": true
+          }
+        },
+        "conflicts": {
+          "entrypoints": [],
+          "repositories": []
+        }
+      }
+    }
+  ],
+  "env": [
+    {
+      "key": "CMAKE_ROOT",
+      "value": "p/1f2e3d4c5b6a7988/c/share/cmake-3.31",
+      "kind": "constant"
+    }
+  ],
+  "vendor": {
+    "link_mode": {
+      "symlink": "keep",
+      "hardlink": "keep"
+    },
+    "packages": [
+      {
+        "identifier": "ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988",
+        "package_dir": "p/1f2e3d4c5b6a7988",
+        "content_dir": "p/1f2e3d4c5b6a7988/c",
+        "entrypoints_dir": "p/1f2e3d4c5b6a7988/e",
+        "symlinks": [
+          {
+            "path": "p/1f2e3d4c5b6a7988/c/bin/cmake3",
+            "target": "cmake"
+          }
+        ],
+        "hardlinks": [
+          {
+            "paths": [
+              "p/1f2e3d4c5b6a7988/c/bin/cmake",
+              "p/1f2e3d4c5b6a7988/c/bin/ctest"
+            ]
+          }
+        ]
+      }
+    ],
+    "launchers": [
+      {
+        "name": "cmake",
+        "launcher_path": "l/cmake",
+        "record_path": "l/cmake.launch"
+      },
+      {
+        "name": "cmake-gui",
+        "launcher_path": "l/cmake-gui",
+        "record_path": "l/cmake-gui.launch"
+      }
+    ]
+  }
+}

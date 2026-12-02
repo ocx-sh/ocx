@@ -41,6 +41,10 @@ impl IndexStore {
         }
     }
 
+    async fn read_document(&self, target: &Path) -> Result<Option<Vec<u8>>> {
+        read_index_document(target, self.refuse_links).await
+    }
+
     /// Makes every document read refuse a symlink leaf, for a tree the caller does not trust.
     #[must_use]
     pub fn refusing_links(mut self) -> Self {
@@ -154,7 +158,7 @@ impl IndexStore {
 
     /// Read `target` and verify it against `digest`; `None` when absent.
     async fn read_verified_object(&self, target: PathBuf, digest: &Digest) -> Result<Option<Vec<u8>>> {
-        let Some(bytes) = read_index_document(&target, self.refuse_links).await? else {
+        let Some(bytes) = self.read_document(&target).await? else {
             return Ok(None);
         };
 
@@ -393,7 +397,7 @@ impl IndexStore {
         Self::ensure_source_contained(source)?;
         Self::ensure_repository_contained(repository)?;
         let target = self.root_document_path(source, repository);
-        let Some(bytes) = read_index_document(&target, self.refuse_links).await? else {
+        let Some(bytes) = self.read_document(&target).await? else {
             return Ok(None);
         };
         let root: crate::IndexRoot = serde_json::from_slice(&bytes).map_err(|cause| {
@@ -412,7 +416,7 @@ impl IndexStore {
     pub async fn read_source_catalog(&self, source: &str) -> Result<Option<CatalogIndex>> {
         Self::ensure_source_contained(source)?;
         let target = self.source_catalog_path(source);
-        let Some(bytes) = read_index_document(&target, self.refuse_links).await? else {
+        let Some(bytes) = self.read_document(&target).await? else {
             return Ok(None);
         };
         let document: CatalogDocument = serde_json::from_slice(&bytes)?;
@@ -429,7 +433,7 @@ impl IndexStore {
     pub async fn read_source_config(&self, source: &str) -> Result<Option<IndexFormatConfig>> {
         Self::ensure_source_contained(source)?;
         let target = self.source_config_path(source);
-        let Some(bytes) = read_index_document(&target, self.refuse_links).await? else {
+        let Some(bytes) = self.read_document(&target).await? else {
             return Ok(None);
         };
         let config = serde_json::from_slice(&bytes).map_err(|cause| crate::error::Error::MalformedIndexDocument {
@@ -477,7 +481,7 @@ impl IndexStore {
         Self::ensure_source_contained(source)?;
         Self::ensure_repository_contained(repository)?;
         let target = self.root_document_path(source, repository);
-        read_index_document(&target, self.refuse_links).await
+        self.read_document(&target).await
     }
 
     /// Tempfile + atomic-rename publish; survives a process crash, not power loss (the parent

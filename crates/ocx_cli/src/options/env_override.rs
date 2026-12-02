@@ -62,6 +62,7 @@ impl EnvOverride {
                         value: value.into_inner(),
                         kind: ModifierKind::Constant,
                         separator: None,
+                        package: None,
                     });
                 }
                 continue;
@@ -113,6 +114,7 @@ impl EnvOverride {
                 },
                 kind,
                 separator,
+                package: None,
             });
         }
         Ok(entries)
