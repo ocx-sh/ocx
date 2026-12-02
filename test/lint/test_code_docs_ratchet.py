@@ -30,7 +30,7 @@ FLOOR_CENSUS_FILES = 300
 FLOOR_LINKAGE_BLOCKS = 20000
 FLOOR_LINKAGE_FILES = 500
 
-sys.path.insert(0, str(ROOT / ".claude/rules/code-docs/checks"))
+sys.path.insert(0, str(ROOT / ".claude/skills/code-docs-reference/checks"))
 _bytecode, sys.dont_write_bytecode = sys.dont_write_bytecode, True
 # No __pycache__ beside the vendored checks: their own cleanup check would read it.
 import comment_census as cc

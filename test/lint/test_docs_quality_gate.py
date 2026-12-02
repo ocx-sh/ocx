@@ -22,7 +22,7 @@ from test_reference_shape import reference_pages, scan
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTENT_ROOT = ROOT / "website" / "src" / "content" / "docs"
-CHECKS_DIR = ROOT / ".claude" / "rules" / "docs-quality" / "checks"
+CHECKS_DIR = ROOT / ".claude" / "skills" / "docs-quality-reference" / "checks"
 CHECK_SCRIPTS = ("doc_declaration.py", "page_type.py")
 BASE_REF = "origin/main"
 MIN_PAGES_READ = 20
