@@ -12,7 +12,7 @@ keeps the pair honest.
 
 module(
     name = "ocx",
-    version = "0.6.8",
+    version = "0.7.0",
 )
 
 # Every dependency carries an explicit version. A `bazel_dep` without one
