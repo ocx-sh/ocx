@@ -764,7 +764,7 @@ impl LogoutArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PackageAnnounceArgs {
     /// Package to announce, as `<namespace>/<package>` (e.g. `acme/widget`)
-    pub package: Option<String>,
+    pub package: String,
     /// Replace the curated tag set with this comma-separated list. A currently-committed tag that
     /// is not named here is dropped. So is a reserved tag named here: an `__ocx` tag (the keep tag
     /// included) or a legacy `sha256.<hex>` one is not a version, so the run still succeeds and
@@ -804,7 +804,7 @@ pub struct PackageAnnounceArgs {
 impl PackageAnnounceArgs {
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
-        argv.positional("package", &self.package, Presence::Optional, Hyphen::Refuse);
+        argv.positional("package", [&self.package], Presence::Required, Hyphen::Refuse);
         argv.flag("tags", &self.tags, Presence::Optional, &[]);
         argv.flag("tags-file", &self.tags_file, Presence::Optional, &[]);
         argv.switch("tags-from-registry", self.tags_from_registry);

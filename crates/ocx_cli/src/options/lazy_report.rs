@@ -235,18 +235,9 @@ mod tests {
             .map(|(where_, _)| where_.clone())
             .collect();
         modes.sort();
-        // The deprecated `ocx run` reuses `ToolchainExec` wholesale, so it
-        // necessarily carries `--lazy-mode` too — one composing command with
-        // two spellings, not an eighth. Delete this line with the rest of
-        // `command::deprecated` in 0.7.
         let mut expected = composing.clone();
-        expected.push("ocx run".to_string());
         expected.sort();
-        assert_eq!(
-            modes, expected,
-            "the walk must reach exactly the seven composing commands \
-             (plus the deprecated `run` spelling of `exec`, removed in 0.7)"
-        );
+        assert_eq!(modes, expected, "the walk must reach exactly the composing commands");
 
         let offenders: Vec<&String> = found
             .iter()

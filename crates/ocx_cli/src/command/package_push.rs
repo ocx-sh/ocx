@@ -13,7 +13,6 @@ use ocx_package::{
 };
 
 use crate::api::data::push::SignedPlatformReport;
-use crate::command::deprecated;
 use crate::command::{index_common, package_sign_common};
 use crate::options::key::KeyOpt;
 use crate::options::rekor_upload::RekorUploadOpt;
@@ -41,10 +40,6 @@ pub struct PackagePush {
     /// Will cascade rolling releases, ie. pushing 1.2.3 will also update 1.2, 1, etc.
     #[clap(long = "cascade")]
     cascade: bool,
-
-    // 0.7 removal: the `-c` spelling of `--cascade`.
-    #[clap(id = deprecated::PUSH_C.arg_id(), short = 'c', hide = true)]
-    deprecated_c: bool,
 
     /// Let the pushed tag's variant also own the un-prefixed version track
     #[arg(long_help = "\
@@ -444,7 +439,7 @@ impl PackagePush {
             attestation = Some(Self::attest_sbom(&context, &identifier, digest, options, predicate).await?);
         }
 
-        let outcome = if self.cascade || self.deprecated_c {
+        let outcome = if self.cascade {
             let existing_tags = publisher
                 .list_tags(target.clone())
                 .await

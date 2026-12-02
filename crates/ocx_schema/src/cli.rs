@@ -14,8 +14,7 @@ use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::parser::ValueSource;
 use clap::{Arg, ArgAction, Command};
 use ocx::command::contract::{self, ValueType};
-use ocx::command::deprecated::{self, RenamedCommand, RenamedFlag};
-use ocx_env::{Change, EnvValue, EnvVar, OnInvalid, Propagation, Release, Retired, Status, Visibility};
+use ocx_env::{Change, EnvValue, EnvVar, OnInvalid, Propagation, Retired, Status, Visibility};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -203,9 +202,6 @@ pub struct Sources<'a> {
     pub env: Vec<&'a EnvVar>,
     pub retired: &'a [Retired],
     pub env_flags: &'a [(&'a EnvVar, &'a str)],
-    pub renamed_commands: &'a [RenamedCommand],
-    pub renamed_flags: &'a [RenamedFlag],
-    pub removal: Release,
 }
 
 impl Sources<'static> {
@@ -216,9 +212,6 @@ impl Sources<'static> {
             env: ocx_env::all().collect(),
             retired: ocx_env::RETIRED,
             env_flags: ocx::app::ENV_FLAGS,
-            renamed_commands: deprecated::COMMANDS,
-            renamed_flags: deprecated::FLAGS,
-            removal: ocx_env::REMOVAL_RELEASE,
         }
     }
 }
@@ -308,21 +301,14 @@ fn command_spec(command: &Command, path: &[String], inherited: &BTreeSet<String>
         }
         _ => (0, Vec::new()),
     };
-    let deprecated = sources
-        .renamed_commands
-        .iter()
-        .find(|row| row.old.path() == path)
-        .map(|row| Deprecation {
-            replacement: row.new.path().join(" "),
-            removal: sources.removal.minor_form(),
-        });
-
     CommandSpec {
         path: path.to_vec(),
         version,
         summary: command.get_about().map(ToString::to_string).unwrap_or_default(),
         hidden: command.is_hide_set(),
-        deprecated,
+        // No spelling is in flight since 0.7; `Deprecation` and the `deprecated` fields stay for the next
+        // window, when `command/deprecated.rs` is created again.
+        deprecated: None,
         external_subcommands: command.is_allow_external_subcommands_set(),
         output,
         args,
@@ -383,7 +369,7 @@ fn arg_spec(command: &Command, arg: &Arg, relations: &Relations, root: bool, sou
         repeatable: matches!(arg.get_action(), ArgAction::Append),
         global: arg.is_global_set(),
         hidden: arg.is_hide_set(),
-        deprecated: deprecation(arg, path, sources),
+        deprecated: None,
         default: arg
             .get_default_values()
             .iter()
@@ -406,20 +392,6 @@ fn arg_spec(command: &Command, arg: &Arg, relations: &Relations, root: bool, sou
         env,
         id,
     }
-}
-
-/// The window `arg`'s spelling is in, from the flag rows of `sources.renamed_flags`.
-fn deprecation(arg: &Arg, path: &str, sources: &Sources) -> Option<Deprecation> {
-    // A long name wins over a short one, as it does when the argument is typed.
-    let (long, short) = (arg.get_long(), arg.get_short().filter(|_| arg.get_long().is_none()));
-    sources
-        .renamed_flags
-        .iter()
-        .find(|row| row.path.path().join(" ") == path && row.old.is_spelled(long, short))
-        .map(|row| Deprecation {
-            replacement: row.new_text(),
-            removal: sources.removal.minor_form(),
-        })
 }
 
 fn value_spec(arg: &Arg, path: &str) -> ValueSpec {
@@ -1064,9 +1036,6 @@ mod tests {
             env: Vec::new(),
             retired: &[],
             env_flags: &[],
-            renamed_commands: &[],
-            renamed_flags: &[],
-            removal: ocx_env::REMOVAL_RELEASE,
         }
     }
 
@@ -1593,76 +1562,6 @@ mod tests {
         assert!(waivers(&["patch", "publish"], "global").is_empty());
         assert_eq!(waivers(&["package", "test"], "command"), vec!["junit", "script"]);
         assert!(waivers(&["package", "test"], "script").is_empty());
-        assert_eq!(waivers(&["package", "announce"], "package"), vec!["package_flag"]);
-    }
-
-    /// `(path, flag, replacement flag)` for every flag row of the renamed table.
-    fn flag_rows() -> Vec<(Vec<&'static str>, String, String)> {
-        let rows: Vec<_> = ocx::command::deprecated::FLAGS
-            .iter()
-            .map(|row| (row.path.path().to_vec(), row.old.to_string(), row.new.to_string()))
-            .collect();
-        assert_eq!(
-            rows.len(),
-            8,
-            "the renamed table has 8 flag rows; a dropped row reds here"
-        );
-        rows
-    }
-
-    fn spelled<'a>(spec: &'a CommandSpec, flag: &str) -> Vec<&'a ArgSpec> {
-        spec.args
-            .iter()
-            .filter(|arg| match flag.strip_prefix("--") {
-                Some(long) => arg.long.as_deref() == Some(long),
-                None => flag.strip_prefix('-').and_then(|short| short.chars().next()) == arg.short,
-            })
-            .collect()
-    }
-
-    /// Each renamed flag spelling is exported hidden, with the window that removes it, beside a
-    /// visible argument under its replacement spelling.
-    #[test]
-    fn every_renamed_flag_exports_its_window() {
-        let cli = export(ocx_command(), &Sources::ocx());
-        for (path, flag, replacement) in flag_rows() {
-            let spec = command_at(&cli.root, &path);
-            let at = format!("ocx {} {flag}", path.join(" "));
-            let old = spelled(spec, &flag);
-            assert_eq!(old.len(), 1, "`{at}` names one argument");
-            assert!(old[0].hidden, "`{at}` is hidden");
-            let window = old[0]
-                .deprecated
-                .as_ref()
-                .unwrap_or_else(|| panic!("`{at}` exports no window"));
-            assert_eq!(window.replacement, format!("{} {replacement}", path.join(" ")));
-            assert_eq!(window.removal, "0.7");
-            assert!(
-                spelled(spec, &replacement)
-                    .iter()
-                    .any(|arg| !arg.hidden && arg.deprecated.is_none()),
-                "`{at}` is replaced by a visible `{replacement}`"
-            );
-        }
-    }
-
-    /// A short letter freed this release is not rebound: only its deprecated spelling carries it.
-    #[test]
-    fn a_freed_short_letter_is_not_rebound() {
-        let cli = export(ocx_command(), &Sources::ocx());
-        let mut freed = 0;
-        for (path, flag, _) in flag_rows().into_iter().filter(|(_, flag, _)| !flag.starts_with("--")) {
-            freed += 1;
-            for arg in spelled(command_at(&cli.root, &path), &flag) {
-                assert!(
-                    arg.deprecated.is_some(),
-                    "`ocx {} {flag}` was freed this release and is bound to `{}`",
-                    path.join(" "),
-                    arg.id
-                );
-            }
-        }
-        assert_eq!(freed, 4, "four flag rows free a short letter; a dropped one reds here");
     }
 
     // ── Output contract ─────────────────────────────────────────────────────

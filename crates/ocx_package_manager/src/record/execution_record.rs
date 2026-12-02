@@ -130,9 +130,6 @@ pub struct Frame {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub enum FrameCommand {
     /// `ocx exec` — the project tier.
-    ///
-    /// Also what the hidden deprecated `ocx run` spelling records.
-    // The record states what executed; the deprecation is the CLI's business, not the audit trail's.
     #[serde(rename = "exec")]
     Exec,
     /// `ocx package exec` — the OCI tier.

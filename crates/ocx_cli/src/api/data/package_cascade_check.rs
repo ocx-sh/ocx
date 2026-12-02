@@ -451,8 +451,8 @@ mod tests {
     /// one, `test/tests/test_package_cascade.py:470`, checks `--tags-file` and
     /// contains no `--package` at all. Migrating them would have reded nothing,
     /// and they are the reason C-062's sweep is correctness rather than
-    /// housekeeping: leaving them behind makes ocx's own output tell a user to
-    /// run a form ocx warns about, and at 0.7 a form that does not exist.
+    /// housekeeping: leaving them behind would make ocx's own output tell a user
+    /// to run a form that does not exist.
     ///
     /// E-20 asked for a per-site assertion, because `check` and `repair` print
     /// this line byte-identically and a shared assertion would pass with either
@@ -472,7 +472,7 @@ mod tests {
         );
         assert!(
             !hint.contains("--package"),
-            "ocx must not tell an operator to run the spelling it deprecates: {hint}"
+            "ocx must not tell an operator to run a spelling it removed: {hint}"
         );
         assert!(
             hint.contains("--refresh"),

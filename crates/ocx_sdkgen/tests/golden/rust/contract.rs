@@ -55,7 +55,7 @@ pub const COMMANDS: &[(&str, u32)] = &[
     ("lock", 1),
     ("login", 1),
     ("logout", 1),
-    ("package announce", 1),
+    ("package announce", 2),
     ("package attest", 1),
     ("package cascade check", 1),
     ("package cascade repair", 1),

@@ -123,7 +123,7 @@
       "description": "The command that opened a launching frame.\n\nThe wire values are the CLI's own canonical command names, space-separated:\none grep joins a record to the error envelope of the same invocation.",
       "oneOf": [
         {
-          "description": "`ocx exec` — the project tier.\n\nAlso what the hidden deprecated `ocx run` spelling records.",
+          "description": "`ocx exec` — the project tier.",
           "type": "string",
           "const": "exec"
         },

@@ -7,7 +7,7 @@ use std::ffi::OsString;
 
 use crate::EnvVar;
 
-/// A release version, const-constructible so one value backs every removal notice.
+/// A release version, const-constructible so a retired row can name the release that removes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Release {
     pub major: u32,
@@ -15,25 +15,11 @@ pub struct Release {
     pub patch: u32,
 }
 
-impl Release {
-    /// `MAJOR.MINOR`, the spelling command rows carry (`"0.7"`); [`Display`](std::fmt::Display) gives the full one.
-    pub fn minor_form(&self) -> String {
-        format!("{}.{}", self.major, self.minor)
-    }
-}
-
 impl std::fmt::Display for Release {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
     }
 }
-
-/// The release that removes every spelling deprecated in 0.6.
-pub const REMOVAL_RELEASE: Release = Release {
-    major: 0,
-    minor: 7,
-    patch: 0,
-};
 
 /// A spelling OCX no longer reads under its own name.
 #[derive(Debug)]
@@ -94,6 +80,7 @@ pub enum Status {
     Removed,
 }
 
+// No row is in a window since 0.7; `Status::Window`, `Change::Withdrawn` and `Replacement::Flag` stay for the next window.
 /// Every retired spelling of this build.
 pub static RETIRED: &[Retired] = &[
     Retired {
@@ -193,18 +180,13 @@ mod tests {
     }
 
     #[test]
-    fn a_release_renders_its_minor_form_and_its_full_form() {
-        assert_eq!(REMOVAL_RELEASE.minor_form(), "0.7");
-        assert_eq!(REMOVAL_RELEASE.to_string(), "0.7.0");
+    fn a_release_renders_its_full_form() {
         let release = Release {
             major: 1,
             minor: 12,
             patch: 3,
         };
-        assert_eq!(
-            (release.minor_form(), release.to_string()),
-            ("1.12".into(), "1.12.3".into())
-        );
+        assert_eq!(release.to_string(), "1.12.3");
     }
 
     #[test]

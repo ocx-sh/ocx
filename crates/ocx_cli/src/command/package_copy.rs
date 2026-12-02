@@ -8,7 +8,6 @@ use clap::Parser;
 use ocx_package::publisher::{CopyRequest, Publisher};
 
 use crate::api::data::package_copy::{CopyReport, DescriptionOutcome};
-use crate::command::deprecated;
 use crate::error::UsageError;
 use crate::options;
 
@@ -46,10 +45,6 @@ pub struct PackageCopy {
     #[clap(long = "cascade")]
     cascade: bool,
 
-    // 0.7 removal: the `-c` spelling of `--cascade`.
-    #[clap(id = deprecated::COPY_C.arg_id(), short = 'c', hide = true)]
-    deprecated_c: bool,
-
     #[clap(flatten)]
     keep_tag: options::KeepTag,
 
@@ -63,10 +58,6 @@ pub struct PackageCopy {
     /// carry different ones. `ocx package description push --from` copies it alone.
     #[clap(long = "with-description")]
     with_description: bool,
-
-    // 0.7 removal: the `--description` spelling of `--with-description`.
-    #[clap(id = deprecated::COPY_DESCRIPTION.arg_id(), long = "description", hide = true)]
-    deprecated_description: bool,
 
     /// Record an OCI annotation on the target's image index. Repeatable.
     ///
@@ -137,7 +128,7 @@ impl PackageCopy {
                     source: &source,
                     target: &target,
                     platforms: self.platform.clone(),
-                    cascade: self.cascade || self.deprecated_c,
+                    cascade: self.cascade,
                     keep_tag: self.keep_tag.enabled(),
                     referrers: self.referrers.enabled(),
                     annotations: &annotations,
@@ -149,7 +140,7 @@ impl PackageCopy {
 
         // Copied after the package lands, never instead of it; reported as a field, not a stderr
         // warning, since `--format json` is how CI learns whether the description travelled.
-        let description = if !(self.with_description || self.deprecated_description) {
+        let description = if !self.with_description {
             None
         } else if self.dry_run {
             Some(DescriptionOutcome::SkippedDryRun)

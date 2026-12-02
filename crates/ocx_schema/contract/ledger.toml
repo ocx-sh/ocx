@@ -355,3 +355,17 @@ subjects = ["*"]
 rule = "G13"
 pointer = "/env/11"
 reason = "OCX_GLOBAL, withdrawn in favour of the --global flag, is no longer a declared variable; a set value is ignored"
+
+[[break]]
+document = "cli"
+subjects = ["package announce"]
+rule = "G04"
+pointer = "/root/commands/14/commands/0/args/0"
+reason = "the package positional is required now that the hidden --package flag, which could name it instead, is removed"
+
+[[break]]
+document = "cli"
+subjects = ["package announce"]
+rule = "G02"
+pointer = "/root/commands/14/commands/0/args/1"
+reason = "the hidden --package flag, never published as deprecated, is removed; the package positional replaces it"

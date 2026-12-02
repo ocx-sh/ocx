@@ -82,7 +82,7 @@ cases = 48
 [[target]]
 label = "//crates/ocx_cli:ocx_cli_test"
 crate = "ocx_cli"
-cases = 1599
+cases = 1594
 skipped = 8
 
 [[target]]
@@ -220,7 +220,7 @@ cases = 10
 [[target]]
 label = "//crates/ocx_schema:ocx_schema_test"
 crate = "ocx_schema"
-cases = 63
+cases = 61
 
 [[target]]
 label = "//crates/ocx_schema:schema_outputs"

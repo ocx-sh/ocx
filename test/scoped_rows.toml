@@ -187,7 +187,6 @@ ocx_sdkgen = ["tests/test_schema.py"]
 [verbs]
 "*_common.rs" = "escalate"      # index_common, patch_common, package_sign_common
 "script_runner.rs" = "escalate"  # the Starlark host every `test --script` verb runs
-"deprecated.rs" = "escalate"     # every hidden old spelling in flight
 "package.rs" = "escalate"        # the `package` group: dispatches two dozen verbs
 # Groups that dispatch an AM-3 security verb: a swapped dispatch arm there
 # reaches that verb without touching its file.

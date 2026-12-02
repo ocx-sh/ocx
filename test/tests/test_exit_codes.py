@@ -75,6 +75,44 @@ class TestExitCodes:
             f"got {result.returncode}\nstderr: {result.stderr.strip()}"
         )
 
+    @pytest.mark.parametrize(
+        ("old_spelling", "argv"),
+        [
+            ("run", ["run", "--", "true"]),
+            ("describe", ["package", "describe", "acme/widget"]),
+            ("info", ["package", "info", "acme/widget"]),
+            ("-c", ["config", "push", "-c", "-i", "r.example/c:1", "config.toml"]),
+            ("-c", ["package", "copy", "-c", "--to", "r.example", "r.example/a:1"]),
+            ("-c", ["package", "push", "-c", "-i", "r.example/a:1", "a.tar.xz"]),
+            ("-l", ["package", "create", "-l", "fast", "dir"]),
+            ("--tags", ["index", "catalog", "--tags"]),
+            ("--description", ["package", "copy", "--description", "--to", "r.example", "r.example/a:1"]),
+            ("--out", ["package", "announce", "--tags", "1", "--out", "d", "acme/widget"]),
+            ("--out", ["package", "claim", "--repository", "https://example.com/r", "--out", "d", "acme/widget"]),
+            ("--package", ["package", "announce", "--tags", "1", "--package", "acme/widget"]),
+        ],
+        ids=lambda value: " ".join(value) if isinstance(value, list) else value,
+    )
+    def test_exit_code_64_for_a_spelling_the_0_7_release_removed(
+        self, ocx: OcxRunner, old_spelling: str, argv: list[str]
+    ) -> None:
+        """Each command and flag spelling deprecated in 0.6 is an ordinary usage error.
+
+        The clap error names the spelling (`'run'`, `'-c'`, ...) and no
+        deprecation notice is printed: a still-wired hidden spelling would warn,
+        or fail later for a reason of its own, instead of being refused at parse.
+        """
+        result = ocx.run(*argv, format=None, check=False)
+        assert result.returncode == 64, (
+            f"expected exit 64 (UsageError) for `ocx {' '.join(argv)}`, "
+            f"got {result.returncode}\nstderr: {result.stderr.strip()}"
+        )
+        assert result.stdout == "", f"a usage error writes nothing to stdout, got: {result.stdout!r}"
+        assert f"'{old_spelling}'" in result.stderr, (
+            f"stderr must be the clap refusal of {old_spelling!r}, got: {result.stderr.strip()}"
+        )
+        assert "removed in" not in result.stderr, "a removed spelling prints no deprecation notice"
+
     @pytest.mark.xfail(
         strict=True,
         reason="identifier parser is permissive — malformed shapes resolve to "

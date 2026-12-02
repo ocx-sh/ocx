@@ -238,7 +238,11 @@ fn a_withdrawn_row_is_never_honoured_and_never_refuses() {
         replacement: Replacement::Flag("--synthetic"),
         change: Change::Withdrawn,
         status: Status::Window {
-            removal: REMOVAL_RELEASE,
+            removal: Release {
+                major: 0,
+                minor: 7,
+                patch: 0,
+            },
         },
     }];
     // A second row aims a Withdrawn spelling at a real variable: still not read through it.
@@ -247,7 +251,11 @@ fn a_withdrawn_row_is_never_honoured_and_never_refuses() {
         replacement: Replacement::Env(&OCX_QUIET),
         change: Change::Withdrawn,
         status: Status::Window {
-            removal: REMOVAL_RELEASE,
+            removal: Release {
+                major: 0,
+                minor: 7,
+                patch: 0,
+            },
         },
     }];
     let env = overrides::lock();

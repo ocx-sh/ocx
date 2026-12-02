@@ -135,12 +135,6 @@ pub enum Package {
     /// `description push` writes the description and `description pull` shows it.
     #[command(subcommand)]
     Description(super::package_description::DescriptionGroup),
-    /// Deprecated spelling of `ocx package description push`; removed in 0.7.
-    #[command(name = "describe", hide = true)]
-    DeprecatedDescribe(super::package_description_push::PackageDescriptionPush),
-    /// Deprecated spelling of `ocx package description pull`; removed in 0.7.
-    #[command(name = "info", hide = true)]
-    DeprecatedInfo(super::package_description_pull::PackageDescriptionPull),
     /// Show the dependency tree for one or more installed packages.
     #[command(long_about = "\
         Show the dependency tree for one or more installed packages.\n\n\
@@ -536,20 +530,6 @@ impl Package {
             Package::Copy(copy) => boxed(move || copy.execute(context)).await,
             Package::Create(create) => boxed(move || create.execute(context)).await,
             Package::Description(description) => boxed(move || description.execute(context)).await,
-            Package::DeprecatedDescribe(push) => {
-                boxed(move || {
-                    super::deprecated::warn_renamed(&context, &super::deprecated::PACKAGE_DESCRIBE);
-                    push.execute(context)
-                })
-                .await
-            }
-            Package::DeprecatedInfo(pull) => {
-                boxed(move || {
-                    super::deprecated::warn_renamed(&context, &super::deprecated::PACKAGE_INFO);
-                    pull.execute(context)
-                })
-                .await
-            }
             Package::Deps(deps) => boxed(move || deps.execute(context)).await,
             Package::Env(env) => boxed(move || env.execute(context)).await,
             Package::Export(export) => boxed(move || export.execute(context)).await,

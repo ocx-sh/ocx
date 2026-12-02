@@ -3,9 +3,9 @@
 
 //! Every command leaf `ocx` runs, with its path and output contract.
 //!
-//! [`Leaf`] is the one place a leaf's name is written: the `--format json` contract table, the
-//! canonical command name in the error document and the deprecated-spelling rows all read it, and
-//! [`Command::leaf`] matches the clap tree exhaustively, so a command without a row does not compile.
+//! [`Leaf`] is the one place a leaf's name is written: the `--format json` contract table and the
+//! canonical command name in the error document read it, and [`Command::leaf`] matches the clap tree
+//! exhaustively, so a command without a row does not compile.
 
 use super::Command;
 use super::contract::OutputMode::{self, Empty, Passthrough, RawDocument, ShellStream};
@@ -62,8 +62,6 @@ leaves! {
     PackageCopy,
     PackageCreate,
     PackageDeps,
-    /// Deprecated spelling `ocx package describe`; keeps its released contract row until it is removed.
-    PackageDescribe,
     PackageDescriptionPull,
     PackageDescriptionPush,
     PackageDeselect,
@@ -71,8 +69,6 @@ leaves! {
     PackageExec,
     PackageExport,
     PackageImport,
-    /// Deprecated spelling `ocx package info`; keeps its released contract row until it is removed.
-    PackageInfo,
     PackageInspect,
     PackageInstall,
     PackagePrune,
@@ -94,8 +90,6 @@ leaves! {
     PatchWhy,
     Pull,
     Remove,
-    /// Deprecated spelling `ocx run`; keeps its released contract row until it is removed.
-    Run,
     SelfActivate,
     SelfSetup,
     SelfUpdate,
@@ -149,7 +143,6 @@ impl Leaf {
             Self::PackageCopy => &["package", "copy"],
             Self::PackageCreate => &["package", "create"],
             Self::PackageDeps => &["package", "deps"],
-            Self::PackageDescribe => &["package", "describe"],
             Self::PackageDescriptionPull => &["package", "description", "pull"],
             Self::PackageDescriptionPush => &["package", "description", "push"],
             Self::PackageDeselect => &["package", "deselect"],
@@ -157,7 +150,6 @@ impl Leaf {
             Self::PackageExec => &["package", "exec"],
             Self::PackageExport => &["package", "export"],
             Self::PackageImport => &["package", "import"],
-            Self::PackageInfo => &["package", "info"],
             Self::PackageInspect => &["package", "inspect"],
             Self::PackageInstall => &["package", "install"],
             Self::PackagePrune => &["package", "prune"],
@@ -179,7 +171,6 @@ impl Leaf {
             Self::PatchWhy => &["patch", "why"],
             Self::Pull => &["pull"],
             Self::Remove => &["remove"],
-            Self::Run => &["run"],
             Self::SelfActivate => &["self", "activate"],
             Self::SelfSetup => &["self", "setup"],
             Self::SelfUpdate => &["self", "update"],
@@ -249,7 +240,7 @@ impl Leaf {
             Self::Lock => (1, const { &[OutputMode::report::<data::lock::LockReport>()] }),
             Self::Login => (1, const { &[OutputMode::report::<data::login::LoginResult>()] }),
             Self::Logout => (1, const { &[OutputMode::report::<data::login::LogoutResult>()] }),
-            Self::PackageAnnounce => (1, const { &[OutputMode::report::<data::announce::AnnounceReport>()] }),
+            Self::PackageAnnounce => (2, const { &[OutputMode::report::<data::announce::AnnounceReport>()] }),
             Self::PackageAttest => (
                 1,
                 const {
@@ -301,7 +292,6 @@ impl Leaf {
                     ]
                 },
             ),
-            Self::PackageDescribe => (1, &[Empty]),
             Self::PackageDescriptionPull => (
                 1,
                 const { &[OutputMode::report::<data::package_description::PackageDescriptions>()] },
@@ -312,10 +302,6 @@ impl Leaf {
             Self::PackageExec => (1, &[Passthrough]),
             Self::PackageExport => (1, const { &[OutputMode::report::<data::export::ExportReport>()] }),
             Self::PackageImport => (1, const { &[OutputMode::report::<data::import::ImportReport>()] }),
-            Self::PackageInfo => (
-                1,
-                const { &[OutputMode::report::<data::package_description::PackageDescriptions>()] },
-            ),
             Self::PackageInspect => (
                 1,
                 const {
@@ -422,7 +408,6 @@ impl Leaf {
                 },
             ),
             Self::Remove => (1, const { &[OutputMode::report::<data::lock::LockReport>()] }),
-            Self::Run => (1, &[Passthrough]),
             Self::SelfActivate => (1, &[ShellStream]),
             Self::SelfSetup => (2, const { &[OutputMode::report::<data::self_setup::SelfSetupData>()] }),
             Self::SelfUpdate => (
@@ -542,8 +527,6 @@ impl Command {
                     DescriptionGroup::Push(_) => Leaf::PackageDescriptionPush,
                     DescriptionGroup::Pull(_) => Leaf::PackageDescriptionPull,
                 },
-                Package::DeprecatedDescribe(_) => Leaf::PackageDescribe,
-                Package::DeprecatedInfo(_) => Leaf::PackageInfo,
                 Package::Deps(_) => Leaf::PackageDeps,
                 Package::Env(_) => Leaf::PackageEnv,
                 Package::Export(_) => Leaf::PackageExport,
@@ -577,7 +560,6 @@ impl Command {
             Command::Exec(_) => Leaf::Exec,
             Command::Export(_) => Leaf::Export,
             Command::Import(_) => Leaf::Import,
-            Command::DeprecatedRun(_) => Leaf::Run,
             Command::Shell(args) => match &args.command {
                 None => Leaf::Shell,
                 Some(group) => match group {
@@ -645,15 +627,13 @@ mod tests {
 
     #[test]
     fn a_parsed_invocation_reports_the_leaf_it_runs() {
-        let rows: [(&[&str], Option<Leaf>); 6] = [
+        let rows: [(&[&str], Option<Leaf>); 4] = [
             (
                 &["ocx", "package", "cascade", "check", "cmake"],
                 Some(Leaf::PackageCascadeCheck),
             ),
             (&["ocx", "direnv", "export"], Some(Leaf::DirenvExport)),
             (&["ocx", "direnv"], Some(Leaf::DirenvInit)),
-            (&["ocx", "run", "--", "true"], Some(Leaf::Run)),
-            (&["ocx", "package", "describe", "cmake"], Some(Leaf::PackageDescribe)),
             (&["ocx", "ocx-plugin"], None),
         ];
         for (words, expected) in rows {
