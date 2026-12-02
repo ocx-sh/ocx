@@ -22,8 +22,6 @@ enum StatusKind {
     NoOp,
     /// At least one profile carried user edits and was left untouched.
     Skipped,
-    /// A legacy footprint was migrated to the v1 fence.
-    Migrated,
 }
 
 impl std::fmt::Display for StatusKind {
@@ -32,7 +30,6 @@ impl std::fmt::Display for StatusKind {
             Self::Completed => f.write_str("completed"),
             Self::NoOp => f.write_str("no_op"),
             Self::Skipped => f.write_str("skipped"),
-            Self::Migrated => f.write_str("migrated"),
         }
     }
 }
@@ -54,8 +51,6 @@ enum ProfileOutcomeKind {
     Completed,
     /// The managed block was already current.
     NoOp,
-    /// A legacy footprint was migrated to the current fence.
-    Migrated,
     /// The managed block carried user edits and was left untouched.
     SkippedDirty,
     /// The profile could not be written and was left untouched.
@@ -67,7 +62,6 @@ impl From<&ProfileOutcome> for ProfileOutcomeKind {
         match outcome {
             ProfileOutcome::Completed => Self::Completed,
             ProfileOutcome::NoOp => Self::NoOp,
-            ProfileOutcome::Migrated => Self::Migrated,
             ProfileOutcome::SkippedDirty => Self::SkippedDirty,
             ProfileOutcome::SkippedUnwritable(_) => Self::SkippedUnwritable,
         }
@@ -79,7 +73,6 @@ impl std::fmt::Display for ProfileOutcomeKind {
         match self {
             Self::Completed => f.write_str("completed"),
             Self::NoOp => f.write_str("no_op"),
-            Self::Migrated => f.write_str("migrated"),
             Self::SkippedDirty => f.write_str("skipped_dirty"),
             Self::SkippedUnwritable => f.write_str("skipped_unwritable"),
         }
@@ -459,7 +452,7 @@ impl SelfSetupData {
     }
 }
 
-/// Reduces the profile outcomes and shim writes to one status: dirty > migrated > completed > no-op.
+/// Reduces the profile outcomes and shim writes to one status: dirty > completed > no-op.
 fn derive_status(outcome: &SetupOutcome) -> StatusKind {
     let profile_outcomes = || outcome.profiles.iter().map(|(_, profile_outcome)| profile_outcome);
 
@@ -467,9 +460,6 @@ fn derive_status(outcome: &SetupOutcome) -> StatusKind {
         || matches!(outcome.managed_config, ManagedConfigSetupOutcome::Dirty)
     {
         return StatusKind::Skipped;
-    }
-    if profile_outcomes().any(|p| *p == ProfileOutcome::Migrated) {
-        return StatusKind::Migrated;
     }
     let wrote_shim = !outcome.shims_written.is_empty();
     let completed_profile = profile_outcomes().any(|p| *p == ProfileOutcome::Completed);
@@ -480,7 +470,7 @@ fn derive_status(outcome: &SetupOutcome) -> StatusKind {
 }
 
 impl Printable for SelfSetupData {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "SelfSetupData";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
@@ -731,16 +721,6 @@ mod tests {
 
         let value = serde_json::to_value(SelfSetupData::from_outcome(&base)).unwrap();
         assert_eq!(value["status"], json!("completed"));
-    }
-
-    /// A migration (no dirty profile) drives `status: migrated`.
-    #[test]
-    fn migrated_profile_serializes_as_migrated() {
-        let mut base = outcome();
-        base.profiles = vec![(PathBuf::from("/home/dev/.bashrc"), ProfileOutcome::Migrated)];
-
-        let value = serde_json::to_value(SelfSetupData::from_outcome(&base)).unwrap();
-        assert_eq!(value["status"], json!("migrated"));
     }
 
     /// The exec-policy advisory and conflicting-ocx path surface as JSON fields

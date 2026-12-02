@@ -8306,8 +8306,6 @@ pub enum ProfileOutcomeKind {
     Completed,
     /// The managed block was already current.
     NoOp,
-    /// A legacy footprint was migrated to the current fence.
-    Migrated,
     /// The managed block carried user edits and was left untouched.
     SkippedDirty,
     /// The profile could not be written and was left untouched.
@@ -8322,7 +8320,6 @@ impl ProfileOutcomeKind {
         match self {
             Self::Completed => "completed",
             Self::NoOp => "no_op",
-            Self::Migrated => "migrated",
             Self::SkippedDirty => "skipped_dirty",
             Self::SkippedUnwritable => "skipped_unwritable",
             Self::Unknown(value) => value,
@@ -8334,7 +8331,6 @@ impl ProfileOutcomeKind {
         match value.as_str() {
             "completed" => Self::Completed,
             "no_op" => Self::NoOp,
-            "migrated" => Self::Migrated,
             "skipped_dirty" => Self::SkippedDirty,
             "skipped_unwritable" => Self::SkippedUnwritable,
             _ => Self::Unknown(value),
@@ -10047,8 +10043,6 @@ pub enum SelfSetupStatus {
     NoOp,
     /// At least one profile carried user edits and was left untouched.
     Skipped,
-    /// A legacy footprint was migrated to the v1 fence.
-    Migrated,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -10060,7 +10054,6 @@ impl SelfSetupStatus {
             Self::Completed => "completed",
             Self::NoOp => "no_op",
             Self::Skipped => "skipped",
-            Self::Migrated => "migrated",
             Self::Unknown(value) => value,
         }
     }
@@ -10071,7 +10064,6 @@ impl SelfSetupStatus {
             "completed" => Self::Completed,
             "no_op" => Self::NoOp,
             "skipped" => Self::Skipped,
-            "migrated" => Self::Migrated,
             _ => Self::Unknown(value),
         }
     }

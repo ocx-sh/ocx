@@ -505,6 +505,7 @@ mod tests {
                 "AttestationReport",
                 "PushReport",
                 "SbomListingReport",
+                "SelfSetupData",
                 "ShellStateReport",
                 "SignatureReport",
                 "SweepReport<AttestationReport>",

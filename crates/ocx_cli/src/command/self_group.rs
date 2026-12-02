@@ -85,8 +85,7 @@ pub enum SelfGroup {
         concurrent runs serialize and both edits land. A holder that outlives the 5 second wait \
         exits 75.\n\n\
         `--dry-run` takes no lock and creates no `$OCX_HOME`. A stale ocx-authored block is \
-        rewritten in place and a legacy `# BEGIN ocx` block is migrated to the versioned \
-        fence.\n\n\
+        rewritten in place.\n\n\
         `ocx config setup` shares the managed-config phase but not the first.\n\n\
         The session PATH gets the global toolchain's `bin` first and the installed binary's \
         directory second, so a global toolchain that pins `ocx` is what a session resolves. \
@@ -110,13 +109,13 @@ pub enum SelfGroup {
         Under `--frozen`, a tag-only pin missing from the local index exits 81.\n\n\
         Defaults: profiles are autodetected, `--toolchain-activate` leaves `ocx.toml` untouched, and \
         `--managed-config` resolves from `OCX_MANAGED_CONFIG`, then the existing seed.\n\n\
-        Under `--format json` the root `status` is `completed`, `no_op`, `skipped` or `migrated`. \
+        Under `--format json` the root `status` is `completed`, `no_op` or `skipped`. \
         `skipped` means a profile or the `[managed]` fence carried user edits and exits 81.\n\n\
         The report also carries `bootstrap`, `shims`, `profiles`, `session_path_stores`, \
         `managed_config` and `extra_ca_certs`. `reload_hint` is true when a PATH surface changed, \
         and `dirty_profiles` lists the profiles skipped for user edits when `status` is `skipped`. `bootstrap.status` is `already_present`, `pulled` or \
         `would_pull`.\n\n\
-        A profile outcome is `completed`, `no_op`, `migrated`, `skipped_dirty` or \
+        A profile outcome is `completed`, `no_op`, `skipped_dirty` or \
         `skipped_unwritable`. A profile that cannot be read or written is reported, warned about on stderr \
         with the text to add by hand, and never fatal. A skipped profile does not change the root \
         `status`, so a run that skipped every profile still reports `no_op`. Read each profile's \

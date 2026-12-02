@@ -149,7 +149,7 @@ pub const REPORTS: &[(&str, u32)] = &[
     ("Removed", 1),
     ("SbomListingReport", 2),
     ("ScriptRunReport", 1),
-    ("SelfSetupData", 1),
+    ("SelfSetupData", 2),
     ("SelfUpdateData", 1),
     ("ShellStateReport", 2),
     ("SignatureReport", 2),

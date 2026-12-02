@@ -83,7 +83,7 @@ Third, adopt the managed config (`--managed-config`, else `OCX_MANAGED_CONFIG`, 
 
 Every write to `config.toml` is a read-modify-write under one cross-process lock, so concurrent runs serialize and both edits land. A holder that outlives the 5 second wait exits 75.
 
-`--dry-run` takes no lock and creates no `$OCX_HOME`. A stale ocx-authored block is rewritten in place and a legacy `# BEGIN ocx` block is migrated to the versioned fence.
+`--dry-run` takes no lock and creates no `$OCX_HOME`. A stale ocx-authored block is rewritten in place.
 
 `ocx config setup` shares the managed-config phase but not the first.
 
@@ -107,13 +107,13 @@ Under `--frozen`, a tag-only pin missing from the local index exits 81.
 
 Defaults: profiles are autodetected, `--toolchain-activate` leaves `ocx.toml` untouched, and `--managed-config` resolves from `OCX_MANAGED_CONFIG`, then the existing seed.
 
-Under `--format json` the root `status` is `completed`, `no_op`, `skipped` or `migrated`. `skipped` means a profile or the `[managed]` fence carried user edits and exits 81.
+Under `--format json` the root `status` is `completed`, `no_op` or `skipped`. `skipped` means a profile or the `[managed]` fence carried user edits and exits 81.
 
 The report also carries `bootstrap`, `shims`, `profiles`, `session_path_stores`, `managed_config` and `extra_ca_certs`. `reload_hint` is true when a PATH surface changed, and `dirty_profiles` lists the profiles skipped for user edits when `status` is `skipped`.
 
 `bootstrap.status` is `already_present`, `pulled` or `would_pull`.
 
-A profile outcome is `completed`, `no_op`, `migrated`, `skipped_dirty` or `skipped_unwritable`. A profile that cannot be read or written is reported, warned about on stderr with the text to add by hand, and never fatal.
+A profile outcome is `completed`, `no_op`, `skipped_dirty` or `skipped_unwritable`. A profile that cannot be read or written is reported, warned about on stderr with the text to add by hand, and never fatal.
 
 A skipped profile does not change the root `status`, so a run that skipped every profile still reports `no_op`. Read each profile's `outcome` to tell that run from one with nothing to do.
 

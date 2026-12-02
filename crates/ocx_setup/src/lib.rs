@@ -140,8 +140,6 @@ pub enum ProfileOutcome {
     Completed,
     /// The managed block was already current; nothing changed.
     NoOp,
-    /// A legacy block was stripped and replaced with the v1 fence.
-    Migrated,
     /// The managed block was edited by the user and left untouched (no `--force`).
     SkippedDirty,
     /// The profile could not be written (refused symlink or unwritable target) and was left untouched.
@@ -157,11 +155,11 @@ pub struct Unwritable {
     pub text: String,
 }
 
-/// True when a run wrote or migrated at least one managed block; feeds the reload hint.
+/// True when a run wrote at least one managed block; feeds the reload hint.
 pub fn profiles_changed(profiles: &[(PathBuf, ProfileOutcome)]) -> bool {
     profiles
         .iter()
-        .any(|(_, outcome)| matches!(outcome, ProfileOutcome::Completed | ProfileOutcome::Migrated))
+        .any(|(_, outcome)| matches!(outcome, ProfileOutcome::Completed))
 }
 
 /// True when a session-PATH store was written this run; feeds the reload hint, since a
@@ -829,7 +827,7 @@ async fn apply_profile_phase(
     Ok(profiles)
 }
 
-/// Run the fence state machine against one profile file, migrating a legacy footprint first.
+/// Run the fence state machine against one profile file.
 async fn apply_fence(
     path: &Path,
     body: &str,
@@ -852,21 +850,7 @@ async fn apply_fence(
         return Ok(ProfileOutcome::SkippedDirty);
     }
 
-    let has_legacy = rc_block::has_legacy_artifacts(&content);
-
-    if heal_only && state == rc_block::BlockState::Fresh && !has_legacy {
-        return Ok(ProfileOutcome::NoOp);
-    }
-
-    if has_legacy {
-        let stripped = rc_block::strip_block(&content);
-        if let Some(new_content) = rc_block::apply(&stripped, body, force, rc_block::OCX_LABEL)? {
-            if !dry_run && let Some(skipped) = publish_profile(path, &new_content, &block_text(body)?).await? {
-                return Ok(ProfileOutcome::SkippedUnwritable(skipped));
-            }
-            return Ok(ProfileOutcome::Migrated);
-        }
-        // Unreachable: `strip_block` leaves a Fresh file, for which `apply` returns `Some`.
+    if heal_only && state == rc_block::BlockState::Fresh {
         return Ok(ProfileOutcome::NoOp);
     }
 
@@ -2176,53 +2160,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn apply_fence_legacy_block_is_migrated() {
+    async fn apply_fence_leaves_an_old_begin_end_block_alone_and_appends_the_fence() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".bashrc");
-
-        // A legacy `# BEGIN ocx` / `# END ocx` block (format v0).
-        std::fs::write(&path, "# BEGIN ocx\n. \"$HOME/.ocx/env.sh\"\n# END ocx\n").unwrap();
+        let old = "# BEGIN ocx\n. \"$HOME/.ocx/env.sh\"\n# END ocx\n";
+        std::fs::write(&path, old).unwrap();
 
         let outcome = apply_fence(&path, POSIX_BODY, false, false, false).await.unwrap();
-        assert_eq!(outcome, ProfileOutcome::Migrated);
+
+        assert_eq!(outcome, ProfileOutcome::Completed);
         let written = read(&path);
-        assert!(written.contains("# >>> ocx v1"), "migration writes the v1 fence");
-        assert!(!written.contains("# BEGIN ocx"), "the legacy block must be removed");
-    }
-
-    #[tokio::test]
-    async fn apply_fence_dirty_v1_fence_with_legacy_block_skips_dirty() {
-        // A profile that carries BOTH a dirty v1 fence (marker disagrees with
-        // the on-disk body) AND a legacy `# BEGIN ocx` block. `apply_fence`
-        // checks the dirty state BEFORE the legacy-strip detour, so without
-        // --force the run is a SkippedDirty no-op and the legacy block is left
-        // in place; with --force it falls through to the legacy path and
-        // migrates (legacy stripped, canonical v1 fence written).
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(".bashrc");
-
-        let marker = rc_block::canonical_hash(POSIX_BODY);
-        let seeded = format!(
-            "# BEGIN ocx\n. \"$OCX_HOME/env.sh\"\n# END ocx\n# >>> ocx v1 {marker} >>>\n. \"$OCX_HOME/EDITED.sh\"\n# <<< ocx <<<\n"
-        );
-        std::fs::write(&path, &seeded).unwrap();
-
-        // Without --force: dirty wins; the file (legacy block included) is untouched.
-        let skipped = apply_fence(&path, POSIX_BODY, false, false, false).await.unwrap();
-        assert_eq!(skipped, ProfileOutcome::SkippedDirty);
-        assert_eq!(
-            read(&path),
-            seeded,
-            "a dirty v1 fence must short-circuit before the legacy strip (no --force)"
-        );
-
-        // With --force: the legacy path runs; the block is migrated to canonical.
-        let migrated = apply_fence(&path, POSIX_BODY, true, false, false).await.unwrap();
-        assert_eq!(migrated, ProfileOutcome::Migrated);
-        let written = read(&path);
-        assert!(!written.contains("# BEGIN ocx"), "--force must strip the legacy block");
-        assert!(!written.contains("EDITED.sh"), "--force must replace the dirty body");
-        assert!(written.contains(POSIX_BODY), "--force must write the canonical body");
+        assert!(written.starts_with(old), "the old block must stay byte-for-byte");
+        assert!(written.contains("# >>> ocx v1"), "the current fence is appended");
     }
 
     #[tokio::test]
@@ -2781,9 +2730,8 @@ mod tests {
     }
 
     #[test]
-    fn profiles_changed_only_for_completed_or_migrated() {
+    fn profiles_changed_only_for_completed() {
         assert!(profiles_changed(&[profile(ProfileOutcome::Completed)]));
-        assert!(profiles_changed(&[profile(ProfileOutcome::Migrated)]));
         assert!(!profiles_changed(&[profile(ProfileOutcome::NoOp)]));
         assert!(!profiles_changed(&[profile(ProfileOutcome::SkippedDirty)]));
         assert!(!profiles_changed(&[]));
