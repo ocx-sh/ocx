@@ -100,17 +100,13 @@ pub static RETIRED: &[Retired] = &[
         name: "OCX_NO_COMPLETIONS",
         replacement: Replacement::Env(&crate::OCX_NO_COMPLETION),
         change: Change::Rename,
-        status: Status::Window {
-            removal: REMOVAL_RELEASE,
-        },
+        status: Status::Removed,
     },
     Retired {
         name: "OCX_LOG",
         replacement: Replacement::Env(&crate::OCX_LOG_LEVEL),
         change: Change::Rename,
-        status: Status::Window {
-            removal: REMOVAL_RELEASE,
-        },
+        status: Status::Removed,
     },
     Retired {
         name: "OCX_GLOBAL",

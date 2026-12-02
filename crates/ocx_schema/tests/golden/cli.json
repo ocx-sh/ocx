@@ -17722,15 +17722,13 @@
       "name": "OCX_NO_COMPLETIONS",
       "replacement": "OCX_NO_COMPLETION",
       "change": "rename",
-      "status": "window",
-      "removal": "0.7.0"
+      "status": "removed"
     },
     {
       "name": "OCX_LOG",
       "replacement": "OCX_LOG_LEVEL",
       "change": "rename",
-      "status": "window",
-      "removal": "0.7.0"
+      "status": "removed"
     },
     {
       "name": "OCX_GLOBAL",
