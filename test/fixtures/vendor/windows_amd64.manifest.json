@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "platform": {
+    "architecture": "amd64",
+    "os": "windows"
+  },
+  "packages": [
+    {
+      "name": "tool",
+      "identifier": "@REGISTRY@/@REPO@:1.0.0",
+      "pinned_identifier": "@REGISTRY@/@REPO@:1.0.0@sha256:@DIGEST64@",
+      "pinned_digest": "sha256:@DIGEST64@",
+      "platform": {
+        "architecture": "amd64",
+        "os": "windows"
+      },
+      "metadata": {
+        "type": "bundle",
+        "version": 1,
+        "env": [
+          {
+            "key": "PATH",
+            "type": "path",
+            "required": true,
+            "value": "${installPath}/bin",
+            "visibility": "public"
+          },
+          {
+            "key": "@REPO_UPPER@_HOME",
+            "type": "constant",
+            "value": "${installPath}",
+            "visibility": "public"
+          }
+        ],
+        "binaries": [
+          "tool"
+        ]
+      },
+      "closure": {
+        "deps": [],
+        "surface": {
+          "interface": {
+            "binaries": [
+              {
+                "name": "tool",
+                "package": "@REGISTRY@/@REPO@:1.0.0@sha256:@DIGEST64@"
+              }
+            ],
+            "entrypoints": [],
+            "env": [
+              {
+                "key": "PATH",
+                "kind": "path",
+                "package": "@REGISTRY@/@REPO@:1.0.0@sha256:@DIGEST64@",
+                "value": "${installPath}/bin"
+              },
+              {
+                "key": "@REPO_UPPER@_HOME",
+                "kind": "constant",
+                "package": "@REGISTRY@/@REPO@:1.0.0@sha256:@DIGEST64@",
+                "value": "${installPath}"
+              }
+            ],
+            "integrations": [],
+            "binaries_complete": true
+          },
+          "private": {
+            "binaries": [
+              {
+                "name": "tool",
+                "package": "@REGISTRY@/@REPO@:1.0.0@sha256:@DIGEST64@"
+              }
+            ],
+            "entrypoints": [],
+            "env": [
+              {
+                "key": "PATH",
+                "kind": "path",
+                "package": "@REGISTRY@/@REPO@:1.0.0@sha256:@DIGEST64@",
+                "value": "${installPath}/bin"
+              },
+              {
+                "key": "@REPO_UPPER@_HOME",
+                "kind": "constant",
+                "package": "@REGISTRY@/@REPO@:1.0.0@sha256:@DIGEST64@",
+                "value": "${installPath}"
+              }
+            ],
+            "integrations": [],
+            "binaries_complete": true
+          }
+        },
+        "conflicts": {
+          "entrypoints": [],
+          "repositories": []
+        }
+      }
+    }
+  ],
+  "env": [],
+  "vendor": {
+    "link_mode": {
+      "symlink": "keep",
+      "hardlink": "keep"
+    },
+    "packages": [
+      {
+        "identifier": "@REGISTRY@/@REPO@:1.0.0@sha256:@DIGEST64@",
+        "package_dir": "p/@HEX16@",
+        "content_dir": "p/@HEX16@/c",
+        "symlinks": [],
+        "hardlinks": []
+      }
+    ],
+    "launchers": [
+      {
+        "name": "tool",
+        "launcher_path": "l/tool.exe",
+        "record_path": "l/tool.launch"
+      }
+    ]
+  }
+}

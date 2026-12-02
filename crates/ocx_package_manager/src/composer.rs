@@ -12,6 +12,7 @@ use futures::future::join_all;
 use tokio::task::JoinSet;
 
 use crate::{error::DependencyError, error::PackageErrorKind};
+use ocx_oci::Digest;
 use ocx_package::{
     install_info::DeferredComposition, install_info::InstallInfo, metadata, metadata::binary::Binaries,
     metadata::binary::BinaryName, metadata::dependency::DependencyName, metadata::entrypoint::EntrypointName,
@@ -23,10 +24,12 @@ use ocx_package::{
 };
 use ocx_project::{ProjectConfig, ProjectLock, ladder::Ladder, lazy::LazyMode, lazy::LazyModeLadder};
 use ocx_store::{
-    file_structure::FileStructure, file_structure::PackageDir, file_structure::PackageStore,
-    file_structure::RenderStampScope, file_structure::ShimDir, file_structure::ToolchainHome,
+    file_structure::FileStructure, file_structure::PackageDir, file_structure::PackageKey,
+    file_structure::PackageStore, file_structure::RenderStampScope, file_structure::ShimDir,
+    file_structure::ToolchainHome, file_structure::VendorLayout,
 };
 
+use super::launcher::{EntryPointDir, entry_point_dir, first_use};
 use super::tasks::common;
 use super::tasks::common::ClosureNode;
 use super::tasks::patch_discovery::PatchDiscoveryMode;
@@ -61,6 +64,10 @@ pub struct ComposeOutput {
     /// Declared `integrations` of each admitted identifier, interface surface only
     /// (`adr_package_integrations.md`); deduped within this call only, never across calls.
     pub admitted_integrations: Vec<(ocx_oci::PinnedPackageRef, IntegrationEntry)>,
+
+    /// The packages whose entry-point directory the composed `PATH` carries: the home lane holds
+    /// it as a row, the vendor lane lists the package for the launcher to add it.
+    pub entrypoint_packages: Vec<ocx_oci::PinnedPackageRef>,
 }
 
 // ── Surface algebra ──────────────────────────────────────────────────────────
@@ -225,12 +232,15 @@ async fn compose_gated(
     let mut admitted_binaries: Vec<(ocx_oci::PinnedPackageRef, BinaryName)> = Vec::new();
     let mut admitted_entrypoints: Vec<(ocx_oci::PinnedPackageRef, EntrypointName)> = Vec::new();
     let mut admitted_integrations: Vec<(ocx_oci::PinnedPackageRef, IntegrationEntry)> = Vec::new();
+    let mut entrypoint_packages: Vec<ocx_oci::PinnedPackageRef> = Vec::new();
 
     let root_keys: HashSet<ocx_oci::PinnedPackageRef> = roots.iter().map(|r| r.identifier().strip_advisory()).collect();
 
     for root in roots {
         // A deferred root's package directories do not exist yet, so the `required` path probe must not run.
-        let content_state = if root.deferred().is_some() {
+        let content_state = if paths.is_vendor() {
+            ContentState::Vendored
+        } else if root.deferred().is_some() {
             ContentState::Deferred
         } else {
             ContentState::Materialized
@@ -296,7 +306,18 @@ async fn compose_gated(
         let done_by_index = visible_entries.iter().map(|(_, _, done)| *done);
         for ((meta, dep_resolved, dep_id), done) in loaded.into_iter().flatten().zip(done_by_index) {
             // Digest lane: a dependency is not a lock entry, so no link names it.
-            let dep_pkg = paths.install_path_for(&store.package_dir(&dep_id), PathLane::Digest);
+            let dep_dir = store.package_dir(&dep_id);
+            let dep_launchers = launcher_choice(
+                &dep_dir,
+                meta.entrypoints(),
+                !paths.is_vendor()
+                    && root.deferred().is_none()
+                    && carrier_crosses_on(Entrypoints::IMPLICIT_VISIBILITY, false, axes),
+            )
+            .await;
+            let dep_pkg = paths
+                .install_path_for(&dep_dir, &dep_id.digest(), PathLane::Digest)?
+                .with_entry_points(dep_launchers);
             let dep_content = dep_pkg.content();
 
             if carrier_crosses_on(Binaries::IMPLICIT_VISIBILITY, false, axes)
@@ -312,12 +333,12 @@ async fn compose_gated(
             }
 
             // The dep's own direct deps, never the root's.
-            let dep_dep_contexts = build_dep_context_map(&meta, &dep_resolved, store, paths);
+            let dep_dep_contexts = build_dep_context_map(&meta, &dep_resolved, store, paths)?;
 
             if collect_integrations {
                 // `INTEGRATION_TOKENS`, not the default: a hostile registry skips the publish check, and `${self.env.*}` would leak a private value.
-                let resolver = metadata::template::TemplateResolver::new(&dep_content, &dep_dep_contexts)
-                    .usage(INTEGRATION_TOKENS);
+                let resolver =
+                    metadata::template::TemplateResolver::new(dep_content, &dep_dep_contexts).usage(INTEGRATION_TOKENS);
                 admitted_integrations.extend(
                     meta.integrations()
                         .resolve(&resolver)?
@@ -326,10 +347,14 @@ async fn compose_gated(
                 );
             }
 
+            if entrypoints_dir_admitted(&meta, false, axes) {
+                entrypoint_packages.push(dep_id.clone());
+            }
             emit_dep_path_block(
+                &dep_id,
                 &meta,
-                &dep_pkg,
-                &dep_content,
+                dep_pkg.entrypoints(),
+                dep_content,
                 &dep_dep_contexts,
                 axes,
                 done,
@@ -367,16 +392,27 @@ async fn compose_gated(
             );
         }
 
-        let root_dep_contexts = build_dep_context_map(root.metadata(), root.resolved(), store, paths);
+        let root_dep_contexts = build_dep_context_map(root.metadata(), root.resolved(), store, paths)?;
 
         // Following lane: an explicit root is a lock entry, so a trusted link may name it.
-        let root_pkg = paths.install_path_for(root.dir(), PathLane::Following);
+        let root_launchers = launcher_choice(
+            root.dir(),
+            root.metadata().entrypoints(),
+            !graft
+                && !paths.is_vendor()
+                && root.deferred().is_none()
+                && carrier_crosses_on(Entrypoints::IMPLICIT_VISIBILITY, true, axes),
+        )
+        .await;
+        let root_pkg = paths
+            .install_path_for(root.dir(), &root.identifier().digest(), PathLane::Following)?
+            .with_entry_points(root_launchers);
         let root_content = root_pkg.content();
 
         // An earlier reach on the interface axis already collected these.
         if collect_integrations && !done.has_interface() {
             let resolver =
-                metadata::template::TemplateResolver::new(&root_content, &root_dep_contexts).usage(INTEGRATION_TOKENS);
+                metadata::template::TemplateResolver::new(root_content, &root_dep_contexts).usage(INTEGRATION_TOKENS);
             admitted_integrations.extend(
                 root.metadata()
                     .integrations()
@@ -389,8 +425,9 @@ async fn compose_gated(
         if graft {
             log_vars_off_axes(root, axes);
             emit_package_vars(
+                root.identifier(),
                 root.metadata(),
-                &root_content,
+                root_content,
                 &root_dep_contexts,
                 |visibility| crosses_anew(visibility, axes, done),
                 content_state,
@@ -398,11 +435,18 @@ async fn compose_gated(
             )?;
         } else {
             // First, so it resolves last (consumers prepend): `entrypoints/` > `bin/` > `shims/`.
-            emit_shim_slot(root, axes, &mut entries);
+            // Not in the vendor lane: a shim directory is a host path, and the vendor directory holds none.
+            if !paths.is_vendor() {
+                emit_shim_slot(root, axes, &mut entries);
+            }
+            if entrypoints_dir_admitted(root.metadata(), true, axes) {
+                entrypoint_packages.push(root.identifier().clone());
+            }
             emit_root_path_block(
+                root.identifier(),
                 root.metadata(),
-                &root_pkg,
-                &root_content,
+                root_pkg.entrypoints(),
+                root_content,
                 &root_dep_contexts,
                 axes,
                 content_state,
@@ -417,6 +461,7 @@ async fn compose_gated(
         admitted_binaries,
         admitted_entrypoints,
         admitted_integrations,
+        entrypoint_packages,
     })
 }
 
@@ -479,7 +524,7 @@ fn build_dep_context_map(
     resolved: &ResolvedPackage,
     store: &PackageStore,
     paths: &ComposePaths,
-) -> HashMap<DependencyName, DependencyContext> {
+) -> crate::Result<HashMap<DependencyName, DependencyContext>> {
     let resolved_id_map: HashMap<ocx_oci::Repository, &ocx_oci::PinnedPackageRef> = resolved
         .dependencies
         .iter()
@@ -493,9 +538,10 @@ fn build_dep_context_map(
             let key = ocx_oci::Repository::from(d.identifier.as_identifier());
             let install_id = resolved_id_map.get(&key).copied().unwrap_or(&d.identifier);
             let install_path = paths
-                .install_path_for(&store.package_dir(install_id), PathLane::Digest)
-                .content();
-            (name, DependencyContext::path_only(install_id.clone(), install_path))
+                .install_path_for(&store.package_dir(install_id), &install_id.digest(), PathLane::Digest)?
+                .content()
+                .to_path_buf();
+            Ok((name, DependencyContext::path_only(install_id.clone(), install_path)))
         })
         .collect()
 }
@@ -508,6 +554,7 @@ fn build_dep_context_map(
 ///
 /// The first resolution failure in declaration order.
 fn emit_package_vars(
+    package: &ocx_oci::PinnedPackageRef,
     metadata: &metadata::Metadata,
     content: &Path,
     dep_contexts: &HashMap<DependencyName, DependencyContext>,
@@ -533,15 +580,19 @@ fn emit_package_vars(
             continue;
         }
         let crosses = crosses(var.visibility);
+        // The vendor lane keeps the keys for the launcher, and `declared_before` holds kept values only.
         // A non-crossing var skips emit assertions, so a value nobody emits cannot fail the composition.
-        let resolved = if crosses {
+        let resolved = if content_state == ContentState::Vendored {
+            resolver.resolve_keeping_path_keys(var, &declared_before)?
+        } else if crosses {
             resolver.resolve(var, &declared_before)?
         } else {
             resolver.resolve_without_emit_assertions(var, &declared_before)?
         };
-        let Some(entry) = resolved else {
+        let Some(mut entry) = resolved else {
             continue;
         };
+        entry.package = Some(package.clone());
         if crosses {
             entries.push(entry.clone());
         }
@@ -560,8 +611,9 @@ fn emit_package_vars(
     reason = "emit_root_path_block's inputs, plus what an earlier graft already emitted"
 )]
 fn emit_dep_path_block(
+    package: &ocx_oci::PinnedPackageRef,
     dep_metadata: &metadata::Metadata,
-    dep_pkg: &PackageDir,
+    dep_entrypoints: &Path,
     dep_content: &Path,
     dep_dep_contexts: &HashMap<DependencyName, DependencyContext>,
     axes: Visibility,
@@ -570,6 +622,7 @@ fn emit_dep_path_block(
     entries: &mut Vec<Entry>,
 ) -> crate::Result<()> {
     emit_package_vars(
+        package,
         dep_metadata,
         dep_content,
         dep_dep_contexts,
@@ -578,22 +631,31 @@ fn emit_dep_path_block(
         entries,
     )?;
 
-    // The same gate as the claim list, so a claim never contradicts `PATH`.
-    if carrier_crosses_on(Entrypoints::IMPLICIT_VISIBILITY, false, axes)
-        && let Some(eps) = dep_metadata.entrypoints()
-        && !eps.is_empty()
-    {
-        entries.push(synth_entrypoints_path_for(dep_pkg));
+    // The same gate as the claim list, so a claim never contradicts `PATH`; the vendor lane lists the package instead.
+    if content_state != ContentState::Vendored && entrypoints_dir_admitted(dep_metadata, false, axes) {
+        entries.push(synth_entrypoints_path_for(package, dep_entrypoints));
     }
 
     Ok(())
 }
 
+/// Whether the package's entry-point directory is on the composed `PATH`: its launchers cross the
+/// surface and it declares any.
+fn entrypoints_dir_admitted(metadata: &metadata::Metadata, is_root: bool, axes: Visibility) -> bool {
+    carrier_crosses_on(Entrypoints::IMPLICIT_VISIBILITY, is_root, axes)
+        && metadata.entrypoints().is_some_and(|eps| !eps.is_empty())
+}
+
 /// Emit the root's env vars, then its `entrypoints/` PATH entry (absent under `--self`), ordered as
 /// [`emit_dep_path_block`].
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors emit_dep_path_block's parameter list, which grouping would split across both"
+)]
 fn emit_root_path_block(
+    package: &ocx_oci::PinnedPackageRef,
     root_metadata: &metadata::Metadata,
-    root_dir: &PackageDir,
+    root_entrypoints: &Path,
     root_content: &Path,
     root_dep_contexts: &HashMap<DependencyName, DependencyContext>,
     axes: Visibility,
@@ -601,6 +663,7 @@ fn emit_root_path_block(
     entries: &mut Vec<Entry>,
 ) -> crate::Result<()> {
     emit_package_vars(
+        package,
         root_metadata,
         root_content,
         root_dep_contexts,
@@ -610,11 +673,8 @@ fn emit_root_path_block(
     )?;
 
     // The same gate as the root's `admitted_entrypoints` claim.
-    if carrier_crosses_on(Entrypoints::IMPLICIT_VISIBILITY, true, axes)
-        && let Some(eps) = root_metadata.entrypoints()
-        && !eps.is_empty()
-    {
-        entries.push(synth_entrypoints_path_for(root_dir));
+    if content_state != ContentState::Vendored && entrypoints_dir_admitted(root_metadata, true, axes) {
+        entries.push(synth_entrypoints_path_for(package, root_entrypoints));
     }
 
     Ok(())
@@ -751,13 +811,23 @@ fn record_repo_identifier(
     seen.push(id.clone());
 }
 
-/// Construct the synthetic `PATH ⊳ <pkg_root>/entrypoints` entry for `pkg`.
-fn synth_entrypoints_path_for(pkg: &PackageDir) -> Entry {
+/// Which entry-point directory of `package` to compose, read-only; `Launchers` without I/O when none is emitted.
+async fn launcher_choice(package: &PackageDir, entries: Option<&Entrypoints>, emitted: bool) -> EntryPointDir {
+    match entries {
+        Some(entries) if emitted && !entries.is_empty() => entry_point_dir(package, entries).await,
+        _ => EntryPointDir::Launchers,
+    }
+}
+
+/// Construct the synthetic `PATH ⊳ <entry-point dir>` entry for a package.
+fn synth_entrypoints_path_for(package: &ocx_oci::PinnedPackageRef, entrypoints: &Path) -> Entry {
+    let (key, kind, value) = ocx_launch::entrypoints_path(&entrypoints.to_string_lossy());
     Entry {
-        key: "PATH".to_string(),
-        value: pkg.entrypoints().to_string_lossy().into_owned(),
-        kind: ModifierKind::Path,
+        key: key.to_string(),
+        value,
+        kind,
         separator: None,
+        package: Some(package.clone()),
     }
 }
 
@@ -772,6 +842,9 @@ pub(crate) enum PathLane {
 
     /// The digest root, always; for dependencies, which are not lock entries.
     Digest,
+
+    /// `p/<HEX16>/…` for `ocx vendor`; names a path relative to the vendor directory, never one on this host.
+    Vendor,
 }
 
 /// The composition's single install-path producer, carrying the already-probed trusted links;
@@ -779,6 +852,63 @@ pub(crate) enum PathLane {
 pub(crate) struct ComposePaths {
     /// Digest root → the link naming it; of two sharing a digest, the first in `groups`, then `lock.tools`, order.
     trusted: HashMap<PathBuf, PathBuf>,
+
+    /// Set by [`Self::vendor`]: every install path is relative to the vendor directory, whatever lane the caller names.
+    vendor: Option<VendorLane>,
+}
+
+/// The key each package of a vendor composition is named by.
+struct VendorLane {
+    keys: BTreeMap<Digest, PackageKey>,
+}
+
+/// What the vendor lane composes: the packages in composition order, their env rows, and the packages whose
+/// entry-point directory the composer's gate admits.
+///
+/// Rows carry `package` and the template `value` the launcher renders.
+#[derive(Debug, Clone)]
+pub struct VendorComposition {
+    pub packages: Vec<ocx_oci::PinnedPackageRef>,
+    pub rows: Vec<ocx_package::metadata::env::entry::Entry>,
+    pub entrypoint_packages: Vec<ocx_oci::PinnedPackageRef>,
+}
+
+/// The `content` and entry-point directories one package composes to.
+///
+/// Two paths rather than joins on a root, because the vendored names (`c`, `e`) are not the home's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InstallPaths {
+    content: PathBuf,
+    entrypoints: PathBuf,
+
+    /// The package directory (or the link naming it) a home composition roots at; `None` in the vendor lane.
+    home_root: Option<PathBuf>,
+}
+
+impl InstallPaths {
+    fn of(package: &PackageDir) -> Self {
+        Self {
+            content: package.content(),
+            entrypoints: package.entrypoints(),
+            home_root: Some(package.root().to_path_buf()),
+        }
+    }
+
+    /// Names `choice` as the entry-point directory, under the same root as `content`; the vendor lane keeps its own.
+    fn with_entry_points(mut self, choice: EntryPointDir) -> Self {
+        if let Some(root) = &self.home_root {
+            self.entrypoints = choice.of(&PackageDir::with_root(root.clone()));
+        }
+        self
+    }
+
+    pub(crate) fn content(&self) -> &Path {
+        &self.content
+    }
+
+    pub(crate) fn entrypoints(&self) -> &Path {
+        &self.entrypoints
+    }
 }
 
 /// The toolchain tree one composing invocation may follow, as the emitter resolved it.
@@ -805,7 +935,21 @@ impl ComposePaths {
     pub(crate) fn digest_only() -> Self {
         Self {
             trusted: HashMap::new(),
+            vendor: None,
         }
+    }
+
+    /// Install paths relative to the vendor directory and named by `keys`, touching no filesystem and no shim slot.
+    pub(crate) fn vendor(keys: BTreeMap<Digest, PackageKey>) -> Self {
+        Self {
+            trusted: HashMap::new(),
+            vendor: Some(VendorLane { keys }),
+        }
+    }
+
+    /// Whether this composition names paths inside a vendor directory.
+    pub(crate) fn is_vendor(&self) -> bool {
+        self.vendor.is_some()
     }
 
     /// Heal the selected groups, probe their entries, and keep the ones this composition may follow;
@@ -886,18 +1030,51 @@ impl ComposePaths {
             HashMap::new()
         });
 
-        Ok(Self { trusted })
+        Ok(Self { trusted, vendor: None })
     }
 
-    /// The install path one package composes to: its trusted link on the following lane, else its digest root.
-    pub(crate) fn install_path_for(&self, package: &PackageDir, lane: PathLane) -> PackageDir {
+    /// The install paths one package composes to: its trusted link on the following lane, else its digest root.
+    ///
+    /// `digest` names the package for the vendor lane and is ignored by the others.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::Error::InternalPathInvalid`] when a vendor composition has no key for `digest`: the keys are built
+    /// over the run's packages, so a miss is a defect and never answered with a digest path.
+    pub(crate) fn install_path_for(
+        &self,
+        package: &PackageDir,
+        digest: &Digest,
+        lane: PathLane,
+    ) -> crate::Result<InstallPaths> {
+        // A vendor composition has no host paths, so no lane the caller names may reach one.
+        let lane = if self.is_vendor() { PathLane::Vendor } else { lane };
         match lane {
-            PathLane::Digest => package.clone(),
-            PathLane::Following => self
-                .trusted
-                .get(package.root())
-                .map_or_else(|| package.clone(), |link| PackageDir::with_root(link.clone())),
+            PathLane::Digest => Ok(InstallPaths::of(package)),
+            PathLane::Vendor => match &self.vendor {
+                Some(vendor) => vendor.install_paths(package, digest),
+                None => Ok(InstallPaths::of(package)),
+            },
+            PathLane::Following => Ok(self.trusted.get(package.root()).map_or_else(
+                || InstallPaths::of(package),
+                |link| InstallPaths::of(&PackageDir::with_root(link.clone())),
+            )),
         }
+    }
+}
+
+impl VendorLane {
+    /// `p/<HEX16>/c` and `/e`, `/`-joined on every host because the manifest stores `/`.
+    fn install_paths(&self, package: &PackageDir, digest: &Digest) -> crate::Result<InstallPaths> {
+        let key = self
+            .keys
+            .get(digest)
+            .ok_or_else(|| crate::Error::InternalPathInvalid(package.root().to_path_buf()))?;
+        Ok(InstallPaths {
+            content: PathBuf::from(VendorLayout::relative_content_dir(key)),
+            entrypoints: PathBuf::from(VendorLayout::relative_entrypoint_dir(key)),
+            home_root: None,
+        })
     }
 }
 
@@ -934,6 +1111,7 @@ fn synth_shim_path_for(shim: &ShimDir) -> Entry {
         value: shim.bin().to_string_lossy().into_owned(),
         kind: ModifierKind::Path,
         separator: None,
+        package: None,
     }
 }
 
@@ -1152,12 +1330,69 @@ impl PackageManager {
             }
         }
 
+        let roots: Vec<Arc<InstallInfo>> = slots.into_iter().flatten().collect();
+        self.first_use_launchers(&roots).await?;
+
         Ok(ComposeRoots {
-            roots: slots.into_iter().flatten().collect(),
+            roots,
             advisories,
             omitted,
             pulled,
         })
+    }
+
+    /// First use of every package of `roots`' closures whose entry points are admitted on `PATH`, so the composer
+    /// emits a directory that exists. Over-approximates a root under `--self`, which composes none: pull wrote it too.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::FindFailed`](super::error::Error::FindFailed) when a package directory vanished, else the failed write
+    /// or the refusal with no older `entrypoints/` to fall back to.
+    async fn first_use_launchers(&self, roots: &[Arc<InstallInfo>]) -> Result<(), super::error::Error> {
+        let file_structure = self.file_structure();
+        let store = &file_structure.packages;
+        let mut done: HashSet<PathBuf> = HashSet::new();
+        for root in roots.iter().filter(|root| root.deferred().is_none()) {
+            let mut members: Vec<(ocx_oci::PinnedPackageRef, PackageDir, metadata::Metadata)> = Vec::new();
+            members.push((root.identifier().clone(), root.dir().clone(), root.metadata().clone()));
+            for dependency in root
+                .resolved()
+                .dependencies
+                .iter()
+                .filter(|d| d.visibility.has_interface())
+            {
+                let (metadata, _) = common::load_object_data(store, &store.content(&dependency.identifier)).await?;
+                members.push((
+                    dependency.identifier.clone(),
+                    store.package_dir(&dependency.identifier),
+                    metadata,
+                ));
+            }
+            for (identifier, package, metadata) in members {
+                let Some(entries) = metadata.entrypoints().filter(|entries| !entries.is_empty()) else {
+                    continue;
+                };
+                if !done.insert(package.root().to_path_buf()) {
+                    continue;
+                }
+                match first_use(file_structure, &package, entries).await {
+                    Ok(_) => {}
+                    Err(super::error::Error::InternalFile(path, error))
+                        if error.kind() == std::io::ErrorKind::NotFound && path == package.launchers_root() =>
+                    {
+                        return Err(super::error::Error::FindFailed(vec![super::error::PackageError::new(
+                            identifier.as_identifier().clone(),
+                            PackageErrorKind::NotInstalled(Box::new(crate::error::NotInstalled {
+                                identifier: identifier.as_identifier().clone(),
+                                digest: identifier.digest(),
+                            })),
+                        )]));
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Probe the local package store for one eager request.
@@ -1197,13 +1432,28 @@ impl PackageManager {
         platform: ocx_oci::Platform,
     ) -> Result<(Arc<InstallInfo>, Vec<LazyAdvisory>), PackageErrorKind> {
         let prepared = self.prepare_lazy(package, platform).await?;
+        let root = self.closure_root(&prepared.closure, prepared.shim).await?;
+        Ok((root, prepared.advisories))
+    }
+
+    /// A compose root over a metadata-only `closure` (deps before dependents, the root last), its
+    /// members' carriers read back from their config blobs; no package directory is touched.
+    ///
+    /// # Errors
+    ///
+    /// [`PackageErrorKind::Internal`] when `closure` has no root node or a member's config blob cannot be read.
+    pub(crate) async fn closure_root(
+        &self,
+        closure: &[ClosureNode],
+        shim: ShimDir,
+    ) -> Result<Arc<InstallInfo>, PackageErrorKind> {
         let store = &self.file_structure().packages;
 
         // The full closure in `resolve.json`'s shape: a truncated one silently disables the surface, collision and conflict gates.
-        let mut closure: Vec<Arc<InstallInfo>> = Vec::new();
+        let mut members: Vec<Arc<InstallInfo>> = Vec::new();
         let mut root_dependencies: Vec<ResolvedDependency> = Vec::new();
-        let mut root_node: Option<ClosureNode> = None;
-        for node in prepared.closure {
+        let mut root_node: Option<&ClosureNode> = None;
+        for node in closure {
             if node.is_root {
                 root_node = Some(node);
                 continue;
@@ -1212,16 +1462,16 @@ impl PackageManager {
                 identifier: node.identifier.clone(),
                 visibility: node.effective_visibility.unwrap_or(Visibility::SEALED),
             });
-            closure.push(Arc::new(self.closure_member(&node, store).await?));
+            members.push(Arc::new(self.closure_member(node, store).await?));
         }
 
         let root_node = root_node.ok_or_else(|| {
             PackageErrorKind::Internal(crate::error::file_error(
-                prepared.shim.root(),
+                shim.root(),
                 std::io::Error::other("shim closure carries no root node"),
             ))
         })?;
-        let metadata = self.closure_metadata(&root_node).await?;
+        let metadata = self.closure_metadata(root_node).await?;
         let root = InstallInfo::new(
             root_node.identifier.clone(),
             metadata,
@@ -1230,9 +1480,9 @@ impl PackageManager {
             },
             store.package_dir(&root_node.identifier),
         )
-        .with_deferred(DeferredComposition::new(prepared.shim, closure));
+        .with_deferred(DeferredComposition::new(shim, members));
 
-        Ok((Arc::new(root), prepared.advisories))
+        Ok(Arc::new(root))
     }
 
     /// One closure member as a compose-time [`InstallInfo`], carrying its declared dependency edges.
@@ -1449,6 +1699,15 @@ mod tests {
         )
     }
 
+    fn host_generation() -> ocx_store::launcher_generation::LauncherGeneration {
+        ocx_store::launcher_generation::LauncherGeneration::host().expect("host launcher blob")
+    }
+
+    /// The package an emit-level fixture declares its rows as.
+    fn test_package() -> PinnedPackageRef {
+        pinned("emitter", 'e')
+    }
+
     fn make_store(root: &std::path::Path) -> PackageStore {
         let fs = FileStructure::with_root(root.to_path_buf());
         fs.packages.clone()
@@ -1607,7 +1866,7 @@ mod tests {
         let synth_path_emitted = |out: &super::ComposeOutput| {
             out.entries
                 .iter()
-                .any(|e| e.key == "PATH" && e.value.contains("entrypoints"))
+                .any(|e| e.key == "PATH" && e.value.contains("launchers"))
         };
 
         let consumer = compose(
@@ -1964,17 +2223,127 @@ mod tests {
         let out = compose(&[root], &store, false, &crate::composer::ComposePaths::digest_only())
             .await
             .unwrap();
-        // Synth-PATH for root's entrypoints/ present in default exec.
+        // Synth-PATH for root's launchers/<G> present in default exec.
         let path_entries: Vec<_> = out
             .entries
             .iter()
-            .filter(|e| e.key == "PATH" && e.value.contains("entrypoints"))
+            .filter(|e| e.key == "PATH" && e.value.contains("launchers"))
             .collect();
         assert_eq!(
             path_entries.len(),
             1,
-            "default exec must emit one synth-PATH for root entrypoints/"
+            "default exec must emit one synth-PATH for root launchers/<G>"
         );
+    }
+
+    /// The home lane names the owner of its entry-point row with `ocx_launch::entrypoints_path`'s shape; the
+    /// vendor lane has no such row and lists the package in `entrypoint_packages` instead.
+    #[tokio::test]
+    async fn entry_point_rows_name_their_package_and_the_vendor_lane_lists_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(dir.path());
+        let root = Arc::new(make_install_info_with_ep(
+            dir.path(),
+            "root",
+            'r',
+            ResolvedPackage::new(),
+            "cmake",
+        ));
+
+        let home = compose(
+            std::slice::from_ref(&root),
+            &store,
+            false,
+            &crate::composer::ComposePaths::digest_only(),
+        )
+        .await
+        .unwrap();
+        let [row] = home.entries.as_slice() else {
+            panic!("one entry-point row expected: {:?}", home.entries);
+        };
+        assert_eq!(row.package.as_ref(), Some(root.identifier()));
+        assert_eq!((row.key.as_str(), row.kind), ("PATH", ModifierKind::Path));
+        assert_eq!(home.entrypoint_packages, vec![root.identifier().clone()]);
+
+        let keys = ocx_store::file_structure::VendorLayout::package_keys(&[root.identifier().digest()]).unwrap();
+        let vendor = compose(
+            std::slice::from_ref(&root),
+            &store,
+            false,
+            &crate::composer::ComposePaths::vendor(keys),
+        )
+        .await
+        .unwrap();
+        assert!(
+            vendor.entries.is_empty(),
+            "the launcher adds the directory: {:?}",
+            vendor.entries
+        );
+        assert_eq!(vendor.entrypoint_packages, home.entrypoint_packages);
+        assert_eq!(vendor.admitted, home.admitted);
+    }
+
+    /// The synthetic `PATH` entry of a root is the host generation's `launchers/<G>`, never `entrypoints`.
+    #[tokio::test]
+    async fn compose_emits_launchers_generation_directory_not_entrypoints() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(dir.path());
+        let generation = ocx_store::launcher_generation::LauncherGeneration::host().expect("host launcher blob");
+        let root = Arc::new(make_install_info_with_ep(
+            dir.path(),
+            "root",
+            'r',
+            ResolvedPackage::new(),
+            "cmake",
+        ));
+        let expected = root.dir().launchers(&generation).to_string_lossy().into_owned();
+
+        let out = compose(&[root], &store, false, &crate::composer::ComposePaths::digest_only())
+            .await
+            .unwrap();
+
+        let path_values: Vec<&str> = out
+            .entries
+            .iter()
+            .filter(|e| e.key == "PATH")
+            .map(|e| e.value.as_str())
+            .collect();
+        assert_eq!(path_values, [expected.as_str()]);
+    }
+
+    /// With no `launchers/<G>` and a complete older `entrypoints/`, the older directory is composed.
+    #[tokio::test]
+    async fn compose_falls_back_to_a_complete_older_entrypoints_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = make_store(dir.path());
+        let root = Arc::new(make_install_info_with_ep(
+            dir.path(),
+            "root",
+            'r',
+            ResolvedPackage::new(),
+            "cmake",
+        ));
+        std::fs::create_dir_all(root.dir().entrypoints()).unwrap();
+        std::fs::write(
+            root.dir()
+                .entrypoints()
+                .join(if cfg!(windows) { "cmake.exe" } else { "cmake" }),
+            b"x",
+        )
+        .unwrap();
+        let expected = root.dir().entrypoints().to_string_lossy().into_owned();
+
+        let out = compose(&[root], &store, false, &crate::composer::ComposePaths::digest_only())
+            .await
+            .unwrap();
+
+        let path_values: Vec<&str> = out
+            .entries
+            .iter()
+            .filter(|e| e.key == "PATH")
+            .map(|e| e.value.as_str())
+            .collect();
+        assert_eq!(path_values, [expected.as_str()]);
     }
 
     /// --self: root with entrypoints does NOT emit synth-PATH.
@@ -2050,7 +2419,7 @@ mod tests {
         let path_entries: Vec<_> = out
             .entries
             .iter()
-            .filter(|e| e.key == "PATH" && e.value.contains("entrypoints"))
+            .filter(|e| e.key == "PATH" && e.value.contains("launchers"))
             .collect();
         assert_eq!(
             path_entries.len(),
@@ -3608,8 +3977,9 @@ mod tests {
 
         let mut entries = Vec::new();
         emit_dep_path_block(
+            &test_package(),
             &dep_metadata,
-            &dep_pkg,
+            &dep_pkg.entrypoints(),
             &dep_content,
             &dep_dep_contexts,
             surface_axes(false),
@@ -3689,8 +4059,9 @@ mod tests {
 
         let mut entries = Vec::new();
         emit_dep_path_block(
+            &test_package(),
             &dep_metadata,
-            &dep_pkg,
+            &dep_pkg.entrypoints(),
             &dep_content,
             &dep_dep_contexts,
             surface_axes(false),
@@ -3769,8 +4140,9 @@ mod tests {
 
         let mut entries = Vec::new();
         emit_root_path_block(
+            &test_package(),
             &root_metadata,
-            &root_dir,
+            &root_dir.entrypoints(),
             &root_content,
             &root_dep_contexts,
             surface_axes(false), // consumer surface (default exec)
@@ -3822,8 +4194,9 @@ mod tests {
 
         let mut entries = Vec::new();
         emit_root_path_block(
+            &test_package(),
             &metadata,
-            &root_dir,
+            &root_dir.entrypoints(),
             &content,
             &std::collections::HashMap::new(),
             surface_axes(false),
@@ -3876,8 +4249,9 @@ mod tests {
 
         let mut entries = Vec::new();
         emit_root_path_block(
+            &test_package(),
             &root_metadata,
-            &root_dir,
+            &root_dir.entrypoints(),
             &root_content,
             &root_dep_contexts,
             surface_axes(true), // --self surface
@@ -4370,8 +4744,9 @@ mod tests {
         };
         let mut entries = Vec::new();
         emit_root_path_block(
+            &test_package(),
             meta,
-            &root_dir,
+            &root_dir.entrypoints(),
             content,
             dep_contexts,
             surface_axes(self_view),
@@ -4390,8 +4765,9 @@ mod tests {
         let dep_contexts = DepContexts::new();
         let mut entries = Vec::new();
         emit_dep_path_block(
+            &test_package(),
             meta,
-            &dep_pkg,
+            &dep_pkg.entrypoints(),
             content,
             &dep_contexts,
             surface_axes(self_view),
@@ -4758,6 +5134,114 @@ mod tests {
         );
     }
 
+    /// What a launcher does with a vendor-lane value: each key becomes the home install path it names.
+    fn render_kept(value: &str, content: &std::path::Path, deps: &DepContexts) -> String {
+        use ocx_launch::template::{Key, Segment, render_path, scan};
+        let mut rendered = String::new();
+        for segment in scan(value).expect("a kept value scans") {
+            match segment {
+                Segment::Text(text) => rendered.push_str(&text),
+                Segment::Key(Key::InstallPath | Key::SelfInstallPath, modifier) => {
+                    rendered.push_str(&render_path(&content.to_string_lossy(), modifier, false));
+                }
+                Segment::Key(Key::Dep(name), modifier) => {
+                    let path = deps[&DependencyName::try_from(name).unwrap()].install_path();
+                    rendered.push_str(&render_path(&path.to_string_lossy(), modifier, false));
+                }
+                Segment::Key(Key::SelfEnv(key), _) => panic!("a kept value holds no `${{self.env.{key}}}`"),
+            }
+        }
+        rendered
+    }
+
+    /// Rendering each vendor-lane row's `value` with the home install paths gives the home lane's `value`
+    /// for the same package, and the vendor row keeps the author's keys.
+    ///
+    /// The `P` -> `${self.env.P}` var is the leg a home-lane self-env scope would break: it holds a kept
+    /// value, so its reference expands to a key, not to a host path.
+    #[test]
+    fn vendor_rows_render_to_the_home_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let content = package_content(dir.path(), "vendored");
+        let tool = dir.path().join("tool-installed");
+        std::fs::create_dir_all(&tool).unwrap();
+        let mut contexts = DepContexts::new();
+        contexts.insert(
+            DependencyName::try_from("tool").unwrap(),
+            DependencyContext::path_only(pinned("tool", 'f'), tool),
+        );
+        let public = Visibility::PUBLIC;
+        let meta = metadata_with_vars(vec![
+            Var::new_path_with_visibility("PATH", "${installPath}/bin", false, public),
+            Var::new_path_with_visibility("MANPATH", "share/man", false, public),
+            Var::new_path_with_visibility("P", "${self.installPath}/p:native", false, public),
+            Var::new_constant_with_visibility("HOME_OF", "${self.env.P}/x", public),
+            Var::new_constant_with_visibility("TOOL", "${deps.tool.installPath}/bin/tool", public),
+            Var::new_constant_with_visibility("ESCAPED", "$${installPath}", public),
+            Var::new_constant_with_visibility("AGAIN", "${self.env.ESCAPED}/y", public),
+            Var::new_constant_with_visibility("PLAIN", "no keys", Visibility::PRIVATE),
+            Var {
+                key: "LIST".to_string(),
+                modifier: Modifier::List(metadata_env::list::List {
+                    separator: Some(",".to_string()),
+                    value: "${installPath}/a".to_string(),
+                }),
+                visibility: public,
+            },
+        ]);
+
+        let package = test_package();
+        let emit = |state: ContentState| {
+            let mut entries = Vec::new();
+            emit_root_path_block(
+                &package,
+                &meta,
+                &content.parent().unwrap().join("entrypoints"),
+                &content,
+                &contexts,
+                surface_axes(false),
+                state,
+                &mut entries,
+            )
+            .expect("the document must compose");
+            entries
+        };
+        let home = emit(ContentState::Materialized);
+        let vendor = emit(ContentState::Vendored);
+
+        assert_eq!(
+            home.len(),
+            vendor.len(),
+            "the lanes emit the same rows: {home:?} vs {vendor:?}"
+        );
+        for (home_row, vendor_row) in home.iter().zip(&vendor) {
+            assert_eq!(home_row.key, vendor_row.key);
+            assert_eq!(home_row.kind, vendor_row.kind);
+            assert_eq!(vendor_row.package.as_ref(), Some(&package), "{vendor_row:?}");
+            // A relative `path` value is rooted at the package by a join the author never wrote: the home lane
+            // joins with the native separator (`content\share/man` on Windows), the vendor lane writes `/` after
+            // `${installPath}`. Only that synthetic separator may differ; every other row compares byte for byte.
+            let separators = |text: String| {
+                if vendor_row.key == "MANPATH" {
+                    text.replace('\\', "/")
+                } else {
+                    text
+                }
+            };
+            assert_eq!(
+                separators(render_kept(&vendor_row.value, &content, &contexts)),
+                separators(home_row.value.clone()),
+                "row {}: vendor value {:?}",
+                vendor_row.key,
+                vendor_row.value
+            );
+        }
+        assert_eq!(value_of(&vendor, "PATH"), "${installPath}/bin");
+        assert_eq!(value_of(&vendor, "MANPATH"), "${installPath}/share/man");
+        assert_eq!(value_of(&vendor, "HOME_OF"), "${self.installPath}/p:native/x");
+        assert_eq!(value_of(&vendor, "AGAIN"), "$${installPath}/y");
+    }
+
     /// Sibling — bytes a `${self.env.*}` reference substitutes
     /// are never rescanned.
     ///
@@ -5002,6 +5486,7 @@ mod tests {
         let link = dir.path().join("toolchain").join("shared");
         let paths = crate::composer::ComposePaths {
             trusted: std::collections::HashMap::from([(shared_dir.clone(), link.clone())]),
+            vendor: None,
         };
         let base = compose(&[base_root], &store, false, &paths).await.unwrap();
         let base_value = base
@@ -5468,7 +5953,7 @@ mod tests {
     /// A shim directory rooted at `dir` — the shape `ShimStore::shim_dir`
     /// hands the composer.
     fn shim_dir_at(dir: std::path::PathBuf) -> ShimDir {
-        ShimDir { dir }
+        ShimDir { dir, marker: "bin" }
     }
 
     /// Bundle metadata carrying `vars` and `entrypoint_names`.
@@ -5711,8 +6196,9 @@ mod tests {
         let mut entries = Vec::new();
         emit_shim_slot(&root, surface_axes(false), &mut entries);
         emit_root_path_block(
+            root.identifier(),
             root.metadata(),
-            root.dir(),
+            &root.dir().entrypoints(),
             &root.dir().content(),
             &std::collections::HashMap::new(),
             surface_axes(false),
@@ -5971,11 +6457,11 @@ mod tests {
         assert_eq!(
             resolved_order,
             vec![
-                root.dir().entrypoints().to_string_lossy().into_owned(),
+                root.dir().launchers(&host_generation()).to_string_lossy().into_owned(),
                 declared_bin(&root.dir().content()),
                 shim.bin().to_string_lossy().into_owned(),
             ],
-            "resolved PATH for a deferred root must be entrypoints/ > bin/ > shims/ (C-012)"
+            "resolved PATH for a deferred root must be launchers/<G> > bin/ > shims/ (C-012)"
         );
     }
 
@@ -7117,8 +7603,15 @@ mod wp15_following_lane_spec_tests {
         /// What one package's install path composes to on the following lane.
         fn following(&self, paths: &ComposePaths, digest_root: &std::path::Path) -> PathBuf {
             paths
-                .install_path_for(&PackageDir::with_root(digest_root.to_path_buf()), PathLane::Following)
-                .root()
+                .install_path_for(
+                    &PackageDir::with_root(digest_root.to_path_buf()),
+                    &ocx_oci::Digest::Sha256("0".repeat(64)),
+                    PathLane::Following,
+                )
+                .expect("the following lane cannot fail")
+                .content()
+                .parent()
+                .expect("content sits under the package root")
                 .to_path_buf()
         }
     }
@@ -7887,9 +8380,14 @@ mod wp15_following_lane_spec_tests {
         );
         assert_eq!(
             paths
-                .install_path_for(&PackageDir::with_root(digest_root.clone()), PathLane::Digest)
-                .root(),
-            digest_root,
+                .install_path_for(
+                    &PackageDir::with_root(digest_root.clone()),
+                    &ocx_oci::Digest::Sha256("0".repeat(64)),
+                    PathLane::Digest,
+                )
+                .expect("the digest lane cannot fail")
+                .content(),
+            digest_root.join("content"),
             "RUL-78 — the digest lane never consults the map"
         );
     }
@@ -7966,7 +8464,10 @@ mod wp15_following_lane_spec_tests {
         // substitution, so its separator is the template's own `/`; the
         // synthetic entry is a `join`, so its separator is the host's.
         let expected_carrier = format!("{}/bin", link.content().display());
-        let expected_entrypoints = link.entrypoints().to_string_lossy().into_owned();
+        let expected_entrypoints = link
+            .launchers(&ocx_store::launcher_generation::LauncherGeneration::host().expect("host launcher blob"))
+            .to_string_lossy()
+            .into_owned();
 
         assert!(
             path_values.contains(&expected_carrier),
@@ -8053,5 +8554,73 @@ mod wp15_following_lane_spec_tests {
             vec![serde_json::json!({ "toolPath": expected })],
             "RUL-97 — the payload's `${{installPath}}` names the home link, not the digest root"
         );
+    }
+}
+
+#[cfg(test)]
+mod vendor_lane_tests {
+    use super::{ComposePaths, PathLane};
+    use ocx_oci::Digest;
+    use ocx_store::file_structure::{PackageDir, VendorLayout};
+
+    const HEX: &str = "1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988";
+    const SHARD: &str = "packages/ocx.sh/sha256/1f/2e3d4c5b6a79881f2e3d4c5b6a7988";
+
+    fn digest() -> Digest {
+        Digest::Sha256(HEX.to_string())
+    }
+
+    fn vendor_paths(digests: &[Digest]) -> ComposePaths {
+        ComposePaths::vendor(VendorLayout::package_keys(digests).expect("distinct keys"))
+    }
+
+    /// The package need not exist: the vendor lane never touches the filesystem.
+    #[test]
+    fn vendor_lane_install_paths_are_relative_to_the_vendor_directory() {
+        let paths = vendor_paths(&[digest()]);
+        let package = PackageDir::with_root(std::path::PathBuf::from("/nonexistent/home").join(SHARD));
+
+        let installed = paths
+            .install_path_for(&package, &digest(), PathLane::Vendor)
+            .expect("the digest has a key");
+
+        assert!(installed.content().is_relative());
+        assert!(installed.content().starts_with("p/1f2e3d4c5b6a7988"));
+    }
+
+    /// The manifest stores `/` paths, so the content and entry-point directories are `/`-joined on every host, Windows included.
+    #[test]
+    fn vendor_lane_content_and_entrypoint_dirs_are_slash_joined_vendor_names() {
+        let paths = vendor_paths(&[digest()]);
+        let package = PackageDir::with_root(std::path::PathBuf::from("/nonexistent/home").join(SHARD));
+
+        let installed = paths
+            .install_path_for(&package, &digest(), PathLane::Vendor)
+            .expect("the digest has a key");
+
+        assert_eq!(installed.content().to_string_lossy(), "p/1f2e3d4c5b6a7988/c");
+        assert_eq!(installed.entrypoints().to_string_lossy(), "p/1f2e3d4c5b6a7988/e");
+    }
+
+    /// A package the keys do not name is a programming error, never a digest path in a vendored value.
+    #[test]
+    fn vendor_lane_refuses_a_package_without_a_key() {
+        let paths = vendor_paths(&[]);
+        let package = PackageDir::with_root(std::path::PathBuf::from("/nonexistent/home").join(SHARD));
+
+        assert!(paths.install_path_for(&package, &digest(), PathLane::Vendor).is_err());
+    }
+
+    /// The digest lane returns the package as given.
+    #[test]
+    fn digest_lane_is_unchanged_beside_the_vendor_lane() {
+        let package = PackageDir::with_root(std::path::PathBuf::from("/home").join(SHARD));
+
+        let installed = ComposePaths::digest_only()
+            .install_path_for(&package, &digest(), PathLane::Digest)
+            .expect("the digest lane cannot fail");
+
+        assert_eq!(installed.content(), package.content());
+        assert_eq!(installed.entrypoints(), package.entrypoints());
     }
 }

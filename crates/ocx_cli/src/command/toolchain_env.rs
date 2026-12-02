@@ -85,7 +85,7 @@ pub struct ToolchainEnv {
     ///
     /// `always` composes a tool as a generated shim: its declared names reach
     /// `PATH` immediately and its content downloads on first use. The shim
-    /// directory sits *below* the tool's own `entrypoints/` and `bin/` in the
+    /// directory sits *below* the tool's own `launchers/` and `bin/` in the
     /// composed `PATH`, so the same exported environment stops routing through
     /// it once the first invocation has materialized the package. Combined with
     /// `--no-pull`, a tool whose metadata is not already local is reported on
@@ -255,7 +255,7 @@ impl ToolchainEnv {
 
         // The overlay is the middle region, so the bound-checked accessor keeps project entries unlabelled.
         let overlay = ocx_package_manager::PatchOverlay::new(patch_start, &provenance);
-        let env_data: Vec<api::data::env::EnvEntry> = entries
+        let env_data: Vec<ocx_package::report::EnvEntry> = entries
             .into_iter()
             .enumerate()
             .map(|(i, e)| {
@@ -263,15 +263,16 @@ impl ToolchainEnv {
                     .show_patches
                     .then(|| overlay.provenance_for(i))
                     .flatten()
-                    .map(|prov| api::data::env::EntrySource::Patch {
+                    .map(|prov| ocx_package::report::EntrySource::Patch {
                         rule: prov.rule_match.clone(),
                         companion: prov.companion.to_string(),
                     });
-                api::data::env::EnvEntry {
+                ocx_package::report::EnvEntry {
                     key: e.key,
                     value: e.value,
                     kind: e.kind,
                     separator: e.separator,
+                    package: e.package.map(|package| package.to_string()),
                     source,
                 }
             })
@@ -284,9 +285,9 @@ impl ToolchainEnv {
             log::warn!("{advisory}");
         }
 
-        let binaries = api::data::env::BinaryAttribution::from_pairs(&attribution.binaries);
-        let entrypoints = api::data::env::BinaryAttribution::from_pairs(&attribution.entrypoints);
-        let integrations = api::data::env::IntegrationAttribution::from_pairs(&attribution.integrations);
+        let binaries = ocx_package_manager::report::binary_attributions(&attribution.binaries);
+        let entrypoints = ocx_package_manager::report::binary_attributions(&attribution.entrypoints);
+        let integrations = api::data::env::integration_attributions(&attribution.integrations);
 
         context.api().report(
             &api::data::env::EnvVars::new(env_data, binaries, entrypoints, integrations)

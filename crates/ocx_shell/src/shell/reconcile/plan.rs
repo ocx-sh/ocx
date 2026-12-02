@@ -222,9 +222,7 @@ fn settled_keys(emittable: &[&Entry], current: &Env) -> HashSet<String> {
                 constants.insert(norm);
             }
             ModifierKind::Path | ModifierKind::List => {
-                let slot = candidates
-                    .entry(norm)
-                    .or_insert((entry.key.as_str(), entry.kind.clone()));
+                let slot = candidates.entry(norm).or_insert((entry.key.as_str(), entry.kind));
                 // Mixed kinds take the byte-exact list rule; over-settling silently drops a change.
                 if matches!(entry.kind, ModifierKind::List) {
                     slot.1 = ModifierKind::List;
@@ -633,7 +631,7 @@ fn retire_session_element(
     let RecordedValue::Literal(element) = &record.value;
     let norm = key_norm(&record.key);
     let current = declared.get(&norm);
-    let kind = current.map_or_else(|| modifier_kind(record.kind), |declared| declared.kind.clone());
+    let kind = current.map_or_else(|| modifier_kind(record.kind), |declared| declared.kind);
     if contributed.contains(&(norm.clone(), element_norm(element, &kind))) {
         return None;
     }
@@ -888,6 +886,7 @@ mod session_tests {
             value: element.to_owned(),
             kind: ModifierKind::Path,
             separator: None,
+            package: None,
         }
     }
 
@@ -897,6 +896,7 @@ mod session_tests {
             value: value.to_owned(),
             kind: ModifierKind::Constant,
             separator: None,
+            package: None,
         }
     }
 
@@ -1191,7 +1191,7 @@ mod session_tests {
         let mut after = current.clone();
         let mut after_path = after.get("PATH").map(std::ffi::OsString::from).expect("PATH is set");
         for (_, element, _) in &planned.removes {
-            after_path = ocx_util::path::remove_segment(&after_path, OsStr::new(element));
+            after_path = ocx_launch::remove_segment(&after_path, OsStr::new(element));
         }
         after.set("PATH", after_path);
 
@@ -1521,6 +1521,7 @@ mod wire_tests {
             value: value.to_owned(),
             kind,
             separator: separator.map(str::to_owned),
+            package: None,
         }
     }
 
@@ -1557,16 +1558,15 @@ mod wire_tests {
     /// The settle compare is [`element_eq`]'s, applied per segment, not `==` on the raw whole value.
     #[test]
     fn the_settle_compare_is_not_byte_exact() {
-        let folded = std::ffi::OsString::from(["/ocx/a/bin", "/program files/x"].join(ocx_util::path::PATH_SEPARATOR));
-        let live =
-            std::ffi::OsString::from(["/ocx/a/bin", "\"/program files/x\""].join(ocx_util::path::PATH_SEPARATOR));
+        let folded = std::ffi::OsString::from(["/ocx/a/bin", "/program files/x"].join(ocx_launch::PATH_SEPARATOR));
+        let live = std::ffi::OsString::from(["/ocx/a/bin", "\"/program files/x\""].join(ocx_launch::PATH_SEPARATOR));
         assert_ne!(folded, live, "the two spellings are not byte-equal");
         assert!(
             value_settled(Some(&folded), Some(&live), &ModifierKind::Path),
             "a retained segment that differs only by one quote pair is settled"
         );
 
-        let moved = std::ffi::OsString::from(["/program files/x", "/ocx/a/bin"].join(ocx_util::path::PATH_SEPARATOR));
+        let moved = std::ffi::OsString::from(["/program files/x", "/ocx/a/bin"].join(ocx_launch::PATH_SEPARATOR));
         assert!(!value_settled(Some(&moved), Some(&live), &ModifierKind::Path));
         assert!(!value_settled(Some(&folded), Some(&live), &ModifierKind::List));
         assert!(!value_settled(Some(&folded), None, &ModifierKind::Path));

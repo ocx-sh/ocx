@@ -26,6 +26,7 @@ import re as _re_te
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from uuid import uuid4
 
@@ -1143,8 +1144,31 @@ def _env_json_keys(ocx: OcxRunner, project: Path, *group_args: str) -> list[str]
         f"JSON must carry an 'items' list; got:\n{result.stdout!r}"
     )
     for entry in data["items"]:
-        assert set(entry) == {"key", "value", "kind"}, (
-            f"each entry must be {{key,value,kind}}; got: {entry!r}"
+        # Every row here comes from a tool package, so each names its package;
+        # project `[env]` / `--env` rows (none in these fixtures) omit the key.
+        assert set(entry) == {"key", "value", "kind", "package"}, (
+            f"each package row must be {{key,value,kind,package}}; got: {entry!r}"
+        )
+        assert isinstance(entry["package"], str) and entry["package"], (
+            f"package must name the contributing package; got: {entry!r}"
+        )
+    # Every row names the identifier `ocx.lock` pins for the package that contributes
+    # it: the declared `registry/repository:tag`, then `@` and the platform digest.
+    lock = tomllib.loads((project / "ocx.lock").read_text(encoding="utf-8"))
+    pinned: dict[str, str] = {}
+    for tool in lock["tool"]:
+        assert len(tool["platforms"]) == 1, f"each fixture publishes one platform; got: {tool!r}"
+        (digest,) = tool["platforms"].values()
+        # The fixtures' repositories hold no `/`.
+        pinned[tool["repository"].split("/", 1)[1]] = f"{tool['declared']}@{digest}"
+    items = data["items"]
+    for index, entry in enumerate(items):
+        # Each fixture package contributes PATH, then `{REPO}_HOME`, whose key spells the repository.
+        home = items[index + 1] if entry["key"] == "PATH" and index + 1 < len(items) else entry
+        assert home["key"].endswith("_HOME"), f"row {entry!r} belongs to no fixture package; rows: {items!r}"
+        repo = home["key"].removesuffix("_HOME").lower()
+        assert entry["package"] == pinned.get(repo), (
+            f"row {entry['key']!r} must name {pinned.get(repo)!r}, the lock pin of {repo!r}; got: {entry!r}"
         )
     return [entry["key"] for entry in data["items"]]
 

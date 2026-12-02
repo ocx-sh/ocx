@@ -2,130 +2,28 @@
 // Copyright 2026 The OCX Authors
 
 use std::collections::HashSet;
-use std::fmt;
 
 use ocx_console::Cell;
 use ocx_package::metadata::IntegrationEntry;
-use ocx_package::metadata::env::var::ModifierKind;
+use ocx_package::report::{BinaryAttribution, EntrySource, EnvEntry, IntegrationAttribution};
 use ocx_util::opaque::OpaqueJson;
 use serde::Serialize;
 
 use crate::api::Printable;
 
-/// Origin of a resolved environment variable entry, shown under `--show-patches`.
-///
-/// A package-native entry has no `source` object at all. A companion patch
-/// overlay entry carries `{"type": "patch", "rule": "<glob>", "companion":
-/// "<companion-id>"}`, exactly these three keys.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
-#[serde(tag = "type", rename_all = "lowercase")]
-pub enum EntrySource {
-    /// Declared by the package itself.
-    // Never constructed (a native entry's `source` stays `None`); kept so the taxonomy is total.
-    #[allow(dead_code)]
-    Package,
-    /// Contributed by a companion patch overlay.
-    Patch {
-        /// The descriptor rule glob that admitted the companion for the base.
-        rule: String,
-        /// The identifier of the companion that produced the entry.
-        companion: String,
-    },
-}
-
-impl fmt::Display for EntrySource {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            EntrySource::Package => write!(f, "package"),
-            EntrySource::Patch { rule, companion } => write!(f, "{companion} (rule: {rule})"),
-        }
-    }
-}
-
-/// A single resolved environment variable entry, tagged with its modifier kind.
-///
-/// `source` is present only under `--show-patches`, and only for an entry that
-/// came from a companion overlay. `separator` carries the fold separator of a
-/// `list` entry, absent only when nothing in the composition declared one;
-/// every other kind omits it.
-#[derive(Serialize, schemars::JsonSchema)]
-pub struct EnvEntry {
-    /// The environment variable name.
-    pub key: String,
-    /// The resolved value this entry contributes.
-    pub value: String,
-    /// How the value combines with the variable's existing value.
-    pub kind: ModifierKind,
-    /// The separator a `list` entry folds with; absent on every other kind.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub separator: Option<String>,
-    /// Origin annotation under `--show-patches`: absent for a package-native
-    /// entry, the patch provenance object for a companion overlay entry.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source: Option<EntrySource>,
-}
-
-/// A single admitted `binaries`/`entrypoints` claim, attributed to the
-/// package that declared it.
-///
-/// An absent `package` means "attribution unknown", never "this package has
-/// zero binaries".
-#[derive(Serialize, schemars::JsonSchema)]
-pub struct BinaryAttribution {
-    /// The claimed executable or entrypoint name.
-    pub name: String,
-    /// The declaring package; absent when attribution is unknown.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub package: Option<String>,
-}
-
-impl BinaryAttribution {
-    /// Projects admitted `(identifier, claimed name)` pairs into the wire shape, for `binaries` and
-    /// `entrypoints` alike (`adr_declared_binaries_metadata.md` §4 Decision A).
-    pub fn from_pairs<T: fmt::Display>(pairs: &[(ocx_oci::PinnedPackageRef, T)]) -> Vec<Self> {
-        pairs
-            .iter()
-            .map(|(identifier, name)| Self {
-                name: name.to_string(),
-                package: Some(identifier.to_string()),
-            })
-            .collect()
-    }
-}
-
-/// One admitted integration contribution, attributed to the declaring
-/// package.
-///
-/// `payload` is the interpolated payload, arbitrary JSON OCX does not
-/// interpret. An absent `package` means "attribution unknown", never "no
-/// payload". One row per (package, namespace) pair: an array longer than the
-/// distinct-namespace count is the structural guarantee that nothing merged.
-// `namespace`, not `name`: an integration row is a keyed payload, not a `PATH` name claim
-// (`adr_package_integrations.md`).
-#[derive(Serialize, schemars::JsonSchema)]
-pub struct IntegrationAttribution {
-    /// The integration namespace the payload is keyed under.
-    pub namespace: String,
-    /// The declaring package; absent when attribution is unknown.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub package: Option<String>,
-    /// The interpolated payload, emitted exactly as composed.
-    pub payload: OpaqueJson,
-}
-
-impl IntegrationAttribution {
-    /// Projects admitted `(identifier, entry)` pairs into the wire shape: one row per pair, in
-    /// admitted-set order, never grouped by namespace.
-    pub fn from_pairs(pairs: &[(ocx_oci::PinnedPackageRef, IntegrationEntry)]) -> Vec<Self> {
-        pairs
-            .iter()
-            .map(|(identifier, entry)| Self {
-                namespace: entry.namespace.clone(),
-                package: Some(identifier.to_string()),
-                payload: OpaqueJson(entry.payload.clone()),
-            })
-            .collect()
-    }
+/// Projects admitted `(identifier, entry)` pairs into the wire shape: one row per pair, in
+/// admitted-set order, never grouped by namespace.
+pub fn integration_attributions(
+    pairs: &[(ocx_oci::PinnedPackageRef, IntegrationEntry)],
+) -> Vec<IntegrationAttribution> {
+    pairs
+        .iter()
+        .map(|(identifier, entry)| IntegrationAttribution {
+            namespace: entry.namespace.clone(),
+            package: Some(identifier.to_string()),
+            payload: OpaqueJson(entry.payload.clone()),
+        })
+        .collect()
 }
 
 /// What a lazy advisory flags.
@@ -353,6 +251,7 @@ impl Printable for EnvVars {
 mod tests {
     use super::*;
     use ocx_console::{DataInterface, Printer};
+    use ocx_package::metadata::env::var::ModifierKind;
 
     fn entry(key: &str, source: Option<EntrySource>) -> EnvEntry {
         EnvEntry {
@@ -360,6 +259,7 @@ mod tests {
             value: "value".to_owned(),
             kind: ModifierKind::Constant,
             separator: None,
+            package: None,
             source,
         }
     }
@@ -415,6 +315,7 @@ mod tests {
                 value: "gctrace=1".to_owned(),
                 kind: ModifierKind::List,
                 separator: Some(",".to_owned()),
+                package: None,
                 source: None,
             }],
             Vec::new(),
@@ -436,6 +337,7 @@ mod tests {
                     value: "/opt/bin".to_owned(),
                     kind: ModifierKind::Path,
                     separator: None,
+                    package: None,
                     source: None,
                 },
             ],
@@ -608,7 +510,7 @@ mod tests {
             ),
         ];
 
-        let rows = IntegrationAttribution::from_pairs(&pairs);
+        let rows = integration_attributions(&pairs);
 
         assert_eq!(rows.len(), 2, "one row per input pair");
         assert_eq!(

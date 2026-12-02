@@ -488,7 +488,7 @@ def test_inspect_closure_surface_equals_env_and_env_self(ocx: OcxRunner, unique_
 
     # The root's own entry points are interface-only: `--self` bypasses the
     # package's own launchers and calls `bin/` directly, so the composer does
-    # not put the root's `entrypoints/` on PATH there — and must not claim it.
+    # not put the root's `launchers/<G>` on PATH there — and must not claim it.
     # The root's `bin/` DOES reach the self surface (its PATH var is `public`).
     priv_bins = {name for name, _ in _attr_by_digest(surface["private"]["binaries"])}
     priv_eps = {name for name, _ in _attr_by_digest(surface["private"]["entrypoints"])}
@@ -610,3 +610,37 @@ def test_inspect_closure_without_conflicts_exits_zero(
     assert result.returncode == 0, f"a realizable surface must exit 0\nstderr: {result.stderr}"
     data = inspect_entry(_json.loads(result.stdout), root.short)
     assert data["closure"]["conflicts"] == {"entrypoints": [], "repositories": []}
+
+
+def test_inspect_closure_surface_env_rows_carry_the_authors_text(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """Each closure-surface env row carries ``value``, the author's
+    text before interpolation, beside ``key``, ``kind`` and ``package``."""
+    root = make_package(
+        ocx,
+        unique_repo,
+        "1.0.0",
+        tmp_path,
+        env=[
+            {"key": "PATH", "type": "path", "value": "${installPath}/bin", "visibility": "public"},
+            {
+                "key": "TOOL_DATA",
+                "type": "constant",
+                "value": "${installPath}/share/data",
+                "visibility": "public",
+            },
+        ],
+    )
+
+    data = inspect_entry(
+        ocx.json("package", "inspect", "--closure", root.short), root.short
+    )
+
+    rows = data["closure"]["surface"]["interface"]["env"]
+    by_key = {row["key"]: row for row in rows}
+    assert set(by_key) >= {"PATH", "TOOL_DATA"}, rows
+    assert by_key["PATH"]["value"] == "${installPath}/bin", rows
+    assert by_key["TOOL_DATA"]["value"] == "${installPath}/share/data", rows
+    assert by_key["TOOL_DATA"]["kind"] == "constant", rows
+    assert all(row["package"] for row in rows), rows

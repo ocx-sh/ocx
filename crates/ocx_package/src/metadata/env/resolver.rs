@@ -27,6 +27,19 @@ pub enum ContentState {
     Materialized,
     /// Nothing under `content/` exists until the first invocation.
     Deferred,
+    /// Paths are relative to a vendor directory (`p/…`), never on this host: no existence is checked.
+    Vendored,
+}
+
+/// What a resolution asserts and what it does with the install-path keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Expand every key and run each filesystem and shape assertion.
+    Emit,
+    /// Expand every key; run no assertion.
+    NoEmitAssertions,
+    /// Keep the install-path keys for a launcher to render; run no assertion.
+    KeepPathKeys,
 }
 
 /// Resolves package metadata env-var templates against an install path and
@@ -44,6 +57,16 @@ impl<'a> EnvResolver<'a> {
             dep_contexts,
             content_state: ContentState::Materialized,
         }
+    }
+
+    /// A vendored path is relative to the vendor directory and starts at the first component of every install path.
+    fn starts_at_vendor_root(&self, path: &Path) -> bool {
+        self.content_state == ContentState::Vendored
+            && self
+                .install_path
+                .components()
+                .next()
+                .is_some_and(|token| path.starts_with(token))
     }
 
     /// Declares whether the package's content tree exists (default: materialized).
@@ -66,23 +89,45 @@ impl<'a> EnvResolver<'a> {
     /// - [`crate::error::Error::SeparatorEdgedListValue`] when a list value
     ///   resolves to one edged by its own separator.
     pub fn resolve(&self, var: &Var, self_env: &SelfEnvScope<Entry>) -> Result<Option<Entry>, PackageError> {
-        self.resolve_inner(var, self_env, /* emit_assertions = */ true)
+        self.resolve_inner(var, self_env, Mode::Emit)
     }
 
-    /// Both entry points share this path, so a var resolves to the same bytes
-    /// either way and `${self.env.KEY}` cannot diverge from the emitted value.
+    /// Resolves a `Var` for a launcher that renders the paths itself: the value keeps its `${installPath}`,
+    /// `${self.installPath}` and `${deps.NAME.installPath}` keys, and a relative `path` value is rooted at
+    /// `${installPath}`. No filesystem or shape assertion runs.
+    ///
+    /// `self_env` must hold entries this method produced for the package's earlier vars, so their keys and
+    /// `$${` escapes are already in the kept form.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::error::Error::EnvVarInterpolation`] on a template fault.
+    pub fn resolve_keeping_path_keys(
+        &self,
+        var: &Var,
+        self_env: &SelfEnvScope<Entry>,
+    ) -> Result<Option<Entry>, PackageError> {
+        self.resolve_inner(var, self_env, Mode::KeepPathKeys)
+    }
+
+    /// All entry points share this path, so a var resolves to the same bytes
+    /// whichever one is called and `${self.env.KEY}` cannot diverge from the emitted value.
     fn resolve_inner(
         &self,
         var: &Var,
         self_env: &SelfEnvScope<Entry>,
-        emit_assertions: bool,
+        mode: Mode,
     ) -> Result<Option<Entry>, PackageError> {
         let Some(template) = var.value() else {
             return Ok(None);
         };
+        let emit_assertions = mode == Mode::Emit;
 
         let resolver = TemplateResolver::new(self.install_path, self.dep_contexts).with_self_env(self_env);
-        let resolved = if emit_assertions {
+        // A vendored path names no file on this host, so a dependency cannot be probed.
+        let resolved = if mode == Mode::KeepPathKeys {
+            resolver.resolve_keeping_path_keys(template)
+        } else if emit_assertions && self.content_state != ContentState::Vendored {
             resolver.resolve(template)
         } else {
             resolver.resolve_without_existence_checks(template)
@@ -92,9 +137,14 @@ impl<'a> EnvResolver<'a> {
             source,
         })?;
 
-        if let Modifier::Path(path_modifier) = &var.modifier {
+        if let (Modifier::Path(_), Mode::KeepPathKeys) = (&var.modifier, mode) {
+            // A key-rooted value is absolute once rendered; any other relative value is rooted at the package.
+            if !value.starts_with("${") && PathBuf::from(&value).is_relative() {
+                value = format!("${{installPath}}/{value}");
+            }
+        } else if let Modifier::Path(path_modifier) = &var.modifier {
             let mut path = PathBuf::from(&value);
-            if path.is_relative() {
+            if path.is_relative() && !self.starts_at_vendor_root(&path) {
                 path = self.install_path.join(path);
             }
             // Strip the Windows `\\?\` verbatim prefix, which many consumers of the exported path reject.
@@ -130,6 +180,7 @@ impl<'a> EnvResolver<'a> {
             kind: ModifierKind::try_from(&var.modifier)
                 .expect("a var with a resolvable value template names a known modifier kind"),
             separator,
+            package: None,
         }))
     }
 
@@ -144,7 +195,7 @@ impl<'a> EnvResolver<'a> {
         var: &Var,
         self_env: &SelfEnvScope<Entry>,
     ) -> Result<Option<Entry>, PackageError> {
-        self.resolve_inner(var, self_env, /* emit_assertions = */ false)
+        self.resolve_inner(var, self_env, Mode::NoEmitAssertions)
     }
 }
 
@@ -779,11 +830,33 @@ mod tests {
             value: "alpha".to_string(),
             kind: ModifierKind::Constant,
             separator: None,
+            package: None,
         }]);
         let entry = resolver
             .resolve_without_emit_assertions(&constant_var("B", "${self.env.A}/x"), &scope)
             .unwrap()
             .expect("a constant var resolves to an entry");
         assert_eq!(entry.value, "alpha/x");
+    }
+
+    /// A vendor-relative install path resolves with no file on this host: the required probe and the dependency probe are off.
+    #[test]
+    fn a_vendored_relative_path_resolves_without_touching_the_filesystem() {
+        let install_path = std::path::Path::new("p/1f2e3d4c5b6a7988/c");
+        let mut ctxs = HashMap::new();
+        ctxs.insert(
+            dep_name("python"),
+            DependencyContext::path_only(pinned("python"), std::path::PathBuf::from("p/aa00bb11cc22dd33/c")),
+        );
+        let var = Var::new_path("TOOL", "${deps.python.installPath}/bin", /* required = */ true);
+
+        let materialized = EnvResolver::new(install_path, &ctxs);
+        materialized
+            .resolve(&var, &SelfEnvScope::new())
+            .expect_err("without the vendored state the absent dependency is refused");
+
+        let vendored = EnvResolver::new(install_path, &ctxs).with_content_state(ContentState::Vendored);
+        let entry = vendored.resolve(&var, &SelfEnvScope::new()).unwrap().unwrap();
+        assert_eq!(entry.value, "p/aa00bb11cc22dd33/c/bin");
     }
 }

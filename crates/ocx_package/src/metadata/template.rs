@@ -124,6 +124,50 @@ impl<'a> TemplateResolver<'a> {
         self.resolve_inner(template, /* check_exists = */ false)
     }
 
+    /// The vendor lane's form of `template`: `${installPath}`, `${self.installPath}` and
+    /// `${deps.NAME.installPath}` (with their modifiers) are kept as written, a literal `${` is
+    /// kept escaped as `$${`, and `${self.env.KEY}` is replaced by the scope's entry, which this
+    /// same mode produced, so its keys and escapes are already in this form. A launcher renders the
+    /// result once, where the package directories are known.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::resolve_without_existence_checks`].
+    pub fn resolve_keeping_path_keys(&self, template: &str) -> Result<String, TemplateError> {
+        let segments = scanner::scan(template)?;
+        if let Some(token) = first_disallowed_token(&segments, self.allowed) {
+            return Err(TemplateError::DisallowedToken {
+                token: token.to_owned(),
+            });
+        }
+        let mut kept = String::with_capacity(template.len());
+        for segment in segments {
+            match segment {
+                // The escape fired in the scan; write it back so the launcher reads a literal.
+                Segment::Literal { text, .. } => kept.push_str(&text.replace("${", "$${")),
+                Segment::Token(token) => match &token.shape {
+                    TokenShape::InstallPath => kept.push_str(token.source),
+                    TokenShape::Dep { name } => {
+                        if !self.dep_contexts.contains_key(name) {
+                            return Err(TemplateError::UnknownDependencyRef {
+                                ref_name: name.clone(),
+                                declared: declared_names(self.dep_contexts),
+                            });
+                        }
+                        kept.push_str(token.source);
+                    }
+                    TokenShape::SelfEnv { key } => kept.push_str(&lookup_self_env(self.self_env, key)?),
+                },
+            }
+            if kept.len() > MAX_RESOLVED_VALUE_BYTES {
+                return Err(TemplateError::ResolvedValueTooLarge {
+                    limit: MAX_RESOLVED_VALUE_BYTES,
+                });
+            }
+        }
+        Ok(kept)
+    }
+
     // Substituted bytes are never re-scanned, or an install path containing `${…}` would resolve.
     fn resolve_inner(&self, template: &str, check_exists: bool) -> Result<String, TemplateError> {
         let segments = scanner::scan(template)?;
@@ -961,6 +1005,7 @@ mod tests {
             value: value.to_string(),
             kind: crate::metadata::env::modifier::ModifierKind::Constant,
             separator: None,
+            package: None,
         }
     }
 
@@ -1257,6 +1302,49 @@ mod tests {
             .expect_err("one byte over the ceiling must be refused");
         assert!(
             matches!(&error, TemplateError::ResolvedValueTooLarge { .. }),
+            "unexpected error: {error}"
+        );
+    }
+
+    // ── Vendor lane: path keys kept for the launcher ─────────────────────────
+
+    #[test]
+    fn keeping_mode_writes_path_keys_modifiers_and_escapes_back_verbatim() {
+        let dir = TempDir::new().unwrap();
+        let dep_dir = TempDir::new().unwrap();
+        let mut contexts = HashMap::new();
+        contexts.insert(dep_name("dep1"), ctx(dep_dir.path(), "dep1"));
+        let resolver = TemplateResolver::new(dir.path(), &contexts);
+
+        let template = "${installPath}/bin:${self.installPath:posix}/lib:${deps.dep1.installPath:native}/x:$${HOME}";
+        assert_eq!(resolver.resolve_keeping_path_keys(template).unwrap(), template);
+    }
+
+    #[test]
+    fn keeping_mode_expands_self_env_from_a_scope_this_mode_produced() {
+        let dir = TempDir::new().unwrap();
+        let contexts: HashMap<DependencyName, DependencyContext> = HashMap::new();
+        let scope = scope_of([resolved("ROOT", "${installPath}/share:$${LIT}")]);
+        let resolver = TemplateResolver::new(dir.path(), &contexts).with_self_env(&scope);
+
+        assert_eq!(
+            resolver.resolve_keeping_path_keys("${self.env.ROOT}/x").unwrap(),
+            "${installPath}/share:$${LIT}/x",
+            "the scope entry is already in kept form, so it is inserted unchanged"
+        );
+    }
+
+    #[test]
+    fn keeping_mode_refuses_an_undeclared_dependency() {
+        let dir = TempDir::new().unwrap();
+        let contexts: HashMap<DependencyName, DependencyContext> = HashMap::new();
+        let resolver = TemplateResolver::new(dir.path(), &contexts);
+
+        let error = resolver
+            .resolve_keeping_path_keys("${deps.missing.installPath}/bin")
+            .expect_err("an undeclared dependency must be refused");
+        assert!(
+            matches!(&error, TemplateError::UnknownDependencyRef { .. }),
             "unexpected error: {error}"
         );
     }

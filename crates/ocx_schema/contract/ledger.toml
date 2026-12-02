@@ -299,3 +299,52 @@ subjects = ["package sbom"]
 rule = "G10"
 pointer = "/root/commands/14/commands/17/args/5"
 reason = "`--certificate-oidc-issuer` now also conflicts with the new `--dependencies`, which writes its own attestations; no existing invocation is affected"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport", "Installs"]
+rule = "doc"
+pointer = "/$defs/Bundle/properties/entrypoints"
+reason = "reworded to name the launcher NAME and its NAME.launch record under launchers/<generation>/ instead of the .sh script, .exe shim and .shim sidecar under entrypoints/; the field is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["Clean"]
+rule = "doc"
+pointer = "/$defs/CleanRoot"
+reason = "reworded to list launcher directories among the resources a clean removes; the new launchers kind is an added enum value"
+
+[[break]]
+document = "reports"
+subjects = ["Clean"]
+rule = "doc"
+pointer = "/$defs/CleanRoot/properties/items"
+reason = "reworded to list launcher directories last among the resources; the order of the existing kinds is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PullDryRun"]
+rule = "doc"
+pointer = "/$defs/DryRunEntry"
+reason = "reworded to name launchers/ as the sibling of content/ in the package root; path is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["LocatedPaths", "WarmedPaths"]
+rule = "doc"
+pointer = "/$defs/PathKind/x-ocx-enum/0"
+reason = "reworded to name launchers/ as the sibling of content/ in the package root; the package kind is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/EnvVarAttribution"
+reason = "reworded: the row carries the author's value text since the additive value field; the row's meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/SurfaceOut/properties/env"
+reason = "reworded: the rows name their package and carry the author's value text since the additive package and value fields; the rows' meaning is unchanged"

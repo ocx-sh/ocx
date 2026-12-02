@@ -396,22 +396,8 @@ pub fn export_ci(provider: CiFlavor, export_file: Option<std::path::PathBuf>, en
     Ok(())
 }
 
-/// Project composed env entries into the inspect report's wire shape, unmerged and in application order.
-pub fn env_entries(entries: &[Entry]) -> Vec<crate::api::data::env::EnvEntry> {
-    entries
-        .iter()
-        .map(|entry| crate::api::data::env::EnvEntry {
-            key: entry.key.clone(),
-            value: entry.value.clone(),
-            kind: entry.kind.clone(),
-            separator: entry.separator.clone(),
-            source: None,
-        })
-        .collect()
-}
-
 /// Exit code for an inspect run: 65 on a closure conflict, where `ocx exec` over the same set exits too.
-pub fn inspect_exit_code(report: &crate::api::data::package_inspect::InspectReport) -> std::process::ExitCode {
+pub fn inspect_exit_code(report: &ocx_package::report::InspectReport) -> std::process::ExitCode {
     if report.has_conflicts() {
         ocx_exit::ExitCode::DataError.into()
     } else {
@@ -747,6 +733,7 @@ mod tests {
             value: "/pkg/java".to_string(),
             kind: ModifierKind::Constant,
             separator: None,
+            package: None,
         }];
 
         export_ci(CiFlavor::GitLab, Some(export.clone()), &entries).expect("gitlab export ok");
@@ -1172,6 +1159,7 @@ mod tests {
             value: value.to_string(),
             kind: ModifierKind::Path,
             separator: None,
+            package: None,
         }
     }
 
@@ -1180,7 +1168,7 @@ mod tests {
         // Executed on ksh, dash and pwsh: their split-based folds see `/n/a:b`
         // as two segments, match neither against the whole operand, and prepend
         // another copy on every re-source — PATH grows without bound.
-        let separator = ocx_util::path::PATH_SEPARATOR;
+        let separator = ocx_launch::PATH_SEPARATOR;
         let entry = path_entry("OCXP", &format!("/n/a{separator}b"));
         let note = emit_line(Shell::Bash, &entry).expect_err("must be refused, not emitted");
         assert!(note.contains("path separator"), "{note}");

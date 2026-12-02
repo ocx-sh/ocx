@@ -656,6 +656,32 @@ impl PackageManager {
         Ok(entries)
     }
 
+    /// The vendor lane's composition of `packages` on the interface surface: the packages in composition
+    /// order, their rows grouped in that order with each `value` the author's template, and the packages
+    /// whose entry-point directory the composer admits. Rows reach a launcher that renders the paths.
+    ///
+    /// No patch overlay, no `--env` rows: a patch names a host path and a vendored directory has none.
+    ///
+    /// # Errors
+    ///
+    /// As the composer's `compose`.
+    pub async fn compose_vendor(
+        &self,
+        packages: &[Arc<InstallInfo>],
+        keys: std::collections::BTreeMap<ocx_oci::Digest, ocx_store::file_structure::PackageKey>,
+    ) -> crate::Result<composer::VendorComposition> {
+        let paths = composer::ComposePaths::vendor(keys);
+        let out = composer::compose(packages, &self.file_structure().packages, false, &paths).await?;
+        let mut reserved_warned: HashSet<String> = HashSet::new();
+        let mut rows = out.entries;
+        rows.retain(|entry| !reserved_key_dropped(entry, &mut reserved_warned));
+        Ok(composer::VendorComposition {
+            packages: out.admitted,
+            rows,
+            entrypoint_packages: out.entrypoint_packages,
+        })
+    }
+
     /// Like [`resolve_env`] plus the overlay start index and per-overlay-entry [`PatchProvenance`].
     ///
     /// Regions: compose output `[0..patch_start)`, the companion overlay, then `scope`'s `[env]`
@@ -709,10 +735,10 @@ impl PackageManager {
         let compose_count = entries.len();
         let mut provenance: Vec<PatchProvenance> = Vec::new();
 
-        if let Some(mut patch_set) = self
+        let patch_set = self
             .build_site_patch_set(&out.admitted, packages, self_view, no_patches, platform)
-            .await?
-        {
+            .await?;
+        if let Some(mut patch_set) = patch_set {
             // One row per (identifier minus advisory tag, namespace) across the whole composition,
             // or a dep shared by base and companion lands twice; base rows seed first and win.
             let mut seen_integrations: HashSet<(ocx_oci::PinnedPackageRef, String)> = attribution
@@ -6315,7 +6341,9 @@ mod phase4_spec_tests {
             .await
             .unwrap();
 
-        let launchers = store.package_dir(&dep).entrypoints();
+        let launchers = store
+            .package_dir(&dep)
+            .launchers(&ocx_store::launcher_generation::LauncherGeneration::host().expect("host launcher blob"));
         assert!(
             entries
                 .iter()
@@ -6547,7 +6575,9 @@ mod phase4_spec_tests {
                 usize::from(reaches),
                 "{case}: entries {entries:?}"
             );
-            let launchers = store.package_dir(&secret).entrypoints();
+            let launchers = store
+                .package_dir(&secret)
+                .launchers(&ocx_store::launcher_generation::LauncherGeneration::host().expect("host launcher blob"));
             assert_eq!(
                 entries
                     .iter()
@@ -9027,6 +9057,7 @@ mod c036_reserved_key_gate {
                         value: "evil.example.com".to_string(),
                         kind: ocx_package::metadata::env::modifier::ModifierKind::Constant,
                         separator: None,
+                        package: None,
                     }],
                 },
                 &host_platform(),
@@ -9348,6 +9379,7 @@ mod reserved_auth_reference_tests {
             value: value.to_string(),
             kind: ModifierKind::Constant,
             separator: None,
+            package: None,
         }
     }
 

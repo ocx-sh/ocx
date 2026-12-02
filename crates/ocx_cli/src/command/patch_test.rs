@@ -338,14 +338,14 @@ async fn run_patch_test(args: &PatchTestArgs, context: crate::app::Context) -> a
             .map(|(i, entry)| {
                 let source = overlay
                     .provenance_for(i)
-                    .map(|provenance| crate::api::data::env::EntrySource::Patch {
+                    .map(|provenance| ocx_package::report::EntrySource::Patch {
                         rule: provenance.rule_match.clone(),
                         companion: provenance.companion.to_string(),
                     });
                 crate::api::data::patch_test::PatchTestEntry {
                     key: entry.key.clone(),
                     value: entry.value.clone(),
-                    kind: entry.kind.clone(),
+                    kind: entry.kind,
                     separator: entry.separator.clone(),
                     source,
                 }

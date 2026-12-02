@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
+use ocx_launch::{ApplyKind, KeyFold, apply_one};
+
 /// Environment variable key, uppercased on Windows (case-insensitive there); an `OsString`
 /// so a non-UTF-8 Unix name survives.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -75,15 +77,27 @@ impl Env {
         self.vars.insert(EnvKey::new(key), value.into());
     }
 
+    /// Folds `value` into the variable `key` through the one apply rule, `ocx_launch::apply_one`.
+    fn apply(&mut self, key: impl Into<OsString>, kind: ApplyKind, value: &OsStr, separator: Option<&str>) {
+        let key = EnvKey::new(key);
+        let fold = if cfg!(windows) {
+            KeyFold::AsciiCaseInsensitive
+        } else {
+            KeyFold::Exact
+        };
+        let folded = apply_one(
+            self.vars.get(&key).map(OsString::as_os_str),
+            kind,
+            value,
+            separator,
+            fold,
+        );
+        self.vars.insert(key, folded);
+    }
+
     /// Prepends `value` to the path-style variable `key`, moving an existing occurrence to the front.
     pub fn add_path(&mut self, key: impl Into<OsString>, value: impl Into<OsString>) {
-        let key = EnvKey::new(key);
-        let value = value.into();
-        let new_value = match self.vars.get(&key) {
-            Some(existing) => ocx_util::path::move_to_front(existing, &value),
-            None => value,
-        };
-        self.vars.insert(key, new_value);
+        self.apply(key, ApplyKind::Path, &value.into(), None);
     }
 
     /// Appends `value` to the list-style variable `key`, moving an existing occurrence to the back.
@@ -93,10 +107,7 @@ impl Env {
         if value.is_empty() {
             return;
         }
-        let key = EnvKey::new(key);
-        let existing = self.vars.get(&key).map(|v| v.to_string_lossy().into_owned());
-        let folded = ocx_util::list::append_unique(existing.as_deref().unwrap_or_default(), value, separator);
-        self.vars.insert(key, OsString::from(folded));
+        self.apply(key, ApplyKind::List, OsStr::new(value), Some(separator));
     }
 
     /// Borrowing iterator over `(key, value)` pairs, in unspecified order.
@@ -113,7 +124,7 @@ impl Env {
     ///
     /// Does not set `PATH`: called alone it records a directory the child cannot see.
     pub fn note_package_path(&mut self, dir: &OsStr) {
-        self.package_path = ocx_util::path::move_to_front(&self.package_path, dir);
+        self.package_path = ocx_launch::move_to_front(&self.package_path, dir);
     }
 
     /// Resolve a command name through this env's `PATH` and, on Windows, its own `PATHEXT`.
@@ -126,24 +137,23 @@ impl Env {
     /// [`CommandResolutionError::NotFound`] for a bare name no `PATH` directory provides;
     /// [`CommandResolutionError::TrampolineRefused`] when the answer is an ocx launcher trampoline.
     pub fn resolve_command(&self, command: impl AsRef<OsStr>) -> Result<PathBuf, CommandResolutionError> {
-        self.resolve_command_in(command.as_ref(), self.lookup_path())
+        self.resolve_command_in(command.as_ref(), &[])
     }
 
-    /// The one lookup both public resolvers route through, over an already-prepared `PATH` copy.
-    fn resolve_command_in(&self, command: &OsStr, path: Option<OsString>) -> Result<PathBuf, CommandResolutionError> {
+    /// The one lookup both public resolvers route through; `excluded` leaves only the search copy.
+    fn resolve_command_in(&self, command: &OsStr, excluded: &[PathBuf]) -> Result<PathBuf, CommandResolutionError> {
         let cwd = ocx_env::current_dir().unwrap_or_else(|e| {
             log::debug!("Could not determine current directory: {}", e);
             PathBuf::new()
         });
+        let input = ocx_launch::lookup::LookupInput {
+            path: self.get("PATH"),
+            pathext: self.get("PATHEXT"),
+            cwd: &cwd,
+            exclude: excluded,
+        };
 
-        // `which_in` reads the process PATHEXT, so Windows probes the child's itself.
-        // One binding, not two `#[cfg]` returns, or one platform can ship an answer the trampoline gate never saw.
-        #[cfg(windows)]
-        let found = self.resolve_command_windows(command, path.as_deref(), &cwd);
-        #[cfg(not(windows))]
-        let found = which::which_in(command, path.as_deref(), &cwd).ok();
-
-        if let Some(found) = found {
+        if let Some(found) = ocx_launch::lookup::resolve_command(command, &input) {
             // A trampoline answer re-enters `ocx exec`; two homes on one `PATH` loop A → B → A forever.
             if is_ocx_trampoline(&found) {
                 return Err(CommandResolutionError::TrampolineRefused {
@@ -166,26 +176,12 @@ impl Env {
 
         Err(CommandResolutionError::NotFound {
             command: command.to_string_lossy().into_owned(),
-            // Re-split the value `which_in` searched, or the report can disagree with the search.
-            searched: path
-                .as_deref()
-                .map(|value| std::env::split_paths(value).collect())
+            // The value the lookup searched, or the report can disagree with the search.
+            searched: self
+                .lookup_path_excluding(excluded)
+                .map(|value| std::env::split_paths(&value).collect())
                 .unwrap_or_default(),
         })
-    }
-
-    /// A copy of `PATH` with empty segments dropped, since one means the CWD on Unix (CWE-426).
-    ///
-    /// Nothing to search is `None`, never `Some("")`, which Unix `which_in` stats against the CWD.
-    /// Re-joined with [`std::env::join_paths`], since a manual join tears a quoted Windows segment.
-    fn lookup_path(&self) -> Option<OsString> {
-        let path = self.get("PATH")?;
-        let joined =
-            std::env::join_paths(std::env::split_paths(path).filter(|segment| !segment.as_os_str().is_empty())).ok()?;
-        if joined.is_empty() {
-            return None;
-        }
-        Some(joined)
     }
 
     /// [`Self::resolve_command`] with `excluded` removed (`adr_toolchain_activation.md`).
@@ -201,76 +197,23 @@ impl Env {
         command: impl AsRef<OsStr>,
         excluded: &[PathBuf],
     ) -> Result<PathBuf, CommandResolutionError> {
-        self.resolve_command_in(command.as_ref(), self.lookup_path_excluding(excluded))
+        self.resolve_command_in(command.as_ref(), excluded)
     }
 
-    /// [`Self::lookup_path`] with every directory in `excluded` removed (segment-exact).
+    /// The `PATH` copy the lookup searches: empty segments and `excluded` removed; `None` when nothing is left.
     fn lookup_path_excluding(&self, excluded: &[PathBuf]) -> Option<OsString> {
-        let path = self.lookup_path()?;
-        if excluded.is_empty() {
-            return Some(path);
-        }
-
-        let pruned = excluded.iter().fold(path, |value, dir| {
-            ocx_util::path::remove_segment(&value, dir.as_os_str())
-        });
-
-        if pruned.is_empty() {
-            // `Some("")` would search the CWD (CWE-426).
-            return None;
-        }
-
-        Some(pruned)
+        ocx_launch::lookup::search_path(&ocx_launch::lookup::LookupInput {
+            path: self.get("PATH"),
+            pathext: None,
+            cwd: std::path::Path::new(""),
+            exclude: excluded,
+        })
     }
 
-    /// Windows-only: probe each `path` directory with each extension from this env's PATHEXT, in order.
-    ///
-    /// `path` is the caller's lookup copy; reading the stored `PATH` would bypass its filtering.
-    #[cfg(windows)]
-    fn resolve_command_windows(&self, command: &OsStr, path: Option<&OsStr>, cwd: &std::path::Path) -> Option<PathBuf> {
-        let extensions = self.pathext();
-        let probe = |dirs: Option<&OsStr>| {
-            extensions
-                .iter()
-                .find_map(|ext| {
-                    let mut candidate = command.to_os_string();
-                    candidate.push(ext);
-                    which::which_in(&candidate, dirs, cwd).ok()
-                })
-                .or_else(|| which::which_in(command, dirs, cwd).ok())
-        };
-        if command_is_path(command) {
-            return probe(path);
-        }
-        // Directory outermost, as cmd and CreateProcess search: extension-outermost lets a
-        // later-PATH `tool.exe` shadow an earlier-PATH `tool.bat`, so a package's tool loses to the host's.
-        std::env::split_paths(path?)
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .find_map(|dir| probe(Some(dir.as_os_str())))
-    }
-
-    /// Windows-only: this env's PATHEXT (else the default), in order.
-    ///
-    /// `.EXE` is appended when absent, or a hardened `PATHEXT=.BAT;.CMD` hides every `<name>.exe` shim.
+    /// Windows-only: this env's PATHEXT (else the default), in order; see [`pathext_extensions`].
     #[cfg(windows)]
     fn pathext(&self) -> Vec<String> {
-        let pathext_str = self
-            .get("PATHEXT")
-            .and_then(|v| v.to_str())
-            .unwrap_or(".COM;.EXE;.BAT;.CMD")
-            .to_string();
-
-        let mut extensions: Vec<String> = pathext_str
-            .split(';')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .collect();
-
-        if !extensions.iter().any(|ext| ext.eq_ignore_ascii_case(".EXE")) {
-            extensions.push(".EXE".to_string());
-        }
-        extensions
+        pathext_extensions(self.get("PATHEXT").and_then(|v| v.to_str()))
     }
 
     /// Resolve a command for `ocx * test` / launcher re-entry, package-contributed `PATH` first,
@@ -374,6 +317,8 @@ impl Env {
     }
 }
 
+pub use ocx_launch::lookup::pathext_extensions;
+
 /// True unless `command` is exactly one [`Component::Normal`](std::path::Component).
 ///
 /// `Path::join` discards the base for a rooted or prefixed value, so a looser test (a separator
@@ -400,6 +345,13 @@ fn executable_verdict(metadata: &std::fs::Metadata) -> Result<(), u32> {
 #[cfg(not(unix))]
 fn executable_verdict(_metadata: &std::fs::Metadata) -> Result<(), u32> {
     Ok(())
+}
+
+#[cfg(test)]
+impl Env {
+    fn lookup_path(&self) -> Option<OsString> {
+        self.lookup_path_excluding(&[])
+    }
 }
 
 impl IntoIterator for Env {
@@ -487,31 +439,38 @@ pub const TRAMPOLINE_PROBE_BYTES: usize = 256;
 /// Judges the file, not a directory list, so it catches two project homes on one `PATH`,
 /// which no exclusion set can name. Any I/O error answers "not a trampoline".
 pub fn is_ocx_trampoline(path: &std::path::Path) -> bool {
-    trampoline_signal(path)
+    (cfg!(windows) && windows_exec_signal(path))
+        || ocx_launch::lookup::is_trampoline(path)
+        || (cfg!(not(windows)) && marker_signal(path))
 }
 
-/// POSIX half of [`is_ocx_trampoline`]: [`TRAMPOLINE_MARKER`] as line two of the probed prefix.
-#[cfg(not(windows))]
-fn trampoline_signal(path: &std::path::Path) -> bool {
+/// At most `limit` bytes of a regular file; `None` for anything else or on any error.
+/// `O_NONBLOCK` keeps an open of a FIFO from waiting for a writer on the path that runs before every `exec`.
+fn read_regular_prefix(path: &std::path::Path, limit: u64) -> Option<Vec<u8>> {
     use std::io::Read as _;
 
-    // Before the open: opening a FIFO blocks forever on the path that runs before every `exec`.
-    if !std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
-        return false;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NONBLOCK);
     }
-    // Fails open: this runs before every exec, so failing closed refuses on a transient `EACCES`.
-    let Ok(file) = std::fs::File::open(path) else {
+    let file = options.open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(limit).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
+/// [`TRAMPOLINE_MARKER`] as line two of the probed prefix, for scripts an older ocx wrote.
+fn marker_signal(path: &std::path::Path) -> bool {
+    // A prefix read, never `read_bounded`, which errors past its cap and so disarms deep checkouts.
+    let Some(prefix) = read_regular_prefix(path, TRAMPOLINE_PROBE_BYTES as u64) else {
         return false;
     };
-    // A prefix read, never `read_bounded`, which errors past its cap and so disarms deep checkouts.
-    let mut prefix = Vec::with_capacity(TRAMPOLINE_PROBE_BYTES);
-    if file
-        .take(TRAMPOLINE_PROBE_BYTES as u64)
-        .read_to_end(&mut prefix)
-        .is_err()
-    {
-        return false;
-    }
     // Line two matched whole, never anywhere, or a baked path spelling the marker refuses an ordinary launcher.
     prefix
         .split(|byte| *byte == b'\n')
@@ -519,11 +478,10 @@ fn trampoline_signal(path: &std::path::Path) -> bool {
         .is_some_and(|line| line == TRAMPOLINE_MARKER.as_bytes())
 }
 
-/// Windows half of [`is_ocx_trampoline`]: a sibling `.exec` sidecar, or an `.exec` path itself.
+/// A sibling `.exec` sidecar, or an `.exec` path itself, for launchers an older ocx wrote.
 ///
 /// No content check: trampolines and lazy shims hardlink one blob, so a content match refuses shims.
-#[cfg(windows)]
-fn trampoline_signal(path: &std::path::Path) -> bool {
+fn windows_exec_signal(path: &std::path::Path) -> bool {
     // A `PATHEXT` containing `.EXEC` makes the sidecar itself an answer.
     if path
         .extension()
@@ -541,7 +499,14 @@ mod tests {
     // reads neither validator, but the grammar they define is still this
     // module's contract to state.
     use ocx_env::{is_reserved_ocx_key, is_valid_env_key};
-    use ocx_util::path::PATH_SEPARATOR;
+    use ocx_launch::PATH_SEPARATOR;
+
+    #[test]
+    fn pathext_extensions_default_order_and_exe_appended() {
+        assert_eq!(pathext_extensions(None), [".COM", ".EXE", ".BAT", ".CMD"]);
+        assert_eq!(pathext_extensions(Some(" .BAT;;.CMD ")), [".BAT", ".CMD", ".EXE"]);
+        assert_eq!(pathext_extensions(Some(".exe;.cmd")), [".exe", ".cmd"]);
+    }
 
     /// `OCX_NO_MODIFY_PATH` is read through `flag` (the same `BooleanString`
     /// path as `--remote`/`--offline`), so both `=1` and `=true` set it true and
@@ -1939,6 +1904,111 @@ mod tests {
             !is_ocx_trampoline(&path),
             "a non-regular file is 'not a trampoline' without ever being opened"
         );
+    }
+
+    fn write_record(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
+        let path = dir.join(name);
+        std::fs::write(&path, body).unwrap();
+        path
+    }
+
+    /// A toolchain record beside a command in a non-UTF-8 directory is still refused, not run.
+    #[cfg(unix)]
+    #[test]
+    fn a_toolchain_record_in_a_non_utf8_directory_is_refused() {
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join(std::ffi::OsStr::from_bytes(b"bin-\xff"));
+        // macOS APFS refuses a name that is not UTF-8; only that refusal skips, any other error fails.
+        match std::fs::create_dir_all(&dir) {
+            Err(error) if error.raw_os_error() == Some(libc::EILSEQ) => {
+                eprintln!("skipped: the file system refuses a non-UTF-8 file name ({error})");
+                return;
+            }
+            result => result.unwrap(),
+        }
+        let tool = write_record(&dir, "tool", "");
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_record(&dir, "tool.launch", r#"{"kind":"toolchain","schema_version":1}"#);
+
+        let mut env = Env::clean();
+        env.set("PATH", &dir);
+
+        let error = env
+            .resolve_command("tool")
+            .expect_err("a toolchain record beside the command refuses it");
+        let CommandResolutionError::TrampolineRefused { path, .. } = &error else {
+            panic!("expected TrampolineRefused, got {error:?}");
+        };
+        assert_eq!(path, &tool);
+    }
+
+    /// A regular file with a sibling `cmake.launch` of kind `toolchain` is a native trampoline.
+    #[test]
+    fn a_sibling_toolchain_record_is_a_trampoline() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_record(dir.path(), "cmake", "MZ");
+        write_record(dir.path(), "cmake.launch", r#"{"kind":"toolchain","schema_version":1}"#);
+        assert!(is_ocx_trampoline(&path));
+    }
+
+    /// A later schema with keys this build does not know is still recognised: only `kind` is read.
+    #[test]
+    fn a_schema_two_toolchain_record_is_a_trampoline() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_record(dir.path(), "cmake", "MZ");
+        write_record(
+            dir.path(),
+            "cmake.launch",
+            r#"{"kind":"toolchain","schema_version":2,"future":{"a":[1,2]},"other":"x"}"#,
+        );
+        assert!(is_ocx_trampoline(&path));
+    }
+
+    /// `package` and `deferred` records are not trampolines.
+    #[test]
+    fn package_and_deferred_records_are_not_trampolines() {
+        for kind in ["package", "deferred"] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = write_record(dir.path(), "cmake", "MZ");
+            write_record(
+                dir.path(),
+                "cmake.launch",
+                &format!(r#"{{"kind":"{kind}","schema_version":1}}"#),
+            );
+            assert!(!is_ocx_trampoline(&path), "kind {kind}");
+        }
+    }
+
+    /// The record path itself, passed as the command, is answered from its own bytes.
+    #[test]
+    fn a_launch_path_is_peeked_directly() {
+        let dir = tempfile::tempdir().unwrap();
+        let record = write_record(dir.path(), "cmake.launch", r#"{"kind":"toolchain","schema_version":1}"#);
+        assert!(is_ocx_trampoline(&record));
+    }
+
+    /// A FIFO at the record path must not hang: only "returns false" can report green.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_at_the_record_path_is_not_a_trampoline() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_record(dir.path(), "cmake", "MZ");
+        let record = dir.path().join("cmake.launch");
+        ocx_test_support::fifo::mkfifo(&record);
+        assert!(std::fs::metadata(&record).is_ok_and(|m| !m.is_file()));
+        assert!(!is_ocx_trampoline(&path));
+    }
+
+    /// Windows (CI only): `cmake.exe` resolves its record as `cmake.launch`.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_exe_with_a_toolchain_record_is_a_trampoline() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = write_record(dir.path(), "cmake.exe", "MZ");
+        write_record(dir.path(), "cmake.launch", r#"{"kind":"toolchain","schema_version":1}"#);
+        assert!(is_ocx_trampoline(&exe));
     }
 
     /// Windows: the sibling `.shim` sidecar of a lazy shim

@@ -4150,6 +4150,7 @@ dependencies = [
  "ocx_env",
  "ocx_exit",
  "ocx_index",
+ "ocx_launch",
  "ocx_oci",
  "ocx_package",
  "ocx_package_manager",
@@ -4233,6 +4234,7 @@ dependencies = [
  "log",
  "ocx_env",
  "ocx_exit",
+ "ocx_launch",
  "ocx_oci",
  "ocx_test_support",
  "ocx_trust",
@@ -4250,7 +4252,6 @@ dependencies = [
  "toml",
  "toml_edit",
  "url",
- "which",
  "x509-cert",
 ]
 
@@ -4329,6 +4330,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ocx_launch"
+version = "0.6.8"
+dependencies = [
+ "libc",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "which",
+]
+
+[[package]]
 name = "ocx_oci"
 version = "0.6.8"
 dependencies = [
@@ -4387,6 +4399,7 @@ dependencies = [
  "ocx_env",
  "ocx_exit",
  "ocx_index",
+ "ocx_launch",
  "ocx_oci",
  "ocx_store",
  "ocx_util",
@@ -4396,6 +4409,7 @@ dependencies = [
  "serde_json",
  "serde_repr",
  "serde_yaml_ng",
+ "sha2 0.11.1",
  "strsim 0.11.1",
  "tempfile",
  "thiserror 2.0.21",
@@ -4421,6 +4435,7 @@ dependencies = [
  "ocx_env",
  "ocx_exit",
  "ocx_index",
+ "ocx_launch",
  "ocx_oci",
  "ocx_package",
  "ocx_project",
@@ -4466,6 +4481,7 @@ dependencies = [
  "ocx_env",
  "ocx_exit",
  "ocx_index",
+ "ocx_launch",
  "ocx_oci",
  "ocx_package",
  "ocx_shell",
@@ -4567,6 +4583,7 @@ dependencies = [
  "ocx_env",
  "ocx_exit",
  "ocx_index",
+ "ocx_launch",
  "ocx_oci",
  "ocx_package",
  "ocx_package_manager",
@@ -4602,6 +4619,7 @@ dependencies = [
  "ocx_console",
  "ocx_env",
  "ocx_exit",
+ "ocx_launch",
  "ocx_oci",
  "ocx_package",
  "ocx_store",
@@ -4621,6 +4639,10 @@ name = "ocx_shim"
 version = "0.6.8"
 dependencies = [
  "dunce",
+ "libc",
+ "ocx_launch",
+ "serde",
+ "serde_json",
  "windows-sys 0.61.2",
 ]
 
@@ -4665,11 +4687,13 @@ name = "ocx_store"
 version = "0.6.8"
 dependencies = [
  "dunce",
+ "filetime",
  "hex",
  "log",
  "ocx_config",
  "ocx_env",
  "ocx_exit",
+ "ocx_launch",
  "ocx_oci",
  "ocx_util",
  "serde",

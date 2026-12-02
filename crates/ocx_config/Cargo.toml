@@ -43,6 +43,7 @@ ocx_trust.workspace = true
 ocx_exit.workspace = true
 # The bottom tier: `FileReference`, the bounded read every config file goes
 # through, and the scoped lock `edit` takes.
+ocx_launch.workspace = true
 ocx_util.workspace = true
 # The environment registry every variable this crate reads is declared in.
 ocx_env.workspace = true
@@ -92,8 +93,6 @@ toml.workspace = true
 # `ocx config`'s edit path rewrites a document in place and keeps its
 # formatting and comments, which a parse/serialize round-trip would not.
 toml_edit.workspace = true
-# `resolve_command`'s PATH search.
-which.workspace = true
 
 # Optional, and only `__test_scaffolding` turns it on: the containment-anchor
 # sandbox that feature exposes is the one non-test build that needs a temporary

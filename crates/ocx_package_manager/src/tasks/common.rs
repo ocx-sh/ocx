@@ -567,13 +567,15 @@ pub struct ClosureNode {
     pub is_root: bool,
 }
 
-/// One declared env var of a [`ClosureNode`]; no value, as templated values are only concrete after install.
+/// One declared env var of a [`ClosureNode`]; `value` is the author's text, `${…}` keys unexpanded.
 #[derive(Debug, Clone)]
 pub struct ClosureEnvVar {
     pub key: String,
     pub kind: metadata::env::modifier::ModifierKind,
     /// The declared separator of a `list`-kind var; `None` for every other kind.
     pub separator: Option<String>,
+    /// The author's value template, `${…}` keys unexpanded; `None` for an unknown modifier type.
+    pub value: Option<String>,
     pub visibility: metadata::visibility::Visibility,
 }
 
@@ -1004,6 +1006,7 @@ fn closure_env_vars(metadata: &metadata::ValidMetadata) -> Vec<ClosureEnvVar> {
                 metadata::env::modifier::Modifier::List(list) => list.separator.clone(),
                 _ => None,
             },
+            value: var.value().map(str::to_owned),
             visibility: var.visibility,
         })
         .collect()
@@ -1285,6 +1288,7 @@ mod tests {
         let deferred = info.with_deferred(ocx_package::install_info::DeferredComposition::new(
             ocx_store::file_structure::ShimDir {
                 dir: tempdir.path().join("shims").join("tool"),
+                marker: "bin",
             },
             Vec::new(),
         ));

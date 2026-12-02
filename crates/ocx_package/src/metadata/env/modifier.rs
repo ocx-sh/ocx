@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-use std::fmt;
-use std::str::FromStr;
-
 use serde::{Deserialize, Serialize};
 
 use super::{constant, list, path};
@@ -60,22 +57,8 @@ impl<'de> Deserialize<'de> for Modifier {
     }
 }
 
-/// How a declared value combines with the variable's existing value.
-// The doc line above is the schema's `ModifierKind` description verbatim, so it
-// stays a user sentence. `JsonSchema` lets schemas `$ref` one vocabulary.
-// `Deserialize` serves the execution state's entries (`type` field, read from
-// `__OCX_ENV_STATE` each prompt): an unknown `type` fails the whole state
-// decode, so a state degrades to absent, never to a partial record.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ModifierKind {
-    /// Prepended to any existing value of the variable.
-    Path,
-    /// Replaces any existing value of the variable.
-    Constant,
-    /// Appended to any existing value of the variable, joined by its separator.
-    List,
-}
+/// How a declared value combines with the variable's existing value; one type with the launch record's kind.
+pub use ocx_launch::{ApplyKind as ModifierKind, ParseModifierKindError};
 
 /// A [`Modifier`] whose `type` tag this binary does not know.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -95,39 +78,6 @@ impl TryFrom<&Modifier> for ModifierKind {
     }
 }
 
-impl fmt::Display for ModifierKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ModifierKind::Path => write!(f, "path"),
-            ModifierKind::Constant => write!(f, "constant"),
-            ModifierKind::List => write!(f, "list"),
-        }
-    }
-}
-
-/// A spelling that names no [`ModifierKind`]; each caller folds `found` into its own error.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("unknown modifier type '{found}'; expected `path`, `constant` or `list` (a newer ocx may support it)")]
-pub struct ParseModifierKindError {
-    pub found: String,
-}
-
-impl FromStr for ModifierKind {
-    type Err = ParseModifierKindError;
-
-    /// The inverse of [`ModifierKind`]'s [`fmt::Display`].
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        match text {
-            "path" => Ok(ModifierKind::Path),
-            "constant" => Ok(ModifierKind::Constant),
-            "list" => Ok(ModifierKind::List),
-            found => Err(ParseModifierKindError {
-                found: found.to_string(),
-            }),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,7 +92,7 @@ mod tests {
             let spelled = kind.to_string();
             assert_eq!(
                 spelled.parse::<ModifierKind>(),
-                Ok(kind.clone()),
+                Ok(kind),
                 "'{spelled}' must parse back to the kind that spelled it"
             );
         }

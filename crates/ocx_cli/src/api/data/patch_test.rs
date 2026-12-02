@@ -6,7 +6,7 @@ use ocx_package::metadata::env::var::ModifierKind;
 use serde::Serialize;
 
 use crate::api::Printable;
-use crate::api::data::env::EntrySource;
+use ocx_package::report::EntrySource;
 
 /// A single composed environment variable entry shown by `ocx patch test`.
 ///

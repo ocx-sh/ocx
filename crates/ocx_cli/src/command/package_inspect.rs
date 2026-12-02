@@ -56,7 +56,9 @@ impl PackageInspect {
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
         use ocx_package_manager::InspectOptions;
 
-        use crate::api::data::package_inspect::{InspectReport, PackageInspect};
+        use ocx_package::report::{InspectReport, PackageInspect};
+
+        use ocx_package_manager::report::{env_entries, package_inspect};
 
         let identifiers = options::Identifier::transform_all(self.packages.clone(), context.default_registry())?;
         options::Identifier::reject_duplicate_references(&identifiers)?;
@@ -84,13 +86,13 @@ impl PackageInspect {
             .zip(identifiers)
             .zip(results)
             .map(|((raw, identifier), result)| {
-                PackageInspect::new(raw.raw().to_string(), identifier, platform.clone(), result)
+                package_inspect(raw.raw().to_string(), identifier, platform.clone(), result)
             })
             .collect::<Result<_, _>>()?;
 
         // Default mode selects no platform, so reporting one would make `-p` observable where its help calls it inert.
         let selected_platform = (self.resolve || self.closure).then_some(&platform);
-        let report = InspectReport::new(selected_platform, packages, conventions::env_entries(&env_overrides));
+        let report = InspectReport::new(selected_platform, packages, env_entries(&env_overrides));
         context.api().report(&report)?;
 
         Ok(conventions::inspect_exit_code(&report))

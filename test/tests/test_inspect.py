@@ -357,3 +357,31 @@ def test_inspect_default_group_only_unless_scoped(
 
     unknown_group = _run(ocx, project, "inspect", "-g", "nope")
     assert unknown_group.returncode == EXIT_USAGE, unknown_group.stderr
+
+
+def test_inspect_closure_surface_rows_carry_value_and_top_level_env_has_no_package(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """Closure-surface env rows carry ``value`` (the author's
+    text); top-level ``env`` rows come from ``[env]`` and ``--env``, which no
+    package declared, so they carry no ``package``."""
+    pkg = make_package(
+        ocx,
+        unique_repo,
+        "1.0.0",
+        tmp_path,
+        env=[{"key": "PATH", "type": "path", "value": "${installPath}/bin", "visibility": "public"}],
+    )
+    project = _project(ocx, tmp_path)
+    assert _run(ocx, project, "add", "--no-pull", pkg.short).returncode == EXIT_SUCCESS
+    config = project / "ocx.toml"
+    config.write_text(config.read_text() + '\n[env]\nSTAGE = "project"\n')
+
+    data = _inspect(ocx, project, "--closure", "--env", "STAGE=cli")
+
+    surface_env = inspect_entry(data, unique_repo)["closure"]["surface"]["interface"]["env"]
+    path_row = next(row for row in surface_env if row["key"] == "PATH")
+    assert path_row["value"] == "${installPath}/bin", surface_env
+    stage_rows = [row for row in data["env"] if row["key"] == "STAGE"]
+    assert [row["value"] for row in stage_rows] == ["project", "cli"], data["env"]
+    assert all("package" not in row for row in stage_rows), stage_rows

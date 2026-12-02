@@ -1,22 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-use serde::{Serialize, ser::SerializeStruct};
-
 use ocx_console::{Annotation, DataInterface, Theme, TreeItem, human_bytes};
-use ocx_oci::digest::error::DigestError;
-use ocx_oci::platform::error::PlatformError;
-use ocx_oci::{Digest, PinnedPackageRef, Platform};
 use ocx_package::metadata::{Binaries, Metadata, env::modifier::ModifierKind, visibility::Visibility};
-use ocx_package_manager::{
-    ClosureConflicts, ClosureEdge, ClosureEnvVar, ClosureNode, InspectClosure, InspectResult, ResolvedChain, Surface,
+use ocx_package::report::{
+    BinaryAttribution, Body, CandidateOut, ClosureDepOut, ClosureOut, EnvVarAttribution, InspectReport, Layer,
+    NamespaceAttribution, PackageInspect, Resolution, SurfaceOut, SurfacesOut,
 };
 use ocx_util::size::ByteSize;
 
-use crate::api::{
-    Printable,
-    data::env::{BinaryAttribution, EnvEntry},
-};
+use crate::api::Printable;
 
 /// Semantic role of a tree annotation; the [`Theme`] inks each role from one palette entry at render time.
 #[derive(Clone)]
@@ -44,616 +37,47 @@ impl SemanticAnnotation {
     }
 }
 
-/// Read-only view of a package, one `Body` variant per shape of reference and `--resolve`.
-/// A shape that selected one artifact adds `pinned_identifier` and `pinned_digest`.
-pub struct PackageInspect {
-    name: String,
-    identifier: ocx_oci::PackageRef,
-    body: Body,
-}
-
-enum Body {
-    /// Default mode over an image index: its platform children.
-    Candidates {
-        pinned: ocx_oci::PinnedPackageRef,
-        candidates: Vec<CandidateOut>,
-    },
-    /// A toolchain binding projected straight from `ocx.lock`, nothing resolved or fetched.
-    /// No `pinned`: the lock never records the index digest, so there is no single artifact to name.
-    Locked { candidates: Vec<CandidateOut> },
-    /// Default mode over a single manifest: `{ …, metadata, layers }`.
-    Manifest {
-        pinned: ocx_oci::PinnedPackageRef,
-        metadata: Metadata,
-        layers: Vec<Layer>,
-        closure: Option<ClosureOut>,
-    },
-    /// `--resolve`: `{ …, platform, metadata, layers, resolution }`.
-    Resolved {
-        pinned: ocx_oci::PinnedPackageRef,
-        platform: ocx_oci::Platform,
-        metadata: Metadata,
-        layers: Vec<Layer>,
-        resolution: Resolution,
-        closure: Option<ClosureOut>,
-    },
-}
-
-/// The dependency closure emitted with `--closure`. Everything nests under one
-/// object: `deps` (the transitive dependencies in transitive-closure order),
-/// `surface` (the interface + private projections), and interface-projection
-/// `conflicts`.
-#[derive(Serialize, schemars::JsonSchema)]
-struct ClosureOut {
-    /// Transitive dependencies in transitive-closure order (deps before
-    /// dependents). The inspected root is NOT listed here — it is named by the
-    /// top-level `identifier` and appears in each surface's attributions.
-    deps: Vec<ClosureDepOut>,
-    /// What would land on each axis if the root were installed.
-    surface: SurfacesOut,
-    /// Conditions on the interface projection that install would refuse.
-    conflicts: ConflictsOut,
-}
-
-/// One transitive dependency in the `--closure` object, in transitive-closure order.
-#[derive(Serialize, schemars::JsonSchema)]
-struct ClosureDepOut {
-    /// Short display name — the repository's final path segment (e.g.
-    /// `deps-mid`). The flat plain tree labels each dep by this.
-    name: String,
-    /// Always digest-pinned — a closure node is a resolved artifact, never a
-    /// tag. There is no separate `digest` key because this one already ends in
-    /// it.
-    identifier: PinnedPackageRef,
-    /// The visibility composed from the root down to this dependency.
-    // Set on every dep: the root, whose axis is undefined, is excluded from `deps`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    effective_visibility: Option<Visibility>,
-    /// Tri-state, mirrors `Bundle.binaries`: key absent = undeclared,
-    /// `Some(empty)` = publisher asserts zero interface executables.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    binaries: Option<Vec<String>>,
-    /// The dep's declared entrypoint names.
-    entrypoints: Vec<String>,
-    /// The dep's own declared integration namespace keys, lexicographically
-    /// ordered. Keys only — a closure node is not installed, so
-    /// `${installPath}` has no value and an interpolated payload would be a
-    /// half-truth. Always present, `[]` when the dep declares none: absent and
-    /// empty are the same state here (unlike `binaries`' tri-state).
-    integrations: Vec<String>,
-    /// The dep's own declared dependency edges (as authored) — lets a consumer
-    /// rebuild the DAG from the flat list.
-    dependencies: Vec<ClosureEdgeOut>,
-}
-
-/// A declared dependency edge (as authored) of one closure dependency.
-#[derive(Serialize, schemars::JsonSchema)]
-struct ClosureEdgeOut {
-    /// The dependency, digest-pinned.
-    identifier: PinnedPackageRef,
-    /// The visibility the edge declares.
-    visibility: Visibility,
-    /// The dependency's name as the edge declares it.
-    name: String,
-}
-
-/// The two symmetric surface projections of a closure — "what binaries /
-/// entrypoints / env keys would land, and on which axis, if this were
-/// installed", without installing.
-#[derive(Serialize, schemars::JsonSchema)]
-struct SurfacesOut {
-    /// Consumer-facing: what reaches someone installing the root.
-    interface: SurfaceOut,
-    /// Internal: what is visible on the package's own private axis. Public
-    /// entries appear in both surfaces (public crosses both axes).
-    private: SurfaceOut,
-}
-
-/// One projected surface — binaries/entrypoints/env/integrations admitted on
-/// a single axis.
-#[derive(Serialize, schemars::JsonSchema)]
-struct SurfaceOut {
-    /// Admitted `binaries` claims on this axis, attributed to their packages.
-    binaries: Vec<BinaryAttribution>,
-    /// Admitted `entrypoints` claims on this axis, attributed to their packages.
-    entrypoints: Vec<BinaryAttribution>,
-    /// Env keys each admitted node exposes on this axis, attributed to the
-    /// declaring package. Values are omitted — they are `${installPath}`-
-    /// templated and only concrete after install.
-    env: Vec<EnvVarAttribution>,
-    /// Integration namespace keys each admitted node declares, attributed to
-    /// the declaring package. Payload-free — a closure node is not installed,
-    /// so `${installPath}` has no value and the payload would be a half-truth,
-    /// the same reason `env` omits values.
-    integrations: Vec<NamespaceAttribution>,
-    /// `false` iff any admitted node has undeclared `binaries`
-    /// ("couldn't determine \u{2260} determined zero"). Entrypoints have no
-    /// such flag — the entrypoint map keys are always authoritative.
-    binaries_complete: bool,
-}
-
-/// One env key exposed on the interface surface, attributed to the package that
-/// declares it. No value: values are `${installPath}`-templated and only concrete after install.
-#[derive(Serialize, schemars::JsonSchema)]
-struct EnvVarAttribution {
-    /// The environment variable name.
-    key: String,
-    /// How the value combines with the variable's existing value.
-    kind: ModifierKind,
-    /// The declared separator for a `list`-kind entry; `None` for every other
-    /// kind. Skipped in JSON when `None`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    separator: Option<String>,
-    /// The declaring package.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    package: Option<String>,
-}
-
-impl EnvVarAttribution {
-    /// Projects admitted `(identifier, ClosureEnvVar)` pairs into the wire shape.
-    fn from_pairs(pairs: &[(ocx_oci::PinnedPackageRef, ClosureEnvVar)]) -> Vec<Self> {
-        pairs
-            .iter()
-            .map(|(identifier, var)| Self {
-                key: var.key.clone(),
-                kind: var.kind.clone(),
-                separator: var.separator.clone(),
-                package: Some(identifier.to_string()),
-            })
-            .collect()
-    }
-}
-
-// `namespace` matches the flat `ocx env` envelope's key: one concept, one spelling (`adr_package_integrations.md`).
-/// One integration namespace a closure node declares, attributed to the
-/// declaring package.
-///
-/// No `value`: the closure envelope is payload-free — a closure node is not
-/// installed, so `${installPath}` has no value.
-#[derive(Serialize, schemars::JsonSchema)]
-struct NamespaceAttribution {
-    /// The integration namespace key.
-    namespace: String,
-    /// The declaring package.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    package: Option<String>,
-}
-
-impl NamespaceAttribution {
-    /// Projects admitted `(identifier, namespace key)` pairs into the wire shape.
-    fn from_pairs(pairs: &[(ocx_oci::PinnedPackageRef, String)]) -> Vec<Self> {
-        pairs
-            .iter()
-            .map(|(identifier, namespace)| Self {
-                namespace: namespace.clone(),
-                package: Some(identifier.to_string()),
-            })
-            .collect()
-    }
-}
-
-/// Install/compose-gate conditions detected over the interface projection.
-/// Both arrays always present; empty means the surface is
-/// realizable. Inspect stays a view, not a gate — exit 0 either way.
-#[derive(Serialize, schemars::JsonSchema)]
-struct ConflictsOut {
-    /// Entrypoint names claimed by more than one package.
-    entrypoints: Vec<EntrypointConflictOut>,
-    /// Repositories resolved to more than one digest.
-    repositories: Vec<RepositoryConflictOut>,
-}
-
-/// Two or more interface-admitted closure nodes declare the same entrypoint
-/// name.
-#[derive(Serialize, schemars::JsonSchema)]
-struct EntrypointConflictOut {
-    /// The contested entrypoint name.
-    name: String,
-    /// Every package claiming it.
-    packages: Vec<String>,
-}
-
-/// One repository resolved to two or more distinct digests on the interface
-/// projection.
-#[derive(Serialize, schemars::JsonSchema)]
-struct RepositoryConflictOut {
-    /// The contested repository.
-    repository: String,
-    /// Every digest it resolved to.
-    digests: Vec<Digest>,
-}
-
-/// Projects a lib-level metadata closure into the wire shape: `deps`, both `surface` views and `conflicts`.
-fn project_closure(closure: InspectClosure) -> ClosureOut {
-    let InspectClosure {
-        nodes,
-        interface,
-        private,
-        conflicts,
-    } = closure;
-
-    ClosureOut {
-        // The root is not a dep: the top-level `identifier` already names it.
-        deps: nodes
-            .into_iter()
-            .filter(|node| !node.is_root)
-            .map(closure_dep_out)
-            .collect(),
-        surface: SurfacesOut {
-            interface: surface_out(interface),
-            private: surface_out(private),
-        },
-        conflicts: conflicts_out(conflicts),
-    }
-}
-
-fn surface_out(surface: Surface) -> SurfaceOut {
-    SurfaceOut {
-        binaries: BinaryAttribution::from_pairs(&surface.binaries),
-        entrypoints: BinaryAttribution::from_pairs(&surface.entrypoints),
-        env: EnvVarAttribution::from_pairs(&surface.env),
-        integrations: NamespaceAttribution::from_pairs(&surface.integrations),
-        binaries_complete: surface.binaries_complete,
-    }
-}
-
-fn closure_dep_out(node: ClosureNode) -> ClosureDepOut {
-    ClosureDepOut {
-        name: node.identifier.as_identifier().name().to_string(),
-        identifier: node.identifier,
-        effective_visibility: node.effective_visibility,
-        binaries: node
-            .binaries
-            .map(|binaries| binaries.iter().map(ToString::to_string).collect()),
-        entrypoints: node.entrypoints.iter().map(ToString::to_string).collect(),
-        integrations: node.integrations,
-        dependencies: node.dependencies.into_iter().map(closure_edge_out).collect(),
-    }
-}
-
-fn closure_edge_out(edge: ClosureEdge) -> ClosureEdgeOut {
-    ClosureEdgeOut {
-        identifier: edge.identifier,
-        visibility: edge.visibility,
-        name: edge.name.to_string(),
-    }
-}
-
-fn conflicts_out(conflicts: ClosureConflicts) -> ConflictsOut {
-    ConflictsOut {
-        entrypoints: conflicts
-            .entrypoints
-            .into_iter()
-            .map(|conflict| EntrypointConflictOut {
-                name: conflict.name.to_string(),
-                packages: conflict.packages.iter().map(ToString::to_string).collect(),
-            })
-            .collect(),
-        repositories: conflicts
-            .repositories
-            .into_iter()
-            .map(|conflict| RepositoryConflictOut {
-                repository: conflict.repository.to_string(),
-                digests: conflict.digests,
-            })
-            .collect(),
-    }
-}
-
-/// One platform child of an image index, or one locked platform leaf.
-#[derive(Serialize, schemars::JsonSchema)]
-struct CandidateOut {
-    /// The candidate manifest's digest.
-    digest: Digest,
-    /// This candidate as a pullable reference — the entry's identifier with
-    /// this child's digest attached. Emitted for the same reason the entry
-    /// carries `pinned_identifier`: splicing one by hand means knowing where
-    /// the tag goes relative to the digest.
-    // `pinned`, not `pinned_identifier`: a candidate has one digest, nothing to disambiguate.
-    pinned: PinnedPackageRef,
-    /// The platform the candidate serves.
-    platform: Platform,
-    /// Absent for a lock-projected candidate: `ocx.lock` records the leaf
-    /// digest per platform, not the descriptor that pointed at it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    media_type: Option<String>,
-    /// The candidate manifest's size; absent for a lock-projected candidate.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    size: Option<ByteSize>,
-}
-
-/// The OCI resolution chain for the selected platform. Carries only the walk
-/// (`index` → `manifest` → `config`); the platform-selected manifest's layers
-/// are rendered alongside the metadata, not inside the chain.
-#[derive(Serialize, schemars::JsonSchema)]
-struct Resolution {
-    /// The resolved artifact, digest-pinned.
-    pinned: PinnedPackageRef,
-    /// The blobs walked, in order: index when there is one, manifest, config.
-    chain: Vec<ChainOut>,
-}
-
-/// One blob in the resolution chain. Same descriptor surface as a layer
-/// (digest, media type, size) plus the OCI `role` so a consumer can tell
-/// the index from the manifest from the config without decoding digests.
-#[derive(Serialize, schemars::JsonSchema)]
-struct ChainOut {
-    /// The blob's digest.
-    digest: Digest,
-    /// What the blob is in the walk: `index`, `manifest` or `config`.
-    role: String,
-    /// The blob's media type.
-    media_type: String,
-    /// The blob's size; absent when it is unknown.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    size: Option<ByteSize>,
-}
-
-/// A single layer descriptor from the inspected manifest (default mode) or the
-/// platform-selected manifest (`--resolve`).
-#[derive(Serialize, schemars::JsonSchema)]
-struct Layer {
-    /// The layer's digest.
-    digest: Digest,
-    /// The layer's media type.
-    media_type: String,
-    /// The layer's size; absent when the descriptor records a negative one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    size: Option<ByteSize>,
-}
-
-impl Layer {
-    /// Projects raw OCI layer descriptors onto the report surface.
-    fn from_descriptors(descriptors: &[ocx_oci::Descriptor]) -> Result<Vec<Self>, DigestError> {
-        descriptors
-            .iter()
-            .map(|descriptor| {
-                Ok(Layer {
-                    digest: Digest::try_from(descriptor.digest.as_str())?,
-                    media_type: descriptor.media_type.clone(),
-                    size: byte_size(descriptor.size),
-                })
-            })
-            .collect()
-    }
-}
-
-/// A wire size from the manager, which reports an unknown one as negative.
-fn byte_size(size: i64) -> Option<ByteSize> {
-    u64::try_from(size).ok().map(ByteSize::from)
-}
-
 /// The plain rendering of a size.
 fn human_size(size: ByteSize) -> String {
     human_bytes(i64::try_from(size.get()).unwrap_or(i64::MAX))
 }
 
-impl PackageInspect {
-    /// Builds one report entry; `name` is how the caller addressed the package, `identifier` the
-    /// expanded request, and `platform` matters only under `--resolve`.
-    ///
-    /// # Errors
-    ///
-    /// A layer descriptor whose digest is not an OCI digest.
-    pub fn new(
-        name: String,
-        identifier: ocx_oci::PackageRef,
-        platform: ocx_oci::Platform,
-        result: InspectResult,
-    ) -> Result<Self, DigestError> {
-        Ok(match result {
-            InspectResult::Candidates { pinned, candidates } => Self {
-                name,
-                identifier,
-                body: Body::Candidates {
-                    candidates: candidates
-                        .into_iter()
-                        .map(|c| CandidateOut {
-                            digest: c.identifier.digest(),
-                            pinned: c.identifier,
-                            platform: c.platform,
-                            media_type: Some(c.media_type),
-                            size: byte_size(c.size),
-                        })
-                        .collect(),
-                    pinned,
-                },
-            },
-            InspectResult::Manifest {
-                pinned,
-                metadata,
-                layers,
-                closure,
-            } => Self {
-                name,
-                identifier,
-                body: Body::Manifest {
-                    pinned,
-                    metadata: metadata.into(),
-                    layers: Layer::from_descriptors(&layers)?,
-                    closure: closure.map(project_closure),
-                },
-            },
-            InspectResult::Resolved {
-                pinned,
-                metadata,
-                chain,
-                closure,
-            } => Self {
-                name,
-                identifier,
-                body: Body::Resolved {
-                    pinned,
-                    platform,
-                    metadata: metadata.into(),
-                    layers: Layer::from_descriptors(&chain.final_manifest.layers)?,
-                    resolution: Resolution::from_chain(&chain),
-                    closure: closure.map(project_closure),
-                },
-            },
-        })
-    }
-
-    /// Builds one entry straight from a locked toolchain binding (`ocx inspect` default mode): a pure
-    /// projection with no registry read and no pinned artifact.
-    ///
-    /// # Errors
-    ///
-    /// A platform key that is not a canonical platform string.
-    pub fn locked(
-        name: String,
-        identifier: ocx_oci::PackageRef,
-        platforms: &std::collections::BTreeMap<String, Digest>,
-    ) -> Result<Self, PlatformError> {
-        let candidates = platforms
-            .iter()
-            .map(|(platform, digest)| {
-                Ok(CandidateOut {
-                    digest: digest.clone(),
-                    pinned: PinnedPackageRef::pin(&identifier, digest.clone()),
-                    platform: platform.parse()?,
-                    media_type: None,
-                    size: None,
-                })
-            })
-            .collect::<Result<_, PlatformError>>()?;
-        Ok(Self {
-            name,
-            identifier,
-            body: Body::Locked { candidates },
-        })
-    }
-}
-
-impl Resolution {
-    fn from_chain(chain: &ResolvedChain) -> Self {
-        Self {
-            pinned: chain.pinned.clone(),
-            chain: chain
-                .chain
-                .iter()
-                .map(|blob| ChainOut {
-                    digest: blob.identifier.digest(),
-                    role: blob.role.to_string(),
-                    media_type: blob.media_type.clone(),
-                    size: byte_size(blob.size),
-                })
-                .collect(),
+/// The whole plain-format tree for this entry.
+fn inspect_tree(inspect: &PackageInspect) -> Node {
+    let sections = match &inspect.body {
+        Body::Candidates { candidates, .. } | Body::Locked { candidates } => vec![candidates_node(candidates)],
+        Body::Manifest {
+            metadata,
+            layers,
+            closure,
+            ..
+        } => {
+            let mut sections = vec![metadata_node(metadata), layers_node(layers)];
+            if let Some(closure) = closure {
+                sections.push(closure_node(closure));
+            }
+            sections
         }
-    }
-}
-
-impl PackageInspect {
-    /// The single artifact this entry pinned, digest attached so a consumer never splices one;
-    /// `None` for a lock projection, which selects nothing.
-    fn pinned_identifier(&self) -> Option<&ocx_oci::PinnedPackageRef> {
-        match &self.body {
-            Body::Candidates { pinned, .. } | Body::Manifest { pinned, .. } | Body::Resolved { pinned, .. } => {
-                Some(pinned)
+        Body::Resolved {
+            platform,
+            metadata,
+            layers,
+            resolution,
+            closure,
+            ..
+        } => {
+            let mut sections = vec![
+                metadata_node(metadata),
+                layers_node(layers),
+                resolution_node(resolution, platform),
+            ];
+            if let Some(closure) = closure {
+                sections.push(closure_node(closure));
             }
-            Body::Locked { .. } => None,
+            sections
         }
-    }
-
-    /// The identifier the plain tree roots at: the pinned one, else the declared one. A lock
-    /// projection roots at the declared identifier, or the tree drops the `:tag` the lock does not store.
-    fn root_identifier(&self) -> &ocx_oci::PackageRef {
-        self.pinned_identifier()
-            .map_or(&self.identifier, ocx_oci::PinnedPackageRef::as_identifier)
-    }
-
-    /// The whole plain-format tree for this entry.
-    fn tree(&self) -> Node {
-        let sections = match &self.body {
-            Body::Candidates { candidates, .. } | Body::Locked { candidates } => vec![candidates_node(candidates)],
-            Body::Manifest {
-                metadata,
-                layers,
-                closure,
-                ..
-            } => {
-                let mut sections = vec![metadata_node(metadata), layers_node(layers)];
-                if let Some(closure) = closure {
-                    sections.push(closure_node(closure));
-                }
-                sections
-            }
-            Body::Resolved {
-                platform,
-                metadata,
-                layers,
-                resolution,
-                closure,
-                ..
-            } => {
-                let mut sections = vec![
-                    metadata_node(metadata),
-                    layers_node(layers),
-                    resolution_node(resolution, platform),
-                ];
-                if let Some(closure) = closure {
-                    sections.push(closure_node(closure));
-                }
-                sections
-            }
-        };
-        Node::identifier_branch(self.root_identifier().clone(), sections)
-    }
-}
-
-impl Serialize for PackageInspect {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        // Keep `len` in step with the fields written below, per body shape.
-        let pinned = self.pinned_identifier();
-        let len = 2
-            + 2 * usize::from(pinned.is_some())
-            + match &self.body {
-                Body::Candidates { .. } | Body::Locked { .. } => 1,
-                Body::Manifest { closure, .. } => 2 + usize::from(closure.is_some()),
-                Body::Resolved { closure, .. } => 4 + usize::from(closure.is_some()),
-            };
-        let mut s = serializer.serialize_struct("PackageInspect", len)?;
-        s.serialize_field("name", &self.name)?;
-        s.serialize_field("identifier", &self.identifier)?;
-        if let Some(pinned) = pinned {
-            s.serialize_field("pinned_identifier", pinned)?;
-            s.serialize_field("pinned_digest", &pinned.digest())?;
-        }
-        match &self.body {
-            Body::Candidates { candidates, .. } | Body::Locked { candidates } => {
-                s.serialize_field("candidates", candidates)?;
-            }
-            Body::Manifest {
-                metadata,
-                layers,
-                closure,
-                ..
-            } => {
-                s.serialize_field("metadata", metadata)?;
-                s.serialize_field("layers", layers)?;
-                if let Some(closure) = closure {
-                    s.serialize_field("closure", closure)?;
-                }
-            }
-            Body::Resolved {
-                platform,
-                metadata,
-                layers,
-                resolution,
-                closure,
-                ..
-            } => {
-                s.serialize_field("platform", platform)?;
-                s.serialize_field("metadata", metadata)?;
-                s.serialize_field("layers", layers)?;
-                s.serialize_field("resolution", resolution)?;
-                if let Some(closure) = closure {
-                    s.serialize_field("closure", closure)?;
-                }
-            }
-        }
-        s.end()
-    }
+    };
+    Node::identifier_branch(inspect.root_identifier().clone(), sections)
 }
 
 /// A plain-text tree node; the JSON path uses the `Serialize` impls.
@@ -992,151 +416,14 @@ fn env_var_attribution_leaf(attribution: &EnvVarAttribution) -> Node {
     }
 }
 
-/// The report both inspect commands emit: `ocx package inspect` over identifiers, `ocx inspect` over `ocx.toml`.
-pub struct InspectReport {
-    /// Present only when the run selected a platform, so `-p` stays inert in default mode.
-    platform: Option<Platform>,
-    /// An array, not keyed by request: entry order is meaningful and JSON key order is not.
-    packages: Vec<PackageInspect>,
-    /// The composed project-tier environment in application order, empty when nothing applies.
-    /// Package-declared env sits per entry in `closure.surface.env`: its templates are concrete only
-    /// after install.
-    env: Vec<EnvEntry>,
-}
-
-impl InspectReport {
-    /// `platform` is `Some` only when the run selected one, or the report names a platform nothing resolved against.
-    pub fn new(platform: Option<&ocx_oci::Platform>, packages: Vec<PackageInspect>, env: Vec<EnvEntry>) -> Self {
-        Self {
-            platform: platform.cloned(),
-            packages,
-            env,
-        }
-    }
-
-    /// Whether the closure walk found any interface-projection conflict; true drives a non-zero exit,
-    /// since install would reject the set.
-    pub fn has_conflicts(&self) -> bool {
-        self.packages.iter().any(|package| {
-            let closure = match &package.body {
-                Body::Candidates { .. } | Body::Locked { .. } => None,
-                Body::Manifest { closure, .. } | Body::Resolved { closure, .. } => closure.as_ref(),
-            };
-            closure.is_some_and(|closure| {
-                !closure.conflicts.entrypoints.is_empty() || !closure.conflicts.repositories.is_empty()
-            })
-        })
-    }
-}
-
-impl Serialize for InspectReport {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut s = serializer.serialize_struct("InspectReport", 2 + usize::from(self.platform.is_some()))?;
-        if let Some(platform) = &self.platform {
-            s.serialize_field("platform", platform)?;
-        }
-        s.serialize_field("packages", &self.packages)?;
-        s.serialize_field("env", &self.env)?;
-        s.end()
-    }
-}
-
 impl Printable for InspectReport {
     const SCHEMA_VERSION: u32 = 1;
     const ROOT: &'static str = "InspectReport";
 
     fn print_plain(&self, data: &DataInterface) {
         for inspect in &self.packages {
-            data.print_tree(&inspect.tree());
+            data.print_tree(&inspect_tree(inspect));
         }
-    }
-}
-
-/// A `$ref` or inline schema with a description beside it.
-fn described(mut schema: schemars::Schema, description: &str) -> schemars::Schema {
-    schema.insert("description".to_owned(), description.into());
-    schema
-}
-
-// Hand-written: both `Serialize` impls build their field list at run time.
-impl schemars::JsonSchema for InspectReport {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        "InspectReport".into()
-    }
-
-    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({
-            "type": "object",
-            "description": "The report `ocx inspect` and `ocx package inspect` emit.",
-            "properties": {
-                "platform": described(
-                    generator.subschema_for::<Platform>(),
-                    "The platform the run selected; absent when it selected none.",
-                ),
-                "packages": described(
-                    generator.subschema_for::<Vec<PackageInspect>>(),
-                    "One entry per inspected package, in request order.",
-                ),
-                "env": described(
-                    generator.subschema_for::<Vec<EnvEntry>>(),
-                    "The composed project-tier environment in application order; empty when nothing applies.",
-                ),
-            },
-            "required": ["packages", "env"],
-        })
-    }
-}
-
-impl schemars::JsonSchema for PackageInspect {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        "PackageInspect".into()
-    }
-
-    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({
-            "type": "object",
-            "description": "One inspected package. `pinned_identifier` and `pinned_digest` appear together, \
-        only when the entry pinned one artifact. The other keys come from one shape: `candidates` (an image \
-        index or an `ocx.lock` binding), `metadata` + `layers` (a manifest), or `platform` + `metadata` + \
-        `layers` + `resolution` (a resolved package); `closure` joins the last two under `--closure`.",
-            "properties": {
-                "name": {"type": "string", "description": "The package as the caller addressed it."},
-                "identifier": described(
-                    generator.subschema_for::<ocx_oci::PackageRef>(),
-                    "The expanded request.",
-                ),
-                "pinned_identifier": described(
-                    generator.subschema_for::<PinnedPackageRef>(),
-                    "The one artifact this entry pinned.",
-                ),
-                "pinned_digest": described(
-                    generator.subschema_for::<Digest>(),
-                    "The digest of `pinned_identifier`.",
-                ),
-                "candidates": described(
-                    generator.subschema_for::<Vec<CandidateOut>>(),
-                    "The platform children of an image index, or the platforms an `ocx.lock` binding pins.",
-                ),
-                "platform": described(
-                    generator.subschema_for::<Platform>(),
-                    "The platform `--resolve` selected.",
-                ),
-                "metadata": described(generator.subschema_for::<Metadata>(), "The package metadata."),
-                "layers": described(
-                    generator.subschema_for::<Vec<Layer>>(),
-                    "The selected manifest's layers, in order.",
-                ),
-                "resolution": described(
-                    generator.subschema_for::<Resolution>(),
-                    "The resolution walk `--resolve` took.",
-                ),
-                "closure": described(
-                    generator.subschema_for::<ClosureOut>(),
-                    "The dependency closure `--closure` computed.",
-                ),
-            },
-            "required": ["name", "identifier"],
-        })
     }
 }
 
@@ -1144,13 +431,19 @@ impl schemars::JsonSchema for PackageInspect {
 mod tests {
     use std::collections::BTreeSet;
 
+    use ocx_oci::PinnedPackageRef;
     use ocx_package::metadata::{
         BinaryName, Entrypoints, ValidMetadata,
         bundle::{Bundle, Version},
         dependency::Dependencies,
         env::Env,
     };
-    use ocx_package_manager::{ClosureConflicts, ClosureNode, InspectClosure};
+    use ocx_package::report::{ConflictsOut, EntrypointConflictOut, RepositoryConflictOut};
+    use ocx_package_manager::report::{
+        binary_attributions, env_var_attributions, layers_from_descriptors, namespace_attributions, package_inspect,
+        package_inspect_locked,
+    };
+    use ocx_package_manager::{ClosureConflicts, ClosureEnvVar, ClosureNode, InspectClosure, InspectResult, Surface};
 
     use super::*;
 
@@ -1212,7 +505,7 @@ mod tests {
 
     // ── `--closure` projection: closure { deps, surface, conflicts } ─────────
     //
-    // The wire projection (`project_closure`) and the plain-render helpers
+    // The wire projection (`ocx_package_manager::report::closure_out`) and the plain-render helpers
     // (`closure_node`, `surface_node`) map a hand-built lib-level
     // [`InspectClosure`] into the nested `closure` object and its flat tree.
     // The interface-vs-private axis FILTERING is a lib concern (tested in
@@ -1250,6 +543,7 @@ mod tests {
             key: key.to_string(),
             kind,
             separator: None,
+            value: Some(format!("{key}-value")),
             visibility,
         }
     }
@@ -1261,6 +555,7 @@ mod tests {
             key: key.to_string(),
             kind: ModifierKind::List,
             separator: Some(separator.to_string()),
+            value: Some(format!("{key}-value")),
             visibility,
         }
     }
@@ -1354,7 +649,7 @@ mod tests {
             ("darwin/arm64".to_string(), ocx_oci::Digest::Sha256("b".repeat(64))),
         ]);
         let report =
-            PackageInspect::locked("toolchain".into(), test_identifier(), &platforms).expect("canonical platform keys");
+            package_inspect_locked("toolchain".into(), test_identifier(), &platforms).expect("canonical platform keys");
         let value = serde_json::to_value(&report).expect("PackageInspect always serializes");
 
         assert_eq!(value["name"], "toolchain", "the entry names itself by binding");
@@ -1387,7 +682,7 @@ mod tests {
         let platforms =
             std::collections::BTreeMap::from([("linux/amd64".to_string(), ocx_oci::Digest::Sha256("a".repeat(64)))]);
         let report =
-            PackageInspect::locked("toolchain".into(), test_identifier(), &platforms).expect("canonical platform keys");
+            package_inspect_locked("toolchain".into(), test_identifier(), &platforms).expect("canonical platform keys");
         let value = serde_json::to_value(&report).expect("PackageInspect always serializes");
         let object = value.as_object().expect("top-level JSON is an object");
 
@@ -1413,9 +708,9 @@ mod tests {
         let platforms =
             std::collections::BTreeMap::from([("linux/amd64".to_string(), ocx_oci::Digest::Sha256("a".repeat(64)))]);
         let report =
-            PackageInspect::locked("toolchain".into(), test_identifier(), &platforms).expect("canonical platform keys");
+            package_inspect_locked("toolchain".into(), test_identifier(), &platforms).expect("canonical platform keys");
 
-        let root = report.tree();
+        let root = inspect_tree(&report);
         assert_eq!(
             root.identifier.as_ref().map(ToString::to_string),
             Some("example.com/toolchain:1.0".to_string()),
@@ -1439,7 +734,7 @@ mod tests {
     #[test]
     fn resolved_plain_tree_roots_at_the_pinned_identifier() {
         let root = pinned("toolchain", 'a');
-        let report = PackageInspect::new(
+        let report = package_inspect(
             "toolchain".into(),
             test_identifier(),
             test_platform(),
@@ -1447,7 +742,7 @@ mod tests {
         )
         .expect("well-formed layer digests");
         assert_eq!(
-            report.tree().identifier.as_ref().map(ToString::to_string),
+            inspect_tree(&report).identifier.as_ref().map(ToString::to_string),
             Some(format!("example.com/toolchain@sha256:{}", "a".repeat(64))),
         );
     }
@@ -1460,7 +755,7 @@ mod tests {
     #[test]
     fn json_closure_key_absent_without_closure_flag() {
         let root = pinned("toolchain", 'a');
-        let report = PackageInspect::new(
+        let report = package_inspect(
             "test".into(),
             test_identifier(),
             test_platform(),
@@ -1489,7 +784,7 @@ mod tests {
             empty_surface(true),
             empty_surface(true),
         );
-        let report = PackageInspect::new(
+        let report = package_inspect(
             "test".into(),
             test_identifier(),
             test_platform(),
@@ -1540,7 +835,7 @@ mod tests {
             empty_surface(false),
             empty_surface(false),
         );
-        let report = PackageInspect::new(
+        let report = package_inspect(
             "test".into(),
             test_identifier(),
             test_platform(),
@@ -1581,7 +876,7 @@ mod tests {
             empty_surface(true),
             empty_surface(true),
         );
-        let report = PackageInspect::new(
+        let report = package_inspect(
             "test".into(),
             test_identifier(),
             test_platform(),
@@ -1605,7 +900,7 @@ mod tests {
     fn json_closure_surface_carries_interface_private_and_conflicts() {
         let root = pinned("root", 'a');
         let closure = closure_of(vec![root_node(root.clone())], empty_surface(true), empty_surface(true));
-        let report = PackageInspect::new(
+        let report = package_inspect(
             "test".into(),
             test_identifier(),
             test_platform(),
@@ -1645,7 +940,7 @@ mod tests {
             digest: "nope".to_string(),
             ..Default::default()
         };
-        assert!(Layer::from_descriptors(&[descriptor]).is_err());
+        assert!(layers_from_descriptors(&[descriptor]).is_err());
     }
 
     /// A surface `env` array projects each exposed env key with its modifier
@@ -1669,7 +964,7 @@ mod tests {
             interface,
             empty_surface(true),
         );
-        let report = PackageInspect::new(
+        let report = package_inspect(
             "test".into(),
             test_identifier(),
             test_platform(),
@@ -1708,7 +1003,7 @@ mod tests {
             true,
         );
         let closure = closure_of(vec![root_node(root.clone())], interface, empty_surface(true));
-        let report = PackageInspect::new(
+        let report = package_inspect(
             "test".into(),
             test_identifier(),
             test_platform(),
@@ -1750,7 +1045,7 @@ mod tests {
             ..empty_surface(true)
         };
         let closure = closure_of(vec![root_node(root.clone())], interface, empty_surface(true));
-        let report = PackageInspect::new(
+        let report = package_inspect(
             "test".into(),
             test_identifier(),
             test_platform(),
@@ -1795,7 +1090,7 @@ mod tests {
     fn json_closure_surface_integrations_present_as_empty_array() {
         let root = pinned("root", 'a');
         let closure = closure_of(vec![root_node(root.clone())], empty_surface(true), empty_surface(true));
-        let report = PackageInspect::new(
+        let report = package_inspect(
             "test".into(),
             test_identifier(),
             test_platform(),
@@ -1990,16 +1285,13 @@ mod tests {
     #[test]
     fn surface_node_renders_binaries_entrypoints_env_and_incomplete_note() {
         let surface = SurfaceOut {
-            binaries: BinaryAttribution::from_pairs(&[(pinned("cmake", 'a'), "cmake".to_string())]),
-            entrypoints: BinaryAttribution::from_pairs(&[(pinned("toolchain", 'b'), "cc".to_string())]),
-            env: EnvVarAttribution::from_pairs(&[(
+            binaries: binary_attributions(&[(pinned("cmake", 'a'), "cmake".to_string())]),
+            entrypoints: binary_attributions(&[(pinned("toolchain", 'b'), "cc".to_string())]),
+            env: env_var_attributions(&[(
                 pinned("cmake", 'a'),
                 env_var("CMAKE_ROOT", ModifierKind::Constant, Visibility::PUBLIC),
             )]),
-            integrations: NamespaceAttribution::from_pairs(&[(
-                pinned("cmake", 'a'),
-                "com.microsoft.vscode".to_string(),
-            )]),
+            integrations: namespace_attributions(&[(pinned("cmake", 'a'), "com.microsoft.vscode".to_string())]),
             binaries_complete: false,
         };
 
@@ -2040,9 +1332,9 @@ mod tests {
     #[test]
     fn surface_attribution_names_package_by_short_name() {
         let surface = SurfaceOut {
-            binaries: BinaryAttribution::from_pairs(&[(pinned("toolchain/cmake", 'a'), "cmake".to_string())]),
+            binaries: binary_attributions(&[(pinned("toolchain/cmake", 'a'), "cmake".to_string())]),
             entrypoints: vec![],
-            env: EnvVarAttribution::from_pairs(&[(
+            env: env_var_attributions(&[(
                 pinned("toolchain/cmake", 'a'),
                 env_var("CMAKE_ROOT", ModifierKind::Constant, Visibility::PUBLIC),
             )]),

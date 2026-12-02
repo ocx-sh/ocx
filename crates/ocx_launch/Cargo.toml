@@ -1,0 +1,29 @@
+[package]
+name = "ocx_launch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# The `.launch` sidecar wire types, the command lookup and the template core. This crate is linked by the
+# size-budgeted launcher, so it names no `ocx_*` crate and no async runtime; `which` is the one lookup both
+# `ocx exec` and the launcher share.
+serde.workspace = true
+serde_json.workspace = true
+which.workspace = true
+# Published-schema derive for the shared report rows; only `ocx_package` enables `schema`, so the launcher
+# build (`-p ocx_shim`) never links it.
+schemars = { workspace = true, optional = true }
+
+# The `O_NONBLOCK` open of a launch record, so a FIFO at the record path cannot hang a lookup. The launcher
+# already links `libc`.
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[features]
+schema = ["dep:schemars"]
+
+[lints]
+workspace = true
