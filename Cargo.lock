@@ -4130,7 +4130,7 @@ dependencies = [
 
 [[package]]
 name = "ocx"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4185,7 +4185,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_announce"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4221,7 +4221,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_config"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -4257,7 +4257,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_console"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "clap",
@@ -4277,7 +4277,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_env"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "libc",
  "ocx_exit",
@@ -4286,7 +4286,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_exit"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "ocx_exit_derive",
  "serde",
@@ -4295,7 +4295,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_exit_derive"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4304,7 +4304,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_index"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4331,7 +4331,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_launch"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "libc",
  "schemars 1.2.3",
@@ -4342,7 +4342,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_oci"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "async-compression",
  "async-trait",
@@ -4386,7 +4386,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_package"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4419,7 +4419,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_package_manager"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4469,7 +4469,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_project"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4504,7 +4504,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_python"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "ocx_oci",
  "ocx_package",
@@ -4524,7 +4524,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_schema"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "clap",
  "ocx",
@@ -4542,7 +4542,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_script"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "allocative",
  "anyhow",
@@ -4562,7 +4562,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_sdkgen"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "clap",
  "serde",
@@ -4574,7 +4574,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_setup"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "hex",
  "libc",
@@ -4606,7 +4606,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_shell"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "clap_builder",
@@ -4636,7 +4636,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_shim"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "dunce",
  "libc",
@@ -4648,7 +4648,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_sign"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4684,7 +4684,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_store"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "dunce",
  "filetime",
@@ -4707,7 +4707,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_telemetry"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "http",
@@ -4733,7 +4733,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_test_support"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "dunce",
  "libc",
@@ -4755,7 +4755,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_trust"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "log",
  "ocx_env",
@@ -4773,7 +4773,7 @@ dependencies = [
 
 [[package]]
 name = "ocx_util"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "bzip2",
