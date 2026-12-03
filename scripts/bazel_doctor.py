@@ -1014,6 +1014,117 @@ def check_bep_modes(
 
 
 # ---------------------------------------------------------------------------
+# Check 9 — output bases whose workspace is gone (`task bazel:gc` removes them)
+# ---------------------------------------------------------------------------
+
+#: The file Bazel writes into every output base; its text is the workspace path.
+BASE_MARKER = "DO_NOT_BUILD_HERE"
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Orphan:
+    base: Path
+    workspace: str
+    size: int
+
+
+def tree_size(path: Path) -> int:
+    """Bytes of every regular file under `path`; symlinks are not followed or counted."""
+    total = 0
+    for dirpath, _dirnames, filenames in os.walk(path, followlinks=False):
+        for name in filenames:
+            try:
+                total += (Path(dirpath) / name).lstat().st_size
+            except OSError:
+                continue
+    return total
+
+
+def find_orphans(roots: Iterable[Path]) -> list[Orphan]:
+    """The output bases under `roots` whose `DO_NOT_BUILD_HERE` names a path that is gone.
+
+    A base with no readable marker, or an empty one, is never an orphan: a base this cannot
+    attribute to a workspace is not this function's to judge.
+    """
+    orphans: list[Orphan] = []
+    for root in dict.fromkeys(roots):
+        if not root.is_dir():
+            continue
+        for base in sorted(root.iterdir()):
+            workspace = (read(base / BASE_MARKER) or "").strip()
+            if workspace and not os.path.exists(workspace):
+                orphans.append(Orphan(base, workspace, tree_size(base)))
+    return orphans
+
+
+def output_roots(home: Path, home_rc: str | None) -> list[Path]:
+    """Where this host's Bazel puts output bases: the `--output_user_root` the host rc sets and
+    Bazel's own default beside it."""
+    configured = rc_flag(rc_lines(home_rc or ""), "--output_user_root")
+    roots = [Path(os.path.expanduser(configured))] if configured else []
+    user = os.environ.get("USER") or os.environ.get("LOGNAME") or ""
+    roots.append(home / ".cache" / "bazel" / f"_bazel_{user}")
+    return roots
+
+
+def human_bytes(count: int) -> str:
+    size = float(count)
+    for unit in ("B", "KiB", "MiB", "GiB"):
+        if size < 1024:
+            return f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TiB"
+
+
+def check_orphans(orphans: Sequence[Orphan]) -> list[Check]:
+    title = "no output base left behind by a removed worktree"
+    if not orphans:
+        return [Check("orphan-bases-none", title, OK, "every output base names a workspace that exists")]
+    total = sum(orphan.size for orphan in orphans)
+    return [
+        Check(
+            "orphan-bases",
+            title,
+            WARN,
+            f"{len(orphans)} output base(s), {human_bytes(total)}, name a workspace that no longer "
+            f"exists: {', '.join(orphan.workspace for orphan in orphans[:3])}"
+            f"{' ...' if len(orphans) > 3 else ''}",
+            "task bazel:gc",
+        )
+    ]
+
+
+def make_writable(path: Path) -> None:
+    """`chmod -R u+w`: Bazel leaves an output base read-only, and removing a tree needs write on every directory."""
+    for dirpath, dirnames, filenames in os.walk(path, followlinks=False):
+        for name in [*dirnames, *filenames]:
+            entry = Path(dirpath) / name
+            if not entry.is_symlink():
+                entry.chmod(entry.stat().st_mode | 0o200)
+    path.chmod(path.stat().st_mode | 0o200)
+
+
+def collect_orphans(orphans: Sequence[Orphan], stream=None) -> int:
+    """Remove each orphan and say what went; a base that will not go is reported and the rest still run."""
+    stream = stream or sys.stdout
+    removed = freed = 0
+    status = 0
+    for orphan in orphans:
+        try:
+            make_writable(orphan.base)
+            shutil.rmtree(orphan.base)
+        except OSError as error:
+            print(f"kept {orphan.base}: {error}", file=sys.stderr)
+            status = 1
+            continue
+        removed += 1
+        freed += orphan.size
+        print(f"removed {orphan.base} ({human_bytes(orphan.size)}, workspace {orphan.workspace})", file=stream)
+    print(f"bazel gc: {removed} output base(s) removed, {human_bytes(freed)} freed", file=stream)
+    return status
+
+
+# ---------------------------------------------------------------------------
 # Host readings
 # ---------------------------------------------------------------------------
 
@@ -1097,6 +1208,7 @@ def gather(home: Path, repo: Path) -> list[Check]:
     checks += check_fonts(fc_list, families)
 
     checks += check_bep_modes(*bep_scan([repo, home / ".cache" / "ocx"]))
+    checks += check_orphans(find_orphans(output_roots(home, home_rc)))
     return checks
 
 
@@ -1545,6 +1657,11 @@ def build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--print-host-block", action="store_true", help="the ~/.bazelrc stanza")
     mode.add_argument("--write-host-block", action="store_true", help="write it, idempotently")
     mode.add_argument(
+        "--gc",
+        action="store_true",
+        help="remove the Bazel output bases whose workspace no longer exists",
+    )
+    mode.add_argument(
         "--set-reader-credential",
         action="store_true",
         help=f"read the {READER_USER} password from STDIN and write the header to ~/.bazelrc",
@@ -1571,6 +1688,9 @@ def main(argv: list[str] | None = None) -> int:
         rc_path.write_text(after, encoding="utf-8")
         print(f"{rc_path}: host block {'unchanged' if before == after else 'written'}")
         return 0
+
+    if args.gc:
+        return collect_orphans(find_orphans(output_roots(home, read(rc_path))))
 
     if args.set_reader_credential:
         password = sys.stdin.read().strip()
