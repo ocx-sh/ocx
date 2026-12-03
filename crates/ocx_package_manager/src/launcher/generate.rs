@@ -729,6 +729,30 @@ mod tests {
         assert_eq!(listing(&dest), ["cmake", "cmake.launch"]);
     }
 
+    /// An apostrophe and a double quote in the package root are written and read back by the launcher's decoder.
+    #[tokio::test]
+    async fn a_root_with_an_apostrophe_and_a_double_quote_round_trips_through_the_record() {
+        let tmp = tempdir().unwrap();
+        let dest = tmp.path().join("launchers");
+        let root = "/ocx/it's \"quoted\"/pkg";
+
+        super::generate_for(
+            std::path::Path::new(root),
+            &entries_for(&["cmake"]),
+            &dest,
+            host_blob(),
+            false,
+        )
+        .await
+        .expect("quotes are admissible");
+
+        let bytes = std::fs::read(dest.join("cmake.launch")).unwrap();
+        match LaunchRecord::decode(&bytes, false).expect("the launcher reads it") {
+            LaunchRecord::Package(record) => assert_eq!(record.package_root, root),
+            other => panic!("expected a package record, got {other:?}"),
+        }
+    }
+
     /// The record is the compact package record with the final package root, then one LF.
     #[tokio::test]
     async fn the_record_is_the_compact_package_record_with_the_package_root() {
@@ -1078,18 +1102,18 @@ mod tests {
     }
 
     /// `generate()` validates `pkg_root`'s text before any file is written: a launcher-unsafe character
-    /// (`'`, `%`, `"`, `\n`, `\r`, `\0`) is refused at the boundary, and nothing is created.
+    /// (`\n`, `\r`, `\0`) is refused at the boundary, and nothing is created.
     #[tokio::test]
     async fn generate_rejects_pkg_root_with_unsafe_character() {
         let tmp = tempdir().unwrap();
-        let pkg_root = tmp.path().join("pkg'with'quote");
+        let pkg_root = tmp.path().join("pkg\nwith\nbreak");
         let dest = pkg_root.join("launchers");
 
         let err = super::generate(&pkg_root, &entries_for(&["cmake"]), &dest)
             .await
             .expect_err("pkg_root with unsafe character must be rejected");
         match err {
-            crate::Error::LauncherUnsafeCharacter { character, .. } => assert_eq!(character, '\''),
+            crate::Error::LauncherUnsafeCharacter { character, .. } => assert_eq!(character, '\n'),
             other => panic!("expected LauncherUnsafeCharacter, got {other:?}"),
         }
         assert!(!dest.exists(), "nothing is written when the root is refused");

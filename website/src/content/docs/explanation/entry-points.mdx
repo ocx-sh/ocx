@@ -99,9 +99,9 @@ A launcher whose record expanded `current` on every invocation would drift the m
 </details>
 
 :::caution[Package roots a record cannot hold]
-A record holds the package root as a JSON string. The root must be an absolute path. It must not contain an apostrophe (`'`), a double quote (`"`), a newline, a carriage return or a NUL character. The same set applies to every other string OCX writes into a launcher.
+A record holds the package root as a JSON string. The root must be an absolute path. It must not contain a newline, a carriage return or a NUL character. The same set applies to every other string OCX writes into a launcher.
 
-A value with a refused character fails the write with exit code `65` (`DataError`) and the slug `launcher_unsafe_character`. The message names the character and the value. For an apostrophe or a quote, move `$OCX_HOME` to a directory whose absolute path has none.
+A value with a refused character fails the write with exit code `65` (`DataError`) and the slug `launcher_unsafe_character`. The message names the character and the value.
 
 A root that is not absolute fails the write with exit code `74`. Nothing is written in either case.
 
@@ -164,7 +164,7 @@ Launchers are the first OCX artifact whose correctness depends on the user's she
 
 The Unix launcher is the same native program as on every other platform, not a script. It needs no interpreter and no `sh` on the host. The launcher file is mode `0755`, so the write is complete with no follow-up `chmod` step.
 
-The launcher passes the package root to `ocx launcher exec` as one argument, so a path with a space reaches OCX unchanged. A path with an apostrophe is refused when the record is written, as described in the caution box under [How Launchers Work at Runtime](#runtime).
+The launcher passes the package root to `ocx launcher exec` as one argument, so a path with a space reaches OCX unchanged. A path with an apostrophe or a double quote reaches OCX unchanged too; only a line break or NUL byte is refused when the record is written, as described in the caution box under [How Launchers Work at Runtime](#runtime).
 
 ### Windows \{#windows\}
 

@@ -902,8 +902,6 @@ impl From<ocx_oci::media_type::UnsupportedMediaType> for Error {
 
 fn launcher_unsafe_hint(c: char) -> &'static str {
     match c {
-        '\'' => "a launch record does not take an apostrophe in a path; use a directory whose path has none",
-        '"' => "a launch record does not take a double quote in a path; use a directory whose path has none",
         '\n' | '\r' | '\0' => {
             "a launch record cannot hold a line break or NUL byte in a path; use a directory whose path has none"
         }
