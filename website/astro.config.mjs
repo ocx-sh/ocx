@@ -2,6 +2,7 @@
 // Pages live under src/content/docs; `@/` in an include names src/ (the theme's Markdown includes).
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 import starlight from '@astrojs/starlight';
 import ocxTheme from '@ocx-sh/theme/starlight';
@@ -38,6 +39,15 @@ export default defineConfig({
   // Starlight reads it before plugins run, so the theme checks it rather than sets it.
   trailingSlash: 'always',
   devToolbar: { enabled: false },
+  // Docs pages already take two simulated round trips of HTML, which still scores 100; a seventh render-blocking
+  // request (4 fonts, common, ec) queues one more (LCP ~1655 ms, performance 99). Component sheets under 2 KB gzip
+  // (Tabs, Terminal) inline instead. Replaces the theme's 750 B rule; fonts never inline.
+  vite: {
+    build: {
+      assetsInlineLimit: (file, content) =>
+        file.endsWith('.css') ? gzipSync(content).length < 2048 : file.endsWith('.woff2') ? false : undefined,
+    },
+  },
   integrations: [
     starlight({
       title: 'ocx',
