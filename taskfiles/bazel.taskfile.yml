@@ -94,6 +94,20 @@ tasks:
     dir: '{{.ROOT_DIR}}'
     cmd: python3 scripts/bazel_doctor.py --check
 
+  gc:
+    desc: Remove the Bazel output bases whose workspace (a removed worktree) no longer exists
+    summary: |
+      Each worktree gets its own output base, and removing the worktree leaves
+      it behind; 63 of them filled a disk once. A base's `DO_NOT_BUILD_HERE`
+      file names its workspace, and a base whose workspace path is gone is an
+      orphan. This `chmod -R u+w`s each one (Bazel leaves them read-only),
+      removes it, and prints every base and the bytes freed. A base whose
+      workspace still exists is never touched. Run by hand: nothing calls it,
+      and `bazel:doctor` reports the orphans and their size. Stop a Bazel
+      server started in a now-deleted workspace first.
+    dir: '{{.ROOT_DIR}}'
+    cmd: python3 scripts/bazel_doctor.py --gc
+
   pin:check:
     desc: Bazel pin authority — `.bazelversion` against the resolved binary, and the `rust-toolchain.toml` ↔ `MODULE.bazel` twin
     summary: |
