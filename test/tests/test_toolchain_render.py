@@ -252,8 +252,8 @@ def test_a_hostile_project_path_is_data_in_the_launch_record_and_never_runs(
 
 @pytest.mark.parametrize(
     ("name", "described"),
-    [("quo'te", "'"), ("new\nline", "\\n")],
-    ids=["apostrophe", "newline"],
+    [("new\nline", "\\n")],
+    ids=["newline"],
 )
 def test_a_project_path_carrying_a_launcher_unsafe_character_is_not_rendered(
     ocx: OcxRunner, tmp_path: Path, name: str, described: str
@@ -267,7 +267,7 @@ def test_a_project_path_carrying_a_launcher_unsafe_character_is_not_rendered(
     in it.
 
     RED: drop the launcher-safety check and observe a body emitted for a root
-    containing an apostrophe.
+    containing a line break.
     """
     project_dir = tmp_path / name
     try:

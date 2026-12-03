@@ -6,10 +6,9 @@
 /// Characters no string baked into a `NAME.launch` record may carry.
 ///
 /// `\n`, `\r` and `\0`: the record's own validation refuses a line break in a path field and a NUL in any string, so
-/// the launcher would exit 78 on a record that holds one. `'` and `"`: no reader of the record is broken by them today
-/// (JSON escapes both and the Windows launcher quotes every token of the child command line), so their refusal is a
-/// retained decision, not a consequence of the record format. Adding `%` or `\` would block real Windows install paths.
-const LAUNCHER_UNSAFE_CHARS: &[char] = &['\'', '"', '\n', '\r', '\0'];
+/// the launcher would exit 78 on a record that holds one. `'`, `"` and `%` are admissible: the record is JSON, which
+/// escapes the first two, and no reader of it expands `%`. Adding `\` would block real Windows install paths.
+const LAUNCHER_UNSAFE_CHARS: &[char] = &['\n', '\r', '\0'];
 
 /// A `String` proven free of the characters a launch record must not carry.
 #[derive(Debug, Clone)]
@@ -38,8 +37,8 @@ mod tests {
 
     #[test]
     fn launcher_safe_string_rejects_all_unsafe_characters() {
-        // The refused set is `' " \n \r \0`; `%` is not in it.
-        for unsafe_char in ['\'', '"', '\n', '\r', '\0'] {
+        // The refused set is `\n \r \0`.
+        for unsafe_char in ['\n', '\r', '\0'] {
             let input = format!("prefix{unsafe_char}suffix");
             let err = super::LauncherSafeString::new(input.clone())
                 .expect_err(&format!("must reject {unsafe_char:?} (input {input:?})"));
@@ -72,14 +71,14 @@ mod tests {
     }
 
     /// `%` is now accepted while the genuinely dangerous bytes stay rejected:
-    /// the amendment narrowed the set to `' " \n \r \0` only.
+    /// the set is `\n \r \0` only.
     #[test]
-    fn launcher_safe_string_accepts_percent_but_still_rejects_quote_and_control_bytes() {
+    fn launcher_safe_string_accepts_percent_but_still_rejects_control_bytes() {
         assert!(
             super::LauncherSafeString::new("path/with%percent").is_ok(),
             "`%` is admissible post-cutover (amendment §2)"
         );
-        for still_unsafe in ['\'', '"', '\n', '\r', '\0'] {
+        for still_unsafe in ['\n', '\r', '\0'] {
             assert!(
                 super::LauncherSafeString::new(format!("path{still_unsafe}x")).is_err(),
                 "{still_unsafe:?} must still be rejected (retained unsafe set)"
@@ -87,10 +86,15 @@ mod tests {
         }
     }
 
+    /// The record is JSON, which escapes both quote characters.
     #[test]
-    fn launcher_safe_string_rejects_double_quote_even_though_unix_tolerates_it() {
-        // One launcher is generated on every platform, so the constraint is the same on every host.
-        assert!(super::LauncherSafeString::new("/path/with\"dq").is_err());
+    fn launcher_safe_string_accepts_apostrophe_and_double_quote() {
+        for value in ["/path/with'ap", "/path/with\"dq", "/it's \"both\"/x"] {
+            assert_eq!(
+                super::LauncherSafeString::new(value).expect("admissible").as_str(),
+                value
+            );
+        }
     }
 
     #[test]

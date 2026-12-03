@@ -154,6 +154,20 @@ mod tests {
         assert_eq!(value["project_root"], root);
     }
 
+    /// An apostrophe and a double quote in a path survive writer -> record bytes -> the launcher's own decode.
+    #[test]
+    fn a_root_with_an_apostrophe_and_a_double_quote_round_trips() {
+        let root = "/w/it's \"quoted\"/proj";
+        let text = encoded(&project(root), None, false).expect("quotes are launcher-safe");
+        let decoded = ocx_launch::launch::LaunchRecord::decode(text.as_bytes(), false).expect("the launcher reads it");
+        match decoded {
+            ocx_launch::launch::LaunchRecord::Toolchain(record) => {
+                assert_eq!(record.project_root.as_deref(), Some(root));
+            }
+            other => panic!("expected a toolchain record, got {other:?}"),
+        }
+    }
+
     #[test]
     fn a_relative_project_root_is_refused() {
         assert!(matches!(
@@ -164,7 +178,7 @@ mod tests {
 
     #[test]
     fn a_launcher_unsafe_character_in_the_root_is_refused() {
-        for character in ['\'', '"', '\n', '\r', '\0'] {
+        for character in ['\n', '\r', '\0'] {
             let root = format!("/w/a{character}b");
             assert!(
                 matches!(
