@@ -122,24 +122,22 @@ def test_scenarios_values_are_scenario_subclasses() -> None:
 # ---------------------------------------------------------------------------
 # `dependencies` setup — UNCOVERED by existing suites; characterised here.
 #
-# The legacy `dependencies` SETUPS function pushes to FIXED repo names
-# (nodejs/bun/webapp, no per-test UUID isolation — unlike Scenario fixtures).
-# Running it concurrently across xdist workers collides on the same registry
-# repo+tag (registry:2 → HTTP 500). This is a pre-existing legacy property,
-# not changed here (Two Hats). The whole `dependencies` shape is therefore
+# The legacy `dependencies` SETUPS function pushes nodejs/bun/webapp under
+# the caller's prefix; the test passes `unique_repo` so concurrent workers and
+# a shared registry holding other platforms never collide. The whole `dependencies` shape is therefore
 # locked in ONE test (setup runs once, many asserts — DAMP) so the safety
 # net never invokes the fixed-repo cascade push more than once in parallel.
 # ---------------------------------------------------------------------------
 
 
-def test_dependencies_setup_characterization(ocx: OcxRunner, tmp_path: Path) -> None:
+def test_dependencies_setup_characterization(ocx: OcxRunner, tmp_path: Path, unique_repo: str) -> None:
     """Lock the full observable shape of the `dependencies` SETUPS function.
 
     Single test (one cascade push) deliberately: see module note above.
     """
     from src.runner import PackageInfo
 
-    result = SETUPS["dependencies"](ocx, tmp_path, prefix="")
+    result = SETUPS["dependencies"](ocx, tmp_path, prefix=f"{unique_repo}/")
     registry = ocx.registry
 
     # Dict keys.
