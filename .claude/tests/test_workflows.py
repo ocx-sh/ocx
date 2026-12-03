@@ -1321,6 +1321,9 @@ WRITE_AUTH = "${{ secrets.BAZEL_CACHE_WRITE_AUTH }}"
 #: The one gated form: `cross.yml` withholds the credential from a stamped build, the release bytes.
 STAMP_GATED_WRITE_AUTH = "${{ !inputs.stamp && secrets.BAZEL_CACHE_WRITE_AUTH || '' }}"
 RC_ACTION = ".github/actions/bazel-cache-rc"
+#: The one lane that publishes what it builds, so it never holds the write credential (#651): a pull-request lane
+#: could otherwise have written an entry the deploy build restores.
+READ_ONLY_CACHE_LANE = "deploy-docs.yml:build"
 TELEMETRY_SECRET = "OTEL_OTLP_AUTH"
 TELEMETRY_AUTH = "${{ secrets.OTEL_OTLP_AUTH }}"
 TELEMETRY_ACTION = ".github/actions/test-telemetry"
@@ -1665,14 +1668,16 @@ def _write_credential_findings(documents: list[tuple[str, dict]]) -> list[str]:
 
     "Exactly" means no event predicate, no fallback and no step-level `if:`: a gate would
     withhold the cache from lanes that should share it, and an `|| ''` is the shape a gate
-    takes. The one exception is `cross.yml`'s `STAMP_GATED_WRITE_AUTH`, which withholds it from
-    a stamped build only. The write secret is named only as a credential input or a by-name pass-through.
+    takes. The exceptions: `cross.yml`'s `STAMP_GATED_WRITE_AUTH`, which withholds it from a stamped
+    build only, and `deploy-docs.yml`'s build, which must pass the empty string (`READ_ONLY_CACHE_LANE`). The write secret is named only as a credential input or a by-name pass-through.
     """
     findings = []
     for where, _, job in _jobs(documents):
         for index, step in enumerate(job.get("steps") or []):
             auth = _cache_writer_auth(step)
             allowed = {WRITE_AUTH, STAMP_GATED_WRITE_AUTH} if where.startswith("cross.yml:") else {WRITE_AUTH}
+            if where.startswith(READ_ONLY_CACHE_LANE):
+                allowed = {""}
             if auth is not None and " ".join(auth.split()) not in allowed:
                 findings.append(f"{where}[{index}] passes {auth.strip()!r}, not `{WRITE_AUTH}`")
             if auth is not None and "if" in step:

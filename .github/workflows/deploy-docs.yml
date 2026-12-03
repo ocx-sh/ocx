@@ -40,12 +40,13 @@ jobs:
           # Toolchain from ocx.toml + ocx.lock, as in verify-basic.yml; the
           # object store stays uncached, as there.
           cache: false
-      # The build reaches schema generation, a Bazel build: it shares the cache
-      # like the verify lanes do.
+      # The build reaches schema generation, a Bazel build. This lane publishes what it builds, so it
+      # never holds the cache write credential (a pull-request lane could otherwise have poisoned an
+      # entry it restores); empty `write-auth` writes no rc and Bazel reads the cache without uploading.
       - name: Bazel cache credential
         uses: ./.github/actions/bazel-cache-rc
         with:
-          write-auth: ${{ secrets.BAZEL_CACHE_WRITE_AUTH }}
+          write-auth: ''
       - name: Build the site
         run: task website:build
       # Links, old URLs and the built-site tests, before anything uploads.
