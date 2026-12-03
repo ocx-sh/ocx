@@ -132,20 +132,22 @@ impl HardlinkIndex {
 }
 
 impl HardlinkIndex {
-    /// The staged names under `root` that a symbolic link still in `root` ends on.
+    /// The staged names under `root` that a symbolic link still in `root` ends on, matched by file identity.
+    ///
+    /// A path spelling is no key: a case-folding or normalising file system reaches one file by several spellings.
     fn reached_names(&self, root: &Path) -> Result<std::collections::HashSet<PathBuf>, FileError> {
-        let targets = super::vendor_symlinks::link_targets(root)?;
-        let canonical_root = dunce::canonicalize(root).map_err(|e| FileError::new(root, e))?;
+        let mut reached_ids = std::collections::HashSet::new();
+        for target in super::vendor_symlinks::link_targets(root)? {
+            reached_ids.insert(identity(&target).map_err(|e| FileError::new(&target, e))?.0);
+        }
         let names = self.names.lock().map_err(|_| poisoned(root))?;
-        Ok(names
-            .values()
-            .flatten()
-            .filter(|name| {
-                name.strip_prefix(root)
-                    .is_ok_and(|relative| targets.contains(&canonical_root.join(relative)))
-            })
-            .cloned()
-            .collect())
+        let mut reached = std::collections::HashSet::new();
+        for name in names.values().flatten() {
+            if reached_ids.contains(&identity(name).map_err(|e| FileError::new(name, e))?.0) {
+                reached.insert(name.clone());
+            }
+        }
+        Ok(reached)
     }
 }
 
@@ -425,6 +427,26 @@ mod tests {
         index.apply(&content, REL, VendorLinkMode::Skip).unwrap();
         assert!(!content.join("bin/to_b").exists() && !content.join("bin/b").exists());
         assert!(content.join("bin/a").is_file());
+    }
+
+    /// A name spelled differently from the path a link resolves to is still the file the link ends on.
+    #[tokio::test]
+    async fn a_link_reaching_a_name_by_another_spelling_keeps_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(tmp.path()).unwrap();
+        let (src, out) = (base.join("src"), base.join("out"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(out.join("bin/z")).unwrap();
+        std::fs::write(src.join("a"), b"two").unwrap();
+        std::fs::hard_link(src.join("a"), src.join("b")).unwrap();
+        std::fs::write(out.join("bin/a"), b"two").unwrap();
+        std::fs::write(out.join("bin/b"), b"two").unwrap();
+        std::os::unix::fs::symlink("b", out.join("bin/to_b")).unwrap();
+        let index = HardlinkIndex::default();
+        index.record(&src.join("a"), &out.join("bin/a")).unwrap();
+        index.record(&src.join("b"), &out.join("bin/z/../b")).unwrap();
+        index.apply(&out, REL, VendorLinkMode::Skip).unwrap();
+        assert_eq!(std::fs::read(out.join("bin/to_b")).unwrap(), b"two");
     }
 
     #[tokio::test]
