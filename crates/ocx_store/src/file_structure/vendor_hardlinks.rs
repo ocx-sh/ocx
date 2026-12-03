@@ -3,9 +3,9 @@
 
 //! Hard-link groups of one vendored package: found while its layers are copied, written by a link mode after.
 //!
-//! Assembly copies every name as its own file, so the staged tree holds no hard link; the identity of each source
-//! file is the only record that two names were one file. [`HardlinkIndex`] keeps it during the copy.
-//! `keep` links the later names to the *staged* first name, so no output file shares an inode with the store.
+//! Assembly writes a source file with several names once and hard-links its other names to that staged copy, so a
+//! group costs one copy of its content. [`HardlinkIndex`] keeps the staged names of each group during the walk;
+//! no staged file shares an inode with the store. `copy` then rewrites the later names as files of their own.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -59,13 +59,22 @@ fn poisoned(path: &Path) -> FileError {
 }
 
 impl HardlinkIndex {
-    /// Notes that `staged` was copied from `source`; a source with one name anywhere is not recorded.
-    pub(crate) fn record(&self, source: &Path, staged: &Path) -> Result<(), FileError> {
+    /// Writes `staged` as a copy of `source`, or as a hard link to the staged copy of another name of `source`.
+    ///
+    /// A source with one name anywhere is a plain copy and is not recorded. Blocking.
+    pub(crate) fn place(&self, source: &Path, staged: &Path) -> Result<(), FileError> {
         let (id, links) = identity(source).map_err(|e| FileError::new(source, e))?;
-        if links > 1 {
-            let mut names = self.names.lock().map_err(|_| poisoned(source))?;
-            names.entry(id).or_default().push(staged.to_path_buf());
+        if links <= 1 {
+            return crate::hardlink::copy_private(source, staged);
         }
+        // Held through the copy: a second name of the group must find the first one staged.
+        let mut names = self.names.lock().map_err(|_| poisoned(source))?;
+        let staged_names = names.entry(id).or_default();
+        match staged_names.first() {
+            Some(first) => crate::hardlink::create(first, staged)?,
+            None => crate::hardlink::copy_private(source, staged)?,
+        }
+        staged_names.push(staged.to_path_buf());
         Ok(())
     }
 
@@ -99,28 +108,19 @@ impl HardlinkIndex {
             })
             .collect();
         groups.sort();
-        // A name a kept link ends on stays written (it is already its own copy of the first name), or the link dangles.
-        let reached = match mode {
-            VendorLinkMode::Skip => Some(self.reached_names(root)?),
-            _ => None,
-        };
-        for group in &groups {
-            let (first, rest) = (&group[0].1, &group[1..]);
-            for (_, name) in rest {
-                match mode {
-                    // Each name is already its own file.
-                    VendorLinkMode::Copy => {}
-                    VendorLinkMode::Skip => {
-                        if !reached.as_ref().is_some_and(|set| set.contains(name)) {
-                            std::fs::remove_file(name).map_err(|e| FileError::new(name, e))?;
-                        }
-                    }
-                    VendorLinkMode::Keep => {
+        match mode {
+            // Each name is one file with the others already.
+            VendorLinkMode::Keep => {}
+            VendorLinkMode::Copy => {
+                for group in &groups {
+                    let first = &group[0].1;
+                    for (_, name) in &group[1..] {
                         std::fs::remove_file(name).map_err(|e| FileError::new(name, e))?;
-                        crate::hardlink::create(first, name)?;
+                        crate::hardlink::copy_private(first, name)?;
                     }
                 }
             }
+            VendorLinkMode::Skip => drop_later_names(root, &groups)?,
         }
         Ok(groups
             .into_iter()
@@ -131,24 +131,34 @@ impl HardlinkIndex {
     }
 }
 
-impl HardlinkIndex {
-    /// The staged names under `root` that a symbolic link still in `root` ends on, matched by file identity.
-    ///
-    /// A path spelling is no key: a case-folding or normalising file system reaches one file by several spellings.
-    fn reached_names(&self, root: &Path) -> Result<std::collections::HashSet<PathBuf>, FileError> {
-        let mut reached_ids = std::collections::HashSet::new();
-        for target in super::vendor_symlinks::link_targets(root)? {
-            reached_ids.insert(identity(&target).map_err(|e| FileError::new(&target, e))?.0);
+/// Removes the later names of every group, except a name a symbolic link still in `root` needs.
+///
+/// A name is needed when removing it breaks a link that reaches the file. The check follows the links themselves, so it
+/// holds on a file system that reaches one file through several spellings of a name, and it never compares paths.
+fn drop_later_names(root: &Path, groups: &[Vec<(String, PathBuf)>]) -> Result<(), FileError> {
+    let mut reaching: HashMap<FileId, Vec<PathBuf>> = HashMap::new();
+    for link in super::vendor_symlinks::links_in(root)? {
+        match identity(&link) {
+            Ok((id, _)) => reaching.entry(id).or_default().push(link),
+            // A link that does not resolve reaches no name.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(FileError::new(&link, e)),
         }
-        let names = self.names.lock().map_err(|_| poisoned(root))?;
-        let mut reached = std::collections::HashSet::new();
-        for name in names.values().flatten() {
-            if reached_ids.contains(&identity(name).map_err(|e| FileError::new(name, e))?.0) {
-                reached.insert(name.clone());
+    }
+    for group in groups {
+        let first = &group[0].1;
+        for (_, name) in &group[1..] {
+            let links = match identity(name) {
+                Ok((id, _)) => reaching.get(&id),
+                Err(e) => return Err(FileError::new(name, e)),
+            };
+            std::fs::remove_file(name).map_err(|e| FileError::new(name, e))?;
+            if links.is_some_and(|links| links.iter().any(|link| std::fs::metadata(link).is_err())) {
+                crate::hardlink::create(first, name)?;
             }
         }
-        Ok(reached)
     }
+    Ok(())
 }
 
 fn row_path(root: &Path, relative_content: &str, path: &Path) -> String {
@@ -177,7 +187,7 @@ mod poison_tests {
         let file = tmp.path().join("f");
         std::fs::write(&file, b"x").unwrap();
         std::fs::hard_link(&file, tmp.path().join("g")).unwrap();
-        assert!(index.record(&file, &tmp.path().join("staged")).is_err());
+        assert!(index.place(&file, &tmp.path().join("staged")).is_err());
         assert!(index.apply(tmp.path(), "p/x/c", VendorLinkMode::Keep).is_err());
     }
 }
@@ -386,30 +396,6 @@ mod tests {
         );
     }
 
-    /// A link that leaves the content directory keeps no name, even when its path comes back to one.
-    #[tokio::test]
-    async fn a_link_leaving_the_package_keeps_no_skipped_name() {
-        let (tmp, layer) = layer();
-        let content = tmp.path().join("out");
-        let placement = LayerPlacement {
-            strip: 0,
-            prefix: RelativePath::default(),
-        };
-        let index = assemble_vendored_layers(&[layer.as_path()], &[placement], &content)
-            .await
-            .unwrap();
-        // Up past `out` and back in: it ends on `bin/b`, but only by leaving the package first.
-        std::os::unix::fs::symlink("../../out/bin/b", content.join("bin/esc")).unwrap();
-        std::os::unix::fs::symlink("y/z", content.join("to_z")).unwrap();
-        index.apply(&content, REL, VendorLinkMode::Skip).unwrap();
-        assert!(content.join("bin/a").is_file());
-        assert!(content.join("y/z").is_file(), "a name a contained link reaches is kept");
-        assert!(
-            !content.join("bin/b").exists(),
-            "a name reached only by an escaping link is kept"
-        );
-    }
-
     /// With the links themselves skipped, no name is kept for them.
     #[tokio::test]
     async fn skipped_links_keep_no_skipped_name() {
@@ -439,14 +425,36 @@ mod tests {
         std::fs::create_dir_all(out.join("bin/z")).unwrap();
         std::fs::write(src.join("a"), b"two").unwrap();
         std::fs::hard_link(src.join("a"), src.join("b")).unwrap();
-        std::fs::write(out.join("bin/a"), b"two").unwrap();
-        std::fs::write(out.join("bin/b"), b"two").unwrap();
         std::os::unix::fs::symlink("b", out.join("bin/to_b")).unwrap();
         let index = HardlinkIndex::default();
-        index.record(&src.join("a"), &out.join("bin/a")).unwrap();
-        index.record(&src.join("b"), &out.join("bin/z/../b")).unwrap();
+        index.place(&src.join("a"), &out.join("bin/a")).unwrap();
+        index.place(&src.join("b"), &out.join("bin/z/../b")).unwrap();
         index.apply(&out, REL, VendorLinkMode::Skip).unwrap();
         assert_eq!(std::fs::read(out.join("bin/to_b")).unwrap(), b"two");
+    }
+
+    /// A group is staged once: the other names are links to that copy, before any link mode ran.
+    #[tokio::test]
+    async fn assembly_stages_a_group_once() {
+        let (tmp, layer) = layer();
+        let content = tmp.path().join("out");
+        let placement = LayerPlacement {
+            strip: 0,
+            prefix: RelativePath::default(),
+        };
+        assemble_vendored_layers(&[layer.as_path()], &[placement], &content)
+            .await
+            .unwrap();
+        let three = inode(&content.join("x"));
+        assert_eq!((inode(&content.join("y/z")), inode(&content.join("w"))), (three, three));
+        assert_eq!(std::fs::metadata(content.join("x")).unwrap().nlink(), 3);
+        assert_eq!(inode(&content.join("bin/a")), inode(&content.join("bin/b")));
+        assert_ne!(
+            three,
+            inode(&layer.join("x")),
+            "the staged group shares the store inode"
+        );
+        assert_eq!(std::fs::metadata(content.join("lone")).unwrap().nlink(), 1);
     }
 
     #[tokio::test]

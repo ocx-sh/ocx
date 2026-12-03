@@ -162,8 +162,8 @@ pub async fn assemble_from_layers_with_layouts(
     assemble_with_index(sources, placements, dest_content, link_mode, None).await
 }
 
-/// Copies the layers into `dest_content`, every name its own file, and returns the groups of hard-linked names the
-/// layers held inside this one package.
+/// Copies the layers into `dest_content`, a file with several names once and its other names as hard links to that
+/// copy, and returns the groups of hard-linked names the layers held inside this one package.
 ///
 /// The caller applies a hard-link mode with [`HardlinkIndex::apply`] once the package's symbolic links are checked.
 ///
@@ -629,12 +629,9 @@ async fn process_directory(req: SpawnRequest, ctx: WalkContext) -> Result<Assemb
                         LinkMode::Copy => {
                             let (source, dest) = (contributor.src_path.clone(), dest_path.clone());
                             let index = index.clone();
-                            tokio::task::spawn_blocking(move || {
-                                link_mode.place_in_existing_parent(&source, &dest)?;
-                                match index {
-                                    Some(index) => index.record(&source, &dest),
-                                    None => Ok(()),
-                                }
+                            tokio::task::spawn_blocking(move || match index {
+                                Some(index) => index.place(&source, &dest),
+                                None => link_mode.place_in_existing_parent(&source, &dest),
                             })
                             .await
                             .map_err(|e| file_error(&dest_path, std::io::Error::other(e)))??;

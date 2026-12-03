@@ -100,24 +100,11 @@ pub fn apply_symlink_mode(
     Ok(rows)
 }
 
-/// The physical paths, below the canonical `content_dir`, that the symbolic links still in it end on.
-///
-/// A link that no longer resolves was refused by [`apply_symlink_mode`] earlier, so it adds nothing here.
-pub(super) fn link_targets(content_dir: &Path) -> Result<BTreeSet<PathBuf>, FileError> {
-    let root = dunce::canonicalize(content_dir).map_err(|e| FileError::new(content_dir, e))?;
+/// The symbolic links still in `content_dir`, none followed.
+pub(super) fn links_in(content_dir: &Path) -> Result<Vec<PathBuf>, FileError> {
     let mut scan = Scan::default();
-    scan_tree(&root, &mut scan)?;
-    let mut targets = BTreeSet::new();
-    for link in &scan.links {
-        match resolve_inside(&root, link) {
-            Ok(target) => {
-                targets.insert(target);
-            }
-            Err(Unresolved::Io(error)) => return Err(error),
-            Err(Unresolved::Dangles | Unresolved::Escapes | Unresolved::Loops) => {}
-        }
-    }
-    Ok(targets)
+    scan_tree(content_dir, &mut scan)?;
+    Ok(scan.links)
 }
 
 /// `path` below `root`, `/`-separated.
