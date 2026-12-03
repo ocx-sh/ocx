@@ -1333,6 +1333,8 @@ class TestAiConfigOverhaulPhase2:
         # takes a password the user types — so the skill is reachable by name
         # and never by inference from a prompt that merely mentions Bazel.
         "init-bazel-config": True,
+        # Creates a branch, pushes it and opens a pull request — by name only.
+        "sweep-issues": True,
         # Pure analysis / advisory — auto-invocation safe
         "builder": False,
         "code-check": False,

@@ -186,6 +186,7 @@ Exempt from overlap detection (intended broad coupling):
 | Root-causing a bug ticket (read-only verdict, evidence, size) | `rca` |
 | Assessing a feature request before planning | `assess` |
 | Planning a fix from a bug ticket (RCA → regression-test-first plan) | `fix` |
+| Clearing many small open issues at once (triage → owner rulings → one commit per issue → one pull request) | `sweep-issues` |
 | Implementation / debugging | `builder` |
 | Standing a Bazel build up on a new machine | `init-bazel-config` (the same checks as `task bazel:doctor`, plus the prompts) |
 | Test strategy | `qa-engineer` |
