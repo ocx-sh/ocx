@@ -86,7 +86,7 @@ pub struct ForgeCredentials {
     /// credential when one value is exported under both names.
     push_is_explicit: bool,
     /// Recorded here rather than re-read at the CLI, or a second `GITLAB_CI` reader
-    /// puts the credential-exemption table in `subsystem-cli.md` out of step with the code.
+    /// puts the table in the "Credential variables" section of `subsystem-cli.md` out of step with the code.
     in_gitlab_ci: bool,
     /// Only when every segment is a legal forge path segment.
     publishing_project: Option<String>,

@@ -4,7 +4,7 @@
 
 Each test is one scenario; a passing one stays as a regression test. Sentinel values are
 dash-joined, never token-shaped. Values are recorded verbatim; only ocx's
-four credentials and `OCX_AUTH_*` are never recorded. Shell-hook shells, tmux and Windows cases
+five credentials and `OCX_AUTH_*` are never recorded. Shell-hook shells, tmux and Windows cases
 live in the other hardening modules.
 """
 
@@ -184,13 +184,18 @@ _CREDENTIALS = (
     "OCX_KEY_PASSWORD",
     "OCX_SIGNING_KEY",
     "OCX_ANNOUNCE_GIT_TOKEN",
+    "OCX_TELEMETRY_HEADERS",
 )
 
 
 def test_shell_state_report_shows_the_composed_literal_and_no_credential_value(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """The child's `shell state` lists a secret-named constant with its value, and never holds ocx's own credentials."""
+    """The child's `shell state` lists a secret-named constant with its value, and no ocx credential value.
+
+    A project row or `--env` naming an `OCX_*` key is refused at parse, so no credential can reach `applied`; the
+    check that carries weight is that none of the five caller-set values appears in the report or on stderr.
+    """
     credential_value = "fixture-credential-value"
     project = _project(ocx, tmp_path / "p", f'GITHUB_TOKEN = "{SENTINEL}"')
     env = {**ocx.env, **{name: credential_value for name in _CREDENTIALS}}
@@ -210,12 +215,13 @@ def test_shell_state_report_shows_the_composed_literal_and_no_credential_value(
         env=env,
     )
     assert result.returncode == 0, result.stderr
-    assert credential_value not in result.stdout + result.stderr
+    assert credential_value not in result.stdout + result.stderr, (
+        "a credential value reached the shell state report"
+    )
     applied = {r["key"]: r for r in json.loads(result.stdout)["env_state"]["applied"]}
     assert applied["GITHUB_TOKEN"]["value"] == SENTINEL, applied["GITHUB_TOKEN"]
     assert "withheld" not in applied["GITHUB_TOKEN"], applied["GITHUB_TOKEN"]
     assert applied["DB_PASSWORD"]["value"] == SENTINEL, applied["DB_PASSWORD"]
-    assert not set(_CREDENTIALS) & set(applied), sorted(applied)
 
 
 def test_isolate_removes_a_recorded_secret_named_constant_and_keeps_a_changed_one(
@@ -442,11 +448,13 @@ def _plugin_run(
         "OCX_KEY_PASSWORD",
         "OCX_SIGNING_KEY",
         "OCX_ANNOUNCE_GIT_TOKEN",
+        "OCX_TELEMETRY_HEADERS",
     ],
 )
-def test_plugin_never_receives_a_bearer_credential(
+def test_plugin_receives_the_callers_credential_variable(
     ocx: OcxRunner, tmp_path: Path, credential: str
 ) -> None:
+    """A credential variable the caller set is in a dispatched plugin's environment."""
     directory = _plugin_dir(tmp_path, "ocx-names", NAMES_PLUGIN)
     result = _plugin_run(
         ocx,
@@ -457,7 +465,7 @@ def test_plugin_never_receives_a_bearer_credential(
     assert result.returncode == 0, result.stderr
     names = result.stdout.splitlines()
     assert "OCX_TOOLCHAIN_DIR" in names, "control: the listing sees a plain variable"
-    assert credential not in names
+    assert credential in names
 
 
 def test_plugin_receives_the_announce_token_and_toolchain_dir(
@@ -582,17 +590,35 @@ def _script_run(ocx, tmp_path, source: str, extra: dict[str, str] | None = None)
 
 
 @pytest.mark.parametrize("credential", ["OCX_IDENTITY_TOKEN", "OCX_SIGNING_KEY"])
-def test_script_child_never_sees_an_ambient_bearer_credential(
+def test_script_child_inherits_the_callers_credential_variable(
     ocx: OcxRunner, tmp_path: Path, registry: str, credential: str
 ) -> None:
+    """An `ocx.run` child with no overlay prints the value the caller set."""
     source = (
         'c = ocx.run("probe", "HARDENING_CONTROL", env={"HARDENING_CONTROL": "control-seen"})\n'
         'expect.true(c.stdout.strip() == "control-seen", msg="probe control not seen")\n'
         f'r = ocx.run("probe", "{credential}")\n'
-        'expect.true(r.stdout.strip() == "", msg="credential reached a script child")\n'
-        f'expect.true(ocx.env("{credential}") == None, msg="credential readable from the script")\n'
+        f'expect.true(r.stdout.strip() == "{SENTINEL}", msg="credential did not reach a script child")\n'
     )
     result = _script_run(ocx, tmp_path, source, extra={credential: SENTINEL})
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+
+
+@pytest.mark.parametrize("credential", ["OCX_IDENTITY_TOKEN", "OCX_SIGNING_KEY"])
+def test_script_cannot_read_a_credential_variable_with_ocx_env(
+    ocx: OcxRunner, tmp_path: Path, registry: str, credential: str
+) -> None:
+    """`ocx.env` never returns a credential variable's value to the script, yet still returns an ordinary one."""
+    source = (
+        'expect.true(ocx.env("HARDENING_CONTROL") == "control-seen", msg="ocx.env control not seen")\n'
+        f'expect.true(ocx.env("{credential}") == None, msg="credential readable from the script")\n'
+    )
+    result = _script_run(
+        ocx,
+        tmp_path,
+        source,
+        extra={credential: SENTINEL, "HARDENING_CONTROL": "control-seen"},
+    )
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
     assert SENTINEL not in result.stdout + result.stderr
 
@@ -611,7 +637,9 @@ def test_script_child_state_carries_no_ambient_secret(
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
 
 
-@pytest.mark.parametrize("key", ["OCX_HOME", "OCX_OFFLINE", "OCX_PROJECT"])
+@pytest.mark.parametrize(
+    "key", ["OCX_HOME", "OCX_OFFLINE", "OCX_PROJECT", "OCX_IDENTITY_TOKEN"]
+)
 def test_script_env_overlay_of_an_ocx_control_variable_is_refused_or_inert(
     ocx: OcxRunner, tmp_path: Path, registry: str, key: str
 ) -> None:

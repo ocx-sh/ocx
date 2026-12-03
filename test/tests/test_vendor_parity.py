@@ -152,8 +152,6 @@ def _parse_probe(stdout: str) -> tuple[list[str], dict[str, str]]:
     return args, env
 
 
-# Only `ocx exec` writes these; the launcher is specified not to (design § 4.2).
-_EXEC_ONLY = {"__OCX_ENV_STATE", "OCX_BINARY_PIN"}
 # Set by the probe's own shell, or by macOS for a process linked against CoreFoundation (`ocx exec`'s child
 # is one; the sh launcher's is not), not by the launcher or `ocx exec`.
 _SHELL_NOISE = {"_", "SHLVL", "OLDPWD", "__CF_USER_TEXT_ENCODING"}
@@ -932,20 +930,61 @@ def test_caller_variable_is_visible_in_the_child_as_under_ocx_exec(
     assert _child_env(via_launcher)["PARITY_CALLER"] == "visible"
 
 
+_CALLER_CREDENTIALS = {
+    "OCX_SIGNING_KEY": "parity-signing-key",
+    "OCX_KEY_PASSWORD": "parity-key-password",
+    "OCX_IDENTITY_TOKEN": "parity-identity-token",
+    "OCX_TELEMETRY_HEADERS": "x-parity=header",
+    "OCX_ANNOUNCE_GIT_TOKEN": "parity-git-token",
+}
+
+
 @posix_only
-def test_caller_credential_variable_is_absent_in_the_child_as_under_ocx_exec(
+def test_caller_credential_variables_reach_the_child_as_under_ocx_exec(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
+    """Every spawn path passes the caller's credential variables, with the caller's values."""
     pkg = _env_probe_package(ocx, unique_repo, tmp_path / "pkg", [])
     project, out = _vendored(ocx, tmp_path, {"probe": pkg})
-    # `OCX_SIGNING_KEY` is declared `propagation = Credential`: no child inherits it.
-    caller = {"OCX_SIGNING_KEY": "parity-secret", "PARITY_CALLER": "visible"}
 
-    via_exec, via_launcher = _both(ocx, project, out, "probe", env=caller)
+    via_exec, via_launcher = _both(ocx, project, out, "probe", env=_CALLER_CREDENTIALS)
 
     for result in (via_exec, via_launcher):
         child = _child_env(result)
-        assert child["PARITY_CALLER"] == "visible", (
-            "control: other caller variables pass"
-        )
-        assert "OCX_SIGNING_KEY" not in child, result.stdout
+        for name, value in _CALLER_CREDENTIALS.items():
+            assert child.get(name) == value, (name, result.stdout)
+
+
+@posix_only
+def test_vendored_launcher_passes_the_caller_binary_pin_and_no_env_state(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """The launcher keeps a caller's `OCX_BINARY_PIN` and unsets a caller's `__OCX_ENV_STATE`."""
+    pkg = _env_probe_package(ocx, unique_repo, tmp_path / "pkg", [])
+    project, out = _vendored(ocx, tmp_path, {"probe": pkg})
+    launcher = _launcher(out, "probe")
+    base = {k: v for k, v in ocx.env.items() if k != "OCX_BINARY_PIN"}
+
+    pinned = subprocess.run(
+        [str(launcher)],
+        cwd=project,
+        capture_output=True,
+        encoding="utf-8",
+        env={**base, "OCX_BINARY_PIN": "/some/ocx", "__OCX_ENV_STATE": "caller-state"},
+        stdin=subprocess.DEVNULL,
+        check=False,
+    )
+    unpinned = subprocess.run(
+        [str(launcher)],
+        cwd=project,
+        capture_output=True,
+        encoding="utf-8",
+        env=base,
+        stdin=subprocess.DEVNULL,
+        check=False,
+    )
+
+    child = _child_env(pinned)
+    assert child.get("OCX_BINARY_PIN") == "/some/ocx", pinned.stdout
+    assert "__OCX_ENV_STATE" not in child, pinned.stdout
+    assert "OCX_BINARY_PIN" not in _child_env(unpinned), unpinned.stdout

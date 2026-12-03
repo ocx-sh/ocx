@@ -121,11 +121,11 @@ The refused header-name list is intentionally minimal. It blocks framing, hop-by
 
 ## Keep tokens safe {#telemetry-tokens}
 
-Put a token in a config file where a file permission can protect it, and run `chmod 600` on a file that holds one. The `OCX_TELEMETRY_HEADERS` variable carries tokens too, but it is a credential: OCX removes it from the environment of every child process.
+Put a token in a config file where a file permission can protect it, and run `chmod 600` on a file that holds one. The `OCX_TELEMETRY_HEADERS` variable carries tokens too, but it is a credential: a child process inherits it from the caller, and OCX never writes it into its execution state or prints it. `ocx exec --clean` withholds it.
 
 The variable accepts the [secret reference forms][env-secret-references], such as `file://<path>`. A reference that cannot be resolved turns telemetry off for that run with one warning. The command's exit code does not change, and nothing is exported.
 
-A nested `ocx` armed only by environment therefore exports without that token. Under `ocx exec`, put the token in a config file, which the child still reads.
+A nested `ocx` inherits the variable. It sends the headers only when a `[telemetry].endpoint` in a config file names the destination.
 
 Headers sent to an `http://` endpoint that is not loopback travel in plaintext, and OCX prints one warning naming the header source. Use `https://` for anything that crosses a network you do not own.
 

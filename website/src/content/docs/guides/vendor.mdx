@@ -93,7 +93,7 @@ Start a tool by its launcher. The launcher finds the directory from its own path
 
 </ShellSession>
 
-The launcher runs with the caller's environment, minus the variables OCX treats as credentials or state. `ocx exec` strips the same ones. It writes nothing, so a read-only directory works.
+The launcher runs with the caller's environment minus `__OCX_ENV_STATE`, `__OCX_ENV_PWD` and `__OCX_ENV_STOOD_DOWN`. It passes the caller's `OCX_BINARY_PIN` and credential variables, like `OCX_SIGNING_KEY`. A launcher takes no flags, so unset a credential before starting it if the tool must not see it. It writes nothing, so a read-only directory works.
 
 One difference from `ocx exec` remains. A launcher does not apply the project's `[env]` or a group's `env` entries. The manifest reports them in its top-level `env` and nothing more, because a `path` value there is relative to the project root of the vendoring host.
 

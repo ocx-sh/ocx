@@ -95,7 +95,7 @@ pub enum Propagation {
     BinaryPin,
     /// Plumbing for one direct child (hook bookkeeping, a helper marker): removed at every projected spawn.
     HookLocal,
-    /// A `secret` that is removed at every spawn and never recorded.
+    /// A `secret` that no state record holds, in any form, and that is never printed.
     Credential,
 }
 
@@ -526,16 +526,16 @@ pub fn all() -> impl Iterator<Item = &'static EnvVar> {
     DECLARED.iter().copied()
 }
 
-/// The names a spawned child must not inherit: every [`Propagation::Credential`] declaration.
+/// The names no state record may hold: every [`Propagation::Credential`] declaration.
 ///
 /// A name belongs here when holding its value is enough to act as the operator (a token, a
-/// passphrase, a private key); configuration and policy do not. `Command::envs` only adds, so a
-/// spawn site inheriting the ambient environment must remove each name itself.
+/// passphrase, a private key); configuration and policy do not. The script host and the
+/// launcher-record writer also reserve these names. A child inherits them from the ambient
+/// environment; only `--clean` withholds them.
 ///
 /// Adding one, in the same change: declare it `secret, propagation = Credential` in `vars.rs`; if a sibling
-/// stays inherited, say why on both declarations; add its row to the credential table in
-/// `.claude/rules/subsystem-cli.md`; and state in `website/src/content/docs/reference/environment.md`
-/// that it is never forwarded to child processes.
+/// is recorded as a prior instead, say why on both declarations; and add its row to the table in the
+/// "Credential variables" section of `.claude/rules/subsystem-cli.md`.
 pub fn credential_keys() -> impl Iterator<Item = &'static str> {
     all()
         .filter(|var| var.propagation == Propagation::Credential)

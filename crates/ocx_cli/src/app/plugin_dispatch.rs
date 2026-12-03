@@ -4,11 +4,10 @@
 //! Git-style plugin dispatch: `ocx <name> args` runs `ocx-<name> args` from PATH, before
 //! `Context::try_init`. See `.claude/artifacts/adr_cli_plugin_pattern.md`.
 //!
-//! Plugins inherit the parent env like cargo/git plugins, minus bearer credentials, through the
-//! one child-environment projection in `Layer` mode with nothing composed. The dispatching
-//! parent's narrowing and root flags travel in `__OCX_ENV_STATE`, not as public `OCX_*`
-//! variables, so a plugin's own `ocx` child honours them. `ocx exec` and `ocx package exec` run
-//! with a composed env of their own.
+//! Plugins inherit the parent env like cargo/git plugins, through the one child-environment
+//! projection in `Layer` mode with nothing composed. The dispatching parent's narrowing and root
+//! flags travel in `__OCX_ENV_STATE`, not as public `OCX_*` variables, so a plugin's own `ocx`
+//! child honours them. `ocx exec` and `ocx package exec` run with a composed env of their own.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -105,8 +104,8 @@ fn rewrite_help_invocation(argv: Vec<OsString>) -> Vec<OsString> {
 }
 
 /// Builds the plugin command: the user args after the subcommand name (git style, not cargo's
-/// re-passed name), the ambient environment minus bearer credentials, and the execution state the
-/// plugin's own `ocx` children inherit.
+/// re-passed name), the ambient environment including the caller's credential variables, and the
+/// execution state the plugin's own `ocx` children inherit.
 #[expect(
     clippy::disallowed_types,
     reason = "git-style `ocx-<name>` plugin dispatch; an ocx extension, not a resolved package tool or a recording frame"
@@ -141,7 +140,7 @@ fn build_plugin_command(
     let mut cmd = tokio::process::Command::new(binary);
     // Re-passing the name (cargo style) makes a plain clap plugin reject it as an unknown subcommand.
     cmd.args(argv.get(1..).unwrap_or(&[]));
-    // The projection already removed every credential; clearing keeps the child to exactly that environment.
+    // Clearing keeps the child to exactly the projected environment; the caller's credentials ride along by design.
     cmd.env_clear().envs(child.env);
 
     Ok(cmd)
@@ -211,11 +210,10 @@ mod tests {
         assert_eq!(cmd.as_std().get_args().count(), 0);
     }
 
-    /// A plugin is third-party code launched with the ambient environment, so the one thing that
-    /// must not ride along is a bearer credential. The command runs on exactly the projected
-    /// environment (`env_clear`), and the projection holds none of them.
+    /// A plugin is a binary the caller put on `PATH`: it inherits each credential variable the
+    /// caller set, with the caller's value.
     #[test]
-    fn plugin_command_carries_no_credential_key() {
+    fn plugin_command_inherits_credential_variables() {
         let env = ocx_env::overrides::lock();
         let credentials: Vec<&'static ocx_env::EnvVar> = ocx_env::all()
             .filter(|var| var.propagation == ocx_env::Propagation::Credential)
@@ -229,17 +227,21 @@ mod tests {
         }
         let argv = osvec(&["mirror"]);
         let cmd = build_plugin_command(Path::new("/usr/bin/ocx-mirror"), &argv, &opts(), None).unwrap();
-        let carried: Vec<_> = cmd
+        let carried: std::collections::HashMap<_, _> = cmd
             .as_std()
             .get_envs()
-            .filter(|(_, value)| value.is_some())
-            .map(|(key, _)| key.to_string_lossy().into_owned())
+            .filter_map(|(key, value)| {
+                Some((
+                    key.to_string_lossy().into_owned(),
+                    value?.to_string_lossy().into_owned(),
+                ))
+            })
             .collect();
-        assert!(!carried.is_empty(), "the projected environment must not be empty");
         for credential in credentials {
-            assert!(
-                !carried.iter().any(|key| key == credential.name),
-                "{} reaches the plugin",
+            assert_eq!(
+                carried.get(credential.name).map(String::as_str),
+                Some("fixture-secret-value"),
+                "{} does not reach the plugin",
                 credential.name
             );
         }

@@ -596,3 +596,21 @@ Binding on the plan. Findings from the review panel (spec, architect, security, 
 | 2026-11-19 | hex-plan orchestrator | Amendment: plan-artifact review round 1, R-1…R-30; inline edits to D-3, D-5, D-12, D-18, D-21 |
 | 2026-11-19 | hex-execute review-fix pass | Amendment: (a) an unusable `[telemetry]` section warns only when the run asked for export (`OCX_TELEMETRY` truthy, merged `enabled = true`, or the invalid key is `enabled`), else off silently; narrows R-19 for the section row, the invalid switch still always warns. (b) The resource probe and the proxy host lookup run inside the export deadline; closes the proxy-lookup residual named in D-18 and risk "Exit stall" |
 | 2026-11-19 | owner decision | Amendment: the `OCX_CONFIG` list cap goes from 4 to 32 (D-20); `MAX_RECORDED_TIERS` becomes 3 + 32 + 1 = 36 and is derived from the cap. The 4/8 arithmetic above is superseded. No state version bump: a same-major older reader refuses a state with more than 8 tiers and falls back, reachable only by a list that was an error before |
+
+---
+
+## Amendment 2026-12-03 — child processes inherit OCX_TELEMETRY_HEADERS
+
+This section is appended. Nothing above it is rewritten. Where it disagrees with the text above, it wins. Decision record: [`.agents/discussions/exec-child-env-removals.md`](../../.agents/discussions/exec-child-env-removals.md) and [ocx-sh/ocx#801](https://github.com/ocx-sh/ocx/issues/801).
+
+The rule section D-3 points at is now titled "Credential variables" in `.claude/rules/subsystem-cli.md`.
+
+**Why.** The removal protected little. `OCX_AUTH_*`, `OCX_ANNOUNCE_TOKEN` and `GITHUB_TOKEN` already reach every child, and the removal silently broke nested signing, git announce and telemetry.
+
+**Change.** `OCX_TELEMETRY_HEADERS` stays `Propagation::Credential`: it is never recorded in `__OCX_ENV_STATE` in any form and never printed. It is no longer removed at spawn. A process started by `ocx` inherits it from the caller, like `OCX_AUTH_*`. `--clean` starts a child empty and withholds it.
+
+**Superseded.**
+
+- D-3 (:184): the parenthetical "removed at every spawn" and the Consequence sentence. A nested `ocx` armed only by environment now exports with the token. The docs no longer need to steer tokens to a config file.
+- :365 (D-21) and :435: `OCX_TELEMETRY_HEADERS` is not scrubbed at spawn. It is inherited like every other ambient variable.
+- R-13: the decision stays `Credential`, not `SecretInput`, for the never-recorded rule. Its consequence, "nested env-only arming loses the env token", is withdrawn.

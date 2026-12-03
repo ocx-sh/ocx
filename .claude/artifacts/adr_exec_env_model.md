@@ -53,7 +53,7 @@ The honest measure is what a contributor must decide, not how many variables exi
 
 | Task | Decisions today | Decisions after |
 |---|---|---|
-| Add a spawn path | Pick a start function (`Env::new`, `Env::clean`, `inherited_env`, `stacked_env`, `stacked_clean_env`; `env.rs:136-151`, `reconcile.rs:104-122`); fill the view fields the call site forwards; decide `set_forwarded_env`; decide credential scrubbing; decide `__OCX_EXEC_SCOPE` and `__OCX_LAUNCH_IDENTITIES`. Six decisions, none checked | Fill one `Spawn` value: mode, owner, replay, selection, or name an exemption; `composed_scope` is `None` except for `ocx exec`. Five decisions in one struct (mode, owner, replay, selection, or an exemption); `composed_scope` is fixed by the call site, not decided; the firewall test (C5) reds a spawn that skips it |
+| Add a spawn path | Pick a start function (`Env::new`, `Env::clean`, `inherited_env`, `stacked_env`, `stacked_clean_env`; `env.rs:136-151`, `reconcile.rs:104-122`); fill the view fields the call site forwards; decide `set_forwarded_env`; decide credential scrubbing; decide `__OCX_EXEC_SCOPE` and `__OCX_LAUNCH_IDENTITIES`. Six decisions, none checked | Fill one `Spawn` value: mode, owner, replay, selection, or name an exemption; `composed_scope` is `None` except for `ocx exec`. Five decisions in one struct (mode, owner, replay, selection, or an exemption); `composed_scope` is fixed by the call site, not decided; the firewall test (C5) reds a spawn that skips it (amended 2026-12-03, ocx-sh/ocx#801: no spawn removes a credential, so credential scrubbing is not a decision; `--clean` withholds them by starting empty) |
 | Add a resolution setting | Declare it `child = Forward`; add an `OcxConfigView` field (`env.rs:14-54`); add a `forward!` line (`env.rs:125-133`); fill it in `context.rs`. Forgetting the fill silently strips it (set-or-remove) | Declare it; add a `Policy` field with its class (narrowing, neutral, relaxing) and its parser; decide whether a root flag writes it. Three decisions; an exhaustive match over the field enum reds an unclassified field |
 
 | Rule set after this ADR | Count |
@@ -226,7 +226,7 @@ The dossier's Decisions stand except where code shows a wrong fact. Each revisio
 | R14 | "ocx itself never reads `OCX_BINARY_PIN`" | The Starlark host reads it from the composed base env (`crates/ocx_script/src/ocx_module.rs:284`) | Restated: ocx never reads the pin from its own process environment. Reading the child env it just built is allowed |
 | R15 | Contract: the compat gate passes with ledger entries | No baseline exists; removals before the first rotation are the baseline | No contract-ledger entries. `cli.json`, the sdkgen `env.rs` golden and the record schema golden change |
 | R16 | The generated SDK spawner uses the one projection | It is a template with no `ocx_*` dependency and scrubs user `OCX_*` (`crates/ocx_sdkgen/templates/rust/spawn.rs:36-66`) | A written spawn spec plus a conformance fixture (C12). Amended 2026-11-07 (D-45): the SDK strips nothing; child = parent snapshot, then the caller's pairs (a caller key replaces the parent entry of the same key), then `OCX_BINARY_PIN` written last |
-| R17 | Credential class = every `secret` declaration | `OCX_ANNOUNCE_TOKEN` is `secret` but deliberately inherited by plugins (`vars.rs:450`); `credential_keys()` is `Child::Scrub` only (`crates/ocx_env/src/lib.rs:375-387`) | Credential = `secret, child = Scrub`. Secret declarations without `Scrub` are class SecretInput: inherited, never recorded (C1) |
+| R17 | Credential class = every `secret` declaration | `OCX_ANNOUNCE_TOKEN` is `secret` but deliberately inherited by plugins (`vars.rs:450`); `credential_keys()` is `Child::Scrub` only (`crates/ocx_env/src/lib.rs:375-387`) | Credential = `secret, child = Scrub`. Secret declarations without `Scrub` are class SecretInput: inherited, never recorded (C1) (amended 2026-12-03, ocx-sh/ocx#801: `Credential` is still never recorded, but no spawn removes it; the five are inherited like `OCX_AUTH_*`, and `--clean` withholds them) |
 | R18 | "Every field set by its own flag" enters policy | `--no-verify` is one-shot on purpose (`context.rs:431-432`) | Only five root flags write policy, through a type that has no other fields (C2) |
 
 ### Other decisions this ADR takes
@@ -290,7 +290,7 @@ pub enum Propagation {
     State,         // `__OCX_ENV_STATE`: written by the projection; read by ocx and plugins
     BinaryPin,     // `OCX_BINARY_PIN`: written by the projection; generated files read it
     HookLocal,     // plumbing for one direct child (hook bookkeeping, helper marker): removed at every projected spawn
-    Credential,    // `secret, child = Scrub`: removed at every spawn, never recorded
+    Credential,    // `secret, child = Scrub`: never recorded, never printed (amended 2026-12-03, ocx-sh/ocx#801: no longer removed at spawn; inherited by every child)
 }
 ```
 
@@ -302,7 +302,7 @@ pub enum Propagation {
 | State | `__OCX_ENV_STATE` (`vars.rs:492`) | rewritten by the projection | rewritten | projection, hook, exporters |
 | BinaryPin | `OCX_BINARY_PIN` (`vars.rs:18`) | set (or removed when unknown) | set | projection |
 | HookLocal | `__OCX_ENV_PWD` (`vars.rs:497`); `__OCX_CREDENTIAL_HELPER` (`vars.rs:518`) until 0.7, deleted in 0.7 | removed | absent | elvish hook; the credential-helper spawn (C5) |
-| Credential | `secret, child = Scrub`: `vars.rs:422,431,441,459`; `credential_keys()` (`lib.rs:375-387`) | removed | absent | nobody |
+| Credential | `secret, child = Scrub`: `vars.rs:422,431,441,459`; `credential_keys()` (`lib.rs:375-387`) | inherited untouched (amended 2026-12-03, ocx-sh/ocx#801; was removed) | absent | nobody |
 
 **Shell-local hook values are not transported variables.** The hook keeps bookkeeping in unexported shell variables today (`__ocx_pwd`, `__ocx_yield`, `__ocx_grant`, `crates/ocx_shell/src/shell/hook.rs:156-177`). They never reach a child process, so they are outside this table and outside the two-variable rule. This ADR adds one more: the stood-down copy of the state (C7). A shell whose hook cannot keep an unexported variable across prompts keeps the value in a HookLocal variable instead, as elvish does with `__OCX_ENV_PWD` today (`hook.rs:537`).
 
@@ -619,7 +619,7 @@ Flattened into `ocx exec`, `ocx shell`, `ocx package exec`, `ocx package test`, 
 | Start env | `Env::new()` (`env.rs:136-144`) | `Env::new()`, then revert every recorded applied value, newest first | `Env::clean()` (`env.rs:146-151`) |
 | Revert rule | none | path and list: remove the element unless the record is `pre_existing`; constant: S-4 | none |
 | Public `OCX_*` | inherited untouched | inherited untouched | absent |
-| Credentials, HookLocal | removed | removed | absent |
+| Credentials, HookLocal | HookLocal removed; Credentials inherited untouched (amended 2026-12-03, ocx-sh/ocx#801; both were removed) | same | absent |
 | Composition | put in front: path `move_to_front` (`env.rs:162`), list `append_unique` (`env.rs:175`), constant replace; `pre_existing` set when the element was already present | same | same |
 | Priors captured against | the start env | the start env after revert | the clean start env, so every prior is `Unset` |
 | Header and `policy` written | C2 write rule | same | same, plus every ambient value and `h` |
@@ -960,7 +960,7 @@ Carried from the discussion's Verification section, corrected by the claim diff 
 - [ ] Codec versioning: an unknown payload field decodes; a higher minor decodes; a payload field-name golden reds a rename that has neither a major bump nor a serde alias (X-4); overflow rungs 1 to 3; rungs 1 and 2 keep `inherited_scopes`; a header-only value (rung 3) decodes `Readable` with the default payload and `truncated = PayloadDropped`, never `Unreadable` (RV-S2).
 - [ ] `PolicyInputs::env_slot`, one row per field and class: flag, received, ambient and their combinations; relaxing ambient beats received and yields one `Disagreement`; a local `OCX_NO_CONFIG_REFRESH=0` or `OCX_NO_UPDATE_CHECK=0` beats a received `true`; SYSTEM-locked insecure host and records dir clamp a received value.
 - [ ] `PolicyInputs::to_write`: a process run with `--no-verify` writes no `no_verify` into child policy; a received `no_verify` passes on; `to_write(Clean)` equals `env_slot`, so a received `no_verify` with a local `OCX_NO_VERIFY=0` writes `false`; `RootFlags` has exactly five fields (compile-time shape test).
-- [ ] Projection: a spawn retags session records inherited and coalesces (S-6, S-7); `ocx shell` tags Composed and Invocation; priors under Clean are `Unset`; a secret-named constant records its literal value; credentials and HookLocal removed; no public `OCX_*` written; `truncated` stays sticky after a rung-2 state is spawned under Layer and resets under Clean.
+- [ ] Projection: a spawn retags session records inherited and coalesces (S-6, S-7); `ocx shell` tags Composed and Invocation; priors under Clean are `Unset`; a secret-named constant records its literal value; credentials and HookLocal removed (amended 2026-12-03, ocx-sh/ocx#801: only HookLocal and State are removed; credentials pass); no public `OCX_*` written; `truncated` stays sticky after a rung-2 state is spawned under Layer and resets under Clean.
 - [ ] `inherited_scopes`: Layer writes the inherited list plus retagged session scopes plus `composed_scope`, distinct and canonical; Isolate and Clean write `composed_scope` only; the 17th scope drops the oldest.
 - [ ] Coalescing chain (X-2): `ocx exec` sets `JAVA_HOME=a`, the user sets `JAVA_HOME=u`, a nested `ocx exec` sets `b`. The two records stay separate; `--isolate` at the next depth restores `u` and keeps the older record (equality guard). Without the user change they merge into one record with the oldest prior.
 - [ ] Isolate: newest-first revert; the equality guard keeps a changed constant; a `pre_existing` `PATH` element survives; a withheld prior is kept and counted; a depth-2 chain restores the pre-ocx value.
@@ -1003,7 +1003,7 @@ Carried from the discussion's Verification section, corrected by the claim diff 
 - [ ] Format mismatch: a `1.` state gives exactly one warning and the exec proceeds; the hook stands down with one notice, never rewrites the value, stays silent on later prompts, and `unset __OCX_ENV_STATE` re-arms it.
 - [ ] Exporters under a `[patches]` tier: a launcher started from the exported `PATH` (and from a GitHub `$GITHUB_ENV`) matches patch rules by name; the exported state holds no applied records and no policy.
 - [ ] GitHub Actions: an exported state across composite-action steps and a step-level `env: PATH:` override; `--isolate` in that step removes nothing the step set.
-- [ ] Plugin dispatch: ambient `OCX_TOOLCHAIN_DIR` reaches the plugin; credentials do not; `OCX_ANNOUNCE_TOKEN` does.
+- [ ] Plugin dispatch: ambient `OCX_TOOLCHAIN_DIR` reaches the plugin; so do the credential variables and `OCX_ANNOUNCE_TOKEN` (amended 2026-12-03, ocx-sh/ocx#801).
 - [ ] Starlark: `ocx.run(env=...)` overriding `OCX_BINARY_PIN` or `__OCX_ENV_STATE` is refused; `ocx.env("__OCX_ENV_STATE")` is refused.
 - [ ] Self-update hand-off: the child does not inherit the old pin.
 - [ ] Overflow: a project near the cap gets rung 1 and one warning; `shell state` reports `truncated`; a spawn after rung 2 keeps `all_applied_dropped`.

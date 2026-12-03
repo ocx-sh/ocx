@@ -246,8 +246,8 @@ fn carry_system_root(env: &mut Env, ambient: &Env) {
 
 const SYSTEM_ROOT: &str = "SystemRoot";
 
-/// Removes what never reaches a child from the caller: credentials, hook-local bookkeeping and the
-/// received state, which [`project`] replaces with the one it encodes.
+/// Removes what never reaches a child from the caller: hook-local bookkeeping and the received
+/// state, which [`project`] replaces with the one it encodes.
 fn remove_unforwarded(env: &mut Env) {
     for key in unforwarded_keys() {
         env.remove(key);
@@ -256,7 +256,7 @@ fn remove_unforwarded(env: &mut Env) {
 
 /// The variables no child inherits from the caller; shared with the direct launcher's sidecar.
 pub(crate) fn unforwarded_keys() -> impl Iterator<Item = &'static str> {
-    [Propagation::Credential, Propagation::HookLocal, Propagation::State]
+    [Propagation::HookLocal, Propagation::State]
         .into_iter()
         .flat_map(ocx_env::keys_with)
 }

@@ -144,7 +144,7 @@ Each variable is declared in the [environment reference][environment-reference],
 | Variable | Role |
 |---|---|
 | [`OCX_TELEMETRY`][env-ocx-telemetry] | The switch. Arms on a truthy value, disables on a falsy or unrecognized one |
-| [`OCX_TELEMETRY_HEADERS`][env-ocx-telemetry-headers] | `name=value` pairs for the OCX destination, secret, removed from every child process |
+| [`OCX_TELEMETRY_HEADERS`][env-ocx-telemetry-headers] | `name=value` pairs for the OCX destination, secret, inherited by child processes and never written to execution state |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | The destination when no `[telemetry].endpoint` is set |
 | `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_LOGS_HEADERS` | Headers for those destinations |
 | `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_LOGS_TIMEOUT` | Timeout in whole milliseconds from 1 to 10000. Any other value falls back to 500 ms with one warning on an armed run |

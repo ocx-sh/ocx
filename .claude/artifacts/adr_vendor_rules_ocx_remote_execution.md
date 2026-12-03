@@ -389,3 +389,20 @@ This section is appended. Nothing above it is rewritten. Where it disagrees with
 **Dependencies named by a key (DE-49).** A dependency that a `${deps.NAME.installPath}` key names but the composition did not admit is listed in the record's `packages` after the composed packages, with no `env` rows. Without the row a value `ocx exec` resolves would be refused, and a row with no `env` rows leaves the grouping of `env` by package intact.
 
 **Cold-cache size (DE-52).** `resolution.chain[0].size`, the image index size, is absent from a cold-home resolve and present from a warm one, in `ocx package inspect` and in the manifest alike. The manifest equals the inspect report at equal cache state, so a comparison warms the index first. The behaviour predates this series and is a recorded finding, not a fix here.
+
+---
+
+## Amendment 2026-12-03: what a vendored launcher removes
+
+This section is appended. Nothing above it is rewritten. Where it disagrees with the text above, it wins. Decision record: [`.agents/discussions/exec-child-env-removals.md`](../../.agents/discussions/exec-child-env-removals.md) and [ocx-sh/ocx#801](https://github.com/ocx-sh/ocx/issues/801).
+
+**Why.** The removal protected little. `OCX_AUTH_*`, `OCX_ANNOUNCE_TOKEN` and `GITHUB_TOKEN` already reach every child, and the removal silently broke nested signing, git announce and telemetry.
+
+**Change.** A vendored launcher removes only `HookLocal` and `State` keys: `unset` is `ocx_env::keys_with(HookLocal, State)`, three names today. `Credential` variables pass through like `SecretInput`. `OCX_BINARY_PIN` is no longer in `unset`; `ocx exec` still writes it, the launcher never does.
+
+**Superseded.**
+
+- Line 31: `ocx exec` removes `Propagation::{HookLocal, State}` keys only.
+- R-3: the launcher strips `HookLocal` and `State` and passes `Credential` and `SecretInput` through. A tool that calls `ocx` keeps its signing, announce and telemetry credentials.
+- OQ-27: sidecar `unset` = `ocx_env::keys_with(HookLocal, State)`, with no pin.
+- Line 317 (Security): the child gets what `ocx exec` gives it. Credentials are inherited, a sidecar still holds no secret value, and the writer refuses a package `env` key naming a credential.

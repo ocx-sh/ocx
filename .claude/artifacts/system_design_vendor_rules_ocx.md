@@ -280,13 +280,13 @@ Key rules (writer refuses with 65, decoder with 78): non-empty, no `=`, no NUL; 
  "self": "l/cmake",
  "program": "@VENDOR_DIR@/p/1f2e3d4c5b6a7988/c/bin/cmake",
  "args": [],
- "unset": ["OCX_ANNOUNCE_GIT_TOKEN", "OCX_BINARY_PIN", "OCX_IDENTITY_TOKEN", "OCX_KEY_PASSWORD", "OCX_SIGNING_KEY", "OCX_TELEMETRY_HEADERS", "__OCX_ENV_STATE"],
+ "unset": ["__OCX_ENV_PWD", "__OCX_ENV_STATE", "__OCX_ENV_STOOD_DOWN"],
  "env": [
    {"key": "PATH", "value": "@VENDOR_DIR@/p/1f2e3d4c5b6a7988/c/bin", "kind": "path"},
    {"key": "CMAKE_ROOT", "value": "@VENDOR_DIR@/p/1f2e3d4c5b6a7988/c/share/cmake-3.31", "kind": "constant"}]}
 ```
 
-`unset` is `ocx_env::keys_with(Credential, HookLocal, State)` at build time plus `OCX_BINARY_PIN` (the example abridges the HookLocal keys). `SecretInput` variables are not listed (R-3). A registry test forbids a patterned name (one with a `{…}` placeholder) under `Credential`, `HookLocal` or `State`, so the list is always enumerable.
+`unset` is `ocx_env::keys_with(HookLocal, State)` at build time, with no pin (amended 2026-12-03, ocx-sh/ocx#801: was `Credential, HookLocal, State` plus `OCX_BINARY_PIN`; the example lists all three names). `Credential` and `SecretInput` variables are not listed (R-3). A registry test forbids a patterned name (one with a `{…}` placeholder) under `HookLocal`, `State` or `Credential`, so each enumerated class (`unset`, `credential_keys()`) stays a list of fixed names.
 
 ### 4.3 `VendorReport` (stdout, `--format json`), report root v1
 
@@ -471,7 +471,7 @@ Every check of the source's `## Verification` (lines 726-772) is a row; a row th
 | V-20 | Environments equal the `ocx env` report after token replacement (C-005) | ocx | the expected report with one entry mutated → fails | equal | ocx CI all three OS |
 | V-20b | Patches never reach the manifest (C-006) | ocx | the vendor lane bypassed in a test seam → a matching patch rule changes the manifest | byte-identical with and without the rule | ocx CI ubuntu |
 | V-21 | Vendored files equal the installed `content` in bytes, executable bit and link targets, with and without `--omit-links`; empty directories present on disk (C-007, C-011) | ocx | one byte flipped in the vendored copy → fails | passes | ocx CI all three OS |
-| V-22 | A child started through a vendored launcher sees the environment and argv `ocx exec` gives it, the caller's environment holding a package dir on `PATH`, a list element, a `Credential` and a `SecretInput` variable; the comparison excludes `__OCX_ENV_STATE` and `OCX_BINARY_PIN`, which only `ocx exec` writes (C-014, C-016, C-017) | ocx | launcher built with `unset` emptied → the credential reaches the child | equal | ocx CI all three OS |
+| V-22 | A child started through a vendored launcher sees the environment and argv `ocx exec` gives it, the caller's environment holding a package dir on `PATH`, a list element, a `Credential` and a `SecretInput` variable; the comparison excludes `__OCX_ENV_STATE` and `OCX_BINARY_PIN`, which only `ocx exec` writes (C-014, C-016, C-017) (amended 2026-12-03, ocx-sh/ocx#801: the `Credential` reaches the child through both) | ocx | launcher built with `unset` emptied → a `HookLocal` or `State` variable reaches the child | equal | ocx CI all three OS |
 | V-23 | (review/measure, no red) The plan names, for each step, the existing function it calls and adds no selection walk, assembly, composer or launcher writer | ocx | — | plan table complete | `/hex-plan` review |
 | V-24 | A vendored directory runs after it is moved, with no `ocx` on `PATH` | ocx | launcher with a root baked absolute (test seam) fails after `mv` | passes | ocx CI all three OS |
 | V-25 | rules_ocx reads no author env syntax: a package with an env template builds and the manifest holds only the token (C-010) | ocx + rules_ocx | a `${installPath}` left unresolved (test seam) → the scan finds `${` | no `${` in any value; rig build passes | ocx CI ubuntu; rig |

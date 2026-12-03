@@ -11,13 +11,13 @@ pub struct KeyOpt {
     /// Sign or verify with a key pair instead of keyless Sigstore.
     ///
     /// Takes a key reference, `[scheme://]<rest>`: a bare path or `file://` names
-    /// a file; `env://VAR` reads the key PEM from the variable `VAR` itself (it
-    /// holds the key, not a path), for a runner with no writable disk. Name it
-    /// `OCX_SIGNING_KEY` unless you have a reason not to: ocx strips that one from
-    /// every child process it spawns, while a name ocx does not know is inherited
-    /// by plugins and generated launchers. The `awskms`, `gcpkms`, `azurekms`,
-    /// `hashivault` and `k8s` schemes are recognised and rejected by name. Unset
-    /// means keyless; an encrypted key's password comes from `OCX_KEY_PASSWORD`.
+    /// a file; `env://VAR` reads the key PEM from the variable `VAR` (it holds the
+    /// key, not a path). Name it `OCX_SIGNING_KEY` unless you have a reason not
+    /// to: ocx keeps that variable out of its execution records and promises that
+    /// for no other name. Child processes inherit the variable either way. The
+    /// `awskms`, `gcpkms`, `azurekms`, `hashivault` and `k8s` schemes are
+    /// recognised and rejected by name. Unset means keyless; an encrypted key's
+    /// password comes from `OCX_KEY_PASSWORD`.
     #[clap(long = "key", value_name = "REF")]
     key: Option<String>,
 }

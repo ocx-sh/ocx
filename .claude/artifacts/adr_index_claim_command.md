@@ -2272,3 +2272,12 @@ applies to announce's tag resolution. `claim/error.rs`'s message-style arity ass
 Component contracts: C-007 (`claim::claim`, D-3/D-4 field rules), reusing C-003
 (`RootNameMismatch`/`RepositoryMismatch` exit classification) and C-006 (the orphan sweep). Plan:
 `.claude/artifacts/plan_issue_batch_477_494.md`, WP-5, decisions D-2/D-3/D-4, scenarios S-002/S-003.
+
+## Amendment (2026-12-03) — a child inherits `OCX_ANNOUNCE_GIT_TOKEN`
+
+ocx-sh/ocx#801. No spawn removes a credential variable, so `OCX_ANNOUNCE_GIT_TOKEN` reaches a
+child the same way `OCX_ANNOUNCE_TOKEN` does; only `--clean` withholds both. The name stays a
+credential key: it is never recorded in the execution state and never printed. This supersedes
+the "Inherited by ocx-spawned children?" cell for the variable, the paragraph on a credential
+scrubbed under one name and inherited under the other, and the fall-through note about an outer
+ocx that removed the variable.

@@ -31,7 +31,19 @@ pub async fn write_direct_launcher_for(
     windows: bool,
 ) -> Result<(), VendorError> {
     let mut sidecar = sidecar.clone();
-    // The launcher's environment is never the caller's: every credential and every plumbing key is removed.
+    // Credentials pass through to the child, so a package `env` key naming one is refused here (the script host
+    // reserves the same names).
+    if let Some(row) = sidecar
+        .env
+        .iter()
+        .find(|row| ocx_env::credential_keys().any(|credential| credential.eq_ignore_ascii_case(&row.key)))
+    {
+        return Err(VendorError::Package(crate::Error::LauncherRecordRefused {
+            path: dir.join(format!("{name}.{RECORD_EXTENSION}")),
+            source: RecordError::ReservedKey(row.key.clone()),
+        }));
+    }
+    // The launcher's environment is the caller's except the plumbing keys, which are removed.
     sidecar.unset = unset_keys();
     sidecar.validate(windows).map_err(|error| match error {
         RecordError::PathNotInRoot(path) => VendorError::PathUnrepresentable { path },
@@ -76,12 +88,8 @@ fn join_failed(path: &Path, error: tokio::task::JoinError) -> VendorError {
 
 /// Keys removed from the child's environment, sorted for a reproducible sidecar.
 pub(crate) fn unset_keys() -> Vec<String> {
-    let mut keys: Vec<String> = unforwarded_keys()
-        .chain(["OCX_BINARY_PIN"])
-        .map(str::to_owned)
-        .collect();
+    let mut keys: Vec<String> = unforwarded_keys().map(str::to_owned).collect();
     keys.sort();
-    keys.dedup();
     keys
 }
 
@@ -160,10 +168,12 @@ mod tests {
     /// A reserved `env` key is refused; an ordinary key is written, with `unset` filled in.
     #[tokio::test]
     async fn reserved_env_key_is_refused() {
-        for key in ["OCX_BINARY_PIN", "__OCX_ENV_STATE", "OCX_IDENTITY_TOKEN"] {
+        let credentials = ocx_env::credential_keys().flat_map(|key| [key.to_string(), key.to_ascii_lowercase()]);
+        let others = ["OCX_BINARY_PIN", "__OCX_ENV_STATE"].map(String::from);
+        for key in others.into_iter().chain(credentials) {
             let mut bad = sidecar("bin/tool");
             bad.env = vec![EnvVarAttribution {
-                key: key.into(),
+                key: key.clone(),
                 kind: ocx_launch::ApplyKind::Constant,
                 separator: None,
                 package: Some(PACKAGE.into()),
@@ -191,8 +201,10 @@ mod tests {
         assert!(result.is_ok());
         let written: DirectRecord =
             serde_json::from_slice(&std::fs::read(tmp.path().join("tool.launch")).expect("sidecar")).expect("json");
-        assert!(written.unset.contains(&"OCX_BINARY_PIN".to_owned()));
-        assert!(written.unset.contains(&"OCX_IDENTITY_TOKEN".to_owned()));
+        assert_eq!(
+            written.unset,
+            ["__OCX_ENV_PWD", "__OCX_ENV_STATE", "__OCX_ENV_STOOD_DOWN"]
+        );
     }
 
     /// An `l/NAME` record has no declaring package, so a key in its `command` or `args` is refused as data (65).

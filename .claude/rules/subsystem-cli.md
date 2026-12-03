@@ -402,7 +402,7 @@ User-facing surface: the generated `website/src/content/docs/reference/configura
 
 ## Cross-Cutting: Plugin Dispatch
 
-The `External(Vec<OsString>)` variant on `Command` routes unknown subcommand names to `ocx-<name>` binaries discovered on `$PATH`, matching the cargo / git / kubectl plugin pattern. Dispatch fires from `App::run` before `Context::try_init`, so plugins bypass `FileStructure` / OCI client init. Plugins are spawned through `exec_env::project`, so they receive `__OCX_ENV_STATE` and `OCX_BINARY_PIN`, with `Propagation::Credential` variables removed; they otherwise inherit the parent env (trust boundary, see module doc). Built-ins always shadow plugins — clap matches built-in variants first; `External` only fires for unrecognized names. Plugin not-found exits 64 (`EX_USAGE`) with a stderr install hint. Implementation: `app/plugin_dispatch.rs`. ADR: `adr_cli_plugin_pattern.md`.
+The `External(Vec<OsString>)` variant on `Command` routes unknown subcommand names to `ocx-<name>` binaries discovered on `$PATH`, matching the cargo / git / kubectl plugin pattern. Dispatch fires from `App::run` before `Context::try_init`, so plugins bypass `FileStructure` / OCI client init. Plugins are spawned through `exec_env::project`, so they receive `__OCX_ENV_STATE` and `OCX_BINARY_PIN`; they otherwise inherit the parent env, `Credential` variables included (trust boundary, see module doc). Built-ins always shadow plugins — clap matches built-in variants first; `External` only fires for unrecognized names. Plugin not-found exits 64 (`EX_USAGE`) with a stderr install hint. Implementation: `app/plugin_dispatch.rs`. ADR: `adr_cli_plugin_pattern.md`.
 
 ## Cross-Cutting: Exec-Env Projection
 
@@ -410,39 +410,41 @@ The `External(Vec<OsString>)` variant on `Command` routes unknown subcommand nam
 
 Exec modes (`ExecModeOptions`, `crates/ocx_cli/src/options/exec_mode.rs`): the default layers the composition onto the calling environment; `--isolate` first reverts every value ocx applied to it; `--clean` starts from an empty environment holding only the composed variables. The two flags conflict.
 
-### Credential exemption
+### Credential variables
 
-Env vars carrying bearer credentials are read directly via `std::env::var` and classed `Propagation::Credential`: removed at every projected spawn and never recorded in state. Rationale: tokens are short-lived bearer credentials; forwarding them propagates the credential into every subprocess child env, broadening the attack surface unnecessarily.
+A process started by `ocx` inherits every variable a caller sets, secrets included. That covers `ocx exec`, `ocx package exec`, `ocx launcher exec`, a vendored launcher, plugin dispatch (`ocx-<name>`) and `ocx.run` in a test script. The five variables below pass to the child like `OCX_AUTH_*`, so a nested `ocx` can sign, announce over git and export telemetry. `--clean` starts the child empty and withholds them.
 
-Exempted vars (direct `std::env::var` read is compliant, not a forwarding-rule violation):
+`Propagation::Credential` therefore means one thing: a secret that no state record holds in any form and that is never printed. `is_never_recorded` is wider: it also covers the `OCX_AUTH_*` prefix, which is not `Credential`. `unforwarded_keys()` is `HookLocal` plus `State` only. `ocx_env::credential_keys()` is the set of `Credential` variables. The test-script host reserves them: a script cannot read one with `ocx.env` nor set one in an `ocx.run` overlay. The record writer refuses a package `env` key equal to one of them.
 
-| Var | Read site | Rationale |
-|-----|-----------|-----------|
-| `OCX_IDENTITY_TOKEN` | `command/package_sign.rs` | Short-lived OIDC bearer token for Sigstore signing |
-| `OCX_KEY_PASSWORD` | `oci/sign/key_backend.rs::key_password` | Passphrase for a cosign `ENCRYPTED SIGSTORE PRIVATE KEY`; empty is legal, so absent and empty must stay indistinguishable |
-| `OCX_SIGNING_KEY` | `oci/sign/key_backend.rs::PemKeyBackend::open_env`, `trust.rs::compile_key_reference` | The signing key PEM itself, for `--key env://OCX_SIGNING_KEY` — the most sensitive entry here, a raw private key rather than a token |
-| `OCX_ANNOUNCE_GIT_TOKEN` | `forge/credentials.rs::ForgeCredentials::resolve` | The push half of the forge credential pair, presented as the secret of an HTTP Basic pair to `git push`. **Asymmetric against `OCX_ANNOUNCE_TOKEN` below, deliberately:** this one is scrubbed from plugin child environments, its API-half sibling is not, so a plugin-dispatched `ocx-mirror` inherits the API half and not the push half |
-| `OCX_TELEMETRY_HEADERS` | `ocx_telemetry/src/destination.rs` (via `ocx_env::OCX_TELEMETRY_HEADERS.get()`) | Bearer headers for the operator's OTLP collector (`name=value` pairs). `Credential`, never forwarded to child processes, so a nested `ocx` armed only by environment exports without them |
+Env vars carrying bearer credentials are read directly via `std::env::var` or `ocx_env`, and classed `Credential`. A direct read is compliant, not a forwarding-rule violation.
 
-Two variables meet the bar and are **deliberately not** on the list; a third is recorded because its name puts it one underscore from a member. They are here so a reviewer does not read an absence as an oversight, and their declarations in `crates/ocx_env/src/vars.rs` say which are scrubbed (`child = Scrub`):
+| Var | Read site | Holds |
+|-----|-----------|-------|
+| `OCX_IDENTITY_TOKEN` | `crates/ocx_cli/src/command/package_sign_common.rs::resolve_override_token` | Short-lived OIDC bearer token for Sigstore signing |
+| `OCX_KEY_PASSWORD` | `crates/ocx_sign/src/sign/key_backend.rs::key_password` | Passphrase for a cosign `ENCRYPTED SIGSTORE PRIVATE KEY`; empty is legal, so absent and empty must stay indistinguishable |
+| `OCX_SIGNING_KEY` | `crates/ocx_sign/src/sign/key_backend.rs::PemKeyBackend::open_env`, `crates/ocx_trust/src/lib.rs::compile_key_reference` | The signing key PEM itself, for `--key env://OCX_SIGNING_KEY`; a raw private key rather than a token |
+| `OCX_ANNOUNCE_GIT_TOKEN` | `crates/ocx_announce/src/forge/credentials.rs::ForgeCredentials::resolve` | The push half of the forge credential pair, the secret of an HTTP Basic pair to `git push` |
+| `OCX_TELEMETRY_HEADERS` | `crates/ocx_telemetry/src/destination.rs` (via `ocx_env::OCX_TELEMETRY_HEADERS.get()`) | Bearer headers for the operator's OTLP collector (`name=value` pairs). A nested `ocx` inherits them and sends them only to a `[telemetry].endpoint` from a config file |
 
-| Var | Read site | Why it is not a member |
-|-----|-----------|-----------------------|
-| `OCX_ANNOUNCE_TOKEN` | `forge/credentials.rs::ForgeCredentials::resolve` (the ladder) | **Known-open, cross-repo decision.** A forge PAT, so it meets the rule — but `ocx-mirror` announces from a plugin process and inherits it deliberately. Adding it would break that. Owner's call. **This is now an asymmetry inside one family, not a blanket exclusion:** its push-half sibling `OCX_ANNOUNCE_GIT_TOKEN` *is* on the list above and *is* scrubbed, so a plugin-dispatched `ocx-mirror` inherits the API half and not the push half. Benign only because that plugin drives no git write transport today; wiring one there means passing the push credential explicitly rather than relying on inheritance. |
-| `OCX_AUTH_<slug>_TOKEN` | `auth.rs::get_env_auth` | **Known-open, mechanism gap.** A name *pattern*, so a fixed `&[&str]` cannot hold it at all. `script/ocx_module.rs::is_reserved_env_key` already masks this family from Starlark **by prefix** — two credential masks, one of which handles patterns. Closing it means teaching `ocx_env::credential_keys()` prefixes too. |
-| `OCX_ANNOUNCE_GIT_USERNAME` | `forge/credentials.rs::ForgeCredentials::resolve` | **Not open — a decided no.** The user half of the HTTP Basic pair (default `gitlab-ci-token`). It does not meet the bar at all: holding it authenticates nobody, and listing it would say that it did. |
+Three variables are secret-shaped and not `Credential`. A reviewer should not read the absence as an oversight:
 
-Reviewers: read these through their `ocx_env` declaration (a `secret` one yields `Sensitive`). Do NOT give these vars any propagation other than `Credential`. If a new credential var is introduced, document it in this table in the same PR **and** declare it in `crates/ocx_env/src/vars.rs` with `secret, child = Scrub, propagation = Credential` (that set is `ocx_env::credential_keys()`, whose doc comment carries the membership rule and the four-edit checklist) **and** in `website/src/content/docs/reference/environment.md`, stating that it is never forwarded to child processes. Where the new member has a sibling that stays out, say so on both rows: an unexplained split inside one family reads as an oversight the next reviewer will "fix".
+| Var | Why it is not a member |
+|-----|------------------------|
+| `OCX_ANNOUNCE_TOKEN` | A forge PAT, class `SecretInput`: inherited, written by nobody in ocx. `ocx-mirror` announces from a plugin process and reads it. |
+| `OCX_AUTH_<slug>_TOKEN` | A name *pattern*, so a fixed `&[&str]` cannot hold it. `crates/ocx_script/src/ocx_module.rs::is_reserved_env_key` masks the family from Starlark by prefix. |
+| `OCX_ANNOUNCE_GIT_USERNAME` | The user half of the HTTP Basic pair (default `gitlab-ci-token`). Holding it authenticates nobody. |
+
+Reviewers: read these through their `ocx_env` declaration (a `secret` one yields `Sensitive`). A new bearer-secret variable, one whose value alone lets its holder act as the operator, must be declared in `crates/ocx_env/src/vars.rs` with `secret, propagation = Credential`, so no state record ever holds it. Add it to this table and to `website/src/content/docs/reference/environment.md` in the same change. `credential_keys()` carries the membership rule and the edit checklist. Where the new member has a sibling that stays out, say so on both rows.
+
+Trust boundary: every process `ocx` starts, and so every composed package's tools, can read the credential variables the caller exported. A package `env` row may set `HOME` or `XDG_CONFIG_HOME` and so steer which config file a nested `ocx` reads. Open decision for the owner: whether the composer should refuse the config-discovery variables ([ocx-sh/ocx#801](https://github.com/ocx-sh/ocx/issues/801)).
 
 ### Secret-bearing values: the `env://` convention
 
 A flag that takes a secret takes an `env://VAR` reference to it, never the secret itself. `--key env://OCX_SIGNING_KEY` is the first instance and the general shape: a value in `argv` is visible to every process on the host, a value in a file needs a writable disk, and a variable needs neither. The reference names the variable; the variable holds the material. Adopt the same spelling for the next secret-bearing flag rather than inventing a second one.
 
-An `env://` target is an ordinary variable outside the propagation model: a `Credential` variable that holds `env://X` is scrubbed from children while `X` is inherited, and a nested `ocx` under `ocx exec` resolves the reference against its own environment, where package or project `[env]` may define `X`. Resolution never chains, and a resolved value is never projected into a child.
+An `env://` target is an ordinary variable. A nested `ocx` under `ocx exec` resolves the reference against its own environment, where package or project `[env]` may define `X`. Resolution never chains, and a resolved value is never projected into a child.
 
-**The consequence, stated where it will be read.** `env://` accepts any variable name, and a name ocx does not know is **inherited by plugins (`ocx-<name>`) and by generated entrypoint launchers** — plugin dispatch forwards the ambient environment deliberately (trust boundary, see `app/plugin_dispatch.rs`) and can only strip the fixed `ocx_env::credential_keys()` set. That is a real asymmetry against the spelling it replaces: `--key file:<path>` hands a child no pointer at all and the file can be `0600`. So the conventional name exists to close it — `OCX_SIGNING_KEY` is on the list and is scrubbed. An operator who picks another name still signs fine and is choosing the inheritance, knowingly; nothing warns, because nothing can tell that name from any other variable in the environment.
-
-Not forwarding is not the same as not leaking. `Command::envs` only adds and overrides, so a spawn site that inherits the ambient environment still passes an inherited credential through — the map it was removed from never had it. Every such site must either `env_clear()` or `env_remove` each `ocx_env::credential_keys()` entry; `app/plugin_dispatch.rs` is the one that inherits deliberately and therefore removes explicitly.
+The conventional name `OCX_SIGNING_KEY` is `Credential`, so the state never records it. An operator who picks another name signs fine, but the state may record that variable when a package or project `[env]` composes it. Nothing can tell that name from any other variable in the environment.
 
 ## Quality Gate
 

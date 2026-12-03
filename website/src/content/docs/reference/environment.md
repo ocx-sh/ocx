@@ -32,7 +32,7 @@ A secret variable, and a few user-name variables, accept a reference in place of
 - File size: at most 64 KiB, with trailing CR and LF characters removed.
 - Encoding: a file is read as UTF-8, with one leading byte order mark removed. A UTF-16 file is refused.
 - Failure: a reference that cannot be resolved fails the command, never an anonymous request. The exception is `OCX_TELEMETRY_HEADERS`: telemetry turns off for the run with one warning, and the exit code is unchanged.
-- Targets: an `env://` target is an ordinary variable. Children inherit it even when the variable carrying the reference is withheld, and a nested `ocx` resolves the reference against its own environment.
+- Targets: an `env://` target is an ordinary variable. Children inherit it, as they inherit the variable that carries the reference, and a nested `ocx` resolves the reference against its own environment.
 - Not Unicode: a reference or an `env://` target that is not valid Unicode fails the command. Any other such value reads as unset.
 - `ocx exec --env NAME`: the child receives the reference text, not the resolved value, and may resolve it itself.
 
@@ -56,8 +56,8 @@ Used only under `--transport git`, for every `git` call to the index remote; RES
 using `OCX_ANNOUNCE_TOKEN`. Unset or empty reuses the resolved API credential.
 
 Sent as the Basic password via git's config environment, never in a URL, `argv` or
-`.git/config`; the user half is `OCX_ANNOUNCE_GIT_USERNAME`. Stripped from plugin-dispatched
-children and from any environment OCX writes, unlike the API half.
+`.git/config`; the user half is `OCX_ANNOUNCE_GIT_USERNAME`. Child processes inherit it; OCX
+never writes it into its execution state, and `--clean` withholds it.
 
 - Audience: public
 - Value: `string`
@@ -68,7 +68,7 @@ children and from any environment OCX writes, unlike the API half.
 
 The user half of the git write transport's Basic pair, default `gitlab-ci-token`; a value containing `:`, and an empty one, fall back to the default.
 
-Not a credential, so plugins inherit it from the ambient environment.
+Child processes inherit it; `--clean` withholds it.
 
 - Audience: public
 - Value: `string`
@@ -287,8 +287,8 @@ OIDC bearer token for keyless signing, below `--identity-token-file`/`-stdin`.
 
 Used by `ocx package sign` and `ocx package attest` only when neither
 `--identity-token-file` nor `--identity-token-stdin` is given; ambient CI detection and
-browser OAuth rank below it. Never forwarded or logged, and stripped from plugin-dispatched
-children and from any environment OCX writes.
+browser OAuth rank below it. Child processes inherit it; OCX never logs it or writes it into
+its execution state, and `--clean` withholds it.
 
 A short-lived JWT (typically under 10 minutes): fetch a fresh one just before signing.
 
@@ -351,8 +351,8 @@ Pair it with `--key <path>` or `OCX_SIGNING_KEY`; it opens a key and never names
 
 That is the shape of a pair made by pressing enter twice in `cosign generate-key-pair`, so that case is supported rather than an error.
 
-Stripped from plugin-dispatched children and from any environment OCX writes. OCX does not
-generate key pairs.
+Child processes inherit it; OCX never writes it into its execution state, and `--clean`
+withholds it. OCX does not generate key pairs.
 
 - Audience: public
 - Value: `string`
@@ -712,7 +712,7 @@ A cosign `ENCRYPTED SIGSTORE PRIVATE KEY` envelope when signing, an SPKI public 
 
 Read literally as an `env://` target; a file key is `--key file://<path>`. Unset or empty exits 74 naming the variable; over 64 KiB exits 65.
 
-Stripped from plugin-dispatched children and written environments; a key in any other `env://` name is inherited.
+Child processes inherit it; OCX never writes it into its execution state, and `--clean` withholds it.
 
 - Audience: public
 - Value: `string`
@@ -754,12 +754,12 @@ Forwarded to child OCX, so a nested run agrees with its parent.
 
 Headers sent with every telemetry export, `name=value[,name=value...]`; values are percent-decoded and names trimmed.
 
-Merges over `[telemetry] headers` per name, case-insensitively, except that a name a system-locked section sets wins. Sent only to a destination `[telemetry]` names, never to one the `OTEL_EXPORTER_OTLP_*` variables name.
+Merges over `[telemetry] headers` per name, case-insensitively, except that a name a system-locked section sets wins. Sent only to the destination a `[telemetry].endpoint` in a config file names, never to one the `OTEL_EXPORTER_OTLP_*` variables name.
 
 A malformed value disables the export for the run with one warning that names this variable and never the value.
 
-Stripped from plugin-dispatched children and from any environment OCX writes, so a nested
-`ocx` under `ocx exec` does not see it; put a long-lived token in a config file instead.
+Child processes inherit it; OCX never writes it into its execution state or prints it, and
+`--clean` withholds it. Put a long-lived token in a config file instead.
 
 - Audience: public
 - Value: `string`

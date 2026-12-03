@@ -288,9 +288,8 @@ The credential variables follow a few fixed rules:
 - Without `--fork`, the credential must also carry write permission on the index repository. The run verifies this before writing anything.
 - `OCX_ANNOUNCE_GIT_TOKEN` is the push half only. Set to an empty string, it counts as unset. A wrapper that exports `OCX_ANNOUNCE_GIT_TOKEN=` therefore cannot turn an authenticated write into one that authenticates as nobody.
 - `OCX_ANNOUNCE_GIT_USERNAME` is ignored, with the default used instead, when it is empty or contains `:`. HTTP Basic has no escaping, and a server splits the decoded pair on the first colon.
-- With `a:b` as the username, the server would read user `a` and secret `b:<secret>`. That is a `401` that looks like a bad token. The username is not a credential, so OCX does not strip it from a plugin's environment.
-- OCX strips `OCX_ANNOUNCE_GIT_TOKEN` from the environment of every subprocess, plugins (`ocx-<name>`) included.
-- `OCX_ANNOUNCE_TOKEN` is deliberately not stripped. A plugin that announces from its own process inherits the API half and not the write half. A plugin that must write over the git transport has to be handed the git token explicitly.
+- With `a:b` as the username, the server would read user `a` and secret `b:<secret>`. That is a `401` that looks like a bad token. The username is not a credential.
+- A child process, a plugin (`ocx-<name>`) included, inherits `OCX_ANNOUNCE_GIT_TOKEN` and `OCX_ANNOUNCE_TOKEN` from the caller. OCX never writes either into its execution state and never prints them. `--clean` withholds both.
 
 `OCX_ANNOUNCE_TOKEN` is read from the environment only, never from a stored credential. It never reaches the
 [`~/.docker/config.json` that `ocx login` writes][authentication-storing]. Writing an index and authenticating to a registry are

@@ -31,7 +31,7 @@ Spawns a binary from the composed package env and captures stdout, stderr, exit 
 |---|---|
 | **Returns** | [`RunResult`](#run-result-value) |
 | **`prog`, `*args`** | The first positional argument is the program, the rest are argv; splat a list with `ocx.run(*cmd)`. Zero positional args fails the script. |
-| **`env`** | Dict overlaid on the composed env for this call only. Reserved keys (`PATH`, `OCX_HOME`, the `OCX_*` loader vars, the `OCX_AUTH_*` credential family) are rejected. |
+| **`env`** | Dict overlaid on the composed env for this call only. Reserved keys (`PATH`, `OCX_HOME`, the `OCX_*` loader vars, the `OCX_AUTH_*` credential family, `OCX_SIGNING_KEY`, `OCX_KEY_PASSWORD`, `OCX_IDENTITY_TOKEN`, `OCX_TELEMETRY_HEADERS`, `OCX_ANNOUNCE_GIT_TOKEN`) are rejected. A child started by `ocx.run` inherits them from the caller. |
 | **`cwd`** | Defaults to the scratch root. Validated against the sandbox guard (no symlink escapes). |
 | **`stdin`** | String written to the child's stdin. |
 | **Resolution** | A bare program name resolves against the composed package directories before the host `PATH`. A package-shipped copy that cannot be executed fails the script instead of falling through to the host; a name the package does not ship resolves on the host. |
@@ -45,8 +45,8 @@ Reads one variable from the composed package env, the same surface `ocx package 
 | | |
 |---|---|
 | **Returns** | `str \| None`; `None` when the variable is not set |
-| **Never readable** | `OCX_AUTH_*` credentials and `OCX_*` resolution-affecting keys (`OCX_BINARY_PIN`, `OCX_HOME`, `OCX_CONFIG`, `OCX_PROJECT`, `OCX_INDEX` and the rest) return `None` whether or not the host sets them. |
-| **Overlay** | The same keys cannot be set through the `ocx.run(env=...)` overlay; an attempt yields a `Failed` outcome. |
+| **Never readable** | `OCX_AUTH_*` credentials, `OCX_SIGNING_KEY`, `OCX_KEY_PASSWORD`, `OCX_IDENTITY_TOKEN`, `OCX_TELEMETRY_HEADERS`, `OCX_ANNOUNCE_GIT_TOKEN` and `OCX_*` resolution-affecting keys (`OCX_BINARY_PIN`, `OCX_HOME`, `OCX_CONFIG`, `OCX_PROJECT`, `OCX_INDEX` and the rest) return `None` whether or not the host sets them. |
+| **Overlay** | The same keys cannot be set through the `ocx.run(env=...)` overlay; an attempt yields a `Failed` outcome. A child started by `ocx.run` inherits the credential variables from the caller. |
 
 ### `ocx.target_platform` {#ocx-target-platform}
 

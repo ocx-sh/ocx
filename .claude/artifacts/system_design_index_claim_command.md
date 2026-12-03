@@ -585,6 +585,8 @@ summary:
 - **Secrets management:** environment variables only, never a config file, never a keyring.
   `OCX_ANNOUNCE_GIT_TOKEN` joins `CREDENTIAL_KEYS` so it is scrubbed from plugin and launcher
   child environments; `OCX_ANNOUNCE_GIT_USERNAME` does not, because it is not a secret.
+  (Amended 2026-12-03, ocx-sh/ocx#801: a child inherits `OCX_ANNOUNCE_GIT_TOKEN`; the name stays
+  a credential key so it is never recorded in the execution state.)
 - **Diagnostic closure is caller-enforced, not structural.** The child environment is built
   from `Env::clean()`, which starts empty; `Env::new()` and `Env::default()` seed from
   `std::env::vars_os()` (`crates/ocx_lib/src/env.rs:419-431`) and would therefore carry an

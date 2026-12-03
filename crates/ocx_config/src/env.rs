@@ -759,16 +759,15 @@ mod tests {
 
     /// The conventional `env://` key variable is on the credential list.
     ///
-    /// The scrub test below iterates `credential_keys`, so it would stay green
-    /// with this entry removed — it would simply test one variable fewer. The
-    /// membership is therefore asserted by name: an `env://OCX_SIGNING_KEY`
-    /// that a plugin can read is a raw private key handed to third-party code,
-    /// which `--key file:<path>` never does.
+    /// Tests that iterate `credential_keys` would stay green with this entry
+    /// removed — they would simply test one variable fewer. The membership is
+    /// therefore asserted by name: a private key PEM in a state record is a raw
+    /// key written to disk, which `--key file:<path>` never does.
     #[test]
     fn the_conventional_signing_key_variable_is_a_credential() {
         assert!(
             ocx_env::credential_keys().any(|key| key == ocx_env::OCX_SIGNING_KEY.declaration().name),
-            "OCX_SIGNING_KEY holds a private key PEM and must be scrubbed from every child env"
+            "OCX_SIGNING_KEY holds a private key PEM and must never be recorded in a state record"
         );
     }
 
@@ -800,7 +799,7 @@ mod tests {
     fn credential_keys_contains_git_token_not_username() {
         assert!(
             ocx_env::credential_keys().any(|key| key == "OCX_ANNOUNCE_GIT_TOKEN"),
-            "OCX_ANNOUNCE_GIT_TOKEN is a push credential and must be scrubbed from every child env"
+            "OCX_ANNOUNCE_GIT_TOKEN is a push credential and must never be recorded in a state record"
         );
         assert!(
             !ocx_env::credential_keys().any(|key| key == "OCX_ANNOUNCE_GIT_USERNAME"),

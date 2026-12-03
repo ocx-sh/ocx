@@ -975,3 +975,15 @@ This section is appended. Nothing above it is rewritten. Where it disagrees with
 **Another spelling of the own directory (DE-57).** The running-record check compares path text. A `PATH` entry that spells the running launcher's own directory differently (a symlink, a Windows short name) is not refused at once; the depth guard stops it at 32 with 78. Comparing record file identity instead would refuse hard-linked copies again, because `cp -al` links the records too.
 
 **Feature `schema` under Bazel (DE-45).** Bazel builds `//crates/ocx_launch` with `crate_features = ["schema"]` for the library, test and doc test. Cargo unifies `schema` on for the workspace, and every crate above `ocx_package` shares these types, so one crate with the feature is what both builds need; a second library target would also need its own doc test and target-map row. The 640 KiB budget binds the committed blobs, which are cargo `-p ocx_shim` builds and never enable the feature. This refines the optional `schemars` dependency stated in the 2026-12-01 amendment: it is absent from the cargo launcher build and present in Bazel's `ocx_shim` target.
+
+---
+
+## Amendment 2026-12-03: the direct record's unset list
+
+This section is appended. Nothing above it is rewritten. Where it disagrees with the text above, it wins. Decision record: [`.agents/discussions/exec-child-env-removals.md`](../../.agents/discussions/exec-child-env-removals.md) and [ocx-sh/ocx#801](https://github.com/ocx-sh/ocx/issues/801).
+
+**Why.** The removal protected little. `OCX_AUTH_*`, `OCX_ANNOUNCE_TOKEN` and `GITHUB_TOKEN` already reach every child, and the removal silently broke nested signing, git announce and telemetry.
+
+**Unset list.** The example `direct` record (§ 3.3) now carries a three-name `unset`: `__OCX_ENV_PWD`, `__OCX_ENV_STATE`, `__OCX_ENV_STOOD_DOWN`. That is `ocx_env::keys_with(HookLocal, State)`. The launcher no longer removes the five credentials, and no longer removes `OCX_BINARY_PIN`. `ocx exec` still writes the pin on every spawn.
+
+**Reserved keys (§ 3.2).** The reserved-key rule is unchanged: a record `env` key may not be `OCX_BINARY_PIN` or `__OCX_*`. The writer additionally refuses an `env` key equal to `OCX_SIGNING_KEY`, `OCX_KEY_PASSWORD`, `OCX_IDENTITY_TOKEN`, `OCX_TELEMETRY_HEADERS` or `OCX_ANNOUNCE_GIT_TOKEN`, so a package cannot set a credential through a record.
