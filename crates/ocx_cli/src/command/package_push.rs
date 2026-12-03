@@ -412,7 +412,7 @@ impl PackagePush {
         {
             let signed = context
                 .manager()
-                .sign_platforms(&identifier, &staged_digests, options)
+                .sign_platforms(&identifier, &staged.platform_resolutions(), options)
                 .await;
             let mut rows = Vec::with_capacity(signed.len());
             for (platform, outcome) in signed {

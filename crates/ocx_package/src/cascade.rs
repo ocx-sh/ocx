@@ -228,11 +228,17 @@ pub struct StagedManifest {
     pub digest: ocx_oci::Digest,
     size: i64,
     layer_counts: ocx_oci::LayerCounts,
+    manifest: ocx_oci::ImageManifest,
 }
 
 impl StagedManifest {
     pub fn layer_counts(&self) -> ocx_oci::LayerCounts {
         self.layer_counts
+    }
+
+    /// The manifest as pushed, with its digest.
+    pub fn resolution(&self) -> (ocx_oci::Digest, ocx_oci::Manifest) {
+        (self.digest.clone(), ocx_oci::Manifest::Image(self.manifest.clone()))
     }
 }
 
@@ -247,7 +253,7 @@ pub async fn stage_manifest(
     package_info: &crate::info::Info,
     layers: &[ocx_oci::layer_ref::LayerRef],
 ) -> Result<StagedManifest> {
-    let (_, data, sha256, layer_counts) = client
+    let (manifest, data, sha256, layer_counts) = client
         .push_multi_layer_manifest(target, layers, package_info.manifest_builder()?)
         .await?;
     let size = i64::try_from(data.len()).map_err(|_| {
@@ -258,6 +264,7 @@ pub async fn stage_manifest(
         digest,
         size,
         layer_counts,
+        manifest,
     })
 }
 

@@ -219,19 +219,22 @@ impl PackageManager {
 impl PackageManager {
     /// Sign each platform manifest a push landed on, by digest; the index is [`sign_tags`](Self::sign_tags)'s job.
     ///
+    /// Each entry carries the manifest the push holds, so a registry that has not yet made it readable
+    /// cannot fail the signing with a not-found.
+    ///
     /// Never fails: every platform gets a row, and the caller derives the exit code from them.
     pub async fn sign_platforms(
         &self,
         package: &ocx_oci::PackageRef,
-        platforms: &[(ocx_oci::Platform, ocx_oci::Digest)],
+        platforms: &[(ocx_oci::Platform, (ocx_oci::Digest, ocx_oci::Manifest))],
         opts: &SignOptions,
     ) -> Vec<(ocx_oci::Platform, Result<SignReport, PackageError>)> {
         let mut signed = Vec::with_capacity(platforms.len());
         let mut signer = None;
-        for (platform, digest) in platforms {
+        for (platform, resolved) in platforms {
             // Tag dropped: a later platform merge rewrites the tag's index, so a tagged reference re-resolves wrong.
-            let pinned = package.clone_with_digest(digest.clone()).without_tag();
-            let outcome = sign_with(self, &pinned, None, opts.clone(), None, &mut signer).await;
+            let pinned = package.clone_with_digest(resolved.0.clone()).without_tag();
+            let outcome = sign_with(self, &pinned, None, opts.clone(), Some(resolved), &mut signer).await;
             signed.push((platform.clone(), outcome));
         }
         signed
@@ -571,21 +574,26 @@ mod tests {
         assert_eq!(signer_builds() - before, 1, "one signer for the whole sweep");
     }
 
-    /// Signing N pushed platforms builds one signer.
+    /// Signing N pushed platforms builds one signer, and never asks the index for a manifest the push holds
+    /// (a registry may not yet serve it back).
     #[tokio::test]
     async fn a_platform_sweep_builds_its_signer_once() {
         let asked = Arc::new(Mutex::new(Vec::new()));
         let temp = tempfile::TempDir::new().expect("ocx home");
         let (manager, _transport) = sweep_manager(Arc::clone(&asked), temp.path());
-        let platforms: Vec<(ocx_oci::Platform, ocx_oci::Digest)> = ["linux/amd64", "linux/arm64", "darwin/arm64"]
-            .iter()
-            .map(|platform| {
-                (
-                    platform.parse().expect("platform"),
-                    ocx_oci::Algorithm::Sha256.hash(platform.as_bytes()),
-                )
-            })
-            .collect();
+        let platforms: Vec<(ocx_oci::Platform, (ocx_oci::Digest, ocx_oci::Manifest))> =
+            ["linux/amd64", "linux/arm64", "darwin/arm64"]
+                .iter()
+                .map(|platform| {
+                    (
+                        platform.parse().expect("platform"),
+                        (
+                            ocx_oci::Algorithm::Sha256.hash(platform.as_bytes()),
+                            ocx_oci::Manifest::Image(ocx_oci::ImageManifest::default()),
+                        ),
+                    )
+                })
+                .collect();
 
         let before = signer_builds();
         let signed = manager
@@ -594,6 +602,10 @@ mod tests {
 
         assert_eq!(signed.len(), platforms.len(), "one row per platform");
         assert_eq!(signer_builds() - before, 1, "one signer for every platform");
+        assert!(
+            asked.lock().expect("asked lock").is_empty(),
+            "the push's own manifests are signed without a re-read through the index"
+        );
     }
 
     /// An unresolvable `OCX_KEY_PASSWORD` reference fails signer construction; it is never the empty password.
