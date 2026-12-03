@@ -90,6 +90,15 @@ impl StagedPush {
             .map(|(platform, manifest)| (platform.clone(), manifest.digest.clone()))
             .collect()
     }
+
+    /// What each platform manifest staged as, in push order: the resolution the registry may not yet
+    /// serve back, so signing need not re-read it.
+    pub fn platform_resolutions(&self) -> Vec<(ocx_oci::Platform, (ocx_oci::Digest, ocx_oci::Manifest))> {
+        self.platforms
+            .iter()
+            .map(|(platform, staged)| (platform.clone(), staged.resolution()))
+            .collect()
+    }
 }
 
 impl Publisher {
