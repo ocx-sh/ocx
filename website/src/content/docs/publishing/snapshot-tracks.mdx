@@ -330,7 +330,7 @@ Prune needs a way to delete tags. Tag deletion is optional in the [OCI distribut
 
 On gitlab.com a copy of an OCX package fails with `400 MANIFEST_INVALID` (`unknown media type: application/vnd.sh.ocx.package.v1`), exit 69, and no tag appears. A self-managed GitLab registry is not measured.
 
-[Docker Hub][docker-hub] and [Amazon ECR][ecr] do not offer tag deletion through the registry API, so prune exits 82 against them. This comes from their documentation, and no run against them is recorded here.
+[Docker Hub's registry API][docker-hub] documents deleting a manifest by digest only, and only when no tag references it, so it names no tag delete. [Amazon ECR][ecr] documents removing tags through its own `batch-delete-image` API and does not document the registry API's tag delete. Neither was measured. Expect prune to exit 82 against both, and confirm with a throwaway tag before relying on it (checked against the vendor pages on 2026-12-04).
 
 Exit 82 is never transient, so do not retry it. Use a registry or a forge that deletes tags, or delete through the registry's own tooling and skip prune.
 
@@ -366,8 +366,8 @@ Exit 82 is never transient, so do not retry it. Use a registry or a forge that d
 [ghcr-prune-run]: https://github.com/ocx-sh/e2e-package/actions/runs/43510835871
 [ghcr-prune-clean-run]: https://github.com/ocx-sh/e2e-package/actions/runs/43532031981
 [ghcr]: https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry
-[docker-hub]: https://hub.docker.com/
-[ecr]: https://aws.amazon.com/ecr/
+[docker-hub]: https://docs.docker.com/reference/api/registry/latest/
+[ecr]: https://docs.aws.amazon.com/AmazonECR/latest/userguide/delete_image.html
 [gitlab-ci]: https://docs.gitlab.com/ci/
 [gitlab-registry]: https://docs.gitlab.com/user/packages/container_registry/
 [issue-480]: https://github.com/ocx-sh/ocx/issues/480
