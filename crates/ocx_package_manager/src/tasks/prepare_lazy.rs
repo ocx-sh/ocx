@@ -98,25 +98,30 @@ async fn ensure_tree(
     nodes: &[ClosureNode],
     names: &BTreeSet<BinaryName>,
 ) -> Result<(), PackageErrorKind> {
-    if tree_complete(destination, names).await {
+    let links = closure_links(fs, nodes);
+    if tree_complete(destination, names, &links).await {
         log::debug!("Reusing published deferred tree {}", destination.root().display());
         return Ok(());
     }
-    if retire_incomplete(destination, names).await? {
+    if retire_incomplete(destination, names, &links).await? {
         log::debug!("Reusing published deferred tree {}", destination.root().display());
         return Ok(());
     }
     let staged = stage_tree(fs, destination.marker, package, nodes, names).await?;
-    publish_staged(&staged, destination, names).await
+    publish_staged(&staged, destination, names, &links).await
 }
 
 /// Retired, never edited: a published tree is only ever replaced whole. Returns `true` when the tree turned out
 /// complete just before the retire (another process published it since the caller's check) and is left alone.
-async fn retire_incomplete(destination: &ShimDir, names: &BTreeSet<BinaryName>) -> Result<bool, PackageErrorKind> {
+async fn retire_incomplete(
+    destination: &ShimDir,
+    names: &BTreeSet<BinaryName>,
+    links: &[BlobLink],
+) -> Result<bool, PackageErrorKind> {
     if tokio::fs::symlink_metadata(destination.root()).await.is_err() {
         return Ok(false);
     }
-    if tree_complete(destination, names).await {
+    if tree_complete(destination, names, links).await {
         return Ok(true);
     }
     log::warn!(
@@ -133,8 +138,19 @@ async fn retire_incomplete(destination: &ShimDir, names: &BTreeSet<BinaryName>) 
     }
 }
 
-async fn tree_complete(tree: &ShimDir, names: &BTreeSet<BinaryName>) -> bool {
-    names_complete(&tree.bin(), names.iter().map(BinaryName::as_str)).await
+/// A tree is complete when every launcher exists and every `refs/blobs/` link the current release writes is there: a
+/// tree an older release published lacks the manifest links and is rebuilt whole, never patched.
+async fn tree_complete(tree: &ShimDir, names: &BTreeSet<BinaryName>, links: &[BlobLink]) -> bool {
+    if !names_complete(&tree.bin(), names.iter().map(BinaryName::as_str)).await {
+        return false;
+    }
+    let refs_blobs = tree.refs_blobs_dir();
+    for link in links {
+        if tokio::fs::symlink_metadata(refs_blobs.join(&link.name)).await.is_err() {
+            return false;
+        }
+    }
+    true
 }
 
 /// Builds the tree in a locked scratch directory that `ocx clean` skips until the returned guard drops: `digest`,
@@ -169,6 +185,7 @@ async fn publish_staged(
     staged: &LockedScratch,
     destination: &ShimDir,
     names: &BTreeSet<BinaryName>,
+    links: &[BlobLink],
 ) -> Result<(), PackageErrorKind> {
     // Parents are not publications: only the tree itself is renamed in.
     if let Some(parent) = destination.root().parent() {
@@ -179,7 +196,7 @@ async fn publish_staged(
     let published = publish_dir(staged.path(), destination.root())
         .await
         .map_err(|error| internal(destination.root(), error))?;
-    if published == Published::AlreadyThere && !tree_complete(destination, names).await {
+    if published == Published::AlreadyThere && !tree_complete(destination, names, links).await {
         return Err(internal(
             destination.root(),
             std::io::Error::other("another process published an incomplete deferred tree"),
@@ -221,6 +238,35 @@ async fn write_shim_launchers(
     Ok(())
 }
 
+/// One `refs/blobs/` forward-ref: the blob it points at and its name in the directory.
+struct BlobLink {
+    target: std::path::PathBuf,
+    name: String,
+}
+
+/// The links a complete deferred tree carries, one per distinct blob.
+fn closure_links(file_structure: &FileStructure, nodes: &[ClosureNode]) -> Vec<BlobLink> {
+    let edges = nodes
+        .iter()
+        .flat_map(|node| &node.dependencies)
+        .map(|edge| &edge.identifier);
+    let blobs = nodes
+        .iter()
+        .flat_map(|node| {
+            [
+                (node.identifier.registry(), node.config_digest.clone()),
+                (node.identifier.registry(), node.identifier.digest()),
+            ]
+        })
+        .chain(edges.map(|identifier| (identifier.registry(), identifier.digest())));
+    blobs
+        .map(|(registry, digest)| BlobLink {
+            target: file_structure.blobs.data(registry, &digest),
+            name: ocx_store::file_structure::cas_ref_name(&digest),
+        })
+        .collect()
+}
+
 /// Links the blobs the offline claim check reads into the staged tree's `refs/blobs/`, their only GC root: each
 /// node's config blob, its manifest, and the manifest each declared dependency edge names (an image index for an
 /// index dependency).
@@ -240,24 +286,13 @@ async fn link_closure_config_blobs(
         .await
         .map_err(|e| PackageErrorKind::Internal(crate::error::file_error(&refs_blobs, e)))?;
 
-    let edges = nodes
-        .iter()
-        .flat_map(|node| &node.dependencies)
-        .map(|edge| &edge.identifier);
-    let blobs = nodes
-        .iter()
-        .flat_map(|node| {
-            [
-                (node.identifier.registry(), node.config_digest.clone()),
-                (node.identifier.registry(), node.identifier.digest()),
-            ]
-        })
-        .chain(edges.map(|identifier| (identifier.registry(), identifier.digest())));
-    for (registry, digest) in blobs {
-        let target = file_structure.blobs.data(registry, &digest);
-        let link = refs_blobs.join(ocx_store::file_structure::cas_ref_name(&digest));
+    for link in closure_links(file_structure, nodes) {
+        if tokio::fs::symlink_metadata(&link.target).await.is_err() {
+            log::debug!("Linking absent blob {} into the deferred tree", link.target.display());
+        }
         // `update`, not `create`: two nodes may share one blob, or the second write fails `EEXIST`.
-        ocx_util::fs::symlink::update(&target, &link).map_err(|error| PackageErrorKind::Internal(error.into()))?;
+        ocx_util::fs::symlink::update(&link.target, refs_blobs.join(&link.name))
+            .map_err(|error| PackageErrorKind::Internal(error.into()))?;
     }
     Ok(())
 }
@@ -554,7 +589,9 @@ mod tests {
             "ocx clean must not delete a tree that is being staged"
         );
 
-        publish_staged(&staged, &destination, &names).await.expect("publish");
+        publish_staged(&staged, &destination, &names, &[])
+            .await
+            .expect("publish");
 
         let tree = fs
             .root()
@@ -605,6 +642,32 @@ mod tests {
         );
     }
 
+    /// #794: a tree an older release published has every launcher but no manifest link; it is rebuilt whole.
+    #[tokio::test]
+    async fn ensure_tree_relinks_a_tree_that_lacks_the_manifest_links() {
+        let Some(generation) = generation() else { return };
+        let tempdir = tempfile::tempdir().unwrap();
+        let fs = FileStructure::with_root(tempdir.path().to_path_buf());
+        let package = pinned("ns/cmake", "a");
+        let nodes = vec![node_with_config_digest(package.clone(), digest_from("1"), true)];
+        let names = names_of(&["cmake"]);
+        let destination = fs.deferred(&generation).shim_dir(&package);
+        ensure_tree(&fs, &destination, &package, &nodes, &names).await.unwrap();
+
+        let manifest_link = destination
+            .refs_blobs_dir()
+            .join(ocx_store::file_structure::cas_ref_name(&package.digest()));
+        std::fs::remove_file(&manifest_link).expect("the manifest link exists after a fresh prepare");
+        std::fs::write(destination.bin().join("old"), b"x").unwrap();
+
+        ensure_tree(&fs, &destination, &package, &nodes, &names).await.unwrap();
+        assert!(manifest_link.symlink_metadata().is_ok(), "the manifest link is back");
+        assert!(
+            !destination.bin().join("old").exists(),
+            "the tree was replaced whole, not patched"
+        );
+    }
+
     /// A tree another process completed after the caller's check is kept, not retired.
     #[tokio::test]
     async fn retire_incomplete_keeps_a_tree_completed_in_the_meantime() {
@@ -617,10 +680,10 @@ mod tests {
         let staged = stage_tree(&fs, destination.marker, &package, &[], &names)
             .await
             .unwrap();
-        publish_staged(&staged, &destination, &names).await.unwrap();
+        publish_staged(&staged, &destination, &names, &[]).await.unwrap();
         std::fs::write(destination.root().join("witness"), b"x").unwrap();
 
-        assert!(retire_incomplete(&destination, &names).await.unwrap());
+        assert!(retire_incomplete(&destination, &names, &[]).await.unwrap());
         assert!(
             destination.root().join("witness").is_file(),
             "the complete tree was retired"
@@ -643,7 +706,7 @@ mod tests {
         // `retire_dir` never acts on a link: the tree is left for later.
         std::os::unix::fs::symlink(&elsewhere, destination.root()).unwrap();
 
-        let error = retire_incomplete(&destination, &names).await.unwrap_err();
+        let error = retire_incomplete(&destination, &names, &[]).await.unwrap_err();
 
         let PackageErrorKind::Internal(crate::Error::InternalFile(path, cause)) = &error else {
             panic!("{error:?}");
@@ -668,7 +731,7 @@ mod tests {
             .await
             .unwrap();
 
-        let error = publish_staged(&staged, &destination, &names)
+        let error = publish_staged(&staged, &destination, &names, &[])
             .await
             .expect_err("an incomplete winner is refused");
 

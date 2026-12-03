@@ -37,9 +37,17 @@ impl PackageManager {
             index_store: self.effective_index_store(),
         });
         let view = self.offline_view(local).read_only_view();
-        declared_names(&view, package, platform)
-            .await
-            .map_err(|kind| Error::FindFailed(vec![PackageError::new(package.as_identifier().clone(), kind)]))
+        declared_names(&view, package, platform).await.map_err(|kind| {
+            // The same exit and slug, plus the `ocx install` remedy the bare variant lacks.
+            let kind = match kind {
+                PackageErrorKind::NotFound => PackageErrorKind::NotInstalled(Box::new(crate::error::NotInstalled {
+                    identifier: package.as_identifier().clone(),
+                    digest: package.digest(),
+                })),
+                other => other,
+            };
+            Error::FindFailed(vec![PackageError::new(package.as_identifier().clone(), kind)])
+        })
     }
 
     /// Materializes a deferred tool by digest, writing nothing under `index/`.
