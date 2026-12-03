@@ -24,10 +24,12 @@ test('assertions: 100 per category, budgets, median run', () => {
   assert.ok(Object.values(a).every(([lvl, o]) => lvl === 'error' && o.aggregationMethod === 'median-run'));
 });
 
-test('pages: routes from dist HTML, sorted, base-prefixed', () => {
+test('pages: routes from dist HTML, sorted, base-prefixed, the theme fragments left out', () => {
   const d = mkdtempSync(join(tmpdir(), 'lh-'));
   mkdirSync(join(d, 'guides/x'), { recursive: true });
-  for (const f of ['index.html', '404.html', 'guides/x/index.html']) writeFileSync(join(d, f), '<html></html>');
+  mkdirSync(join(d, 'frag/sidebar/_all'), { recursive: true });
+  for (const f of ['index.html', '404.html', 'guides/x/index.html', 'frag/sidebar/_all/index.html'])
+    writeFileSync(join(d, f), '<html></html>');
   writeFileSync(join(d, 'a.js'), '');
   const routes = pages(d);
   assert.deepEqual(routes, ['/', '/404.html', '/guides/x/']);

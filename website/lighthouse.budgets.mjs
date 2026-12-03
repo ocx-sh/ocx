@@ -35,13 +35,14 @@ const STUB = /<script id="ocx-fragment-map"[^>]* data-to="/;
 
 /**
  * Every built HTML page as a sorted route (`x/index.html` -> `/x/`, `404.html` as itself), redirect stubs
- * left out: Lighthouse follows a stub and would audit its destination under the stub's name.
+ * and the theme's `frag/` documents left out. Lighthouse follows a stub and would audit its destination under the stub's name.
  */
 export function pages(distDir) {
   if (!existsSync(distDir)) throw new Error(`missing dist: ${distDir}`);
   return readdirSync(distDir, { recursive: true, encoding: 'utf8' })
     .map((f) => f.split('\\').join('/'))
-    .filter((f) => f.endsWith('.html') && !STUB.test(readFileSync(join(distDir, f), 'utf8')))
+    // frag/: the theme's deferred parts (sidebar groups), bare noindex documents fetched by a page, never visited.
+    .filter((f) => f.endsWith('.html') && !f.startsWith('frag/') && !STUB.test(readFileSync(join(distDir, f), 'utf8')))
     .map((f) => (f === 'index.html' ? '/' : `/${f.replace(/index\.html$/, '')}`))
     .sort();
 }
