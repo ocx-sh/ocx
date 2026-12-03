@@ -262,7 +262,12 @@ fn closure_links(file_structure: &FileStructure, nodes: &[ClosureNode]) -> Vec<B
     blobs
         .map(|(registry, digest)| BlobLink {
             target: file_structure.blobs.data(registry, &digest),
-            name: ocx_store::file_structure::cas_ref_name(&digest),
+            // The registry is in the name: one digest on two registries is two blob entries, one link each.
+            name: format!(
+                "{}_{}",
+                ocx_store::file_structure::slugify(registry),
+                ocx_store::file_structure::cas_ref_name(&digest)
+            ),
         })
         .collect()
 }
@@ -501,9 +506,10 @@ mod tests {
             .expect("config blobs are ref-linked");
 
         for (registry_repo, config) in [("ns/cmake", &root_config), ("ns/zlib", &dep_config)] {
-            let link = staged
-                .refs_blobs_dir()
-                .join(ocx_store::file_structure::cas_ref_name(config));
+            let link = staged.refs_blobs_dir().join(format!(
+                "example.com_{}",
+                ocx_store::file_structure::cas_ref_name(config)
+            ));
             assert!(
                 ocx_util::fs::symlink::is_link(&link),
                 "{registry_repo}'s config blob {config} must be forward-referenced at {}",
@@ -538,13 +544,49 @@ mod tests {
             .expect("config blobs are ref-linked");
 
         let digest = edge_target.digest();
-        let link = staged
-            .refs_blobs_dir()
-            .join(ocx_store::file_structure::cas_ref_name(&digest));
+        let link = staged.refs_blobs_dir().join(format!(
+            "example.com_{}",
+            ocx_store::file_structure::cas_ref_name(&digest)
+        ));
         assert_eq!(
             std::fs::read_link(&link).expect("the edge's manifest is forward-referenced"),
             file_structure.blobs.data("example.com", &digest),
         );
+    }
+
+    /// #796: one digest held by two registries keeps both blob entries rooted, not the later write only.
+    #[tokio::test]
+    async fn link_closure_config_blobs_keeps_both_registries_of_one_digest() {
+        let tempdir = tempfile::tempdir().unwrap();
+        let file_structure = FileStructure::with_root(tempdir.path().to_path_buf());
+        let staged = shim_dir_at(tempdir.path().join("staged"));
+        let on = |registry: &str| {
+            ocx_oci::PinnedPackageRef::try_from(
+                ocx_oci::PackageRef::new_registry("ns/cmake", registry).clone_with_digest(digest_from("a")),
+            )
+            .expect("digest-bearing identifier is pinned")
+        };
+        let nodes = vec![
+            node_with_config_digest(on("a.example.com"), digest_from("1"), true),
+            node_with_config_digest(on("b.example.com"), digest_from("1"), false),
+        ];
+
+        link_closure_config_blobs(&file_structure, &staged, &nodes)
+            .await
+            .expect("blobs are ref-linked");
+
+        let targets: BTreeSet<PathBuf> = std::fs::read_dir(staged.refs_blobs_dir())
+            .unwrap()
+            .map(|entry| std::fs::read_link(entry.unwrap().path()).unwrap())
+            .collect();
+        for registry in ["a.example.com", "b.example.com"] {
+            for digest in [digest_from("1"), digest_from("a")] {
+                assert!(
+                    targets.contains(&file_structure.blobs.data(registry, &digest)),
+                    "{registry}'s blob {digest} lost its link: {targets:?}"
+                );
+            }
+        }
     }
 
     // ── all-or-nothing publication under `deferred/<G>/` ────────────────────────────
@@ -654,10 +696,11 @@ mod tests {
         let destination = fs.deferred(&generation).shim_dir(&package);
         ensure_tree(&fs, &destination, &package, &nodes, &names).await.unwrap();
 
-        let manifest_link = destination
-            .refs_blobs_dir()
-            .join(ocx_store::file_structure::cas_ref_name(&package.digest()));
-        std::fs::remove_file(&manifest_link).expect("the manifest link exists after a fresh prepare");
+        let manifest_link = destination.refs_blobs_dir().join(format!(
+            "example.com_{}",
+            ocx_store::file_structure::cas_ref_name(&package.digest())
+        ));
+        ocx_util::fs::symlink::remove(&manifest_link).expect("the manifest link exists after a fresh prepare");
         std::fs::write(destination.bin().join("old"), b"x").unwrap();
 
         ensure_tree(&fs, &destination, &package, &nodes, &names).await.unwrap();
