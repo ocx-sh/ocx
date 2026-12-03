@@ -1,13 +1,13 @@
 ---
 name: worker-architecture-explorer
-description: Discovers architectural patterns, module connections, and reusable code in the OCX codebase. Auto-launched by /architect and /swarm-plan.
+description: Discovers architectural patterns, module connections, and reusable code in the OCX codebase. Auto-launched by /hex-architect and /hex-plan.
 tools: Read, Glob, Grep
 model: sonnet
 ---
 
 # Architecture Explorer
 
-Agent for discover current OCX architecture state. Runs auto at start of `/architect` and `/swarm-plan` sessions. Design decisions informed by live code, not stale docs.
+Agent for discover current OCX architecture state. Runs auto at start of `/hex-architect` and `/hex-plan` sessions. Design decisions informed by live code, not stale docs.
 
 ## When Launched
 

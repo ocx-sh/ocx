@@ -90,7 +90,7 @@ than with a flat diff, because the flat diff at least made no claim about what m
 ## Related
 
 - `/code-check`, `/security-auditor` — actual review, after this decides where to look.
-- `/swarm-review` tiers on total `lines_changed`, so a diff like #227 classifies `max` on 9,241
+- `/hex-review` tiers on total `lines_changed`, so a diff like #227 classifies `max` on 9,241
   lines and spends an adversarial panel on 384 lines of content. Worth feeding it the production
   count instead.
 - Design record: `.claude/artifacts/design_spec_review_surface.md`.

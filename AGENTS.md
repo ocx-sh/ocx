@@ -34,7 +34,7 @@ Practical test: if only this repo can observe the change, just make it. If a pub
 
 ## ⛔ MODEL POLICY — NON-NEGOTIABLE
 
-Applies to EVERY subagent spawn (Agent tool, Workflow `agent()` incl. ultracode, swarm skills). Always set `model` explicitly — never rely on inherit (a Fable main loop would silently spawn Fable workers).
+Applies to EVERY subagent spawn (Agent tool, Workflow `agent()` incl. ultracode, hex skills). Always set `model` explicitly — never rely on inherit (a Fable main loop would silently spawn Fable workers).
 
 | Task | Model |
 |---|---|
@@ -45,7 +45,7 @@ Applies to EVERY subagent spawn (Agent tool, Workflow `agent()` incl. ultracode,
 
 - **Never** Fable for review, research, implementation. Scale **out** (parallel workers with crisp handovers: goal, inputs, output contract).
 - Escalate by **counter, not rationale**: a worker's own claim that its task is "contract", "wire-format" or "security-adjacent" is never grounds for Opus. Raise effort on Sonnet before switching model; the cross-model Codex pass adds the second perspective.
-- **Cross-model (Codex) reviews**: `luna` (trivial) / `terra` (**default** — cost-efficient, use in small review loops too, not just high tiers) / `sol` (max-tier one-way-door gates). One-shot adversarial pass, no cross-family looping. See "Cross-model model tiers" in [workflow-swarm.md](./.claude/rules/workflow-swarm.md).
+- **Cross-model (Codex) reviews**: `luna` (trivial) / `terra` (**default** — cost-efficient, use in small review loops too, not just high tiers) / `sol` (max-tier one-way-door gates). One-shot adversarial pass, no cross-family looping. See "Cross-model model tiers" in [workflow-workers.md](./.claude/rules/workflow-workers.md).
 
 ## Project Identity
 
@@ -175,7 +175,7 @@ On user feedback or corrections, evaluate if insight should persist as AI config
 | `ocx-sion` | `sion` |
 | `ocx-soraka` | `soraka` |
 
-**Parallel Agents**: Implementation agents run in git worktrees under `.agents/worktrees/<slug>` (gitignored). Plans MUST be parallel-capable by design: file-disjoint work packages, explicit dependency DAG, contract-first stubs. Details → [workflow-swarm.md](./.claude/rules/workflow-swarm.md) "Parallel Worktree Execution".
+**Parallel Agents**: Implementation agents run in git worktrees under `.agents/worktrees/<slug>` (gitignored). Plans MUST be parallel-capable by design: file-disjoint work packages, explicit dependency DAG, contract-first stubs. Details → [workflow-workers.md](./.claude/rules/workflow-workers.md) "Parallel Worktree Execution".
 
 Commits: [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `refactor:`, `ci:`, `chore:`). No `Co-Authored-By` trailers. `chore:` for AI settings/AGENTS.md/tooling (no changelog).
 

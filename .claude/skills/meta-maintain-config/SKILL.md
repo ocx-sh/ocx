@@ -23,11 +23,11 @@ Keep `.claude/` directory living knowledge base. Stay current with project + AI 
 
 ### `create` — New Artifact
 
-1. **Discover + Research** — Invoke canonical multi-agent research primitive from `/swarm-plan` (Phases 1-2). Spawn workers parallel:
+1. **Discover + Research** — Invoke canonical multi-agent research primitive from `/hex-plan` (Phases 1-2). Spawn workers parallel:
    - `worker-explorer` (1-2): existing `.claude/` patterns, conventions, cross-references, neighbors of artifact
    - `worker-researcher` (1-3, split by axis): Claude Code docs (`code.claude.com/docs`), domain best practices, community patterns for artifact topic
 
-   Persist substantial findings as `.claude/artifacts/research_[topic].md` for reuse. See `/swarm-plan` "Research as a Reusable Primitive".
+   Persist substantial findings as `.claude/artifacts/research_[topic].md` for reuse. See `/hex-plan` "Research as a Reusable Primitive".
 
 2. **Draft** — Follow `meta-ai-config.md` conventions:
    - Respect context budget (<200 lines rules, <500 lines skills)
@@ -113,9 +113,9 @@ Run `task claude:tests` — structural tests catch most drift automatically (`te
 
 ### `research` — Deep-Dive Topic
 
-Invoke canonical multi-agent research primitive from `/swarm-plan` (Phases 1-2). No reinvent.
+Invoke canonical multi-agent research primitive from `/hex-plan` (Phases 1-2). No reinvent.
 
-1. **Spawn workers parallel** — per `/swarm-plan` Phase 2 axis-splitting:
+1. **Spawn workers parallel** — per `/hex-plan` Phase 2 axis-splitting:
    - `worker-researcher` × 2-3, split by axis:
      - *Tooling axis* — Claude Code / AI tooling best practices
      - *Domain axis* — Rust patterns, OCI spec, cargo-deny, etc.

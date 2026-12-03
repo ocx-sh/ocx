@@ -3,7 +3,7 @@
 <!--
 System Design Document (Technical Architecture)
 Filename: artifacts/system_design_[system].md
-Owner: Architect (/architect)
+Owner: Architect (/hex-architect)
 Handoff to: Builder (/builder), Security Auditor (/security-auditor)
 Related Skills: architect
 

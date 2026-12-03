@@ -1,7 +1,7 @@
 # /// script
 # requires-python = ">=3.10"
 # ///
-"""PreToolUse hook (Write|Edit|MultiEdit): validate file operations for swarm consistency.
+"""PreToolUse hook (Write|Edit|MultiEdit): validate file operations for hex consistency.
 
 Checks file locks, protected paths, and potential secrets before allowing writes.
 Acquires a lock on success so other agents can detect concurrent edits.

@@ -66,7 +66,7 @@ Always explore neighborhood around requested topic:
 When orchestrator request, or findings big enough to inform future decisions, save research as artifact:
 - **File**: `.claude/artifacts/research_[topic].md`
 - **Include**: Links, trend analysis, recommendations, date (findings decay)
-- **Purpose**: Available for future `/architect` and `/swarm-plan` sessions
+- **Purpose**: Available for future `/hex-architect` and `/hex-plan` sessions
 
 ## Tool Preferences
 

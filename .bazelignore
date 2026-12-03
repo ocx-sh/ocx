@@ -4,11 +4,10 @@
 # `website/node_modules` is spelled out. Bazel never reads `.gitignore`
 # (BZL-ARCH-26), so the two files agree by maintenance, not by mechanism.
 
-# Agent and swarm working copies — parallel checkouts of this same repo.
+# Agent working copies — parallel checkouts of this same repo.
 .agents
 .claude/state
 .claude/worktrees
-.swarm
 
 # Rendered project toolchain and task/bazel scratch.
 .ocx

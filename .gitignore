@@ -44,7 +44,7 @@ CLAUDE.local.md
 .claude/worktrees/
 
 # =============================================================================
-# Parallel Agent Worktrees — one per work package (see workflow-swarm.md
+# Parallel Agent Worktrees — one per work package (see workflow-workers.md
 # "Parallel Worktree Execution").
 # =============================================================================
 .agents/worktrees/
@@ -53,11 +53,6 @@ CLAUDE.local.md
 # Claude Lint Reports — build artifacts from `task claude:lint:links`, etc.
 # =============================================================================
 .claude/reports/
-
-# =============================================================================
-# Swarm Runtime
-# =============================================================================
-.swarm/
 
 # =============================================================================
 # OS Files

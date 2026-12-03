@@ -50,7 +50,7 @@ Structural tests in `.claude/tests/test_ai_config.py` fail when catalog drifts f
 | Commits, branches, rebasing, landing on main | [workflow-git.md](./rules/workflow-git.md), skills `commit`, `hex-finalize` |
 | Choosing how much to verify before a commit (docs: none; batches; merges; `verify:mark` always allowed) | [workflow-git.md](./rules/workflow-git.md) § Verification Levels |
 | Plan progress tracking (Status block + `.claude/state/current_plan.md`) | [meta-ai-config.md](./rules/meta-ai-config.md) "Plan Status Protocol", skills `hex-plan`, `hex-execute`, `hex-review`, `commit`, `hex-finalize`, `next` |
-| Swarm / multi-agent workflows | [workflow-swarm.md](./rules/workflow-swarm.md), [workflow-feature.md](./rules/workflow-feature.md), skills `hex-plan`, `hex-execute`, `hex-review` |
+| Multi-agent (hex) workflows | [workflow-workers.md](./rules/workflow-workers.md), [workflow-feature.md](./rules/workflow-feature.md), skills `hex-plan`, `hex-execute`, `hex-review` |
 | Code quality audit | [quality-core.md](./rules/quality-core.md), `quality-{lang}.md`, skill `code-check` |
 | Error type design (Rust) | [quality-rust.md](./rules/quality-rust.md), [quality-rust-errors.md](./rules/quality-rust-errors.md) |
 | CLI exit code design (Rust) | [quality-rust.md](./rules/quality-rust.md), [quality-rust-exit_codes.md](./rules/quality-rust-exit_codes.md) |
@@ -134,7 +134,7 @@ Mirrors subsystem table in `AGENTS.md`. Catalog = single source of truth — `AG
 | `taskfile.yml`, `taskfiles/**/*.yml`, `**/taskfile.yml` | [subsystem-taskfiles.md](./rules/subsystem-taskfiles.md) |
 | `crates/**`, `test/**`, `website/**`, `.claude/**`, `Cargo.toml`, `Cargo.lock` | [workflow-bugfix.md](./rules/workflow-bugfix.md), [workflow-refactor.md](./rules/workflow-refactor.md) — source-work-surface scope per `adr_ai_config_path_scope_correction.md`; co-firing with subsystem rules is intended |
 | `.claude/**` | [meta-ai-config.md](./rules/meta-ai-config.md) |
-| `.claude/agents/**`, `.claude/skills/hex-*/**` | + [workflow-swarm.md](./rules/workflow-swarm.md), [workflow-feature.md](./rules/workflow-feature.md) |
+| `.claude/agents/**`, `.claude/skills/hex-*/**` | + [workflow-workers.md](./rules/workflow-workers.md), [workflow-feature.md](./rules/workflow-feature.md) |
 
 Globals (always loaded or imported into `AGENTS.md`): [quality-core.md](./rules/quality-core.md),
 [product-tech-strategy.md](./rules/product-tech-strategy.md), [workflow-intent.md](./rules/workflow-intent.md),
@@ -162,7 +162,7 @@ Exempt from overlap detection (intended broad coupling):
 | `product-context.md` + `workflow-feature.md` | `.claude/artifacts/**` |
 | `subsystem-cli-api.md` + `subsystem-cli-commands.md` + `subsystem-interface-contract.md` | `crates/ocx_cli/src/command/**` |
 | `subsystem-metadata-schema.md` + `subsystem-interface-contract.md` | `crates/ocx_schema/**` |
-| `workflow-feature.md` + `workflow-swarm.md` | `.claude/agents/**`, `.claude/skills/hex-*/**` |
+| `workflow-feature.md` + `workflow-workers.md` | `.claude/agents/**`, `.claude/skills/hex-*/**` |
 | `subsystem-script.md` + `subsystem-tests.md` | `test/tests/test_package_test_script.py` |
 | `code-docs.md` + `rust-quality.md` | `**/*.rs` |
 | `code-docs.md` + `bazel-quality.md` | `**/BUILD.bazel`, `**/BUILD`, `**/*.bzl`, `**/*.star`, `**/MODULE.bazel`, `**/WORKSPACE`, `**/WORKSPACE.bazel` |

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Propagate the canonical Review-Fix Loop block from `workflow-swarm.md`
+"""Propagate the canonical Review-Fix Loop block from `workflow-workers.md`
 to `workflow-bugfix.md` and `workflow-refactor.md`.
 
 Compression (e.g. `caveman:compress`) rewrites prose independently per file
@@ -16,7 +16,7 @@ BEGIN = "<!-- REVIEW_FIX_LOOP_CANONICAL_BEGIN -->"
 END = "<!-- REVIEW_FIX_LOOP_CANONICAL_END -->"
 
 REPO = Path(__file__).resolve().parents[2]
-SOURCE = REPO / ".claude/rules/workflow-swarm.md"
+SOURCE = REPO / ".claude/rules/workflow-workers.md"
 TARGETS = [
     REPO / ".claude/rules/workflow-bugfix.md",
     REPO / ".claude/rules/workflow-refactor.md",

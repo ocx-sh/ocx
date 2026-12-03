@@ -146,7 +146,7 @@ After successful commit, if `.claude/state/current_plan.md` exists and reference
 
 - Bump `Last update:` line in the Status block to today's date with the new HEAD sha:
   `- **Last update:** YYYY-MM-DD (after <sha-short>: <subject>)`
-- Do NOT advance `Active phase:` — phase advancement is the plan author's decision (next phase entry in `/swarm-execute`), not an automatic side-effect of commits.
+- Do NOT advance `Active phase:` — phase advancement is the plan author's decision (next phase entry in `/hex-execute`), not an automatic side-effect of commits.
 - Skip silently when no `current_plan.md`, no plan match, no Status block.
 
 This keeps `/next`'s staleness check (plan-mtime-vs-`Last update`) accurate without surprising the user.
