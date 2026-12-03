@@ -171,17 +171,23 @@ pub(super) fn environment_value<'a>(
 
 /// The [`LAUNCHER_DEPTH_VAR`] a launcher's child carries: one above the depth `inherited` holds.
 ///
-/// A depth that is absent or not a number counts as 0; digits past the `u32` range count as the limit. A depth at
+/// A depth that is absent counts as 0; one that is present but not a number (or not UTF-8) is refused, since a loop
+/// guard that reads garbage as 0 stops guarding. Digits past the `u32` range count as the limit. A depth at
 /// [`MAX_LAUNCHER_DEPTH`] or more is a loop: two launchers whose resolved programs start each other would otherwise
 /// run until the machine gives out.
 pub(super) fn next_launcher_depth(inherited: &[(OsString, OsString)], windows: bool) -> Result<u32, ShimError> {
-    let depth = environment_value(inherited, LAUNCHER_DEPTH_VAR, windows)
-        .and_then(OsStr::to_str)
-        .map_or(0, |text| match text.parse::<u32>() {
-            Ok(depth) => depth,
-            Err(error) if *error.kind() == std::num::IntErrorKind::PosOverflow => MAX_LAUNCHER_DEPTH,
-            Err(_) => 0,
-        });
+    let depth = match environment_value(inherited, LAUNCHER_DEPTH_VAR, windows) {
+        None => 0,
+        Some(value) => match value.to_str().map(str::parse::<u32>) {
+            Some(Ok(depth)) => depth,
+            Some(Err(error)) if *error.kind() == std::num::IntErrorKind::PosOverflow => MAX_LAUNCHER_DEPTH,
+            _ => {
+                return Err(refuse(format!(
+                    "{LAUNCHER_DEPTH_VAR} is not a launcher depth: expected a whole number, found {value:?}"
+                )));
+            }
+        },
+    };
     if depth >= MAX_LAUNCHER_DEPTH {
         return Err(refuse(format!(
             "launcher loop: {LAUNCHER_DEPTH_VAR} is {depth}, the limit is {MAX_LAUNCHER_DEPTH}; two launchers start each other"
@@ -628,16 +634,26 @@ mod tests {
     }
 
     #[test]
-    fn vl07_an_unparsable_depth_counts_as_zero() {
+    fn vl07_an_unreadable_depth_is_refused_with_78() {
         for text in ["", "x", "-1", "1.5"] {
-            let child =
-                home_environment(environment(&[(LAUNCHER_DEPTH_VAR, text)]), &package(), false).expect("starts");
-            assert_eq!(
-                value_of(&child, LAUNCHER_DEPTH_VAR).as_deref(),
-                Some("1"),
-                "depth {text:?} counts as 0"
+            let error = home_environment(environment(&[(LAUNCHER_DEPTH_VAR, text)]), &package(), false)
+                .expect_err("a present but unreadable depth is refused");
+            assert_eq!(error.exit_code(), 78, "depth {text:?}");
+            assert!(
+                error.stderr_message().contains(LAUNCHER_DEPTH_VAR),
+                "{}",
+                error.stderr_message()
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn vl07_a_non_utf8_depth_is_refused_with_78() {
+        use std::os::unix::ffi::OsStringExt;
+        let inherited = vec![(OsString::from(LAUNCHER_DEPTH_VAR), OsString::from_vec(vec![0xff, 0xfe]))];
+        let error = home_environment(inherited, &package(), false).expect_err("non-UTF-8 depth is refused");
+        assert_eq!(error.exit_code(), 78);
     }
 
     // ── the PATH walk ─────────────────────────────────────────────────
