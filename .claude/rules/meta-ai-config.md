@@ -68,7 +68,7 @@ Must Claude know it every session?
 
 ## Research Protocol
 
-**Every edit to AI config must be research-informed.** AI config work use **canonical multi-agent research pattern** define in `/swarm-plan` (Phases 1-2: Discover + Research). No reinvent — delegate.
+**Every edit to AI config must be research-informed.** AI config work use **canonical multi-agent research pattern** define in `/hex-plan` (Phases 1-2: Discover + Research). No reinvent — delegate.
 
 Spawn workers parallel before write:
 
@@ -80,7 +80,7 @@ Spawn workers parallel before write:
 
 Persist substantial findings as `.claude/artifacts/research_[topic].md` so future AI config sessions reuse. Never author skill, rule, agent from memory alone.
 
-See `/swarm-plan` "Research as a Reusable Primitive" for full pattern contract.
+See `/hex-plan` "Research as a Reusable Primitive" for full pattern contract.
 
 ## Artifact Conventions
 
@@ -131,16 +131,16 @@ Every plan in `.claude/state/plans/plan_*.md` carries a `## Status` block at the
 
 - **Plan:** plan_<slug>
 - **Active phase:** <N> — <phase title>
-- **Step:** <skill or activity, e.g. /swarm-execute → implementation>
+- **Step:** <skill or activity, e.g. /hex-execute → implementation>
 - **Last update:** <YYYY-MM-DD> (after <commit-sha-short>: <subject>)
 ```
 
 Allowed `Step` values:
-- `/swarm-plan → plan-approved`
-- `/swarm-execute → <stage>` (Stub, Specify, Implement, Review-Fix Loop)
-- `/swarm-review → round N`
-- `awaiting /swarm-review`
-- `awaiting /swarm-execute (review-fix loop)`
+- `/hex-plan → plan-approved`
+- `/hex-execute → <stage>` (Stub, Specify, Implement, Review-Fix Loop)
+- `/hex-review → round N`
+- `awaiting /hex-review`
+- `awaiting /hex-execute (review-fix loop)`
 - `awaiting /finalize`
 - `finalized` (terminal — `/finalize` writes this then deletes `current_plan.md`)
 - `/hex-execute → <stage>`, `/hex-review → round N`, `awaiting /hex-execute` — the hex-family skills reuse this protocol with their own spellings
@@ -163,9 +163,9 @@ Allowed `Step` values:
 
 | Skill | Reads | Writes |
 |---|---|---|
-| `/swarm-plan` | — | Init Status in new plan; write `current_plan.md` |
-| `/swarm-execute` | Status | Flip `Step` on phase entry/advance; bump `Last update` |
-| `/swarm-review` | Status | Flip `Step` on round entry; set `awaiting /finalize` or `awaiting /swarm-execute` on verdict |
+| `/hex-plan` | — | Init Status in new plan; write `current_plan.md` |
+| `/hex-execute` | Status | Flip `Step` on phase entry/advance; bump `Last update` |
+| `/hex-review` | Status | Flip `Step` on round entry; set `awaiting /finalize` or `awaiting /hex-execute` on verdict |
 | `/commit` | Status | Bump `Last update` only (no phase advance) |
 | `/finalize` | Status | **Refuse if Step ≠ `finalized` and `Active phase` not last** (`--force` overrides); on success set `Step: finalized`, delete `current_plan.md` |
 | `/next` | `current_plan.md` then Status | Read-only fast path; falls back to commit-subject heuristic with `AskUserQuestion`, then writes `current_plan.md` + injects Status block (state-fixer path) |
@@ -194,7 +194,7 @@ A plan may spawn a subplan (e.g. a high-tier review opens its own `plan_review_*
 - **Plan:** plan_review_X
 - **Parent plan:** plan_project_toolchain (resume after Step: finalized)
 - **Active phase:** 1 — Findings triage
-- **Step:** /swarm-review → round 1
+- **Step:** /hex-review → round 1
 - **Last update:** 2026-04-25 (after 9c2b4c9: ...)
 ```
 

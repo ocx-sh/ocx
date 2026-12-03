@@ -3,7 +3,7 @@
 <!--
 Architecture Decision Record
 Filename: artifacts/adr_NNNN_[topic].md (e.g., adr_0001_database_choice.md)
-Owner: Architect (/architect)
+Owner: Architect (/hex-architect)
 Handoff to: Builder (/builder), Security Auditor (/security-auditor)
 Related Skills: architect
 

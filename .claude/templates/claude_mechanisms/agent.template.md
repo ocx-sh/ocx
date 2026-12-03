@@ -8,7 +8,7 @@ model: sonnet
 ---
 
 <!--
-Agents = lightweight swarm workers spawned via Task tool.
+Agents = lightweight hex workers spawned via Task tool.
 
 Required fields:
   - name: lowercase, hyphens only, max 64 chars

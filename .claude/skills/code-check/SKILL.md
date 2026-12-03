@@ -17,7 +17,7 @@ Role: audit OCX code for Clean Code, SOLID, DRY, pattern consistency.
 
 ## Workflow
 
-1. **Swarm** — launch parallel `worker-reviewer` agents per audit dimension
+1. **Parallel** — launch parallel `worker-reviewer` agents per audit dimension
 2. **Audit** — SOLID, DRY, smells, consistency, context-rule freshness
 3. **Report** — prioritized findings with file:line refs + remediation
 

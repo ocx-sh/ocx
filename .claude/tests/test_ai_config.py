@@ -644,7 +644,7 @@ class TestClaudeMdIsTheTemplatePointer:
 class TestFeatureWorkflow:
     """workflow-feature.md must have sequential step numbers."""
 
-    def test_swarm_workflow_step_numbers_are_sequential(self) -> None:
+    def test_hex_workflow_step_numbers_are_sequential(self) -> None:
         """Bug captured: Steps go 1, 2, 3, 3, 4, 5, 6, 7 (duplicate 3)."""
         path = CLAUDE_DIR / "rules" / "workflow-feature.md"
         text = path.read_text(encoding="utf-8")
@@ -661,7 +661,7 @@ class TestFeatureWorkflow:
 
         expected = list(range(1, len(first_numbers) + 1))
         assert first_numbers == expected, (
-            f"Swarm workflow steps are not sequential: {first_numbers} "
+            f"Hex workflow steps are not sequential: {first_numbers} "
             f"(expected {expected})"
         )
 
@@ -731,12 +731,12 @@ class TestAgentDefinitions:
 
     def test_worker_tester_mentions_verify(self) -> None:
         """Bug captured: worker-tester.md doesn't mention 'task verify' as
-        required by workflow-swarm.md coordination protocol."""
+        required by workflow-workers.md coordination protocol."""
         agent = CLAUDE_DIR / "agents" / "worker-tester.md"
         text = agent.read_text(encoding="utf-8")
         assert "task verify" in text, (
             "worker-tester.md must mention 'task verify' per the "
-            "workflow-swarm.md coordination protocol"
+            "workflow-workers.md coordination protocol"
         )
 
     def test_worker_reviewer_inlines_quality_rules(self) -> None:
@@ -898,7 +898,7 @@ class TestRuleCatalog:
             "CHANGELOG.md",
             # Generated at build time, not in repo
             "dependencies.md",
-            # Runtime state file written by /swarm-plan, deleted by /finalize
+            # Runtime state file written by /hex-plan, deleted by /finalize
             "current_plan.md",
         }
 
@@ -1524,14 +1524,14 @@ class TestAiConfigOverhaulPhase5:
     """Post-Phase-5 invariants for the AI config overhaul.
 
     Locks in the three-carrier byte-identical Review-Fix Loop parity
-    (`workflow-swarm.md`, `workflow-bugfix.md`, `workflow-refactor.md`)
+    (`workflow-workers.md`, `workflow-bugfix.md`, `workflow-refactor.md`)
     and the 200-line ceiling for every `SKILL.md`. See
     `.claude/artifacts/adr_ai_config_review_loop_dedup.md` and
     `.claude/artifacts/plan_ai_config_overhaul.md` (Phase 5).
     """
 
     _CANONICAL_CARRIERS = (
-        CLAUDE_DIR / "rules" / "workflow-swarm.md",
+        CLAUDE_DIR / "rules" / "workflow-workers.md",
         CLAUDE_DIR / "rules" / "workflow-bugfix.md",
         CLAUDE_DIR / "rules" / "workflow-refactor.md",
     )
@@ -1554,10 +1554,10 @@ class TestAiConfigOverhaulPhase5:
         """The three canonical carriers must contain byte-identical
         Review-Fix Loop blocks between the HTML comment markers.
 
-        Carriers: `workflow-swarm.md`, `workflow-bugfix.md`,
+        Carriers: `workflow-workers.md`, `workflow-bugfix.md`,
         `workflow-refactor.md`. Pointer-only files (workflow-feature.md)
         must NOT contain the markers (they link to the canonical) and MUST
-        contain a pointer to `workflow-swarm.md#review-fix-loop`.
+        contain a pointer to `workflow-workers.md#review-fix-loop`.
         """
         # Every carrier must have exactly one BEGIN and one END marker
         carrier_blocks: dict[str, str] = {}
@@ -1593,7 +1593,7 @@ class TestAiConfigOverhaulPhase5:
             f"markers. Divergent carriers: {divergent}. "
             f"See `.claude/artifacts/adr_ai_config_review_loop_dedup.md`. "
             f"Quick fix: `task claude:fix:canonical-block` (re-syncs from "
-            f"workflow-swarm.md into the other two carriers)."
+            f"workflow-workers.md into the other two carriers)."
         )
 
         # Pointer-only files must NOT contain the markers (no fourth carrier)
@@ -1607,7 +1607,7 @@ class TestAiConfigOverhaulPhase5:
             f"Pointer-only files contain canonical Review-Fix Loop markers "
             f"(would create a fourth carrier): {illegal_carriers}. "
             f"Replace the marker block with a pointer to "
-            f"`workflow-swarm.md#review-fix-loop`."
+            f"`workflow-workers.md#review-fix-loop`."
         )
 
         # Pointer-only files must link to the canonical anchor (or equivalent)
@@ -1617,11 +1617,11 @@ class TestAiConfigOverhaulPhase5:
             # Accept any reference to the canonical carrier's Review-Fix Loop
             # section — anchor slug `#review-fix-loop` or direct filename
             # pointer is sufficient.
-            if "workflow-swarm.md#review-fix-loop" not in text:
+            if "workflow-workers.md#review-fix-loop" not in text:
                 missing_pointer.append(str(pointer.relative_to(ROOT)))
         assert not missing_pointer, (
             f"Pointer-only files missing a link to "
-            f"`workflow-swarm.md#review-fix-loop`: {missing_pointer}."
+            f"`workflow-workers.md#review-fix-loop`: {missing_pointer}."
         )
 
     def test_skill_body_budget(self) -> None:
@@ -3256,7 +3256,7 @@ class TestAgentGateWording:
         CLAUDE_DIR / "agents" / "worker-tester.md",
         CLAUDE_DIR / "skills" / "builder" / "SKILL.md",
         CLAUDE_DIR / "skills" / "deps" / "SKILL.md",
-        CLAUDE_DIR / "rules" / "workflow-swarm.md",
+        CLAUDE_DIR / "rules" / "workflow-workers.md",
     )
 
     _CANONICAL_FRAGMENT = "task verify:scoped --force"

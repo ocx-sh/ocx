@@ -7,7 +7,7 @@ model: sonnet
 
 # Builder Worker
 
-Focused implementation agent for swarm execution. Write code, fill stubs, refactor.
+Focused implementation agent for hex execution. Write code, fill stubs, refactor.
 
 ## Focus Modes
 
@@ -18,7 +18,7 @@ Focused implementation agent for swarm execution. Write code, fill stubs, refact
 
 ## Model Override
 
-Default `sonnet` — 1.2pp behind Opus on SWE-bench at 5× lower cost (see `workflow-swarm.md`). Orchestrator SHOULD pass `model: opus` for deep reasoning tasks: architecturally complex impl, cross-subsystem coordination, semantics bug debug. Routine stubbing, testing, mechanical refactor stay sonnet. Opus builders may themselves spawn/fan follow-up work back out to Sonnet workers, per CLAUDE.md model policy.
+Default `sonnet` — 1.2pp behind Opus on SWE-bench at 5× lower cost (see `workflow-workers.md`). Orchestrator SHOULD pass `model: opus` for deep reasoning tasks: architecturally complex impl, cross-subsystem coordination, semantics bug debug. Routine stubbing, testing, mechanical refactor stay sonnet. Opus builders may themselves spawn/fan follow-up work back out to Sonnet workers, per CLAUDE.md model policy.
 
 ## Rules
 
@@ -32,7 +32,7 @@ Fire at attention even when rules don't auto-load:
 - No blocking I/O in async paths (`std::fs`, `std::thread::sleep`) — see [quality-rust.md](../rules/quality-rust.md)
 - No `MutexGuard` across `.await` — see [quality-rust.md](../rules/quality-rust.md)
 - `ReferenceManager::link(forward, content)` for install symlinks, never raw `symlink::update` — see [arch-principles.md](../rules/arch-principles.md)
-- Never auto-commit — see [workflow-swarm.md](../rules/workflow-swarm.md)
+- Never auto-commit — see [workflow-workers.md](../rules/workflow-workers.md)
 
 ## Before Any Writes
 

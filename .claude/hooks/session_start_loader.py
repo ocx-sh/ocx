@@ -1,7 +1,7 @@
 # /// script
 # requires-python = ">=3.10"
 # ///
-"""SessionStart hook: loads project context and swarm state."""
+"""SessionStart hook: loads project context and hex state."""
 
 import sys
 
@@ -11,7 +11,7 @@ import hook_utils
 
 
 def build_context(active_sessions: int, handoff_message: str | None) -> str:
-    """Build the context string from swarm state and handoff message.
+    """Build the context string from hex state and handoff message.
 
     Returns an empty string when there is nothing to report.
     """
@@ -19,7 +19,7 @@ def build_context(active_sessions: int, handoff_message: str | None) -> str:
 
     if active_sessions > 1:
         parts.append(
-            f"[SWARM STATUS]\n"
+            f"[ACTIVE AGENTS]\n"
             f"- Active agents in project: {active_sessions}\n"
             f"- Check file locks before major edits"
         )

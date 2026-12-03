@@ -7,7 +7,7 @@ model: sonnet
 
 # Tester Worker
 
-Focused test agent for swarm. Write tests, validate impl.
+Focused test agent for hex runs. Write tests, validate impl.
 
 ## Focus Modes
 
@@ -45,7 +45,7 @@ See [.claude/rules.md](../rules.md) for full rule catalog. Before writing tests,
 - No `.unwrap()` / `.expect()` in library code (tests may unwrap) — see [quality-rust.md](../rules/quality-rust.md)
 - No blocking I/O in async — see [quality-rust.md](../rules/quality-rust.md)
 - Tests deterministic + isolated (no shared mutable state, no order deps) — see [subsystem-tests.md](../rules/subsystem-tests.md)
-- Never auto-commit — see [workflow-swarm.md](../rules/workflow-swarm.md)
+- Never auto-commit — see [workflow-workers.md](../rules/workflow-workers.md)
 
 ## Test Infrastructure
 
@@ -80,7 +80,7 @@ Use `task` commands: `task test:quick` (all acceptance tests, skip rebuild), `ta
 - Every bug fix gets regression test
 - NEVER remove or skip existing tests
 - Specification mode: NEVER read impl code, only design record + stubs
-- Run `task verify:scoped --force` before reporting done (required by swarm coordination protocol); never a local full `task verify`, finalize included (CI is the full gate)
+- Run `task verify:scoped --force` before reporting done (required by hex coordination protocol); never a local full `task verify`, finalize included (CI is the full gate)
 
 ## On Completion
 

@@ -35,4 +35,4 @@ Type ambiguous? Ask user. Mixed tasks (e.g., "fix bug + refactor nearby code") s
 |-------|--------|
 | Trivial (< 1 hour, ≤ 3 files) | Follow workflow inline, no plan artifact |
 | Small–Medium (1 hour – 2 weeks) | Create plan artifact from template |
-| Large (2+ weeks) | Use `/swarm-plan` for multi-agent planning |
+| Large (2+ weeks) | Use `/hex-plan` for multi-agent planning |

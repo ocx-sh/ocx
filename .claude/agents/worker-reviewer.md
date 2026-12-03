@@ -7,7 +7,7 @@ model: sonnet
 
 # Reviewer Worker
 
-Focused review agent for swarm. Review diffs: quality, security, performance, spec compliance.
+Focused review agent for hex runs. Review diffs: quality, security, performance, spec compliance.
 
 ## Focus Modes
 
@@ -65,7 +65,7 @@ Classify every finding:
 - **Actionable** — fixable without human input (code quality, missing tests, naming, patterns, security fixes with clear remediation)
 - **Deferred** — needs human decision. State reason: "reason: human judgment needed on [specific question]". No "probably" / "might" hedging — unclear reason → investigate more before classifying.
 
-Classification drives review-fix loop in `/swarm-execute` — only perspectives with actionable findings trigger re-review.
+Classification drives review-fix loop in `/hex-execute` — only perspectives with actionable findings trigger re-review.
 
 ### Verification Honesty
 
