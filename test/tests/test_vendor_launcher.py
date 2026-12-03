@@ -234,6 +234,11 @@ def test_vendored_record_has_the_package_table_shape(
     assert "program" not in document
     assert set(document["platform"]) >= {"architecture", "os"}
     assert document["entrypoints"] == []
+    assert document["unset"] == [
+        "__OCX_ENV_PWD",
+        "__OCX_ENV_STATE",
+        "__OCX_ENV_STOOD_DOWN",
+    ]
     (row,) = document["packages"]
     assert {"identifier", "content_dir", "dependencies"} <= set(row)
     assert not os.path.isabs(row["content_dir"])

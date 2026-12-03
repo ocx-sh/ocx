@@ -2054,7 +2054,7 @@ mod tests {
         found
     }
 
-    /// Credential and state removal is the writer's: every `l/` and `e/` record unsets exactly `unset_keys()`.
+    /// Hook-local and state removal is the writer's: every `l/` and `e/` record unsets exactly `unset_keys()`.
     #[tokio::test(flavor = "multi_thread")]
     async fn every_written_record_unsets_the_writers_keys() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -2070,6 +2070,12 @@ mod tests {
             let relative = path.strip_prefix(&output).expect("under the output");
             let launcher = relative.with_extension("");
             let record = record_at(&output, &launcher.to_string_lossy());
+            assert_eq!(
+                record.unset,
+                ["__OCX_ENV_PWD", "__OCX_ENV_STATE", "__OCX_ENV_STOOD_DOWN"],
+                "{}",
+                relative.display()
+            );
             assert_eq!(
                 record.unset,
                 crate::launcher::direct::unset_keys(),

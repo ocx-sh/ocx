@@ -804,24 +804,21 @@ def test_sign_with_an_unset_env_key_names_the_variable(
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Credential exemption — OCX_IDENTITY_TOKEN must not leak to child processes
+# Output hygiene — OCX_IDENTITY_TOKEN is never printed by the sign command
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_sign_does_not_forward_identity_token_to_children(
+def test_sign_never_prints_the_identity_token(
     ocx: OcxRunner,
     published_package: PackageInfo,
     sigstore_stack: SigstoreStack,
     identity_token: Path,
 ) -> None:
-    """``OCX_IDENTITY_TOKEN`` must never be echoed to the sign command's output.
+    """``OCX_IDENTITY_TOKEN`` is never printed on the sign command's stdout or stderr.
 
-    Credential exemption (see ``subsystem-cli.md``): the token is a bearer
-    credential read directly via ``std::env::var`` for the sign call only;
-    the spawn projection removes it from every child environment (the
-    ``Credential`` propagation class); this test pins the end-to-end behaviour through the sign command
-    by driving a real, accepted token and asserting it never appears on stdout
-    or stderr (the streams a child would inherit or a log would capture).
+    The token is a bearer credential read for the sign call. This drives a
+    real, accepted token through ``ocx package sign`` and asserts its value
+    appears on neither output stream.
     """
     pkg = published_package
     token = identity_token.read_text().strip()

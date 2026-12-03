@@ -81,7 +81,10 @@ fn every_declaration_reaches_a_child_the_way_its_class_says_under_every_mode() {
                 // Inherited as the caller had them under layer and isolate; absent under clean,
                 // except `SystemRoot` on Windows, which clean carries so a child can start, and the
                 // launcher depth, which clean carries so a scrub cannot reset the launcher loop guard.
-                Propagation::UserInput | Propagation::SecretInput | Propagation::SetupWritten => {
+                Propagation::UserInput
+                | Propagation::SecretInput
+                | Propagation::SetupWritten
+                | Propagation::Credential => {
                     let carried = (cfg!(windows) && name.eq_ignore_ascii_case(SYSTEM_ROOT))
                         || name == ocx_env::__OCX_LAUNCHER_DEPTH.name;
                     let expected = (mode != ExecMode::Clean || carried).then_some(SENTINEL);
@@ -93,7 +96,7 @@ fn every_declaration_reaches_a_child_the_way_its_class_says_under_every_mode() {
                     );
                 }
                 // Written by the encoder, never carried over from the caller; with no pin there is no pin.
-                Propagation::State | Propagation::BinaryPin | Propagation::HookLocal | Propagation::Credential => {
+                Propagation::State | Propagation::BinaryPin | Propagation::HookLocal => {
                     assert_eq!(seen, None, "{name} ({:?}) under {mode:?}", var.propagation);
                 }
             }

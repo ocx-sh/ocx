@@ -257,22 +257,71 @@ fn clean_does_not_revert_and_records_only_this_spawn() {
 // ── What a child never receives ─────────────────────────────────────────────────────────────────
 
 #[test]
-fn credentials_and_hook_local_variables_are_removed_in_every_mode() {
+fn hook_local_variables_are_removed_in_every_mode() {
     for mode in [ExecMode::Layer, ExecMode::Isolate, ExecMode::Clean] {
         let lock = hermetic();
-        lock.set(ocx_env::OCX_SIGNING_KEY.declaration(), "fixture-secret-value");
         lock.set(&ocx_env::__OCX_ENV_PWD, "fixture-hook-bookkeeping");
         lock.set(&ocx_env::__OCX_ENV_STOOD_DOWN, "fixture-stood-down");
         let fixture = Fixture::new(mode);
 
         let projected = compose(&Inherited::Absent, &fixture.spawn());
 
-        for key in ocx_env::keys_with(ocx_env::Propagation::Credential)
-            .chain(ocx_env::keys_with(ocx_env::Propagation::HookLocal))
-        {
+        for key in ocx_env::keys_with(ocx_env::Propagation::HookLocal) {
             assert!(projected.env.get(key).is_none(), "{key} reached a child under {mode:?}");
         }
     }
+}
+
+#[test]
+fn a_credential_the_caller_set_reaches_layer_and_isolate_but_not_clean() {
+    let credentials: Vec<&str> = ocx_env::keys_with(ocx_env::Propagation::Credential).collect();
+    assert!(
+        !credentials.is_empty(),
+        "no credential is declared, so nothing is checked"
+    );
+    for (mode, passes) in [
+        (ExecMode::Layer, true),
+        (ExecMode::Isolate, true),
+        (ExecMode::Clean, false),
+    ] {
+        let lock = hermetic();
+        for key in &credentials {
+            ambient(&lock, key, format!("fixture-{key}"));
+        }
+        let fixture = Fixture::new(mode);
+
+        let projected = compose(&Inherited::Absent, &fixture.spawn());
+
+        for key in &credentials {
+            let expected = passes.then(|| std::ffi::OsString::from(format!("fixture-{key}")));
+            assert_eq!(
+                projected.env.get(key).map(ToOwned::to_owned),
+                expected,
+                "{key} under {mode:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_credential_the_caller_did_not_set_is_absent_in_every_mode() {
+    for mode in [ExecMode::Layer, ExecMode::Isolate, ExecMode::Clean] {
+        let _lock = hermetic();
+        let fixture = Fixture::new(mode);
+
+        let projected = compose(&Inherited::Absent, &fixture.spawn());
+
+        for key in ocx_env::keys_with(ocx_env::Propagation::Credential) {
+            assert!(projected.env.get(key).is_none(), "{key} appeared under {mode:?}");
+        }
+    }
+}
+
+#[test]
+fn exactly_the_hook_local_and_state_variables_are_unforwarded() {
+    let mut keys: Vec<&str> = super::unforwarded_keys().collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["__OCX_ENV_PWD", "__OCX_ENV_STATE", "__OCX_ENV_STOOD_DOWN"]);
 }
 
 #[test]

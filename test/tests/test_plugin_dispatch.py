@@ -510,7 +510,7 @@ def test_bare_help_prints_top_level(ocx: OcxRunner) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Credential exemption — S-025
+# Credential variables reach a plugin — S-005
 # ---------------------------------------------------------------------------
 
 
@@ -527,9 +527,11 @@ def credential_probe_dir(tmp_path: Path) -> Path:
         """\
         #!/usr/bin/env bash
         # ocx-credprobe — reports which credential vars reached a plugin.
-        echo "SIGNING_KEY:${OCX_SIGNING_KEY:-<absent>}"
-        echo "KEY_PASSWORD:${OCX_KEY_PASSWORD:-<absent>}"
-        echo "IDENTITY_TOKEN:${OCX_IDENTITY_TOKEN:-<absent>}"
+        echo "OCX_SIGNING_KEY:${OCX_SIGNING_KEY:-<absent>}"
+        echo "OCX_KEY_PASSWORD:${OCX_KEY_PASSWORD:-<absent>}"
+        echo "OCX_IDENTITY_TOKEN:${OCX_IDENTITY_TOKEN:-<absent>}"
+        echo "OCX_TELEMETRY_HEADERS:${OCX_TELEMETRY_HEADERS:-<absent>}"
+        echo "OCX_ANNOUNCE_GIT_TOKEN:${OCX_ANNOUNCE_GIT_TOKEN:-<absent>}"
         echo "ORDINARY:${OCX_CREDPROBE_CONTROL:-<absent>}"
         """
     )
@@ -542,57 +544,42 @@ def credential_probe_dir(tmp_path: Path) -> Path:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="bash plugin scripts require POSIX shell")
-def test_plugin_never_inherits_a_credential_variable(
+def test_plugin_receives_each_credential_variable_with_the_callers_value(
     ocx: OcxRunner, credential_probe_dir: Path
 ) -> None:
-    """S-025: ``OCX_SIGNING_KEY`` does not reach a dispatched ``ocx-<plugin>``.
+    """S-005: every credential variable the caller set reaches a dispatched ``ocx-<plugin>`` unchanged.
 
-    A plugin is third-party code and inherits the ambient environment on
-    purpose (trust boundary, ``app/plugin_dispatch.rs``), so ``Command::envs``
-    dropping a key from the composed map is not enough — the removal has to be
-    an explicit ``env_remove`` for every ``CREDENTIAL_KEYS`` entry. This drives
-    that through the real binary with all three set in the parent env.
+    A plugin inherits the ambient environment, credentials included: ``ocx``
+    removes only its own plumbing at a spawn. This drives that through the real
+    binary with all five credential variables set in the parent env.
 
-    ``OCX_SIGNING_KEY`` is the one that matters here: it holds a raw private
-    key PEM rather than a short-lived token, and ``--key file:<path>`` — the
-    spelling ``env://`` replaces — hands a plugin no pointer at all.
-
-    ``ORDINARY`` is the positive control, and it is what makes the three
-    absences evidence. Without it, a plugin that failed to launch, or one that
-    inherited nothing whatsoever, would report every credential absent and pass
-    for entirely the wrong reason.
+    ``ORDINARY`` is the positive control: a plugin that failed to launch would
+    report nothing, and a value mangled in transit would differ from what was set.
     """
     secret = "-----BEGIN ENCRYPTED SIGSTORE PRIVATE KEY-----\nnot-a-real-key\n"
+    values = {
+        "OCX_SIGNING_KEY": secret,
+        "OCX_KEY_PASSWORD": "probe-password",
+        "OCX_IDENTITY_TOKEN": "probe-token",
+        "OCX_TELEMETRY_HEADERS": "x-probe=header-value",
+        "OCX_ANNOUNCE_GIT_TOKEN": "probe-git-token",
+    }
     result = _run_ocx(
         ocx,
         "credprobe",
         extra_path_dir=credential_probe_dir,
-        extra_env={
-            "OCX_SIGNING_KEY": secret,
-            "OCX_KEY_PASSWORD": "probe-password",
-            "OCX_IDENTITY_TOKEN": "probe-token",
-            "OCX_CREDPROBE_CONTROL": "inherited",
-        },
+        extra_env={**values, "OCX_CREDPROBE_CONTROL": "inherited"},
     )
     assert result.returncode == 0, (
         f"the probe plugin must run; exit {result.returncode}\n"
         f"stdout: {result.stdout!r}\nstderr: {result.stderr!r}"
     )
-    lines = dict(
-        line.split(":", 1) for line in result.stdout.splitlines() if ":" in line
-    )
-    assert lines.get("ORDINARY") == "inherited", (
-        "positive control: a plugin inherits the ambient environment, so the "
-        "absences below mean the credentials were removed rather than that "
-        f"nothing was passed at all; got {result.stdout!r}"
-    )
-    for name in ("SIGNING_KEY", "KEY_PASSWORD", "IDENTITY_TOKEN"):
-        assert lines.get(name) == "<absent>", (
-            f"OCX_{name} reached the plugin; got {result.stdout!r}"
+    # The signing key is multi-line: the probe prints it raw, so compare on the whole stdout.
+    assert "ORDINARY:inherited" in result.stdout.splitlines(), result.stdout
+    for name, value in values.items():
+        assert f"{name}:{value}" in result.stdout, (
+            f"{name} did not reach the plugin with the caller's value; got {result.stdout!r}"
         )
-    assert secret.strip() not in result.stdout, (
-        "the key material itself must not appear anywhere in the plugin's output"
-    )
 
 
 def _report(result: subprocess.CompletedProcess[str]) -> tuple[set[str], str, dict]:
@@ -605,8 +592,8 @@ def _report(result: subprocess.CompletedProcess[str]) -> tuple[set[str], str, di
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="bash plugin scripts require POSIX shell")
-def test_plugin_receives_ambient_input_but_no_credentials(ocx: OcxRunner, reporter_bin_dir: Path) -> None:
-    """Ambient ``OCX_TOOLCHAIN_DIR`` and ``OCX_ANNOUNCE_TOKEN`` reach a plugin; bearer credentials do not."""
+def test_plugin_receives_ambient_input_and_credentials(ocx: OcxRunner, reporter_bin_dir: Path) -> None:
+    """Ambient ``OCX_TOOLCHAIN_DIR`` and ``OCX_ANNOUNCE_TOKEN`` reach a plugin, and so do the credential variables."""
     toolchain = ocx.ocx_home / "toolchain-fixture"
     toolchain.mkdir(mode=0o700)
     result = _run_ocx(
@@ -625,8 +612,8 @@ def test_plugin_receives_ambient_input_but_no_credentials(ocx: OcxRunner, report
     )
     set_names, _, _ = _report(result)
     assert {"OCX_TOOLCHAIN_DIR", "OCX_ANNOUNCE_TOKEN"} <= set_names, f"inherited input missing: {set_names}"
-    leaked = set_names & {"OCX_IDENTITY_TOKEN", "OCX_KEY_PASSWORD", "OCX_SIGNING_KEY", "OCX_ANNOUNCE_GIT_TOKEN"}
-    assert not leaked, f"credentials reached the plugin: {leaked}"
+    credentials = {"OCX_IDENTITY_TOKEN", "OCX_KEY_PASSWORD", "OCX_SIGNING_KEY", "OCX_ANNOUNCE_GIT_TOKEN"}
+    assert credentials <= set_names, f"credentials missing from the plugin: {credentials - set_names}"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="bash plugin scripts require POSIX shell")

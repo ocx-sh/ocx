@@ -440,6 +440,31 @@ def test_clean_child_holds_only_composed_variables_and_the_pin(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason=_POSIX_ONLY)
+def test_clean_child_receives_none_of_the_callers_credential_variables(
+    ocx: OcxRunner, tmp_path: Path
+) -> None:
+    """``--clean`` is the way to withhold the caller's credentials: the child starts empty."""
+    project = _project(ocx, tmp_path / "a", "[tools]\n")
+    credentials = {
+        "OCX_SIGNING_KEY": "k",
+        "OCX_KEY_PASSWORD": "p",
+        "OCX_IDENTITY_TOKEN": "t",
+        "OCX_TELEMETRY_HEADERS": "h",
+        "OCX_ANNOUNCE_GIT_TOKEN": "g",
+    }
+    env = {**ocx.env, **credentials}
+
+    result = _run(ocx, project, "exec", "--clean", "--", _env_tool(), env=env)
+
+    assert result.returncode == 0, result.stderr
+    seen = _dump(result.stdout)
+    assert seen.get("OCX_BINARY_PIN"), (
+        "control: the dump ran and saw the child's variables"
+    )
+    assert [name for name in credentials if name in seen] == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason=_POSIX_ONLY)
 def test_launcher_inside_a_clean_exec_finds_ocx_and_the_home(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:

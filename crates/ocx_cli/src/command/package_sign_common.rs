@@ -167,7 +167,8 @@ pub(super) async fn resolve_override_token(
             .context("failed to read identity token from stdin")?;
         return Ok(Some(Zeroizing::new(buf.trim().to_string())));
     }
-    // Credential exemption: never passed down to a child ocx. See subsystem-cli.md.
+    // Credential variable: read from the ambient environment, never recorded in state. See
+    // "Credential variables" in subsystem-cli.md.
     // A `file://` reference reads a file, which must not stall the runtime.
     let from_env = tokio::task::spawn_blocking(|| ocx_env::OCX_IDENTITY_TOKEN.get())
         .await

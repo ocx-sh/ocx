@@ -43,17 +43,23 @@ static RESERVED_ENV_KEYS: &[&ocx_env::EnvVar] = &[
     &ocx_env::OCX_REMOTE,
 ];
 
-/// Per-registry credential env vars; a script may neither read them from the inherited env nor set them on a child.
+/// Per-registry credential env vars (`OCX_AUTH_*`), reserved with the `ocx_env::credential_keys()` names: a script may
+/// neither read them from the inherited env nor set them on a child. A child of `ocx.run` inherits them.
 const CREDENTIAL_ENV_PREFIX: &str = "OCX_AUTH_";
 
-/// Whether an env key is off-limits to scripts, for both the `ocx.run` overlay and `ocx.env` reads.
+/// Whether an env key is off-limits to scripts, for both the `ocx.run` overlay and `ocx.env` reads: the resolution
+/// keys, `OCX_AUTH_*`, and every credential variable. This guards against an accidental read and an overlay; it is not
+/// a confidentiality boundary, because a child started by `ocx.run` inherits these variables and its output returns to
+/// the script.
 fn is_reserved_env_key(key: &str) -> bool {
     // Slice bytes, not the `str`: `key[..N]` panics inside a multibyte scalar of a script-supplied key.
     let credential = key
         .as_bytes()
         .get(..CREDENTIAL_ENV_PREFIX.len())
         .is_some_and(|p| p.eq_ignore_ascii_case(CREDENTIAL_ENV_PREFIX.as_bytes()));
-    RESERVED_ENV_KEYS.iter().any(|r| r.name.eq_ignore_ascii_case(key)) || credential
+    credential
+        || RESERVED_ENV_KEYS.iter().any(|r| r.name.eq_ignore_ascii_case(key))
+        || ocx_env::credential_keys().any(|c| c.eq_ignore_ascii_case(key))
 }
 
 fn slash_path(p: &Path) -> String {
@@ -515,10 +521,10 @@ pub(super) fn ocx_module(globals: &mut GlobalsBuilder) {
 mod tests {
     use super::*;
 
-    // ── B1: ocx.env credential / reserved-key deny-list ──────────────────────
+    // ── ocx.env credential / reserved-key deny-list ──────────────────────────
     //
-    // `ocx.env(name)` must return None for any credential (`OCX_AUTH_*`) or
-    // resolution-reserved key so a `.star` script cannot exfiltrate inherited
+    // `ocx.env(name)` must return None for any credential (`OCX_AUTH_*`, the
+    // `ocx_env::credential_keys()` names) or resolution-reserved key so a `.star` script cannot exfiltrate inherited
     // host secrets when `--clean` is not set. Single source of truth: the same
     // predicate the `ocx.run` env-overlay rejection uses.
 
@@ -528,6 +534,17 @@ mod tests {
         assert!(is_reserved_env_key("OCX_AUTH_my_registry_USER"));
         // Case-insensitive (Windows env semantics + defence in depth).
         assert!(is_reserved_env_key("ocx_auth_foo_token"));
+    }
+
+    /// Each credential variable is reserved exactly as an `OCX_AUTH_*` name is, in any letter case.
+    #[test]
+    fn reserved_predicate_treats_credential_variables_like_auth_keys() {
+        assert!(is_reserved_env_key("OCX_AUTH_X"));
+        for key in ocx_env::credential_keys() {
+            for spelling in [key.to_string(), key.to_ascii_lowercase()] {
+                assert!(is_reserved_env_key(&spelling), "{spelling} is not reserved");
+            }
+        }
     }
 
     #[test]
@@ -554,7 +571,7 @@ mod tests {
 
     #[test]
     fn reserved_predicate_is_byte_boundary_safe() {
-        // C-1: a script may supply an arbitrary non-ASCII env key. The
+        // A script may supply an arbitrary non-ASCII env key. The
         // credential-mask predicate slices bytes, not the `str`, so a key
         // whose byte index 9 lands inside a multibyte scalar must NOT panic
         // and must report `false` (it is not an `OCX_AUTH_` credential key).
@@ -582,15 +599,20 @@ mod tests {
             "OCX_AUTH_{REGISTRY}_TOKEN",
             "OCX_AUTH_{REGISTRY}_TYPE",
             "OCX_AUTH_{REGISTRY}_USER",
+            "OCX_ANNOUNCE_GIT_TOKEN",
             "OCX_BINARY_PIN",
             "OCX_CONFIG",
             "OCX_HOME",
+            "OCX_IDENTITY_TOKEN",
             "OCX_INDEX",
+            "OCX_KEY_PASSWORD",
             "OCX_NO_CONFIG",
             "OCX_NO_PROJECT",
             "OCX_OFFLINE",
             "OCX_PROJECT",
             "OCX_REMOTE",
+            "OCX_SIGNING_KEY",
+            "OCX_TELEMETRY_HEADERS",
             "PATH",
         ]);
         assert_eq!(reserved, expected);
@@ -648,7 +670,7 @@ mod tests {
         assert!(is_ocx_binary(&env, Path::new("/somewhere/OCX")));
     }
 
-    // ── C-3: path-bearing program binds to the validated cwd ─────────────────
+    // ── path-bearing program binds to the validated cwd ─────────────────
     //
     // A `program` carrying a path separator must resolve relative to the
     // guarded cwd the child will actually run in — not the process CWD —

@@ -431,8 +431,8 @@ crate::env_vars! {
     ///
     /// Used by `ocx package sign` and `ocx package attest` only when neither
     /// `--identity-token-file` nor `--identity-token-stdin` is given; ambient CI detection and
-    /// browser OAuth rank below it. Never forwarded or logged, and stripped from plugin-dispatched
-    /// children and from any environment OCX writes.
+    /// browser OAuth rank below it. Child processes inherit it; OCX never logs it or writes it into
+    /// its execution state, and `--clean` withholds it.
     ///
     /// A short-lived JWT (typically under 10 minutes): fetch a fresh one just before signing.
     pub OCX_IDENTITY_TOKEN: String, Public, secret, propagation = Credential;
@@ -442,27 +442,27 @@ crate::env_vars! {
     /// unset variable reads as the empty password. That is the shape of a pair made by pressing
     /// enter twice in `cosign generate-key-pair`, so that case is supported rather than an error.
     ///
-    /// Stripped from plugin-dispatched children and from any environment OCX writes. OCX does not
-    /// generate key pairs.
+    /// Child processes inherit it; OCX never writes it into its execution state, and `--clean`
+    /// withholds it. OCX does not generate key pairs.
     pub OCX_KEY_PASSWORD: String, Public, secret, propagation = Credential;
     /// The signing key PEM itself, never a path, for `--key env://OCX_SIGNING_KEY`.
     ///
     /// A cosign `ENCRYPTED SIGSTORE PRIVATE KEY` envelope when signing, an SPKI public key for a
     /// `[[trust.policy]]` signer. For runners with no writable disk. Read literally as an `env://`
     /// target; a file key is `--key file://<path>`. Unset or empty exits 74 naming the variable;
-    /// over 64 KiB exits 65. Stripped from plugin-dispatched children and written environments;
-    /// a key in any other `env://` name is inherited.
+    /// over 64 KiB exits 65. Child processes inherit it; OCX never writes it into its execution
+    /// state, and `--clean` withholds it.
     pub OCX_SIGNING_KEY: String, Public, secret, propagation = Credential;
     /// Headers sent with every telemetry export, `name=value[,name=value...]`; values are
     /// percent-decoded and names trimmed.
     ///
     /// Merges over `[telemetry] headers` per name, case-insensitively, except that a name a
-    /// system-locked section sets wins. Sent only to a destination `[telemetry]` names, never to
-    /// one the `OTEL_EXPORTER_OTLP_*` variables name. A malformed value disables the export for the
-    /// run with one warning that names this variable and never the value.
+    /// system-locked section sets wins. Sent only to the destination a `[telemetry].endpoint` in a
+    /// config file names, never to one the `OTEL_EXPORTER_OTLP_*` variables name. A malformed value
+    /// disables the export for the run with one warning that names this variable and never the value.
     ///
-    /// Stripped from plugin-dispatched children and from any environment OCX writes, so a nested
-    /// `ocx` under `ocx exec` does not see it; put a long-lived token in a config file instead.
+    /// Child processes inherit it; OCX never writes it into its execution state or prints it, and
+    /// `--clean` withholds it. Put a long-lived token in a config file instead.
     pub OCX_TELEMETRY_HEADERS: String, Public, secret, propagation = Credential;
     /// The API half of the forge credential pair (a forge access token).
     ///
@@ -479,13 +479,13 @@ crate::env_vars! {
     /// using `OCX_ANNOUNCE_TOKEN`. Unset or empty reuses the resolved API credential.
     ///
     /// Sent as the Basic password via git's config environment, never in a URL, `argv` or
-    /// `.git/config`; the user half is `OCX_ANNOUNCE_GIT_USERNAME`. Stripped from plugin-dispatched
-    /// children and from any environment OCX writes, unlike the API half.
+    /// `.git/config`; the user half is `OCX_ANNOUNCE_GIT_USERNAME`. Child processes inherit it; OCX
+    /// never writes it into its execution state, and `--clean` withholds it.
     pub OCX_ANNOUNCE_GIT_TOKEN: String, Public, secret, propagation = Credential;
     /// The user half of the git write transport's Basic pair, default `gitlab-ci-token`;
     /// a value containing `:`, and an empty one, fall back to the default.
     ///
-    /// Not a credential, so plugins inherit it from the ambient environment.
+    /// Child processes inherit it; `--clean` withholds it.
     pub OCX_ANNOUNCE_GIT_USERNAME: String, Public, reference, propagation = UserInput;
     /// Authentication type for one registry.
     ///

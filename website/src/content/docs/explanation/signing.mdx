@@ -239,7 +239,7 @@ A CI pipeline with an OIDC step has nothing to gain from a key. Keyless is less 
 
 `--key` takes a key reference, `[scheme://]<rest>`. A bare path, or a `file://` one, names a file. For `sign` and `attest` that is the private key, encrypted, with the password from `OCX_KEY_PASSWORD`. For `verify` it is the public key, a plain SPKI PEM.
 
-`env://VAR` reads the same PEM out of the environment variable `VAR` itself, for a runner with no writable disk. See [`OCX_SIGNING_KEY`][env-ocx-signing-key], a secret OCX removes from the environment of plugin-dispatched children and from any environment it writes for a child.
+`env://VAR` reads the same PEM out of the environment variable `VAR` itself, for a runner with no writable disk. See [`OCX_SIGNING_KEY`][env-ocx-signing-key], a secret that child processes inherit from the caller. OCX never writes it into its execution state. `--clean` withholds it.
 
 The `awskms`, `gcpkms`, `azurekms`, `hashivault` and `k8s` schemes are recognised and refused **by name** (exit 82, `unsupported_key_backend`). They are not implemented yet, but they are reserved so a script can already branch on the vocabulary. A reference OCX cannot parse at all is a usage error (exit 64, `key_reference_invalid`). That covers an unrecognised scheme, or nothing after the scheme. It has a distinct code because the remedy is to fix the reference, not to wait for a backend.
 

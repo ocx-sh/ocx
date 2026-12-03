@@ -224,7 +224,8 @@ fn a_pattern_carries_exactly_one_slot() {
     );
 }
 
-/// A `{…}` name under a removed-at-spawn class cannot be listed, so the vendored `unset` would miss it.
+/// A `{…}` name under a class that is enumerated by name (removed at spawn, or listed by
+/// `credential_keys()`) cannot be listed, so the vendored `unset` or the key list would miss it.
 fn patterned_in_enumerated_class(vars: &[&EnvVar]) -> Vec<String> {
     vars.iter()
         .filter(|var| {
@@ -239,7 +240,7 @@ fn patterned_in_enumerated_class(vars: &[&EnvVar]) -> Vec<String> {
 }
 
 #[test]
-fn removed_at_spawn_classes_hold_no_pattern() {
+fn enumerated_classes_hold_no_pattern() {
     assert_eq!(patterned_in_enumerated_class(&live()), Vec::<String>::new());
     let bad = [declaration("OCX_{A}_X", Visibility::Public, false, "d")];
     let bad = Box::leak(Box::new(EnvVar {
@@ -250,7 +251,7 @@ fn removed_at_spawn_classes_hold_no_pattern() {
 }
 
 #[test]
-fn only_a_secret_is_scrubbed() {
+fn only_a_secret_is_a_credential() {
     assert_eq!(credential_but_not_secret(&live()), Vec::<String>::new());
     let leaky: &'static EnvVar = Box::leak(Box::new(EnvVar {
         propagation: Propagation::Credential,
@@ -300,10 +301,10 @@ fn every_secret_declaration_is_credential_or_secret_input() {
 }
 
 #[test]
-fn credential_class_is_exactly_the_scrubbed_secrets() {
+fn credential_class_is_exactly_the_credential_keys() {
     let credentials: BTreeSet<_> = keys_with(Propagation::Credential).collect();
-    let scrubbed: BTreeSet<_> = credential_keys().collect();
-    assert_eq!(credentials, scrubbed);
+    let keys: BTreeSet<_> = credential_keys().collect();
+    assert_eq!(credentials, keys);
     assert_eq!(credentials.len(), 5);
 }
 

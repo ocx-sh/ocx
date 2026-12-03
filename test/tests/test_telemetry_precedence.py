@@ -482,6 +482,53 @@ def test_nested_ocx_sends_once_from_the_inner_command(
     assert command["attributes"]["sh.ocx.command.name"] == "package pull"
 
 
+def _env_armed_config_destination(
+    ocx: OcxRunner, collector: OtlpCollector
+) -> dict[str, str]:
+    """`OCX_TELEMETRY=1` arms; the `[telemetry].endpoint` destination is the one that honours headers."""
+    write_config(ocx, f'[telemetry]\nendpoint = "{collector.endpoint}"\n')
+    return {"OCX_TELEMETRY": "1"}
+
+
+def test_nested_ocx_export_carries_the_callers_telemetry_headers(
+    ocx: OcxRunner, published_package: PackageInfo, otlp_collector: OtlpCollector
+) -> None:
+    """`OCX_TELEMETRY_HEADERS` reaches the nested `ocx`, whose one export carries the header."""
+    ocx.run("package", "install", published_package.short)
+    env = _env_armed_config_destination(ocx, otlp_collector)
+    inner = ["package", "pull", published_package.short]
+
+    result = _exec_inner(
+        ocx,
+        published_package,
+        inner,
+        {**env, "OCX_TELEMETRY_HEADERS": "x-ocx=secret"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    (post,) = otlp_collector.log_posts
+    assert post.headers["x-ocx"] == "secret"
+    (export,) = otlp_collector.exports
+    (command,) = [r for r in export["records"] if r["event_name"] == COMMAND_EVENT]
+    assert command["attributes"]["sh.ocx.command.name"] == "package pull"
+
+
+def test_nested_ocx_export_arrives_without_a_header_when_none_is_set(
+    ocx: OcxRunner, published_package: PackageInfo, otlp_collector: OtlpCollector
+) -> None:
+    """With no `OCX_TELEMETRY_HEADERS` the nested export still arrives, carrying no custom header."""
+    ocx.run("package", "install", published_package.short)
+    env = _env_armed_config_destination(ocx, otlp_collector)
+
+    result = _exec_inner(
+        ocx, published_package, ["package", "pull", published_package.short], env
+    )
+
+    assert result.returncode == 0, result.stderr
+    (post,) = otlp_collector.log_posts
+    assert post.headers["x-ocx"] is None
+
+
 def test_a_child_ocx_under_an_offline_parent_does_not_arm(
     ocx: OcxRunner, published_package: PackageInfo, otlp_collector: OtlpCollector
 ) -> None:

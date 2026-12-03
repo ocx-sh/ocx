@@ -204,7 +204,7 @@ Each contract lists its location, the contract, and the test that pins it. "Unit
 - Test: unit `switch_grammar` (table over `"", "1", "TRUE", "Yes", "on", "0", "False", "no", "off", "2", "enable", non-UTF-8`); golden `cli_document_matches_golden`.
 
 ### C-002 `OCX_TELEMETRY_HEADERS` declaration
-- `OCX_TELEMETRY_HEADERS: String, Public, secret, propagation = Credential` (R-13: removed at every spawn); `get()`/`get_raw()` return `None`; read via `SecretVar`.
+- `OCX_TELEMETRY_HEADERS: String, Public, secret, propagation = Credential` (R-13, amended 2026-12-03, ocx-sh/ocx#801: inherited by a child, never recorded); `get()`/`get_raw()` return `None`; read via `SecretVar`.
 - Parser: `name=value` pairs separated by `,`; names trimmed; values percent-decoded; a pair without `=`, an empty name, a non-token name, a value `http::HeaderValue::from_bytes` refuses after decoding, or a refused name (`host`, `content-length`, `content-type`, `transfer-encoding`, and the hop-by-hop `connection`, `keep-alive`, `proxy-connection`, `te`, `trailer`, `upgrade`, any case; R-8) → whole variable invalid.
 - Test: unit `header_variable_grammar` (valid, percent-decoded, each refusal); unit `secret_variable_is_never_readable_through_get`.
 

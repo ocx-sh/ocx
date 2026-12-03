@@ -224,7 +224,9 @@ def test_an_inflate_bomb_inside_the_length_cap_is_refused(ocx: OcxRunner) -> Non
             _state(
                 session={
                     **exec_state.default_state()["session"],
-                    "tiers": [f"/t{i}" for i in range(37)],  # MAX_RECORDED_TIERS (36) + 1
+                    "tiers": [
+                        f"/t{i}" for i in range(37)
+                    ],  # MAX_RECORDED_TIERS (36) + 1
                 }
             ),
             "tier_limit",
@@ -854,7 +856,7 @@ _USER_CREDENTIAL = "OCX_AUTH_fixture_example_TOKEN"
 def test_an_isolate_child_keeps_a_user_supplied_registry_credential(
     ocx: OcxRunner, isolate_project: Path
 ) -> None:
-    """Control: the per-registry credential is forwarded, so losing it below is a regression."""
+    """A user-supplied per-registry credential reaches an ``--isolate`` child."""
     done = _isolate(
         ocx, isolate_project, _state(), _USER_CREDENTIAL, {_USER_CREDENTIAL: _SENTINEL}
     )
@@ -862,7 +864,7 @@ def test_an_isolate_child_keeps_a_user_supplied_registry_credential(
 
 
 @_POSIX_ONLY
-def test_an_isolate_child_never_holds_a_signing_credential(
+def test_an_isolate_child_inherits_the_callers_signing_credential(
     ocx: OcxRunner, isolate_project: Path
 ) -> None:
     done = _isolate(
@@ -872,7 +874,7 @@ def test_an_isolate_child_never_holds_a_signing_credential(
         "OCX_IDENTITY_TOKEN",
         {"OCX_IDENTITY_TOKEN": _SENTINEL},
     )
-    assert (done.returncode, done.stdout) == (0, "unset"), done.stderr
+    assert (done.returncode, done.stdout) == (0, _SENTINEL), done.stderr
 
 
 @_POSIX_ONLY
@@ -933,7 +935,7 @@ def test_a_record_on_a_signing_credential_makes_the_payload_unreadable_and_keeps
     )
     assert done.returncode == 0, done.stderr
     assert done.stderr.lower().count("unreadable") == 1, done.stderr
-    assert _SENTINEL not in done.stdout + done.stderr
+    assert done.stdout == _SENTINEL, done.stdout
 
 
 _MALFORMED = "this = is [not valid toml\n"
@@ -1144,7 +1146,9 @@ def test_a_stale_ocx_global_is_silently_ignored_and_changes_nothing(
         cwd=isolate_project,
     )
     assert done.returncode == 0, done.stderr
-    assert "--global" not in done.stderr and "OCX_GLOBAL" not in done.stderr, done.stderr
+    assert "--global" not in done.stderr and "OCX_GLOBAL" not in done.stderr, (
+        done.stderr
+    )
 
 
 @pytest.fixture
