@@ -1,0 +1,172 @@
+# Research: Toolchain add-ons — host-initiated plugin contract shapes
+
+## Metadata
+**Date:** 2026-12-03
+**Domain:** cli
+**Triggered by:** hex-discuss `toolchain-addons` — contract between a host CLI and an add-on it invokes at a lifecycle point
+**Expires:** 2027-06-03
+
+Method note: sources are primary docs/specs fetched 2026-12-03. Fetches were summarised by a small model; quotes are as returned and some pages were truncated. Anything marked (unverified) was not seen in a primary source. No recommendation is made.
+
+## Findings
+
+### Shape A — argv + environment only
+
+**Git hooks** — https://git-scm.com/docs/githooks
+1. Handshake: executable file in `$GIT_DIR/hooks/` or `core.hooksPath` (non-executable files ignored). Per-hook argv (e.g. `commit-msg` gets message file path; `post-checkout` gets old/new ref + flag), stdin for some (`pre-push`, `pre-receive`, `reference-transaction`: line records), env (`GIT_DIR`, `GIT_PUSH_OPTION_*`). Result is the exit code only. No version negotiation; the doc gives no stability guarantee. Forward-compat hints only: `post-rewrite` says "further command-dependent arguments may be passed in the future". Where a real version was needed, a per-hook version was added: `fsmonitor-watchman` v1 vs v2 (different args/output), `proc-receive` uses a pkt-line protocol.
+2. Evolution: hooks added over time; doc does not list which hooks gained args (release notes needed, not fetched).
+3. Failure: per hook. Non-zero aborts for pre-* hooks (`pre-commit`, `commit-msg`, `pre-push`, `pre-receive`, `update`...; `--no-verify` bypasses some); advisory for post-* (`post-commit`, `post-receive`, `post-merge`); `post-checkout` exit becomes the command's exit. No timeouts documented.
+4. Security: hook found by path convention inside the repo/config; no consent step in docs. Environment: `GIT_DIR` etc. exported and must be unset to operate on another repo. Git-side hook execution from untrusted repos is a known class of issue (not sourced here, unverified). pre-commit docs warn against global hook install because it "can lead to accidentally running hooks when interacting with an untrusted repository" (https://pre-commit.com/).
+
+**npm lifecycle scripts, devcontainer lifecycle commands, mise hooks, Helm legacy hooks**
+- devcontainer — https://containers.dev/implementors/json_reference/ : `initializeCommand` (host), `onCreateCommand`, `updateContentCommand`, `postCreateCommand`, `postStartCommand`, `postAttachCommand`. String form runs via `/bin/sh`, array form without shell, object form runs entries in parallel. Failure: "If a lifecycle script fails, later scripts do not run." No timeouts or spec version stated on that page. Some commands may lack access to user-scoped secrets (cloud prebuild).
+- mise hooks — https://mise.jdx.dev/hooks.html : events `enter`, `leave`, `cd`, `preinstall`, `postinstall`, `watch_files`. Env: `MISE_PROJECT_ROOT`, `MISE_CONFIG_ROOT`, `MISE_ORIGINAL_CWD`, `MISE_PREVIOUS_DIR`, `MISE_INSTALLED_TOOLS` (JSON array: name, version, requested_version, backend, install_path), `MISE_WATCH_FILES_*`; `MISE_NO_HOOKS=1` set in spawned hooks to stop recursion. Failure: "mise prints a warning and runs the remaining hooks" (host continues). Trust: a task run from a hook that comes from an untrusted config/task fails with a warning; tasks with `secrets` do not run from hooks; hooks skipped by `--no-hooks`, `MISE_NO_HOOKS=1`, `MISE_SAFE=1`. Note a JSON document is passed via an env var (`MISE_INSTALLED_TOOLS`) — A with an embedded JSON value.
+- Helm legacy plugins — https://helm.sh/docs/topics/plugins/ : `plugin.yaml` with `platformHooks` `install`/`update`/`delete` (no match: event skipped), command not run in a shell, `${HELM_PLUGIN_DIR}`, env `HELM_PLUGINS`, `HELM_PLUGIN_NAME`, `HELM_PLUGIN_DIR`, `HELM_BIN`, `HELM_DEBUG`, `HELM_NAMESPACE`, `HELM_KUBECONTEXT`, registry/repo config paths; `KUBECONFIG` passed through. Global flags are consumed and converted to env, not forwarded. Exit codes undocumented except `plugin.complete` must exit 0. No version field in the legacy format.
+- npm lifecycle scripts: not fetched (unverified; no claims made).
+
+5. Reported costs (A): not found as maintainer statements for git/mise/devcontainer in fetched pages. The shape's structural limit is visible in the evidence: Git needed pkt-line (`proc-receive`) and versioned `fsmonitor-watchman` when argv/env was not enough; Helm replaced the unversioned legacy format (see D/B below).
+6. Small-start: git hooks have grown by adding new hook names rather than versioning an interface; per-hook argv has been extended in place (post-rewrite doc reserves this).
+
+### Shape B — one-shot exec, JSON document in, JSON result out
+
+**Kubernetes client-go exec credential plugin** — https://kubernetes.io/docs/reference/access-authn-authz/authentication/ ; https://kubernetes.io/docs/reference/config-api/client-authentication.v1/ ; KEP https://github.com/kubernetes/enhancements/blob/master/keps/sig-auth/541-external-credential-providers/README.md
+1. Handshake: kubeconfig `user.exec.command`/`args`/`env`. Input document (`ExecCredential` with `spec.interactive`, optional `spec.cluster` when `provideClusterInfo: true`) is passed in env var `KUBERNETES_EXEC_INFO`; stdin is NOT used for the document because "standard input is reserved for interactive flows between the user and executable" (KEP). Output: `ExecCredential` JSON on stdout with `status` (token or clientCertificateData/clientKeyData, `expirationTimestamp`). Version: the kubeconfig's `exec.apiVersion` is host-pinned per config; "The API version returned by the plugin MUST match the version listed here"; KEP: "If the version differs, client must return an error". Plugins can read the requested `apiVersion` from `KUBERNETES_EXEC_INFO` to support several. No supported-versions list.
+2. Evolution (KEP implementation history): alpha v1.10 (2018-02), beta v1.11 (2018-06), `installHint` added v1.19, `provideClusterInfo` v1.20, `interactiveMode` v1.22, GA/stable v1.22 (`client.authentication.k8s.io/v1`). `interactiveMode` is optional in v1alpha1/v1beta1 (defaults `IfAvailable`) and required in v1. So the shape (exec, env doc in, stdout JSON out, apiVersion match) survived alpha→GA; fields were added additively across releases, and new required fields appeared only with the new apiVersion. Motivation was removing in-tree `gcp`/`azure` auth providers (KEP goals); GKE doc notes built-in auth was deprecated 1.22, removal planned 1.26 (https://docs.cloud.google.com/kubernetes-engine/docs/deprecations/auth-plugin). I did not find the removal date of v1alpha1/v1beta1 exec API versions; client-go v0.35.0 still carries a v1beta1 package (via search result listing, https://pkg.go.dev/k8s.io/client-go@v0.35.0/pkg/apis/clientauthentication/v1beta1) — treat removal status as unverified.
+3. Failure: version mismatch → client error; `Always` interactive mode without a TTY → plugin not run, error returned; credentials cached until `expirationTimestamp`, 401, or process exit; 401 triggers re-exec. KEP: executable calls "need a reasonable timeout" (a requirement statement; concrete value not found); metric `rest_client_exec_plugin_call_total` labels failures. Exit-code semantics are not documented on the docs page.
+4. Security: binary = `command` in the user's kubeconfig; relative paths resolve against the kubeconfig directory. KEP: "End users must take care to only use trusted executables"; malicious kubeconfig can run arbitrary commands. Token/key fields "should only be transmitted in memory". Kubernetes v1.35 added an `allowList` in kuberc restricting which executables kubeconfigs may invoke because "kubectl can run arbitrary executables, including shell scripts, with the full privileges of the invoking user" (https://www.kubernetes.io/blog/2026/01/09/kubernetes-v1-35-kuberc-credential-plugin-allowlist/ — page text truncated; threat/status details unverified).
+5. Costs: KEP risk list is for the kubelet variant (below). KEP rejected a network RPC provider because a remote provider has a client-auth chicken-and-egg problem and "credential provider must constantly run, consuming resources; clients refresh their credentials infrequently" — i.e. the exec shape was chosen because calls are rare.
+6. Small-start: first alpha did what the GA does; additions were `installHint`, `provideClusterInfo`, `interactiveMode`.
+
+**Kubelet image credential provider** — https://kubernetes.io/docs/tasks/administer-cluster/kubelet-credential-provider/ ; KEP https://github.com/kubernetes/enhancements/blob/master/keps/sig-node/2133-kubelet-credential-providers/README.md
+1. Handshake: kubelet execs a binary from `--image-credential-provider-bin-dir`; `name` in config must match the filename (no PATH search, no absolute path in provider entry); config via `--image-credential-provider-config` (`CredentialProviderConfig`: `matchImages`, `defaultCacheDuration` required, `apiVersion`, `env`, `args`). Request `CredentialProviderRequest` (image) on stdin; response `CredentialProviderResponse` on stdout, which "MUST use the same encoding version as the input" (`credentialprovider.kubelet.k8s.io/v1`). Version negotiated by the host pinning the version in provider config.
+2. Evolution: KEP shows alpha reference implementation on `v1alpha1`, GA with v1 APIs in v1.26; KEP text does not describe a v1beta1 stage. Later additive growth: service-account token passing (`tokenAttributes`, since v1.33, beta/default-on v1.34; kubelet fails to start if set without feature gate).
+3. Failure: KEP: plugin failure → retried at the next pull, pulls to that registry fail meanwhile; "default 1m timeout" in the troubleshooting section; the KEP states "a poorly implemented exec plugin may halt image pulling for the kubelet". Multiple matching providers are merged; earlier wins on key overlap.
+4. Security: binaries must be pre-installed in a fixed dir; env merged with host env; KEP risks: "may leak credentials or act maliciously"; credentials now pass over stdio.
+5. Costs: KEP: "Exec-ing plugins can be expensive"; mitigated with caching, `singleflight`, metrics `kubelet_credential_provider_plugin_duration`/`_errors`.
+
+**CNI** — https://raw.githubusercontent.com/containernetworking/cni/main/SPEC.md
+1. Handshake: runtime sets env (`CNI_COMMAND` ADD/DEL/CHECK/GC/STATUS/VERSION, `CNI_CONTAINERID`, `CNI_NETNS`, `CNI_IFNAME`, `CNI_ARGS`, `CNI_PATH`), network config JSON on stdin, result JSON on stdout. Binary located by searching `CNI_PATH` directories by `type`. Errors: exit non-zero plus an error object on stdout (`cniVersion`, `code`, `msg`, `details`); codes 0–99 reserved (1 incompatible version, 7 invalid config, 11 try again later), 100+ plugin-specific; stderr for logs. Version: config carries `cniVersion` (and `cniVersions` list); plugin answers `VERSION` with `supportedVersions`; "Runtimes MUST select the highest supported version"; within a major version config must be backward and forward compatible.
+2. Evolution (spec history table): 0.1.0 initial; 0.2.0 added `VERSION`; 0.3.0 rich result + chaining; 0.4.0 `CHECK` and `prevResult` on DEL; 1.0.0 removed non-list configs and interfaces `version`; later 1.1.0 (STATUS, GC). The doc says tags "should not" be relied on as stable. So the VERSION command was added in 0.2.0 after the first release — the first version had no negotiation.
+3. Failure: ADD/DEL/CHECK — runtime halts on first error and returns it; GC continues and returns all errors; failed delegated ADD → upper plugin runs DEL; code 11 means retry later. Timeouts: not covered in fetched text.
+4. Security: plugin = binary in `CNI_PATH`; full env and config passed to delegates; no sandbox described.
+5. Costs: no direct maintainer statement on spawn cost found. Adjacent evidence: a sig-network KNI (Kubernetes Networking reImagined) presentation proposes a gRPC daemon instead of exec'd plugins (https://groups.google.com/g/kubernetes-sig-network/c/dkrHPlVz2ME — contents not read); a 2025 paper reports latency from shim-binary-plus-daemon pattern (https://www.arxiv.org/pdf/2506.23628 — search snippet only, unverified).
+6. Small-start: began with ADD/DEL; VERSION, CHECK, GC, STATUS were added later via new minor versions with additive commands.
+
+**Docker credential helpers** — https://github.com/docker/docker-credential-helpers ; source https://raw.githubusercontent.com/docker/docker-credential-helpers/master/credentials/credentials.go
+1. Handshake: helper `docker-credential-NAME` found on `$PATH` via `credsStore`/`credHelpers` in `~/.docker/config.json`. argv: exactly one action `store|get|erase|list|version`. `store` reads JSON `{ServerURL, Username, Secret}` on stdin; `get`/`erase` read the raw server URL on stdin; `get` writes JSON (URL, Username, Secret) to stdout; `list` writes a JSON map. Errors: exit 1 with the error message printed to stdout (not stderr) — source shows `fmt.Fprintln(os.Stdout, err)`. "Credentials not found" is a message string convention defined outside the fetched file (unverified). Version: `version` action prints a free-form line `<Name> (<Package>) <Version>`; no negotiation and no protocol version in documents.
+2. Evolution: no protocol changelog found; the verbs have remained store/get/erase/list (+version). The newer docker/secrets-engine has a `plugins/credentialhelper` package (https://pkg.go.dev/github.com/docker/secrets-engine/plugins/credentialhelper) — not examined.
+3. Failure: forums report `docker login`/`pull` hanging when a helper hangs (e.g. osxkeychain stuck on a synced file), with a request for a timeout (https://github.com/docker/docker-credential-helpers/issues/95 — summary only; outcome unknown). "Error getting credentials" when helper missing from PATH is common (https://linuxize.com/post/fix-docker-error-getting-credentials/).
+4. Security: PATH lookup; PATH differences between users/sudo cause failures.
+5. Costs: hangs and missing-PATH debugging, per above.
+
+**Cargo credential provider** — https://doc.rust-lang.org/cargo/reference/credential-provider-protocol.html ; RFC 2730 https://github.com/rust-lang/rfcs/blob/master/text/2730-cargo-token-from-process.md
+1. Handshake: Cargo spawns the provider with `--cargo-plugin` argument, stdin/stdout piped. Messages are single-line JSON. Provider speaks first with hello `{"v":[1]}`; Cargo picks one version and sends it in `v` of every request (`{"v":1,"kind":"get","operation":"read","registry":{...}}`); "If Cargo does not support any of the versions offered by the credential provider, it will issue an error and shut down the credential process." Responses are `{"Ok":{...}}` or `{"Err":{"kind":"url-not-supported|not-found|operation-not-supported|other","message":...,"caused-by":[...]}}`. `url-not-supported` makes Cargo try another provider. Token `cache`: `never|session|expires` (+`expiration`). Shutdown: Cargo closes stdin. Doc has inconsistencies (example omits the `Ok` wrapper). This is shape B in framing but is a multi-message session over stdio (hybrid with C: handshake hello, then request/response lines).
+2. Evolution: RFC 2730 first design: `credential-process` config with `{action}`/`{name}`/`{api_url}` substitution, env `CARGO`, `CARGO_REGISTRY_NAME`, `CARGO_REGISTRY_API_URL`, "basic" mode (print token) vs "cargo" mode (`store`/`get`/`erase`, token on stdin). Cargo's changelog says credential-process and registry-auth stabilised (1.74 per a forum post, via search result — https://internals.rust-lang.org/t/when-is-1-74-version-going-to-be-released/19706); the stabilised design is the JSON provider protocol. `cargo-credential` crate docs say libraries should signal both protocols in the hello where possible (https://docs.rs/cargo-credential/0.4.10). I did not confirm RFC number for the JSON protocol (RFC 3139 and 2730 cited in the changelog snippet) — unverified.
+3. Failure: Cargo-side version mismatch → error and shutdown; `not-found`/`operation-not-supported` kinds typed; timeouts not documented.
+4. Security: config value is a path or a name on PATH (per search snippet of the doc); token is sent as Authorization header; cache scope controls retention.
+6. Small-start: RFC 2730 v0 was argv+env+stdin token; shipped design is a different (JSON, negotiated) contract. The first shape did not survive as the stabilised protocol.
+
+**Bazel credential helpers** — https://raw.githubusercontent.com/bazelbuild/proposals/main/designs/2022-06-07-bazel-credential-helpers.md
+1. Handshake: argv `get`; stdin JSON `{"uri": ...}`; stdout JSON `{"headers": {name: [values]}}` (an `expires` field is mentioned in practice, not in the fetched design — unverified). Only one command is defined; no version field. Failure: non-zero exit or malformed output aborts the operation; helper writes an error message to stderr which Bazel prints; the `FailureDetail` was a TODO in the design. No timeout in the design. Helper inherits the shell environment; cwd is the workspace.
+4. Security: helper chosen by `--credential_helper=[pattern=]path` (absolute, `%workspace%`-relative, or bare name on PATH; most specific host pattern wins; no match → no helper, no credentials sent); not a Bazel label because it is needed early in loading. Rationale vs `.netrc`: no plaintext file. Helpers get no interactive stdin/stdout.
+5. Costs: optional credential caching by Bazel to reduce invocations (no lifetime defined).
+
+**Git credential helpers (key=value variant)** — https://git-scm.com/docs/gitcredentials ; https://raw.githubusercontent.com/git/git/master/Documentation/git-credential.adoc
+1. Handshake: argv action `get|store|erase`; stdin `key=value` lines ended by blank line; stdout key=value. "Any other operation should be silently ignored, so future operations can be added without breaking older helpers." "Unrecognised attributes and capabilities are silently discarded." Capability probe: `git credential capability` prints `version 0` then `capability authtype`, `capability state`; callers treat non-zero exit or missing `version ` first line as "no capabilities". `capability[]` lines must precede dependent values. `quit=true|1` stops helper chain (stated in gitcredentials page text as returned; the git-credential page did not mention it).
+2. Evolution: capabilities were added later on top of the original three verbs without breaking older helpers (forward-compat rule above). Hardened input rules: keys cannot contain `=`/newline/NUL, values not newline/NUL, line ≤65535 bytes.
+3. Failure: helpers consulted in order until username+password obtained; unsupported ops ignored.
+4. Security: helper selected by name (`git credential-NAME` → PATH), absolute path used verbatim, or `!` shell snippet. Incident: CVE-2020-5260 — crafted URL with encoded newline made the helper return a password for another host; fix blocks newlines in protocol values (https://nvd.nist.gov/vuln/detail/CVE-2020-5260 ; https://portswigger.net/daily-swig/git-security-newline-injection-bug-tricked-version-control-system-into-leaking-usernames-and-password).
+
+**OCI runtime hooks** — https://raw.githubusercontent.com/opencontainers/runtime-spec/main/config.md ; https://raw.githubusercontent.com/opencontainers/runtime-spec/main/runtime.md
+1. Handshake: hook entry `{path (MUST be absolute), args (execv argv), env (environ), timeout (seconds, >0)}`; container state JSON on stdin (`ociVersion`, `id`, `status`, `pid`, `bundle`, `annotations`; may include additional properties; schema `schema/state-schema.json`). Result: exit code only; no stdout contract. Version: `ociVersion` field in the state document.
+2. Evolution: `prestart` deprecated "in favor of createRuntime, createContainer and startContainer hooks, which allow more granular hook control"; prestart still runs. `createRuntime` text says it "is currently underspecified".
+3. Failure: runtime.md: failure of `prestart`/`createRuntime`/`createContainer`/`startContainer`/`poststart` → runtime must generate an error, stop the container and destroy it; `poststop` failure → log a warning, continue.
+4. Security: absolute path in the runtime config (not PATH); hooks run in runtime or container namespace by hook type.
+
+**Terraform external data source** — https://raw.githubusercontent.com/hashicorp/terraform-provider-external/main/docs/data-sources/external.md
+Handshake: `program` list (no shell), JSON object of strings on stdin from `query`, JSON object of strings on stdout, exit 0. Failure: non-zero exit with a one-line stderr message; stdout ignored. Env: "All environment variables visible to the Terraform process are passed through". Self-described as an "escape hatch" with limited capability; values must be strings; no version field; expects no side effects. Warns it "is likely to hurt the portability".
+
+**pre-commit** — https://pre-commit.com/
+Contract is mostly shape A: `entry` + `args` + matched filenames as argv; exit non-zero or modify files = failure; env `PRE_COMMIT=1`, `PRE_COMMIT_FROM_REF`/`TO_REF`. Stdin not documented. Version/stability: `minimum_pre_commit_version` in config and hook manifest (default `'0'`); no formal hook-protocol stability statement. Binary selection: hook repo pinned by `rev` (tag or SHA; branch/HEAD unsupported; `autoupdate --freeze` writes hashes); host builds a per-language environment; `repo: local` for in-repo hooks.
+
+### Shape C — long-lived child, JSON-RPC / gRPC
+
+**LSP** — https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/
+Handshake: spawn server, `Content-Length`-framed JSON-RPC over stdio (or socket); first `initialize` request carries client capabilities, result carries server capabilities; `initialize` only once; pre-init requests get error -32002. Version negotiation: none — "There is no version handshake in version 3.0x" (`unknownProtocolVersion` deprecated); capabilities replace it ("A missing property should be interpreted as an absence of the capability"; unknown properties ignored). Errors: `ResponseError {code,message,data}`. Backward compat: capabilities introduced in 3.0; 2.x features remain mandatory ("Clients cannot opt out"). Position encoding defaults UTF-16 unless negotiated. Crash handling and 3.0 break history: not in the fetched portion.
+
+**HashiCorp go-plugin** — https://github.com/hashicorp/go-plugin ; https://raw.githubusercontent.com/hashicorp/go-plugin/main/docs/internals.md ; https://raw.githubusercontent.com/hashicorp/go-plugin/main/client.go
+Handshake: client sets a magic-cookie env var and `PLUGIN_PROTOCOL_VERSIONS` (comma-joined list); plugin prints one stdout line `CORE-PROTOCOL-VERSION|APP-PROTOCOL-VERSION|NETWORK-TYPE|NETWORK-ADDR|PROTOCOL` (e.g. `1|3|unix|/path/to/socket|grpc`); core version is `1` ("Any other value will cause your plugin to not load"); protocol defaults to `netrpc` if omitted, else `grpc`. Optional `PLUGIN_MIN_PORT`/`MAX_PORT`. Failure: malformed line → "Unrecognized remote plugin message"; start timeout default 1 minute; shutdown waits 2 s then kills; a plugin panic does not crash the host. Security: optional executable checksum (`SecureConfig`, constant-time compare), optional TLS (README: host must be secured to protect it). Costs: designed for "local, reliable networks only"; README says shared libraries are faster but throughput has been sufficient; dynamic libs avoided for security in some uses (Vault). History: created for Packer ~2012–13 (net/rpc only, Go lacked dynamic loading); now Terraform, Nomad, Vault, Boundary, Waypoint; gRPC added to allow non-Go plugins.
+
+**Nushell plugins** — https://www.nushell.sh/contributor-book/plugins.html
+Handshake: `plugin add <exe>` registers into `$nu.plugin-path`; Nu starts plugin in `stdio` or `local-socket` mode; plugin sends `Hello {protocol, version, features}` ; JSON or MessagePack encoding announced at start. Version rule: before 1.0 the minor version must match (plugin built with `nu-plugin` 0.116.0 "works with any Nushell 0.116.x, but not with 0.115 or 0.117"); if incompatible "the plugin exits without answering any calls". Calls `Signature`, `Run`, `Metadata` carry IDs; errors as `LabeledError`. Plugins are kept running and GC'd when idle (`Goodbye`, `GcDisabled`). MessagePack described as "considerably faster" than JSON. Protocol rewrite history not on the page.
+
+**MCP** — https://modelcontextprotocol.io/specification/2025-06-18/basic/lifecycle
+Handshake: JSON-RPC; client sends `initialize` with `protocolVersion` (date string, latest it supports), capabilities, clientInfo; server replies with same version if supported, else another it supports; client SHOULD disconnect if it cannot support the reply; `initialized` notification follows; mismatch error `-32602` with `data.supported`. Capability negotiation (`tools`, `resources`, `sampling`...). Stdio shutdown: close stdin → wait → SIGTERM → SIGKILL. Timeouts: SHOULD set per-request timeouts, cancellation notification, always a maximum.
+
+**Buildkit frontends, Pulumi providers**: not sourced. Buildkit doc URL 404; Pulumi concepts page did not describe the plugin mechanism (https://www.pulumi.com/docs/iac/concepts/providers/ — only says providers are separate executables, auto-installed on first `up`, cached outside the project). Claims about gRPC, discovery paths and negotiation: unverified.
+
+### Shape D — in-process
+
+**Helm 4 plugins** — https://helm.sh/docs/plugins/overview/
+Every `plugin.yaml` has `apiVersion: v1`; types: CLI, getter, postrenderer; runtimes: `subprocess` (any executable on PATH) and `wasm` (`extism/v1`, entry `helm_plugin_main`). Wasm: JSON in via Extism input; plugin "must always write an output message, even an empty object (`{}`), or Helm fails to parse it"; non-zero return = failure; config `maxPages` (default 4), `timeout`, `allowedHosts` (default none), no host functions as of 4.3. Legacy plugins "will still be supported throughout the life of Helm 4" and "until Helm 5"; `protocolCommands` obsolete. Helm 4 verifies plugin signatures by default (`.prov` file; `--verify=false` for VCS installs) — https://helm.sh/docs/topics/plugins/. Subprocess runtime has no sandboxing described.
+
+**proto/moon (Extism)** — https://moonrepo.dev/docs/guides/wasm-plugins
+Extism/wasmtime host; host functions (download, exec_command, env, HTTP, log; `load_tool_versions` in proto); WASI access limited to whitelisted virtual paths. Statement: "Since our WASM plugin implementations are still experimental, expect breaking changes to occur in non-major releases." Feature gating by host version (e.g. proto v0.60 path rework). Authoring: any WASM language, "only Rust has been tested". Function signatures/JSON schemas not on that page (unverified for details).
+
+**Zellij WASM plugins** — https://zellij.dev/documentation/plugin-upgrading.html ; https://zellij.dev/news/session-manager-protobuffs/
+Per-release plugin upgrade guides (e.g. 0.38.0 breaking changes; 0.45.0 notes list source-level breaks). Docs: build against the `zellij-tile` version matching the installed Zellij; one-way compatibility only. 0.38 post says protobuf data structures make plugins "essentially forwards compatible" barring behaviour changes. A GitHub issue proposes schema negotiation; no evidence it shipped. A third-party skill page claims no version gate exists (unofficial, conflicts with docs).
+
+**mise Lua (vfox) plugins, Extism standalone, neovim embedded Lua, dynamic libraries**: not sourced.
+
+### Cross-cutting: "ABI" and stability promises
+- No source found in this research calls its exec+JSON contract an "ABI". A targeted search found none (search snippet: https://git-scm.com/docs/api-credentials noted only as forward-compat wording).
+- Stability wording that does exist: Git — unknown operations "silently ignored, so future operations can be added without breaking older helpers"; unknown attributes/capabilities discarded. CNI — within a major version config format "must stay backward and forward compatible"; tags "should not" be relied on. LSP — absent property = absent capability; unknown ignored. Terraform credentials helpers — protocol "may gain verbs later" (https://developer.hashicorp.com/terraform/internals/v1.9.x/credentials-helpers, search snippet). Kubernetes — typed GA API (`client.authentication.k8s.io/v1`, "Stable since v1.22"). moon — explicit no-stability for WASM plugins in non-major releases. Helm — legacy format promised through Helm 4, until Helm 5. Nushell — minor-version lockstep pre-1.0. Zellij — build against matching `zellij-tile`.
+- Git hooks: no stability statement on the page.
+
+## Comparison
+
+| system | shape | transport | version negotiation | failure semantics | binary selection |
+|---|---|---|---|---|---|
+| git hooks | A | argv + env (+stdin for some) | none (per-hook versions only for fsmonitor) | exit code; pre-* abort, post-* advisory | `$GIT_DIR/hooks`/`core.hooksPath`, executable bit |
+| mise hooks | A | shell cmd + env (`MISE_INSTALLED_TOOLS` JSON) | none | warn, run remaining hooks | config file; trust gate for untrusted tasks |
+| devcontainer lifecycle | A | shell/array/object cmd | none stated | later scripts skipped | spec-defined commands in devcontainer.json |
+| Helm legacy plugin | A | argv + `HELM_*` env | none (unversioned) | exit codes undocumented | `plugin.yaml` `platformCommand`; `${HELM_PLUGIN_DIR}` |
+| k8s exec credential | B | env `KUBERNETES_EXEC_INFO` in, stdout JSON out | host-pinned `apiVersion`, must match; mismatch = error | error; no timeout value found; 401 re-exec | `command` in kubeconfig (relative to config dir); kuberc allowList (1.35) |
+| kubelet cred provider | B | stdin JSON, stdout JSON | host-pinned `apiVersion`, same in response | retry next pull; 1m timeout noted; pulls fail meanwhile | file name in fixed bin dir |
+| CNI | B | env + stdin JSON, stdout JSON | `cniVersion`/`cniVersions` + `VERSION` -> `supportedVersions`, highest wins | stop on first error (GC continues); error object + non-zero | `CNI_PATH` dirs by `type` |
+| Docker cred helper | B | argv verb, stdin, stdout JSON | none (`version` prints free text) | exit 1, message on stdout; hangs reported | `PATH` `docker-credential-NAME` |
+| Cargo cred provider | B/C hybrid | JSON lines on stdio, session | provider hello `{"v":[1]}`, Cargo picks | typed `Err.kind`; mismatch = shutdown | config path or PATH name |
+| Bazel cred helper | B | argv `get`, stdin JSON, stdout JSON | none | non-zero/garbage aborts op | flag: absolute/%workspace%/PATH, host pattern |
+| git cred helper | B | argv verb, stdin/stdout key=value | `git credential capability` -> `version 0`; unknown keys dropped | ordered chain, `quit`, unknown verbs ignored | `git credential-NAME` on PATH / absolute / `!` shell |
+| OCI runtime hook | B (no stdout) | stdin JSON state, exit code | `ociVersion` in state | pre-start-class failure destroys container; poststop warns | absolute `path` in config |
+| Terraform external | B | stdin JSON, stdout JSON | none | non-zero fails, stdout ignored | `program` in config |
+| pre-commit | A | argv files + env | `minimum_pre_commit_version` | exit/modify = fail | pinned `rev` per repo |
+| LSP | C | JSON-RPC stdio, `Content-Length` | none; capabilities only | `ResponseError`; -32002 pre-init | client config |
+| go-plugin | C | stdout handshake line then gRPC/net-rpc | core version 1 + app version list env | bad line = error; 1 min start timeout | host config; optional checksum |
+| nushell | C | stdio/local socket, JSON or msgpack | Hello version; pre-1.0 minor match | incompatible = plugin exits | `plugin add <path>` registry |
+| MCP | C | JSON-RPC stdio/HTTP | `protocolVersion` date, server counter-offers | -32602 error, client may disconnect; timeouts SHOULD | client config |
+| Helm 4 plugin | D+A | subprocess or Wasm (Extism) | `apiVersion: v1` | Wasm non-zero = fail; timeout config | plugin dir; signature check |
+| proto/moon | D | Wasm (Extism) + host functions | none formal | not documented | plugin ref in config |
+| Zellij | D | Wasm + protobuf | match `zellij-tile` version | not documented | config |
+
+negative:
+- No primary source describes its exec+JSON contract as an "ABI"; none promises an ABI-style guarantee.
+- Not sourced or not read: npm lifecycle scripts, mise vfox/Lua plugins, neovim Lua, Extism docs, Buildkit frontends (doc URL 404), Pulumi plugin mechanism, Bazel credential helper `expires` field, Docker credential helper protocol changelog, kubeconfig exec timeout value, K8s v1alpha1/v1beta1 exec API removal date.
+- Docker credential helper source emits errors on stdout with exit 1 (so stdout is not result-only); "not found" convention not confirmed in fetched code.
+- Kubernetes exec docs page does not document exit-code handling or timeout; KEP only says a timeout is required. KEP-541 text is internally inconsistent on beta/stable status and ordering.
+- KEP-2133 text mentions v1alpha1 and v1 only; the v1alpha1 -> v1beta1 -> v1 path the requester named is not confirmed for the kubelet provider (it is confirmed for client-go exec: alpha, beta, v1).
+- Cargo RFC for the JSON protocol not identified (RFC 3731 not confirmed); 1.74 stabilisation sourced only via a search snippet.
+- No maintainer statement found for CNI exec spawn cost; only KNI/arXiv search snippets (not read).
+- Git credential `quit` appears in gitcredentials page text but not in git-credential page.
+- Zellij compatibility: official docs and a third-party page conflict.
+- Web fetches were summarised by a small model and several pages were truncated; quotes should be rechecked against the source before use in an ADR.
+
+leads:
+- Cargo `cargo-credential` crate changelog and the stabilisation PR: how v1 hello/versions list were decided and what changed from RFC 2730.
+- CNI GitHub issues/discussions on VERSION negotiation (0.2.0) and 1.0 removals, and the KNI proposal for exec-to-daemon.
+- Kubernetes v1.35 kuberc `allowList` blog and KEP: threat model for host-chosen executables.
+- git `credential.h` capability struct and the 2.46-era capability/authtype commit series: an additive-negotiation case study.
+- Helm 4 plugin HIP/migration guide: why a legacy unversioned exec contract was replaced by `apiVersion: v1` + Wasm.
+- go-plugin `VersionedPlugins` and Terraform provider protocol v5/v6 history for a long-lived-process evolution record.
+- npm lifecycle scripts security record (ignore-scripts, install-script supply-chain incidents).
+- Docker `secrets-engine` credentialhelper plugin protocol as a successor to docker-credential-helpers.
