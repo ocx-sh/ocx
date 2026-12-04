@@ -86,6 +86,8 @@ ocx_oci = { workspace = true, features = ["__testing"] }
 # `ocx_env::overrides`, the process-environment table the key-backend
 # tests write through. Same dev-edge allowance as the row above.
 ocx_env = { workspace = true, features = ["__testing"] }
+# `serve_canned`, the loopback stub the Rekor and OIDC token tests answer through.
+ocx_test_support.workspace = true
 
 # Test-only. The error-render tests here construct an `anyhow::Error` to stand
 # in for the binary's top-level formatter. Kept out of `[dependencies]` on

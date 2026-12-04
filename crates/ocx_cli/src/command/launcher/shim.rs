@@ -63,7 +63,7 @@ impl LauncherShim {
             .argv
             .split_first()
             .expect("clap `required = true, num_args = 1..` guarantees at least one argv element");
-        let platform = ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any);
+        let platform = ocx_oci::Platform::host_or_any();
         let claimed = manager.claimed_shim_names(&self.identifier, platform.clone()).await?;
         let name = validate_argv0(argv0, &self.identifier, &claimed).map_err(anyhow::Error::new)?;
 
@@ -928,8 +928,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn resolve_claimed_propagates_a_trampoline_refusal_as_itself() {
-        use std::os::unix::fs::PermissionsExt as _;
-
         let dir = tempfile::tempdir().expect("tempdir");
         let trampoline = dir.path().join("cmake");
         std::fs::write(
@@ -937,7 +935,7 @@ mod tests {
             format!("#!/bin/sh\n{}\nexec ocx exec -- cmake \"$@\"\n", env::TRAMPOLINE_MARKER),
         )
         .expect("write the trampoline fixture");
-        std::fs::set_permissions(&trampoline, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        ocx_test_support::fs::make_executable(&trampoline);
 
         let mut process_env = env::Env::clean();
         process_env.set("PATH", dir.path());

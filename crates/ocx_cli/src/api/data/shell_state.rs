@@ -52,11 +52,6 @@ fn state_path(path: &Path) -> String {
     state_text(&path.display().to_string())
 }
 
-/// [`human_bytes`] over a `u64`; a size past `i64::MAX` renders as `unknown`.
-fn human_size(bytes: u64) -> String {
-    human_bytes(i64::try_from(bytes).unwrap_or(-1))
-}
-
 /// An instant as an age and the instant it stands for.
 fn instant_description(at: Timestamp) -> String {
     let at = chrono::DateTime::<chrono::Utc>::from(at);
@@ -639,11 +634,11 @@ impl ShellStateReport {
                 (Some(size), Some(modified_at)) => {
                     format!(
                         "present, {}, modified {}",
-                        human_size(size),
+                        human_bytes(size),
                         instant_description(modified_at)
                     )
                 }
-                (Some(size), None) => format!("present, {}", human_size(size)),
+                (Some(size), None) => format!("present, {}", human_bytes(size)),
                 _ if member.present => "present".to_owned(),
                 _ => "absent".to_owned(),
             };

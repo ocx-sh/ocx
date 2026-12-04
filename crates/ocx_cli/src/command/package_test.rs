@@ -296,8 +296,7 @@ impl PackageTest {
             .context("loading install info from materialized package root")?;
         // Overrides are the caller's own contribution; the OCI tier reads no
         // `ocx.toml`, so they are the only thing this scope can carry.
-        let cwd = std::env::current_dir()
-            .map_err(|error| anyhow::Error::from(error).context("failed to read the current directory"))?;
+        let cwd = crate::conventions::current_dir()?;
         let mut env_overrides = self.env.entries(&cwd)?;
         let packages = [Arc::new(info_via_root)];
         let mut entries = manager

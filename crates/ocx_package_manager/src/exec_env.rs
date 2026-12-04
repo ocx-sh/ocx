@@ -10,7 +10,7 @@ use std::path::Path;
 use ocx_config::env::{Env, EnvKey};
 use ocx_config::exec_state::{
     AppliedValue, ComposedValue, ExecState, Inherited, Owner, PolicyLayer, Prior, RecordedValue, RevertOutcome, Scope,
-    Selection, SessionSource, Truncation, UnreadableReason, ValueKind, WriteMode, encode, revert,
+    Selection, SessionSource, Truncation, UnreadableReason, ValueKind, WriteMode, encode, is_never_constant, revert,
 };
 
 mod assemble;
@@ -311,7 +311,7 @@ fn apply_value(env: &mut Env, value: &ComposedValue) {
     }
 }
 
-fn effective_separator(value: &ComposedValue) -> &str {
+pub(crate) fn effective_separator(value: &ComposedValue) -> &str {
     value
         .separator
         .as_deref()
@@ -319,17 +319,28 @@ fn effective_separator(value: &ComposedValue) -> &str {
         .unwrap_or(DEFAULT_SEPARATOR)
 }
 
-fn same_key(a: &str, b: &str) -> bool {
+pub(crate) fn same_key(a: &str, b: &str) -> bool {
     EnvKey::new(a) == EnvKey::new(b)
 }
 
 /// Whether the secret rule forbids any record for `key`: a credential, or an `OCX_AUTH_*` key.
-fn is_never_recorded(key: &str) -> bool {
+pub(crate) fn is_never_recorded(key: &str) -> bool {
     const AUTH_PREFIX: &str = "OCX_AUTH_";
     ocx_env::keys_with(Propagation::Credential).any(|credential| credential.eq_ignore_ascii_case(key))
         || key
             .get(..AUTH_PREFIX.len())
             .is_some_and(|head| head.eq_ignore_ascii_case(AUTH_PREFIX))
+}
+
+/// What a constant overwrites: nothing, a value, or a value that is not UTF-8 and so is withheld.
+pub(crate) fn prior_of(live: Option<&OsStr>) -> Prior {
+    match live {
+        None => Prior::Unset,
+        Some(existing) => match existing.to_str() {
+            Some(existing) => Prior::Value(existing.to_owned()),
+            None => Prior::Withheld,
+        },
+    }
 }
 
 /// The record of one applied value, or `None` when it must not be recorded.
@@ -369,16 +380,9 @@ fn record_of(start: &Env, value: &ComposedValue, owner: &Owner) -> Option<Applie
             ))
         }
         // A constant `PATH`/`PATHEXT` record would make the state unreadable.
-        ValueKind::Constant if same_key(&value.key, "PATH") || same_key(&value.key, "PATHEXT") => None,
+        ValueKind::Constant if is_never_constant(&value.key) => None,
         ValueKind::Constant => {
-            let before = start.get(&value.key);
-            let prior = match before {
-                None => Prior::Unset,
-                Some(existing) => match existing.to_str() {
-                    Some(existing) => Prior::Value(existing.to_owned()),
-                    None => Prior::Withheld,
-                },
-            };
+            let prior = prior_of(start.get(&value.key));
             Some(record(
                 RecordedValue::Literal(value.value.clone()),
                 false,
@@ -389,7 +393,7 @@ fn record_of(start: &Env, value: &ComposedValue, owner: &Owner) -> Option<Applie
     }
 }
 
-fn path_holds(existing: &OsStr, element: &str) -> bool {
+pub(crate) fn path_holds(existing: &OsStr, element: &str) -> bool {
     let remaining = ocx_launch::remove_segment(existing, OsStr::new(element));
     let segments = |value: &OsStr| {
         std::env::split_paths(value)
@@ -399,7 +403,7 @@ fn path_holds(existing: &OsStr, element: &str) -> bool {
     segments(&remaining) != segments(existing)
 }
 
-fn list_holds(existing: &str, element: &str, separator: &str) -> bool {
+pub(crate) fn list_holds(existing: &str, element: &str, separator: &str) -> bool {
     format!("{separator}{existing}{separator}").contains(&format!("{separator}{element}{separator}"))
 }
 

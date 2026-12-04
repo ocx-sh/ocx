@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-use ocx_console::Cell;
 use ocx_setup::ManagedConfigSetupOutcome;
 use serde::Serialize;
 
@@ -30,13 +29,7 @@ impl Printable for ConfigSetupData {
     const ROOT: &'static str = "ConfigSetupData";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
-        printer.print_table(
-            &["Field".into(), "Value".into()],
-            &[
-                vec![Cell::from("Managed config".to_string())],
-                vec![Cell::from(self.managed_config.summary())],
-            ],
-        );
+        printer.print_fields([("Managed config", self.managed_config.summary())]);
     }
 }
 

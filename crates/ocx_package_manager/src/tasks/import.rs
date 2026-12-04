@@ -130,7 +130,7 @@ impl PackageManager {
         let export = ExportDir::open(&request.input, shown).await?;
         let plans = export.plan(&request.packages)?;
         let platforms = if request.platforms.is_empty() {
-            vec![Platform::current().unwrap_or_else(Platform::any)]
+            vec![Platform::host_or_any()]
         } else {
             request.platforms.clone()
         };
@@ -323,10 +323,6 @@ struct PackagePlan {
 /// Ceiling on a referrer manifest or blob read into memory.
 const MAX_REFERRER_BYTES: u64 = 64 * 1024 * 1024;
 
-fn join_error(path: &Path, join: tokio::task::JoinError) -> Error {
-    Error::InternalFile(path.to_path_buf(), std::io::Error::other(join))
-}
-
 impl ExportDir {
     fn invalid(&self, reason: impl Into<String>) -> Error {
         Error::ExportDirInvalid {
@@ -348,7 +344,7 @@ impl ExportDir {
             let path = dir.to_path_buf();
             tokio::task::spawn_blocking(move || export_marker::read_marker(&path))
                 .await
-                .map_err(|join| join_error(dir, join))?
+                .map_err(|join| crate::error::join_error(dir, join))?
                 .map_err(|error| match error {
                     ExportMarkerError::Read(error) => ocx_index::error::Error::from(error).into(),
                     other => Error::ExportDirInvalid {
@@ -373,7 +369,7 @@ impl ExportDir {
             let path = dir.to_path_buf();
             tokio::task::spawn_blocking(move || check_index_tree(&path))
                 .await
-                .map_err(|join| join_error(dir, join))?
+                .map_err(|join| crate::error::join_error(dir, join))?
                 .map_err(|error| Error::InternalFile(dir.join("index"), error))?
         };
         if let Some(reason) = walked {
@@ -868,7 +864,7 @@ async fn copy_referrers(
             );
             tokio::task::spawn_blocking(move || markers::write_marker(&home, &registry, &subject, &referrer))
                 .await
-                .map_err(|join| join_error(&PathBuf::new(), join))?
+                .map_err(|join| crate::error::join_error(PathBuf::new(), join))?
                 .map_err(|error| lookup_error(export_dir, error))?;
         }
     }
@@ -914,7 +910,7 @@ async fn write_blob_to_home(
         writer.finish().map(drop)
     })
     .await
-    .map_err(|join| join_error(Path::new(""), join))?
+    .map_err(|join| crate::error::join_error(Path::new(""), join))?
     .map_err(|error| lookup_error(export_dir, error))
 }
 

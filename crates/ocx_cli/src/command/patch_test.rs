@@ -159,15 +159,11 @@ async fn run_patch_test(args: &PatchTestArgs, context: crate::app::Context) -> a
     // ── Step 0: Resolve the effective patch tier (honours --registry). ──
     let patches = crate::command::patch_common::effective_patches(args.registry.as_deref(), &context)?;
 
-    let platform = args
-        .platform
-        .clone()
-        .unwrap_or_else(|| ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any));
+    let platform = args.platform.clone().unwrap_or_else(ocx_oci::Platform::host_or_any);
     let base_id = args.base.with_domain(context.default_registry())?;
 
     // Parse-level, before any file or registry work.
-    let cwd = std::env::current_dir()
-        .map_err(|error| anyhow::Error::from(error).context("failed to read the current directory"))?;
+    let cwd = crate::conventions::current_dir()?;
     let mut env_overrides = args.env.entries(&cwd)?;
 
     // ── Step 1: Read + validate the descriptor file. ──

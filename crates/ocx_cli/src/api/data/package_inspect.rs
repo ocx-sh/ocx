@@ -7,7 +7,6 @@ use ocx_package::report::{
     BinaryAttribution, Body, CandidateOut, ClosureDepOut, ClosureOut, EnvVarAttribution, InspectReport, Layer,
     NamespaceAttribution, PackageInspect, Resolution, SurfaceOut, SurfacesOut,
 };
-use ocx_util::size::ByteSize;
 
 use crate::api::Printable;
 
@@ -35,11 +34,6 @@ impl SemanticAnnotation {
             SemanticAnnotation::Plain(text) => Annotation::new(text.clone()),
         }
     }
-}
-
-/// The plain rendering of a size.
-fn human_size(size: ByteSize) -> String {
-    human_bytes(i64::try_from(size.get()).unwrap_or(i64::MAX))
 }
 
 /// The whole plain-format tree for this entry.
@@ -236,7 +230,7 @@ fn candidates_node(candidates: &[CandidateOut]) -> Node {
         .map(|c| {
             let node = Node::leaf(c.platform.to_string()).with_digest(c.digest.to_string());
             match c.size {
-                Some(size) => node.with_note(human_size(size)),
+                Some(size) => node.with_note(human_bytes(size.get())),
                 None => node,
             }
         })
@@ -259,7 +253,7 @@ fn layers_node(layers: &[Layer]) -> Node {
                 .with_digest(layer.digest.to_string())
                 .with_note(media_type_suffix(&layer.media_type).to_string());
             match layer.size {
-                Some(size) => node.with_note(human_size(size)),
+                Some(size) => node.with_note(human_bytes(size.get())),
                 None => node,
             }
         })
@@ -277,7 +271,7 @@ fn resolution_node(resolution: &Resolution, platform: &ocx_oci::Platform) -> Nod
         .map(|c| {
             let node = Node::leaf(c.role.clone()).with_digest(c.digest.to_string());
             match c.size {
-                Some(size) => node.with_note(human_size(size)),
+                Some(size) => node.with_note(human_bytes(size.get())),
                 None => node,
             }
         })

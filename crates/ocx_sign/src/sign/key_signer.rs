@@ -15,7 +15,7 @@ use super::error::SignErrorKind;
 use super::key_backend::KeyBackend;
 use super::oidc::OidcToken;
 use super::rekor::RekorClient;
-use super::signer::Signer;
+use super::signer::{Signer, sha256};
 use crate::attest::dsse::{DsseEnvelope, DsseSignature, pae};
 use crate::attest::{DSSE_PAYLOAD_TYPE, MAX_STATEMENT_PAYLOAD_BYTES};
 
@@ -158,11 +158,6 @@ impl Signer for KeySigner {
     fn signer_kind(&self) -> &'static str {
         "key"
     }
-}
-
-fn sha256(bytes: &[u8]) -> Vec<u8> {
-    use sha2::Digest as _;
-    sha2::Sha256::digest(bytes).to_vec()
 }
 
 /// PEM-encode an SPKI DER public key, the form Rekor's `verifier` field takes.

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-use ocx_console::Cell;
 use ocx_oci::Digest;
 use ocx_setup::{
     BootstrapOutcome, BootstrapStatus, ExtraCaCertsOutcome, ManagedConfigSetupOutcome, ProfileOutcome,
@@ -475,21 +474,18 @@ impl Printable for SelfSetupData {
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
         // Only rows with a payload appear.
-        let mut fields: Vec<Cell> = vec!["Status".into(), "Bootstrap".into()];
-        let mut values: Vec<Cell> = vec![
-            Cell::from(self.status.to_string()),
-            Cell::from(self.bootstrap.summary()),
+        let mut rows: Vec<(String, String)> = vec![
+            ("Status".into(), self.status.to_string()),
+            ("Bootstrap".into(), self.bootstrap.summary()),
         ];
 
         if let Some(digest) = &self.bootstrap.digest {
-            fields.push("Digest".into());
-            values.push(Cell::from(digest.to_string()));
+            rows.push(("Digest".into(), digest.to_string()));
         }
 
         for (index, shim) in self.shims.iter().enumerate() {
             let label = if index == 0 { "Shims".to_string() } else { String::new() };
-            fields.push(Cell::from(label));
-            values.push(Cell::from(shim.clone()));
+            rows.push((label, shim.clone()));
         }
 
         for (index, profile) in self.profiles.iter().enumerate() {
@@ -498,8 +494,7 @@ impl Printable for SelfSetupData {
             } else {
                 String::new()
             };
-            fields.push(Cell::from(label));
-            values.push(Cell::from(format!("{} ({})", profile.path, profile.outcome)));
+            rows.push((label, format!("{} ({})", profile.path, profile.outcome)));
         }
 
         for (index, entry) in self.session_path_stores.iter().enumerate() {
@@ -508,21 +503,18 @@ impl Printable for SelfSetupData {
             } else {
                 String::new()
             };
-            fields.push(Cell::from(label));
-            values.push(Cell::from(format!("{} ({})", entry.location, entry.outcome)));
+            rows.push((label, format!("{} ({})", entry.location, entry.outcome)));
         }
 
         if !matches!(self.managed_config.status, ManagedConfigStatusKind::NotConfigured) {
-            fields.push("Managed config".into());
-            values.push(Cell::from(self.managed_config.summary()));
+            rows.push(("Managed config".into(), self.managed_config.summary()));
         }
 
         if !matches!(self.extra_ca_certs.status, ExtraCaCertsStatusKind::NotConfigured) {
-            fields.push("Extra CA certs".into());
-            values.push(Cell::from(self.extra_ca_certs.summary()));
+            rows.push(("Extra CA certs".into(), self.extra_ca_certs.summary()));
         }
 
-        printer.print_table(&["Field".into(), "Value".into()], &[fields, values]);
+        printer.print_fields(rows);
     }
 }
 

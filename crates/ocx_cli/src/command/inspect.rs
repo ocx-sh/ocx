@@ -75,8 +75,7 @@ impl Inspect {
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
         // Malformed `-g`/`--env` fails before any I/O, as in `ocx exec`.
         crate::app::project_context::ensure_group_segments_nonempty(self.groups.names())?;
-        let cwd = std::env::current_dir()
-            .map_err(|error| anyhow::Error::from(error).context("failed to read the current directory"))?;
+        let cwd = crate::conventions::current_dir()?;
         let env_overrides = self.env.entries(&cwd)?;
 
         let ctx = load_project_with_lock(&context).await?;

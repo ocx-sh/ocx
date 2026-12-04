@@ -65,8 +65,7 @@ impl PackageInspect {
         let platform = conventions::platform_or_default(self.platform.platform.clone());
 
         // A relative `:path` anchors to the invocation directory, the only base a calling script can compute.
-        let cwd = std::env::current_dir()
-            .map_err(|error| anyhow::Error::from(error).context("failed to read the current directory"))?;
+        let cwd = crate::conventions::current_dir()?;
         let env_overrides = self.env.entries(&cwd)?;
 
         let inspect_options = InspectOptions {

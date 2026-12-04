@@ -209,14 +209,7 @@ async fn stage_layers(
                     super::layer_staging::finalize_layer_dir(fs, registry, &digest, &temp_extract).await?;
                 }
 
-                descriptors.push(ocx_oci::Descriptor {
-                    media_type: media_type.to_string(),
-                    digest: digest.to_string(),
-                    size,
-                    urls: None,
-                    artifact_type: None,
-                    annotations: layout.to_annotations(),
-                });
+                descriptors.push(layer_descriptor(media_type.to_string(), &digest, size, layout));
             }
 
             ocx_oci::layer_ref::LayerRef::Digest {
@@ -228,14 +221,12 @@ async fn stage_layers(
                 let layer_content = fs.layers.content(registry, digest);
                 if ocx_util::fs::path_exists_lossy(&layer_content).await {
                     let size = resolve_digest_size(mgr, fs, base_identifier, &routed, registry, digest).await?;
-                    descriptors.push(ocx_oci::Descriptor {
-                        media_type: media_type.as_media_type().to_string(),
-                        digest: digest.to_string(),
+                    descriptors.push(layer_descriptor(
+                        media_type.as_media_type().to_string(),
+                        digest,
                         size,
-                        urls: None,
-                        artifact_type: None,
-                        annotations: layout.to_annotations(),
-                    });
+                        layout,
+                    ));
                 } else if mgr.is_offline() {
                     return Err(PackageErrorKind::Internal(crate::Error::OfflineMode));
                 } else {
@@ -244,22 +235,37 @@ async fn stage_layers(
                     let blob_size =
                         pull_digest_layer_to_temp(mgr, base_identifier, &routed, digest, media_type, &temp_layer)
                             .await?;
-                    super::layer_staging::finalize_layer_dir(fs, registry, digest, &temp_layer).await?;
+                    super::layer_staging::finish_layer(fs, registry, digest, &temp_layer).await?;
 
-                    descriptors.push(ocx_oci::Descriptor {
-                        media_type: media_type.as_media_type().to_string(),
-                        digest: digest.to_string(),
-                        size: blob_size,
-                        urls: None,
-                        artifact_type: None,
-                        annotations: layout.to_annotations(),
-                    });
+                    descriptors.push(layer_descriptor(
+                        media_type.as_media_type().to_string(),
+                        digest,
+                        blob_size,
+                        layout,
+                    ));
                 }
             }
         }
     }
 
     Ok(descriptors)
+}
+
+/// A layer descriptor with no urls or artifact type; `layout` supplies the annotations.
+fn layer_descriptor(
+    media_type: String,
+    digest: &ocx_oci::Digest,
+    size: i64,
+    layout: &ocx_oci::LayerLayoutSpec,
+) -> ocx_oci::Descriptor {
+    ocx_oci::Descriptor {
+        media_type,
+        digest: digest.to_string(),
+        size,
+        urls: None,
+        artifact_type: None,
+        annotations: layout.to_annotations(),
+    }
 }
 
 /// Rejects non-regular files and archives over [`MAX_FILE_LAYER_BYTES`] before the in-memory read.
@@ -396,15 +402,6 @@ async fn pull_digest_layer_to_temp(
     client
         .pull_layer(&synth_pinned, &layer_desc, temp_layer, Some(base_identifier.registry()))
         .await?;
-
-    // First use of `content/` after extraction: nothing may read or link an unsigned Mach-O out of the layer store.
-    ocx_store::codesign::sign_extracted_content(&temp_layer.join("content"))
-        .await
-        .map_err(|e| PackageErrorKind::Internal(ocx_oci::client::error::ClientError::internal(e).into()))?;
-
-    file_structure::write_digest_file(&temp_layer.join(file_structure::DIGEST_FILENAME), digest)
-        .await
-        .map_err(|error| PackageErrorKind::Internal(error.into()))?;
 
     Ok(blob_size)
 }

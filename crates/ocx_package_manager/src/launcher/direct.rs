@@ -80,10 +80,7 @@ pub async fn write_direct_launcher_for(
 }
 
 fn join_failed(path: &Path, error: tokio::task::JoinError) -> VendorError {
-    VendorError::Package(crate::Error::InternalFile(
-        path.to_path_buf(),
-        std::io::Error::other(error),
-    ))
+    VendorError::Package(crate::error::join_error(path, error))
 }
 
 /// Keys removed from the child's environment, sorted for a reproducible sidecar.

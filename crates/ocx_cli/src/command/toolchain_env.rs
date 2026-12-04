@@ -20,9 +20,8 @@ use ocx_project::{
 };
 
 use crate::{
-    api,
     app::project_context::load_project_with_lock,
-    conventions::{emit_lines, export_ci, platform_or_default, resolve_ci_arg, resolve_shell_arg},
+    conventions::{platform_or_default, resolve_ci_arg, resolve_shell_arg},
     options,
 };
 
@@ -130,8 +129,7 @@ impl ToolchainEnv {
         crate::app::project_context::ensure_group_segments_nonempty(self.groups.names())?;
 
         // Made absolute here, so an emitted export line means the same wherever it is evaluated.
-        let cwd = std::env::current_dir()
-            .map_err(|error| anyhow::Error::from(error).context("failed to read the current directory"))?;
+        let cwd = crate::conventions::current_dir()?;
         let env_overrides = self.env.entries(&cwd)?;
         let with_packages = self.with.packages(context.default_registry())?;
 
@@ -242,58 +240,18 @@ impl ToolchainEnv {
         reconcile_list_separators(entries.iter_mut())?;
 
         // ── Emit ─────────────────────────────────────────────────────────────
-        if let Some(provider) = ci {
-            // An explicit `--ci=github` outside GitHub Actions fails here: global leniency covers resolution only.
-            export_ci(provider, self.export_file.clone(), &entries)?;
-            return Ok(ExitCode::SUCCESS);
-        }
-
-        if let Some(s) = shell {
-            emit_lines(s, &entries);
-            return Ok(ExitCode::SUCCESS);
-        }
-
-        // The overlay is the middle region, so the bound-checked accessor keeps project entries unlabelled.
-        let overlay = ocx_package_manager::PatchOverlay::new(patch_start, &provenance);
-        let env_data: Vec<ocx_package::report::EnvEntry> = entries
-            .into_iter()
-            .enumerate()
-            .map(|(i, e)| {
-                let source = self
-                    .show_patches
-                    .then(|| overlay.provenance_for(i))
-                    .flatten()
-                    .map(|prov| ocx_package::report::EntrySource::Patch {
-                        rule: prov.rule_match.clone(),
-                        companion: prov.companion.to_string(),
-                    });
-                ocx_package::report::EnvEntry {
-                    key: e.key,
-                    value: e.value,
-                    kind: e.kind,
-                    separator: e.separator,
-                    package: e.package.map(|package| package.to_string()),
-                    source,
-                }
-            })
-            .collect();
-
-        if let Some(advisory) = crate::conventions::not_eval_safe_advisory(
-            context.api().is_json(),
-            std::io::IsTerminal::is_terminal(&std::io::stdout()),
-        ) {
-            log::warn!("{advisory}");
-        }
-
-        let binaries = ocx_package_manager::report::binary_attributions(&attribution.binaries);
-        let entrypoints = ocx_package_manager::report::binary_attributions(&attribution.entrypoints);
-        let integrations = api::data::env::integration_attributions(&attribution.integrations);
-
-        context.api().report(
-            &api::data::env::EnvVars::new(env_data, binaries, entrypoints, integrations)
-                .with_advisories(api::data::env::LazyAdvisoryReport::from_advisories(&advisories)),
+        crate::conventions::emit_env(
+            &context,
+            entries,
+            patch_start,
+            provenance,
+            attribution,
+            advisories,
+            shell,
+            ci,
+            self.export_file.clone(),
+            self.show_patches,
         )?;
-
         Ok(ExitCode::SUCCESS)
     }
 }

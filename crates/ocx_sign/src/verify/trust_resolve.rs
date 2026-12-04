@@ -4,14 +4,13 @@
 //! Trust-root resolution ladder shared by `ocx package verify` and the auto-verify hook, so both apply one offline
 //! gate.
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::error::{TrustRootLoadReason, VerifyErrorKind};
 use super::trust_cache::TrustRootCache;
 use super::trust_root::TrustRoot;
 use crate::sign::state::SigningStatePaths;
-use ocx_trust::{CompiledPolicy, PolicyBackend, SigstoreAuthority, SigstoreInstances};
+use ocx_trust::{CompiledPolicy, SigstoreAuthority, SigstoreInstances};
 use ocx_util::fs::BoundedReadError;
 
 /// The largest a trusted-root JSON document may be.
@@ -222,7 +221,7 @@ pub async fn resolve_local_instance_trust_root(
             Ok(bytes) => return tagged(TrustRoot::load_trusted_root_json(&bytes)),
             // Only `NotFound` falls through; any other error here silently downgrades a present trust root to
             // cache/TUF.
-            Err(BoundedReadError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) if error.is_not_found() => {}
             Err(error) => return Err(read_err(error)),
         }
     }
@@ -281,14 +280,7 @@ where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<TrustRoot, VerifyErrorKind>>,
 {
-    let instances: BTreeSet<&SigstoreAuthority> = policies
-        .iter()
-        .flat_map(|policy| policy.backends.iter())
-        .filter_map(|backend| match backend {
-            PolicyBackend::Keyless(keyless) => Some(&keyless.instance),
-            PolicyBackend::Key(_) => None,
-        })
-        .collect();
+    let instances = ocx_trust::keyless_instances(policies);
     let public = SigstoreAuthority::public();
     let mut tuf = Some(tuf);
     let mut roots = Vec::with_capacity(instances.len());
@@ -363,7 +355,7 @@ async fn trusted_root_json_path(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ocx_trust::SigstoreInstance;
+    use ocx_trust::{PolicyBackend, SigstoreInstance};
 
     /// Offline with no override and an empty cache must fail with the actionable
     /// "no pinned Rekor key" error — never fall through to the online-only

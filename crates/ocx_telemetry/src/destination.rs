@@ -12,7 +12,7 @@ use std::ops::RangeInclusive;
 use std::time::Duration;
 
 use ocx_config::telemetry::TelemetryConfig;
-use ocx_oci::ssrf::Route;
+use ocx_oci::ssrf::{Route, is_loopback_name};
 use secrecy::SecretString;
 use url::{Host, Url};
 
@@ -131,12 +131,6 @@ impl Destination {
             self.family.label()
         )
     }
-}
-
-/// `localhost` and `*.localhost`, by spelling only: the name still has to resolve to loopback.
-fn is_loopback_name(name: &str) -> bool {
-    let name = name.trim_end_matches('.').to_ascii_lowercase();
-    name == "localhost" || name.ends_with(".localhost")
 }
 
 // Names only: a header value is a credential and `Debug` output reaches logs and test failures.

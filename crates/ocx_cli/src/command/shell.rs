@@ -332,14 +332,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_shell_resolves_against_the_ambient_path_not_a_composed_directory() {
-        use std::os::unix::fs::PermissionsExt;
-
         let ambient_dir = tempfile::tempdir().unwrap();
         let composed_dir = tempfile::tempdir().unwrap();
         for dir in [&ambient_dir, &composed_dir] {
             let fake = dir.path().join("bash");
             std::fs::write(&fake, "#!/bin/sh\n").unwrap();
-            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+            ocx_test_support::fs::make_executable(&fake);
         }
         let mut ambient = ocx_config::env::Env::clean();
         ambient.set("PATH", ambient_dir.path());

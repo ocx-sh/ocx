@@ -12,17 +12,16 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use bytes::Bytes;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
-use reqwest::header::{ACCEPT, CONTENT_TYPE};
+use reqwest::header::ACCEPT;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use tokio::sync::RwLock;
 use url::Url;
 
-use super::error::status_detail;
 use super::git_workspace::{GitWorkspace, RefusalContext, confirm_merge_request};
-use super::http::build_forge_http_client;
+use super::http::{self, build_forge_http_client};
 use super::identity::{fork_identity_from_path, verify_fork_namespace, verify_gitlab_fork};
-use super::poll::{PollSchedule, backoff_delays};
+use super::poll::{PollSchedule, poll_until_ready};
 use super::{
     BranchComparison, CapabilityName, CheckStatus, CommitBase, FileChange, Forge, ForgeCredentials, ForgeError,
     ForgeIdentity, ForkIdentity, GitBinary, Mergeability, PullRequest, PushAccess, RefUpdate, RepoCoordinate,
@@ -257,51 +256,24 @@ impl GitLabForge {
     }
 
     fn json_request(&self, method: Method, url: &str, body: &Value) -> Result<reqwest::RequestBuilder, ForgeError> {
-        let encoded = serde_json::to_vec(body).map_err(|source| ForgeError::RequestEncode { source })?;
-        Ok(self
-            .request(method, url)
-            .header(CONTENT_TYPE, ACCEPT_JSON)
-            .body(encoded))
+        http::json_request(self.request(method, url), ACCEPT_JSON, body)
     }
 
     async fn send(&self, request: reqwest::RequestBuilder, url: &str) -> Result<(StatusCode, Bytes), ForgeError> {
-        let response = request.send().await.map_err(|source| ForgeError::Transport {
-            url: url.to_string(),
-            source,
-        })?;
-        let status = response.status();
-        let body = response.bytes().await.map_err(|source| ForgeError::Transport {
-            url: url.to_string(),
-            source,
-        })?;
-        Ok((status, body))
+        http::send(request, url).await
     }
 
     fn status_error(&self, url: &str, status: StatusCode, body: &[u8]) -> ForgeError {
-        ForgeError::Status {
-            url: url.to_string(),
-            status: status.as_u16(),
-            detail: status_detail(body, self.credentials.api().0.as_str()),
-        }
+        http::status_error(url, status, body, self.credentials.api().0.as_str())
     }
 
     fn parse_json(url: &str, body: &[u8]) -> Result<Value, ForgeError> {
-        serde_json::from_slice(body).map_err(|source| ForgeError::Decode {
-            url: url.to_string(),
-            source,
-        })
+        http::parse_json(url, body)
     }
 
     /// GET a JSON resource. `None` on 404; error on any other non-success.
     async fn get_json_optional(&self, url: &str) -> Result<Option<Value>, ForgeError> {
-        let (status, body) = self.send(self.request(Method::GET, url), url).await?;
-        if status == StatusCode::NOT_FOUND {
-            return Ok(None);
-        }
-        if !status.is_success() {
-            return Err(self.status_error(url, status, &body));
-        }
-        Ok(Some(Self::parse_json(url, &body)?))
+        http::get_json_optional(self.request(Method::GET, url), url, self.credentials.api().0.as_str()).await
     }
 
     async fn project(&self, repo: &RepoCoordinate) -> Result<Option<Value>, ForgeError> {
@@ -453,18 +425,7 @@ impl GitLabForge {
     async fn wait_fork_ready(&self, id: u64) -> Result<(), ForgeError> {
         let schedule = PollSchedule::default();
         let url = self.project_id_url(id, "");
-        if self.probe_import(&url, schedule.request_timeout).await? {
-            return Ok(());
-        }
-        for delay in backoff_delays(&schedule) {
-            tokio::time::sleep(delay).await;
-            if self.probe_import(&url, schedule.request_timeout).await? {
-                return Ok(());
-            }
-        }
-        Err(ForgeError::ForkNotReady {
-            deadline_secs: schedule.deadline.as_secs(),
-        })
+        poll_until_ready(&schedule, || self.probe_import(&url, schedule.request_timeout)).await
     }
 
     /// `Ok(false)` while importing or unanswered; `Err` on a terminal `failed` import.

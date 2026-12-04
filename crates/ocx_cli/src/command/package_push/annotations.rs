@@ -7,10 +7,10 @@
 
 use std::collections::BTreeMap;
 
-use crate::ci::CiFlavor;
 use ocx_oci::annotations::{CREATED, REVISION, SOURCE, VERSION};
 use ocx_oci::referrer::manifest::{bundle_created, pinned_instant};
 use ocx_package::version::Version;
+use ocx_shell::ci::CiFlavor;
 
 /// Builds the annotation set `flavor`'s environment describes.
 ///

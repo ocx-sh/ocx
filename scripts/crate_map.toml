@@ -37,7 +37,7 @@ ocx_package = ["ocx_launch", "ocx_index", "ocx_store", "ocx_config", "ocx_oci", 
 # PEP 751 lock -> OCX package translation. `ocx` does not link it; its
 # consumer is ocx-mirror (a lockstep satellite), ocx-dist is planned.
 ocx_python = ["ocx_oci", "ocx_package"]
-ocx_shell = ["ocx_launch", "ocx_package", "ocx_config", "ocx_store", "ocx_oci", "ocx_util", "ocx_console", "ocx_exit", "ocx_env"]
+ocx_shell = ["ocx_launch", "ocx_package", "ocx_config", "ocx_store", "ocx_util", "ocx_console", "ocx_exit", "ocx_env"]
 ocx_project = [
     "ocx_launch",
     "ocx_shell",

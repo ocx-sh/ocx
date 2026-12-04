@@ -3,12 +3,9 @@
 
 //! Human-readable sizes and times for plain-text reports; JSON surfaces keep the raw values.
 
-/// Formats a byte count in binary units (e.g. `4.21 MiB`); a negative `size` (undetermined) renders `unknown`.
-pub fn human_bytes(size: i64) -> String {
-    match u64::try_from(size) {
-        Ok(bytes) => indicatif::HumanBytes(bytes).to_string(),
-        Err(_) => "unknown".to_string(),
-    }
+/// Formats a byte count in binary units (e.g. `4.21 MiB`).
+pub fn human_bytes(size: u64) -> String {
+    indicatif::HumanBytes(size).to_string()
 }
 
 /// Formats an instant as its distance from now (e.g. `11 hours ago`, `in 3 days`).

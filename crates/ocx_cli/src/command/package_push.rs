@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
+mod annotations;
+
 use ocx_oci::layer_ref::LayerRef;
 use std::collections::BTreeMap;
 use std::process::ExitCode;
@@ -391,7 +393,7 @@ impl PackagePush {
         let keep_tag = self.keep_tag.enabled();
         let generated = match ci_annotations {
             None => BTreeMap::new(),
-            Some(flavor) => ocx_shell::ci::annotations::for_flavor(
+            Some(flavor) => annotations::for_flavor(
                 flavor,
                 // Stamped here: a pipeline without `--identifier` learns the tag only after the index is written.
                 identifier.tag().and_then(Version::parse).as_ref(),

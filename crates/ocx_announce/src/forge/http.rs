@@ -7,10 +7,13 @@
 
 use std::time::Duration;
 
-use super::ForgeError;
+use bytes::Bytes;
+use reqwest::StatusCode;
+use reqwest::header::CONTENT_TYPE;
+use serde_json::Value;
 
-/// Shared by both forge clients, so neither can send a stale user-agent.
-const USER_AGENT_VALUE: &str = concat!("ocx/", env!("CARGO_PKG_VERSION"));
+use super::ForgeError;
+use super::error::status_detail;
 
 /// Build the no-redirect, embedded-roots HTTP client the forge clients use.
 ///
@@ -27,11 +30,68 @@ pub fn build_forge_http_client(
     let builder = reqwest::Client::builder()
         .timeout(timeout)
         .redirect(reqwest::redirect::Policy::none())
-        .user_agent(USER_AGENT_VALUE);
+        .user_agent(ocx_util::tls::USER_AGENT);
     extra_roots
         .seed(ocx_util::tls::seed_embedded_roots(builder))
         .build()
         .map_err(|source| ForgeError::ClientBuild { source })
+}
+
+/// Send `request` and read the whole body; a failure at either step is a [`ForgeError::Transport`] on `url`.
+pub async fn send(request: reqwest::RequestBuilder, url: &str) -> Result<(StatusCode, Bytes), ForgeError> {
+    let response = request.send().await.map_err(|source| ForgeError::Transport {
+        url: url.to_string(),
+        source,
+    })?;
+    let status = response.status();
+    let body = response.bytes().await.map_err(|source| ForgeError::Transport {
+        url: url.to_string(),
+        source,
+    })?;
+    Ok((status, body))
+}
+
+/// A non-success `status` with `body` as its detail, `token` redacted.
+pub fn status_error(url: &str, status: StatusCode, body: &[u8], token: &str) -> ForgeError {
+    ForgeError::Status {
+        url: url.to_string(),
+        status: status.as_u16(),
+        detail: status_detail(body, token),
+    }
+}
+
+/// Decode `body` as JSON; a failure is a [`ForgeError::Decode`] on `url`.
+pub fn parse_json(url: &str, body: &[u8]) -> Result<Value, ForgeError> {
+    serde_json::from_slice(body).map_err(|source| ForgeError::Decode {
+        url: url.to_string(),
+        source,
+    })
+}
+
+/// `builder` carrying `body` as JSON of `content_type`.
+pub fn json_request(
+    builder: reqwest::RequestBuilder,
+    content_type: &str,
+    body: &Value,
+) -> Result<reqwest::RequestBuilder, ForgeError> {
+    let encoded = serde_json::to_vec(body).map_err(|source| ForgeError::RequestEncode { source })?;
+    Ok(builder.header(CONTENT_TYPE, content_type).body(encoded))
+}
+
+/// GET `builder` as JSON. `None` on 404; any other non-success is an error carrying `token`-redacted detail.
+pub async fn get_json_optional(
+    builder: reqwest::RequestBuilder,
+    url: &str,
+    token: &str,
+) -> Result<Option<Value>, ForgeError> {
+    let (status, body) = send(builder, url).await?;
+    if status == StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    if !status.is_success() {
+        return Err(status_error(url, status, &body, token));
+    }
+    Ok(Some(parse_json(url, &body)?))
 }
 
 #[cfg(test)]

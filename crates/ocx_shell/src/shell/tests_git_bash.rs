@@ -202,8 +202,7 @@ fn check_path_entry(interpreter: Interpreter<'_>, dialect: Dialect, native_child
     std::fs::write(&probe, "#!/bin/sh\nexit 0\n").expect("write probe");
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o755)).expect("chmod probe");
+        ocx_test_support::fs::make_executable(&probe);
     }
 
     let native = dir.to_string_lossy();

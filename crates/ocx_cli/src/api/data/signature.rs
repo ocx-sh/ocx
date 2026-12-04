@@ -3,7 +3,6 @@
 
 //! Report type for `ocx package sign` output.
 
-use ocx_console::Cell;
 use serde::Serialize;
 
 use crate::api::Printable;
@@ -142,12 +141,7 @@ impl SignatureReport {
             ),
             (
                 "Platform".to_string(),
-                sanitize_for_terminal(
-                    &self
-                        .platform
-                        .as_ref()
-                        .map_or_else(|| "any".to_string(), ToString::to_string),
-                ),
+                sanitize_for_terminal(&ocx_oci::Platform::display_or_any(self.platform.as_ref())),
             ),
             (
                 "Certificate identity".to_string(),
@@ -191,12 +185,7 @@ impl Printable for SignatureReport {
     const ROOT: &'static str = "SignatureReport";
 
     fn print_plain(&self, data: &ocx_console::DataInterface) {
-        let mut rows: [Vec<Cell>; 2] = [Vec::new(), Vec::new()];
-        for (label, value) in self.plain_fields() {
-            rows[0].push(Cell::from(label));
-            rows[1].push(Cell::from(value));
-        }
-        data.print_table(&["Field".into(), "Value".into()], &rows);
+        data.print_fields(self.plain_fields());
     }
 }
 

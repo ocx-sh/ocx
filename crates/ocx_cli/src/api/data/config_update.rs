@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-use ocx_console::Cell;
 use ocx_oci::Digest;
 use ocx_util::time::Timestamp;
 use serde::Serialize;
@@ -90,24 +89,19 @@ impl Printable for ConfigUpdateData {
     const ROOT: &'static str = "ConfigUpdateData";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
-        let mut fields: Vec<Cell> = vec!["Status".into()];
-        let mut values: Vec<Cell> = vec![Cell::from(self.status.to_string())];
+        let mut rows: Vec<(String, String)> = vec![("Status".into(), self.status.to_string())];
 
         if let Some(source) = &self.source {
-            fields.push("Source".into());
-            values.push(Cell::from(source.clone()));
+            rows.push(("Source".into(), source.clone()));
         }
         if let Some(digest) = &self.digest {
-            fields.push("Digest".into());
-            values.push(Cell::from(digest.to_string()));
+            rows.push(("Digest".into(), digest.to_string()));
         }
         if let Some(fetched_at) = &self.fetched_at {
-            fields.push("Fetched at".into());
-            values.push(Cell::from(fetched_at.to_string()));
+            rows.push(("Fetched at".into(), fetched_at.to_string()));
         }
         if let Some(policy) = &self.policy {
-            fields.push("Policy".into());
-            values.push(Cell::from(policy.clone()));
+            rows.push(("Policy".into(), policy.clone()));
         }
         for (index, kill_switch) in self.kill_switches.iter().enumerate() {
             let label = if index == 0 {
@@ -115,27 +109,22 @@ impl Printable for ConfigUpdateData {
             } else {
                 String::new()
             };
-            fields.push(Cell::from(label));
-            values.push(Cell::from(kill_switch.clone()));
+            rows.push((label, kill_switch.clone()));
         }
         if let Some(drift) = self.drift {
-            fields.push("Drift".into());
-            values.push(Cell::from(drift.to_string()));
+            rows.push(("Drift".into(), drift.to_string()));
         }
         if let Some(tag) = &self.tag {
-            fields.push("Tag".into());
-            values.push(Cell::from(tag.clone()));
+            rows.push(("Tag".into(), tag.clone()));
         }
         if let Some(pause_ends_at) = &self.pause_ends_at {
-            fields.push("Paused until".into());
-            values.push(Cell::from(pause_ends_at.to_string()));
+            rows.push(("Paused until".into(), pause_ends_at.to_string()));
         }
         if let Some(pinned) = &self.pinned {
-            fields.push("Pinned".into());
-            values.push(Cell::from(pinned.clone()));
+            rows.push(("Pinned".into(), pinned.clone()));
         }
 
-        printer.print_table(&["Field".into(), "Value".into()], &[fields, values]);
+        printer.print_fields(rows);
     }
 }
 

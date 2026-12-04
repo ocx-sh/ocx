@@ -3,10 +3,10 @@
 
 use std::process::ExitCode;
 
-use crate::{api, conventions::*, options};
+use crate::{conventions::*, options};
 use clap::Parser;
 use ocx_package::metadata::env::apply::reconcile_list_separators;
-use ocx_package_manager::composer::{ComposeRequest, Materialization};
+use ocx_package_manager::composer::ComposeRequest;
 use ocx_shell::shell::Shell;
 
 /// Print the resolved environment variables for one or more installed packages.
@@ -114,15 +114,6 @@ impl Env {
         self.shell.is_some()
     }
 
-    /// Materialization for an eager package: `--candidate`/`--current`/`--link` root composed values in
-    /// an install link instead of the object store.
-    fn materialization(&self) -> Result<Materialization, crate::error::UsageError> {
-        Ok(match self.content_path.link_source(self.packages.len())? {
-            Some(source) => Materialization::Symlink(source),
-            None => Materialization::Install,
-        })
-    }
-
     /// Refuses `--ci github`, which `require_equals` reads as bare `--ci` plus a package `github` whose
     /// resolve failure would blame the registry. A method so a test can drive it on a clap-parsed `Env`.
     fn refuse_spaced_ci(&self) -> Result<(), crate::error::UsageError> {
@@ -140,8 +131,7 @@ impl Env {
         // Early, so a bare-`--ci` autodetect failure is a usage error before the slow resolution.
         let ci = resolve_ci_arg(self.ci)?;
 
-        let cwd = std::env::current_dir()
-            .map_err(|error| anyhow::Error::from(error).context("failed to read the current directory"))?;
+        let cwd = current_dir()?;
         let env_overrides = self.env.entries(&cwd)?;
 
         let platform = platform_or_default(self.platform.platform.clone());
@@ -149,16 +139,8 @@ impl Env {
 
         let manager = context.manager();
 
-        let materialization = self.materialization()?;
         let mode = resolved_lazy_mode(self.lazy_mode.mode(), self.self_view)?;
-        // A deferred package has no install symlink to root values in, so the two requests contradict;
-        // 64 beats silently honouring either.
-        if mode == ocx_project::lazy::LazyMode::Always && matches!(materialization, Materialization::Symlink(_)) {
-            return Err(crate::error::UsageError::new(
-                "--candidate/--current/--link cannot be combined with a lazy-mode of 'always': a deferred package has no install symlink to root values in",
-            )
-            .into());
-        }
+        let materialization = link_materialization(&self.content_path, identifiers.len(), mode)?;
         let requests: Vec<ComposeRequest> = identifiers
             .into_iter()
             .map(|identifier| ComposeRequest { identifier, mode })
@@ -192,58 +174,18 @@ impl Env {
         entries.extend(manager.exec_state_entry(&info, &no_patches, context.inherited(), destination));
         // Before any of the three output branches reads `entries`.
         reconcile_list_separators(entries.iter_mut())?;
-        if let Some(provider) = ci {
-            export_ci(provider, self.export_file.clone(), &entries)?;
-            return Ok(ExitCode::SUCCESS);
-        }
-        if let Some(shell) = shell {
-            emit_lines(shell, &entries);
-            return Ok(ExitCode::SUCCESS);
-        }
-
-        // The overlay is the middle region (`--env` composes after it); the bound-checked accessor keeps
-        // an override from being labelled a companion's.
-        let overlay = ocx_package_manager::PatchOverlay::new(patch_start, &provenance);
-        let all_entries: Vec<ocx_package::report::EnvEntry> = entries
-            .into_iter()
-            .enumerate()
-            .map(|(i, e)| {
-                let source = self
-                    .show_patches
-                    .then(|| overlay.provenance_for(i))
-                    .flatten()
-                    .map(|prov| ocx_package::report::EntrySource::Patch {
-                        rule: prov.rule_match.clone(),
-                        companion: prov.companion.to_string(),
-                    });
-                ocx_package::report::EnvEntry {
-                    key: e.key,
-                    value: e.value,
-                    kind: e.kind,
-                    separator: e.separator,
-                    package: e.package.map(|package| package.to_string()),
-                    source,
-                }
-            })
-            .collect();
-
-        // Only on a non-terminal stdout (the `eval "$(ocx package env)"` case).
-        if let Some(advisory) = not_eval_safe_advisory(
-            context.api().is_json(),
-            std::io::IsTerminal::is_terminal(&std::io::stdout()),
-        ) {
-            log::warn!("{advisory}");
-        }
-
-        let binaries = ocx_package_manager::report::binary_attributions(&attribution.binaries);
-        let entrypoints = ocx_package_manager::report::binary_attributions(&attribution.entrypoints);
-        let integrations = api::data::env::integration_attributions(&attribution.integrations);
-
-        context.api().report(
-            &api::data::env::EnvVars::new(all_entries, binaries, entrypoints, integrations)
-                .with_advisories(api::data::env::LazyAdvisoryReport::from_advisories(&advisories)),
+        emit_env(
+            &context,
+            entries,
+            patch_start,
+            provenance,
+            attribution,
+            advisories,
+            shell,
+            ci,
+            self.export_file.clone(),
+            self.show_patches,
         )?;
-
         Ok(ExitCode::SUCCESS)
     }
 }

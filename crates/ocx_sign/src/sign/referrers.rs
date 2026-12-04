@@ -4,6 +4,8 @@
 //! Attaching a referrer, on a registry that indexes referrers and on one that does not.
 
 use sigstore_protobuf_specs::dev::sigstore::bundle::v1::{bundle, verification_material};
+use std::collections::BTreeMap;
+
 use url::Url;
 
 use crate::attest::MAX_ATTESTATION_ENVELOPE_BYTES;
@@ -19,7 +21,9 @@ use ocx_oci::client::error::ClientError;
 use ocx_oci::media_type::SIGNABLE_MANIFEST_TYPES;
 use ocx_oci::referrer::ReferrerManifest;
 use ocx_oci::referrer::capability::{ReferrersApiCapability, ReferrersSupport};
-use ocx_oci::referrer::media_types::{ANNOTATION_BUNDLE_PREDICATE_TYPE, SIGSTORE_BUNDLE_V03};
+use ocx_oci::referrer::media_types::{
+    ANNOTATION_BUNDLE_PREDICATE_TYPE, EMPTY_CONFIG_DIGEST, EMPTY_CONFIG_PAYLOAD, SIGSTORE_BUNDLE_V03,
+};
 use ocx_oci::{Algorithm, Descriptor, Digest, OCI_IMAGE_MEDIA_TYPE, native};
 
 /// The Referrers-API verdict for the host a referrer is about to be pushed to, via the capability cache.
@@ -91,6 +95,65 @@ pub(crate) async fn attach_referrer(
     let referrer_digest =
         Digest::try_from(referrer_descriptor.digest.as_str()).map_err(|e| SignErrorKind::Internal(Box::new(e)))?;
     Ok((referrer_digest, referrer_descriptor))
+}
+
+/// The referrer's single payload layer.
+///
+/// Grouped so the digest cannot drift from its bytes, and `artifact_type` from `media_type`
+/// (a split advertises a signed bundle as an unsigned SBOM).
+pub(crate) struct ReferrerPayload {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) digest: Digest,
+    pub(crate) media_type: &'static str,
+    pub(crate) artifact_type: &'static str,
+}
+
+/// Push the OCI empty-config blob a referrer manifest names as its config.
+pub(crate) async fn push_empty_config(
+    transport: &dyn OciTransport,
+    image: &native::Reference,
+) -> Result<(), SignErrorKind> {
+    let no_progress: std::sync::Arc<dyn Fn(u64) + Send + Sync> = std::sync::Arc::new(|_| ());
+    let empty_config_digest =
+        Digest::try_from(EMPTY_CONFIG_DIGEST).map_err(|e| SignErrorKind::Internal(Box::new(e)))?;
+    transport
+        .push_blob(image, EMPTY_CONFIG_PAYLOAD.to_vec(), &empty_config_digest, no_progress)
+        .await
+        .map_err(map_client_error)?;
+    Ok(())
+}
+
+/// Push the referrer's blobs, then its manifest, and return the manifest's digest and descriptor.
+///
+/// Both blobs go first: a spec-strict registry (zot) rejects the manifest with `MANIFEST_INVALID` otherwise.
+pub(crate) async fn push_referrer(
+    transport: &dyn OciTransport,
+    write_image: &native::Reference,
+    subject_digest: &Digest,
+    subject: Descriptor,
+    payload: ReferrerPayload,
+    annotations: Option<BTreeMap<String, String>>,
+    support: ReferrersSupport,
+) -> Result<(Digest, Descriptor), SignErrorKind> {
+    push_empty_config(transport, write_image).await?;
+    let no_progress: std::sync::Arc<dyn Fn(u64) + Send + Sync> = std::sync::Arc::new(|_| ());
+    let payload_descriptor = Descriptor {
+        media_type: payload.media_type.to_string(),
+        digest: payload.digest.to_string(),
+        size: payload.bytes.len() as i64,
+        ..Descriptor::default()
+    };
+    transport
+        .push_blob(write_image, payload.bytes, &payload.digest, no_progress)
+        .await
+        .map_err(map_client_error)?;
+
+    let manifest = ReferrerManifest::build(subject, payload.artifact_type, payload_descriptor, annotations);
+    let manifest_bytes = manifest
+        .to_canonical_json()
+        .map_err(|error| SignErrorKind::Internal(Box::new(error)))?;
+    // `write_image` must be the canonical host: a referrer written to a mirror is never seen by verifiers.
+    attach_referrer(transport, write_image, subject_digest, &manifest_bytes, support).await
 }
 
 /// Asks the signer who it will sign as at most once per run, and only when something could match.

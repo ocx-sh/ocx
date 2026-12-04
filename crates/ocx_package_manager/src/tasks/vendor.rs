@@ -565,10 +565,7 @@ async fn stage(output: &Path) -> Result<StagedTree, VendorError> {
 }
 
 fn joined(output: &Path, error: tokio::task::JoinError) -> VendorError {
-    VendorError::Package(crate::Error::InternalFile(
-        output.to_path_buf(),
-        std::io::Error::other(error),
-    ))
+    VendorError::Package(crate::error::join_error(output, error))
 }
 
 /// Writes `manifest.json` last into `staged`, renames it onto `output` and returns the bytes the tree holds.

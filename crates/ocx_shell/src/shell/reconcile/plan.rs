@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use super::{effective_separator, element_eq, element_norm, is_never_constant, key_eq, key_norm};
+use super::{effective_separator, element_eq, element_norm, key_eq, key_norm};
 use ocx_config::env::Env;
 use ocx_config::exec_state::{
     AppliedValue, ExecState, Owner, Prior as RecordedPrior, RecordedValue, RevertOutcome, Scope, SessionSource,
@@ -22,8 +22,9 @@ use ocx_package::metadata::env::entry::Entry;
 use ocx_package::metadata::env::list::DEFAULT_SEPARATOR;
 use ocx_package::metadata::env::modifier::ModifierKind;
 
+use ocx_config::exec_state::is_never_constant;
 #[cfg(test)]
-use super::unquote;
+use ocx_launch::strip_one_quote_pair;
 
 /// The structural version of [`Plan`]'s JSON wire shape; bumps on a breaking reshape, never on an added field.
 ///
@@ -1581,7 +1582,7 @@ mod wire_tests {
             !element_eq("\"/opt/bin", "/opt/bin", &ModifierKind::Path),
             "only a surrounding pair is stripped"
         );
-        assert_eq!(unquote("\""), "\"");
+        assert_eq!(strip_one_quote_pair("\""), "\"");
         assert!(!element_eq("\"-Dx\"", "-Dx", &ModifierKind::List));
     }
 

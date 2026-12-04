@@ -310,7 +310,6 @@ const ADR_MAP: &[(&str, &[&str])] = &[
             "ocx_package",
             "ocx_config",
             "ocx_store",
-            "ocx_oci",
             "ocx_util",
             "ocx_console",
             "ocx_exit",

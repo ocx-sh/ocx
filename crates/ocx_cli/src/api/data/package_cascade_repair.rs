@@ -141,10 +141,7 @@ impl PackageCascadeRepair {
             if !wrote && !stale_index {
                 continue;
             }
-            let package = report.logical.as_ref().map_or_else(
-                || report.identifier.without_digest().to_string(),
-                |logical| logical.without_digest().to_string(),
-            );
+            let package = report.display_name();
             let package = package.to_string();
             match (wrote, &self.tags_file) {
                 (true, Some(path)) => data.print_hint(&publish_moved_tags_hint(&package, path)),

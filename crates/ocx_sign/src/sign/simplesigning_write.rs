@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use super::error::SignErrorKind;
 use super::pipeline::LegDigests;
-use super::referrers::{ExistingSignature, IdentityProbe, map_client_error};
+use super::referrers::{ExistingSignature, IdentityProbe, map_client_error, push_empty_config};
 use super::rekor::RekorEntry;
 use super::signer::SignedBlob;
 use crate::verify::SidecarKind;
@@ -19,8 +19,7 @@ use ocx_oci::client::OciTransport;
 use ocx_oci::client::error::ClientError;
 use ocx_oci::referrer::media_types::{
     ANNOTATION_COSIGN_BUNDLE, ANNOTATION_COSIGN_CERTIFICATE, ANNOTATION_COSIGN_CHAIN, ANNOTATION_COSIGN_SIGNATURE,
-    DSSE_ENVELOPE_MEDIA_TYPE, EMPTY_CONFIG, EMPTY_CONFIG_DIGEST, EMPTY_CONFIG_PAYLOAD, EMPTY_CONFIG_SIZE,
-    SIMPLESIGNING_MEDIA_TYPE,
+    DSSE_ENVELOPE_MEDIA_TYPE, EMPTY_CONFIG, EMPTY_CONFIG_DIGEST, EMPTY_CONFIG_SIZE, SIMPLESIGNING_MEDIA_TYPE,
 };
 use ocx_oci::{Algorithm, Descriptor, Digest, ImageManifest, OCI_IMAGE_MEDIA_TYPE, native};
 
@@ -135,15 +134,10 @@ pub(crate) async fn append_layer(
     let no_progress: std::sync::Arc<dyn Fn(u64) + Send + Sync> = std::sync::Arc::new(|_| ());
     let payload_digest = Algorithm::Sha256.hash(payload);
     transport
-        .push_blob(image, payload.to_vec(), &payload_digest, no_progress.clone())
+        .push_blob(image, payload.to_vec(), &payload_digest, no_progress)
         .await
         .map_err(map_client_error)?;
-    let empty_config_digest =
-        Digest::try_from(EMPTY_CONFIG_DIGEST).map_err(|e| SignErrorKind::Internal(Box::new(e)))?;
-    transport
-        .push_blob(image, EMPTY_CONFIG_PAYLOAD.to_vec(), &empty_config_digest, no_progress)
-        .await
-        .map_err(map_client_error)?;
+    push_empty_config(transport, image).await?;
 
     for _attempt in 0..MAX_APPEND_ATTEMPTS {
         let published = read_sidecar(transport, &target).await?;

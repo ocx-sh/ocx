@@ -597,8 +597,6 @@ mod tests {
         reason = "test-only: runs the emitted LaunchAgent merge script under /bin/sh against a fake launchctl"
     )]
     fn run_merge_script(script: &str, current: Option<&str>) -> Option<String> {
-        use std::os::unix::fs::PermissionsExt as _;
-
         let dir = tempfile::tempdir().expect("tempdir");
         let fake = dir.path().join("launchctl");
         std::fs::write(
@@ -611,7 +609,7 @@ mod tests {
              esac\n",
         )
         .expect("write the fake launchctl");
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).expect("make it executable");
+        ocx_test_support::fs::make_executable(&fake);
         if let Some(value) = current {
             std::fs::write(dir.path().join("current"), value).expect("seed the session value");
         }

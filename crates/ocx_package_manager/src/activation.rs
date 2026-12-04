@@ -11,6 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::exec_env::{effective_separator, is_never_recorded, list_holds, path_holds, prior_of, same_key};
 use crate::tasks::render_toolchain::HealOutcome;
 use ocx_config::Config;
 use ocx_config::env::Env;
@@ -1469,19 +1470,6 @@ fn fold_record(records: &mut Vec<exec_state::AppliedValue>, mut record: exec_sta
     records.push(record);
 }
 
-fn same_key(left: &str, right: &str) -> bool {
-    ocx_config::env::EnvKey::new(left) == ocx_config::env::EnvKey::new(right)
-}
-
-/// Whether the secret rule forbids any record for `key`: a credential or an `OCX_AUTH_*` key.
-fn is_never_recorded(key: &str) -> bool {
-    const AUTH_PREFIX: &str = "OCX_AUTH_";
-    ocx_env::keys_with(ocx_env::Propagation::Credential).any(|credential| credential.eq_ignore_ascii_case(key))
-        || key
-            .get(..AUTH_PREFIX.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(AUTH_PREFIX))
-}
-
 /// The record of one applied value, or `None` when it must not be recorded.
 fn session_record(
     start: &Env,
@@ -1515,32 +1503,21 @@ fn session_record(
         ValueKind::Path | ValueKind::List if value.value.is_empty() => None,
         ValueKind::Path => {
             let recorded = RecordedValue::Literal(value.value.clone());
-            let present = start.get(&value.key).is_some_and(|existing| {
-                let remaining = ocx_launch::remove_segment(existing, std::ffi::OsStr::new(&value.value));
-                let segments = |text: &std::ffi::OsStr| {
-                    std::env::split_paths(text)
-                        .filter(|segment| !segment.as_os_str().is_empty())
-                        .count()
-                };
-                segments(&remaining) != segments(existing)
-            });
+            let present = start
+                .get(&value.key)
+                .is_some_and(|existing| path_holds(existing, &value.value));
             Some(held_before(&recorded).unwrap_or_else(|| record(recorded, present, None, None)))
         }
         ValueKind::List => {
             let recorded = RecordedValue::Literal(value.value.clone());
-            let separator = value
-                .separator
-                .as_deref()
-                .filter(|separator| !separator.is_empty())
-                .unwrap_or(ocx_package::metadata::env::list::DEFAULT_SEPARATOR);
-            let present = start.get(&value.key).is_some_and(|existing| {
-                format!("{separator}{}{separator}", existing.to_string_lossy())
-                    .contains(&format!("{separator}{}{separator}", value.value))
-            });
+            let separator = effective_separator(value);
+            let present = start
+                .get(&value.key)
+                .is_some_and(|existing| list_holds(&existing.to_string_lossy(), &value.value, separator));
             Some(held_before(&recorded).unwrap_or_else(|| record(recorded, present, Some(separator.to_owned()), None)))
         }
         // A constant `PATH` record would make the state unreadable.
-        ValueKind::Constant if same_key(&value.key, "PATH") || same_key(&value.key, "PATHEXT") => None,
+        ValueKind::Constant if exec_state::is_never_constant(&value.key) => None,
         ValueKind::Constant => {
             let recorded = RecordedValue::Literal(value.value.clone());
             let live = start.get(&value.key);
@@ -1560,13 +1537,7 @@ fn session_record(
             }
             let prior = match carried {
                 Some(old) => old.prior.clone(),
-                None => Some(match live {
-                    None => Prior::Unset,
-                    Some(existing) => match existing.to_str() {
-                        Some(existing) => Prior::Value(existing.to_owned()),
-                        None => Prior::Withheld,
-                    },
-                }),
+                None => Some(prior_of(live)),
             };
             Some(record(recorded, false, None, prior))
         }

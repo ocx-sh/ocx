@@ -110,7 +110,7 @@ pub(super) fn verify_integrated_time_within_certificate(
 }
 
 /// Seconds since the Unix epoch for an X.509 `Time`, saturating at `i64::MAX`.
-fn unix_seconds(time: Time) -> i64 {
+pub(super) fn unix_seconds(time: Time) -> i64 {
     i64::try_from(time.to_unix_duration().as_secs()).unwrap_or(i64::MAX)
 }
 

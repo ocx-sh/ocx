@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-use ocx_console::Cell;
 use ocx_oci::PackageRef;
 use ocx_package_manager::{HandoffFailure, SelfUpdateResult, SkippedReason, UpdateCheckResult};
 use serde::{Serialize, Serializer};
@@ -166,19 +165,16 @@ impl Printable for UpdateCheckData {
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
         // Only fields with a payload get a row.
-        let mut fields: Vec<Cell> = vec!["Status".into()];
-        let mut values: Vec<Cell> = vec![Cell::from(self.status.to_string())];
+        let mut rows: Vec<(String, String)> = vec![("Status".into(), self.status.to_string())];
 
         if let Some(identifier) = &self.identifier {
-            fields.push("Identifier".into());
-            values.push(Cell::from(identifier.to_string()));
+            rows.push(("Identifier".into(), identifier.to_string()));
         }
         if let Some(reason) = &self.skipped_reason {
-            fields.push("Skipped reason".into());
-            values.push(Cell::from(reason.to_string()));
+            rows.push(("Skipped reason".into(), reason.to_string()));
         }
 
-        printer.print_table(&["Field".into(), "Value".into()], &[fields, values]);
+        printer.print_fields(rows);
     }
 }
 
@@ -249,27 +245,22 @@ impl Printable for SelfUpdateData {
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
         // Only fields with a payload get a row.
-        let mut fields: Vec<Cell> = vec!["Status".into()];
-        let mut values: Vec<Cell> = vec![Cell::from(self.status.to_string())];
+        let mut rows: Vec<(String, String)> = vec![("Status".into(), self.status.to_string())];
 
         if let Some(from) = &self.from {
-            fields.push("From".into());
-            values.push(Cell::from(from.clone()));
+            rows.push(("From".into(), from.clone()));
         }
         if let Some(to) = &self.to {
-            fields.push("To".into());
-            values.push(Cell::from(to.clone()));
+            rows.push(("To".into(), to.clone()));
         }
         if let Some(reason) = &self.skipped_reason {
-            fields.push("Skipped reason".into());
-            values.push(Cell::from(reason.to_string()));
+            rows.push(("Skipped reason".into(), reason.to_string()));
         }
         if let Some(handoff) = &self.handoff {
-            fields.push("Handoff".into());
-            values.push(Cell::from(handoff.to_string()));
+            rows.push(("Handoff".into(), handoff.to_string()));
         }
 
-        printer.print_table(&["Field".into(), "Value".into()], &[fields, values]);
+        printer.print_fields(rows);
     }
 }
 

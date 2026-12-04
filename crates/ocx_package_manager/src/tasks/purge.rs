@@ -7,7 +7,6 @@ use std::path::PathBuf;
 use super::super::PackageManager;
 use super::clean::{CollectedRoots, collect_project_roots};
 use super::garbage_collection::GarbageCollector;
-use super::resolve::PatchRootScope;
 
 /// Whether a [`PurgeUnrooted`] run could trust its root set; callers must report the
 /// two apart, as `retained` means opposite things under each.
@@ -112,7 +111,7 @@ pub(crate) async fn purge_unrooted_paths(
     paths: &[PathBuf],
 ) -> crate::Result<Option<UnrootedPaths>> {
     let ocx_home = manager.file_structure().root().to_path_buf();
-    let host_platform = ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any);
+    let host_platform = ocx_oci::Platform::host_or_any();
     let project_roots = match collect_project_roots(&ocx_home, manager.file_structure(), &host_platform).await? {
         CollectedRoots::Roots(roots) => roots,
         CollectedRoots::RetainAll => return Ok(None),
@@ -120,14 +119,7 @@ pub(crate) async fn purge_unrooted_paths(
 
     // `RecordedAndSnapshot`, as in `clean`, or a freeze's companion pins are purged once
     // `ocx patch sync` advances the record.
-    let patch_roots = manager
-        .resolve_site_patch_roots(
-            &host_platform,
-            PatchRootScope::RecordedAndSnapshot,
-            &project_roots.patch_bases,
-        )
-        .await?;
-    let gc = GarbageCollector::build(manager.file_structure(), &project_roots.digests, &patch_roots).await?;
+    let gc = GarbageCollector::for_site(manager, &host_platform, &project_roots).await?;
     let reachable = gc.reachable();
 
     let mut seeds: Vec<PathBuf> = Vec::new();

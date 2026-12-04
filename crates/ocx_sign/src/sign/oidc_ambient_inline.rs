@@ -302,19 +302,7 @@ mod tests {
 
     /// Run the GitHub exchange against a loopback stub that answers every connection with `response`.
     async fn exchange_against_stub(response: &'static [u8]) -> Option<SignErrorKind> {
-        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind the token stub");
-        let addr = listener.local_addr().expect("the token stub has an address");
-        tokio::spawn(async move {
-            while let Ok((mut socket, _)) = listener.accept().await {
-                let mut scratch = [0_u8; 4096];
-                let _ = socket.read(&mut scratch).await;
-                let _ = socket.write_all(response).await;
-            }
-        });
+        let addr = ocx_test_support::net::serve_canned(response).await;
         exchange_at(addr).await
     }
 

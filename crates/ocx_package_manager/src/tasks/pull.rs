@@ -517,7 +517,7 @@ pub(crate) async fn setup_vendored(
     let relative = target.relative_content_dir.clone();
     let join_error = |join: tokio::task::JoinError| {
         super::vendor::VendorError::Package(crate::Error::from(PackageErrorKind::Internal(
-            crate::Error::InternalFile(target.content_dir().to_path_buf(), std::io::Error::other(join)),
+            crate::error::join_error(target.content_dir(), join),
         )))
     };
     // Symbolic links are judged first: a link to a name `--hardlink-mode skip` drops must still resolve.
@@ -647,6 +647,32 @@ async fn setup_owned_outcome(
     })
 }
 
+/// What the store already holds for a package `setup_owned_impl` is about to pull.
+enum Reuse {
+    Reused(Box<InstallInfo>),
+    /// Present in the object store but its install status is not OK.
+    Stale,
+    Absent,
+}
+
+/// A fully installed package is reused after the same alias-tag chain top-up as the waiter branch in `setup_impl`.
+async fn reuse_installed(
+    mgr: &PackageManager,
+    pinned: &ocx_oci::PinnedPackageRef,
+    resolved: &super::resolve::ResolvedChain,
+) -> Result<Reuse, PackageErrorKind> {
+    let Some(info) = mgr.find_plain(pinned).await? else {
+        return Ok(Reuse::Absent);
+    };
+    let install_path = mgr.file_structure().packages.install_status(pinned);
+    if !ocx_package::install_status::check_install_status(&install_path).await {
+        return Ok(Reuse::Stale);
+    }
+    super::common::stage_and_link_chain_blobs(mgr.file_structure(), mgr.index(), &info.dir().content(), resolved)
+        .await?;
+    Ok(Reuse::Reused(Box::new(info)))
+}
+
 async fn setup_owned_impl(
     mgr: &PackageManager,
     pinned: &ocx_oci::PinnedPackageRef,
@@ -660,26 +686,18 @@ async fn setup_owned_impl(
     let from_registry = provided_metadata.is_none();
 
     // Skipped under `dest_override`, or a store hit never reaches the override path.
-    if dest_override.is_none()
-        && let Some(info) = mgr.find_plain(pinned).await?
-    {
-        let install_path = mgr.file_structure().packages.install_status(pinned);
-        if ocx_package::install_status::check_install_status(&install_path).await {
-            log::debug!("Package '{}' already fully installed, skipping.", pinned);
-            // Same alias-tag chain top-up as the waiter branch in `setup_impl`.
-            super::common::stage_and_link_chain_blobs(
-                mgr.file_structure(),
-                mgr.index(),
-                &info.dir().content(),
-                &resolved,
-            )
-            .await?;
-            return Ok((info, SetupOutcome::store_hit()));
+    if dest_override.is_none() {
+        match reuse_installed(mgr, pinned, &resolved).await? {
+            Reuse::Reused(info) => {
+                log::debug!("Package '{}' already fully installed, skipping.", pinned);
+                return Ok((*info, SetupOutcome::store_hit()));
+            }
+            Reuse::Stale => log::debug!(
+                "Package '{}' present in object store but install status not OK, re-pulling.",
+                pinned
+            ),
+            Reuse::Absent => {}
         }
-        log::debug!(
-            "Package '{}' present in object store but install status not OK, re-pulling.",
-            pinned
-        );
     }
 
     let lock_timeout = mgr
@@ -689,23 +707,13 @@ async fn setup_owned_impl(
     let temp = acquire_temp_dir(mgr.file_structure(), pinned, lock_timeout).await?;
 
     if dest_override.is_none()
-        && let Some(info) = mgr.find_plain(pinned).await?
+        && let Reuse::Reused(info) = reuse_installed(mgr, pinned, &resolved).await?
     {
-        let install_path = mgr.file_structure().packages.install_status(pinned);
-        if ocx_package::install_status::check_install_status(&install_path).await {
-            log::debug!(
-                "Package '{}' installed by another process while waiting for lock, skipping.",
-                pinned
-            );
-            super::common::stage_and_link_chain_blobs(
-                mgr.file_structure(),
-                mgr.index(),
-                &info.dir().content(),
-                &resolved,
-            )
-            .await?;
-            return Ok((info, SetupOutcome::store_hit()));
-        }
+        log::debug!(
+            "Package '{}' installed by another process while waiting for lock, skipping.",
+            pinned
+        );
+        return Ok((*info, SetupOutcome::store_hit()));
     }
 
     let manifest = resolved.final_manifest.clone();
@@ -925,20 +933,11 @@ pub async fn acquire_temp_dir(
         .path(identifier)
         .map_err(|error| PackageErrorKind::Internal(error.into()))?;
 
-    let acquire = match fs
+    let acquire = fs
         .temp
-        .try_acquire(&temp_path)
-        .map_err(|error| PackageErrorKind::Internal(error.into()))?
-    {
-        Some(r) => r,
-        None => {
-            log::debug!("Temp dir locked by another process, waiting: {}", temp_path.display());
-            fs.temp
-                .acquire_with_timeout(&temp_path, lock_timeout)
-                .await
-                .map_err(|error| PackageErrorKind::Internal(error.into()))?
-        }
-    };
+        .acquire(&temp_path, lock_timeout)
+        .await
+        .map_err(|error| PackageErrorKind::Internal(error.into()))?;
     if acquire.was_cleaned {
         log::debug!("Cleaned previous temp data at {}", temp_path.display());
     }
@@ -1367,18 +1366,11 @@ async fn extract_layer_from_lookup(
     };
 
     let temp_path = fs.temp.layer_path(pinned.registry(), layer_digest);
-    let temp = match fs
+    let temp = fs
         .temp
-        .try_acquire(&temp_path)
-        .map_err(|error| PackageErrorKind::Internal(error.into()))?
-    {
-        Some(r) => r,
-        None => fs
-            .temp
-            .acquire_with_timeout(&temp_path, client.lock_timeout())
-            .await
-            .map_err(|error| PackageErrorKind::Internal(error.into()))?,
-    };
+        .acquire(&temp_path, client.lock_timeout())
+        .await
+        .map_err(|error| PackageErrorKind::Internal(error.into()))?;
 
     let layer_content = fs.layers.content(pinned.registry(), layer_digest);
     if ocx_util::fs::path_exists_lossy(&layer_content).await {
@@ -1391,7 +1383,7 @@ async fn extract_layer_from_lookup(
         match client.extract_layer_from_stream(stream, layer, &temp.dir.dir).await {
             Ok(()) => {
                 log::debug!("Layer {} served from {}", layer_digest, origin_label(origin));
-                finish_layer(fs, pinned, layer_digest, &temp.dir.dir).await?;
+                super::layer_staging::finish_layer(fs, pinned.registry(), layer_digest, &temp.dir.dir).await?;
                 drop(temp);
                 return Ok(LookupOutcome::Extracted);
             }
@@ -1424,26 +1416,6 @@ fn lookup_miss(walk: &ocx_oci::blob_lookup::LookupWalk<'_>) -> LookupMiss {
     }
 }
 
-/// Signs, marks and publishes an extracted layer directory into `layers/`.
-async fn finish_layer(
-    fs: &file_structure::FileStructure,
-    pinned: &ocx_oci::PinnedPackageRef,
-    layer_digest: &ocx_oci::Digest,
-    output_dir: &std::path::Path,
-) -> Result<(), PackageErrorKind> {
-    // Signed before anything reads `content/`: nothing may link an unsigned Mach-O out of the layer store.
-    ocx_store::codesign::sign_extracted_content(&output_dir.join("content"))
-        .await
-        .map_err(ocx_oci::client::error::ClientError::internal)?;
-
-    file_structure::write_digest_file(&output_dir.join(file_structure::DIGEST_FILENAME), layer_digest)
-        .await
-        .map_err(|error| PackageErrorKind::Internal(error.into()))?;
-
-    super::layer_staging::finalize_layer_dir(fs, pinned.registry(), layer_digest, output_dir).await?;
-    Ok(())
-}
-
 /// Inner extraction implementation — runs only for the leader task.
 ///
 /// Returns whether this call pulled the layer; `false` when it found the layer already extracted.
@@ -1462,23 +1434,11 @@ async fn extract_layer_inner(
     }
 
     let temp_path = fs.temp.layer_path(pinned.registry(), layer_digest);
-    let temp = match fs
+    let temp = fs
         .temp
-        .try_acquire(&temp_path)
-        .map_err(|error| PackageErrorKind::Internal(error.into()))?
-    {
-        Some(r) => r,
-        None => {
-            log::debug!(
-                "Layer temp dir locked by another process, waiting: {}",
-                temp_path.display()
-            );
-            fs.temp
-                .acquire_with_timeout(&temp_path, client.lock_timeout())
-                .await
-                .map_err(|error| PackageErrorKind::Internal(error.into()))?
-        }
-    };
+        .acquire(&temp_path, client.lock_timeout())
+        .await
+        .map_err(|error| PackageErrorKind::Internal(error.into()))?;
 
     if ocx_util::fs::path_exists_lossy(&layer_content).await {
         log::debug!(
@@ -1494,7 +1454,7 @@ async fn extract_layer_inner(
         .pull_layer(transport, layer, &temp.dir.dir, Some(pinned.registry()))
         .await?;
 
-    finish_layer(fs, pinned, layer_digest, &temp.dir.dir).await?;
+    super::layer_staging::finish_layer(fs, pinned.registry(), layer_digest, &temp.dir.dir).await?;
 
     drop(temp);
     Ok(true)

@@ -9,9 +9,7 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use sigstore_protobuf_specs::dev::sigstore::bundle::v1::{Bundle, VerificationMaterial, bundle, verification_material};
-use sigstore_protobuf_specs::dev::sigstore::common::v1::{X509Certificate, X509CertificateChain};
-use sigstore_protobuf_specs::dev::sigstore::rekor::v1::{InclusionPromise, TransparencyLogEntry};
+use sigstore_protobuf_specs::dev::sigstore::bundle::v1::{Bundle, bundle};
 use sigstore_protobuf_specs::io::intoto::{Envelope, Signature};
 use x509_cert::der::EncodePem as _;
 
@@ -20,8 +18,8 @@ use super::dsse::{self, VerifiedAttestation, VerifiedEnvelope};
 use super::error::VerifyErrorKind;
 use super::identity::{self, matching_policies, oidc_issuer, parse_certificate, subject_identity};
 use super::pipeline::{
-    MAX_REFERRER_MANIFEST_BYTES, PolicyDeferredToOcx, RefusedCandidate, ScanStop, VerifiedSignature, VerifyResult,
-    map_client_error, map_verification_error, pull_blob_capped,
+    PolicyDeferredToOcx, RefusedCandidate, ScanStop, VerifiedSignature, VerifyResult, check_layer,
+    fetch_sidecar_manifest, map_verification_error, pull_blob_capped,
 };
 use super::signing_instant::SigningInstant;
 use super::simplesigning_read::{
@@ -33,9 +31,7 @@ use crate::attest::dsse::{DsseEnvelope, pae};
 use crate::attest::predicate::PredicateType;
 use crate::attest::{DSSE_PAYLOAD_TYPE, MAX_ATTESTATION_CANDIDATES, MAX_ATTESTATION_ENVELOPE_BYTES};
 use crate::sign::SignatureFormat;
-use ocx_oci::client::error::ClientError;
-use ocx_oci::client::{OciTransport, sibling_tag_reference};
-use ocx_oci::media_type::SIGNABLE_MANIFEST_TYPES;
+use ocx_oci::client::OciTransport;
 use ocx_oci::referrer::media_types::DSSE_ENVELOPE_MEDIA_TYPE;
 use ocx_oci::{Algorithm, Descriptor, Digest, ImageManifest, native};
 use ocx_trust::key_ref::KeyBackendKind;
@@ -88,18 +84,15 @@ pub(super) async fn read_attestation_sidecar_tag(
     predicate_type: Option<&PredicateType>,
     byte_budget: u64,
 ) -> Result<Option<AttestationSidecarScan>, VerifyErrorKind> {
-    let target = sibling_tag_reference(
+    let Some((bytes, _digest)) = fetch_sidecar_manifest(
+        transport,
         image,
         super::simplesigning_read::sidecar_tag(subject_digest, SidecarKind::Attestation),
-    );
-    let bytes = match transport.pull_manifest_raw(&target, SIGNABLE_MANIFEST_TYPES).await {
-        Ok((bytes, _digest)) => bytes,
-        Err(ClientError::ManifestNotFound(_)) => return Ok(None),
-        Err(other) => return Err(map_client_error(other)),
+    )
+    .await?
+    else {
+        return Ok(None);
     };
-    if bytes.len() as u64 > MAX_REFERRER_MANIFEST_BYTES {
-        return Err(VerifyErrorKind::BundleParseFailed);
-    }
     read_attestation_sidecar_manifest(
         transport,
         image,
@@ -202,10 +195,7 @@ async fn pull_envelope(
     layer: &Descriptor,
     bytes_read: &mut u64,
 ) -> Result<Vec<u8>, VerifyErrorKind> {
-    if layer.size < 0 || layer.size as usize > MAX_ATTESTATION_ENVELOPE_BYTES {
-        return Err(VerifyErrorKind::BundleParseFailed);
-    }
-    let digest = Digest::try_from(layer.digest.as_str()).map_err(|_| VerifyErrorKind::BundleParseFailed)?;
+    let digest = check_layer(layer, MAX_ATTESTATION_ENVELOPE_BYTES)?;
     match pull_blob_capped(transport, image, &digest, MAX_ATTESTATION_ENVELOPE_BYTES).await {
         Ok(bytes) => {
             *bytes_read = bytes_read.saturating_add(bytes.len() as u64);
@@ -350,7 +340,7 @@ async fn gather_keyless(
     let logged = logged_entry(layer, verify).await?;
     // The sibling door's fold: the entry's instant, else the leaf's `notBefore`.
     let anchor = logged.as_ref().map_or_else(
-        || i64::try_from(cert.tbs_certificate.validity.not_before.to_unix_duration().as_secs()).unwrap_or(i64::MAX),
+        || tlog::unix_seconds(cert.tbs_certificate.validity.not_before),
         LoggedEntry::integrated_time,
     );
     Ok(KeylessMaterial {
@@ -484,32 +474,14 @@ fn sidecar_bundle(
             let canonicalized_body =
                 serde_json_canonicalizer::to_vec(&body).map_err(|e| VerifyErrorKind::Internal(Box::new(e)))?;
 
-            let mut certificates = vec![X509Certificate {
-                raw_bytes: keyless.leaf_der.clone(),
-            }];
-            certificates.extend(keyless.chain_ders.iter().map(|raw_bytes| X509Certificate {
-                raw_bytes: raw_bytes.clone(),
-            }));
-
-            Some(VerificationMaterial {
-                timestamp_verification_data: None,
-                tlog_entries: vec![TransparencyLogEntry {
-                    log_index: 0,
-                    log_id: None,
-                    kind_version: None,
-                    // Passing `notBefore` unconditionally would make `sigstore`'s expiry check vacuous: a ten-minute Fulcio leaf
-                    // verified for ever.
-                    integrated_time: keyless.anchor,
-                    inclusion_promise: Some(InclusionPromise {
-                        signed_entry_timestamp: Vec::new(),
-                    }),
-                    inclusion_proof: None,
-                    canonicalized_body,
-                }],
-                content: Some(verification_material::Content::X509CertificateChain(
-                    X509CertificateChain { certificates },
-                )),
-            })
+            // Passing `notBefore` unconditionally would make `sigstore`'s expiry check vacuous: a ten-minute Fulcio leaf
+            // verified for ever.
+            Some(super::simplesigning_read::synthesized_material(
+                keyless.leaf_der.clone(),
+                keyless.chain_ders.iter().cloned(),
+                keyless.anchor,
+                canonicalized_body,
+            ))
         }
     };
 
@@ -529,6 +501,7 @@ mod tests {
     //! keyless assertion runs offline with no container.
     use super::*;
     use crate::verify::trust_root::TrustRoot;
+    use ocx_oci::client::sibling_tag_reference;
     use ocx_oci::client::test_transport::{StubTransport, StubTransportData};
     use ocx_oci::referrer::media_types::{ANNOTATION_COSIGN_BUNDLE, ANNOTATION_COSIGN_CERTIFICATE};
     use ocx_trust::{CompiledKeyless, CompiledPolicy, IdentityRule, PolicyBackend};
