@@ -15,7 +15,7 @@
 
 use ocx_oci::{Architecture, OperatingSystem, Platform};
 
-/// Upper bound on each embedded blob, checked per blob by a unit test. The unified launcher carries four record kinds, the image-path read and the runfiles manifest lookup (largest: x86_64 Windows, 546816 bytes); the earlier 256 to 512 KiB raise is in `adr_shim_hermetic_zigbuild.md`.
+/// Upper bound on each embedded blob, checked per blob by a unit test. The unified launcher carries four record kinds, the image-path read and the runfiles manifest lookup (largest: x86_64 Windows, 598016 bytes); the earlier 256 to 512 KiB raise is in `adr_shim_hermetic_zigbuild.md`.
 pub const SHIM_SIZE_BUDGET: usize = 640 * 1024;
 
 /// One embedded launcher: its target triple and bytes.
@@ -100,27 +100,27 @@ mod tests {
     const RECORDED_SHA256: [(&str, &str); 6] = [
         (
             "x86_64-unknown-linux-musl",
-            "2571752a3d3296e3b0214dfd7fd15614c4752bcbf13f3fbec71581a43c3ebc16",
+            "7dd7097cf767256188f05580ba6ef0432578fcd1cf199dac25418cc0b584a3b7",
         ),
         (
             "aarch64-unknown-linux-musl",
-            "27e6d74b34a76582ea489d69d282218d3d47a8deb9954bc6ceb840d970bcdc77",
+            "4814ff1e748a2ae5a2a641a50b0ac64ded5db55ade93f588d72986348b8d7add",
         ),
         (
             "x86_64-apple-darwin",
-            "5522ade590f5c8d51e427920610e3b5e0f37ef4c01e916a999b82e682cf1064b",
+            "a778bf97b6f71f5558018bc742c5525b514c67ef56554a9d21933f8efc11ecdd",
         ),
         (
             "aarch64-apple-darwin",
-            "431a2bfe2f6be63416b0007549129fdc75b8f4f359d5190c5489a54b17b2e082",
+            "61c6fe78f25a7dc8b2011d5d6a78df561fa4189c7881d1b77b87c702e6504d58",
         ),
         (
             "x86_64-pc-windows-gnullvm",
-            "1d1a1343325b59bdea3ba1f0427c157f4aab854be6bbf254b64b3e2ca0e1fa91",
+            "64ed2dd7a57715b8fdeb791628947c3829a4194dca08b249002a6c037451e62e",
         ),
         (
             "aarch64-pc-windows-gnullvm",
-            "fda1a7382f25727a8e7cddcc1b0ff4c5aae7c5ebcc1619cab92068f5e36b8f57",
+            "59c061a42accc12ed3185c5a8543ec8ea47f877a93e958f339341bd3b9695d51",
         ),
     ];
 
