@@ -8,6 +8,7 @@ use std::str::FromStr;
 use clap::Parser;
 use ocx_config::ConfigTier;
 use ocx_config::shell::ShellConfig;
+use ocx_env::BooleanString;
 use ocx_exit::ExitCode as OcxExitCode;
 use ocx_project::activate::ActivateMode;
 use ocx_setup as setup;
@@ -15,7 +16,6 @@ use ocx_setup::shell_config::{self, ShellKey, ShellValue};
 use ocx_setup::{
     ExtraCaCertsOutcome, ProfileOutcome, SessionPathOutcome, SetupOptions, SetupOutcome, Unwritable, VersionSpec,
 };
-use ocx_util::boolean_string::BooleanString;
 
 use crate::api::data::self_setup::SelfSetupData;
 use crate::command::config_setup::resolve_managed_config_arg;

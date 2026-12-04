@@ -6,8 +6,8 @@
 use std::ffi::OsString;
 
 use ocx_config::telemetry::TelemetryConfig;
+use ocx_env::BooleanString;
 use ocx_env::EnvVar;
-use ocx_util::boolean_string::BooleanString;
 
 use crate::destination::{self, Destination};
 

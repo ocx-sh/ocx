@@ -30,7 +30,7 @@ mod tests {
     /// never off the arm below.
     #[test]
     fn invalid_boolean_string_still_classifies_as_data_error() {
-        use ocx_util::boolean_string::BooleanString;
+        use ocx_env::BooleanString;
 
         let error = BooleanString::try_from("maybe").expect_err("`maybe` is not a boolean spelling");
         assert_eq!(error.classify(), Some(ExitCode::DataError));

@@ -63,7 +63,6 @@ ocx_exit::families!(
     ::ocx_util::fs::EmptyOrAbsentError,
     ::ocx_util::fs::path::PathEscapeError,
     ::ocx_util::fs::SameFilesystemError,
-    ::ocx_util::boolean_string::BooleanStringError,
     ::ocx_util::error::FileError,
     ::ocx_util::error::SerializationError,
     ::ocx_util::fs::SymlinkWalkError,
@@ -90,6 +89,7 @@ ocx_exit::families!(
     ::ocx_config::patch::PatchConfigError,
     ::ocx_config::tls::TlsError,
     // ocx_env
+    ::ocx_env::BooleanStringError,
     ::ocx_env::InvalidEnv,
     ::ocx_env::ReferenceError,
     // ocx_oci

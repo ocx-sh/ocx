@@ -9,6 +9,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
+mod boolean;
 #[cfg(any(test, feature = "__testing"))]
 pub mod overrides;
 mod reference;
@@ -17,6 +18,7 @@ mod retired;
 mod tests;
 mod vars;
 
+pub use boolean::{BooleanString, BooleanStringError};
 pub use reference::{MAX_REFERENCED_SECRET_BYTES, ReferenceError, SecretReference};
 pub use retired::{Change, RETIRED, Release, Replacement, Retired, Status, retired_hits};
 pub use vars::*;
@@ -164,8 +166,8 @@ impl EnvVar {
         let Some(value) = self.get_os() else {
             return Ok(default);
         };
-        match value.to_str().and_then(parse_bool) {
-            Some(parsed) => Ok(parsed),
+        match value.to_str().and_then(|text| BooleanString::try_from(text).ok()) {
+            Some(parsed) => Ok(parsed.into()),
             None => match self.on_invalid {
                 OnInvalid::Default => Ok(default),
                 OnInvalid::Error => Err(InvalidEnv {
@@ -495,20 +497,6 @@ fn lookup(var: &'static EnvVar, table: &'static [Retired]) -> Option<OsString> {
         _ => None,
     });
     Some(renamed.unwrap_or(value))
-}
-
-/// The boolean spellings `ocx_util::boolean_string::BooleanString` accepts, case-insensitively.
-fn parse_bool(value: &str) -> Option<bool> {
-    const TRUE: [&str; 5] = ["1", "y", "yes", "on", "true"];
-    const FALSE: [&str; 5] = ["0", "n", "no", "off", "false"];
-    let matches = |spellings: [&str; 5]| spellings.iter().any(|spelling| spelling.eq_ignore_ascii_case(value));
-    if matches(TRUE) {
-        Some(true)
-    } else if matches(FALSE) {
-        Some(false)
-    } else {
-        None
-    }
 }
 
 /// The one read of the process environment, through the test overrides; verbatim.
