@@ -814,40 +814,58 @@ impl IdentityRule {
 /// whatever its scope, or a user `config.toml` or managed payload could enrol a signer into the operator's set.
 #[must_use]
 pub fn resolve<'a>(policies: impl IntoIterator<Item = &'a TrustPolicy>, target: &str) -> Vec<&'a TrustPolicy> {
-    let matching: Vec<&TrustPolicy> = policies
+    resolve_any(policies, &[target])
+}
+
+/// [`resolve`] for a package known by several names (the logical name and the routed physical repository): a
+/// policy matches when its scope matches ANY of `targets`, and ranks by its best match among them, so the
+/// winning level and a locked pin are decided once over all names, never per name.
+#[must_use]
+pub fn resolve_any<'a>(policies: impl IntoIterator<Item = &'a TrustPolicy>, targets: &[&str]) -> Vec<&'a TrustPolicy> {
+    let rank = |policy: &TrustPolicy| {
+        targets
+            .iter()
+            .filter(|target| policy.matches_scope(target))
+            .map(|target| policy.specificity_for(target))
+            .max()
+    };
+    let matching: Vec<(&TrustPolicy, usize)> = policies
         .into_iter()
-        .filter(|policy| policy.matches_scope(target))
+        .filter_map(|policy| rank(policy).map(|rank| (policy, rank)))
         .collect();
     let locked_pin = matching
         .iter()
-        .filter(|policy| policy.system_locked)
-        .max_by_key(|policy| policy.specificity_for(target));
-    let locked_max = locked_pin.map(|policy| policy.specificity_for(target));
-    let Some(level) = locked_max.or_else(|| matching.iter().map(|policy| policy.specificity_for(target)).max()) else {
+        .filter(|(policy, _)| policy.system_locked)
+        .max_by_key(|(_, rank)| *rank);
+    let locked_max = locked_pin.map(|(_, rank)| *rank);
+    let Some(level) = locked_max.or_else(|| matching.iter().map(|(_, rank)| *rank).max()) else {
         return Vec::new();
     };
     // Logged, or the operator sees only an `IdentityMismatch` naming no pin; silent when nothing is dropped.
-    if let Some(pin) = locked_pin {
+    if let Some((pin, _)) = locked_pin {
         let refused: Vec<String> = matching
             .iter()
-            .filter(|policy| !policy.system_locked)
-            .map(|policy| policy.scope_label())
+            .filter(|(policy, _)| !policy.system_locked)
+            .map(|(policy, _)| policy.scope_label())
             .collect();
         if !refused.is_empty() {
             log::debug!(
-                "system-locked trust scope '{}' governs '{target}' alone; lower-tier scopes {refused:?} are \
+                "system-locked trust scope '{}' governs '{}' alone; lower-tier scopes {refused:?} are \
                  refused — rotate the identity in the system config that declares the pin",
-                pin.scope_label()
+                pin.scope_label(),
+                targets.join("', '")
             );
         }
         return matching
             .into_iter()
-            .filter(|policy| policy.system_locked && policy.specificity_for(target) == level)
+            .filter(|(policy, rank)| policy.system_locked && *rank == level)
+            .map(|(policy, _)| policy)
             .collect();
     }
     matching
         .into_iter()
-        .filter(|policy| policy.specificity_for(target) == level)
+        .filter(|(_, rank)| *rank == level)
+        .map(|(policy, _)| policy)
         .collect()
 }
 
@@ -865,9 +883,21 @@ pub fn resolve_tiered(
     project: &[TrustPolicy],
     target: &str,
 ) -> Result<Vec<CompiledPolicy>, TrustPolicyError> {
-    let operator_match = resolve(operator, target);
+    resolve_tiered_any(operator, project, &[target])
+}
+
+/// [`resolve_tiered`] for a package known by several names; see [`resolve_any`].
+///
+/// # Errors
+/// As [`resolve_tiered`].
+pub fn resolve_tiered_any(
+    operator: &[TrustPolicy],
+    project: &[TrustPolicy],
+    targets: &[&str],
+) -> Result<Vec<CompiledPolicy>, TrustPolicyError> {
+    let operator_match = resolve_any(operator, targets);
     let chosen = if operator_match.is_empty() {
-        resolve(project, target)
+        resolve_any(project, targets)
     } else {
         operator_match
     };
@@ -1901,6 +1931,21 @@ signers = [
             resolve_tiered(&operator, &[], "ghcr.io/acme/tool"),
             Err(TrustPolicyError::IdentityConflict { .. })
         ));
+    }
+
+    /// #673: a scope on either name of a routed package covers it; a scope on neither does not.
+    #[test]
+    fn resolve_any_matches_a_scope_on_either_name() {
+        let logical = "ocx.sh/acme/tool";
+        let physical = "ghcr.io/acme/tool";
+        let on_logical = [policy("ocx.sh/acme/*", Some("a"), None, "iss")];
+        let on_physical = [policy("ghcr.io/acme/*", Some("a"), None, "iss")];
+        let on_neither = [policy("quay.io/acme/*", Some("a"), None, "iss")];
+        assert_eq!(resolve_any(&on_logical, &[logical, physical]).len(), 1);
+        assert_eq!(resolve_any(&on_physical, &[logical, physical]).len(), 1);
+        assert!(resolve_any(&on_neither, &[logical, physical]).is_empty());
+        // The single-target form still sees only its own name.
+        assert!(resolve(&on_physical, logical).is_empty());
     }
 
     #[test]

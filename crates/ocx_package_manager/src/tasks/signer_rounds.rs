@@ -364,9 +364,25 @@ async fn decide_rounds(input: SignerRoundsInput<'_>, source: PublishersSource) -
         DeclaredPublishers::Undeclared => None,
     };
 
-    let target = format!("{}/{}", logical.registry(), logical.repository());
+    // A scope on either name covers the package: the one it is addressed by, or the repository its index routes to.
+    let logical_target = format!("{}/{}", logical.registry(), logical.repository());
+    // The routed name can only matter to a policy: with none declared, exec of installed content stays off the
+    // network. With some, the locally committed route answers first and only an unrouted name asks the index.
+    let physical_target = if input.operator_policies.is_empty() && input.project_policies.is_empty() {
+        None
+    } else {
+        let physical = match input.index.route_local(logical).await? {
+            Some(physical) => physical,
+            None => input.index.route(logical).await?,
+        };
+        Some(format!("{}/{}", physical.registry(), physical.repository()))
+    };
+    let targets: Vec<&str> = match &physical_target {
+        Some(physical) if *physical != logical_target => vec![&logical_target, physical],
+        _ => vec![&logical_target],
+    };
     let operator =
-        ocx_trust::resolve_tiered(input.operator_policies, input.project_policies, &target).map_err(|source| {
+        ocx_trust::resolve_tiered_any(input.operator_policies, input.project_policies, &targets).map_err(|source| {
             crate::Error::Verify(Box::new(VerifyError::new(
                 logical.clone(),
                 VerifyErrorKind::TrustPolicyInvalid(source),
@@ -474,6 +490,8 @@ mod tests {
         let index = Index::from_impl(DeclaringSource {
             declared: DeclaredPublishers::Declared(json!([keyless_publisher()])),
             unreadable: true,
+            physical: None,
+            route_asks: Default::default(),
         });
         let config = config(&format!("[registries.\"{REGISTRY}\"]\nsignatures = \"off\"\n"));
         let logical = tagged_id();
@@ -507,6 +525,10 @@ mod tests {
     struct DeclaringSource {
         declared: DeclaredPublishers,
         unreadable: bool,
+        /// The `(registry, repository)` the index routes every name to, if any.
+        physical: Option<(String, String)>,
+        /// How many times the index was asked where a name routes.
+        route_asks: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     }
 
     #[async_trait::async_trait]
@@ -533,6 +555,16 @@ mod tests {
         }
         async fn fetch_blob(&self, _: &ocx_oci::PinnedPackageRef) -> ocx_index::error::Result<Option<Vec<u8>>> {
             Ok(None)
+        }
+        async fn physical_reference(
+            &self,
+            _: &ocx_oci::PackageRef,
+        ) -> ocx_index::error::Result<Option<ocx_oci::OciIdentifier>> {
+            self.route_asks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(self
+                .physical
+                .as_ref()
+                .map(|(registry, repository)| ocx_oci::OciIdentifier::from_parts(repository.clone(), registry.clone())))
         }
         async fn declared_publishers(&self, _: &ocx_oci::PackageRef) -> ocx_index::error::Result<DeclaredPublishers> {
             if self.unreadable {
@@ -581,6 +613,8 @@ mod tests {
         let index = Index::from_impl(DeclaringSource {
             declared,
             unreadable: false,
+            physical: None,
+            route_asks: Default::default(),
         });
         let config = config(&format!("[registries.\"{REGISTRY}\"]\nsignatures = \"{signatures}\"\n"));
         let logical = tagged_id();
@@ -592,6 +626,78 @@ mod tests {
             project_policies: &[],
         })
         .await
+    }
+
+    fn prefix_policy(scope: &str) -> TrustPolicy {
+        TrustPolicy {
+            scope: Some(ocx_trust::ScopeSpec::Prefix(scope.to_owned())),
+            ..operator_policy(Some("https://example.com"))
+        }
+    }
+
+    /// Whether `policy` covers the package `tagged_id()` names, as routed to `ghcr.io/acme/tool` by its index.
+    async fn index_routed_decision(policy: TrustPolicy) -> RoundsDecision {
+        let index = Index::from_impl(DeclaringSource {
+            declared: DeclaredPublishers::Undeclared,
+            unreadable: false,
+            physical: Some(("ghcr.io".into(), "acme/tool".into())),
+            route_asks: Default::default(),
+        });
+        let logical = tagged_id();
+        signer_rounds(SignerRoundsInput {
+            logical: &logical,
+            index: &index,
+            config: &Config::default(),
+            operator_policies: &[policy],
+            project_policies: &[],
+        })
+        .await
+        .expect("policy compiles")
+    }
+
+    /// #673: a policy scoped to the logical name covers the package whatever it routes to.
+    #[tokio::test]
+    async fn a_logical_only_policy_covers_an_index_routed_package() {
+        let decision = index_routed_decision(prefix_policy(&format!("{REGISTRY}/{REPO}"))).await;
+        assert!(matches!(decision, RoundsDecision::Covered(_)), "got {decision:?}");
+    }
+
+    /// #673: a policy scoped to the backing repository covers a package installed by its index name.
+    #[tokio::test]
+    async fn a_physical_only_policy_covers_an_index_routed_package() {
+        let decision = index_routed_decision(prefix_policy("ghcr.io/acme/*")).await;
+        assert!(matches!(decision, RoundsDecision::Covered(_)), "got {decision:?}");
+    }
+
+    /// #673: a policy matching neither name leaves the package uncovered.
+    #[tokio::test]
+    async fn a_policy_matching_neither_name_leaves_an_index_routed_package_uncovered() {
+        let decision = index_routed_decision(prefix_policy("quay.io/other/*")).await;
+        assert!(matches!(decision, RoundsDecision::Uncovered), "got {decision:?}");
+    }
+
+    /// With no `[[trust.policy]]` the routed name cannot matter, so the index is never asked where it routes.
+    #[tokio::test]
+    async fn no_policy_asks_the_index_no_route() {
+        let route_asks = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let index = Index::from_impl(DeclaringSource {
+            declared: DeclaredPublishers::Undeclared,
+            unreadable: false,
+            physical: Some(("ghcr.io".into(), "acme/tool".into())),
+            route_asks: route_asks.clone(),
+        });
+        let logical = tagged_id();
+        let decision = signer_rounds(SignerRoundsInput {
+            logical: &logical,
+            index: &index,
+            config: &Config::default(),
+            operator_policies: &[],
+            project_policies: &[],
+        })
+        .await
+        .expect("no policy to compile");
+        assert!(matches!(decision, RoundsDecision::Uncovered), "got {decision:?}");
+        assert_eq!(route_asks.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
     fn covered(decision: RoundsDecision) -> SignerRounds {
@@ -818,6 +924,8 @@ mod tests {
         let index = Index::from_impl(DeclaringSource {
             declared: DeclaredPublishers::Undeclared,
             unreadable: true,
+            physical: None,
+            route_asks: Default::default(),
         });
         let logical = tagged_id();
         let result = signer_rounds(SignerRoundsInput {
