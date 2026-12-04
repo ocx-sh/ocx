@@ -1,0 +1,7 @@
+{
+  "/docs/reference/environment/": {
+    "fragments": {
+      "ocx-global": "/docs/reference/command-line/#global-flag"
+    }
+  }
+}
