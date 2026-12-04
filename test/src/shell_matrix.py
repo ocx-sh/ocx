@@ -309,9 +309,43 @@ def shell_which(binary: str, path: str | None = None) -> str | None:
     return shutil.which(binary, path=os.pathsep.join(kept))
 
 
+#: The `ocx.toml` group that carries each live shell no host package manager is assumed to provide.
+#: Only shells with a build for all six platforms qualify: ocx 0.6.2's bare `ocx pull` resolves every
+#: group on every host, so fish (no Windows build) and elvish (none for windows/arm64, which pulls
+#: `-g test`) stay on PATH-or-skip.
+TOOLCHAIN_GROUPS: dict[str, str] = {
+    "pwsh": "test",
+    "nushell": "test",
+}
+
+
+@functools.cache
+def _toolchain_arm(shell: str) -> str | None:
+    """The arm's interpreter from its toolchain group, or ``None`` when the group has none for this host."""
+    group = TOOLCHAIN_GROUPS.get(shell)
+    if group is None:
+        return None
+    try:
+        # Lazy: the shell-activation workflow copies this file alone into a container, with no `src` package.
+        from src import previous_release
+    except ImportError:
+        return None
+    binary = ARMS[shell].binary + (".exe" if sys.platform == "win32" else "")
+    try:
+        found = previous_release.toolchain_binary(binary, group)
+    except previous_release.LookupFailure:
+        return None
+    return str(found) if found else None
+
+
 def which_arm(shell: str) -> str | None:
-    """Absolute path of the arm's interpreter, or ``None`` when it is absent."""
-    return shell_which(ARMS[shell].binary)
+    """Absolute path of the arm's interpreter, or ``None`` when it is absent.
+
+    ``PATH`` first, then the project toolchain's group for the shell, so a developer host that
+    never installed fish or nushell still runs those cases (``ocx env -g test`` pulls the
+    pinned build). A platform the group has no build for stays ``None``, and the case skips.
+    """
+    return shell_which(ARMS[shell].binary) or _toolchain_arm(shell)
 
 
 def missing_tool_is_fatal(tool: str) -> bool:

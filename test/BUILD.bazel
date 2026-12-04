@@ -283,6 +283,21 @@ acceptance_suite(
         "tests/test_cosign_matrix_cosign_signs.py": _PROJECT_TOOLCHAIN,
         "tests/test_cosign_matrix_extras.py": _PROJECT_TOOLCHAIN,
         "tests/test_cosign_matrix_ocx_signs.py": _PROJECT_TOOLCHAIN,
+        # `src/shell_matrix.py` falls back to `ocx env -g shell-<name>` from the root `ocx.toml` when a shell is
+        # not on PATH, so each module that imports it reads the toolchain definition.
+        "tests/test_exec_env_exporters.py": _PROJECT_TOOLCHAIN,
+        "tests/test_exec_spawned_shell.py": _PROJECT_TOOLCHAIN,
+        "tests/test_global_toolchain.py": _PROJECT_TOOLCHAIN,
+        "tests/test_hardening_input.py": _PROJECT_TOOLCHAIN,
+        "tests/test_hardening_integrations.py": _PROJECT_TOOLCHAIN,
+        "tests/test_hardening_shells.py": _PROJECT_TOOLCHAIN,
+        "tests/test_lazy_direnv.py": _PROJECT_TOOLCHAIN,
+        "tests/test_pinned_project_vanished.py": _PROJECT_TOOLCHAIN,
+        "tests/test_self_activate.py": _PROJECT_TOOLCHAIN,
+        "tests/test_session_path.py": _PROJECT_TOOLCHAIN,
+        "tests/test_shell_activation.py": _PROJECT_TOOLCHAIN,
+        "tests/test_shell_hook.py": _PROJECT_TOOLCHAIN,
+        "tests/test_shell_reconcile.py": _PROJECT_TOOLCHAIN,
         # `src/previous_release.py` asks `ocx --project <root>/ocx.toml env -g test`
         # for the pinned previous-release binary, which reads the lock beside it.
         "tests/test_hardening_nesting.py": _PROJECT_TOOLCHAIN,
@@ -330,7 +345,7 @@ acceptance_suite(
             "tests/test_execution_records.py",
         ],
         "tests/test_execution_records.py": ["//crates/ocx_schema:ocx_schema_bin"],
-        "tests/test_lazy_loading.py": ["tests/test_patches.py"],
+        "tests/test_lazy_loading.py": ["tests/test_patches.py"] + _PROJECT_TOOLCHAIN,
         "tests/test_project_env.py": ["//crates/ocx_schema:ocx_schema_bin"],
         "tests/test_purge.py": ["tests/test_assembly.py"],
         "tests/test_push_sign_order.py": ["tests/test_push.py"] + _PROJECT_TOOLCHAIN,
