@@ -55,6 +55,8 @@ def test_a_blob_older_than_the_sources_fails(tmp_path: Path) -> None:
     commit(repo, "crates/ocx_shim/src/main.rs", "a")
     result = run_step(repo)
     assert result.returncode == 1, result.stdout + result.stderr
+    # Exit 1 alone also fits any early failure of the step; this is the stale-blob verdict.
+    assert "older than the shim sources" in result.stdout + result.stderr
 
 
 def test_a_source_pathspec_that_matches_nothing_fails_and_names_the_paths(tmp_path: Path) -> None:

@@ -20,15 +20,14 @@ sentence is absent:
 * C-010 miss → :data:`NOT_FOUND_WORDING`
 * C-069 refusal → :data:`TRAMPOLINE_WORDING`
 
-Deleting either guard alone must flip a case from one wording to the other (or,
-where the refusal is what stops the A → B → A re-entry, into a deadline).
+Deleting either guard alone must flip a case from one wording to the other; where the
+refusal stops the A → B → A re-entry, the depth counter ends it and the case fails as ``assert 78 == 65``.
 
 Every subprocess is bounded
 ---------------------------
-Several rows here fail by *hanging* rather than by exiting: a removed guard
-turns two trampoline directories on one ``PATH`` into an unbounded
-``A → B → A`` re-entry, one full compose per hop, with no depth counter
-(D-V1). ``OcxRunner`` passes no ``timeout=`` and the suite configures no
+A hang is still possible: should the depth counter ever go too, two trampoline
+directories on one ``PATH`` re-enter ``A → B → A`` without end, one full compose
+per hop. ``OcxRunner`` passes no ``timeout=`` and the suite configures no
 ``pytest-timeout``, so a reintroduced loop would hang the whole run instead of
 failing one case. :data:`TIMEOUT` is therefore explicit on every call.
 
