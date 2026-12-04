@@ -430,7 +430,7 @@ pub(crate) fn change_body(package: &str, committed: &Value, plan: &TagPlan, drop
         // name outside the tag grammar (a committed-root key is unchecked) is left out.
         let tags: Vec<&str> = tags
             .into_iter()
-            .filter(|tag| ocx_oci::client::is_valid_oci_tag(tag))
+            .filter(|tag| ocx_oci::tag::is_valid_oci_tag(tag))
             .collect();
         if !tags.is_empty() {
             body.push_str(&format!("\n{label}: {}\n", tags.join(", ")));
@@ -447,7 +447,7 @@ pub(crate) fn rebuild_notes(carried: &[String], base_sha: &str, ref_update: RefU
     let mut carried: Vec<&str> = carried
         .iter()
         .map(String::as_str)
-        .filter(|tag| ocx_oci::client::is_valid_oci_tag(tag))
+        .filter(|tag| ocx_oci::tag::is_valid_oci_tag(tag))
         .collect();
     carried.sort_unstable();
     let mut notes = String::new();
