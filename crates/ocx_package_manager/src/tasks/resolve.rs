@@ -476,7 +476,7 @@ impl PackageManager {
         match top_manifest {
             // Flat image manifest: the top digest is the pinned identifier; no platform filtering.
             ocx_oci::Manifest::Image(img) => {
-                let top_size = blob_data_size(self.file_structure(), &top_pinned).await;
+                let top_size = manifest_size(self, &top_pinned).await;
                 let top_media = img
                     .media_type
                     .clone()
@@ -510,7 +510,7 @@ impl PackageManager {
                 })
             }
             ocx_oci::Manifest::ImageIndex(index) => {
-                let top_size = blob_data_size(self.file_structure(), &top_pinned).await;
+                let top_size = manifest_size(self, &top_pinned).await;
                 let top_media = index
                     .media_type
                     .clone()
@@ -566,7 +566,7 @@ impl PackageManager {
                     Some(entry) => (entry.media_type.clone(), entry.size),
                     None => (
                         ocx_oci::OCI_IMAGE_MEDIA_TYPE.to_string(),
-                        blob_data_size(self.file_structure(), &child_pinned).await,
+                        manifest_size(self, &child_pinned).await,
                     ),
                 };
                 // A missing or unconvertible platform falls back to `any`, never suppressing the candidate.
@@ -1444,6 +1444,22 @@ impl PackageManager {
             descriptors: descriptor_digests,
             descriptor_pins,
         })
+    }
+}
+
+/// Size of a chain manifest: the on-disk blob when the home holds it, else the length of the bytes the index serves.
+///
+/// A view that writes nothing (`inspect`) leaves a cold home with no blob, and the size must not depend on that.
+/// Only a manager built for a size-printing report asks the index again; an install or exec makes no request for a
+/// display-only size.
+async fn manifest_size(manager: &PackageManager, pinned: &ocx_oci::PinnedPackageRef) -> i64 {
+    let size = blob_data_size(manager.file_structure(), pinned).await;
+    if size >= 0 || !manager.reports_chain_sizes {
+        return size;
+    }
+    match manager.index().fetch_manifest_raw_bytes(pinned.as_identifier()).await {
+        Ok(Some((bytes, _, _))) => i64::try_from(bytes.len()).unwrap_or(i64::MAX),
+        _ => size,
     }
 }
 

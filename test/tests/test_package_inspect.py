@@ -476,3 +476,23 @@ def test_inspect_partial_failure_exits_nonzero_and_stable(
         f"got {first.returncode} then {second.returncode}"
     )
 
+
+
+def test_inspect_resolve_chain_is_the_same_on_a_cold_and_a_warm_home(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """One selection gives one report: the cache state changes no field of ``resolution.chain``."""
+    pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path)
+    homes = []
+    for name in ("cold", "warm"):
+        home = tmp_path / f"{name}-home"
+        home.mkdir()
+        homes.append(OcxRunner(ocx.binary, home, ocx.registry))
+    cold, warm = homes
+    warm.run("package", "pull", pkg.short)
+
+    cold_report = inspect_entry(cold.json("package", "inspect", "--resolve", pkg.short), pkg.short)
+    warm_report = inspect_entry(warm.json("package", "inspect", "--resolve", pkg.short), pkg.short)
+
+    assert cold_report["resolution"]["chain"] == warm_report["resolution"]["chain"]
+    assert "size" in cold_report["resolution"]["chain"][0], cold_report["resolution"]["chain"][0]

@@ -688,7 +688,7 @@ async fn place_package(
     has_blob: bool,
 ) -> Result<VendorPackage, VendorError> {
     // `--index DIR` is a read-only input: a vendor run never grows it.
-    let manager = &manager.read_only_view();
+    let manager = &manager.read_only_view().with_reported_chain_sizes();
     let requested: PackageRef = node.identifier.clone().into();
     let resolved = manager.resolve(&requested, platform.clone()).await.map_err(|kind| {
         VendorError::Package(crate::Error::InstallFailed(vec![PackageError::new(
