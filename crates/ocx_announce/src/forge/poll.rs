@@ -67,7 +67,7 @@ pub fn backoff_delays(schedule: &PollSchedule) -> Vec<Duration> {
 /// Probe now, then after each [`backoff_delays`] sleep, until `probe` answers `true`.
 ///
 /// A probe error ends the poll at once; exhausting the schedule is [`ForgeError::ForkNotReady`].
-pub async fn poll_until_ready<P, Fut>(schedule: &PollSchedule, probe: P) -> Result<(), ForgeError>
+pub(crate) async fn poll_until_ready<P, Fut>(schedule: &PollSchedule, probe: P) -> Result<(), ForgeError>
 where
     P: Fn() -> Fut,
     Fut: Future<Output = Result<bool, ForgeError>>,

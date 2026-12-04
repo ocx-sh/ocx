@@ -16,7 +16,7 @@ use ocx_shell::ci::CiFlavor;
 ///
 /// `version` is annotated without its variant prefix; `None` writes no version key.
 /// An unset or blank variable writes no key; `created` is always written.
-pub fn for_flavor(flavor: CiFlavor, version: Option<&Version>) -> BTreeMap<String, String> {
+pub(crate) fn for_flavor(flavor: CiFlavor, version: Option<&Version>) -> BTreeMap<String, String> {
     let mut annotations = BTreeMap::new();
     if let Some(source) = source(flavor) {
         annotations.insert(SOURCE.to_string(), source);
