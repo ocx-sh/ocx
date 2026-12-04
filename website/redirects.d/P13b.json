@@ -76,7 +76,7 @@
       "project-upgrade-report": "/docs/guides/update-tools/#project-upgrade-report",
       "project-versions": "/docs/guides/update-tools/#project-versions",
       "publish": "/docs/publishing/",
-      "refreshing-the-index": "/docs/guides/work-offline/#refreshing-the-index",
+      "refreshing-the-index": "/docs/guides/work-offline/#offline-refresh",
       "scripting": "/docs/integration/scripts-and-json/#scripting",
       "stable-paths": "/docs/guides/stable-paths/#stable-paths",
       "stable-paths-direnv": "/docs/guides/stable-paths/#stable-paths-direnv",
