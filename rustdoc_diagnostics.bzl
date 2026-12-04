@@ -21,15 +21,9 @@ load("@rules_rust//rust/private:common.bzl", "rust_common")
 load("@rules_rust//rust/private:rustc.bzl", "error_format")
 load("@rules_rust//rust/private:rustdoc.bzl", "rustdoc_compile_action")
 load("@rules_rust//rust/private:utils.bzl", "find_toolchain")
+load("//bazel/release:features.bzl", "TEST_ONLY_FEATURES")
 
 visibility("private")
-
-# Test-only switches `cargo doc --no-deps` never enables, so rustdoc runs
-# without them. Every other entry of a rule's `crate_features` is passed below
-# as `--cfg feature=`: `construct_arguments` reads `crate_features` off the
-# aspect's own `ctx.attr`, so without that flag a feature cargo documents
-# (workspace unification) would be compiled out here and its docs unchecked.
-_UNDOCUMENTED_FEATURES = ["__testing", "__test_scaffolding"]
 
 # rules_rust's `error_format` setting rule, re-exported for root
 # `BUILD.bazel`: buildifier's `bzl-visibility` refuses a BUILD file loading
@@ -44,7 +38,12 @@ def _rustdoc_diagnostics_aspect_impl(target, ctx):
     if crate_info.is_test:
         return []
     diagnostics = ctx.actions.declare_file(ctx.label.name + ".rustdoc.diagnostics")
-    features = [f for f in getattr(ctx.rule.attr, "crate_features", []) if f not in _UNDOCUMENTED_FEATURES]
+
+    # Every entry of a rule's `crate_features` except `TEST_ONLY_FEATURES` is passed below
+    # as `--cfg feature=`: `construct_arguments` reads `crate_features` off the
+    # aspect's own `ctx.attr`, so without that flag a feature cargo documents
+    # (workspace unification) would be compiled out here and its docs unchecked.
+    features = [f for f in getattr(ctx.rule.attr, "crate_features", []) if f not in TEST_ONLY_FEATURES]
     html = ctx.actions.declare_directory(ctx.label.name + ".rustdoc_html")
 
     # `cargo doc --no-deps` under the `RUSTDOCFLAGS=--cap-lints warn` of the
