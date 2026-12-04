@@ -13,7 +13,7 @@ Launcher = the one native program every generated `l/NAME` and `p/<HEX16>/e/NAME
 Every committed launcher blob stays at or under 640 KiB: `SHIM_SIZE_BUDGET = 655,360` bytes in `crates/ocx_store/src/shim.rs`.
 
 - `ocx_store` unit tests assert every blob against the constant.
-- `.github/workflows/build-windows-shims.yml` ("Validate committed shim blob") greps the constant and checks blob size on each of six targets.
+- `.github/workflows/launcher-build.yml` ("Validate committed shim blob") greps the constant and checks blob size on each of six targets.
 - `scripts/launcher_blob_check.sh` is in that workflow's watched set.
 
 A change adding code or a dependency to `ocx_shim` or `ocx_launch` measures first. Build with `task rust:shim:build TARGET=<triple>` for `x86_64-pc-windows-gnullvm` (largest) and `x86_64-unknown-linux-musl`; record bytes against budget. Projected size above budget stops the change. Never state a size you did not measure; toolchain unavailable → say "not run", CI build is the measurement.

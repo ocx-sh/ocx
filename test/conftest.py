@@ -267,7 +267,7 @@ def ocx_binary() -> Path:
     """The `ocx` under test.
 
     Registry-independent opt-out (``OCX_TESTS_NO_REGISTRY=1``): the runner that
-    sets it -- ``build-windows-shims.yml``'s ``acceptance-windows`` job -- builds
+    sets it -- ``launcher-build.yml``'s ``acceptance-windows`` job -- builds
     only ``ocx_shim`` and starts no registry, so an ``ocx`` is neither present
     nor useful there (every test reaching this fixture also depends on
     ``registry``, which skips under the same flag). Both halves are *observed*
@@ -280,7 +280,7 @@ def ocx_binary() -> Path:
     if not p.exists() and os.environ.get("OCX_TESTS_NO_REGISTRY") == "1":
         pytest.skip(
             f"OCX_TESTS_NO_REGISTRY=1 and no ocx binary at {p}: this runner "
-            "builds ocx_shim only (see build-windows-shims.yml)"
+            "builds ocx_shim only (see launcher-build.yml)"
         )
     assert p.exists(), f"ocx binary not found at {p}"
     return p

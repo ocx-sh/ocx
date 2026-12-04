@@ -112,7 +112,7 @@ Each submodule is also in the root `[workspace] exclude` (cargo runs each fork's
 
 Starlark family (`starlark`, `starlark_syntax`, `starlark_map`, `starlark_derive`, `allocative`) is crates.io, no fork. Embedded evaluator (`ocx package test --script`) uses stock starlark.
 
-**Path-patch lint gotcha.** Cargo applies `--cap-lints allow` only to registry/git deps, **not path deps**. Blanket `RUSTFLAGS=-D warnings` (e.g. `actions-rust-lang/setup-rust-toolchain`'s default) promotes a vendored fork's upstream warnings to hard errors. OCX scopes warning-denial to `[workspace.lints.rust] warnings = "deny"` (members only) and sets `rustflags: ""` on the `setup-rust-toolchain` steps that compile path-vendored forks (`build-windows-shims.yml`, `deep-repo.yml`, `deploy-docs.yml`). Another path-patched fork with warnings = same fix.
+**Path-patch lint gotcha.** Cargo applies `--cap-lints allow` only to registry/git deps, **not path deps**. Blanket `RUSTFLAGS=-D warnings` (e.g. `actions-rust-lang/setup-rust-toolchain`'s default) promotes a vendored fork's upstream warnings to hard errors. OCX scopes warning-denial to `[workspace.lints.rust] warnings = "deny"` (members only) and sets `rustflags: ""` on the `setup-rust-toolchain` steps that compile path-vendored forks (`launcher-build.yml`, `deep-repo.yml`, `deploy-docs.yml`). Another path-patched fork with warnings = same fix.
 
 ## Detecting Unused Dependencies
 

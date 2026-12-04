@@ -18,7 +18,7 @@ FILES = (
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain.toml",
-    ".github/workflows/build-windows-shims.yml",
+    ".github/workflows/launcher-build.yml",
     "taskfiles/rust.taskfile.yml",
     "crates/ocx_shim/Cargo.toml",
     "crates/ocx_launch/Cargo.toml",
@@ -88,13 +88,13 @@ def test_an_unchanged_tree_matches(tree: Path) -> None:
             id="lock-closure",
         ),
         pytest.param(
-            ".github/workflows/build-windows-shims.yml",
+            ".github/workflows/launcher-build.yml",
             r'ZIG_VERSION: "[^"]+"',
             'ZIG_VERSION: "0.99.0"',
             id="zig",
         ),
         pytest.param(
-            ".github/workflows/build-windows-shims.yml",
+            ".github/workflows/launcher-build.yml",
             r"cargo-zigbuild@[0-9.]+",
             "cargo-zigbuild@0.99.0",
             id="zigbuild",
@@ -118,13 +118,13 @@ def test_an_unchanged_tree_matches(tree: Path) -> None:
             id="cargo-config",
         ),
         pytest.param(
-            ".github/workflows/build-windows-shims.yml",
+            ".github/workflows/launcher-build.yml",
             r'^  CARGO_INCREMENTAL: "0"',
             '  CARGO_INCREMENTAL: "1"',
             id="workflow-env",
         ),
         pytest.param(
-            ".github/workflows/build-windows-shims.yml",
+            ".github/workflows/launcher-build.yml",
             r"^          - aarch64-pc-windows-gnullvm\n",
             "",
             id="target-list",
@@ -187,7 +187,7 @@ def test_a_lock_without_the_launcher_reads_as_nothing(tree: Path) -> None:
 def test_a_workflow_without_the_zig_pin_reads_as_nothing(tree: Path) -> None:
     edit(
         tree,
-        ".github/workflows/build-windows-shims.yml",
+        ".github/workflows/launcher-build.yml",
         r'^\s*ZIG_VERSION: "[^"]+"\n',
         "",
     )
@@ -225,7 +225,7 @@ def test_the_coverage_check_reports_a_file_no_pattern_names() -> None:
 
 @pytest.mark.parametrize("event", ["push", "pull_request"])
 def test_the_shim_workflow_watches_every_hashed_file(event: str) -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/build-windows-shims.yml").read_text(encoding="utf-8"))
+    workflow = yaml.safe_load((ROOT / ".github/workflows/launcher-build.yml").read_text(encoding="utf-8"))
     patterns = workflow[True][event]["paths"]  # YAML 1.1 loads the bare key `on` as True
     files = _hashed_files()
     assert len(patterns) > 10 and len(files) >= 8, (len(patterns), len(files))

@@ -546,7 +546,7 @@ tasks:
     # this; a dev box with another version is skipped by `.ensure-cargo-tool`
     # `--version` status — `cargo install --locked cargo-zigbuild@0.22.3
     # --force` before refreshing a blob. Zig itself is provisioned at a
-    # pinned version by build-windows-shims.yml (dev: any zig on PATH).
+    # pinned version by launcher-build.yml (dev: any zig on PATH).
     cmds:
       - task: :.ensure-cargo-tool
         vars: { TOOL: cargo-zigbuild, CRATE: cargo-zigbuild@0.22.3 }
@@ -564,7 +564,7 @@ tasks:
       x86_64-apple-darwin, aarch64-apple-darwin, x86_64-pc-windows-gnullvm,
       aarch64-pc-windows-gnullvm. The aarch64-apple-darwin blob needs the
       ad-hoc code signature zig's linker writes; the CI size and signature
-      gates are in build-windows-shims.yml.
+      gates are in launcher-build.yml.
     requires:
       vars: [TARGET]
     deps:
@@ -616,7 +616,7 @@ tasks:
       entries and lock closure, the shim:build command, the Zig and
       cargo-zigbuild pins) with crates/ocx_store/src/shim_inputs.sha256.
       Source changes under crates/ocx_shim and crates/ocx_launch are
-      judged by build-windows-shims.yml's recency step instead.
+      judged by launcher-build.yml's recency step instead.
     cmd: python3 -I scripts/shim_inputs.py --check
 
   shim:blob:check:
@@ -902,7 +902,7 @@ tasks:
       the Linux unit suite in CI is `bazel:test:unit`, which prints no per-test
       timing; deep-repo.yml's `Unit Test` legs run the cross-built bundle on
       macOS and Windows through `task cross:test:run`, so this gate never
-      judges them; `build-windows-shims.yml` runs three crates through raw
+      judges them; `launcher-build.yml` runs three crates through raw
       `cargo nextest`. Extending the gate there would be worse than the gap:
       deep runs nightly and on dispatch, not on every change, so a copy of this
       step living on it would be a green nobody can tell from one that never ran.

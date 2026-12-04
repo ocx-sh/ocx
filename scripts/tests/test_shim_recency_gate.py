@@ -1,4 +1,4 @@
-"""The recency step of `build-windows-shims.yml`: green when the blob is at or after the sources, red when stale
+"""The recency step of `launcher-build.yml`: green when the blob is at or after the sources, red when stale
 or when the source pathspec matches nothing (a gate that compared nothing must not pass)."""
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ BLOB = "crates/ocx_store/src/shims/ocx-shim-x86_64-unknown-linux-musl"
 
 
 def step_script() -> str:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/build-windows-shims.yml").read_text(encoding="utf-8"))
+    workflow = yaml.safe_load((ROOT / ".github/workflows/launcher-build.yml").read_text(encoding="utf-8"))
     steps = workflow["jobs"]["build"]["steps"]
     return next(s["run"] for s in steps if s.get("name") == STEP)
 

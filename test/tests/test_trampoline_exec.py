@@ -50,7 +50,7 @@ a second, non-shared one for that reason — do not fold them together.
 
 They need no registry and no ``ocx`` binary (a ``toolchain`` record carries no
 containment path, so the launcher never consults ``OCX_HOME``), which is what lets
-them run on the one Windows job that exists — ``build-windows-shims.yml``,
+them run on the one Windows job that exists — ``launcher-build.yml``,
 whose pytest invocation names this module alongside ``test_windows_shim.py``. The ``ocx``
 they start is a native argv recorder compiled with ``rustc`` (``launcher_fixtures.build_recorder``):
 a batch program is refused on every rung, so no ``.cmd`` stand-in exists.
