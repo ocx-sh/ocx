@@ -9,13 +9,13 @@ paths:
 
 # Release Implementation Notes
 
-Guidance for release + install strategy (ADR: `adr_release_install_strategy.md`). Read when working on release infra, install scripts, versioning, or changelog.
+Release + install strategy (ADR: `adr_release_install_strategy.md`). Read for release infra, install scripts, versioning, changelog.
 
 ## Key Decisions
 
 ### Release = a dispatched, hand-written workflow
 
-There is no cargo-dist. `.github/workflows/release.yml` is hand-written and runs only on `workflow_dispatch`, from `refs/heads/main` of the ocx-sh/ocx repository. Edit it like any other workflow; no generator owns it and no drift check polices it.
+No cargo-dist. `.github/workflows/release.yml` is hand-written, runs only on `workflow_dispatch`, from `refs/heads/main` of ocx-sh/ocx. Edit like any workflow; no generator, no drift check.
 
 Inputs: `mode`, `version`, `prune_after_days` (default 30, the age of a candidate of a shipped version; `prune.yml` has its own input of that name).
 
@@ -50,23 +50,23 @@ For cross-repository and e2e work against a build that is not released:
 
 ### Linux glibc Floor
 
-The `-gnu` archives are Bazel cross builds against a glibc sysroot. `release_provenance_check.py --link` holds the documented floor (`rust-cargo.md` REL-03) with `GLIBC_FLOOR` and `NEEDED_ALLOWED`, the one place the numbers live: `scan-binaries.yml` runs it over every Linux binary of the archives (release, candidate, dev and the readiness dispatch), floored at `link-min-files`, the Linux target count. A toolchain bump or a dependency that raises the requirement reds the scan before `publish`; raise the constant in the same change, on purpose. The musl archives are static and carry neither.
+`-gnu` archives: Bazel cross builds against a glibc sysroot. `release_provenance_check.py --link` holds the floor (`rust-cargo.md` REL-03) via `GLIBC_FLOOR` and `NEEDED_ALLOWED`, the one place the numbers live. `scan-binaries.yml` runs it over every Linux binary (release, candidate, dev, readiness dispatch), floored at `link-min-files` (Linux target count). A toolchain bump or dependency raising the requirement reds the scan before `publish`; raise the constant in the same change, on purpose. musl archives are static, carry neither. libc rationale: `subsystem-oci.md` § libc Differentiation.
 
 ### Version Source of Truth
 
-`[workspace.package] version` in root `Cargo.toml` = single source of truth. Both crates inherit via `version.workspace = true`. Version compiled in via `env!("CARGO_PKG_VERSION")`.
+`[workspace.package] version` in root `Cargo.toml` = single source of truth. Crates inherit via `version.workspace = true`. Compiled in via `env!("CARGO_PKG_VERSION")`. CLI display version: `crates/ocx_cli/src/app/version.rs` (`__OCX_BUILD_VERSION` override, else `CARGO_PKG_VERSION`); call it, no duplicated `env!()` in the CLI.
 
 ### Commit Convention
 
-All commits must follow [Conventional Commits](https://www.conventionalcommits.org/). cocogitto validates in CI. git-cliff generates changelogs from these.
+Format: `workflow-git.md` § Conventional Commits; never edit `CHANGELOG.md`: `AGENTS.md`. cocogitto validates in CI; git-cliff generates changelog.
 
-The template's `cliff.toml` renders a commit's **subject only**, with `<` and `>` escaped and no link rewriting. So a subject names no website doc path and carries no `<tag>`: `release:validate` (`changelog:validate`) reds a rendered changelog that holds either, and a repo-relative link in a subject would resolve against no page.
+Template `cliff.toml` renders **subject only**, `<` `>` escaped, no link rewriting. So a subject names no website doc path, carries no `<tag>`: `release:validate` (`changelog:validate`) reds a rendered changelog holding either; a repo-relative link would resolve against no page.
 
 ## Implementation Constraints
 
 ### OCX Package Directory Structure
 
-When publishing OCX to own registry (`ocx.sh/ocx/cli`), archive must contain `bin/ocx` (or `bin/ocx.exe` on Windows) at root. `~/.ocx/env` bootstrap file resolves binary at `$OCX_HOME/symlinks/ocx.sh/ocx/cli/current/bin/ocx`. Different package layout = env file path breaks.
+Archive published to `ocx.sh/ocx/cli` must hold `bin/ocx` (`bin/ocx.exe` on Windows) at root. Bootstrap env file resolves `$OCX_HOME/symlinks/ocx.sh/ocx/cli/current/bin/ocx`; other layout breaks it.
 
 ### Shell Startup: Live env eval
 
@@ -76,23 +76,16 @@ When publishing OCX to own registry (`ocx.sh/ocx/cli`), archive must contain `bi
 
 Dependency updates run via **Renovate** (replaced Dependabot). `renovate.json` is template-owned: it extends the `ocx-sh/conventions` preset (weekly, non-major groups, `chore(deps)` / `ci(deps)`, digest pinning) and then `local>ocx-sh/ocx//.github/renovate-local`. ocx's own rules live in `.github/renovate-local.json`: `rules_rs` and `llvm` move in one PR, Dockerfile base images form the `docker-base-images` group, and the website `npm` files are `/^website/`.
 
-### New Environment Variables
+### Install Environment Variables
 
-Two new env vars introduced:
 - `OCX_NO_UPDATE_CHECK` — disables CLI update notification (truthy: `1`, `true`, `yes`)
 - `OCX_NO_MODIFY_PATH` — disables shell profile modification during install (truthy: `1`, `true`, `yes`)
 
-Both must add to:
-- `ocx_env` doc blocks, then `task website:reference:generate` (never hand-edit `website/src/content/docs/reference/environment.md`)
-- Env var parsing use same truthy-value logic as `OCX_OFFLINE` and `OCX_REMOTE`
+Both: declared in `ocx_env` doc blocks, then `task website:reference:generate` (never hand-edit `website/src/content/docs/reference/environment.md`); parsed with the same truthy logic as `OCX_OFFLINE` and `OCX_REMOTE`.
 
 ### Installers live in ocx-sh/www-setup
 
 The `curl … | sh` / PowerShell installers are no longer in this repo. They are the five per-shell bootstraps served at [setup.ocx.sh](https://setup.ocx.sh) (repo `ocx-sh/www-setup`): each detects the platform, resolves + verifies a release from `dist.json`, and hands off to `ocx self setup`. This repo owns only the machine-state logic those installers call — `crates/ocx_setup/src/` (shims, profile blocks, completions) behind `ocx self setup`. Installer maintenance and its CI (clean-container / Windows-runner tests) live in the www-setup repo.
-
-### Shared Version Utility
-
-Currently `version.rs` calls `env!("CARGO_PKG_VERSION")` directly. Update check (Phase 8) also needs value. Extract shared function (e.g., in `version` module or `app/` utility) returning compiled version string. `ocx version`, `ocx info`, update check should all call this function — no duplicated `env!()` calls.
 
 ## GitHub Operations
 
@@ -105,7 +98,7 @@ For release-adjacent GitHub ops, prefer MCP tools where exist:
 | Create PR | `mcp__github__create_pull_request` | `gh pr create` |
 | Read PR status | `mcp__github__get_pull_request` | `gh pr view` |
 
-Release creation during normal ceremony is the `github-release` job of `release.yml` — do not invoke `gh release create` or MCP equivalent by hand unless patching broken release.
+Normal release creation is the `github-release` job of `release.yml`; never run `gh release create` or MCP equivalent by hand unless patching a broken release.
 
 ## Cross-References
 
@@ -113,11 +106,11 @@ Release creation during normal ceremony is the `github-release` job of `release.
 - **CI workflow patterns**: See `.claude/rules/subsystem-ci.md` for design principles, cost factors, authoring workflow, review checklist
 - **CLI API patterns**: See `.claude/rules/subsystem-cli-api.md` for new report types
 - **CLI commands reference**: See `.claude/rules/subsystem-cli-commands.md` — update when adding new behavior
-- **Environment variables**: The generated `website/src/content/docs/reference/environment.md` is the canonical env var page; edit the `ocx_env` doc blocks and run `task website:reference:generate`
+- **Environment variables**: generated `reference/environment.md` is canonical; see Install Environment Variables above
 
 ## Workflow: Release Ceremony
 
-Release ceremony = human-driven process with tooling support, in four steps. No step tags or pushes for you; the release is a workflow dispatch:
+Human-driven, tooling-supported, four steps. No step tags or pushes for you; the release is a workflow dispatch:
 
 ```bash
 # 1. Prepare. Never tags or pushes.
@@ -129,7 +122,7 @@ gh workflow run release-readiness.yml --ref <ref holding the release commit>
 # 3. Print the dispatch command, then run it yourself.
 task release:tag
 # gh workflow run release.yml -f mode=release -f version=X.Y.Z
-# 4. release.yml takes over: readiness gate, build, scan, sign, publish, tag, GitHub Release, announce.
+# 4. release.yml takes over: readiness gate, build, scan, sign, publish, tag, GitHub Release, announce, docker and sdkgen.
 ```
 
 1. **`task release:prepare`** — the conventions template's task; gate, bump, changelog, validate, verify (below). It asks for no readiness run: the bump commit does not exist while it runs, and the one readiness run is on the landed release commit (step 2), which `release.yml` demands again on that exact SHA (step 4).
@@ -150,8 +143,6 @@ task release:tag
 The gate runs before any file is touched, so a refused release leaves the tree as it was. `.claude/tests/test_hooks.py::TestReleasePrepareGuard` holds the order and each hook's body against the rendered `task --dry release:prepare`; a renamed hook, a verify hook that runs the suite and a gate without its provenance step or with a pre-bump readiness call each turn it red.
 
 After the tag exists, `task contract:rotate TAG=vX.Y.Z` rotates the contract baseline and clears the ledger.
-
-After the dispatch, CI takes over: readiness gate → stamped build → provenance scan → sign and publish to the registry → tag and GitHub Release → announce → docker and sdkgen publish.
 
 ### Recovery: publish green, a later job red
 

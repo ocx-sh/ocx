@@ -1,12 +1,12 @@
 # Tech Strategy - Golden Paths
 
-**SINGLE SOURCE OF TRUTH** for tech choices this project.
+**SINGLE SOURCE OF TRUTH** for tech choices.
 
 ## Compliance
 
-1. **Follow This File**: Use tech listed below
-2. **No Deviations**: No alternatives unless told
-3. **Latest Stable**: Latest stable version unless pinned
+1. **Follow This File**: use listed tech
+2. **No Deviations**: no alternatives unless told
+3. **Latest Stable**: latest stable unless pinned
 
 ## Language Golden Paths
 

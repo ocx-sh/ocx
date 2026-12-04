@@ -1,36 +1,26 @@
 # OCX Rule Catalog
 
-Entry point for `.claude/rules/`. Path-scoped rules fire only on file edit match — not enough during planning, research, or architecture before code exists.
-
-## When to consult this catalog
-
-- Plan/architecture phase — scan "By concern" before drafting
-- Research phase — find quality criteria for topic
-- Onboarding new area — scan "By subsystem" / "By language"
-- Writing ADRs, RFCs, research artifacts — find relevant rules
-- Updating AI config — see "AI config changes" row in "By concern"
-
-Editing code + relevant rule auto-loaded via `paths:` glob → no need re-read from catalog. Catalog for cases where path-scoping cannot fire.
+Entry point for `.claude/rules/`. Path-scoped rules fire only on file edit match, so not during planning, research or architecture before code exists. Use catalog then: scan "By concern" before drafting plans, ADRs, RFCs, research; "By subsystem" / "By language" when onboarding an area. Updating AI config → "AI config changes" row in "By concern". Editing code whose rule auto-loads via `paths:` → no need to re-read here.
 
 ## How to update this catalog
 
-Any change to `.claude/rules/` must reflect here in same commit:
+Any `.claude/rules/` change reflects here in same commit:
 
-- New rule → add row in relevant tables below
+- New rule → add row in relevant tables
 - Deleted rule → remove all references
-- Changed `paths:` glob → update "By auto-load path" table
-- New skill → add entry in "Skills by task topic"
+- Changed `paths:` glob → update "By auto-load path"
+- New skill → add to "Skills by task topic"
 
-Structural tests in `.claude/tests/test_ai_config.py` fail when catalog drifts from reality. Run `task claude:tests` locally before committing catalog changes.
+`.claude/tests/test_ai_config.py` fails on drift. Run `task claude:tests` before committing catalog changes.
 
 ## By concern — "if you care about X, consult these"
 
 | Concern | Rules & skills |
 |---|---|
-| Product vision / positioning / competitors | [product-context.md](./rules/product-context.md) — canonical identity doc; update when positioning shifts (see Update Protocol section at bottom) |
+| Product vision / positioning / competitors | [product-context.md](./rules/product-context.md) — canonical identity doc; update when positioning shifts (Update Protocol at its bottom) |
 | Adopting a third-party library or tool | [product-tech-strategy.md](./rules/product-tech-strategy.md), [subsystem-deps.md](./rules/subsystem-deps.md), skill `deps`, `quality-{lang}.md` |
-| Starting any task (work-type routing) | [workflow-intent.md](./rules/workflow-intent.md) (global) — classifies work, checks GitHub context, routes to correct workflow |
-| Designing a new feature | [arch-principles.md](./rules/arch-principles.md), [workflow-feature.md](./rules/workflow-feature.md), `subsystem-{target}.md`, skill `architect` |
+| Starting any task (work-type routing) | [workflow-intent.md](./rules/workflow-intent.md) (global) — classifies work, checks GitHub context, routes to workflow |
+| Designing a new feature | [arch-principles.md](./rules/arch-principles.md), [workflow-feature.md](./rules/workflow-feature.md), `subsystem-{target}.md`, skill `hex-architect` |
 | Fixing a bug | [workflow-bugfix.md](./rules/workflow-bugfix.md) — Reproduce → RCA → Regression Test → Fix → Verify; skills `rca`, `fix` |
 | Refactoring code | [workflow-refactor.md](./rules/workflow-refactor.md) — Safety Net → Scope → Transform → Verify → Repeat |
 | Website / docs work | [quality-typescript.md](./rules/quality-typescript.md), [quality-vite.md](./rules/quality-vite.md), [subsystem-website.md](./rules/subsystem-website.md), [docs-style.md](./rules/docs-style.md), [docs-quality.md](./rules/docs-quality.md), skill `docs` |
@@ -42,7 +32,7 @@ Structural tests in `.claude/tests/test_ai_config.py` fail when catalog drifts f
 | Adding a CLI verb (smoke marker + `SUITE_FLOOR` obligation) | [subsystem-cli-commands.md](./rules/subsystem-cli-commands.md) § Command Summary, [subsystem-tests.md](./rules/subsystem-tests.md) § Smoke Tier and Guards |
 | Shell or PowerShell scripts, installers (`install.sh`, `install.ps1`), a shell emitter or rc editor, a failing script or CI `run:` step | [shell-quality.md](./rules/shell-quality.md), [powershell-quality.md](./rules/powershell-quality.md), [quality-bash.md](./rules/quality-bash.md), skills `installer-script`, `shell-integration`, `shell-port`, `shell-diagnose` |
 | Writing tests | [subsystem-tests.md](./rules/subsystem-tests.md), [quality-python.md](./rules/quality-python.md), [quality-rust.md](./rules/quality-rust.md), skill `qa-engineer` |
-| Diagnosing a slow or hung acceptance run | [subsystem-tests.md](./rules/subsystem-tests.md) "Observing a Running Suite" — the slow-vs-hung discriminator, and the three checks that lie (piped exit codes, `find`, parent CPU time) |
+| Diagnosing a slow or hung acceptance run | [subsystem-tests.md](./rules/subsystem-tests.md) "Observing a Running Suite" — slow-vs-hung discriminator; the three checks that lie (piped exit codes, `find`, parent CPU time) |
 | Metadata / schema changes | [subsystem-metadata-schema.md](./rules/subsystem-metadata-schema.md), [subsystem-package.md](./rules/subsystem-package.md) |
 | CI / workflows | [subsystem-ci.md](./rules/subsystem-ci.md), [workflow-release.md](./rules/workflow-release.md) |
 | AI config changes | [meta-ai-config.md](./rules/meta-ai-config.md) + this catalog, skill `meta-maintain-config` |
@@ -80,7 +70,7 @@ Structural tests in `.claude/tests/test_ai_config.py` fail when catalog drifts f
 
 ## By subsystem
 
-Mirrors subsystem table in `AGENTS.md`. Catalog = single source of truth — `AGENTS.md` may summarize or reference by pointer.
+Mirrors `AGENTS.md` subsystem table. Catalog = single source of truth; `AGENTS.md` may summarize or point here.
 
 | Subsystem | Rule | Path scope |
 |---|---|---|
@@ -136,23 +126,18 @@ Mirrors subsystem table in `AGENTS.md`. Catalog = single source of truth — `AG
 | `.claude/**` | [meta-ai-config.md](./rules/meta-ai-config.md) |
 | `.claude/agents/**`, `.claude/skills/hex-*/**` | + [workflow-workers.md](./rules/workflow-workers.md), [workflow-feature.md](./rules/workflow-feature.md) |
 
-Globals (always loaded or imported into `AGENTS.md`): [quality-core.md](./rules/quality-core.md),
-[product-tech-strategy.md](./rules/product-tech-strategy.md), [workflow-intent.md](./rules/workflow-intent.md),
-[hex-state.md](./rules/hex-state.md), this catalog.
+Globals (always loaded or imported into `AGENTS.md`): [quality-core.md](./rules/quality-core.md), [product-tech-strategy.md](./rules/product-tech-strategy.md), [workflow-intent.md](./rules/workflow-intent.md), [hex-state.md](./rules/hex-state.md), this catalog.
 
-Scoped workflow rules (loaded by path match, consumed by skills on demand):
-[quality-security.md](./rules/quality-security.md) (`.github/workflows/**`, `.github/actions/**`),
-[workflow-github.md](./rules/workflow-github.md) (`.github/ISSUE_TEMPLATE/**`),
-[workflow-git.md](./rules/workflow-git.md) (`CHANGELOG.md`, `cliff.toml`).
+Scoped workflow rules (path match, consumed by skills on demand): `quality-security.md`, `workflow-github.md`, `workflow-git.md` — paths in the table above.
 
 ## Declared Path-Scope Overlaps
 
-Every pair of rules sharing `paths:` pattern must be covered by declared group. Undeclared overlaps fail `test_path_overlaps_declared_or_absent`.
+Every pair of rules sharing a `paths:` pattern needs a declared group. Undeclared overlaps fail `test_path_overlaps_declared_or_absent`.
 
 Exempt from overlap detection (intended broad coupling):
 
-- Shareable `quality-*.md` — language quality rules co-fire with subsystem rules on language globs.
-- `workflow-bugfix.md` / `workflow-refactor.md` — source-work-surface scope per `adr_ai_config_path_scope_correction.md`; co-firing with subsystem rules = intended coupling.
+- Shareable `quality-*.md` — co-fire with subsystem rules on language globs.
+- `workflow-bugfix.md` / `workflow-refactor.md` — source-work-surface scope per `adr_ai_config_path_scope_correction.md`; co-firing intended.
 
 | Declared group | Shared scope |
 |---|---|
@@ -171,7 +156,6 @@ Exempt from overlap detection (intended broad coupling):
 | `code-docs.md` + `powershell-quality.md` | `**/*.ps1`, `**/*.psm1` |
 | `shell-quality.md` + `subsystem-taskfiles.md` | `**/taskfile.yml` |
 | `code-docs.md` + `typescript-quality.md` | `**/*.ts`, `**/*.tsx`, `**/*.mts`, `**/*.cts` |
-| `code-docs.md` + `bazel-quality.md` | `**/BUILD.bazel`, `**/BUILD`, `**/*.bzl`, `**/*.star`, `**/MODULE.bazel`, `**/WORKSPACE`, `**/WORKSPACE.bazel` |
 
 ## Skills by task topic
 

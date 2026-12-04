@@ -5,11 +5,11 @@ paths:
 
 # GitHub Workflow — Issues & Pull Requests
 
-**Never create issues or PRs without user approval.** Push trigger CI, real cost.
+**Never create issues or PRs without user approval.** Push triggers CI, real cost.
 
 ## Tooling: MCP first
 
-Prefer `mcp__github__*` MCP tools for typed access. `gh` CLI = fallback when MCP lack parity (label admin, org issue-type admin, ad-hoc JSON projections) or parallel session use `gh`. When `GITHUB_TOKEN` set in env, `gh` use it and ignore stored creds — prefix `env -u GITHUB_TOKEN gh ...` if need stored cred scopes (e.g., `admin:org`).
+Prefer `mcp__github__*` MCP tools (typed). `gh` = fallback when MCP lacks parity (label admin, org issue-type admin, ad-hoc JSON projections) or a parallel session uses `gh`. With `GITHUB_TOKEN` set, `gh` uses it and ignores stored creds — prefix `env -u GITHUB_TOKEN gh ...` for stored-cred scopes (e.g. `admin:org`).
 
 | Action | MCP tool | `gh` fallback |
 |--------|----------|---------------|
@@ -28,7 +28,7 @@ Prefer `mcp__github__*` MCP tools for typed access. `gh` CLI = fallback when MCP
 
 ## Issue Types (org-level, `ocx-sh`)
 
-Every issue MUST have type. Types replace old `bug` / `enhancement` / `chore` labels entirely. Types do NOT apply to PRs — use labels on PRs for cross-cutting concerns.
+Every issue MUST have a type. Types replace the old `bug` / `enhancement` / `chore` labels entirely. Types do NOT apply to PRs — use labels on PRs.
 
 | Type | When to use |
 |------|-------------|
@@ -39,11 +39,11 @@ Every issue MUST have type. Types replace old `bug` / `enhancement` / `chore` la
 | **Performance** | Measurable throughput / latency / memory / RSS change |
 | **Security** | Vulnerability, hardening, auth, credentials, secret handling |
 
-**When ambiguous**: perf-motivated refactor = **Performance**, not Task. Bug fix that add new flag still **Bug**. New doc site feature (beyond docs content) = **Feature**.
+**Ambiguous**: perf-motivated refactor = **Performance**, not Task. Bug fix adding a new flag = **Bug**. New doc site feature (beyond content) = **Feature**.
 
-Discover types via `mcp__github__list_issue_types` (or `env -u GITHUB_TOKEN gh api /orgs/ocx-sh/issue-types`).
+Discover types: `mcp__github__list_issue_types` (or `env -u GITHUB_TOKEN gh api /orgs/ocx-sh/issue-types`).
 
-**Setting type on issue.** Prefer `mcp__github__issue_write` (supports `type:` natively). If fall back to `gh`, note `gh issue create/edit` no `--type` flag — use GraphQL `updateIssue` mutation with type's node id. Fetch ids once, then update:
+**Setting type.** Prefer `mcp__github__issue_write` (`type:`). `gh issue create/edit` has no `--type` flag — use GraphQL `updateIssue` with the type's node id:
 
 ```sh
 # 1. fetch org type ids (one-shot)
@@ -63,7 +63,7 @@ Clear type: pass `issueTypeId: null` via `-F i=<id> -F t=`.
 
 ## Labels — Curated Taxonomy
 
-**Do not invent labels.** If concept not covered below, propose addition to this file first, get approval, then create. Taxonomy has three axes: subsystem routing (`area/*`), priority (`priority/*`), cross-cutting concerns.
+**Do not invent labels.** Concept not covered below: propose addition to this file, get approval, then create. Three axes: subsystem routing (`area/*`), priority (`priority/*`), cross-cutting.
 
 ### Area labels — subsystem routing (mirrors the `AGENTS.md` subsystem table)
 
@@ -83,13 +83,13 @@ Clear type: pass `issueTypeId: null` via `-F i=<id> -F t=`.
 
 | Label | Meaning |
 |-------|---------|
-| `priority/critical` | Blocks release or cause data loss |
+| `priority/critical` | Blocks release or causes data loss |
 | `priority/high` | Should land in next release |
 | `priority/low` | Backlog, nice-to-have |
 
-Default (untagged) = normal priority. No `priority/medium` — become dumping ground.
+Untagged = normal priority. No `priority/medium` — becomes a dumping ground.
 
-### Cross-cutting labels — apply on both issues AND PRs
+### Cross-cutting labels — on both issues AND PRs
 
 | Label | Use |
 |-------|-----|
@@ -103,21 +103,21 @@ Default (untagged) = normal priority. No `priority/medium` — become dumping gr
 ### Domain / triage labels
 
 - `ai-config` — `.claude/` maintenance (agents, skills, rules, hooks)
-- GitHub defaults (`good first issue`, `help wanted`, `duplicate`, `wontfix`) — use as documented by GitHub
+- GitHub defaults (`good first issue`, `help wanted`, `duplicate`, `wontfix`) — use as GitHub documents
 
 ---
 
 ## Issues — Proposal-First Protocol
 
-When user describe future work, feature idea, or tech debt to track:
+User describes future work, feature idea, or tech debt to track:
 
-1. **Draft** — Prepare issue(s) as proposal table, then ask for approval
-2. **Refine** — Incorporate feedback, re-present if changes significant
-3. **Create** — Only after explicit approval
+1. **Draft** — issue(s) as proposal table, ask for approval
+2. **Refine** — incorporate feedback, re-present if changes significant
+3. **Create** — only after explicit approval
 
 ### Proposal Format
 
-Present all proposed issues in single overview table, then one body section per issue using template below, then ask "Shall I create these? Any changes?":
+One overview table for all proposed issues, then one body section per issue (template below), then ask "Shall I create these? Any changes?":
 
 ```
 | # | Title | Type | Labels | Depends On |
@@ -149,7 +149,7 @@ Mermaid diagrams where they clarify relationships or flows. Skip for simple issu
 - #issue — one-line description of why this blocks
 ```
 
-**Titles**: don't prefix with `feat:` / `fix:` / `chore:` — issue type already classify work. Titles describe outcome in plain imperative form.
+**Titles**: no `feat:` / `fix:` / `chore:` prefix — type already classifies. Plain imperative outcome.
 
 ---
 
@@ -157,7 +157,7 @@ Mermaid diagrams where they clarify relationships or flows. Skip for simple issu
 
 ### PR Creation Protocol
 
-1. **Branch ready** — all commits Conventional Commits, `task verify` pass (see `workflow-git.md`)
+1. **Branch ready** — all commits Conventional Commits; verification level per `workflow-git.md` § Verification Levels
 2. **Draft PR body** — present title + summary to user for approval
 3. **Create** — only after explicit approval; push + create in one step
 
@@ -176,19 +176,19 @@ Closes #<issue>
 
 ### PR Conventions
 
-- **Title**: Conventional Commit format matching primary commit (e.g., `feat: three-tier CAS`). PR titles keep `type:` prefix; issue titles don't.
-- **Labels**: apply `area/*` for routing; add `performance`, `security`, `breaking-change`, or `regression` when relevant. (Issue types don't apply to PRs — labels = only signal.)
-- **One concern per PR**: match one-concern-per-issue rule
-- **Link issues**: use `Closes #N` in body to auto-close on merge
-- **Draft PRs**: use `--draft` for WIP needing early CI feedback
-- **Review comments**: use `mcp__github__add_reply_to_pull_request_comment` for threaded replies
+- **Title**: Conventional Commit format matching primary commit (e.g. `feat: three-tier CAS`). PR titles keep `type:` prefix; issue titles don't.
+- **Labels**: `area/*` for routing; add `performance`, `security`, `breaking-change`, or `regression` when relevant. Labels = only signal (types don't apply to PRs).
+- **One concern per PR**
+- **Link issues**: `Closes #N` in body auto-closes on merge
+- **Draft PRs**: `--draft` for WIP needing early CI feedback
+- **Review comments**: threaded replies via `mcp__github__add_reply_to_pull_request_comment`
 
 ---
 
 ## Shared Conventions
 
-- **User-first framing**: Value section answer "why should anyone care?" before "how does it work?"
-- **Cross-reference**: Use `#N` to link related issues/PRs. Add "Depends on" section when order matters.
-- **One concern per item**: Don't combine unrelated work
-- **Mermaid where applicable**: Architecture, data flow, state machines. Not for simple lists.
+- **User-first framing**: Value section answers "why should anyone care?" before "how does it work?"
+- **Cross-reference**: `#N` links related issues/PRs. Add "Depends on" section when order matters.
+- **One concern per item**: no unrelated work combined
+- **Mermaid where applicable**: architecture, data flow, state machines. Not simple lists.
 - **No implementation details in titles**

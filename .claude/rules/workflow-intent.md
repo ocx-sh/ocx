@@ -21,12 +21,12 @@ Global rule. Classifies every task, routes to correct workflow.
 | New capability, user-facing change, "add support for X" | **Feature** | [workflow-feature.md](./workflow-feature.md) | `plan.template.md` |
 | Restructure, rename, extract, simplify, "clean up" | **Refactoring** | [workflow-refactor.md](./workflow-refactor.md) | `plan.template.md` |
 
-Type ambiguous? Ask user. Mixed tasks (e.g., "fix bug + refactor nearby code") split into separate commits — bug fix first, refactor second.
+Type ambiguous? Ask user. Mixed task (e.g. fix bug + refactor nearby): separate commits, bug fix first.
 
 ## Shared Gates (All Work Types)
 
 - **Start**: GitHub context check (above), branch confirm (never commit on `main`)
-- **End**: the verification level the change needs (`workflow-git.md` § Verification Levels) — `task verify:mark` always allowed; no local full `task verify` — CI is the full gate; changes committed per [workflow-git.md](./workflow-git.md)
+- **End**: verify and commit per [workflow-git.md](./workflow-git.md) § Verification Levels (`task verify:mark` always allowed; no local full `task verify`, CI is the full gate)
 - **Planning artifacts**: stored in `.claude/artifacts/`, templates from `.claude/templates/artifacts/`
 
 ## Scope Escalation
