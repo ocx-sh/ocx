@@ -50,6 +50,10 @@ async fn wait_ignoring_ctrl_c(child: &mut tokio::process::Child) -> std::io::Res
 /// Exit with the child's status, skipping the drop chain.
 #[cfg(not(unix))]
 #[inline(never)] // ensure the diverging path is not inlined away in tests
+#[expect(
+    clippy::disallowed_methods,
+    reason = "replaces the process: the child's status is ocx's status"
+)]
 fn propagate_exit_status(status: ExitStatus) -> ! {
     std::process::exit(ocx_util::child_process::exit_code_from_status(status));
 }

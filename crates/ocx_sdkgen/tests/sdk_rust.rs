@@ -21,6 +21,10 @@
     clippy::disallowed_types,
     reason = "the generated SDK spawns the caller's `ocx`, never runs inside ocx, and resolves no package"
 )]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the generated SDK polls its blocking child from a plain thread, not inside ocx"
+)]
 #[path = "golden/rust/lib.rs"]
 mod sdk;
 
@@ -573,6 +577,7 @@ mod fake_child {
         let canceller = std::thread::spawn(move || {
             let deadline = Instant::now() + Duration::from_secs(10);
             while !watched.exists() && Instant::now() < deadline {
+                #[expect(clippy::disallowed_methods, reason = "a plain test thread polling for a file")]
                 std::thread::sleep(Duration::from_millis(5));
             }
             let at = Instant::now();
@@ -643,6 +648,7 @@ mod fake_child {
         let canceller = {
             let token = token.clone();
             std::thread::spawn(move || {
+                #[expect(clippy::disallowed_methods, reason = "a plain test thread delaying the cancel")]
                 std::thread::sleep(Duration::from_millis(200));
                 token.cancel();
             })

@@ -20,4 +20,6 @@ disallowed-methods = [
     { path = "tempfile::TempPath::persist", reason = "publish through ocx_util::fs: replace_user_file for a file the user owns, write_private_file_atomic for ocx state" },
     { path = "std::fs::rename", reason = "publish through ocx_util::fs: replace_user_file for a file the user owns, write_private_file_atomic for ocx state" },
     { path = "tokio::fs::rename", reason = "publish through ocx_util::fs: replace_user_file for a file the user owns, write_private_file_atomic for ocx state" },
+    { path = "std::process::exit", reason = "return the exit code from main; a process-replacing or diverging site needs an item-level #[expect] stating why" },
+    { path = "std::thread::sleep", reason = "sleep with tokio::time::sleep in async code; a blocking retry or poll loop needs an item-level #[expect] stating why" },
 ]

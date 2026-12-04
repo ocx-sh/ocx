@@ -189,6 +189,10 @@ fn is_transient_lock_error(error: &std::io::Error) -> bool {
 
 /// Sleeps an exponential backoff capped at 128 ms, with ±25% jitter.
 #[cfg(windows)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a blocking retry backoff; the caller is synchronous"
+)]
 fn rename_race_backoff(attempt: usize) {
     use std::time::Duration;
     let base_ms = 1u64 << (attempt.min(7) as u32); // 2,4,…,128 ms

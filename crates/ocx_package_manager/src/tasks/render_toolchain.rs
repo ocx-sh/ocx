@@ -7966,6 +7966,10 @@ mod tests {
             let _ = sender.send(outcome.is_ok());
         });
 
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a test holding a render fault open on a plain thread"
+        )]
         std::thread::sleep(std::time::Duration::from_millis(200));
         environment.remove(&ocx_env::__OCX_TESTING_RENDER_FAULT);
         drop(environment);

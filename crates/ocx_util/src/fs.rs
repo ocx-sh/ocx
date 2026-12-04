@@ -244,6 +244,10 @@ fn persist_with_retry<Published>(
         let mut last_err: Option<std::io::Error> = None;
         for backoff in std::iter::once(std::time::Duration::ZERO).chain(WINDOWS_TRANSIENT_BACKOFF) {
             if !backoff.is_zero() {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "a blocking retry loop; the caller runs it under spawn_blocking"
+                )]
                 std::thread::sleep(jittered_backoff(backoff));
             }
             let temp_file = tmp_opt.take().expect("tmp_opt is always Some at loop entry");
@@ -373,6 +377,10 @@ mod tests {
 
         // Hold the handle past the first (no-backoff) attempt, then release so a
         // subsequent retry wins.
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a test holding a file open from a plain thread"
+        )]
         std::thread::sleep(std::time::Duration::from_millis(150));
         drop(blocker);
 

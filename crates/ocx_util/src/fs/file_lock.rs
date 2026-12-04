@@ -85,6 +85,10 @@ impl FileLock {
                     if remaining.is_zero() {
                         return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "lock timed out"));
                     }
+                    #[expect(
+                        clippy::disallowed_methods,
+                        reason = "runs inside spawn_blocking; a blocking tick is the point"
+                    )]
                     std::thread::sleep(TICK.min(remaining));
                 }
                 Err(error) => return Err(error),

@@ -229,6 +229,10 @@ mod tests {
         let seen = calls.clone();
         let auth = Auth::with_docker_lookup(std::sync::Arc::new(move |_| {
             seen.fetch_add(1, Ordering::SeqCst);
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "a sync docker-lookup stand-in widening the race window"
+            )]
             std::thread::sleep(std::time::Duration::from_millis(50));
             outcome()
         }));
@@ -263,6 +267,10 @@ mod tests {
         let auth = Auth::with_lookups(
             std::sync::Arc::new(move |_| {
                 seen.fetch_add(1, Ordering::SeqCst);
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "a sync docker-lookup stand-in widening the race window"
+                )]
                 std::thread::sleep(std::time::Duration::from_millis(50));
                 Err(unreadable_token())
             }),

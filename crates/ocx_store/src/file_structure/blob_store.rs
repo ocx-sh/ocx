@@ -568,6 +568,10 @@ mod tests {
         });
 
         // Hold the blocking handle briefly, then release.
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a test holding a file open from a plain thread"
+        )]
         std::thread::sleep(std::time::Duration::from_millis(150));
         drop(blocker);
 

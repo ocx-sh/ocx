@@ -210,6 +210,10 @@ mod core;
 mod direct;
 
 /// Entry point; always diverges via [`std::process::exit`].
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the launcher is the process: it exits with the child's code, no runtime to unwind"
+)]
 fn main() -> ! {
     // Before any other Win32 call, or a DLL planted beside the shim can load ahead of the System32 copy.
     #[cfg(windows)]

@@ -106,6 +106,7 @@ fn run_launcher(launcher: &Path, caller_args: &[&str], env: &[(&str, &str)]) -> 
         if !busy || attempts >= 100 {
             return result.unwrap();
         }
+        #[expect(clippy::disallowed_methods, reason = "a test retrying a busy exec; no runtime here")]
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
@@ -732,6 +733,7 @@ fn run_bounded<V: AsRef<std::ffi::OsStr>>(launcher: &Path, env: &[(&str, V)]) ->
                 child.wait().unwrap();
                 return None;
             }
+            #[expect(clippy::disallowed_methods, reason = "a test polling a child; no runtime here")]
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         let output = child.wait_with_output().unwrap();
