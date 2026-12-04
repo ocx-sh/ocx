@@ -35,7 +35,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-      - uses: ocx-sh/conventions/.github/actions/setup@739ab847fceeaee243680b0d634276f081ed221e # v0.3.6
+      - uses: ocx-sh/conventions/.github/actions/setup@78686c9ef554ff479898e2a423c176714ed115ac # v0.3.7
         with:
           groups: default,test,build
           bazel-cache: trusted
@@ -44,7 +44,7 @@ jobs:
       - run: task ci:deep
       - name: Push JUnit telemetry
         if: always()
-        uses: ocx-sh/conventions/.github/actions/setup@739ab847fceeaee243680b0d634276f081ed221e # v0.3.6
+        uses: ocx-sh/conventions/.github/actions/setup@78686c9ef554ff479898e2a423c176714ed115ac # v0.3.7
         with:
           report: target/reports/junit/*.xml
           otel-auth: ${{ secrets.OTEL_OTLP_AUTH }}
