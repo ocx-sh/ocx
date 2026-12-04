@@ -37,16 +37,16 @@ Spawns a binary from the composed package env and captures stdout, stderr, exit 
 | **Resolution** | A bare program name resolves against the composed package directories before the host `PATH`. A package-shipped copy that cannot be executed fails the script instead of falling through to the host; a name the package does not ship resolves on the host. |
 | **Unspawnable** | A name that resolves nowhere, or a file that is not executable, fails the script outright and never yields a `RunResult`. Probe with [`ocx.exists`](#ocx-exists) to ask whether a bundle ships a binary. |
 | **Sandbox** | Spawned binaries are not sandboxed: they run with normal host OS privileges, exactly as `-- CMD` does. The sandbox covers the `ocx.*` host API only. |
+| **Authority** | A script is not a trust boundary. It runs with the caller's authority, and a child started by `ocx.run` inherits the caller's credential variables, exactly as `-- CMD` does. Run only scripts you would run as a shell command. |
 
 ### `ocx.env(name)` {#ocx-env}
 
-Reads one variable from the composed package env, the same surface `ocx package exec` exposes. It does not read the host process env.
+Reads one variable from the composed package env, the same surface `ocx package exec` exposes. It does not read the host process env, and it hides nothing the composed env holds.
 
 | | |
 |---|---|
 | **Returns** | `str \| None`; `None` when the variable is not set |
-| **Never readable** | `OCX_AUTH_*` credentials, `OCX_SIGNING_KEY`, `OCX_KEY_PASSWORD`, `OCX_IDENTITY_TOKEN`, `OCX_TELEMETRY_HEADERS`, `OCX_ANNOUNCE_GIT_TOKEN` and `OCX_*` resolution-affecting keys (`OCX_BINARY_PIN`, `OCX_HOME`, `OCX_CONFIG`, `OCX_PROJECT`, `OCX_INDEX` and the rest) return `None` whether or not the host sets them. |
-| **Overlay** | The same keys cannot be set through the `ocx.run(env=...)` overlay; an attempt yields a `Failed` outcome. A child started by `ocx.run` inherits the credential variables from the caller. |
+| **Overlay** | The reserved keys listed under [`ocx.run`](#ocx-run) cannot be set through the `ocx.run(env=...)` overlay; an attempt yields a `Failed` outcome. |
 
 ### `ocx.target_platform` {#ocx-target-platform}
 

@@ -505,7 +505,7 @@ Every gate has a reachable red and green (quality-core "Unchecked Green"); proof
 
 | Finding | Why deferred | Recommendation |
 |---|---|---|
-| `ocx_script`'s `ocx.env` deny is cosmetic: `ocx.run` children inherit `OCX_AUTH_*` and `OCX_ANNOUNCE_TOKEN` (pre-existing) | Needs a ruling on whether a `--script` script is a trust boundary | If it is, scrub the child env from the registry's `secret` set; if not, delete the deny |
+| `ocx_script`'s `ocx.env` deny is cosmetic: `ocx.run` children inherit `OCX_AUTH_*` and `OCX_ANNOUNCE_TOKEN` (pre-existing) | **Decided (owner):** a `--script` script is not a trust boundary; its author runs it with the caller's authority | The read deny is deleted; the `ocx.run` overlay's reserved-key list stays, as a resolution guard only. The authority is documented in `reference/script-host-api.md` |
 
 **Contract documents stay at v1 (owner decision 2026-10-10).** OCX is still hardening its interface pre-1.0, so the `reports` and `errors` documents stay at `v1`: no `v2`, no frozen copies of a retired `$id`. `https://ocx.sh/schemas/reports/v1.json`, published since v0.6.1, keeps resolving with the hardened content; `errors/v1.json` was never published, so nothing needs to stay compatible there. Until the first baseline is cut (`task contract:rotate`), hardening edits the v1 documents in place. After the baseline, the version step in § Versioning owns every bump.
 

@@ -604,25 +604,6 @@ def test_script_child_inherits_the_callers_credential_variable(
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
 
 
-@pytest.mark.parametrize("credential", ["OCX_IDENTITY_TOKEN", "OCX_SIGNING_KEY"])
-def test_script_cannot_read_a_credential_variable_with_ocx_env(
-    ocx: OcxRunner, tmp_path: Path, registry: str, credential: str
-) -> None:
-    """`ocx.env` never returns a credential variable's value to the script, yet still returns an ordinary one."""
-    source = (
-        'expect.true(ocx.env("HARDENING_CONTROL") == "control-seen", msg="ocx.env control not seen")\n'
-        f'expect.true(ocx.env("{credential}") == None, msg="credential readable from the script")\n'
-    )
-    result = _script_run(
-        ocx,
-        tmp_path,
-        source,
-        extra={credential: SENTINEL, "HARDENING_CONTROL": "control-seen"},
-    )
-    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
-    assert SENTINEL not in result.stdout + result.stderr
-
-
 def test_script_child_state_carries_no_ambient_secret(
     ocx: OcxRunner, tmp_path: Path, registry: str
 ) -> None:
