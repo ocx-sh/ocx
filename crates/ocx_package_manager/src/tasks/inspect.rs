@@ -9,7 +9,7 @@ use ocx_package::{metadata, metadata::ValidMetadata};
 use ocx_store::file_structure;
 
 use super::super::PackageManager;
-use super::common::{ClosureEnvVar, ClosureNode};
+use super::closure::{ClosureEnvVar, ClosureNode};
 
 /// One child manifest of an image index, listed by default-mode inspect.
 #[derive(Debug, Clone)]
@@ -125,7 +125,7 @@ impl PackageManager {
         match manifest {
             ocx_oci::Manifest::Image(img) => {
                 let metadata = super::common::load_config_metadata(mgr.index(), &top_pinned, &img).await?;
-                let config_digest = super::common::config_blob_digest(&img)?;
+                let config_digest = super::closure::config_blob_digest(&img)?;
                 let closure =
                     maybe_walk_closure(&mgr, options.closure, &top_pinned, &metadata, config_digest, &platform).await?;
                 Ok(InspectResult::Manifest {
@@ -202,7 +202,7 @@ async fn resolve_with_closure(
         super::common::stage_chain_blobs(mgr.file_structure(), mgr.index(), &resolved).await?;
     }
     let metadata = super::common::load_config_metadata(mgr.index(), &resolved.pinned, &resolved.final_manifest).await?;
-    let config_digest = super::common::config_blob_digest(&resolved.final_manifest)?;
+    let config_digest = super::closure::config_blob_digest(&resolved.final_manifest)?;
     let closure = maybe_walk_closure(mgr, deps, &resolved.pinned, &metadata, config_digest, &platform).await?;
     Ok(InspectResult::Resolved {
         pinned: resolved.pinned.clone(),
@@ -228,7 +228,7 @@ async fn maybe_walk_closure(
     }
     let (fs, index) = (mgr.file_structure(), mgr.index());
     // The walk stages only the deps it reaches; the root's own leaf manifest is staged here.
-    super::common::stage_leaf_manifest(fs, index, pinned).await?;
+    super::closure::stage_leaf_manifest(fs, index, pinned).await?;
     Ok(Some(
         walk_closure(fs, index, mgr.is_offline(), pinned, metadata, config_digest, platform).await?,
     ))
@@ -238,7 +238,7 @@ async fn maybe_walk_closure(
 ///
 /// # Errors
 ///
-/// Those of [`super::common::walk_closure_nodes`]; any node error aborts the whole closure.
+/// Those of [`super::closure::walk_closure_nodes`]; any node error aborts the whole closure.
 async fn walk_closure(
     fs: &file_structure::FileStructure,
     index: &ocx_index::Index,
@@ -248,7 +248,7 @@ async fn walk_closure(
     root_config_digest: ocx_oci::Digest,
     platform: &ocx_oci::Platform,
 ) -> Result<InspectClosure, PackageErrorKind> {
-    let nodes = super::common::walk_closure_nodes(
+    let nodes = super::closure::walk_closure_nodes(
         fs,
         index,
         offline,
@@ -2593,10 +2593,10 @@ mod spec_tests {
 
         assert_eq!(closure.nodes.len(), 65, "root + 64 unique deps");
         assert!(
-            probe.peak() <= super::super::common::CLOSURE_FETCH_CONCURRENCY,
+            probe.peak() <= super::super::closure::CLOSURE_FETCH_CONCURRENCY,
             "peak concurrent in-flight fetches ({}) must never exceed the admission bound ({})",
             probe.peak(),
-            super::super::common::CLOSURE_FETCH_CONCURRENCY,
+            super::super::closure::CLOSURE_FETCH_CONCURRENCY,
         );
     }
 

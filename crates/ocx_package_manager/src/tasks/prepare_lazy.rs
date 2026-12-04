@@ -14,7 +14,7 @@ use ocx_store::file_structure::{FileStructure, LockedScratch, ShimDir};
 use ocx_util::fs::{Published, Retired, publish_dir, retire_dir};
 
 use super::super::PackageManager;
-use super::common::ClosureNode;
+use super::closure::ClosureNode;
 use super::lazy_advisory::{LazyAdvisory, classify_lazy_advisories};
 use super::toolchain_names::{NotEnumerablePolicy, exposed_names};
 use crate::launcher::{host_generation, names_complete};
@@ -47,12 +47,12 @@ impl PackageManager {
         let resolved = self.resolve(package, platform.clone()).await?;
         // Every blob `refs/blobs/` names must already be staged; the walk stages each dep, never the root.
         super::common::stage_chain_blobs(fs, index, &resolved).await?;
-        super::common::stage_leaf_manifest(fs, index, &resolved.pinned).await?;
+        super::closure::stage_leaf_manifest(fs, index, &resolved.pinned).await?;
 
         let metadata = super::common::load_config_metadata(index, &resolved.pinned, &resolved.final_manifest).await?;
-        let config_digest = super::common::config_blob_digest(&resolved.final_manifest)?;
+        let config_digest = super::closure::config_blob_digest(&resolved.final_manifest)?;
         // The walk `inspect --deps` runs, never a second one, or the two can disagree on a closure.
-        let nodes = super::common::walk_closure_nodes(
+        let nodes = super::closure::walk_closure_nodes(
             fs,
             index,
             self.is_offline(),
@@ -533,7 +533,7 @@ mod tests {
 
         let edge_target = pinned("ns/zlib", "9");
         let mut root = node_with_config_digest(pinned("ns/cmake", "a"), digest_from("1"), true);
-        root.dependencies.push(crate::tasks::common::ClosureEdge {
+        root.dependencies.push(crate::tasks::closure::ClosureEdge {
             identifier: edge_target.clone(),
             visibility: ocx_package::metadata::visibility::Visibility::PUBLIC,
             name: ocx_package::metadata::dependency::DependencyName::try_from("zlib").unwrap(),

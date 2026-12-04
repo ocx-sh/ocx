@@ -36,7 +36,7 @@ use ocx_store::reference_manager::ReferenceManager;
 use ocx_util::fs::{Published, publish_dir, retarget_link};
 
 use super::super::PackageManager;
-use super::common::ClosureNode;
+use super::closure::ClosureNode;
 use super::toolchain_names::{NotEnumerablePolicy, exposed_names, fold_case_insensitive, is_record_name};
 use super::vendor::VendorError;
 use ocx_launch::launch::DirectRecord;
@@ -174,13 +174,13 @@ impl PackageManager {
             let resolved = self.resolve(root, platform.clone()).await?;
             // The walk reads each dependency's config blob from the blob store, so warm the chain.
             super::common::stage_chain_blobs(file_structure, index, &resolved).await?;
-            super::common::stage_leaf_manifest(file_structure, index, &resolved.pinned).await?;
+            super::closure::stage_leaf_manifest(file_structure, index, &resolved.pinned).await?;
 
             let metadata =
                 super::common::load_config_metadata(index, &resolved.pinned, &resolved.final_manifest).await?;
-            let config_digest = super::common::config_blob_digest(&resolved.final_manifest)?;
+            let config_digest = super::closure::config_blob_digest(&resolved.final_manifest)?;
             merged.extend(
-                super::common::walk_closure_nodes(
+                super::closure::walk_closure_nodes(
                     file_structure,
                     index,
                     self.is_offline(),

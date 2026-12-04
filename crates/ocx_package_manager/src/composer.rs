@@ -30,8 +30,8 @@ use ocx_store::{
 };
 
 use super::launcher::{EntryPointDir, entry_point_dir, first_use};
+use super::tasks::closure::ClosureNode;
 use super::tasks::common;
-use super::tasks::common::ClosureNode;
 use super::tasks::patch_discovery::PatchDiscoveryMode;
 use super::tasks::render_toolchain::HealOutcome;
 use super::{

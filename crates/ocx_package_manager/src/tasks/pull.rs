@@ -233,8 +233,8 @@ async fn walk_closure(
 ) -> Result<std::collections::HashSet<ocx_oci::PinnedPackageRef>, PackageErrorKind> {
     let (fs, index) = (mgr.file_structure(), mgr.index());
     let metadata = super::common::load_config_metadata(index, &resolved.pinned, &resolved.final_manifest).await?;
-    let config_digest = super::common::config_blob_digest(&resolved.final_manifest)?;
-    let (_, network) = super::common::walk_closure_nodes_with_origins(
+    let config_digest = super::closure::config_blob_digest(&resolved.final_manifest)?;
+    let (_, network) = super::closure::walk_closure_nodes_with_origins(
         fs,
         index,
         false,

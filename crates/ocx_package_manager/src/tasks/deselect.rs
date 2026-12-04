@@ -20,7 +20,7 @@ impl PackageManager {
         let current_path = self.file_structure().symlinks.current(package);
 
         // Named, not `_`: the per-repo `.select.lock` must span the teardown or a concurrent select races it.
-        let _locks = super::common::acquire_selection_locks(self.file_structure(), package).await?;
+        let _locks = super::selection::acquire_selection_locks(self.file_structure(), package).await?;
 
         let removed_current = if ocx_util::fs::symlink::is_link(&current_path) {
             rm.unlink(&current_path)

@@ -12,8 +12,8 @@ use ocx_package::metadata::BinaryName;
 use ocx_project::lazy::LazyReport;
 
 use super::super::PackageManager;
-use super::common;
 use super::toolchain_names::{NotEnumerablePolicy, exposed_names};
+use super::{closure, common};
 
 impl PackageManager {
     /// The interface names the package's metadata declares: the exposed-name algebra [`PackageManager::prepare_lazy`]
@@ -103,8 +103,8 @@ async fn declared_names(
 ) -> Result<BTreeSet<BinaryName>, PackageErrorKind> {
     let resolved = view.resolve(package.as_identifier(), platform.clone()).await?;
     let metadata = common::load_config_metadata(view.index(), &resolved.pinned, &resolved.final_manifest).await?;
-    let config_digest = common::config_blob_digest(&resolved.final_manifest)?;
-    let nodes = common::walk_closure_nodes(
+    let config_digest = closure::config_blob_digest(&resolved.final_manifest)?;
+    let nodes = closure::walk_closure_nodes(
         view.file_structure(),
         view.index(),
         true,

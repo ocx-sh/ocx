@@ -5,7 +5,7 @@ use crate::error::PackageError;
 use ocx_package::install_info::InstallInfo;
 
 use super::super::PackageManager;
-use super::common::WireSelectionOutcome;
+use super::selection::WireSelectionOutcome;
 
 impl PackageManager {
     /// Selects (sets the `current` symlink for) multiple packages, preserving input order.
@@ -26,7 +26,7 @@ impl PackageManager {
         let mut errors: Vec<PackageError> = Vec::new();
 
         for (package, info) in packages.iter().zip(infos) {
-            match super::common::wire_selection(self.file_structure(), package, &info, false, true).await {
+            match super::selection::wire_selection(self.file_structure(), package, &info, false, true).await {
                 Ok(outcome) => results.push((info, outcome)),
                 Err(kind) => errors.push(PackageError::new(package.clone(), kind)),
             }
