@@ -235,7 +235,7 @@ impl Leaf {
                     ]
                 },
             ),
-            Self::LauncherExec => (1, &[Passthrough]),
+            Self::LauncherExec => (2, &[Passthrough]),
             Self::LauncherShim => (1, &[Passthrough]),
             Self::Lock => (1, const { &[OutputMode::report::<data::lock::LockReport>()] }),
             Self::Login => (1, const { &[OutputMode::report::<data::login::LoginResult>()] }),

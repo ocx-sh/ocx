@@ -4106,7 +4106,7 @@
               "launcher",
               "exec"
             ],
-            "version": 1,
+            "version": 2,
             "summary": "Execute an installed package entrypoint from a generated launcher",
             "hidden": false,
             "external_subcommands": false,
