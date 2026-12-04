@@ -1156,7 +1156,7 @@ def _crates_owning_the_shim_blob() -> set[str]:
 
 
 def test_the_shim_gate_names_every_crate_that_owns_the_blob() -> None:
-    """`build-windows-shims.yml`'s gate must select the crate holding the blob.
+    """`launcher-build.yml`'s gate must select the crate holding the blob.
 
     Derived, because the hand-written `-p` list is what went wrong: WP-27 moved
     `shim.rs` and its fifteen tests from `ocx_lib` into `ocx_store` and
@@ -1175,7 +1175,7 @@ def test_the_shim_gate_names_every_crate_that_owns_the_blob() -> None:
         "nothing, which is not the same as the gate being correct"
     )
 
-    workflow = ROOT / ".github" / "workflows" / "build-windows-shims.yml"
+    workflow = ROOT / ".github" / "workflows" / "launcher-build.yml"
     runs = [
         str(step.get("run", ""))
         for job in (_load(workflow).get("jobs") or {}).values()
@@ -2860,7 +2860,7 @@ ACCEPTANCE = WORKFLOW_DIR / "acceptance.yml"
 CROSS = WORKFLOW_DIR / "cross.yml"
 SHELL_ACTIVATION_DEEP = WORKFLOW_DIR / "shell-activation-deep.yml"
 LAUNCHER_BLOBS = WORKFLOW_DIR / "launcher-blobs.yml"
-SHIM_BUILD = WORKFLOW_DIR / "build-windows-shims.yml"
+SHIM_BUILD = WORKFLOW_DIR / "launcher-build.yml"
 SHIM_BLOB_DIR = ROOT / "crates" / "ocx_store" / "src" / "shims"
 REUSABLE_REPO_WORKFLOWS = (BASIC_REPO, DEEP_REPO, ACCEPTANCE, CROSS)
 

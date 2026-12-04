@@ -5,7 +5,7 @@
 
     python3 scripts/shim_inputs.py [--root DIR] (--print | --check)
 
-The blobs are not byte-reproducible, so freshness is judged on inputs. `build-windows-shims.yml` already reds
+The blobs are not byte-reproducible, so freshness is judged on inputs. `launcher-build.yml` already reds
 a blob older than the last change under `crates/ocx_shim/` or `crates/ocx_launch/`; this covers the rest:
 the toolchain file, the `shim` profile and the `release` profile it inherits, `.cargo/config.toml` (all but
 `build.jobs`), the workspace entries of the launcher's direct dependencies, the packages its lock closure
@@ -29,7 +29,7 @@ import tomllib
 from pathlib import Path
 
 RECORDED = Path("crates/ocx_store/src/shim_inputs.sha256")
-WORKFLOW = Path(".github/workflows/build-windows-shims.yml")
+WORKFLOW = Path(".github/workflows/launcher-build.yml")
 TASKFILE = Path("taskfiles/rust.taskfile.yml")
 CARGO_CONFIG = Path(".cargo/config.toml")
 LAUNCHER_CRATES = ("ocx_shim", "ocx_launch")
