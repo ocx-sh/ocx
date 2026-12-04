@@ -12,7 +12,7 @@ use crate::composer;
 use crate::error::PackageErrorKind;
 use ocx_package::metadata::{Binaries, BinaryName, Entrypoints};
 
-use super::common::ClosureNode;
+use super::closure::ClosureNode;
 use super::inspect;
 
 /// The interface surface: a shim or rendered launcher is consumer-facing, never the private view.

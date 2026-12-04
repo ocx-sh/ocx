@@ -6,6 +6,7 @@
 pub(crate) mod attest;
 pub(crate) mod auto_verify;
 pub(crate) mod clean;
+pub(crate) mod closure;
 pub(crate) mod common;
 pub(crate) mod deselect;
 // `pub`: the request and report vocabulary `ocx_cli` names.
@@ -37,6 +38,7 @@ pub(crate) mod resolve;
 pub(crate) mod resolve_subject;
 pub(crate) mod sbom;
 pub(crate) mod select;
+pub(crate) mod selection;
 // `pub`: the CLI's chain walk registers `RoundsError`, and `ocx_cli` calls `signer_rounds`.
 pub mod sign;
 pub mod signer_rounds;

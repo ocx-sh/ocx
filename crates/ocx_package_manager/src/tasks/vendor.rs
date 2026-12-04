@@ -27,7 +27,7 @@ use ocx_project::{SelectedTool, ToolSource, resolve_selected_tools};
 use ocx_store::file_structure::{PackageKey, StagedTree, VendorLayout, normalise_written_file};
 use ocx_util::fs::{EmptyOrAbsentError, ensure_empty_or_absent};
 
-use super::common::ClosureNode;
+use super::closure::ClosureNode;
 use super::inspect::{InspectOptions, InspectResult};
 use super::pull::{SetupGroups, VendorTarget, setup_vendored};
 use super::toolchain_names::{NotEnumerablePolicy, exposed_names, fold_case_insensitive, is_record_name};

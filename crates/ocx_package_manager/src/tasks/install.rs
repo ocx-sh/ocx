@@ -134,7 +134,7 @@ async fn create_install_symlinks(
     candidate: bool,
     select: bool,
 ) -> Result<(), PackageErrorKind> {
-    let outcome = super::common::wire_selection(mgr.file_structure(), package, info, candidate, select).await?;
+    let outcome = super::selection::wire_selection(mgr.file_structure(), package, info, candidate, select).await?;
     // Not on `candidate` alone: a foreign-platform install writes no candidate link.
     if outcome.candidate.is_some()
         && let Some(log) = mgr.activity_log()

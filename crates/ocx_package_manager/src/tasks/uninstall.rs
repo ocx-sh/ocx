@@ -181,7 +181,7 @@ async fn uninstall_symlinks(
 
     if deselect {
         // Held for the whole teardown, as in tasks/deselect.rs, or a concurrent select races the unlink.
-        let _locks = super::common::acquire_selection_locks(fs, package).await?;
+        let _locks = super::selection::acquire_selection_locks(fs, package).await?;
 
         let current_path = fs.symlinks.current(package);
 

@@ -435,7 +435,7 @@ pub use mutate::{MutationOutcome, ToolchainRender, default_group_roots, skipped_
 pub use tasks::attest::{AttestOptions, AttestReport};
 pub use tasks::auto_verify::{AutoVerify, AutoVerifyInput, ReferrerSource};
 pub use tasks::clean::{CleanResult, CleanedObject};
-pub use tasks::common::{ClosureEdge, ClosureEnvVar, ClosureNode, WireSelectionOutcome};
+pub use tasks::closure::{ClosureEdge, ClosureEnvVar, ClosureNode};
 pub use tasks::export::{
     ExportOutcome, ExportPlatformStatus, ExportRequest, ExportedPackage, ExportedPlatform, LockPin,
 };
@@ -452,6 +452,7 @@ pub use tasks::patch_discovery::PatchDiscoveryMode;
 pub use tasks::patch_publish::PatchPublishReport;
 pub use tasks::patch_sync::PatchSyncReport;
 pub use tasks::purge::{PurgeUnrooted, RootSet};
+pub use tasks::selection::WireSelectionOutcome;
 // The request/report vocabulary `ocx_cli` needs to spell a `render_toolchain`
 // call; without it `PackageManager::render_toolchain` is unreachable from
 // outside the crate.
