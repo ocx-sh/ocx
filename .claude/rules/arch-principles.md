@@ -249,7 +249,7 @@ No dedicated subsystem rule; serve multiple subsystems. Each row names its crate
 | Hardlink file (dedup layer into package) | `hardlink::create` / `update` | `crates/ocx_store/src/hardlink.rs` |
 | Create / update / probe symlink (cross-platform, junction-aware) | `ocx_util::fs::symlink::create` / `update` / `remove` / `is_link` | `crates/ocx_util/src/fs/symlink.rs` |
 | Assemble a layer's content tree into a package (hardlinks + symlinks); layout-aware entrypoint applies per-layer strip + output prefix before the overlap merge | `file_structure::assemble_from_layer(s)` / `assemble_from_layers_with_layouts` + `LayerPlacement` | `file_structure/assemble.rs` |
-| Boolean-like env string (`true/1/yes/on`) | `ocx_util::boolean_string::BooleanString` | `ocx_util/src/boolean_string.rs` |
+| Boolean-like env string (`true/1/yes/on`) | `ocx_env::BooleanString` | `ocx_env/src/boolean.rs` |
 | Forward child `ExitStatus` to process `ExitCode` (Unix passthrough, Windows saturate) | `ocx_util::child_process::propagate_exit_code` | `ocx_util/src/child_process.rs` |
 | Move-to-front dedup of a `PATH`-style value (drop empties + existing occurrence, prepend; `OsStr`-native via `std::env::split_paths`) | `ocx_launch::move_to_front` | `ocx_launch/src/lib.rs` |
 | Remove one segment from a `PATH`-style value (inverse of `move_to_front`, same quote-strip/case-fold precondition as the emitted shell arms) | `ocx_launch::remove_segment` | `ocx_launch/src/lib.rs` |
