@@ -486,8 +486,9 @@ tasks:
       # The docs site's node tests (plugins, scripts; tests/ skip without dist).
       - task: website:test
       # `website:lint:links` is not here: it reads the built site, so it runs in
-      # the deploy-docs build job (`task website:check`, also by hand after
-      # `task website:build`), not in the parallel leg.
+      # the docs tier (`task ci:docs`) and the deploy-docs build job (`task
+      # website:check`, also by hand after `task website:build`), not in the
+      # parallel leg.
       # The one Bazel gate that loads no graph: `bazel --version` against
       # `.bazelversion`, plus the `rust-toolchain.toml` ↔ `MODULE.bazel` twin.
       # The other five are sequential and live in phase 2, behind the step

@@ -47,7 +47,7 @@ task website:build              # Full build -> website/dist/{docs,schemas}
 task website:lint:links         # lychee over dist (offline); run after website:build
 task website:check:budget       # per-page gzip / DOM budget over dist/docs
 task website:test               # node tests needing no built site (plugins/, scripts/); part of task verify
-task website:check              # lint:links + built-site tests/ (WEBSITE_REQUIRE_DIST=1) over a built dist; deploy-docs runs it before upload
+task website:check              # lint:links + built-site tests/ (WEBSITE_REQUIRE_DIST=1) over a built dist; `ci:docs` runs it on every pull request, deploy-docs before upload
 task website:reference:generate # rewrite the five generated reference pages from ocx_schema
 task website:reference:check    # fail when a committed generated reference page drifts
 ```

@@ -89,12 +89,15 @@ tasks:
       - task: :website:reference:check
 
   docs:
-    desc: 'Docs tier: build the website and gate the built pages on their Lighthouse budgets'
+    desc: 'Docs tier: build the website, check its links and old URLs, and gate the built pages on their Lighthouse budgets'
     # The build generates the schemas through Bazel and the SBOM through cargo, so it needs the submodules too.
     # Lighthouse needs a Chrome: CHROME_PATH, CHROME_BIN (the runner images set it) or the Playwright one.
     cmds:
       - task: :git:submodules
       - task: :website:build
+      # Links, old URLs and the built-site tests: a pull request that drops an anchor `old-urls.txt` lists
+      # reds here, not in deploy-docs after the merge.
+      - task: :website:check
       # ponytail: audits only the 74 pages that met every budget on the 2026-12-04 full build with theme 0.6.0
       # (of 120 built pages, redirect stubs excluded). The rest miss the DOM budget (more than 900 elements);
       # HTML bytes no longer decide it (ceiling: lighthouse.budgets.mjs). A page joins once it passes;
