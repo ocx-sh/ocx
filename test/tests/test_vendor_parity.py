@@ -735,6 +735,21 @@ def test_entry_point_command_found_nowhere_exits_65_under_both(
     assert "ocx-no-such-host-program" in via_exec.stderr
 
 
+@posix_only
+@pytest.mark.parametrize("command", ["./no/such/cmd", "/ocx-no-such-dir/cmd"])
+def test_exec_path_naming_no_file_exits_65(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, command: str
+) -> None:
+    # An entry point names its command by slug, so only `ocx exec` can be given a path.
+    pkg = _host_command_package(ocx, unique_repo, tmp_path / "pkg")
+    project, _ = _vendored(ocx, tmp_path, {"tool": pkg})
+
+    result = _exec(ocx, project, command)
+
+    assert result.returncode == EXIT_DATA, result.stderr
+    assert "cmd" in result.stderr, result.stderr
+
+
 def _entry_probe_package(ocx: OcxRunner, repo: str, tmp_path: Path) -> PackageInfo:
     """`printpath` (entry point and binary, prints its `PATH`) and `looper` (an entry point with no `bin/looper`)."""
 

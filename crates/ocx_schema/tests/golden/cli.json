@@ -11138,7 +11138,7 @@
               "package",
               "exec"
             ],
-            "version": 1,
+            "version": 2,
             "summary": "Runs installed packages",
             "hidden": false,
             "external_subcommands": false,
@@ -12848,7 +12848,7 @@
         "path": [
           "exec"
         ],
-        "version": 1,
+        "version": 2,
         "summary": "Run a command with the composed environment from the project toolchain",
         "hidden": false,
         "external_subcommands": false,

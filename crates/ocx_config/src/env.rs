@@ -129,12 +129,13 @@ impl Env {
 
     /// Resolve a command name through this env's `PATH` and, on Windows, its own `PATHEXT`.
     ///
-    /// A path-bearing `command` falls back to the bare value on a miss; a bare name never does,
-    /// or `execvp` repeats the lookup on the ambient `PATH`. Never logs a miss, or callers print it twice.
+    /// A path-bearing `command` naming an existing file that is not executable is returned as given, and the start
+    /// names the failure; a path naming no file is a miss, as a bare name is. Never logs a miss, or callers print it
+    /// twice.
     ///
     /// # Errors
     ///
-    /// [`CommandResolutionError::NotFound`] for a bare name no `PATH` directory provides;
+    /// [`CommandResolutionError::NotFound`] for a bare name no `PATH` directory provides or a path naming no file;
     /// [`CommandResolutionError::TrampolineRefused`] when the answer is an ocx launcher trampoline.
     pub fn resolve_command(&self, command: impl AsRef<OsStr>) -> Result<PathBuf, CommandResolutionError> {
         self.resolve_command_in(command.as_ref(), &[])
@@ -165,12 +166,9 @@ impl Env {
         }
 
         // Safe outside the gate: `execvp` does no `PATH` search for a path, and a real trampoline resolved above.
-        if command_is_path(command) {
-            // `{:?}`: the command is untrusted, and a raw newline forges a log line (CWE-117).
-            log::warn!(
-                "Could not resolve {:?} via PATH, falling back to OS lookup.",
-                command.to_string_lossy()
-            );
+        // Only an existing file starts as given, so a start failure names its own cause (not executable); a path
+        // naming no file is a miss, as a bare name is.
+        if command_is_path(command) && std::fs::symlink_metadata(cwd.join(command)).is_ok() {
             return Ok(PathBuf::from(command));
         }
 
@@ -1202,16 +1200,18 @@ mod tests {
         );
     }
 
-    /// A **path-bearing** command keeps today's behaviour — including
-    /// the fall-through when the lookup misses. Only the bare-name arm changed.
+    /// A **path-bearing** command naming a file that exists is handed to the OS as given, so a start failure names
+    /// its own cause; one naming no file is `NotFound` (exit 65), as a bare name is.
     ///
     /// Every fixture is absolute or a name that cannot exist, so the answer
     /// does not depend on the process working directory.
     #[cfg(unix)]
     #[test]
-    fn resolve_command_keeps_todays_behaviour_for_a_path_bearing_command() {
+    fn resolve_command_refuses_a_path_naming_no_file_and_hands_an_existing_one_back() {
         let dir = tempfile::tempdir().unwrap();
         let tool = write_binary(dir.path(), "tool", 0o755);
+        let plain = dir.path().join("plain");
+        std::fs::write(&plain, "x").unwrap();
 
         let mut env = Env::clean();
         env.set("PATH", "");
@@ -1221,18 +1221,14 @@ mod tests {
             .expect("an absolute path names a file directly");
         assert!(same_file(&resolved, &tool), "an absolute path resolves to itself");
 
-        // The lookup misses, and a path-bearing value is still handed to the OS
-        // rather than refused: `execvp` performs no PATH search for it, so
-        // there is no ambient escape to close.
-        for bearing in ["./__ocx_wp2_missing__", "..", "/nonexistent/__ocx_wp2_missing__"] {
-            let resolved = env
+        // Present but not executable: the start, not the lookup, names the failure.
+        assert_eq!(env.resolve_command(&plain).unwrap(), plain);
+
+        for bearing in ["./__ocx_wp2_missing__", "/nonexistent/__ocx_wp2_missing__"] {
+            let error = env
                 .resolve_command(bearing)
-                .unwrap_or_else(|error| panic!("'{bearing}' must fall through, got {error:?}"));
-            assert_eq!(
-                resolved,
-                PathBuf::from(bearing),
-                "a path-bearing miss is handed to the OS unchanged"
-            );
+                .expect_err("a path naming no file is a miss");
+            assert!(matches!(error, CommandResolutionError::NotFound { .. }), "{error:?}");
         }
     }
 
