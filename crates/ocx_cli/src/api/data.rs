@@ -102,15 +102,16 @@ pub(crate) fn sanitize_error_chain(error: &dyn std::error::Error) -> String {
 /// Apply at the print site: `tracing-subscriber` escapes too little and a bare `eprintln!` bypasses
 /// the `main.rs` boundary. Routed sites: `adr_servable_index_snapshot.md` § Rationale from code: ocx_cli.
 pub fn sanitize_for_terminal(raw: &str) -> String {
-    // `is_control` covers `Cc` only: dropping either `Cf` filter lets a bidi override reorder a
-    // name or a zero-width char make it pixel-identical to one a reader approved.
+    // `is_control` covers `Cc` only: the shared predicate adds the `Cf` set, or a bidi override
+    // reorders a name or a zero-width char makes it pixel-identical to one a reader approved.
     raw.chars()
-        .filter(|c| !c.is_control() && !is_bidi_control(*c) && !is_zero_width(*c))
+        .filter(|c| !ocx_util::string_ext::is_terminal_hazard(*c))
         .collect()
 }
 
 /// The `Bidi_Control=Yes` codepoints, which [`char::is_control`] misses (`Cf`); each re-orders
 /// the glyphs after it (Trojan Source, CVE-2021-42574).
+#[cfg(test)]
 pub(crate) fn is_bidi_control(c: char) -> bool {
     matches!(
         c,
@@ -120,6 +121,7 @@ pub(crate) fn is_bidi_control(c: char) -> bool {
 
 /// The zero-width space, non-joiner and joiner, plus the BOM: `Cf`, so [`char::is_control`]
 /// misses them, and they render as nothing. Stripping U+200D breaks emoji ZWJ sequences on purpose.
+#[cfg(test)]
 pub(crate) fn is_zero_width(c: char) -> bool {
     matches!(c, '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}')
 }
@@ -130,6 +132,12 @@ mod tests {
 
     fn id(spec: &str) -> PackageRef {
         PackageRef::parse_with_default_registry(spec, "ocx.sh").unwrap()
+    }
+
+    #[test]
+    fn sanitize_strips_word_joiner_family() {
+        // The old CLI set ended at U+200D/U+FEFF and let U+2060..U+2064 through.
+        assert_eq!(sanitize_for_terminal("a\u{2060}b\u{2064}c"), "abc");
     }
 
     #[test]
