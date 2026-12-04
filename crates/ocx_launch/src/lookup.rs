@@ -158,13 +158,22 @@ impl Sys for NoPathext {
 
 /// True unless `command` is exactly one normal path component; `Path::join` discards its base for a rooted or
 /// prefixed value, so a looser test (a separator check misses `C:tool`) stats outside every directory.
-#[cfg(windows)]
-fn command_is_path(command: &OsStr) -> bool {
+pub fn command_is_path(command: &OsStr) -> bool {
     let mut components = Path::new(command).components();
     !matches!(
         (components.next(), components.next()),
         (Some(std::path::Component::Normal(_)), None)
     )
+}
+
+/// Whether a regular file's mode carries an execute bit.
+///
+/// Callers filter to `is_file()` first: a directory's `x` bit means traversable.
+#[cfg(unix)]
+#[must_use]
+pub fn has_execute_bit(metadata: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    metadata.permissions().mode() & 0o111 != 0
 }
 
 /// The extensions a Windows lookup tries, from a `PATHEXT` value (the default list when absent).
@@ -234,7 +243,7 @@ pub fn sibling_record_kind(candidate: &Path) -> Option<LaunchKind> {
 /// At most `limit` bytes of a regular file; `None` for anything else or on any error.
 ///
 /// `O_NONBLOCK` keeps an open of a FIFO from waiting for a writer on the path every `exec` takes.
-fn read_regular_prefix(path: &Path, limit: u64) -> Option<Vec<u8>> {
+pub fn read_regular_prefix(path: &Path, limit: u64) -> Option<Vec<u8>> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -254,6 +263,37 @@ fn read_regular_prefix(path: &Path, limit: u64) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only a lone bare name may be joined onto a package directory.
+    ///
+    /// The package scan does `dir.join(command)`, and `join` with anything
+    /// carrying its own root or prefix *replaces* the base — so a name that is
+    /// not exactly one normal component would stat outside every package
+    /// directory and be reported as a copy the package ships (CWE-22 class).
+    /// `C:tool` is the Windows form that a separator test cannot see: it has
+    /// no separator at all, yet `join` keeps only the drive.
+    #[test]
+    fn command_is_path_admits_only_a_single_normal_component() {
+        for bare in ["tool", "tool.exe", "tool-1.2"] {
+            assert!(
+                !command_is_path(OsStr::new(bare)),
+                "'{bare}' is a lone bare name and must be package-scanned"
+            );
+        }
+        for bearing in ["..", "a/b", "./tool", "/abs/tool", ""] {
+            assert!(
+                command_is_path(OsStr::new(bearing)),
+                "'{bearing}' must delegate to resolve_command, never be joined onto a package dir"
+            );
+        }
+        #[cfg(windows)]
+        for bearing in ["C:tool", "C:\\tool", "\\\\server\\share\\tool"] {
+            assert!(
+                command_is_path(OsStr::new(bearing)),
+                "'{bearing}' carries a drive/prefix that would replace the package dir on join"
+            );
+        }
+    }
 
     #[test]
     fn the_sibling_record_kind_is_read_once_for_every_kind() {

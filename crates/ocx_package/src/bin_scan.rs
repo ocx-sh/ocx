@@ -240,12 +240,9 @@ fn windows_claim_name(file_name: &str) -> Option<&str> {
 }
 
 /// Whether a regular file's mode carries an execute bit; always `false` where the host has no such bit.
-// Duplicated by `ocx_config::env`'s `executable_verdict`: change the bit test in both.
 #[cfg(unix)]
 pub fn unix_is_executable(metadata: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    // Callers filter to `is_file()` first: a directory's `x` bit means traversable.
-    metadata.permissions().mode() & 0o111 != 0
+    ocx_launch::lookup::has_execute_bit(metadata)
 }
 
 // ponytail: no host API for the exec bit on a non-Unix build, so every

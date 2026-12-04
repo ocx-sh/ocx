@@ -168,7 +168,7 @@ impl Env {
         // Safe outside the gate: `execvp` does no `PATH` search for a path, and a real trampoline resolved above.
         // Only an existing file starts as given, so a start failure names its own cause (not executable); a path
         // naming no file is a miss, as a bare name is.
-        if command_is_path(command) && std::fs::symlink_metadata(cwd.join(command)).is_ok() {
+        if ocx_launch::lookup::command_is_path(command) && std::fs::symlink_metadata(cwd.join(command)).is_ok() {
             return Ok(PathBuf::from(command));
         }
 
@@ -252,7 +252,7 @@ impl Env {
 
     /// The package-first lookup both public callers share; a total miss is [`CommandResolutionError::NotFound`].
     fn resolve_packaged_first(&self, command: &OsStr) -> Result<PathBuf, CommandResolutionError> {
-        if command_is_path(command) {
+        if ocx_launch::lookup::command_is_path(command) {
             return self.resolve_command(command);
         }
 
@@ -332,26 +332,16 @@ impl Env {
 
 pub use ocx_launch::lookup::pathext_extensions;
 
-/// True unless `command` is exactly one [`Component::Normal`](std::path::Component).
-///
-/// `Path::join` discards the base for a rooted or prefixed value, so a looser test (a separator
-/// check misses `C:tool`) stats outside every package directory.
-fn command_is_path(command: &OsStr) -> bool {
-    let mut components = std::path::Path::new(command).components();
-    !matches!(
-        (components.next(), components.next()),
-        (Some(std::path::Component::Normal(_)), None)
-    )
-}
-
 /// `Ok(())` when the candidate can be executed, else `Err(mode)` with its permission bits.
-// ponytail: 3-line POSIX bit test kept local: the verdict also needs the raw mode for `Err`
+// The raw mode is read here too, only to fill `Err`; the bit test is `ocx_launch`'s.
 #[cfg(unix)]
 fn executable_verdict(metadata: &std::fs::Metadata) -> Result<(), u32> {
     use std::os::unix::fs::PermissionsExt;
-    // Checks the bit only; correct because the caller already filtered to `is_file()`.
-    let mode = metadata.permissions().mode();
-    if mode & 0o111 != 0 { Ok(()) } else { Err(mode & 0o7777) }
+    if ocx_launch::lookup::has_execute_bit(metadata) {
+        Ok(())
+    } else {
+        Err(metadata.permissions().mode() & 0o7777)
+    }
 }
 
 /// Non-Unix: a candidate matched a PATHEXT extension, so it is executable.
@@ -457,31 +447,10 @@ pub fn is_ocx_trampoline(path: &std::path::Path) -> bool {
         || (cfg!(not(windows)) && marker_signal(path))
 }
 
-/// At most `limit` bytes of a regular file; `None` for anything else or on any error.
-/// `O_NONBLOCK` keeps an open of a FIFO from waiting for a writer on the path that runs before every `exec`.
-fn read_regular_prefix(path: &std::path::Path, limit: u64) -> Option<Vec<u8>> {
-    use std::io::Read as _;
-
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.custom_flags(libc::O_NONBLOCK);
-    }
-    let file = options.open(path).ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    file.take(limit).read_to_end(&mut bytes).ok()?;
-    Some(bytes)
-}
-
 /// [`TRAMPOLINE_MARKER`] as line two of the probed prefix, for scripts an older ocx wrote.
 fn marker_signal(path: &std::path::Path) -> bool {
     // A prefix read, never `read_bounded`, which errors past its cap and so disarms deep checkouts.
-    let Some(prefix) = read_regular_prefix(path, TRAMPOLINE_PROBE_BYTES as u64) else {
+    let Some(prefix) = ocx_launch::lookup::read_regular_prefix(path, TRAMPOLINE_PROBE_BYTES as u64) else {
         return false;
     };
     // Line two matched whole, never anywhere, or a baked path spelling the marker refuses an ordinary launcher.
@@ -963,37 +932,6 @@ mod tests {
         match (dunce::canonicalize(left), dunce::canonicalize(right)) {
             (Ok(l), Ok(r)) => l == r,
             _ => left == right,
-        }
-    }
-
-    /// Only a lone bare name may be joined onto a package directory.
-    ///
-    /// The package scan does `dir.join(command)`, and `join` with anything
-    /// carrying its own root or prefix *replaces* the base — so a name that is
-    /// not exactly one normal component would stat outside every package
-    /// directory and be reported as a copy the package ships (CWE-22 class).
-    /// `C:tool` is the Windows form that a separator test cannot see: it has
-    /// no separator at all, yet `join` keeps only the drive.
-    #[test]
-    fn command_is_path_admits_only_a_single_normal_component() {
-        for bare in ["tool", "tool.exe", "tool-1.2"] {
-            assert!(
-                !command_is_path(OsStr::new(bare)),
-                "'{bare}' is a lone bare name and must be package-scanned"
-            );
-        }
-        for bearing in ["..", "a/b", "./tool", "/abs/tool", ""] {
-            assert!(
-                command_is_path(OsStr::new(bearing)),
-                "'{bearing}' must delegate to resolve_command, never be joined onto a package dir"
-            );
-        }
-        #[cfg(windows)]
-        for bearing in ["C:tool", "C:\\tool", "\\\\server\\share\\tool"] {
-            assert!(
-                command_is_path(OsStr::new(bearing)),
-                "'{bearing}' carries a drive/prefix that would replace the package dir on join"
-            );
         }
     }
 

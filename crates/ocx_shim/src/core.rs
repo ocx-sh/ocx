@@ -4,8 +4,9 @@
 //! Pure shim logic, split from the Win32 calls in [`crate::run`] so the Linux CI host can unit-test it.
 
 use super::ShimError;
-use super::direct::{fold, refuse, separators};
+use super::direct::{refuse, separators};
 use ocx_launch::launch::{LaunchRecord, ToolchainTier, is_batch_target, is_fully_qualified, record_path_for};
+use ocx_launch::path_element_norm;
 use std::ffi::{OsStr, OsString};
 
 /// Derives the entrypoint stem: the module path's file name with exactly one trailing `.exe` stripped
@@ -313,7 +314,7 @@ pub(super) fn program_source(inputs: &ProgramInputs<'_>) -> ProgramSource {
 
 /// `directory` for a lexical comparison: no trailing separator, and on Windows ASCII case and `\` folded.
 fn comparable_directory(directory: &str, windows: bool) -> String {
-    fold(directory.trim_end_matches(separators(windows)), windows)
+    path_element_norm(directory.trim_end_matches(separators(windows)), windows)
 }
 
 /// The first `ocx` on `inputs.path` that is not the launcher's own directory and not another launcher.

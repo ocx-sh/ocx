@@ -14,7 +14,7 @@ use ocx_launch::launch::{
 };
 use ocx_launch::lookup::{LookupInput, resolve_command, sibling_record_kind};
 use ocx_launch::template::{Key, Segment, render_path, scan};
-use ocx_launch::{ApplyKind, KeyFold, apply_one, entrypoints_path};
+use ocx_launch::{ApplyKind, KeyFold, apply_one, entrypoints_path, path_element_norm};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
@@ -316,22 +316,13 @@ pub(super) fn split_file_name(path: &str, windows: bool) -> (&str, &str) {
     }
 }
 
-/// Folds a path for a lexical comparison: on Windows ASCII case and `\` fold, on Unix nothing does.
-pub(super) fn fold(text: &str, windows: bool) -> String {
-    if windows {
-        text.to_ascii_lowercase().replace('\\', "/")
-    } else {
-        text.to_string()
-    }
-}
-
 /// Candidate (a): the started path minus `.exe`, when it ends with `/<self>`; the prefix is the root.
 fn own_root(started: &str, self_path: &str, windows: bool) -> Option<String> {
     let stripped = strip_exe(started);
     let at = stripped.len().checked_sub(self_path.len() + 1)?;
     let tail = stripped.get(at..)?;
     let rest = tail.strip_prefix(separators(windows))?;
-    if fold(rest, windows) != fold(self_path, windows) {
+    if path_element_norm(rest, windows) != path_element_norm(self_path, windows) {
         return None;
     }
     let prefix = &stripped[..at];
@@ -368,11 +359,13 @@ fn environment_runfiles_roots(started: &str, context: &LookupContext<'_>, fs: &d
         return Vec::new();
     };
     let directory = absolutize(runfiles_dir, context.cwd, context.windows);
+    // `path_element_norm` folds `/` to `\` on Windows, so the prefix separator must match.
     let prefix = format!(
-        "{}/",
-        fold(&directory, context.windows).trim_end_matches(separators(context.windows))
+        "{}{}",
+        path_element_norm(&directory, context.windows).trim_end_matches(separators(context.windows)),
+        if context.windows { '\\' } else { '/' }
     );
-    if !fold(started, context.windows).starts_with(&prefix) {
+    if !path_element_norm(started, context.windows).starts_with(&prefix) {
         return Vec::new();
     }
     entry_roots(&directory, context.windows, fs)
@@ -491,7 +484,7 @@ fn manifest_root_bytes(key: &[u8], target: &[u8], suffix: &[u8], windows: bool) 
 /// Whether the manifest `target` is the started path (ASCII case and separators folded on Windows).
 fn lists_started_path(target: &[u8], started: &str, windows: bool) -> bool {
     if windows {
-        fold(&String::from_utf8_lossy(target), true) == fold(started, true)
+        path_element_norm(&String::from_utf8_lossy(target), true) == path_element_norm(started, true)
     } else {
         target == started.as_bytes()
     }
@@ -603,7 +596,7 @@ fn manifest_sources(started: &str, context: &LookupContext<'_>) -> Vec<(String, 
     .chain(context.manifest_file.map(|path| (path.to_string(), true)));
     let mut resolved: Vec<String> = Vec::new();
     for (path, needs_listing) in named {
-        let key = fold(&absolutize(&path, context.cwd, windows), windows);
+        let key = path_element_norm(&absolutize(&path, context.cwd, windows), windows);
         if !resolved.contains(&key) {
             resolved.push(key);
             sources.push((path, needs_listing));
@@ -1026,10 +1019,9 @@ pub(super) fn resolve_program(
     }
     // The record, not the file identity: hard-linked launcher copies share one inode but each has its own record.
     let own_record = candidate_record_path(&located.root, &located.sidecar.self_path, windows);
-    if found
-        .to_str()
-        .is_some_and(|found| fold(&record_path_for(found, windows), windows) == fold(&own_record, windows))
-    {
+    if found.to_str().is_some_and(|found| {
+        path_element_norm(&record_path_for(found, windows), windows) == path_element_norm(&own_record, windows)
+    }) {
         return Err(refuse(format!(
             "command {command} resolves to this launcher's own file {}; it would start itself without end",
             found.display()
@@ -1129,8 +1121,8 @@ impl LookupFs for RealFs {
 
     #[cfg(unix)]
     fn is_executable_file(&self, path: &str) -> bool {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+        std::fs::metadata(path)
+            .is_ok_and(|metadata| metadata.is_file() && ocx_launch::lookup::has_execute_bit(&metadata))
     }
 
     #[cfg(unix)]
@@ -2238,6 +2230,24 @@ mod tests {
             .with_file(&format!("/runfiles/tree/{SELF_PATH}.launch"), &bytes);
         let located = direct(locate("/runfiles/_main/tool", &unix(Some("/runfiles")), &fs).unwrap());
         assert_eq!(located.root, "/runfiles/tree");
+    }
+
+    /// On Windows the started path and `RUNFILES_DIR` match under case and separator folding, so the folded prefix ends in `\`.
+    #[test]
+    fn v59_a_windows_started_path_under_the_runfiles_dir_matches_across_case_and_separators() {
+        let bytes = sidecar_json(ARCH_A, SELF_PATH);
+        let fs = FakeFs::default()
+            .with_file("C:/Runfiles/_main/tool.launch", &bytes)
+            .with_dir("C:\\runfiles", &["tree"])
+            .with_file(&format!("C:\\runfiles/tree/{SELF_PATH}.launch"), &bytes);
+        let context = LookupContext {
+            cwd: "C:\\work",
+            runfiles_dir: Some("C:\\runfiles"),
+            manifest_file: None,
+            windows: true,
+        };
+        let located = direct(locate("C:/Runfiles/_main/tool.exe", &context, &fs).unwrap());
+        assert_eq!(located.root, "C:\\runfiles/tree");
     }
 
     #[test]
