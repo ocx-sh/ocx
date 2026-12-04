@@ -7,7 +7,12 @@ use crate::media_type::{
     ACCEPTED_MANIFEST_MEDIA_TYPES, MEDIA_TYPE_OCI_IMAGE_INDEX, MEDIA_TYPE_OCI_IMAGE_MANIFEST, MEDIA_TYPE_PACKAGE_V1,
     media_type_from_path,
 };
-use crate::{auth, layer_ref::LayerRef, manifest_builder::ManifestBuilder, tag::InternalTag};
+use crate::{
+    auth,
+    layer_ref::LayerRef,
+    manifest_builder::ManifestBuilder,
+    tag::{InternalTag, MAX_OCI_TAG_LEN, is_valid_oci_tag},
+};
 
 /// Result alias for this tier; re-declared rather than imported from `transport`.
 pub type Result<T> = std::result::Result<T, error::ClientError>;
@@ -21,23 +26,6 @@ use super::{Algorithm, Digest, OciIdentifier, native};
 /// Concurrent layer push/verify bound: each `LayerRef::File` is read whole into
 /// memory, so unbounded fan-out OOMs on multi-GB layers.
 pub const LAYER_PUSH_CONCURRENCY: usize = 4;
-
-/// Maximum OCI tag length per the distribution spec; `push_keep_tag` refuses past
-/// it rather than truncating the digest.
-pub const MAX_OCI_TAG_LEN: usize = 128;
-
-/// Whether `tag` matches the distribution-spec tag grammar `[A-Za-z0-9_][A-Za-z0-9._-]{0,127}`.
-///
-/// A tag is interpolated into `/v2/<name>/manifests/<tag>`, so anything outside the grammar
-/// (`/`, `%`, `?`, `#`) could address a different manifest than the one named.
-pub fn is_valid_oci_tag(tag: &str) -> bool {
-    let mut chars = tag.chars();
-    chars
-        .next()
-        .is_some_and(|first| first.is_ascii_alphanumeric() || first == '_')
-        && tag.len() <= MAX_OCI_TAG_LEN
-        && chars.all(|next| next.is_ascii_alphanumeric() || matches!(next, '.' | '_' | '-'))
-}
 
 /// Hard cap on a registry-served manifest body (CWE-400).
 ///
@@ -883,7 +871,7 @@ impl Client {
     /// a registry-side deletion safety net (`adr_index_indirection.md` § Decision E).
     ///
     /// Returns the tag written, or `None` when the entry is missing or the tag would
-    /// exceed [`MAX_OCI_TAG_LEN`]: a `sha512` digest is skipped, never truncated,
+    /// exceed [`crate::tag::MAX_OCI_TAG_LEN`]: a `sha512` digest is skipped, never truncated,
     /// since truncation collides two digests onto one tag and drops GC protection.
     pub async fn push_keep_tag(
         &self,
@@ -7978,25 +7966,6 @@ mod tests {
                     data.read().probe_calls.is_empty(),
                     "{tag:?}: the probe reached the transport"
                 );
-            }
-        }
-
-        #[test]
-        fn the_oci_tag_grammar_bounds_the_first_character_the_alphabet_and_the_length() {
-            for valid in ["1.0", "_x", "0.5.0-canary_20260101000000", &"a".repeat(MAX_OCI_TAG_LEN)] {
-                assert!(is_valid_oci_tag(valid), "{valid:?}");
-            }
-            for invalid in [
-                "",
-                "-x",
-                ".x",
-                "a+b",
-                "a:b",
-                "a@b",
-                "a/b",
-                &"a".repeat(MAX_OCI_TAG_LEN + 1),
-            ] {
-                assert!(!is_valid_oci_tag(invalid), "{invalid:?}");
             }
         }
 

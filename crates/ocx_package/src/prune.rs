@@ -474,7 +474,7 @@ pub fn parse_tag(value: &str) -> Result<String, PruneError> {
         });
     }
     // The tag is spliced into the DELETE URL; a `/`, `%` or `?` would address another manifest.
-    if !ocx_oci::client::is_valid_oci_tag(value) {
+    if !ocx_oci::tag::is_valid_oci_tag(value) {
         return Err(PruneError::InvalidTag {
             value: value.to_string(),
             reason: "a tag is 1 to 128 of A-Z a-z 0-9 _ . - and starts with a letter, digit or _",
