@@ -127,6 +127,17 @@ pub(super) struct Located {
     pub root: String,
 }
 
+/// What to do about a record `LaunchRecord::decode` refused: a record of a newer schema needs a newer OCX, any other
+/// refusal needs the launcher and its record back from one install.
+fn record_remedy(error: &ocx_launch::launch::RecordError) -> &'static str {
+    match error {
+        ocx_launch::launch::RecordError::SchemaVersion(found) if *found > ocx_launch::launch::SCHEMA_VERSION => {
+            "the record is newer than this launcher: update OCX and regenerate the launcher"
+        }
+        _ => "restore the launcher and its record from the same install",
+    }
+}
+
 pub(super) fn refuse(reason: String) -> ShimError {
     ShimError::DirectRefused { reason }
 }
@@ -685,8 +696,12 @@ pub(super) fn locate_with(
     let image_record = record_path_for(&image, windows);
     let beside_image = read_record(&image_record, fs)?;
     if let Some(raw) = &beside_image {
-        let record = LaunchRecord::decode(raw, windows)
-            .map_err(|err| refuse(format!("malformed launch record {image_record}: {err}; restore the launcher and its record from the same install")))?;
+        let record = LaunchRecord::decode(raw, windows).map_err(|err| {
+            refuse(format!(
+                "malformed launch record {image_record}: {err}; {}",
+                record_remedy(&err)
+            ))
+        })?;
         if !matches!(record, LaunchRecord::Direct(_)) {
             return core::HomeLaunch::from_record(record)
                 .map(|home| Probed::Home(HomeFound { home, image }))
@@ -723,7 +738,8 @@ pub(super) fn locate_with(
     };
     let record = LaunchRecord::decode(&raw, windows).map_err(|err| {
         refuse(format!(
-            "malformed launch record {record_path}: {err}; restore the launcher and its record from the same install"
+            "malformed launch record {record_path}: {err}; {}",
+            record_remedy(&err)
         ))
     })?;
     let LaunchRecord::Direct(sidecar) = record else {
@@ -3131,6 +3147,14 @@ mod tests {
             resolve(&entry_point, &os_pairs(&[("PATH", &second.join("l"))]), false).unwrap(),
             second.join("l/tool").to_str().unwrap()
         );
+    }
+
+    /// A record of a newer schema is cured by updating OCX; every other refusal by restoring the install.
+    #[test]
+    fn a_newer_record_schema_names_updating_ocx_as_the_remedy() {
+        use ocx_launch::launch::{RecordError, SCHEMA_VERSION};
+        assert!(super::record_remedy(&RecordError::SchemaVersion(SCHEMA_VERSION + 1)).contains("update OCX"));
+        assert!(super::record_remedy(&RecordError::Malformed("x".into())).contains("restore the launcher"));
     }
 
     /// An entry-point name `tool` also gets `l/tool`, whose composed `PATH` holds the set's own entry-point directory;

@@ -6,8 +6,7 @@
 crate::env_vars! {
     // ── Core configuration ──
 
-    /// Absolute path to the running `ocx`, set on every spawn so a child OCX runs the same
-    /// binary, not whatever `$PATH` resolves.
+    /// Absolute path to the running `ocx`, set on every spawn so a child OCX runs the same binary, not whatever `$PATH` resolves.
     ///
     /// Set it by hand only to pin a specific `ocx`; the pin must be an absolute path. Unset, or
     /// empty (empty counts as unset on every platform), a launcher falls back to the `ocx` its

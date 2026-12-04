@@ -2589,7 +2589,8 @@ impl Ocx {
         self.call("add", "LockReport", argv)
     }
 
-    /// Remove unreferenced objects from the local object store
+    /// Remove unreferenced objects, stale temp directories and the entry-point directories of other
+    /// OCX builds
     ///
     /// Runs `ocx clean`.
     pub fn clean(&self, args: &CleanArgs) -> Result<Clean, Error> {

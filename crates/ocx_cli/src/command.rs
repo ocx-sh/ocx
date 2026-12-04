@@ -150,9 +150,10 @@ pub enum Command {
         lock` to reconcile), or exit 78 when a carried entry can no longer be migrated (run `ocx \
         update`).")]
     Add(add::Add),
-    /// Remove unreferenced objects from the local object store.
+    /// Remove unreferenced objects, stale temp directories and the entry-point directories of other OCX builds.
     #[command(long_about = "\
-        Remove unreferenced objects from the local object store.\n\n\
+        Remove unreferenced objects, stale temp directories and the entry-point directories of other OCX \
+        builds.\n\n\
         An object is unreferenced when no candidate or current symlink points to it and no \
         installed package depends on it. A registered project's `ocx.lock` also pins objects, \
         patch companions included. Projects register in the `$OCX_HOME/projects/` ledger when \
