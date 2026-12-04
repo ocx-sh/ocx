@@ -48,7 +48,7 @@ import pytest
 
 from src import previous_release
 from src.helpers import make_package, rglob_no_links, write_ocx_toml
-from src.runner import OcxRunner, PackageInfo
+from src.runner import OcxRunner, PackageInfo, registry_dir
 
 __all__ = [
     "ACTIVE_LINK",
@@ -330,6 +330,44 @@ def run_in(
         check=False,
         timeout=_TIMEOUT,
     )
+
+
+def packages_present_count(ocx: OcxRunner) -> int:
+    """Count distinct ``content/`` directories under
+    ``$OCX_HOME/packages/{registry_dir}/`` — the object-store observable for
+    eager-vs-lazy materialization. Toolchain mutators (`add`/`lock`/`update`)
+    pull blobs and assemble package content but never create candidate or
+    `current` symlinks under the new model (see
+    ``project_context.rs::materialize_lock``), so package count is the only
+    public signal that distinguishes ``--pull`` from ``--no-pull``.
+    An absent directory counts as 0.
+    """
+    base = Path(ocx.ocx_home) / "packages" / registry_dir(ocx.registry)
+    if not base.exists():
+        return 0
+    return sum(1 for p in rglob_no_links(base, "content") if p.is_dir())
+
+
+def published_tool(
+    ocx: OcxRunner,
+    tmp_path: Path,
+    label: str,
+    *,
+    infix: str,
+    bins: tuple[str, ...] = ("hello",),
+    env: list[dict] | None = None,
+) -> tuple[str, str]:
+    """Publish a single test package (one tag) and return ``(repo, tag)``.
+
+    ``infix`` and ``label`` are embedded in the repo name
+    (``t_<uuid>_<infix>_<label>``) so failure messages map back to the test's
+    role for the package.
+    """
+    short = uuid4().hex[:8]
+    repo = f"t_{short}_{infix}_{label}"
+    tag = "1.0.0"
+    make_package(ocx, repo, tag, tmp_path, cascade=False, bins=list(bins), env=env)
+    return repo, tag
 
 
 def run_previous_in(

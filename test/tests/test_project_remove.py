@@ -18,8 +18,9 @@ from uuid import uuid4
 import pytest
 
 from src.assertions import assert_symlink_exists
-from src.helpers import make_package
+from src.helpers import make_package, write_ocx_toml
 from src.runner import OcxRunner, registry_dir
+from src.toolchain_fixtures import run_in
 
 pytestmark = pytest.mark.command("remove")
 
@@ -45,21 +46,6 @@ def _leaves_for_remove(lock_text: str, name: str) -> list[str]:
     return sorted(_LEAF_RE_REM.findall(slice_text))
 
 
-def _run_cmd(ocx: OcxRunner, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    cmd = [str(ocx.binary), *args]
-    return subprocess.run(
-        cmd,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=ocx.env, check=False,
-    )
-
-
-def _write_ocx_toml(project_dir: Path, body: str) -> None:
-    (project_dir / "ocx.toml").write_text(body)
-
-
 def _candidate_path(ocx: OcxRunner, repo: str, tag: str) -> Path:
     return (
         Path(ocx.ocx_home)
@@ -82,7 +68,7 @@ def _setup_project_with_tool(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir(exist_ok=True)
-    _write_ocx_toml(
+    write_ocx_toml(
         project_dir,
         f'[tools]\n{repo} = "{ocx.registry}/{repo}:{tag}"\n',
     )
@@ -119,7 +105,7 @@ def test_remove_drops_binding_keeps_install_symlinks(
 
     assert_symlink_exists(candidate)  # sanity: installed before remove
 
-    result = _run_cmd(ocx, project_dir, "remove", repo)
+    result = run_in(ocx, project_dir, "remove", repo)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx remove failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -149,9 +135,9 @@ def test_remove_rejects_unknown_binding(
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
     original_toml = "[tools]\n"
-    _write_ocx_toml(project_dir, original_toml)
+    write_ocx_toml(project_dir, original_toml)
 
-    result = _run_cmd(ocx, project_dir, "remove", "nonexistent")
+    result = run_in(ocx, project_dir, "remove", "nonexistent")
     assert result.returncode == EXIT_NOT_FOUND, (
         f"ocx remove nonexistent should exit {EXIT_NOT_FOUND}; "
         f"rc={result.returncode}, stderr={result.stderr!r}"
@@ -180,7 +166,7 @@ def test_remove_from_named_group(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project_dir,
         f'[tools]\n\n[group.ci.tools]\n{repo} = "{ocx.registry}/{repo}:1.0.0"\n',
     )
@@ -195,7 +181,7 @@ def test_remove_from_named_group(
     )
     assert lock_r.returncode == EXIT_SUCCESS, f"baseline lock failed: {lock_r.stderr}"
 
-    result = _run_cmd(ocx, project_dir, "remove", repo)
+    result = run_in(ocx, project_dir, "remove", repo)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx remove from named group failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -239,7 +225,7 @@ def test_remove_preserves_untouched_pins_when_upstream_moved(
     project_dir.mkdir()
     # Use repo basenames as the TOML keys so `ocx remove <repo>` resolves the
     # binding (the binding key is the repo basename of the identifier).
-    _write_ocx_toml(
+    write_ocx_toml(
         project_dir,
         f'[tools]\n'
         f'{repo_a} = "{ocx.registry}/{repo_a}:latest"\n'
@@ -269,7 +255,7 @@ def test_remove_preserves_untouched_pins_when_upstream_moved(
     assert refresh.returncode == EXIT_SUCCESS, refresh.stderr
 
     # Remove B. Survivor A must be carried forward verbatim (no re-resolve).
-    result = _run_cmd(ocx, project_dir, "remove", repo_b)
+    result = run_in(ocx, project_dir, "remove", repo_b)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx remove B failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -302,7 +288,7 @@ def test_remove_fails_when_toml_handedited_since_lock(
     project_dir.mkdir()
     # Use repo basenames as the TOML keys so `ocx remove <repo>` resolves the
     # binding (the binding key is the repo basename of the identifier).
-    _write_ocx_toml(
+    write_ocx_toml(
         project_dir,
         f'[tools]\n'
         f'{repo_a} = "{ocx.registry}/{repo_a}:1.0.0"\n'
@@ -319,14 +305,14 @@ def test_remove_fails_when_toml_handedited_since_lock(
     assert lock_r.returncode == EXIT_SUCCESS, f"baseline lock failed: {lock_r.stderr}"
 
     # Hand-edit survivor A's tag since the lock — declaration_hash now drifts.
-    _write_ocx_toml(
+    write_ocx_toml(
         project_dir,
         f'[tools]\n'
         f'{repo_a} = "{ocx.registry}/{repo_a}:2.0.0"\n'
         f'{repo_b} = "{ocx.registry}/{repo_b}:1.0.0"\n',
     )
 
-    result = _run_cmd(ocx, project_dir, "remove", repo_b)
+    result = run_in(ocx, project_dir, "remove", repo_b)
     assert result.returncode == EXIT_DATA_ERROR, (
         f"ocx remove on a hand-edited ocx.toml must exit {EXIT_DATA_ERROR}; "
         f"rc={result.returncode}\nstderr:\n{result.stderr}"
@@ -356,7 +342,7 @@ def test_remove_multiple_bindings_in_one_call(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project_dir,
         f'[tools]\n'
         f'{repo_a} = "{ocx.registry}/{repo_a}:1.0.0"\n'
@@ -380,7 +366,7 @@ def test_remove_multiple_bindings_in_one_call(
         )
         assert_symlink_exists(_candidate_path(ocx, repo, "1.0.0"))
 
-    result = _run_cmd(ocx, project_dir, "remove", repo_a, repo_b)
+    result = run_in(ocx, project_dir, "remove", repo_a, repo_b)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx remove A B failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -404,7 +390,7 @@ def test_remove_fails_fast_when_one_absent(
     assert_symlink_exists(candidate)
 
     original_toml = (project_dir / "ocx.toml").read_text()
-    result = _run_cmd(ocx, project_dir, "remove", repo, "nonexistent")
+    result = run_in(ocx, project_dir, "remove", repo, "nonexistent")
     assert result.returncode == EXIT_NOT_FOUND, (
         f"remove with one absent binding should exit {EXIT_NOT_FOUND}; "
         f"rc={result.returncode}, stderr={result.stderr!r}"
@@ -421,14 +407,14 @@ def test_remove_keeps_selected_current(ocx: OcxRunner, tmp_path: Path) -> None:
     short = uuid4().hex[:8]
     repo = f"t_{short}_rem_sel"
     project_dir, candidate = _setup_project_with_tool(ocx, tmp_path, repo, "1.0.0")
-    select_r = _run_cmd(
+    select_r = run_in(
         ocx, project_dir, "package", "install", "--select", f"{ocx.registry}/{repo}:1.0.0"
     )
     assert select_r.returncode == EXIT_SUCCESS, f"install --select failed: {select_r.stderr}"
     current = candidate.parent.parent / "current"
     target = current.resolve()
 
-    result = _run_cmd(ocx, project_dir, "remove", repo)
+    result = run_in(ocx, project_dir, "remove", repo)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx remove failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -461,13 +447,13 @@ def test_remove_purge_deletes_only_on_request(
     make_package(ocx, repo, "1.0.0", tmp_path, cascade=False)
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, f'[tools]\n{repo} = "{ocx.registry}/{repo}:1.0.0"\n')
-    lock = _run_cmd(ocx, project_dir, "lock")
+    write_ocx_toml(project_dir, f'[tools]\n{repo} = "{ocx.registry}/{repo}:1.0.0"\n')
+    lock = run_in(ocx, project_dir, "lock")
     assert lock.returncode == EXIT_SUCCESS, f"baseline lock failed: {lock.stderr}"
     dirs = _package_dirs(ocx, _leaves_for_remove((project_dir / "ocx.lock").read_text(), repo))
     assert dirs, "ocx lock must pull the host leaf into the package store"
 
-    result = _run_cmd(ocx, project_dir, "remove", *flags, repo)
+    result = run_in(ocx, project_dir, "remove", *flags, repo)
     assert result.returncode == EXIT_SUCCESS, f"ocx remove failed: {result.stderr}"
     for package_dir in dirs:
         assert package_dir.exists() != deleted, (
@@ -480,12 +466,12 @@ def test_remove_purge_keeps_a_package_install_holds(ocx: OcxRunner, tmp_path: Pa
     the install symlinks are a reference of their own."""
     repo = f"t_{uuid4().hex[:8]}_rem_purge_held"
     project_dir, candidate = _setup_project_with_tool(ocx, tmp_path, repo, "1.0.0")
-    select = _run_cmd(ocx, project_dir, "package", "select", f"{ocx.registry}/{repo}:1.0.0")
+    select = run_in(ocx, project_dir, "package", "select", f"{ocx.registry}/{repo}:1.0.0")
     assert select.returncode == EXIT_SUCCESS, f"package select failed: {select.stderr}"
     dirs = _package_dirs(ocx, _leaves_for_remove((project_dir / "ocx.lock").read_text(), repo))
     assert dirs, "the installed host leaf must be in the package store"
 
-    result = _run_cmd(ocx, project_dir, "remove", "--purge", repo)
+    result = run_in(ocx, project_dir, "remove", "--purge", repo)
     assert result.returncode == EXIT_SUCCESS, f"ocx remove --purge failed: {result.stderr}"
     assert_symlink_exists(candidate)
     assert_symlink_exists(candidate.parent.parent / "current")

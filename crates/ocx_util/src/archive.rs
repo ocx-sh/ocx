@@ -39,12 +39,18 @@ fn extraction_cap(compressed_size: u64) -> u64 {
         .max(EXTRACTION_CAP_MINIMUM)
 }
 
+/// Strips setuid/setgid/sticky and group/other write from an archived mode.
+#[cfg(unix)]
+const fn cap_mode(mode: u32) -> u32 {
+    mode & !(0o7000 | 0o022)
+}
+
 /// Strips setuid/setgid/sticky and group/other write from a directory this extractor created.
 #[cfg(unix)]
 fn cap_directory_mode(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mode = std::fs::symlink_metadata(path)?.permissions().mode();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & !(0o7000 | 0o022)))
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(cap_mode(mode)))
 }
 
 /// Creates `dir` and missing ancestors, capping the mode of each component strictly below `root`.

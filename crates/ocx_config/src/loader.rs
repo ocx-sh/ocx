@@ -1614,13 +1614,8 @@ impl ConfigLoader {
         if *authority == ocx_trust::SigstoreAuthority::public() {
             return Self::home_sigstore_trusted_root_path();
         }
-        let directory = authority.convention_dir_name()?;
-        crate::home::default_ocx_root().map(|home| {
-            home.join("sigstore")
-                .join("instances")
-                .join(directory)
-                .join("trusted-root.json")
-        })
+        let home = crate::home::default_ocx_root()?;
+        ocx_trust::instance_trusted_root_under(&home.join("sigstore"), authority)
     }
 }
 

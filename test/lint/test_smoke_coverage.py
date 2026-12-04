@@ -193,6 +193,10 @@ def _collected_tests(
             yield f"{prefix}{node.name}", node, marked, fixtures
 
 
+# `src.toolchain_fixtures.run_in(ocx, cwd, *args)` is the shared cwd-scoped runner: its call carries the verb like a local `_run` helper would.
+IMPORTED_RUNNERS = frozenset({"run_in"})
+
+
 def _string_args(elts: list[ast.expr]) -> tuple[str, ...]:
     return tuple(e.value for e in elts if isinstance(e, ast.Constant) and isinstance(e.value, str))
 
@@ -223,7 +227,7 @@ def _invocations(fn: ast.AST, helpers: dict[str, ast.AST]) -> list[tuple[str, ..
         if isinstance(node, ast.Call):
             f = node.func
             if (isinstance(f, ast.Attribute) and f.attr in RUNNER_METHODS) or (
-                isinstance(f, ast.Name) and f.id in helpers
+                isinstance(f, ast.Name) and (f.id in helpers or f.id in IMPORTED_RUNNERS)
             ):
                 out.append(_string_args(node.args))
         elif _starts_with_binary(node):

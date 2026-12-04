@@ -207,11 +207,9 @@ impl Update {
 
     /// One report, two renderings: `--verbose` appends the unmoved pins to plain output only.
     fn emit(&self, context: &crate::app::Context, report: UpdateReport) -> anyhow::Result<()> {
-        if self.verbose {
-            context.api().report(&VerboseUpdateReport(report))
-        } else {
-            context.api().report(&report)
-        }
+        context
+            .api()
+            .report_verbose_or(self.verbose, report, VerboseUpdateReport)
     }
 }
 

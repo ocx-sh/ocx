@@ -20,16 +20,9 @@ from pathlib import Path
 import pytest
 
 from src import OcxRunner
-from src.helpers import make_package
-from src.registry import fetch_platform_manifest_digest
-from src.runner import PackageInfo
+from src.helpers import dep_entry, make_package
 
 pytestmark = pytest.mark.command("package_inspect")
-
-
-def _dep_entry(ocx: OcxRunner, pkg: PackageInfo, *, visibility: str) -> dict:
-    digest = fetch_platform_manifest_digest(ocx.registry, pkg.repo, pkg.tag)
-    return {"identifier": f"{pkg.fq}@{digest}", "visibility": visibility}
 
 
 def _index_objects(home: Path) -> list[str]:
@@ -53,7 +46,7 @@ def test_inspect_does_not_grow_local_index(ocx: OcxRunner, unique_repo: str, tmp
     dep = make_package(ocx, f"{unique_repo}_dep", "1.0.0", tmp_path)
     root = make_package(
         ocx, unique_repo, "1.0.0", tmp_path,
-        dependencies=[_dep_entry(ocx, dep, visibility="public")],
+        dependencies=[dep_entry(ocx, dep, visibility="public")],
     )
 
     # A pristine home whose index starts empty — the write under test is not

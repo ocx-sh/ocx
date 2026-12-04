@@ -348,7 +348,7 @@ pub(super) fn extract(archive: &Path, output: &Path, strip_components: usize, de
                 use std::os::unix::fs::PermissionsExt;
                 if let Some(mode) = entry.unix_mode() {
                     // A zip stores the whole host mode: strip setuid/setgid/sticky and group/other write.
-                    std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(mode & !(0o7000 | 0o022))).map_err(
+                    std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(super::cap_mode(mode))).map_err(
                         |e| Error::Io {
                             path: dst.clone(),
                             source: e,

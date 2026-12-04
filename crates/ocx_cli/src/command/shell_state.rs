@@ -47,11 +47,9 @@ impl ShellState {
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
         let report = derive(&context).await?;
         // `--verbose` picks a plain rendering, never a different payload.
-        if self.verbose {
-            context.api().report(&VerboseShellState(report))?;
-        } else {
-            context.api().report(&report)?;
-        }
+        context
+            .api()
+            .report_verbose_or(self.verbose, report, VerboseShellState)?;
         // Exit 0 in every reportable state: an inert, corrupt, over-cap or yielded shell is a finding, not a failure.
         Ok(ExitCode::SUCCESS)
     }

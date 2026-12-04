@@ -8,8 +8,8 @@
 //! and a `system_locked` policy displaces lower tiers ([`resolve_tiered`], [`resolve`]). Certificate matching lives
 //! in `ocx_sign::verify::identity`; nothing here reaches back. See `adr_trust_policy.md`.
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -617,6 +617,32 @@ pub enum PolicyBackend {
     ///
     /// The algorithm is auto-detected from the PEM, so a signature is checked by verifying it, never by fingerprint.
     Key(sigstore::crypto::CosignVerificationKey),
+}
+
+/// The distinct Sigstore instances the keyless backends of `policies` name, in `BTreeSet` order.
+pub fn keyless_instances<'a>(
+    policies: impl IntoIterator<Item = &'a CompiledPolicy>,
+) -> BTreeSet<&'a SigstoreAuthority> {
+    policies
+        .into_iter()
+        .flat_map(|policy| &policy.backends)
+        .filter_map(|backend| match backend {
+            PolicyBackend::Keyless(keyless) => Some(&keyless.instance),
+            PolicyBackend::Key(_) => None,
+        })
+        .collect()
+}
+
+/// The convention trust-root path of a non-public `authority` under `sigstore_dir`:
+/// `<sigstore_dir>/instances/<host>_<port>/trusted-root.json`. `None` for an IPv6-literal authority.
+#[must_use]
+pub fn instance_trusted_root_under(sigstore_dir: &Path, authority: &SigstoreAuthority) -> Option<PathBuf> {
+    Some(
+        sigstore_dir
+            .join("instances")
+            .join(authority.convention_dir_name()?)
+            .join("trusted-root.json"),
+    )
 }
 
 /// A compiled `kind = "keyless"` signer.
@@ -3029,5 +3055,37 @@ signers = [
         )
         .expect("parses");
         keyless.compile().expect("a keyless signer may name its instance");
+    }
+
+    /// `keyless_instances` collects each distinct keyless instance across policies and skips key backends.
+    #[test]
+    fn keyless_instances_dedups_across_policies() {
+        let compile = |signers: &str| -> CompiledPolicy {
+            let policy: TrustPolicy =
+                toml::from_str(&format!("scope = \"ocx.sh\"\nsigners = [{signers}]\n")).expect("parses");
+            policy.compile().expect("compiles")
+        };
+        let public = compile("{ kind = \"keyless\", identity = \"a\", oidc_issuer = \"i\" }");
+        let private = compile(
+            "{ kind = \"keyless\", identity = \"a\", oidc_issuer = \"i\", sigstore = \"fulcio.example\" }, \
+             { kind = \"keyless\", identity = \"b\", oidc_issuer = \"i\", sigstore = \"fulcio.example\" }",
+        );
+        let instances = keyless_instances([&public, &private, &public]);
+        assert_eq!(instances.len(), 2);
+        assert!(instances.contains(&SigstoreAuthority::public()));
+        assert!(keyless_instances([]).is_empty());
+    }
+
+    #[test]
+    fn instance_trusted_root_under_joins_the_convention_dir() {
+        let authority = SigstoreAuthority::parse("fulcio.example:5555").expect("authority");
+        assert_eq!(
+            instance_trusted_root_under(Path::new("/h/sigstore"), &authority),
+            Some(PathBuf::from(
+                "/h/sigstore/instances/fulcio.example_5555/trusted-root.json"
+            ))
+        );
+        let ipv6 = SigstoreAuthority::parse("[::1]:5555").expect("authority");
+        assert_eq!(instance_trusted_root_under(Path::new("/h/sigstore"), &ipv6), None);
     }
 }

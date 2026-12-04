@@ -16,6 +16,20 @@ pub const CATALOG_PATH: &str = "c/index.json";
 /// Where a source serves the detached signature over [`CATALOG_PATH`].
 pub const CATALOG_SIGNATURE_PATH: &str = "c/index.json.sigstore.json";
 
+/// Where a source serves `repository`'s root document, relative to the index base.
+pub(crate) fn root_rel_path(repository: &str) -> String {
+    format!("p/{repository}.json")
+}
+
+/// Where a source serves the object `digest` names under `repository`, relative to the index base; `ext` has no dot.
+pub(crate) fn object_rel_path(repository: &str, digest: &ocx_oci::Digest, ext: &str) -> String {
+    format!(
+        "p/{repository}/o/{}/{}.{ext}",
+        digest.algorithm().prefix(),
+        digest.hex()
+    )
+}
+
 /// The `format_version` OCX understands; any other served value is rejected.
 pub const SUPPORTED_FORMAT_VERSION: u64 = 1;
 
@@ -194,6 +208,16 @@ impl CatalogDocument {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rel_paths_join_repository_algorithm_and_hex() {
+        let digest = ocx_oci::Digest::Sha256("a".repeat(64));
+        assert_eq!(root_rel_path("cmake"), "p/cmake.json");
+        assert_eq!(
+            object_rel_path("cmake", &digest, "json"),
+            format!("p/cmake/o/sha256/{}.json", "a".repeat(64))
+        );
+    }
 
     /// Mirrors `ocx_sign`'s `detached.rs` test of the same name: the two `expires` reads must agree.
     #[test]

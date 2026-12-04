@@ -202,6 +202,20 @@ impl Api {
         Ok(())
     }
 
+    /// Reports `report`, or its `wrap`ped verbose rendering when `verbose` is set.
+    pub fn report_verbose_or<R: Printable, V: Printable>(
+        &self,
+        verbose: bool,
+        report: R,
+        wrap: impl FnOnce(R) -> V,
+    ) -> anyhow::Result<()> {
+        if verbose {
+            self.report(&wrap(report))
+        } else {
+            self.report(&report)
+        }
+    }
+
     pub fn is_json(&self) -> bool {
         matches!(self.format, options::FormatMode::Json)
     }
@@ -275,6 +289,52 @@ mod tests {
         api.report(&counter).unwrap();
         assert_eq!(counter.plain.get(), 0);
         assert_eq!(counter.json.get(), 1);
+    }
+
+    #[test]
+    fn report_verbose_or_wraps_only_when_verbose() {
+        use std::rc::Rc;
+
+        struct Plain(Rc<Cell<u32>>);
+        struct Verbose(Rc<Cell<u32>>);
+        impl serde::Serialize for Plain {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serde::Serializer::serialize_unit(serializer)
+            }
+        }
+        impl serde::Serialize for Verbose {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serde::Serializer::serialize_unit(serializer)
+            }
+        }
+        impl Printable for Plain {
+            const SCHEMA_VERSION: u32 = 1;
+            const ROOT: &'static str = "Plain";
+
+            fn print_plain(&self, _data: &DataInterface) {
+                self.0.set(self.0.get() + 1);
+            }
+        }
+        impl Printable for Verbose {
+            const SCHEMA_VERSION: u32 = 1;
+            const ROOT: &'static str = "Verbose";
+
+            fn print_plain(&self, _data: &DataInterface) {
+                self.0.set(self.0.get() + 10);
+            }
+        }
+        let api = Api::new(
+            options::FormatMode::Plain,
+            DataInterface::new(Printer::new(false, false)),
+            false,
+        );
+        let calls = Rc::new(Cell::new(0));
+        api.report_verbose_or(false, Plain(calls.clone()), |plain| Verbose(plain.0))
+            .unwrap();
+        assert_eq!(calls.get(), 1);
+        api.report_verbose_or(true, Plain(calls.clone()), |plain| Verbose(plain.0))
+            .unwrap();
+        assert_eq!(calls.get(), 11);
     }
 
     #[test]

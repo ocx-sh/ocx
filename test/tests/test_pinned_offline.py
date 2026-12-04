@@ -25,14 +25,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from src import OcxRunner
-from src.helpers import make_package
+from src.helpers import make_package, write_ocx_toml
 from src.runner import registry_dir
-
-
-def _write_ocx_toml(project: Path, body: str) -> Path:
-    path = project / "ocx.toml"
-    path.write_text(body)
-    return path
 
 
 def _run(ocx: OcxRunner, *args: str, cwd: Path, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -59,7 +53,7 @@ def test_pinned_id_exec_offline_succeeds(ocx: OcxRunner, tmp_path: Path) -> None
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {bin_name} = "{ocx.registry}/{repo}:{tag}"
 """)

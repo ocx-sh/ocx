@@ -20,36 +20,12 @@ from uuid import uuid4
 import pytest
 
 from src import OcxRunner
-from src.helpers import make_package, rglob_no_links
+from src.helpers import make_package, rglob_no_links, write_ocx_toml
 from src.registry import fetch_manifest_digest, push_raw_config_package
 from src.runner import PackageInfo, registry_dir
+from src.toolchain_fixtures import run_in
 
 pytestmark = pytest.mark.command("patch_freeze", "index_update", "index_sync", "install", "upgrade")
-
-
-def _write_ocx_toml(project: Path, body: str) -> Path:
-    path = project / "ocx.toml"
-    path.write_text(body)
-    return path
-
-
-def _run_in_project(
-    ocx: OcxRunner,
-    cwd: Path,
-    *args: str,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run ocx with the given args from ``cwd``, no exit check."""
-    env = dict(ocx.env)
-    if extra_env:
-        env.update(extra_env)
-    return subprocess.run(
-        [str(ocx.binary), *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=env, check=False,
-    )
 
 
 # Exit codes (stable; see crates/ocx_lib/src/cli/exit_code.rs).
@@ -209,12 +185,12 @@ def test_frozen_lock_blocks_unindexed_tag(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f'[tools]\n{unique_repo} = "{pkg.fq}"\n',
     )
 
-    result = _run_in_project(ocx, project, "--frozen", "lock")
+    result = run_in(ocx, project, "--frozen", "lock")
     assert result.returncode == POLICY_BLOCKED, (
         f"--frozen lock with an unindexed tag must exit 81 (PolicyBlocked); "
         f"rc={result.returncode}\nstderr: {result.stderr}"
@@ -283,9 +259,9 @@ def test_frozen_add_blocks_unindexed_tag(
 
     project = tmp_path / "proj_add"
     project.mkdir()
-    _write_ocx_toml(project, "")  # minimal valid ocx.toml (no tools yet)
+    write_ocx_toml(project, "")  # minimal valid ocx.toml (no tools yet)
 
-    result = _run_in_project(ocx, project, "--frozen", "add", pkg.fq)
+    result = run_in(ocx, project, "--frozen", "add", pkg.fq)
     assert result.returncode == POLICY_BLOCKED, (
         f"--frozen add with an unindexed tag must exit 81 (PolicyBlocked); "
         f"rc={result.returncode}\nstderr: {result.stderr}"
@@ -462,7 +438,7 @@ def test_frozen_upgrade_names_its_cause_in_error_detail(
     make_package(ocx, unique_repo, "1.0.0", tmp_path, cascade=True)
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f'[tools]\ntool = "{ocx.registry}/{unique_repo}:1.0.0"\n')
+    write_ocx_toml(project, f'[tools]\ntool = "{ocx.registry}/{unique_repo}:1.0.0"\n')
     project_env = {"OCX_PROJECT": str(project / "ocx.toml")}
     ocx.plain("lock", env_overrides=project_env)
 

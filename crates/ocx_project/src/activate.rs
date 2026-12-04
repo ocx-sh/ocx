@@ -56,17 +56,7 @@ impl ActivateMode {
     /// Through the `ocx_env` registry, never `std::env::var`, or the unit tests
     /// lose the override seam and race in nextest's shared process.
     pub fn from_env() -> Option<Self> {
-        let value = ocx_env::OCX_TOOLCHAIN_ACTIVATE.get()?;
-        match value.to_ascii_lowercase().parse::<Self>() {
-            Ok(mode) => Some(mode),
-            Err(error) => {
-                log::warn!(
-                    "Environment variable '{}' ignored: {error}",
-                    ocx_env::OCX_TOOLCHAIN_ACTIVATE.name
-                );
-                None
-            }
-        }
+        crate::internal::enum_from_env(&ocx_env::OCX_TOOLCHAIN_ACTIVATE)
     }
 }
 

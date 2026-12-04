@@ -200,6 +200,7 @@ import posixpath
 import subprocess
 from pathlib import Path
 
+from _selftest import make_expect
 from bazel_accept_proofs import (
     CACHE_DEFEATING_TAG,
     INSUFFICIENT_TAGS,
@@ -1816,10 +1817,7 @@ def run_check(
 # ---------------------------------------------------------------------------
 
 
-def expect(condition: bool, problem: str) -> None:
-    """A loud exit — a bare `assert` vanishes under `python3 -O`."""
-    if not condition:
-        raise SystemExit(f"bazel tag guard self-test: {problem}")
+expect = make_expect("bazel tag guard self-test")
 
 
 def _no_prefix_reader(tags: frozenset[str]) -> bool:

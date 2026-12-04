@@ -50,18 +50,9 @@ pub async fn find_in_store(
         && ocx_util::fs::path_exists_lossy(&metadata_path).await
         && ocx_util::fs::path_exists_lossy(&resolve_path).await
     {
-        let (metadata_result, resolved_result): (
-            ocx_util::error::Result<metadata::Metadata>,
-            ocx_util::error::Result<ResolvedPackage>,
-        ) = tokio::join!(
-            metadata::Metadata::read_json(&metadata_path),
-            ResolvedPackage::read_json(&resolve_path),
-        );
-        let metadata = metadata_result.map_err(|error| PackageErrorKind::Internal(error.into()))?;
-        let metadata = metadata::ValidMetadata::try_from(metadata)
-            .map_err(|error| PackageErrorKind::Internal(error.into()))?
-            .into();
-        let resolved = resolved_result.map_err(|error| PackageErrorKind::Internal(error.into()))?;
+        let (metadata, resolved) = read_object_data(&metadata_path, &resolve_path)
+            .await
+            .map_err(PackageErrorKind::Internal)?;
         Ok(Some(InstallInfo::new(identifier.clone(), metadata, resolved, pkg)))
     } else {
         Ok(None)
@@ -103,12 +94,20 @@ pub async fn load_object_data(
 ) -> Result<(metadata::Metadata, ResolvedPackage), crate::Error> {
     let metadata_path = objects.metadata_for_content(content_path)?;
     let resolve_path = objects.resolve_for_content(content_path)?;
+    read_object_data(&metadata_path, &resolve_path).await
+}
+
+/// Reads `metadata.json` and `resolve.json` concurrently; the metadata must clear [`metadata::ValidMetadata`].
+pub(crate) async fn read_object_data(
+    metadata_path: &Path,
+    resolve_path: &Path,
+) -> Result<(metadata::Metadata, ResolvedPackage), crate::Error> {
     let (metadata_result, resolved_result): (
         ocx_util::error::Result<metadata::Metadata>,
         ocx_util::error::Result<ResolvedPackage>,
     ) = tokio::join!(
-        metadata::Metadata::read_json(&metadata_path),
-        ResolvedPackage::read_json(&resolve_path),
+        metadata::Metadata::read_json(metadata_path),
+        ResolvedPackage::read_json(resolve_path),
     );
     let metadata = metadata::ValidMetadata::try_from(metadata_result?)?.into();
     Ok((metadata, resolved_result?))
@@ -214,6 +213,46 @@ pub async fn drain_package_tasks<T: 'static>(
     }
 
     Ok(results.into_iter().flatten().collect())
+}
+
+/// Runs `task` once per package and returns the results in `packages` order, batching errors through `error_ctor`.
+///
+/// A single package runs inline, skipping both the spawn and the semaphore. With a semaphore, each spawned task
+/// holds a permit for its whole run.
+pub async fn fan_out<T, F, Fut>(
+    packages: &[ocx_oci::PackageRef],
+    semaphore: Option<std::sync::Arc<tokio::sync::Semaphore>>,
+    error_ctor: fn(Vec<PackageError>) -> crate::error::Error,
+    task: F,
+) -> Result<Vec<T>, crate::error::Error>
+where
+    T: Send + 'static,
+    F: Fn(ocx_oci::PackageRef) -> Fut,
+    Fut: std::future::Future<Output = Result<T, PackageErrorKind>> + Send + 'static,
+{
+    match packages {
+        [] => return Ok(Vec::new()),
+        [only] => {
+            let value = task(only.clone())
+                .await
+                .map_err(|kind| error_ctor(vec![PackageError::new(only.clone(), kind)]))?;
+            return Ok(vec![value]);
+        }
+        _ => {}
+    }
+
+    let mut tasks = JoinSet::new();
+    for package in packages {
+        let sem = semaphore.clone();
+        let package = package.clone();
+        let fut = task(package.clone());
+        tasks.spawn(async move {
+            let _permit = crate::concurrency::acquire_permit(&sem).await;
+            (package, fut.await)
+        });
+    }
+
+    drain_package_tasks(packages, tasks, error_ctor).await
 }
 
 /// Resolves the top-level manifest for `package` without platform selection; a bare repository means `latest`.
@@ -1070,6 +1109,49 @@ mod tests {
     use ocx_package::metadata;
     use ocx_package::resolved_package::ResolvedPackage;
     use ocx_util::prelude::SerdeExt as _;
+
+    fn refs(names: &[&str]) -> Vec<ocx_oci::PackageRef> {
+        names
+            .iter()
+            .map(|name| ocx_oci::PackageRef::new_registry(*name, "example.com"))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn fan_out_returns_results_in_input_order_for_empty_single_and_many() {
+        use crate::error::Error;
+
+        let run = |packages: Vec<ocx_oci::PackageRef>| async move {
+            super::fan_out(&packages, None, Error::FindFailed, |package| async move {
+                Ok(package.repository().to_string())
+            })
+            .await
+        };
+        assert!(run(refs(&[])).await.unwrap().is_empty());
+        assert_eq!(run(refs(&["a"])).await.unwrap(), vec!["a"]);
+        assert_eq!(run(refs(&["a", "b", "c"])).await.unwrap(), vec!["a", "b", "c"]);
+    }
+
+    #[tokio::test]
+    async fn fan_out_batches_failures_in_input_order_for_single_and_many() {
+        use crate::error::{Error, PackageErrorKind};
+
+        let failing = |packages: Vec<ocx_oci::PackageRef>| async move {
+            super::fan_out(&packages, None, Error::FindFailed, |_| async move {
+                Err::<(), _>(PackageErrorKind::NotFound)
+            })
+            .await
+        };
+        let Err(Error::FindFailed(errors)) = failing(refs(&["a"])).await else {
+            panic!("single failure must surface as FindFailed");
+        };
+        assert_eq!(errors.len(), 1);
+        let Err(Error::FindFailed(errors)) = failing(refs(&["a", "b"])).await else {
+            panic!("batched failure must surface as FindFailed");
+        };
+        let repos: Vec<String> = errors.iter().map(|e| e.identifier.repository().to_string()).collect();
+        assert_eq!(repos, ["a", "b"]);
+    }
 
     /// Regression: `drain_package_tasks` must return batch errors in **input**
     /// order, not `JoinSet` completion order. The exit-code classifier picks

@@ -223,7 +223,7 @@ where
             String::from_utf8(bytes).map_err(|error| io(std::io::Error::new(std::io::ErrorKind::InvalidData, error)))?
         }
         // Only NotFound reads as empty; any other error as empty would overwrite an unreadable file.
-        Err(BoundedReadError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) if error.is_not_found() => String::new(),
         Err(BoundedReadError::TooLarge { .. }) => {
             let bytes = std::fs::metadata(path).map_or(0, |metadata| metadata.len()) as usize;
             return Err(EditError::TooLarge {

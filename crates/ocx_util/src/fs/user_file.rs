@@ -180,21 +180,10 @@ fn stage_replacement(dir: &Path, bytes: &[u8]) -> io::Result<tempfile::NamedTemp
 }
 
 /// Write `bytes` to a synced temp file in `dir`, created with `mode` (clipped by the umask).
-fn stage(dir: &Path, bytes: &[u8], mode: u32) -> io::Result<tempfile::NamedTempFile> {
+pub fn stage(dir: &Path, bytes: &[u8], mode: u32) -> io::Result<tempfile::NamedTempFile> {
     use std::io::Write as _;
 
-    #[cfg(unix)]
-    let mut tmp = {
-        use std::os::unix::fs::PermissionsExt as _;
-        tempfile::Builder::new()
-            .permissions(std::fs::Permissions::from_mode(mode))
-            .tempfile_in(dir)?
-    };
-    #[cfg(not(unix))]
-    let mut tmp = {
-        let _ = mode;
-        tempfile::NamedTempFile::new_in(dir)?
-    };
+    let mut tmp = super::temp_file_in(dir, mode)?;
     tmp.write_all(bytes)?;
     tmp.as_file().sync_data()?;
     Ok(tmp)
@@ -278,7 +267,8 @@ fn carry_identity(_tmp: &tempfile::NamedTempFile, _existing: &std::fs::Metadata)
     Ok(())
 }
 
-fn parent_dir(path: &Path) -> &Path {
+/// The directory a relative `path` sits in: its parent, or `.` for a bare name.
+pub(crate) fn parent_dir(path: &Path) -> &Path {
     match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),

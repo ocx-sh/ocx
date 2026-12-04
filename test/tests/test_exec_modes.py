@@ -17,8 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from src.helpers import make_package, make_package_with_entrypoints
-from src.registry import fetch_platform_manifest_digest
+from src.helpers import dep_entry, make_package, make_package_with_entrypoints
 from src.runner import OcxRunner, PackageInfo
 
 pytestmark = pytest.mark.command("exec", "env")
@@ -26,17 +25,6 @@ pytestmark = pytest.mark.command("exec", "env")
 # ---------------------------------------------------------------------------
 # Helpers (DAMP per quality-core.md — keep tests self-contained)
 # ---------------------------------------------------------------------------
-
-
-def _dep_entry(
-    ocx: OcxRunner, pkg: PackageInfo, *, visibility: str | None = None
-) -> dict:
-    """Build a dependency descriptor for `make_package(dependencies=...)`."""
-    digest = fetch_platform_manifest_digest(ocx.registry, pkg.repo, pkg.tag)
-    entry: dict = {"identifier": f"{pkg.fq}@{digest}"}
-    if visibility is not None:
-        entry["visibility"] = visibility
-    return entry
 
 
 def _push_leaf(ocx: OcxRunner, repo: str, tmp_path: Path, **kwargs) -> PackageInfo:
@@ -95,7 +83,7 @@ def test_consumer_mode_excludes_private_dep_env(
 ):
     """`ocx exec --mode=consumer` (default) must hide a Private dep's env."""
     cuda = _push_leaf(ocx, f"{unique_repo}_cuda", tmp_path)
-    dep = _dep_entry(ocx, cuda, visibility="private")
+    dep = dep_entry(ocx, cuda, visibility="private")
     cmake = make_package(
         ocx, f"{unique_repo}_cmake", "1.0.0", tmp_path, dependencies=[dep],
     )
@@ -114,7 +102,7 @@ def test_self_mode_includes_private_dep_env(
 ):
     """`ocx exec --mode=self` (the launcher's default) must include Private deps."""
     cuda = _push_leaf(ocx, f"{unique_repo}_cuda", tmp_path)
-    dep = _dep_entry(ocx, cuda, visibility="private")
+    dep = dep_entry(ocx, cuda, visibility="private")
     cmake = make_package(
         ocx, f"{unique_repo}_cmake", "1.0.0", tmp_path, dependencies=[dep],
     )
@@ -138,8 +126,8 @@ def test_consumer_mode_includes_interface_deps(
     jdk = _push_leaf(ocx, f"{unique_repo}_jdk", tmp_path)
     maven = _push_leaf(ocx, f"{unique_repo}_maven", tmp_path)
     deps = [
-        _dep_entry(ocx, jdk, visibility="interface"),
-        _dep_entry(ocx, maven, visibility="interface"),
+        dep_entry(ocx, jdk, visibility="interface"),
+        dep_entry(ocx, maven, visibility="interface"),
     ]
     toolchain = make_package(
         ocx, f"{unique_repo}_toolchain", "1.0.0", tmp_path, dependencies=deps,
@@ -172,8 +160,8 @@ def test_env_self_mode_excludes_interface_only_deps(
     jdk = _push_leaf(ocx, f"{unique_repo}_jdk", tmp_path)
     maven = _push_leaf(ocx, f"{unique_repo}_maven", tmp_path)
     deps = [
-        _dep_entry(ocx, jdk, visibility="interface"),
-        _dep_entry(ocx, maven, visibility="interface"),
+        dep_entry(ocx, jdk, visibility="interface"),
+        dep_entry(ocx, maven, visibility="interface"),
     ]
     toolchain = make_package(
         ocx, f"{unique_repo}_toolchain", "1.0.0", tmp_path, dependencies=deps,
@@ -204,8 +192,8 @@ def test_diamond_merge_self_mode_preserves_public_path(
     the merge-then-mode-filter invariant from ADR §588.
     """
     leaf = _push_leaf(ocx, f"{unique_repo}_leaf", tmp_path)
-    leaf_dep_iface = _dep_entry(ocx, leaf, visibility="interface")
-    leaf_dep_public = _dep_entry(ocx, leaf, visibility="public")
+    leaf_dep_iface = dep_entry(ocx, leaf, visibility="interface")
+    leaf_dep_public = dep_entry(ocx, leaf, visibility="public")
 
     # Two intermediate packages reaching the leaf via different visibilities.
     middle_a = make_package(
@@ -219,8 +207,8 @@ def test_diamond_merge_self_mode_preserves_public_path(
     root = make_package(
         ocx, f"{unique_repo}_root", "1.0.0", tmp_path,
         dependencies=[
-            _dep_entry(ocx, middle_a, visibility="public"),
-            _dep_entry(ocx, middle_b, visibility="public"),
+            dep_entry(ocx, middle_a, visibility="public"),
+            dep_entry(ocx, middle_b, visibility="public"),
         ],
     )
     ocx.json("package", "install", "--select", root.short)
@@ -418,7 +406,7 @@ def test_default_exec_mode_is_consumer(
     Pins the One-Way Door commitment from plan §642 #2.
     """
     cuda = _push_leaf(ocx, f"{unique_repo}_cuda", tmp_path)
-    dep = _dep_entry(ocx, cuda, visibility="private")
+    dep = dep_entry(ocx, cuda, visibility="private")
     cmake = make_package(
         ocx, f"{unique_repo}_cmake", "1.0.0", tmp_path, dependencies=[dep],
     )
@@ -525,7 +513,7 @@ def test_suite_b_dep_interface_entry_visibility_matrix(
             "visibility": "interface",
         }],
     )
-    dep_a = _dep_entry(ocx, pkg_a, visibility=edge_visibility)
+    dep_a = dep_entry(ocx, pkg_a, visibility=edge_visibility)
 
     # R: root with no env of its own.
     pkg_r = make_package(
@@ -601,7 +589,7 @@ def test_suite_c_dep_private_entry_never_crosses_edges(
             # No "visibility" key → defaults to private under v2.
         }],
     )
-    dep_a = _dep_entry(ocx, pkg_a, visibility=edge_visibility)
+    dep_a = dep_entry(ocx, pkg_a, visibility=edge_visibility)
 
     # R: root with no env of its own.
     pkg_r = make_package(
@@ -674,7 +662,7 @@ def test_suite_d_dep_public_entry_visibility_matrix(
             "visibility": "public",
         }],
     )
-    dep_a = _dep_entry(ocx, pkg_a, visibility=edge_visibility)
+    dep_a = dep_entry(ocx, pkg_a, visibility=edge_visibility)
 
     # R: root with no env of its own.
     pkg_r = make_package(

@@ -362,9 +362,53 @@ impl ArtifactFetchError {
     }
 }
 
+/// Converts a byte length to a descriptor's `i64` size, naming `what` in the error when it does not fit.
+pub(crate) fn descriptor_size(
+    len: impl TryInto<i64> + std::fmt::Display + Copy,
+    what: &str,
+) -> Result<i64, ClientError> {
+    len.try_into()
+        .map_err(|_| ClientError::InvalidManifest(format!("{what} size {len} exceeds i64::MAX")))
+}
+
+/// A blob write failure in the client's vocabulary: a wrong hash stays a digest mismatch (65), a disk failure is I/O.
+pub(crate) fn client_error_from_lookup(error: crate::blob_lookup::LookupError) -> ClientError {
+    use crate::blob_lookup::LookupError;
+    match error {
+        LookupError::DigestMismatch { expected, actual, .. } => ClientError::DigestMismatch { expected, actual },
+        LookupError::Io { path, source } => ClientError::Io { path, source },
+        other => ClientError::internal(other),
+    }
+}
+
+/// Why [`pull_blob_capped`](super::pull_blob_capped) returned no bytes.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum CappedBlobError {
+    /// The transport could not open the blob stream.
+    #[error(transparent)]
+    Client(#[from] ClientError),
+    /// Reading the open stream failed.
+    #[error("reading blob stream failed")]
+    Read(#[source] std::io::Error),
+    /// The stream held more than `cap` bytes.
+    #[error("blob exceeds the {cap} byte cap")]
+    OverCap { cap: u64 },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn descriptor_size_passes_in_range_and_names_the_subject_out_of_range() {
+        assert_eq!(descriptor_size(7usize, "blob").unwrap(), 7);
+        let err = descriptor_size(u64::MAX, "manifest").unwrap_err();
+        assert!(
+            err.to_string()
+                .ends_with("manifest size 18446744073709551615 exceeds i64::MAX"),
+            "got: {err}"
+        );
+    }
 
     /// The message must name all three: what was fetched, the mirror it went
     /// to, and the upstream that mirror stands in for. Any one alone leaves the

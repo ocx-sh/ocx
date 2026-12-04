@@ -18,6 +18,7 @@ ROOT = SCRIPTS.parent
 # Scripts that are not gates, or whose proof lives elsewhere, each with its reason.
 EXEMPT = {
     "_git.py": "a shared helper imported by gate scripts, proven through them",
+    "_selftest.py": "a shared helper imported by gate scripts, proven through them",
     "sbom-to-markdown.py": "a release-notes formatter, not a gate",
 }
 FLOOR = 20

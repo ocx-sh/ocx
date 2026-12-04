@@ -54,8 +54,9 @@ from uuid import uuid4
 
 import pytest
 
-from src.helpers import make_package
+from src.helpers import make_package, write_ocx_toml
 from src.runner import OcxRunner
+from src.toolchain_fixtures import published_tool, run_in
 
 pytestmark = pytest.mark.command("toolchain_exec")
 
@@ -75,31 +76,6 @@ EXIT_CONFIG = 78   # missing ocx.lock when ocx.toml present
 # ---------------------------------------------------------------------------
 
 
-def _ocx_cmd(ocx: OcxRunner, *args: str) -> list[str]:
-    """Build an argv list for ``ocx`` using the runner's isolated environment."""
-    return [str(ocx.binary), *args]
-
-
-def _run_cmd(
-    ocx: OcxRunner,
-    cwd: Path,
-    *args: str,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run an arbitrary ``ocx`` subcommand with ``cwd`` driving the CWD-walk."""
-    cmd = _ocx_cmd(ocx, *args)
-    env = dict(ocx.env)
-    if extra_env:
-        env.update(extra_env)
-    return subprocess.run(
-        cmd,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=env, check=False,
-    )
-
-
 def _run_run(
     ocx: OcxRunner,
     cwd: Path,
@@ -107,7 +83,7 @@ def _run_run(
     extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run ``ocx run`` with ``cwd`` driving the ``ocx.toml`` CWD-walk."""
-    return _run_cmd(ocx, cwd, "exec", *extra, extra_env=extra_env)
+    return run_in(ocx, cwd, "exec", *extra, env_extra=extra_env)
 
 
 def _run_lock(
@@ -116,30 +92,7 @@ def _run_lock(
     *extra: str,
 ) -> subprocess.CompletedProcess[str]:
     """Run ``ocx lock`` with ``cwd`` driving the ``ocx.toml`` CWD-walk."""
-    return _run_cmd(ocx, cwd, "lock", *extra)
-
-
-def _write_ocx_toml(project_dir: Path, body: str) -> Path:
-    """Write an ``ocx.toml`` into ``project_dir`` and return the path."""
-    path = project_dir / "ocx.toml"
-    path.write_text(body)
-    return path
-
-
-def _published_tool(
-    ocx: OcxRunner, tmp_path: Path, label: str
-) -> tuple[str, str]:
-    """Publish a single test package and return ``(repo, tag)``.
-
-    ``label`` is embedded in the repo name so failure messages are traceable.
-    The package's default env exposes ``{LABEL}_HOME`` as a ``public``
-    visibility variable so tests can assert on its presence in child env output.
-    """
-    short = uuid4().hex[:8]
-    repo = f"t_{short}_run_{label}"
-    tag = "1.0.0"
-    make_package(ocx, repo, tag, tmp_path, cascade=False)
-    return repo, tag
+    return run_in(ocx, cwd, "lock", *extra)
 
 
 # ---------------------------------------------------------------------------
@@ -154,11 +107,11 @@ def test_run_golden_path(ocx: OcxRunner, tmp_path: Path) -> None:
     Plan §3.2 test 1: minimal ocx.toml + current ocx.lock → happy path.
     The test binary echoes a UUID marker; stdout must match.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "golden")
+    repo, tag = published_tool(ocx, tmp_path, "golden", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {repo} = "{ocx.registry}/{repo}:{tag}"
 """)
@@ -184,11 +137,11 @@ def test_run_with_named_group(ocx: OcxRunner, tmp_path: Path) -> None:
 
     Plan §3.2 test 2: ``-g ci`` scopes composition to the named group.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "namedg")
+    repo, tag = published_tool(ocx, tmp_path, "namedg", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 
 [group.ci.tools]
@@ -215,12 +168,12 @@ def test_run_default_scope_excludes_named_groups(ocx: OcxRunner, tmp_path: Path)
     Plan §3.2 test 3: default scope = [tools] only. The ci-group package's
     ``{REPO}_HOME`` var must NOT appear in ``ocx run -- env``.
     """
-    repo_default, _ = _published_tool(ocx, tmp_path, "defscope_d")
-    repo_ci, tag_ci = _published_tool(ocx, tmp_path, "defscope_ci")
+    repo_default, _ = published_tool(ocx, tmp_path, "defscope_d", infix="run")
+    repo_ci, tag_ci = published_tool(ocx, tmp_path, "defscope_ci", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {repo_default} = "{ocx.registry}/{repo_default}:1.0.0"
 
@@ -258,13 +211,13 @@ def test_run_all_keyword_expands_to_default_plus_all_groups(
     Plan §3.2 test 4: ``-g all`` is the reserved keyword that unions every
     declared group (including the implicit default group [tools]).
     """
-    repo_default, _ = _published_tool(ocx, tmp_path, "allkw_d")
-    repo_ci, _ = _published_tool(ocx, tmp_path, "allkw_ci")
-    repo_release, _ = _published_tool(ocx, tmp_path, "allkw_rel")
+    repo_default, _ = published_tool(ocx, tmp_path, "allkw_d", infix="run")
+    repo_ci, _ = published_tool(ocx, tmp_path, "allkw_ci", infix="run")
+    repo_release, _ = published_tool(ocx, tmp_path, "allkw_rel", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {repo_default} = "{ocx.registry}/{repo_default}:1.0.0"
 
@@ -303,12 +256,12 @@ def test_run_with_name_filter(ocx: OcxRunner, tmp_path: Path) -> None:
     Plan §3.2 test 5: when a NAME is supplied before ``--``, only that
     binding's env is composed; other bindings in scope are excluded.
     """
-    repo_cmake, _ = _published_tool(ocx, tmp_path, "namefilter_cmake")
-    repo_ninja, _ = _published_tool(ocx, tmp_path, "namefilter_ninja")
+    repo_cmake, _ = published_tool(ocx, tmp_path, "namefilter_cmake", infix="run")
+    repo_ninja, _ = published_tool(ocx, tmp_path, "namefilter_ninja", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {repo_cmake} = "{ocx.registry}/{repo_cmake}:1.0.0"
 {repo_ninja} = "{ocx.registry}/{repo_ninja}:1.0.0"
@@ -340,11 +293,11 @@ def test_run_unknown_name_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
 
     Plan §3.2 test 6 + Error/Exit-Code table row "NAME unknown in scope".
     """
-    repo, tag = _published_tool(ocx, tmp_path, "unkname")
+    repo, tag = published_tool(ocx, tmp_path, "unkname", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {repo} = "{ocx.registry}/{repo}:{tag}"
 """)
@@ -375,13 +328,13 @@ def test_run_ambiguous_name_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
     in two selected groups with different identifiers. The CLI maps this to
     exit 64; stderr must mention "duplicate" and both group names.
     """
-    repo_a, tag_a = _published_tool(ocx, tmp_path, "dup_a")
-    repo_b, tag_b = _published_tool(ocx, tmp_path, "dup_b")
+    repo_a, tag_a = published_tool(ocx, tmp_path, "dup_a", infix="run")
+    repo_b, tag_b = published_tool(ocx, tmp_path, "dup_b", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
     # Both groups use the same BINDING NAME ("conflict_tool") but different repos.
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 
 [group.ci.tools]
@@ -417,12 +370,12 @@ def test_run_compose_conflict_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
     filter path. The compose error surfaces before the NAME filter even runs.
     Exit 64; stderr mentions both group names.
     """
-    repo_a, tag_a = _published_tool(ocx, tmp_path, "conf_a")
-    repo_b, tag_b = _published_tool(ocx, tmp_path, "conf_b")
+    repo_a, tag_a = published_tool(ocx, tmp_path, "conf_a", infix="run")
+    repo_b, tag_b = published_tool(ocx, tmp_path, "conf_b", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 
 [group.ci.tools]
@@ -457,11 +410,11 @@ def test_run_unknown_group_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
 
     Plan §3.2 test 9 + Error/Exit-Code table row "-g references unknown group".
     """
-    repo, tag = _published_tool(ocx, tmp_path, "unkgrp")
+    repo, tag = published_tool(ocx, tmp_path, "unkgrp", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {repo} = "{ocx.registry}/{repo}:{tag}"
 """)
@@ -490,12 +443,12 @@ def test_run_empty_group_segment_exits_64(ocx: OcxRunner, tmp_path: Path) -> Non
     Plan §3.2 test 10: comma-delimited -g with empty segment (stray comma)
     is rejected before any project I/O.
     """
-    repo_ci, _ = _published_tool(ocx, tmp_path, "empty_ci")
-    repo_lint, _ = _published_tool(ocx, tmp_path, "empty_lint")
+    repo_ci, _ = published_tool(ocx, tmp_path, "empty_ci", infix="run")
+    repo_lint, _ = published_tool(ocx, tmp_path, "empty_lint", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [group.ci.tools]
 {repo_ci} = "{ocx.registry}/{repo_ci}:1.0.0"
 
@@ -622,11 +575,11 @@ def test_run_no_lock_exits_78(ocx: OcxRunner, tmp_path: Path) -> None:
 
     Plan §3.2 test 15 + Error/Exit-Code table row "ocx.lock absent".
     """
-    repo, tag = _published_tool(ocx, tmp_path, "nolock")
+    repo, tag = published_tool(ocx, tmp_path, "nolock", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {repo} = "{ocx.registry}/{repo}:{tag}"
 """)
@@ -652,12 +605,12 @@ def test_run_stale_lock_exits_65(ocx: OcxRunner, tmp_path: Path) -> None:
 
     Plan §3.2 test 16 + Error/Exit-Code table row "ocx.lock stale".
     """
-    repo_a, tag_a = _published_tool(ocx, tmp_path, "stale_a")
-    repo_b, tag_b = _published_tool(ocx, tmp_path, "stale_b")
+    repo_a, tag_a = published_tool(ocx, tmp_path, "stale_a", infix="run")
+    repo_b, tag_b = published_tool(ocx, tmp_path, "stale_b", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {repo_a} = "{ocx.registry}/{repo_a}:{tag_a}"
 """)
@@ -666,7 +619,7 @@ def test_run_stale_lock_exits_65(ocx: OcxRunner, tmp_path: Path) -> None:
     assert lock.returncode == EXIT_SUCCESS, lock.stderr
 
     # Mutate ocx.toml — declaration_hash now differs from the locked value.
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {repo_a} = "{ocx.registry}/{repo_a}:{tag_a}"
 {repo_b} = "{ocx.registry}/{repo_b}:{tag_b}"
@@ -693,11 +646,11 @@ def test_run_exit_code_forwarded_from_child(ocx: OcxRunner, tmp_path: Path) -> N
     Plan §3.2 test 17: the child process exit code is forwarded without
     transformation. This is the most fundamental exec-semantic contract.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "exitfwd")
+    repo, tag = published_tool(ocx, tmp_path, "exitfwd", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {repo} = "{ocx.registry}/{repo}:{tag}"
 """)
@@ -723,11 +676,11 @@ def test_run_env_observable_from_child(ocx: OcxRunner, tmp_path: Path) -> None:
     the child process. The default test package publishes ``{REPO}_HOME``
     as a ``public`` visibility entry (see make_package defaults in helpers.py).
     """
-    repo, tag = _published_tool(ocx, tmp_path, "envobs")
+    repo, tag = published_tool(ocx, tmp_path, "envobs", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {repo} = "{ocx.registry}/{repo}:{tag}"
 """)
@@ -758,11 +711,11 @@ def test_run_clean_strips_inherited_env(ocx: OcxRunner, tmp_path: Path) -> None:
     package variables and OCX internals — no shell-inherited vars. Without
     ``--clean`` the same ``EXTERNAL_VAR`` is visible.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "clean")
+    repo, tag = published_tool(ocx, tmp_path, "clean", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {repo} = "{ocx.registry}/{repo}:{tag}"
 """)
@@ -823,11 +776,11 @@ def test_run_auto_installs_missing_packages(ocx: OcxRunner, tmp_path: Path) -> N
     short-circuit on ``find`` — exercising the cache path instead of the
     on-demand pull path that this test is meant to pin.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "autoinst")
+    repo, tag = published_tool(ocx, tmp_path, "autoinst", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {repo} = "{ocx.registry}/{repo}:{tag}"
 """)
@@ -844,7 +797,7 @@ def test_run_auto_installs_missing_packages(ocx: OcxRunner, tmp_path: Path) -> N
     )
 
     # Verify the package is now findable.
-    find_result = _run_cmd(
+    find_result = run_in(
         ocx, project, "package", "which", f"{ocx.registry}/{repo}:{tag}"
     )
     assert find_result.returncode == EXIT_SUCCESS, (
@@ -865,11 +818,11 @@ def test_exec_unaffected_by_project_presence(ocx: OcxRunner, tmp_path: Path) -> 
     command; it must NOT consult ``ocx.toml`` or ``ocx.lock`` even when they
     are present in the CWD. It must parse its argument as a registry identifier.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "layer_purity")
+    repo, tag = published_tool(ocx, tmp_path, "layer_purity", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {repo} = "{ocx.registry}/{repo}:{tag}"
 """)
@@ -879,7 +832,7 @@ def test_exec_unaffected_by_project_presence(ocx: OcxRunner, tmp_path: Path) -> 
     assert lock.returncode == EXIT_SUCCESS, lock.stderr
 
     # ocx exec must still accept the OCI identifier form, not a binding name.
-    result = _run_cmd(ocx, project, "package", "exec", f"{repo}:{tag}", "--", "hello")
+    result = run_in(ocx, project, "package", "exec", f"{repo}:{tag}", "--", "hello")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx exec with OCI identifier in project dir failed: "
         f"rc={result.returncode}\nstderr:\n{result.stderr}"
@@ -903,11 +856,11 @@ def test_run_registers_in_project_registry(ocx: OcxRunner, tmp_path: Path) -> No
     contains the lock path" to "a symlink under ``$OCX_HOME/projects/``
     resolves to the canonical project directory".
     """
-    repo, tag = _published_tool(ocx, tmp_path, "projreg")
+    repo, tag = published_tool(ocx, tmp_path, "projreg", infix="run")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f"""\
+    write_ocx_toml(project, f"""\
 [tools]
 {repo} = "{ocx.registry}/{repo}:{tag}"
 """)
@@ -960,7 +913,7 @@ def test_run_reserved_group_all_in_config_rejected(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, """\
+    write_ocx_toml(project, """\
 [group.all.tools]
 foo = "ocx.sh/foo:1"
 """)
@@ -993,9 +946,9 @@ def test_add_rejects_reserved_group_all(ocx: OcxRunner, tmp_path: Path) -> None:
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
 
-    result = _run_cmd(ocx, project, "add", "--group", "all", "ocx.sh/foo:1")
+    result = run_in(ocx, project, "add", "--group", "all", "ocx.sh/foo:1")
     assert result.returncode == EXIT_USAGE, (
         f"expected exit {EXIT_USAGE} for --group all; "
         f"got {result.returncode}\nstderr:\n{result.stderr}"
@@ -1036,7 +989,7 @@ def test_run_resolves_host_leaf_from_compose(
 
     project = tmp_path / "proj_run_v3"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1058,7 +1011,7 @@ def test_run_resolves_host_leaf_from_compose(
         "lock must not carry a legacy `pinned` line"
     )
 
-    pull = _run_cmd(ocx, project, "pull")
+    pull = run_in(ocx, project, "pull")
     assert pull.returncode == EXIT_SUCCESS, (
         f"ocx pull failed: rc={pull.returncode}\nstderr:\n{pull.stderr}"
     )
@@ -1115,7 +1068,7 @@ def test_run_flat_manifest_image_any_package_resolves_via_any_fallback(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]

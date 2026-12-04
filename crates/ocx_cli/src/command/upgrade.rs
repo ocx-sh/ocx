@@ -253,11 +253,9 @@ impl Upgrade {
 
     /// One report, two renderings: `--verbose` appends the skipped bindings to plain output only.
     fn emit(&self, context: &crate::app::Context, report: UpgradeReport) -> anyhow::Result<()> {
-        if self.verbose {
-            context.api().report(&VerboseUpgradeReport(report))
-        } else {
-            context.api().report(&report)
-        }
+        context
+            .api()
+            .report_verbose_or(self.verbose, report, VerboseUpgradeReport)
     }
 }
 

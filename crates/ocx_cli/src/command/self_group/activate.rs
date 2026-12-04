@@ -20,8 +20,8 @@ use ocx_package_manager::activation::{
 };
 use ocx_project::activate::ActivateMode;
 use ocx_shell::shell::Shell;
+use ocx_shell::shell::hook;
 use ocx_shell::shell::reconcile::{self, Composition, Plan, WatchSet};
-use ocx_shell::shell::{escape, hook};
 use ocx_store::file_structure::FileStructure;
 
 use crate::app::ContextOptions;
@@ -1174,66 +1174,18 @@ fn generate_completion_inline(shell: Shell) -> Option<String> {
 
 /// The global-env-eval line for `shell`, guarded only by an existence probe on the absolute `binary`.
 ///
-/// The probe is a path test, never a name lookup: `command -v`/`type -q`/`Get-Command` would find the `ocx`
-/// wrapper function this stream defines. Only `Batch` and `Nushell`, which host no wrapper, keep the bare name.
+/// Every shell but Nushell is built by [`Shell::global_env_eval`]. Nushell has no string `eval`, so its JSON
+/// output is applied as data through `NU_ENV_APPLY_LOOP`; like `Batch` it hosts no wrapper and keeps the bare
+/// name `ocx`.
 fn format_global_env_eval(shell: Shell, binary: &Path) -> String {
-    format_global_env_eval_for(shell, shell.command_word(binary))
-}
-
-/// [`format_global_env_eval`] over the binary already spelled for the shell ([`Shell::command_word`]).
-fn format_global_env_eval_for(shell: Shell, path: String) -> String {
-    let shell_name = shell_name_for_eval(shell);
-    match shell {
-        Shell::Ash | Shell::Ksh | Shell::Dash | Shell::Bash | Shell::Zsh => {
-            let quoted = escape::posix_single_quoted(&path);
-            format!(r#"if [ -x '{quoted}' ]; then eval "$('{quoted}' --global env --shell={shell_name})"; fi"#)
-        }
-        Shell::Fish => {
-            let quoted = escape::fish_single_quoted(&path);
-            format!("if test -x '{quoted}'; '{quoted}' --global env --shell={shell_name} | source; end")
-        }
-        // Evaluate only non-empty output (`Invoke-Expression $null` throws); `Out-String` keeps the newlines
-        // `Invoke-Expression` would otherwise join with spaces.
-        Shell::PowerShell => {
-            let literal = escape::powershell_literal(&path);
-            format!(
-                "if ([System.IO.File]::Exists({literal})) {{ $__ocx_global_env = (& {literal} --global env --shell={shell_name} | Out-String); if ($__ocx_global_env) {{ Invoke-Expression $__ocx_global_env }} }}"
-            )
-        }
-        // `delims=` makes `%i` the whole line; the default split would keep only `SET` and drop the assignment.
-        Shell::Batch => {
-            format!("FOR /F \"usebackq delims=\" %i IN (`ocx --global env --shell={shell_name}`) DO @%i")
-        }
-        // `eval` needs the output as a positional argument: piping into it raises an arity error on every start.
-        Shell::Elvish => {
-            // `?(test -x …)`, not `has-external`: a path test, and `?(…)` turns a non-zero exit into false.
-            let quoted = escape::elvish_single_quoted(&path);
-            format!("if ?(test -x '{quoted}') {{ eval ('{quoted}' --global env --shell={shell_name} | slurp) }}")
-        }
-        // Nushell has no string `eval`, so its JSON output is applied as data through `NU_ENV_APPLY_LOOP`.
-        Shell::Nushell => [
+    shell.global_env_eval(binary).unwrap_or_else(|| {
+        [
             "if (which ocx | length) > 0 { try { let _ocx_json = (ocx --format json --global env | from json); ",
             ocx_setup::shims::NU_ENV_APPLY_LOOP,
             " } catch { } }",
         ]
-        .concat(),
-    }
-}
-
-/// Returns the short shell name suitable for use in `--shell=NAME` arguments.
-fn shell_name_for_eval(shell: Shell) -> &'static str {
-    match shell {
-        Shell::Ash => "ash",
-        Shell::Ksh => "ksh",
-        Shell::Dash => "sh",
-        Shell::Bash => "bash",
-        Shell::Elvish => "elvish",
-        Shell::Fish => "fish",
-        Shell::Batch => "batch",
-        Shell::PowerShell => "pwsh",
-        Shell::Zsh => "zsh",
-        Shell::Nushell => "nushell",
-    }
+        .concat()
+    })
 }
 
 #[cfg(test)]
@@ -1636,37 +1588,6 @@ mod tests {
             "{line:?}"
         );
         assert!(line.contains(&format!("(& {literal} --global env")), "{line:?}");
-    }
-
-    /// On a Windows host the POSIX arms carry the forward-slash binary (`Shell::command_word`); the
-    /// dialect rule itself runs on every host in `ocx_shell`.
-    #[cfg(windows)]
-    #[test]
-    fn global_env_eval_msys_posix_line_has_no_backslash() {
-        let native = Path::new(r"C:\Users\x\.ocx\symlinks\ocx.sh\ocx\cli\current\content\bin\ocx.exe");
-        for shell in [Shell::Bash, Shell::Zsh, Shell::Ash, Shell::Ksh, Shell::Dash] {
-            let line = super::format_global_env_eval_for(shell, shell.command_word(native));
-            let binary = "C:/Users/x/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx.exe";
-            assert!(!line.contains('\\'), "{line}");
-            assert!(
-                line.contains(&format!("if [ -x '{binary}' ]; then eval \"$('{binary}' --global env")),
-                "{line}"
-            );
-        }
-    }
-
-    /// fish on a Windows host runs under MSYS2 or Cygwin, so its eval line names the forward-slash binary too.
-    #[cfg(windows)]
-    #[test]
-    fn global_env_eval_fish_line_has_no_backslash_on_a_windows_host() {
-        let native = Path::new(r"C:\Users\x\.ocx\symlinks\ocx.sh\ocx\cli\current\content\bin\ocx.exe");
-        let line = super::format_global_env_eval_for(Shell::Fish, Shell::Fish.command_word(native));
-        let binary = "C:/Users/x/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx.exe";
-        assert!(!line.contains('\\'), "{line}");
-        assert!(
-            line.contains(&format!("if test -x '{binary}'; '{binary}' --global env")),
-            "{line}"
-        );
     }
 
     // ── Inline completion generation ────────────────────────────────────────

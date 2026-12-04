@@ -30,6 +30,7 @@ import pytest
 
 from src import OcxRunner, PackageInfo
 from src.helpers import make_package, posix_shell_path
+from src.toolchain_fixtures import run_in
 
 
 @dataclass(frozen=True)
@@ -271,10 +272,10 @@ def test_direnv_export_is_idempotent(ocx: OcxRunner, tmp_path: Path):
     project = tmp_path / "proj"
     project.mkdir()
     (project / "ocx.toml").write_text(f'[tools]\ntool = "{fq}"\n')
-    assert _run_in(ocx, project, "lock").returncode == 0
-    assert _run_in(ocx, project, "pull").returncode == 0
+    assert run_in(ocx, project, "lock").returncode == 0
+    assert run_in(ocx, project, "pull").returncode == 0
 
-    export = _run_in(ocx, project, "direnv", "export")
+    export = run_in(ocx, project, "direnv", "export")
     assert export.returncode == 0, f"direnv export failed:\n{export.stderr}"
     exports = export.stdout.strip()
     assert "export PATH=" in exports, f"expected a PATH export; got:\n{exports}"
@@ -318,14 +319,3 @@ def test_direnv_export_is_idempotent(ocx: OcxRunner, tmp_path: Path):
         f"C-065: no emitted package path may keep the digest spelling; got {tool_dirs!r}"
     )
 
-
-def _run_in(ocx: OcxRunner, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """Run ``ocx`` from ``cwd`` with the runner's isolated env (project commands
-    write/read relative to CWD)."""
-    return subprocess.run(
-        [str(ocx.binary), *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=ocx.env, check=False,
-    )

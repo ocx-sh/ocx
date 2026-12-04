@@ -13,6 +13,11 @@ pub trait StringExt {
     fn to_relaxed_slug(&self) -> String;
 }
 
+/// True when `text` is exactly `len` ASCII hex digits of either case.
+pub fn is_hex(text: &str, len: usize) -> bool {
+    text.len() == len && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 static SLUG_TRANSFORM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-zA-Z0-9]").expect("Invalid slug regex!"));
 
 static RELAXED_SLUG_TRANSFORM: LazyLock<Regex> =
@@ -31,6 +36,13 @@ impl<T: AsRef<str>> StringExt for T {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hex_helpers_require_exact_length_and_case() {
+        assert!(is_hex("0aF9", 4));
+        assert!(!is_hex("0aF9", 3));
+        assert!(!is_hex("0aG9", 4));
+    }
 
     #[test]
     fn to_slug_replaces_non_alphanumeric() {

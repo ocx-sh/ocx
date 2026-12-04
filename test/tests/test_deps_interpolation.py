@@ -7,22 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from src.helpers import make_package
-from src.registry import fetch_platform_manifest_digest
+from src.helpers import dep_entry, make_package
 from src.runner import OcxRunner, PackageInfo
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _dep_entry(ocx: OcxRunner, pkg: PackageInfo, *, name: str | None = None) -> dict:
-    """Build a dependency descriptor from a published PackageInfo."""
-    digest = fetch_platform_manifest_digest(ocx.registry, pkg.repo, pkg.tag)
-    entry: dict = {"identifier": f"{pkg.fq}@{digest}"}
-    if name is not None:
-        entry["name"] = name
-    return entry
 
 
 def _push_dep_and_app(
@@ -38,7 +28,7 @@ def _push_dep_and_app(
     app_repo = f"{unique_repo}_app"
 
     leaf = make_package(ocx, leaf_repo, "1.0.0", tmp_path)
-    dep = _dep_entry(ocx, leaf, name=dep_name)
+    dep = dep_entry(ocx, leaf, name=dep_name)
 
     app = make_package(
         ocx,
@@ -132,7 +122,7 @@ def test_transitive_dep_install_path_propagates_via_public_chain(
 
     # B: Public dep on C, env references C's installPath. ``C_PATH`` is
     # tagged ``public`` so it propagates to A under Consumer mode (default).
-    c_dep = _dep_entry(ocx, c)
+    c_dep = dep_entry(ocx, c)
     c_dep["visibility"] = "public"
     b = make_package(
         ocx, b_repo, "1.0.0", tmp_path,
@@ -142,7 +132,7 @@ def test_transitive_dep_install_path_propagates_via_public_chain(
     )
 
     # A: Public dep on B, no env of its own.
-    b_dep = _dep_entry(ocx, b)
+    b_dep = dep_entry(ocx, b)
     b_dep["visibility"] = "public"
     a = make_package(
         ocx, a_repo, "1.0.0", tmp_path,
@@ -235,7 +225,7 @@ def test_package_push_rejects_undeclared_dep_ref(
     app_repo = f"{unique_repo}_app"
 
     leaf = make_package(ocx, leaf_repo, "1.0.0", tmp_path)
-    dep = _dep_entry(ocx, leaf)
+    dep = dep_entry(ocx, leaf)
 
     # The dep is declared as `leaf_repo`, but the env var references `nonexistent`
     with pytest.raises(AssertionError) as exc_info:
@@ -320,13 +310,13 @@ def test_package_push_rejects_transitive_dep_ref(
     r_repo = f"{unique_repo}_root"
 
     t_pkg = make_package(ocx, t_repo, "1.0.0", tmp_path)
-    t_dep_entry = _dep_entry(ocx, t_pkg)
+    t_dep_entry = dep_entry(ocx, t_pkg)
 
     d_pkg = make_package(
         ocx, d_repo, "1.0.0", tmp_path,
         dependencies=[t_dep_entry],
     )
-    d_dep_entry = _dep_entry(ocx, d_pkg)
+    d_dep_entry = dep_entry(ocx, d_pkg)
 
     # R declares only D as a dependency; the env value references T's name,
     # which exists transitively but is not in R's direct dependency map.
@@ -351,7 +341,7 @@ def test_package_push_rejects_unsupported_field(
     app_repo = f"{unique_repo}_app"
 
     leaf = make_package(ocx, leaf_repo, "1.0.0", tmp_path)
-    dep = _dep_entry(ocx, leaf)
+    dep = dep_entry(ocx, leaf)
 
     with pytest.raises(AssertionError) as exc_info:
         make_package(
@@ -460,14 +450,14 @@ def test_transitive_dep_token_rejected_at_exec_resolve_time(
 
     # T: leaf package, no deps.
     t_pkg = make_package(ocx, t_repo, "1.0.0", tmp_path)
-    t_dep = _dep_entry(ocx, t_pkg)
+    t_dep = dep_entry(ocx, t_pkg)
 
     # D: direct dep on T.
     d_pkg = make_package(
         ocx, d_repo, "1.0.0", tmp_path,
         dependencies=[t_dep],
     )
-    d_dep = _dep_entry(ocx, d_pkg)
+    d_dep = dep_entry(ocx, d_pkg)
 
     # R: direct dep on D only. No reference to T at push time.
     r_pkg = make_package(

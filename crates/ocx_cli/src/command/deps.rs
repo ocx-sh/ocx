@@ -172,7 +172,7 @@ fn build_tree_node<'a>(
         let children = if is_repeated || current_depth >= max_depth {
             Vec::new()
         } else {
-            let resolved_map = resolved_dep_map(info.resolved());
+            let resolved_map = info.resolved().by_repository();
             let mut children = Vec::new();
             for dep in info.metadata().dependencies() {
                 if let Some(dep_info) = resolve_dep_via_metadata(fs, &dep.identifier, &resolved_map).await {
@@ -203,7 +203,7 @@ fn find_paths_to<'a>(
     all_paths: &'a mut Vec<Vec<ocx_oci::PackageRef>>,
 ) -> Pin<Box<dyn Future<Output = ()> + 'a>> {
     Box::pin(async move {
-        let resolved_map = resolved_dep_map(info.resolved());
+        let resolved_map = info.resolved().by_repository();
 
         for dep in info.metadata().dependencies() {
             let dep_id = &dep.identifier;
@@ -224,17 +224,9 @@ fn find_paths_to<'a>(
 
 // ── Shared resolution helpers ────────────────────────────────────────
 
-/// `(registry, repo)` → platform-resolved [`ocx_oci::PinnedPackageRef`], from resolve.json.
-/// Digest-pinned metadata cannot form cycles, so the walks over it need no cycle check.
-fn resolved_dep_map(resolved: &ResolvedPackage) -> HashMap<ocx_oci::Repository, &ocx_oci::PinnedPackageRef> {
-    resolved
-        .dependencies
-        .iter()
-        .map(|rd| (ocx_oci::Repository::from(&*rd.identifier), &rd.identifier))
-        .collect()
-}
-
-/// Resolves a declared dependency to an [`InstallInfo`] using the parent's resolve.json map.
+/// Resolves a declared dependency to an [`InstallInfo`] using the parent's resolve.json map
+/// (`ResolvedPackage::by_repository`). Digest-pinned metadata cannot form cycles, so the walks over it need no
+/// cycle check.
 async fn resolve_dep_via_metadata(
     fs: &FileStructure,
     id: &ocx_oci::PinnedPackageRef,

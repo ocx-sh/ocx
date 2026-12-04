@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use ocx_util::fs::PersistOutcome;
-use sha2::Digest as _;
 
-use crate::{Algorithm, Digest};
+use crate::Digest;
+use crate::digest::DigestHasher;
 
 use super::export_marker::{self, ExportMarker, ExportMarkerError};
 use super::stream::FileIdentity;
@@ -33,39 +33,6 @@ pub enum WriteOutcome {
     AlreadyPresent,
 }
 
-/// Running hash in the digest's own algorithm.
-enum Hasher {
-    Sha256(sha2::Sha256),
-    Sha384(sha2::Sha384),
-    Sha512(sha2::Sha512),
-}
-
-impl Hasher {
-    fn new(algorithm: Algorithm) -> Self {
-        match algorithm {
-            Algorithm::Sha256 => Self::Sha256(sha2::Sha256::new()),
-            Algorithm::Sha384 => Self::Sha384(sha2::Sha384::new()),
-            Algorithm::Sha512 => Self::Sha512(sha2::Sha512::new()),
-        }
-    }
-
-    fn update(&mut self, bytes: &[u8]) {
-        match self {
-            Self::Sha256(hasher) => hasher.update(bytes),
-            Self::Sha384(hasher) => hasher.update(bytes),
-            Self::Sha512(hasher) => hasher.update(bytes),
-        }
-    }
-
-    fn finalize(self) -> Digest {
-        match self {
-            Self::Sha256(hasher) => Digest::Sha256(hex::encode(hasher.finalize())),
-            Self::Sha384(hasher) => Digest::Sha384(hex::encode(hasher.finalize())),
-            Self::Sha512(hasher) => Digest::Sha512(hex::encode(hasher.finalize())),
-        }
-    }
-}
-
 /// What a blob directory's `data` file holds right now.
 enum Occupant {
     Absent,
@@ -79,7 +46,7 @@ enum State {
     Present,
     Staging {
         temp: tempfile::NamedTempFile,
-        hasher: Box<Hasher>,
+        hasher: Box<DigestHasher>,
         replace: bool,
     },
 }
@@ -149,7 +116,7 @@ fn inspect_occupant(dir: &Path, digest: &Digest) -> Result<Occupant, LookupError
             Occupant::Absent
         });
     };
-    let mut hasher = Hasher::new(digest.algorithm());
+    let mut hasher = DigestHasher::new(digest.algorithm());
     let mut buffer = vec![0u8; 64 * 1024];
     loop {
         let read = file.read(&mut buffer).map_err(io_error(&data))?;
@@ -216,7 +183,7 @@ impl BlobWriter {
         };
         let state = State::Staging {
             temp: new_temp(root)?,
-            hasher: Box::new(Hasher::new(digest.algorithm())),
+            hasher: Box::new(DigestHasher::new(digest.algorithm())),
             replace,
         };
         Ok(Self::new(root, registry, digest, state))

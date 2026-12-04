@@ -33,27 +33,9 @@ mod resolve_env_package_root_tests {
     use std::path::Path;
     use tempfile::tempdir;
 
-    use ocx_index::{ChainMode, Index, IndexStore, LocalConfig, LocalIndex};
-    use ocx_store::file_structure::FileStructure;
-
     /// Helper: construct a minimal offline PackageManager for unit testing.
     fn make_test_manager(ocx_home: &Path) -> super::PackageManager {
-        let fs = FileStructure::with_root(ocx_home.to_path_buf());
-        let local_index = LocalIndex::new(LocalConfig {
-            index_store: IndexStore::new(ocx_home.join("index")),
-        });
-        let index = Index::from_chained(local_index, vec![], ChainMode::Offline);
-        super::PackageManager::new(
-            fs,
-            index,
-            None, // offline — no OCI client
-            "localhost:5000",
-        )
-    }
-
-    /// The host platform — what a launcher hop composes for.
-    fn host_platform() -> ocx_oci::Platform {
-        ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any)
+        crate::test_support::offline_manager(ocx_home, "localhost:5000")
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -66,7 +48,7 @@ mod resolve_env_package_root_tests {
                 Path::new("/nonexistent/pkg"),
                 false,
                 super::EnvScope::package_tier(),
-                &host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await;
         assert!(result.is_err(), "missing package root must return Err");
@@ -81,7 +63,12 @@ mod resolve_env_package_root_tests {
         tokio::fs::create_dir_all(pkg_root.join("content")).await.unwrap();
         let manager = make_test_manager(tmp.path());
         let result = manager
-            .resolve_env_from_package_root(&pkg_root, false, super::EnvScope::package_tier(), &host_platform())
+            .resolve_env_from_package_root(
+                &pkg_root,
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await;
         assert!(result.is_err(), "missing metadata.json must return Err");
     }
@@ -102,7 +89,12 @@ mod resolve_env_package_root_tests {
             .unwrap();
         let manager = make_test_manager(tmp.path());
         let result = manager
-            .resolve_env_from_package_root(&pkg_root, false, super::EnvScope::package_tier(), &host_platform())
+            .resolve_env_from_package_root(
+                &pkg_root,
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await;
         assert!(result.is_err(), "missing resolve.json must return Err");
     }
@@ -113,16 +105,10 @@ mod install_info_identifier_tests {
     use std::path::Path;
     use tempfile::tempdir;
 
-    use ocx_index::{ChainMode, Index, IndexStore, LocalConfig, LocalIndex};
-    use ocx_store::file_structure::FileStructure;
+    use ocx_index::IndexStore;
 
     fn make_test_manager(ocx_home: &Path) -> super::PackageManager {
-        let fs = FileStructure::with_root(ocx_home.to_path_buf());
-        let local_index = LocalIndex::new(LocalConfig {
-            index_store: IndexStore::new(ocx_home.join("index")),
-        });
-        let index = Index::from_chained(local_index, vec![], ChainMode::Offline);
-        super::PackageManager::new(fs, index, None, "localhost:5000")
+        crate::test_support::offline_manager(ocx_home, "localhost:5000")
     }
 
     /// The guaranteed-local companion / site-patch lookups must read the
@@ -860,10 +846,7 @@ impl PackageManager {
         names: &[ocx_oci::PackageRef],
     ) -> crate::Result<ocx_package::install_info::InstallInfo> {
         use ocx_package::install_info::InstallInfo;
-        use ocx_package::metadata::ValidMetadata;
-        use ocx_package::resolved_package::ResolvedPackage;
         use ocx_store::file_structure::read_digest_file;
-        use ocx_util::prelude::SerdeExt;
 
         let objects = &self.file_structure.packages;
 
@@ -872,16 +855,11 @@ impl PackageManager {
         // install-symlink chase and the `launcher exec` pkg-root flow.
         let metadata_path = objects.metadata_for_content(pkg_root)?;
         let resolve_path = objects.resolve_for_content(pkg_root)?;
-        let (metadata_result, resolved_result) = tokio::join!(
-            ocx_package::metadata::Metadata::read_json(&metadata_path),
-            ResolvedPackage::read_json(&resolve_path),
-        );
         // Centralize publish-time validation at consumption: every on-disk
         // metadata blob must clear `ValidMetadata::try_from` before flowing
-        // into env resolution (mirrors `tasks/common.rs::load_object_data`).
+        // into env resolution (see `tasks/common.rs::read_object_data`).
         // Catches stale or tampered metadata that predates current rules.
-        let metadata: ocx_package::metadata::Metadata = ValidMetadata::try_from(metadata_result?)?.into();
-        let resolved = resolved_result?;
+        let (metadata, resolved) = tasks::common::read_object_data(&metadata_path, &resolve_path).await?;
 
         // A PinnedIdentifier from the sibling `digest` file, used for dedup in
         // resolve_env. Without a name the synthetic repository is internal-only

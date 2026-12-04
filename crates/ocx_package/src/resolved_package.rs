@@ -32,6 +32,14 @@ impl ResolvedPackage {
         }
     }
 
+    /// `registry/repo` to the platform-resolved identifier, for looking a declared dependency up by repository.
+    pub fn by_repository(&self) -> std::collections::HashMap<ocx_oci::Repository, &PinnedPackageRef> {
+        self.dependencies
+            .iter()
+            .map(|dep| (ocx_oci::Repository::from(&*dep.identifier), &dep.identifier))
+            .collect()
+    }
+
     /// Builds the transitive closure from `(child_id, child_resolved, edge_visibility)`
     /// direct deps, deps before dependents, deduplicated by identity with advisory tags
     /// stripped; a diamond keeps its most open visibility ([`Visibility::merge`]).

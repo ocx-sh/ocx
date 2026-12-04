@@ -42,6 +42,7 @@ from src.assertions import assert_not_exists, assert_symlink_exists
 from src.helpers import (
     assert_shim_dir_exists,
     copy_tree_keeping_links,
+    dep_entry,
     make_package,
     make_package_with_entrypoints,
     push_managed_config,
@@ -55,6 +56,7 @@ from src.registry import (
     fetch_platform_manifest_digest,
 )
 from src.runner import OcxRunner, PackageInfo, current_platform, registry_dir
+from src.toolchain_fixtures import run_in
 
 # The global descriptor lives at a FIXED repository under each patch registry
 # (`<patch-registry>/global:__ocx.patch`), so tests sharing one patch registry
@@ -226,12 +228,6 @@ def _entry_by_key(entries: list[dict], key: str) -> dict | None:
 def _unique_repo(label: str) -> str:
     """Generate a unique OCI repository name for within-test use."""
     return f"t_{uuid4().hex[:8]}_{label}"
-
-
-def _dep_entry(ocx: OcxRunner, pkg: PackageInfo, *, visibility: str) -> dict:
-    """Build a dependency descriptor for `make_package(dependencies=...)`."""
-    digest = fetch_platform_manifest_digest(ocx.registry, pkg.repo, pkg.tag)
-    return {"identifier": f"{pkg.fq}@{digest}", "visibility": visibility}
 
 
 # ---------------------------------------------------------------------------
@@ -793,12 +789,12 @@ def test_env_no_pull_never_resolves_an_unpinned_required_companion(
     project = tmp_path / "no_pull_project"
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
-    assert _run_in(ocx, project, "lock").returncode == 0, "setup: ocx lock must succeed"
-    assert _run_in(ocx, project, "pull").returncode == 0, "setup: ocx pull must succeed"
+    assert run_in(ocx, project, "lock").returncode == 0, "setup: ocx lock must succeed"
+    assert run_in(ocx, project, "pull").returncode == 0, "setup: ocx pull must succeed"
     pin_path = ocx.ocx_home / "state" / "patch-companions" / registry_dir(registry) / f"{companion_repo}.json"
     pin_path.unlink()
 
-    result = _run_in(ocx, project, "env", "--no-pull")
+    result = run_in(ocx, project, "env", "--no-pull")
     assert result.returncode == 79, (
         f"--no-pull must fail closed on an unpinned required companion with 79; got {result.returncode}\n"
         f"stderr: {result.stderr}"
@@ -876,7 +872,7 @@ def test_lock_under_a_snapshot_ignores_a_post_freeze_rule(
     project = tmp_path / "project"
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"setup: ocx lock must succeed:\n{lock.stderr}"
     snapshot_path = _freeze_snapshot(ocx)
     assert frozen.fq in json.loads(snapshot_path.read_text())["companions"], (
@@ -1543,17 +1539,6 @@ def _write_project_toml(project_dir: Path, base_fq: str, *, opt_out: bool) -> No
     (project_dir / "ocx.toml").write_text(body)
 
 
-def _run_in(ocx: OcxRunner, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """Run `ocx` from `cwd` (project-tier commands read `ocx.toml`/`ocx.lock` from CWD)."""
-    return subprocess.run(
-        [str(ocx.binary), *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=ocx.env, check=False,
-    )
-
-
 def test_no_patches_opt_out_suppresses_overlay_in_direnv_export(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, registry: str
 ) -> None:
@@ -1600,13 +1585,13 @@ def test_no_patches_opt_out_suppresses_overlay_in_direnv_export(
 
     for project, label in ((opted_out_project, "opted_out"), (baseline_project, "baseline")):
         for args in (("lock",), ("pull",)):
-            result = _run_in(ocx, project, *args)
+            result = run_in(ocx, project, *args)
             assert result.returncode == 0, (
                 f"ocx {' '.join(args)} in the {label} project must succeed; "
                 f"rc={result.returncode}\nstderr: {result.stderr}"
             )
 
-    opted_out_result = _run_in(ocx, opted_out_project, "direnv", "export")
+    opted_out_result = run_in(ocx, opted_out_project, "direnv", "export")
     assert opted_out_result.returncode == 0, (
         f"ocx direnv export must succeed; rc={opted_out_result.returncode}\n"
         f"stderr: {opted_out_result.stderr}"
@@ -1616,7 +1601,7 @@ def test_no_patches_opt_out_suppresses_overlay_in_direnv_export(
         f"`ocx direnv export`; got:\n{opted_out_result.stdout}"
     )
 
-    baseline_result = _run_in(ocx, baseline_project, "direnv", "export")
+    baseline_result = run_in(ocx, baseline_project, "direnv", "export")
     assert baseline_result.returncode == 0, (
         f"ocx direnv export must succeed; rc={baseline_result.returncode}\n"
         f"stderr: {baseline_result.stderr}"
@@ -1668,10 +1653,10 @@ def test_show_patches_attributes_the_overlay_and_not_the_project_env(
     (project / "ocx.toml").write_text(
         f'[tools]\ntool = "{base_pkg.fq}"\n\n[env]\nSHOW_PATCHES_PROJECT = "project-value"\n'
     )
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
 
-    result = _run_in(ocx, project, "--format", "json", "env", "--show-patches")
+    result = run_in(ocx, project, "--format", "json", "env", "--show-patches")
     assert result.returncode == 0, (
         f"ocx env --show-patches must succeed; rc={result.returncode}\n"
         f"stderr: {result.stderr}"
@@ -1909,13 +1894,13 @@ def test_no_patches_opt_out_honored_across_launcher_in_run(
     project = tmp_path / "run_opted_out"
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=True)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
 
     # `ocx run -- showenv`: `showenv` resolves to the base's generated launcher on the
     # composed PATH; the launcher re-enters `ocx launcher exec` and dispatches to the
     # system `env`, dumping the launchered tool's real process env.
-    result = _run_in(ocx, project, "exec", "--", "showenv")
+    result = run_in(ocx, project, "exec", "--", "showenv")
     assert result.returncode == 0, (
         f"ocx run -- showenv must succeed; rc={result.returncode}\nstderr: {result.stderr}"
     )
@@ -2086,13 +2071,13 @@ def test_no_patches_opt_out_suppresses_overlay_in_toolchain_env(
 
     for project, label in ((opted_out_project, "opted_out"), (baseline_project, "baseline")):
         for args in (("lock",), ("pull",)):
-            result = _run_in(ocx, project, *args)
+            result = run_in(ocx, project, *args)
             assert result.returncode == 0, (
                 f"ocx {' '.join(args)} in the {label} project must succeed; "
                 f"rc={result.returncode}\nstderr: {result.stderr}"
             )
 
-    opted_out_result = _run_in(ocx, opted_out_project, "--format", "json", "env")
+    opted_out_result = run_in(ocx, opted_out_project, "--format", "json", "env")
     assert opted_out_result.returncode == 0, (
         f"ocx env must succeed; rc={opted_out_result.returncode}\nstderr: {opted_out_result.stderr}"
     )
@@ -2102,7 +2087,7 @@ def test_no_patches_opt_out_suppresses_overlay_in_toolchain_env(
         f"`ocx env`; got keys: {[e['key'] for e in opted_out_entries]}"
     )
 
-    baseline_result = _run_in(ocx, baseline_project, "--format", "json", "env")
+    baseline_result = run_in(ocx, baseline_project, "--format", "json", "env")
     assert baseline_result.returncode == 0, (
         f"ocx env must succeed; rc={baseline_result.returncode}\nstderr: {baseline_result.stderr}"
     )
@@ -2925,7 +2910,7 @@ def test_rule_required_false_overrides_tier_default(
 #   1. _write_config(ocx, registry, required=False)  -- fail-open; only C matters
 #   2. Companion C with DISTINCTIVE var DEP_PATCH=present
 #   3. Dependency D with own env var (public, so we can confirm D itself is fine)
-#   4. Root R: make_package(..., dependencies=[_dep_entry(ocx, D, visibility=V)])
+#   4. Root R: make_package(..., dependencies=[dep_entry(ocx, D, visibility=V)])
 #   5. Publish global descriptor matching D by fq prefix
 #   6. ocx package install R  (installs R + D)
 #   7. ocx package install C  (pre-install so overlay can resolve C locally)
@@ -2963,7 +2948,7 @@ def test_patch_on_sealed_dep_not_inherited(
         root_repo,
         "1.0.0",
         tmp_path,
-        dependencies=[_dep_entry(ocx, dep, visibility="sealed")],
+        dependencies=[dep_entry(ocx, dep, visibility="sealed")],
         cascade=True,
     )
 
@@ -3047,7 +3032,7 @@ def test_patch_on_private_dep_only_under_self(
         root_repo,
         "1.0.0",
         tmp_path,
-        dependencies=[_dep_entry(ocx, dep, visibility="private")],
+        dependencies=[dep_entry(ocx, dep, visibility="private")],
         cascade=True,
     )
 
@@ -3156,7 +3141,7 @@ def test_private_companion_var_reaches_its_targets_launcher_and_self_only(
     """
     runtime = make_package(ocx, _unique_repo("part_of_target_runtime"), "1.0.0", tmp_path, cascade=True)
     base_pkg = _make_showenv_package(
-        ocx, unique_repo, tmp_path, dependencies=[_dep_entry(ocx, runtime, visibility="private")]
+        ocx, unique_repo, tmp_path, dependencies=[dep_entry(ocx, runtime, visibility="private")]
     )
     sibling = _make_showenv_package(ocx, _unique_repo("part_of_target_sibling"), tmp_path)
     companion_fq = _publish_private_companion(ocx, tmp_path, registry, "part_of_target_companion")
@@ -3205,10 +3190,10 @@ def test_tag_scoped_rule_reaches_a_project_tools_launcher(
     project = tmp_path / "project_launch"
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
 
-    result = _run_in(ocx, project, "exec", "--", "showenv")
+    result = run_in(ocx, project, "exec", "--", "showenv")
     assert result.returncode == 0, f"ocx exec -- showenv must succeed; stderr: {result.stderr}"
     assert "JDK_JAVA_OPTIONS=-Dpatched=1" in result.stdout.splitlines(), (
         "a tag-scoped rule must reach the launcher of a tool bound in ocx.toml; got env dump:\n"
@@ -3232,9 +3217,9 @@ def test_tag_scoped_rule_reaches_a_deferred_tools_launcher_through_its_shim(
     project = tmp_path / "shim_launch"
     project.mkdir()
     write_ocx_toml(project, f'lazy-mode = "always"\n\n[tools]\ntool = "{base_pkg.fq}"\n')
-    lock = _run_in(ocx, project, "lock", "--no-pull")
+    lock = run_in(ocx, project, "lock", "--no-pull")
     assert lock.returncode == 0, f"ocx lock --no-pull must succeed:\n{lock.stderr}"
-    composed = _run_in(ocx, project, "env")
+    composed = run_in(ocx, project, "env")
     assert composed.returncode == 0, f"ocx env must succeed:\n{composed.stderr}"
     shim_bin = assert_shim_dir_exists(ocx, base_pkg.repo, "the cold tool composes as a shim")
     ocx.plain("package", "install", base_pkg.short)
@@ -3271,7 +3256,7 @@ def test_tag_scoped_rule_reaches_a_launcher_run_from_an_exported_path(
     workdir.mkdir()
     if tier == "project":
         _write_project_toml(workdir, base_pkg.fq, opt_out=False)
-        lock = _run_in(ocx, workdir, "lock")
+        lock = run_in(ocx, workdir, "lock")
         assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
         exporter = [str(ocx.binary), "env", "--shell=sh"]
     else:
@@ -3317,7 +3302,7 @@ def test_a_project_opt_out_reaches_a_launcher_run_from_an_exported_path(
     project = tmp_path / "exported_opt_out"
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=True)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
 
     exporter = shlex.join([str(ocx.binary), "env", "--shell=sh"])
@@ -3437,7 +3422,7 @@ def test_patch_on_public_dep_inherited_by_consumer(
         root_repo,
         "1.0.0",
         tmp_path,
-        dependencies=[_dep_entry(ocx, dep, visibility="public")],
+        dependencies=[dep_entry(ocx, dep, visibility="public")],
         cascade=True,
     )
 
@@ -3513,7 +3498,7 @@ def test_patch_on_interface_dep_inherited_by_consumer(
         root_repo,
         "1.0.0",
         tmp_path,
-        dependencies=[_dep_entry(ocx, dep, visibility="interface")],
+        dependencies=[dep_entry(ocx, dep, visibility="interface")],
         cascade=True,
     )
 
@@ -5228,15 +5213,15 @@ def test_tag_scoped_rule_matches_project_tool_from_lock(
     project = tmp_path / "s001_project"
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
     assert _companion_pin(ocx, registry, companion_repo).get("1.0.0", "").startswith("sha256:"), (
         "ocx lock must pin the companion itself, with no install of the base before it"
     )
-    pull = _run_in(ocx, project, "pull")
+    pull = run_in(ocx, project, "pull")
     assert pull.returncode == 0, f"ocx pull must succeed:\n{pull.stderr}"
 
-    exec_result = _run_in(ocx, project, "exec", "--", "env")
+    exec_result = run_in(ocx, project, "exec", "--", "env")
     assert exec_result.returncode == 0, (
         f"ocx exec -- env must succeed; rc={exec_result.returncode}\nstderr: {exec_result.stderr}"
     )
@@ -5245,7 +5230,7 @@ def test_tag_scoped_rule_matches_project_tool_from_lock(
         f"(advisory tag rejoin); got env dump:\n{exec_result.stdout}"
     )
 
-    env_result = _run_in(ocx, project, "--format", "json", "env")
+    env_result = run_in(ocx, project, "--format", "json", "env")
     assert env_result.returncode == 0, (
         f"ocx env must succeed; rc={env_result.returncode}\nstderr: {env_result.stderr}"
     )
@@ -5292,7 +5277,7 @@ def test_tag_scoped_rule_required_missing_companion_fails_closed_from_lock(
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
     companion_name = nonexistent_companion.split("/", 1)[1].split(":", 1)[0]
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 79, f"ocx lock must fail closed (79); rc={lock.returncode}\n{lock.stderr}"
     assert companion_name in lock.stderr, (
         f"ocx lock must name the missing companion {companion_name}; stderr: {lock.stderr}"
@@ -5301,7 +5286,7 @@ def test_tag_scoped_rule_required_missing_companion_fails_closed_from_lock(
         f"the error must say a required companion failed; stderr: {lock.stderr}"
     )
 
-    result = _run_in(ocx, project, "exec", "--", "env")
+    result = run_in(ocx, project, "exec", "--", "env")
     assert result.returncode == 79, (
         "a required tag-scoped rule whose companion is matched but unpinned "
         "must fail closed for a lock-resolved tool (C7) with the NotFound "
@@ -5337,11 +5322,11 @@ def test_lock_alone_pins_companion_for_offline_exec(
     project = tmp_path / "lock_only_project"
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
     assert _companion_pin(ocx, registry, companion_repo), "ocx lock itself must pin the companion"
 
-    exec_result = _run_in(ocx, project, "--offline", "exec", "--", "env")
+    exec_result = run_in(ocx, project, "--offline", "exec", "--", "env")
     assert exec_result.returncode == 0, (
         f"offline ocx exec must succeed after lock; rc={exec_result.returncode}\nstderr: {exec_result.stderr}"
     )
@@ -5364,7 +5349,7 @@ def test_pull_pins_companion_for_offline_exec(
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
     # No tier yet, so the lock pins no companion.
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
 
     descriptor_path = tmp_path / "pull_only_descriptor.json"
@@ -5375,10 +5360,10 @@ def test_pull_pins_companion_for_offline_exec(
     _write_config(ocx, registry)
     _publish_descriptor_global(ocx, descriptor_path)
 
-    pull = _run_in(ocx, project, "pull")
+    pull = run_in(ocx, project, "pull")
     assert pull.returncode == 0, f"ocx pull must succeed:\n{pull.stderr}"
 
-    exec_result = _run_in(ocx, project, "--offline", "exec", "--", "env")
+    exec_result = run_in(ocx, project, "--offline", "exec", "--", "env")
     assert exec_result.returncode == 0, (
         f"offline ocx exec must succeed after pull; rc={exec_result.returncode}\nstderr: {exec_result.stderr}"
     )
@@ -5400,7 +5385,7 @@ def test_exec_discovers_required_companion_for_tool_locked_before_patch_tier(
     project = tmp_path / "late_tier_project"
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
 
     descriptor_path = tmp_path / "late_tier_descriptor.json"
@@ -5417,7 +5402,7 @@ def test_exec_discovers_required_companion_for_tool_locked_before_patch_tier(
     _write_config(ocx, registry)
     _publish_descriptor_global(ocx, descriptor_path)
 
-    exec_result = _run_in(ocx, project, "exec", "--", "env")
+    exec_result = run_in(ocx, project, "exec", "--", "env")
     assert exec_result.returncode == 0, (
         f"ocx exec must succeed; rc={exec_result.returncode}\nstderr: {exec_result.stderr}"
     )
@@ -5655,9 +5640,9 @@ def test_lock_and_exec_install_per_package_companion_for_digest_only_declaration
     project.mkdir()
     _write_project_toml(project, f"{registry}/{unique_repo}@{digest}", opt_out=False)
 
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
-    exec_result = _run_in(ocx, project, "exec", "--", "env")
+    exec_result = run_in(ocx, project, "exec", "--", "env")
     assert exec_result.returncode == 0, (
         f"ocx exec -- env must succeed; rc={exec_result.returncode}\nstderr: {exec_result.stderr}"
     )
@@ -5685,9 +5670,9 @@ def test_lock_and_exec_install_per_package_companion_for_tagged_declaration(
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
 
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
-    exec_result = _run_in(ocx, project, "exec", "--", "env")
+    exec_result = run_in(ocx, project, "exec", "--", "env")
     assert exec_result.returncode == 0, (
         f"ocx exec -- env must succeed; rc={exec_result.returncode}\nstderr: {exec_result.stderr}"
     )
@@ -5718,9 +5703,9 @@ def test_lock_and_exec_install_global_rule_companion_for_digest_only_declaration
     project.mkdir()
     _write_project_toml(project, f"{registry}/{unique_repo}@{digest}", opt_out=False)
 
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
-    exec_result = _run_in(ocx, project, "exec", "--", "env")
+    exec_result = run_in(ocx, project, "exec", "--", "env")
     assert exec_result.returncode == 0, (
         f"ocx exec -- env must succeed; rc={exec_result.returncode}\nstderr: {exec_result.stderr}"
     )
@@ -5750,19 +5735,19 @@ def test_clean_keeps_companion_of_lock_only_tool(
     project = tmp_path / "p550d_project"
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
-    exec_result = _run_in(ocx, project, "exec", "--", "env")
+    exec_result = run_in(ocx, project, "exec", "--", "env")
     assert exec_result.returncode == 0, (
         f"ocx exec -- env must succeed; rc={exec_result.returncode}\nstderr: {exec_result.stderr}"
     )
     assert "PROJ_CLEAN_CA=proj-clean-value" in exec_result.stdout
 
-    clean = _run_in(ocx, project, "clean")
+    clean = run_in(ocx, project, "clean")
     assert clean.returncode == 0, f"ocx clean must succeed:\n{clean.stderr}"
 
     # Offline, or `exec` would re-install a collected companion and mask the collection.
-    exec_result = _run_in(ocx, project, "--offline", "exec", "--", "env")
+    exec_result = run_in(ocx, project, "--offline", "exec", "--", "env")
     assert exec_result.returncode == 0, (
         f"offline ocx exec must succeed after clean; rc={exec_result.returncode}\nstderr: {exec_result.stderr}"
     )
@@ -5780,7 +5765,7 @@ def _publish_base_with_dependency_scoped_companion(
     dep_pkg = make_package(ocx, dep_repo, "1.0.0", tmp_path, cascade=True)
     base_pkg = make_package(
         ocx, unique_repo, "1.0.0", tmp_path,
-        dependencies=[_dep_entry(ocx, dep_pkg, visibility="public")],
+        dependencies=[dep_entry(ocx, dep_pkg, visibility="public")],
         cascade=True,
     )
     companion_repo = _unique_repo("dep_only_companion")
@@ -5866,15 +5851,15 @@ def test_clean_keeps_companion_of_digest_glob_rule_for_lock_only_tool(
     project = tmp_path / "p550e_project"
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
     assert _companion_pin(ocx, registry, companion_repo), "ocx lock must pin the digest-rule companion"
 
-    clean = _run_in(ocx, project, "clean")
+    clean = run_in(ocx, project, "clean")
     assert clean.returncode == 0, f"ocx clean must succeed:\n{clean.stderr}"
 
     # Offline, or `exec` would re-install a collected companion and mask the collection.
-    exec_result = _run_in(ocx, project, "--offline", "exec", "--", "env")
+    exec_result = run_in(ocx, project, "--offline", "exec", "--", "env")
     assert exec_result.returncode == 0, (
         f"offline ocx exec must succeed after clean; rc={exec_result.returncode}\nstderr: {exec_result.stderr}"
     )
@@ -5899,7 +5884,7 @@ def test_patch_sync_pins_digest_glob_rule_companion_for_lock_only_tool(
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
     # Locked before any patch tier exists, so only `patch sync` can pin the companion.
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
 
     descriptor_path = tmp_path / "proj_sync_digest_descriptor.json"
@@ -5910,11 +5895,11 @@ def test_patch_sync_pins_digest_glob_rule_companion_for_lock_only_tool(
     _write_config(ocx, registry)
     _publish_descriptor_global(ocx, descriptor_path)
 
-    sync = _run_in(ocx, project, "patch", "sync")
+    sync = run_in(ocx, project, "patch", "sync")
     assert sync.returncode == 0, f"ocx patch sync must succeed:\n{sync.stderr}"
     assert _companion_pin(ocx, registry, companion_repo), "patch sync must pin the digest-rule companion"
 
-    exec_result = _run_in(ocx, project, "--offline", "exec", "--", "env")
+    exec_result = run_in(ocx, project, "--offline", "exec", "--", "env")
     assert exec_result.returncode == 0, (
         f"offline ocx exec must succeed after patch sync; rc={exec_result.returncode}\nstderr: {exec_result.stderr}"
     )
@@ -5945,7 +5930,7 @@ def test_clean_force_drops_project_lock_companion_roots(
     project = tmp_path / "p550f_project"
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
 
     algorithm, _, hex_digest = fetch_platform_manifest_digest(ocx.registry, companion_repo, "1.0.0").partition(":")
@@ -5954,11 +5939,11 @@ def test_clean_force_drops_project_lock_companion_roots(
     )
     assert companion_dir.is_dir(), f"precondition: ocx lock must install the companion at {companion_dir}"
 
-    clean = _run_in(ocx, project, "clean")
+    clean = run_in(ocx, project, "clean")
     assert clean.returncode == 0, f"ocx clean must succeed:\n{clean.stderr}"
     assert companion_dir.is_dir(), "precondition: plain ocx clean keeps the project-lock companion"
 
-    clean = _run_in(ocx, project, "clean", "--force")
+    clean = run_in(ocx, project, "clean", "--force")
     assert clean.returncode == 0, f"ocx clean --force must succeed:\n{clean.stderr}"
     assert not companion_dir.exists(), (
         f"ocx clean --force must collect a companion only a project lock holds: {companion_dir}"
@@ -6007,10 +5992,10 @@ def test_digest_only_declaration_tag_anchor_skips_repo_wildcard_matches(
     project = tmp_path / "s003_project"
     project.mkdir()
     _write_project_toml(project, digest_only_ref, opt_out=False)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
 
-    exec_result = _run_in(ocx, project, "exec", "--", "env")
+    exec_result = run_in(ocx, project, "exec", "--", "env")
     assert exec_result.returncode == 0, (
         f"ocx exec -- env must succeed; rc={exec_result.returncode}\nstderr: {exec_result.stderr}"
     )
@@ -6023,7 +6008,7 @@ def test_digest_only_declaration_tag_anchor_skips_repo_wildcard_matches(
         f"digest-only declaration resolved from ocx.lock; got env dump:\n{exec_result.stdout}"
     )
 
-    env_result = _run_in(ocx, project, "--format", "json", "env")
+    env_result = run_in(ocx, project, "--format", "json", "env")
     assert env_result.returncode == 0, (
         f"ocx env must succeed; rc={env_result.returncode}\nstderr: {env_result.stderr}"
     )
@@ -6067,10 +6052,10 @@ def test_bare_repo_rule_matches_a_tagged_declaration(
     project = tmp_path / "tagged_declaration_project"
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
 
-    exec_result = _run_in(ocx, project, "exec", "--", "env")
+    exec_result = run_in(ocx, project, "exec", "--", "env")
     assert exec_result.returncode == 0, (
         f"ocx exec -- env must succeed; rc={exec_result.returncode}\nstderr: {exec_result.stderr}"
     )
@@ -6100,14 +6085,14 @@ def test_fresh_home_pull_writes_no_tag_entry_for_base_repo(
     project = tmp_path / "c006_project"
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
 
     clean_home = tmp_path / "c006_clean_home"
     clean_home.mkdir()
     clean_home_runner = OcxRunner(ocx.binary, clean_home, ocx.registry)
 
-    pull = _run_in(clean_home_runner, project, "pull")
+    pull = run_in(clean_home_runner, project, "pull")
     assert pull.returncode == 0, f"ocx pull must succeed:\n{pull.stderr}"
 
     def candidate(home: Path) -> Path:
@@ -6197,14 +6182,14 @@ def test_stale_project_lock_tag_edit_exec_exits_65(
     tag1_fq = f"{registry}/{unique_repo}:1.0.0"
     tag2_fq = f"{registry}/{unique_repo}:2.0.0"
     _write_project_toml(project, tag1_fq, opt_out=False)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
 
     # A valid declaration (the tag is published), but one that mismatches
     # the recorded declaration_hash.
     _write_project_toml(project, tag2_fq, opt_out=False)
 
-    result = _run_in(ocx, project, "exec", "--", "env")
+    result = run_in(ocx, project, "exec", "--", "env")
     assert result.returncode == 65, (
         f"ocx exec must exit 65 on a stale lock after a tag edit; "
         f"got {result.returncode}\nstderr: {result.stderr}"
@@ -6246,12 +6231,12 @@ def test_stale_project_lock_tag_edit_direnv_export_no_tag_scoped_companion(
     tag1_fq = f"{registry}/{unique_repo}:1.0.0"
     tag2_fq = f"{registry}/{unique_repo}:2.0.0"
     _write_project_toml(project, tag1_fq, opt_out=False)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
-    pull = _run_in(ocx, project, "pull")
+    pull = run_in(ocx, project, "pull")
     assert pull.returncode == 0, f"ocx pull must succeed:\n{pull.stderr}"
 
-    baseline = _run_in(ocx, project, "direnv", "export")
+    baseline = run_in(ocx, project, "direnv", "export")
     assert baseline.returncode == 0, (
         f"ocx direnv export must succeed against the current lock:\n{baseline.stderr}"
     )
@@ -6262,7 +6247,7 @@ def test_stale_project_lock_tag_edit_direnv_export_no_tag_scoped_companion(
 
     _write_project_toml(project, tag2_fq, opt_out=False)
 
-    result = _run_in(ocx, project, "direnv", "export")
+    result = run_in(ocx, project, "direnv", "export")
     assert result.returncode == 0, (
         f"ocx direnv export must not fail on a stale lock; "
         f"rc={result.returncode}\nstderr: {result.stderr}"
@@ -6435,7 +6420,7 @@ def test_execution_record_for_lock_resolved_tool_has_no_tag_annotation_or_qualif
     project = tmp_path / "s007_project"
     project.mkdir()
     _write_project_toml(project, base_pkg.fq, opt_out=False)
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
 
     # `ocx lock` materializes eagerly into its own home, so an exec there
@@ -6447,7 +6432,7 @@ def test_execution_record_for_lock_resolved_tool_has_no_tag_annotation_or_qualif
 
     sink = tmp_path / "s007_records"
     sink.mkdir()
-    result = _run_in(clean_home_runner, project, "exec", "--records-dir", str(sink), "--", "env")
+    result = run_in(clean_home_runner, project, "exec", "--records-dir", str(sink), "--", "env")
     assert result.returncode == 0, (
         f"ocx exec must succeed; rc={result.returncode}\nstderr: {result.stderr}"
     )
@@ -6525,13 +6510,13 @@ def test_companion_reaching_another_version_of_a_base_dependency_is_refused(
         ocx, companion_repo, "1.0.0", tmp_path,
         bins=[],
         env=[{"key": "CONFLICTING_VAR", "type": "constant", "value": "conflicting", "visibility": "public"}],
-        dependencies=[_dep_entry(ocx, companion_dep, visibility="public")],
+        dependencies=[dep_entry(ocx, companion_dep, visibility="public")],
         cascade=True,
     )
     companion_fq = f"{registry}/{companion_repo}:1.0.0"
     base_pkg = make_package(
         ocx, unique_repo, "1.0.0", tmp_path,
-        dependencies=[_dep_entry(ocx, base_dep, visibility="public")],
+        dependencies=[dep_entry(ocx, base_dep, visibility="public")],
         cascade=True,
     )
     descriptor_path = tmp_path / "conflict_descriptor.json"
@@ -6589,7 +6574,7 @@ def test_companion_conflicting_with_an_earlier_companion_is_refused(
             ocx, companion_repo, "1.0.0", tmp_path,
             bins=[],
             env=[{"key": f"{label.upper()}_VAR", "type": "constant", "value": label, "visibility": "public"}],
-            dependencies=[_dep_entry(ocx, dep, visibility="public")],
+            dependencies=[dep_entry(ocx, dep, visibility="public")],
             cascade=True,
         )
         companion_fqs.append(f"{registry}/{companion_repo}:1.0.0")
@@ -6634,7 +6619,7 @@ def test_companion_launchers_stay_off_path_and_its_dependency_launchers_are_clai
         ocx, companion_repo, tmp_path,
         entrypoints={"companionlaunch": {"command": "hello"}},
         file_prefix="companion",
-        dependencies=[_dep_entry(ocx, dep, visibility="public")],
+        dependencies=[dep_entry(ocx, dep, visibility="public")],
         env=[{"key": "LAUNCHING_COMPANION_VAR", "type": "constant", "value": "on", "visibility": "public"}],
     )
     base_pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path, cascade=True)

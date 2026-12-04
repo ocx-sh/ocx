@@ -51,17 +51,7 @@ impl LazyMode {
     /// Reads the `OCX_LAZY_MODE` tier, case-insensitively; empty or
     /// unrecognised (warned) is absent, so the ladder continues.
     pub fn from_env() -> Option<Self> {
-        let value = ocx_env::OCX_LAZY_MODE.get()?;
-        match value.to_ascii_lowercase().parse::<Self>() {
-            Ok(mode) => Some(mode),
-            Err(error) => {
-                log::warn!(
-                    "Environment variable '{}' ignored: {error}",
-                    ocx_env::OCX_LAZY_MODE.name
-                );
-                None
-            }
-        }
+        crate::internal::enum_from_env(&ocx_env::OCX_LAZY_MODE)
     }
 }
 
@@ -125,17 +115,7 @@ impl FromStr for LazyReport {
 impl LazyReport {
     /// Reads the `OCX_LAZY_REPORT` tier, with [`LazyMode::from_env`]'s contract.
     pub fn from_env() -> Option<Self> {
-        let value = ocx_env::OCX_LAZY_REPORT.get()?;
-        match value.to_ascii_lowercase().parse::<Self>() {
-            Ok(report) => Some(report),
-            Err(error) => {
-                log::warn!(
-                    "Environment variable '{}' ignored: {error}",
-                    ocx_env::OCX_LAZY_REPORT.name
-                );
-                None
-            }
-        }
+        crate::internal::enum_from_env(&ocx_env::OCX_LAZY_REPORT)
     }
 }
 

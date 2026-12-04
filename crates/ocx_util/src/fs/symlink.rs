@@ -128,11 +128,8 @@ pub fn replace_atomic(
     let target = target.as_ref();
     let link_path = link_path.as_ref();
 
-    let parent = match link_path.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p,
-        // A bare name: the staging link must share its directory for an atomic rename.
-        _ => Path::new("."),
-    };
+    // A bare name: the staging link must share its directory for an atomic rename.
+    let parent = super::parent_dir(link_path);
     std::fs::create_dir_all(parent).map_err(|error| FileError::new(parent, error))?;
 
     let temp_path = parent.join(temp_link_name());
@@ -195,13 +192,7 @@ fn is_transient_lock_error(error: &std::io::Error) -> bool {
 )]
 fn rename_race_backoff(attempt: usize) {
     use std::time::Duration;
-    let base_ms = 1u64 << (attempt.min(7) as u32); // 2,4,…,128 ms
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .subsec_nanos();
-    let jitter_scale = 0.75 + (f64::from(nanos % 1024) / 1023.0) * 0.5;
-    std::thread::sleep(Duration::from_secs_f64((base_ms as f64) * jitter_scale / 1000.0));
+    std::thread::sleep(super::jittered_backoff(Duration::from_millis(1 << attempt.min(7))));
 }
 
 /// Retries `op` on the transient lock class; `op` must be one syscall that leaves no partial state on failure.

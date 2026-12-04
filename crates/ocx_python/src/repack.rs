@@ -9,7 +9,7 @@
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
-use sha2::{Digest, Sha256};
+use ocx_oci::Algorithm;
 
 /// The repack-determinism grammar version, stamped as a `repack-vN` annotation.
 pub const REPACK_VERSION: &str = "repack-v1";
@@ -79,7 +79,7 @@ async fn repack_wheel_with_budget(
     let wheel_bytes = std::fs::read(wheel_path).map_err(RepackError::Io)?;
     std::fs::create_dir_all(output_dir).map_err(RepackError::Io)?;
 
-    let wheel_sha256 = hex_encode(Sha256::digest(&wheel_bytes));
+    let wheel_sha256 = Algorithm::Sha256.hash(&wheel_bytes).hex().to_string();
 
     let mut zip = zip::ZipArchive::new(Cursor::new(wheel_bytes.as_slice())).map_err(RepackError::Zip)?;
 
@@ -123,9 +123,8 @@ async fn repack_wheel_with_budget(
     tree.sort_by(|a, b| a.path.cmp(&b.path));
 
     let layer_bytes = write_deterministic_tar_zst(&tree)?;
-    let digest_hex = hex_encode(Sha256::digest(&layer_bytes));
-    let layer_digest = format!("sha256:{digest_hex}");
-    let layer_path = output_dir.join(format!("{digest_hex}.tar.zst"));
+    let digest = Algorithm::Sha256.hash(&layer_bytes);
+    let layer_path = output_dir.join(format!("{}.tar.zst", digest.hex()));
     std::fs::write(&layer_path, &layer_bytes).map_err(RepackError::Io)?;
 
     let entry_points = entry_points_text
@@ -141,7 +140,7 @@ async fn repack_wheel_with_budget(
     Ok(RepackedWheel {
         filename,
         layer_path,
-        layer_digest,
+        layer_digest: digest.to_string(),
         wheel_sha256,
         entry_points,
         record_paths,
@@ -350,10 +349,6 @@ fn parse_console_scripts(text: &str) -> Vec<ConsoleScript> {
         });
     }
     scripts
-}
-
-fn hex_encode(bytes: impl AsRef<[u8]>) -> String {
-    bytes.as_ref().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Errors from repacking a wheel.

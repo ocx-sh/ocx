@@ -23,6 +23,7 @@ import pytest
 
 from src.helpers import make_package
 from src.runner import OcxRunner
+from src.toolchain_fixtures import run_in
 
 pytestmark = pytest.mark.command("add", "remove", "lock")
 
@@ -39,21 +40,9 @@ EXIT_USAGE = 64      # UsageError: BindingAlreadyExists, BindingAmbiguous, no oc
 # ---------------------------------------------------------------------------
 
 
-def _run_cmd(ocx: OcxRunner, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """Run an ocx subcommand from ``cwd`` and capture all output."""
-    cmd = [str(ocx.binary), *args]
-    return subprocess.run(
-        cmd,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=ocx.env, check=False,
-    )
-
-
 def _init_project(ocx: OcxRunner, project_dir: Path) -> None:
     """Create a minimal ``ocx.toml`` in ``project_dir`` via ``ocx init``."""
-    result = _run_cmd(ocx, project_dir, "init")
+    result = run_in(ocx, project_dir, "init")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx init failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -70,7 +59,7 @@ def _add_tool(
     if group is not None:
         args += ["--group", group]
     args.append(fq)
-    return _run_cmd(ocx, project_dir, *args)
+    return run_in(ocx, project_dir, *args)
 
 
 def _remove_tool(
@@ -84,7 +73,7 @@ def _remove_tool(
     if group is not None:
         args += ["--group", group]
     args.append(name)
-    return _run_cmd(ocx, project_dir, *args)
+    return run_in(ocx, project_dir, *args)
 
 
 def _read_toml(project_dir: Path) -> str:
@@ -421,7 +410,7 @@ def test_group_from_without_a_default_entry_is_a_config_error(
         '[group.lint.tools]\nuv = { from = "default" }\n'
     )
 
-    result = _run_cmd(ocx, project, "lock")
+    result = run_in(ocx, project, "lock")
 
     assert result.returncode == EXIT_CONFIG, result.stderr
     assert "lint" in result.stderr and "uv" in result.stderr, result.stderr
@@ -437,7 +426,7 @@ def test_group_from_other_than_default_is_a_config_error(
         '[tools]\nuv = "ocx.sh/uv:0.9.3"\n\n[group.lint.tools]\nuv = { from = "ci" }\n'
     )
 
-    result = _run_cmd(ocx, project, "lock")
+    result = run_in(ocx, project, "lock")
 
     assert result.returncode == EXIT_CONFIG, result.stderr
 
@@ -456,7 +445,7 @@ def test_add_to_named_group_pulls_the_package(ocx: OcxRunner, tmp_path: Path) ->
     added = _add_tool(ocx, project_dir, pkg.fq, group="lint")
     assert added.returncode == EXIT_SUCCESS, f"rc={added.returncode}, stderr={added.stderr!r}"
 
-    located = _run_cmd(ocx, project_dir, "package", "which", pkg.fq)
+    located = run_in(ocx, project_dir, "package", "which", pkg.fq)
     assert located.returncode == EXIT_SUCCESS, (
         f"a package added with -g lint must be in the store; which rc={located.returncode}, "
         f"stderr={located.stderr!r}"
@@ -470,12 +459,12 @@ def test_add_to_named_group_downloads_only_the_added_package(ocx: OcxRunner, tmp
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
     (project_dir / "ocx.toml").write_text(f'[group.lint.tools]\nother = "{other.fq}"\n')
-    assert _run_cmd(ocx, project_dir, "lock", "--no-pull").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project_dir, "lock", "--no-pull").returncode == EXIT_SUCCESS
 
     result = _add_tool(ocx, project_dir, added.fq, group="lint")
     assert result.returncode == EXIT_SUCCESS, result.stderr
 
-    assert _run_cmd(ocx, project_dir, "package", "which", added.fq).returncode == EXIT_SUCCESS
-    assert _run_cmd(ocx, project_dir, "package", "which", other.fq).returncode != EXIT_SUCCESS, (
+    assert run_in(ocx, project_dir, "package", "which", added.fq).returncode == EXIT_SUCCESS
+    assert run_in(ocx, project_dir, "package", "which", other.fq).returncode != EXIT_SUCCESS, (
         "a pin `add` did not change must not be downloaded"
     )

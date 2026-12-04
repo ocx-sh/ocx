@@ -12,8 +12,8 @@ use std::path::Path;
 use futures::StreamExt as _;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-use super::blob_lookup::{BlobLookup, LookupError, MAX_REFERRERS_PER_SUBJECT};
-use super::client::error::{ClientError, TraversalLimit};
+use super::blob_lookup::{BlobLookup, MAX_REFERRERS_PER_SUBJECT};
+use super::client::error::{ClientError, TraversalLimit, client_error_from_lookup, descriptor_size};
 use super::client::hashing_reader::HashingAsyncReader;
 use super::client::{MAX_INDEX_DOCUMENT_BYTES, ReadAddressing, no_progress};
 use super::{Client, Digest, OciIdentifier};
@@ -191,8 +191,7 @@ pub async fn copy_leaf(
         0
     };
 
-    let size = i64::try_from(leaf_bytes.len())
-        .map_err(|_| ClientError::InvalidManifest(format!("manifest size {} exceeds i64::MAX", leaf_bytes.len())))?;
+    let size = descriptor_size(leaf_bytes.len(), "manifest")?;
 
     Ok(LeafCopy {
         digest,
@@ -221,14 +220,6 @@ struct Transfer<'a> {
     leaf_from_lookup: bool,
 }
 
-fn lookup_error(error: LookupError) -> ClientError {
-    match error {
-        LookupError::DigestMismatch { expected, actual, .. } => ClientError::DigestMismatch { expected, actual },
-        LookupError::Io { path, source } => ClientError::Io { path, source },
-        other => ClientError::Internal(Box::new(other)),
-    }
-}
-
 impl Transfer<'_> {
     /// A manifest the lookup holds under the digest `id` pins, verified; `None` when it holds none.
     async fn manifest_from_lookup(
@@ -241,7 +232,7 @@ impl Transfer<'_> {
         let Some(bytes) = lookup
             .read_metadata(self.source.registry(), &digest, MAX_INDEX_DOCUMENT_BYTES as u64)
             .await
-            .map_err(lookup_error)?
+            .map_err(client_error_from_lookup)?
         else {
             return Ok(None);
         };
@@ -475,7 +466,7 @@ impl Transfer<'_> {
             source,
         };
         let mut walk = lookup.walk(self.source.registry(), &blob.digest);
-        while let Some(stream) = walk.next_source().await.map_err(lookup_error)? {
+        while let Some(stream) = walk.next_source().await.map_err(client_error_from_lookup)? {
             let mut file = tokio::fs::File::create(path).await.map_err(io)?;
             let mut hashing =
                 HashingAsyncReader::new(stream.reader.take(blob.size.saturating_add(1)), blob.digest.algorithm());
@@ -487,7 +478,7 @@ impl Transfer<'_> {
             }
             walk.reject(stream.origin).await;
         }
-        walk.exhausted().map_err(lookup_error)?;
+        walk.exhausted().map_err(client_error_from_lookup)?;
         Ok(false)
     }
 
@@ -501,7 +492,7 @@ impl Transfer<'_> {
             let found = lookup
                 .referrers(self.source.registry(), subject)
                 .await
-                .map_err(lookup_error)?;
+                .map_err(client_error_from_lookup)?;
             digests.extend(found.digests.iter().map(ToString::to_string));
             if found.complete {
                 let marker_only = digests.iter().cloned().collect();

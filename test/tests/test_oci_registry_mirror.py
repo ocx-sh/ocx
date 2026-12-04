@@ -34,7 +34,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from src.helpers import make_package, rglob_no_links
+from src.helpers import make_package, rglob_no_links, write_home_config
 from src.runner import OcxRunner
 
 # ---------------------------------------------------------------------------
@@ -49,16 +49,6 @@ digest) plus a per-platform leaf map; the canonical registry must appear here,
 never the mirror host. Reuses the regex shape from test_lock.py so the
 lockfile format is asserted consistently across the suite.
 """
-
-
-def write_home_config(ocx: OcxRunner, content: str) -> Path:
-    """Write *content* to ``$OCX_HOME/config.toml``.
-
-    Mirrors the helper in test_config.py (DAMP — tests readable in isolation).
-    """
-    path = Path(ocx.env["OCX_HOME"]) / "config.toml"
-    path.write_text(content)
-    return path
 
 
 # Accept header covering both single-platform manifests and image indexes.

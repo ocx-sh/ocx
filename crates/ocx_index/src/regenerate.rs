@@ -142,11 +142,7 @@ pub(crate) async fn sweep_orphan_objects(
     for digest in previously_pinned.iter().filter(|digest| !retained.contains(*digest)) {
         let path = store.dispatch_object_path(source, repository, digest);
         match tokio::fs::remove_file(&path).await {
-            Ok(()) => removed.push(format!(
-                "p/{repository}/o/{}/{}.json",
-                digest.algorithm().prefix(),
-                digest.hex()
-            )),
+            Ok(()) => removed.push(crate::wire::object_rel_path(repository, digest, "json")),
             // Two tags can alias one digest, and a single-platform tag never had an object.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => log::debug!(

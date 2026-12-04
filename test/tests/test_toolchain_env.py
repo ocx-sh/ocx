@@ -33,7 +33,7 @@ from uuid import uuid4
 import pytest
 
 from src import shell_matrix as matrix
-from src.helpers import bash_executable, make_package
+from src.helpers import bash_executable, make_package, write_ocx_toml
 from src.registry import fetch_platform_manifest_digest
 from src.runner import OcxRunner
 from src.shell_eval import (
@@ -61,29 +61,6 @@ EXIT_USAGE = 64  # UsageError (sysexits EX_USAGE)
 # ---------------------------------------------------------------------------
 # Helpers (DAMP — descriptive and meaningful, co-located with tests)
 # ---------------------------------------------------------------------------
-
-
-def _run(
-    ocx: OcxRunner,
-    cwd: Path,
-    *args: str,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run ``ocx`` from ``cwd`` with the runner's isolated environment."""
-    env = dict(ocx.env)
-    if extra_env:
-        env.update(extra_env)
-    return subprocess.run(
-        [str(ocx.binary), *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=env, check=False,
-    )
-
-
-def _write_ocx_toml(project_dir: Path, body: str) -> None:
-    (project_dir / "ocx.toml").write_text(body)
 
 
 def _make_project(
@@ -115,10 +92,10 @@ def _make_project(
 
     project = tmp_path / f"proj_{label}"
     project.mkdir()
-    _write_ocx_toml(project, f'[tools]\n{bin_name} = "{fq}"\n')
+    write_ocx_toml(project, f'[tools]\n{bin_name} = "{fq}"\n')
 
-    assert _run(ocx, project, "lock").returncode == EXIT_SUCCESS
-    assert _run(ocx, project, "pull").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
     return project, fq
 
 
@@ -135,7 +112,7 @@ def test_env_no_project_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
     """
     empty = tmp_path / "no_project"
     empty.mkdir()
-    result = _run(ocx, empty, "env", extra_env={"OCX_NO_PROJECT": "1"})
+    result = run_in(ocx, empty, "env", env_extra={"OCX_NO_PROJECT": "1"})
     assert result.returncode == EXIT_USAGE, (
         f"ocx env with no project must exit 64 (UsageError); "
         f"got {result.returncode}\nstderr:\n{result.stderr}"
@@ -157,7 +134,7 @@ def test_env_in_project_default_plain(ocx: OcxRunner, tmp_path: Path) -> None:
     JSON requires the ROOT flag: ``ocx --format json env``.
     """
     project, _ = _make_project(ocx, tmp_path, "plain_default")
-    result = _run(ocx, project, "env")
+    result = run_in(ocx, project, "env")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx env must succeed in a project; rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
@@ -196,7 +173,7 @@ def test_env_subcommand_format_flag_rejected(ocx: OcxRunner, tmp_path: Path) -> 
     exit 64 (OCX maps all clap usage errors to EX_USAGE 64).
     """
     project, _ = _make_project(ocx, tmp_path, "no_sub_format")
-    result = _run(ocx, project, "env", "--format", "plain")
+    result = run_in(ocx, project, "env", "--format", "plain")
     assert result.returncode == EXIT_USAGE, (
         f"ocx env --format plain must exit {EXIT_USAGE} (subcommand --format deleted); "
         f"got {result.returncode}\nstderr:\n{result.stderr}"
@@ -251,7 +228,7 @@ def test_env_shell_bash_emits_export_lines(ocx: OcxRunner, tmp_path: Path) -> No
     Output must contain ``export`` statements valid for bash ``-n`` check.
     """
     project, _ = _make_project(ocx, tmp_path, "shell_bash")
-    result = _run(ocx, project, "env", "--shell=bash")
+    result = run_in(ocx, project, "env", "--shell=bash")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx env --shell=bash must succeed; rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
@@ -289,8 +266,8 @@ def test_env_shell_sh_identical_to_dash(ocx: OcxRunner, tmp_path: Path) -> None:
     ``--shell=dash``.
     """
     project, _ = _make_project(ocx, tmp_path, "sh_eq_dash")
-    sh_result = _run(ocx, project, "env", "--shell=sh")
-    dash_result = _run(ocx, project, "env", "--shell=dash")
+    sh_result = run_in(ocx, project, "env", "--shell=sh")
+    dash_result = run_in(ocx, project, "env", "--shell=dash")
 
     assert sh_result.returncode == EXIT_SUCCESS, (
         f"--shell=sh must succeed; rc={sh_result.returncode}\n"
@@ -368,7 +345,7 @@ def test_env_global_and_project_conflict_exits_64(
     """
     project = tmp_path / "proj_conflict"
     project.mkdir()
-    result = _run(
+    result = run_in(
         ocx,
         tmp_path,
         "--global",
@@ -411,9 +388,9 @@ def test_package_env_shell_zsh_emits_sourceable(
     fq = f"{ocx.registry}/{repo}:1.0.0"
 
     # Install first (package env needs it installed).
-    assert _run(ocx, tmp_path, "package", "install", fq).returncode == EXIT_SUCCESS
+    assert run_in(ocx, tmp_path, "package", "install", fq).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, tmp_path, "package", "env", "--shell=zsh", fq)
+    result = run_in(ocx, tmp_path, "package", "env", "--shell=zsh", fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"package env --shell=zsh must succeed; rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
@@ -442,7 +419,7 @@ def test_package_env_shell_require_equals_not_swallowed(
     repo = f"t_{short}_req_eq"
     make_package(ocx, repo, "1.0.0", tmp_path, cascade=False)
     fq = f"{ocx.registry}/{repo}:1.0.0"
-    assert _run(ocx, tmp_path, "package", "install", fq).returncode == EXIT_SUCCESS
+    assert run_in(ocx, tmp_path, "package", "install", fq).returncode == EXIT_SUCCESS
 
     # `--shell ripgrep` (space, no `=`) → should be parsed as bare --shell
     # (autodetect) with `fq` as the positional identifier.  It must NOT
@@ -478,7 +455,7 @@ def test_root_install_removed(ocx: OcxRunner, tmp_path: Path) -> None:
     OCX maps all clap parse-level rejections to UsageError (exit 64, sysexits
     EX_USAGE). The command is deleted — use ``ocx package install`` instead.
     """
-    result = _run(ocx, tmp_path, "install", "something:1.0")
+    result = run_in(ocx, tmp_path, "install", "something:1.0")
     assert result.returncode != 0, (
         "ocx install (root) must fail (deleted)"
     )
@@ -497,7 +474,7 @@ def test_shell_env_removed(ocx: OcxRunner, tmp_path: Path) -> None:
     OCX maps all clap parse-level rejections to UsageError (exit 64). The
     command is deleted — use ``ocx package env --shell[=NAME]`` instead.
     """
-    result = _run(ocx, tmp_path, "shell", "env", "something:1.0")
+    result = run_in(ocx, tmp_path, "shell", "env", "something:1.0")
     assert result.returncode != 0, (
         "ocx shell env must fail (deleted)"
     )
@@ -524,7 +501,7 @@ def test_root_uninstall_removed(ocx: OcxRunner, tmp_path: Path) -> None:
 
     Deleted in the handshake taxonomy refactor; use ``ocx package uninstall``.
     """
-    result = _run(ocx, tmp_path, "uninstall", "something:1.0")
+    result = run_in(ocx, tmp_path, "uninstall", "something:1.0")
     assert result.returncode == EXIT_USAGE, (
         f"ocx uninstall (root) must exit {EXIT_USAGE} (UsageError/clap); "
         f"got {result.returncode}\nstderr:\n{result.stderr}"
@@ -537,7 +514,7 @@ def test_root_select_removed(ocx: OcxRunner, tmp_path: Path) -> None:
 
     Deleted; use ``ocx package select``.
     """
-    result = _run(ocx, tmp_path, "select", "something:1.0")
+    result = run_in(ocx, tmp_path, "select", "something:1.0")
     assert result.returncode == EXIT_USAGE, (
         f"ocx select (root) must exit {EXIT_USAGE} (UsageError/clap); "
         f"got {result.returncode}\nstderr:\n{result.stderr}"
@@ -550,7 +527,7 @@ def test_root_deselect_removed(ocx: OcxRunner, tmp_path: Path) -> None:
 
     Deleted; use ``ocx package deselect``.
     """
-    result = _run(ocx, tmp_path, "deselect", "something")
+    result = run_in(ocx, tmp_path, "deselect", "something")
     assert result.returncode == EXIT_USAGE, (
         f"ocx deselect (root) must exit {EXIT_USAGE} (UsageError/clap); "
         f"got {result.returncode}\nstderr:\n{result.stderr}"
@@ -563,7 +540,7 @@ def test_root_exec_removed(ocx: OcxRunner, tmp_path: Path) -> None:
 
     Deleted; use ``ocx package exec``.
     """
-    result = _run(ocx, tmp_path, "exec", "something:1.0", "--", "ls")
+    result = run_in(ocx, tmp_path, "exec", "something:1.0", "--", "ls")
     assert result.returncode == EXIT_USAGE, (
         f"ocx exec (root) must exit {EXIT_USAGE} (UsageError/clap); "
         f"got {result.returncode}\nstderr:\n{result.stderr}"
@@ -587,9 +564,9 @@ def test_env_global_no_toml_is_empty_env(ocx: OcxRunner, tmp_path: Path) -> None
 
     empty = tmp_path / "no_project"
     empty.mkdir()
-    result = _run(
+    result = run_in(
         ocx, empty, "--global", "env",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx --global env with no global toolchain must exit {EXIT_SUCCESS} (empty env, "
@@ -617,9 +594,9 @@ def test_env_global_flag_override_survives_empty_toolchain(
 
     empty = tmp_path / "no_project"
     empty.mkdir()
-    result = _run(
+    result = run_in(
         ocx, empty, "--global", "--format", "json", "env", "--env", "X=1",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx --global env --env must exit {EXIT_SUCCESS} with no global toolchain; "
@@ -648,9 +625,9 @@ def test_env_global_no_toolchain_shell_is_silent_noop(ocx: OcxRunner, tmp_path: 
     empty = tmp_path / "no_project"
     empty.mkdir()
     for shell in ("sh", "bash", "pwsh", "powershell"):
-        result = _run(
+        result = run_in(
             ocx, empty, "--global", "env", f"--shell={shell}",
-            extra_env={"OCX_NO_PROJECT": "1"},
+            env_extra={"OCX_NO_PROJECT": "1"},
         )
         assert result.returncode == EXIT_SUCCESS, (
             f"ocx --global env --shell={shell} with no toolchain must exit 0 "
@@ -683,9 +660,9 @@ def test_env_global_corrupt_lock_is_empty_env_both_paths(ocx: OcxRunner, tmp_pat
     empty.mkdir()
 
     # Eval-safe path: empty env, exit 0, empty stdout.
-    shell_result = _run(
+    shell_result = run_in(
         ocx, empty, "--global", "env", "--shell=sh",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert shell_result.returncode == EXIT_SUCCESS, (
         f"corrupt global lock on --shell path must degrade to exit 0; "
@@ -697,9 +674,9 @@ def test_env_global_corrupt_lock_is_empty_env_both_paths(ocx: OcxRunner, tmp_pat
     )
 
     # Report path: same lenient outcome — exit 0 (not a usage/data error).
-    report_result = _run(
+    report_result = run_in(
         ocx, empty, "--global", "env",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert report_result.returncode == EXIT_SUCCESS, (
         f"corrupt global lock on the report path must also degrade to exit 0 "
@@ -794,7 +771,7 @@ def test_no_entrypoint_global_tool_reachable_via_path_modifier(
     fq = f"{ocx.registry}/{unique_repo}:1.0.0"
 
     # Step 2: ocx --global add records + installs the package into the global tier.
-    add_result = _run(ocx, tmp_path, "--global", "add", fq)
+    add_result = run_in(ocx, tmp_path, "--global", "add", fq)
     assert add_result.returncode == EXIT_SUCCESS, (
         f"add --global must succeed for no-entrypoint package; "
         f"rc={add_result.returncode}\nstderr:\n{add_result.stderr}"
@@ -806,7 +783,7 @@ def test_no_entrypoint_global_tool_reachable_via_path_modifier(
     # `resolve_global_current_env` reads exactly this `current` symlink.
 
     # Step 3: get activation output.
-    env_result = _run(ocx, tmp_path, "--global", "env", "--shell=sh")
+    env_result = run_in(ocx, tmp_path, "--global", "env", "--shell=sh")
     assert env_result.returncode == EXIT_SUCCESS, (
         f"env --global --shell=sh must succeed after add; "
         f"rc={env_result.returncode}\nstderr:\n{env_result.stderr}"
@@ -827,7 +804,7 @@ def test_no_entrypoint_global_tool_reachable_via_path_modifier(
     # eval "..." to handle paths with spaces, $, ", !, and \ correctly.
 
     # Directory presence, not a bare-name run: the fixture tool is a `.bat` on Windows.
-    report = _run(ocx, tmp_path, "--format", "json", "--global", "env")
+    report = run_in(ocx, tmp_path, "--format", "json", "--global", "env")
     assert report.returncode == EXIT_SUCCESS, f"--format json --global env must succeed:\n{report.stderr}"
     path_dirs = [item["value"] for item in json.loads(report.stdout)["items"] if item["key"] == "PATH"]
     assert path_dirs, f"the composed env must carry a PATH entry; got:\n{report.stdout}"
@@ -908,11 +885,11 @@ def test_env_bash_history_expansion_chars_land_literally(
 
     project = tmp_path / "proj_sec_a"
     project.mkdir()
-    _write_ocx_toml(project, f'[tools]\ntool = "{fq}"\n')
-    assert _run(ocx, project, "lock").returncode == EXIT_SUCCESS
-    assert _run(ocx, project, "pull").returncode == EXIT_SUCCESS
+    write_ocx_toml(project, f'[tools]\ntool = "{fq}"\n')
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
 
-    env_result = _run(ocx, project, "env", "--shell=bash")
+    env_result = run_in(ocx, project, "env", "--shell=bash")
     assert env_result.returncode == EXIT_SUCCESS, (
         f"ocx env --shell=bash must succeed; rc={env_result.returncode}\n"
         f"stderr:\n{env_result.stderr}"
@@ -985,11 +962,11 @@ def test_env_nushell_dollar_env_home_lands_verbatim_in_output(
 
     project = tmp_path / "proj_sec_b"
     project.mkdir()
-    _write_ocx_toml(project, f'[tools]\ntool = "{fq}"\n')
-    assert _run(ocx, project, "lock").returncode == EXIT_SUCCESS
-    assert _run(ocx, project, "pull").returncode == EXIT_SUCCESS
+    write_ocx_toml(project, f'[tools]\ntool = "{fq}"\n')
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
 
-    env_result = _run(ocx, project, "env", "--shell=nushell")
+    env_result = run_in(ocx, project, "env", "--shell=nushell")
     assert env_result.returncode == EXIT_SUCCESS, (
         f"ocx env --shell=nushell must succeed; rc={env_result.returncode}\n"
         f"stderr:\n{env_result.stderr}"
@@ -1113,14 +1090,14 @@ def _make_multigroup_project(
     project = tmp_path / f"proj_{label}"
     project.mkdir()
     reg = ocx.registry
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f'[tools]\n{repos["default"]} = "{reg}/{repos["default"]}:1.0.0"\n\n'
         f'[group.lint.tools]\n{repos["lint"]} = "{reg}/{repos["lint"]}:1.0.0"\n\n'
         f'[group.ci.tools]\n{repos["ci"]} = "{reg}/{repos["ci"]}:1.0.0"\n',
     )
-    assert _run(ocx, project, "lock").returncode == EXIT_SUCCESS
-    assert _run(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
 
     home_keys = {g: r.upper().replace("-", "_") + "_HOME" for g, r in repos.items()}
     return project, home_keys
@@ -1278,9 +1255,9 @@ def test_env_json_integrations_ordered_across_roots(
 
     project = tmp_path / "proj_s3_order"
     project.mkdir()
-    _write_ocx_toml(project, "\n".join(lines) + "\n")
-    assert _run(ocx, project, "lock").returncode == EXIT_SUCCESS
-    assert _run(ocx, project, "pull").returncode == EXIT_SUCCESS
+    write_ocx_toml(project, "\n".join(lines) + "\n")
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
 
     result = subprocess.run(
         [str(ocx.binary), "--format", "json", "env"],
@@ -1316,14 +1293,14 @@ def test_env_shell_and_ci_exclude_integrations(ocx: OcxRunner, tmp_path: Path) -
     # the structured (JSON) path must see it — without this, the negative
     # assertions below pass just as well against a fixture that declares
     # nothing at all.
-    json_result = _run(ocx, project, "--format", "json", "env")
+    json_result = run_in(ocx, project, "--format", "json", "env")
     assert json_result.returncode == EXIT_SUCCESS, json_result.stderr
     json_namespaces = [row["namespace"] for row in json.loads(json_result.stdout)["integrations"]]
     assert "com.example.te-probe" in json_namespaces, (
         f"sanity: the fixture must actually declare the namespace; got {json_namespaces}"
     )
 
-    shell_result = _run(ocx, project, "env", "--shell=bash")
+    shell_result = run_in(ocx, project, "env", "--shell=bash")
     assert shell_result.returncode == EXIT_SUCCESS, shell_result.stderr
     # Positive control: the shell channel must actually emit the guaranteed
     # PATH export (the fixture's tool binding) — otherwise "no leak" passes
@@ -1332,7 +1309,7 @@ def test_env_shell_and_ci_exclude_integrations(ocx: OcxRunner, tmp_path: Path) -
     assert marker not in shell_result.stdout, shell_result.stdout
     assert "com.example.te-probe" not in shell_result.stdout, shell_result.stdout
 
-    ci_result = _run(ocx, project, "env", "--ci=gitlab")
+    ci_result = run_in(ocx, project, "env", "--ci=gitlab")
     assert ci_result.returncode == EXIT_SUCCESS, ci_result.stderr
     # Positive control: the GitLab JSON-lines sink must carry the
     # guaranteed PATH entry — otherwise "no leak" passes vacuously against
@@ -1422,7 +1399,7 @@ def test_env_no_group_is_default_only(ocx: OcxRunner, tmp_path: Path) -> None:
 def test_env_unknown_group_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
     """``ocx env -g nope`` on a project → exit 64 (unknown group, project tier)."""
     project, _ = _make_multigroup_project(ocx, tmp_path, "unknowng")
-    result = _run(ocx, project, "env", "-g", "nope")
+    result = run_in(ocx, project, "env", "-g", "nope")
     assert result.returncode == EXIT_USAGE, (
         f"unknown --group must exit 64 (project tier); got {result.returncode}\n"
         f"stderr:\n{result.stderr}"
@@ -1444,7 +1421,7 @@ def test_env_empty_group_segment_exits_64(ocx: OcxRunner, tmp_path: Path, group_
     ``value_delimiter``, and each must be rejected identically.
     """
     project, _ = _make_multigroup_project(ocx, tmp_path, "emptyseg")
-    result = _run(ocx, project, "env", "-g", group_value)
+    result = run_in(ocx, project, "env", "-g", group_value)
     assert result.returncode == EXIT_USAGE, (
         f"empty --group comma segment ({group_value!r}) must exit 64; "
         f"got {result.returncode}\nstderr:\n{result.stderr}"
@@ -1488,13 +1465,13 @@ def test_env_global_unknown_group_is_empty_env(ocx: OcxRunner, tmp_path: Path) -
     empty = tmp_path / "no_project"
     empty.mkdir()
 
-    add_result = _run(ocx, empty, "--global", "add", fq)
+    add_result = run_in(ocx, empty, "--global", "add", fq)
     assert add_result.returncode == EXIT_SUCCESS, (
         f"add --global must succeed to build the global toolchain fixture; "
         f"rc={add_result.returncode}\nstderr:\n{add_result.stderr}"
     )
 
-    shell_result = _run(ocx, empty, "--global", "env", "-g", "nonexistent-group", "--shell=sh")
+    shell_result = run_in(ocx, empty, "--global", "env", "-g", "nonexistent-group", "--shell=sh")
     assert shell_result.returncode == EXIT_SUCCESS, (
         f"ocx --global env -g nonexistent-group --shell=sh must exit 0 (lenient "
         f"global tier); got {shell_result.returncode}\nstderr:\n{shell_result.stderr}"
@@ -1504,7 +1481,7 @@ def test_env_global_unknown_group_is_empty_env(ocx: OcxRunner, tmp_path: Path) -
         f"stdout; got:\n{shell_result.stdout!r}"
     )
 
-    report_result = _run(
+    report_result = run_in(
         ocx, empty, "--format", "json", "--global", "env", "-g", "nonexistent-group"
     )
     assert report_result.returncode == EXIT_SUCCESS, (
@@ -1539,13 +1516,13 @@ def test_env_global_group_scoped_composition(ocx: OcxRunner, tmp_path: Path) -> 
     empty = tmp_path / "no_project"
     empty.mkdir()
 
-    add_default = _run(ocx, empty, "--global", "add", f"{ocx.registry}/{repos['default']}:1.0.0")
+    add_default = run_in(ocx, empty, "--global", "add", f"{ocx.registry}/{repos['default']}:1.0.0")
     assert add_default.returncode == EXIT_SUCCESS, add_default.stderr
-    add_lint = _run(
+    add_lint = run_in(
         ocx, empty, "--global", "add", "--group", "lint", f"{ocx.registry}/{repos['lint']}:1.0.0"
     )
     assert add_lint.returncode == EXIT_SUCCESS, add_lint.stderr
-    add_ci = _run(
+    add_ci = run_in(
         ocx, empty, "--global", "add", "--group", "ci", f"{ocx.registry}/{repos['ci']}:1.0.0"
     )
     assert add_ci.returncode == EXIT_SUCCESS, add_ci.stderr
@@ -1586,9 +1563,9 @@ def _make_unpulled_project(
 
     project = tmp_path / f"proj_{label}"
     project.mkdir()
-    _write_ocx_toml(project, f'[tools]\n{bin_name} = "{fq}"\n')
+    write_ocx_toml(project, f'[tools]\n{bin_name} = "{fq}"\n')
 
-    assert _run(ocx, project, "lock", "--no-pull").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "lock", "--no-pull").returncode == EXIT_SUCCESS
     return project, fq
 
 
@@ -1598,7 +1575,7 @@ def test_env_default_installs_missing(ocx: OcxRunner, tmp_path: Path) -> None:
     emitted and no missing-tool warning is printed; exit stays 0."""
     project, _fq = _make_unpulled_project(ocx, tmp_path, "eager")
 
-    result = _run(ocx, project, "env")
+    result = run_in(ocx, project, "env")
     assert result.returncode == EXIT_SUCCESS, result.stderr
     assert "PATH" in result.stdout, (
         f"default env must install the missing tool and emit its env\nstdout:\n{result.stdout}"
@@ -1613,7 +1590,7 @@ def test_env_no_pull_warns_omits_and_leaves_store_untouched(ocx: OcxRunner, tmp_
     the exporter never contacted the registry or mutated the store."""
     project, _fq = _make_unpulled_project(ocx, tmp_path, "nopull")
 
-    result = _run(ocx, project, "env", "--no-pull")
+    result = run_in(ocx, project, "env", "--no-pull")
     assert result.returncode == EXIT_SUCCESS, result.stderr
     assert "not installed" in result.stderr, (
         f"missing-tool warning expected on stderr\nstderr:\n{result.stderr}"
@@ -1627,7 +1604,7 @@ def test_env_no_pull_warns_omits_and_leaves_store_untouched(ocx: OcxRunner, tmp_
 
     # The exporter must not have installed anything: a second --no-pull run
     # still misses (proves no network fetch, no store mutation).
-    again = _run(ocx, project, "env", "--no-pull")
+    again = run_in(ocx, project, "env", "--no-pull")
     assert again.returncode == EXIT_SUCCESS, again.stderr
     assert "not installed" in again.stderr, (
         f"--no-pull must never materialise the tool\nstderr:\n{again.stderr}"
@@ -1639,13 +1616,13 @@ def test_env_pull_flags_last_wins(ocx: OcxRunner, tmp_path: Path) -> None:
     ``--no-pull --pull`` materialises."""
     project, _fq = _make_unpulled_project(ocx, tmp_path, "lastwins")
 
-    local = _run(ocx, project, "env", "--pull", "--no-pull")
+    local = run_in(ocx, project, "env", "--pull", "--no-pull")
     assert local.returncode == EXIT_SUCCESS, local.stderr
     assert "not installed" in local.stderr, (
         f"--pull --no-pull must stay local\nstderr:\n{local.stderr}"
     )
 
-    eager = _run(ocx, project, "env", "--no-pull", "--pull")
+    eager = run_in(ocx, project, "env", "--no-pull", "--pull")
     assert eager.returncode == EXIT_SUCCESS, eager.stderr
     assert "PATH" in eager.stdout, (
         f"--no-pull --pull must materialise\nstdout:\n{eager.stdout}"
@@ -1687,10 +1664,10 @@ def _make_project_with_binaries(
     # path component of every emitted path, so a table keyed on the declared
     # binary name puts that name in the output and any "the claim did not leak"
     # assertion below matches the path instead of a claim.
-    _write_ocx_toml(project, f'[tools]\n{repo} = "{pkg.fq}"\n')
+    write_ocx_toml(project, f'[tools]\n{repo} = "{pkg.fq}"\n')
 
-    assert _run(ocx, project, "lock").returncode == EXIT_SUCCESS
-    assert _run(ocx, project, "pull").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
     return project, pkg
 
 
@@ -1773,11 +1750,11 @@ def test_env_shell_output_excludes_binaries_when_the_binding_equals_the_claim(
     project.mkdir()
     # Binding == claim, deliberately: `[tools] roottool = ...` over a package
     # claiming `roottool`.
-    _write_ocx_toml(project, f'[tools]\nroottool = "{pkg.fq}"\n')
-    assert _run(ocx, project, "lock").returncode == EXIT_SUCCESS
-    assert _run(ocx, project, "pull").returncode == EXIT_SUCCESS
+    write_ocx_toml(project, f'[tools]\nroottool = "{pkg.fq}"\n')
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
 
-    shell = _run(ocx, project, "env", "--shell=bash")
+    shell = run_in(ocx, project, "env", "--shell=bash")
     assert shell.returncode == EXIT_SUCCESS, shell.stderr
     assert "export" in shell.stdout, shell.stdout
     # Shape, not substring. Not "no braces or brackets": the bash PATH-prepend
@@ -1817,7 +1794,7 @@ def test_env_shell_output_excludes_binaries_and_entrypoints(
         ocx, tmp_path, "shellnoleak", binaries=["roottool"], bin_name="roottool"
     )
 
-    result = _run(ocx, project, "env", "--shell=bash")
+    result = run_in(ocx, project, "env", "--shell=bash")
 
     assert result.returncode == EXIT_SUCCESS, result.stderr
     assert "export" in result.stdout, result.stdout
@@ -1840,12 +1817,12 @@ def test_env_ci_github_output_excludes_binaries_and_entrypoints(
     github_path.write_text("")
     github_env.write_text("")
 
-    result = _run(
+    result = run_in(
         ocx,
         project,
         "env",
         "--ci=github",
-        extra_env={
+        env_extra={
             "GITHUB_ACTIONS": "true",
             "GITHUB_PATH": str(github_path),
             "GITHUB_ENV": str(github_env),
@@ -1866,7 +1843,7 @@ def test_env_plain_shows_hint_when_binaries_present(ocx: OcxRunner, tmp_path: Pa
         ocx, tmp_path, "planthint", binaries=["roottool"], bin_name="roottool"
     )
 
-    result = _run(ocx, project, "env")
+    result = run_in(ocx, project, "env")
 
     assert result.returncode == EXIT_SUCCESS, result.stderr
     assert "roottool" in result.stdout, result.stdout
@@ -1883,7 +1860,7 @@ def test_env_plain_omits_hint_without_claims(ocx: OcxRunner, tmp_path: Path) -> 
     """
     project, _fq = _make_project(ocx, tmp_path, "planthintless", no_bin_scan=True)
 
-    result = _run(ocx, project, "env")
+    result = run_in(ocx, project, "env")
 
     assert result.returncode == EXIT_SUCCESS, result.stderr
     assert "available" not in result.stdout.lower(), result.stdout
@@ -2137,7 +2114,7 @@ def test_with_malformed_identifier_exits_64(ocx: OcxRunner, tmp_path: Path) -> N
     project, _ = _make_project(ocx, tmp_path, "with_bad")
     for command in (("env",), ("exec", "--", "true")):
         args = (command[0], "--with", "::bad::", *command[1:])
-        result = _run(ocx, project, *args)
+        result = run_in(ocx, project, *args)
         assert result.returncode == EXIT_USAGE, f"`ocx {command[0]} --with ::bad::`: {result.stderr}"
         assert "::bad::" in result.stderr, f"stderr must name the rejected identifier: {result.stderr}"
 
@@ -2155,21 +2132,21 @@ def test_exec_with_overrides_a_project_binding_of_the_same_repository(ocx: OcxRu
     assert marker_v1 != marker_v2
     project = tmp_path / "proj_override"
     project.mkdir()
-    _write_ocx_toml(project, f'[tools]\nhello = "{ocx.registry}/{repo}:1.0.0"\n')
-    assert _run(ocx, project, "lock").returncode == EXIT_SUCCESS
-    assert _run(ocx, project, "pull").returncode == EXIT_SUCCESS
+    write_ocx_toml(project, f'[tools]\nhello = "{ocx.registry}/{repo}:1.0.0"\n')
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
     manifest_before = (project / "ocx.toml").read_bytes()
     lock_before = (project / "ocx.lock").read_bytes()
 
-    plain = _run(ocx, project, "exec", "--", "hello")
+    plain = run_in(ocx, project, "exec", "--", "hello")
     assert plain.returncode == EXIT_SUCCESS, plain.stderr
     assert plain.stdout.strip() == marker_v1
 
-    overridden = _run(ocx, project, "exec", "--with", f"{ocx.registry}/{repo}:2.0.0", "--", "hello")
+    overridden = run_in(ocx, project, "exec", "--with", f"{ocx.registry}/{repo}:2.0.0", "--", "hello")
     assert overridden.returncode == EXIT_SUCCESS, overridden.stderr
     assert overridden.stdout.strip() == marker_v2, f"`--with` must win the same-repository clash: {overridden.stdout}"
 
-    exported = _run(
+    exported = run_in(
         ocx, project, "env", "--with", f"{ocx.registry}/{repo}:2.0.0", "--shell=sh"
     )
     assert exported.returncode == EXIT_SUCCESS, exported.stderr
@@ -2183,7 +2160,7 @@ def test_env_with_under_no_pull_warns_and_omits_an_uninstalled_package(ocx: OcxR
     extra = _publish_extra(ocx, tmp_path, "with_nopull_extra")
     baseline = _env_path_dirs(ocx, project, "--no-pull")
 
-    result = _run(ocx, project, "--format", "json", "env", "--with", extra, "--no-pull")
+    result = run_in(ocx, project, "--format", "json", "env", "--with", extra, "--no-pull")
     assert result.returncode == EXIT_SUCCESS, result.stderr
     assert "not installed" in result.stderr, f"the omitted `--with` package must be warned about: {result.stderr}"
     composed = [entry["value"] for entry in json.loads(result.stdout)["items"] if entry["key"] == "PATH"]
@@ -2200,10 +2177,10 @@ def test_global_env_with_composes_like_global_exec(ocx: OcxRunner, tmp_path: Pat
     extra = _publish_extra(ocx, tmp_path, "gwith_extra")
     empty = tmp_path / "no_project"
     empty.mkdir()
-    assert _run(ocx, empty, "--global", "add", f"{ocx.registry}/{base}:1.0.0").returncode == EXIT_SUCCESS
+    assert run_in(ocx, empty, "--global", "add", f"{ocx.registry}/{base}:1.0.0").returncode == EXIT_SUCCESS
 
     def global_env_dirs(*args: str) -> list[str]:
-        result = _run(ocx, empty, "--global", "--format", "json", "env", *args)
+        result = run_in(ocx, empty, "--global", "--format", "json", "env", *args)
         assert result.returncode == EXIT_SUCCESS, result.stderr
         return [entry["value"] for entry in json.loads(result.stdout)["items"] if entry["key"] == "PATH"]
 
@@ -2212,7 +2189,7 @@ def test_global_env_with_composes_like_global_exec(ocx: OcxRunner, tmp_path: Pat
     assert len(with_env) > len(baseline), "`--global env --with` dropped the extra package"
 
     reader = [sys.executable, "-c", "import os; print(os.environ['PATH'])"]
-    executed = _run(ocx, empty, "--global", "exec", "--with", extra, "--", *reader)
+    executed = run_in(ocx, empty, "--global", "exec", "--with", extra, "--", *reader)
     assert executed.returncode == EXIT_SUCCESS, executed.stderr
     exec_dirs = [segment for segment in executed.stdout.strip().split(os.pathsep) if segment]
     assert _real_dirs(with_env)[::-1] == _real_dirs(exec_dirs)[: len(with_env)], (

@@ -6,53 +6,32 @@
 use std::path::{Path, PathBuf};
 
 /// Failure modes of [`ensure_empty_or_absent`].
-#[derive(Debug, ocx_exit::Classify)]
+#[derive(Debug, thiserror::Error, ocx_exit::Classify)]
 pub enum EmptyOrAbsentError {
+    #[error("path '{}' exists and is not a directory", path.display())]
     #[exit(
         UsageError,
         slug = "destination_not_a_directory",
         summary = "The destination exists and is not a directory"
     )]
     NotADirectory { path: PathBuf },
+    #[error(
+        "directory '{}' is not empty; remove its contents or choose a different path",
+        path.display(),
+    )]
     #[exit(
         UsageError,
         slug = "destination_not_empty",
         summary = "The destination directory is not empty"
     )]
     NonEmpty { path: PathBuf },
+    #[error("I/O error checking directory '{}': {source}", path.display())]
     #[exit(
         IoError,
         slug = "destination_check_io",
         summary = "Inspecting the destination directory failed"
     )]
     Io { path: PathBuf, source: std::io::Error },
-}
-
-impl std::fmt::Display for EmptyOrAbsentError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotADirectory { path } => {
-                write!(f, "path '{}' exists and is not a directory", path.display())
-            }
-            Self::NonEmpty { path } => write!(
-                f,
-                "directory '{}' is not empty; remove its contents or choose a different path",
-                path.display(),
-            ),
-            Self::Io { path, source } => {
-                write!(f, "I/O error checking directory '{}': {source}", path.display())
-            }
-        }
-    }
-}
-
-impl std::error::Error for EmptyOrAbsentError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Io { source, .. } => Some(source),
-            _ => None,
-        }
-    }
 }
 
 /// Verify that `path` is either absent or an empty directory.

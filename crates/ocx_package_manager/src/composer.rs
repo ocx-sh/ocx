@@ -525,11 +525,7 @@ fn build_dep_context_map(
     store: &PackageStore,
     paths: &ComposePaths,
 ) -> crate::Result<HashMap<DependencyName, DependencyContext>> {
-    let resolved_id_map: HashMap<ocx_oci::Repository, &ocx_oci::PinnedPackageRef> = resolved
-        .dependencies
-        .iter()
-        .map(|d| (ocx_oci::Repository::from(d.identifier.as_identifier()), &d.identifier))
-        .collect();
+    let resolved_id_map = resolved.by_repository();
     metadata
         .dependencies()
         .iter()

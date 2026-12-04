@@ -193,17 +193,14 @@ impl PackageVerify {
         let mut verified = None;
         let mut first_refusal = None;
         for pass_instance in package_sign_common::round_instances(&rounds, &instance) {
-            let (pass_rekor, pass_override) = if pass_instance == instance {
-                (rekor_url.clone(), selected_override.as_deref())
-            } else {
-                let endpoint = package_sign_common::resolve_rekor_endpoint(
-                    context.config_trust_sigstore(),
-                    &identifier,
-                    None,
-                    &pass_instance,
-                )?;
-                (endpoint, None)
-            };
+            let (pass_rekor, pass_override) = package_sign_common::pass_endpoint(
+                &context,
+                &identifier,
+                &pass_instance,
+                &instance,
+                &rekor_url,
+                selected_override.as_deref(),
+            )?;
             // A key-only run needs no Sigstore trust root, so it must not resolve (or fetch) one.
             let (trust_root, transparency) = Box::pin(package_sign_common::trust_for_rounds(
                 &context,

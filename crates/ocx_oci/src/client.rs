@@ -171,7 +171,29 @@ pub use transport::{
     no_progress,
 };
 
-use error::ClientError;
+use error::{CappedBlobError, ClientError, client_error_from_lookup};
+
+/// Streams one blob under a hard `cap` ceiling (CWE-400): the read stops at `cap + 1`, so a registry
+/// streaming past its own declared size is refused with no larger allocation. Authentication is the caller's.
+async fn pull_blob_capped(
+    transport: &dyn OciTransport,
+    image: &native::Reference,
+    digest: &Digest,
+    cap: u64,
+) -> std::result::Result<Vec<u8>, CappedBlobError> {
+    use tokio::io::AsyncReadExt as _;
+    let stream = transport.pull_blob_streaming(image, digest).await?;
+    let mut buf = Vec::with_capacity(cap as usize);
+    stream
+        .take(cap.saturating_add(1))
+        .read_to_end(&mut buf)
+        .await
+        .map_err(CappedBlobError::Read)?;
+    if buf.len() as u64 > cap {
+        return Err(CappedBlobError::OverCap { cap });
+    }
+    Ok(buf)
+}
 
 /// Builds an [`OciTransport`] over an already-configured fork client.
 ///
@@ -765,12 +787,7 @@ impl Client {
                 let existing = parse_registry_manifest(&blob)?;
                 match existing {
                     crate::Manifest::Image(_) => {
-                        let blob_size = i64::try_from(blob.len()).map_err(|_| {
-                            ClientError::InvalidManifest(format!(
-                                "existing manifest blob size {} exceeds i64::MAX",
-                                blob.len()
-                            ))
-                        })?;
+                        let blob_size = error::descriptor_size(blob.len(), "existing manifest blob")?;
                         let entry = crate::ImageIndexEntry {
                             media_type: MEDIA_TYPE_OCI_IMAGE_MANIFEST.to_string(),
                             digest: digest_str,
@@ -1135,9 +1152,7 @@ impl Client {
 
         let (_manifest, manifest_data, manifest_sha256, layer_counts) =
             self.push_multi_layer_manifest(identifier, layers, manifest).await?;
-        let manifest_size = i64::try_from(manifest_data.len()).map_err(|_| {
-            ClientError::InvalidManifest(format!("manifest size {} exceeds i64::MAX", manifest_data.len()))
-        })?;
+        let manifest_size = error::descriptor_size(manifest_data.len(), "manifest")?;
 
         let primary_tag = identifier.tag_or_latest().to_string();
         let (index_digest, index) = self
@@ -1241,9 +1256,7 @@ impl Client {
                                 LayerPushOutcome::Uploaded
                             };
 
-                            let size = i64::try_from(package_data_len).map_err(|_| {
-                                ClientError::InvalidManifest(format!("blob size {package_data_len} exceeds i64::MAX"))
-                            })?;
+                            let size = error::descriptor_size(package_data_len, "blob")?;
                             Ok::<(crate::Descriptor, LayerPushOutcome), ClientError>((
                                 crate::Descriptor {
                                     media_type: package_media_type,
@@ -1277,9 +1290,7 @@ impl Client {
                                 "Layer {progress_label} {digest}: verified, media_type={media_type}, size={size}"
                             );
 
-                            let size = i64::try_from(size).map_err(|_| {
-                                ClientError::InvalidManifest(format!("blob size {size} exceeds i64::MAX"))
-                            })?;
+                            let size = error::descriptor_size(size, "blob")?;
                             let outcome = if mounted {
                                 LayerPushOutcome::Mounted
                             } else {
@@ -1659,22 +1670,16 @@ impl Client {
             .ensure_auth(&image, crate::RegistryOperation::Pull)
             .await?;
 
-        use tokio::io::AsyncReadExt as _;
-        let stream = self.transport().pull_blob_streaming(&image, layer_digest).await?;
-        let cap_sentinel = max_bytes.saturating_add(1);
-        let mut buf = Vec::with_capacity(max_bytes as usize);
-        stream
-            .take(cap_sentinel)
-            .read_to_end(&mut buf)
+        pull_blob_capped(self.transport(), &image, layer_digest, max_bytes)
             .await
-            .map_err(|e| ClientError::Io {
-                path: std::path::PathBuf::from("<single-layer artifact blob>"),
-                source: e,
-            })?;
-        if buf.len() as u64 > max_bytes {
-            return Err(ClientError::DecompressionCapExceeded { cap: max_bytes });
-        }
-        Ok(buf)
+            .map_err(|e| match e {
+                CappedBlobError::Client(e) => e,
+                CappedBlobError::Read(source) => ClientError::Io {
+                    path: std::path::PathBuf::from("<single-layer artifact blob>"),
+                    source,
+                },
+                CappedBlobError::OverCap { cap } => ClientError::DecompressionCapExceeded { cap },
+            })
     }
 
     // ── Internal helpers ─────────────────────────────────────────────
@@ -1775,16 +1780,6 @@ async fn publish_tee(slot: tee_reader::TeeSlot) {
         Ok(Ok(outcome)) => log::debug!("blob cache copy of {digest}: {outcome:?}"),
         Ok(Err(error)) => log::warn!("blob cache copy of {digest} not published: {error}"),
         Err(error) => log::warn!("blob cache copy of {digest} not published: {error}"),
-    }
-}
-
-/// A blob write failure in the client's vocabulary: a wrong hash stays a digest mismatch (65), a disk failure is I/O.
-fn client_error_from_lookup(error: crate::blob_lookup::LookupError) -> ClientError {
-    use crate::blob_lookup::LookupError;
-    match error {
-        LookupError::DigestMismatch { expected, actual, .. } => ClientError::DigestMismatch { expected, actual },
-        LookupError::Io { path, source } => ClientError::Io { path, source },
-        other => ClientError::internal(other),
     }
 }
 

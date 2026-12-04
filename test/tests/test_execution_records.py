@@ -107,10 +107,12 @@ from src.helpers import (
     make_package_with_entrypoints,
     require_symlink_privilege,
     resolved_metadata_path,
+    write_home_config,
     write_ocx_toml,
 )
 from src.registry import fetch_manifest_digest, fetch_platform_manifest_digest
 from src.runner import OcxRunner, PackageInfo, current_platform
+from src.toolchain_fixtures import run_in
 
 # The registry routed to the fixture index sets `index_signature = "off"`: this module does not test the
 # catalog signature check (test_index_signature.py does), so it expects no signature request and no WARN.
@@ -297,34 +299,6 @@ def execution_record_schema() -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _run_in(
-    ocx: OcxRunner,
-    cwd: Path,
-    *args: str,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run ocx with an explicit CWD (drives the ``ocx.toml`` walk)."""
-    env = dict(ocx.env)
-    if extra_env:
-        env.update(extra_env)
-    return subprocess.run(
-        [str(ocx.binary), *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=120,
-        check=False,
-    )
-
-
-def _write_home_config(ocx: OcxRunner, body: str) -> Path:
-    """Write ``$OCX_HOME/config.toml`` — the config tier pytest can write."""
-    path = Path(ocx.env["OCX_HOME"]) / "config.toml"
-    path.write_text(body)
-    return path
-
-
 def _toml_path(path: Path) -> str:
     """Render a path as a TOML basic string (escapes Windows backslashes)."""
     return json.dumps(str(path))
@@ -356,7 +330,7 @@ def _project_with_tool(ocx: OcxRunner, tmp_path: Path, pkg: PackageInfo) -> Path
     (project / "ocx.toml").write_text(
         f'[tools]\n{pkg.repo} = "{ocx.registry}/{pkg.repo}:{pkg.tag}"\n'
     )
-    lock = _run_in(ocx, project, "lock")
+    lock = run_in(ocx, project, "lock")
     assert lock.returncode == EXIT_SUCCESS, (
         f"ocx lock failed: rc={lock.returncode}\nstderr:\n{lock.stderr}"
     )
@@ -380,7 +354,7 @@ def test_exec_frame_emits_record(
     project = _project_with_tool(ocx, tmp_path, published_package)
     sink = _sink(tmp_path, "exec")
 
-    result = _run_in(ocx, project, "exec", "--records-dir", str(sink), "--", "hello")
+    result = run_in(ocx, project, "exec", "--records-dir", str(sink), "--", "hello")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx exec must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -428,7 +402,7 @@ def test_exec_with_is_recorded_beside_the_bindings(
     extra = f"{ocx.registry}/{extra_repo}:1.0.0"
 
     sink = _sink(tmp_path, "with")
-    result = _run_in(ocx, project, "exec", "--records-dir", str(sink), "--with", extra, "--", "hello")
+    result = run_in(ocx, project, "exec", "--records-dir", str(sink), "--with", extra, "--", "hello")
     assert result.returncode == EXIT_SUCCESS, f"rc={result.returncode}\nstderr:\n{result.stderr}"
     record = _one_record(sink)
 
@@ -457,7 +431,7 @@ def test_exec_records_the_env_mode_it_ran_in(
     project = _project_with_tool(ocx, tmp_path, published_package)
     sink = _sink(tmp_path, f"mode-{expected}")
 
-    result = _run_in(ocx, project, "exec", "--records-dir", str(sink), *flags, "--", "hello")
+    result = run_in(ocx, project, "exec", "--records-dir", str(sink), *flags, "--", "hello")
 
     assert result.returncode == EXIT_SUCCESS, f"rc={result.returncode}\nstderr:\n{result.stderr}"
     assert published_package.marker in result.stdout, f"the child ran and printed its marker: {result.stdout!r}"
@@ -469,7 +443,7 @@ def test_exec_records_the_env_mode_it_ran_in(
     if expected == "clean" and sys.platform == "win32":
         # Windows cannot start a child without SystemRoot (native arm64 cmd.exe exits 1 silently), so --clean carries it.
         comspec = os.environ["ComSpec"]
-        shown = _run_in(ocx, project, "exec", "--clean", "--", comspec, "/d", "/c", "echo", "%SystemRoot%")
+        shown = run_in(ocx, project, "exec", "--clean", "--", comspec, "/d", "/c", "echo", "%SystemRoot%")
         assert shown.returncode == EXIT_SUCCESS, f"rc={shown.returncode}\nstderr:\n{shown.stderr}"
         assert shown.stdout.strip() == os.environ["SystemRoot"], f"--clean child sees SystemRoot: {shown.stdout!r}"
 
@@ -629,12 +603,12 @@ def test_launcher_shim_frame_emits_a_record_and_names_the_pull_only_once(
     write_ocx_toml(project, f'lazy-mode = "always"\n\n[tools]\nhello = "{pkg.fq}"\n')
     # `--no-pull` is what leaves the store genuinely cold, so the first trigger
     # below is a real materialization rather than a store hit.
-    lock = _run_in(ocx, project, "lock", "--no-pull")
+    lock = run_in(ocx, project, "lock", "--no-pull")
     assert lock.returncode == EXIT_SUCCESS, (
         f"ocx lock --no-pull failed: rc={lock.returncode}\nstderr:\n{lock.stderr}"
     )
 
-    composed = _run_in(ocx, project, "--format", "json", "env")
+    composed = run_in(ocx, project, "--format", "json", "env")
     assert composed.returncode == EXIT_SUCCESS, f"ocx env failed:\n{composed.stderr}"
     shim_bin = assert_shim_dir_exists(ocx, pkg.repo, "the cold tool composes as a shim")
 
@@ -1040,7 +1014,7 @@ def test_required_true_with_unwritable_sink_exits_74(
     """
     ocx.plain("package", "install", "--select", published_package.short)
     sink = _unwritable_sink(tmp_path, "failclosed")
-    _write_home_config(
+    write_home_config(
         ocx,
         f"[records]\ndir = {_toml_path(sink)}\nrequired = true\n",
     )
@@ -1075,7 +1049,7 @@ def test_records_dir_precedence_config_then_env_then_flag(
     from_config = _sink(tmp_path, "layer-config")
     from_env = _sink(tmp_path, "layer-env")
     from_flag = _sink(tmp_path, "layer-flag")
-    _write_home_config(ocx, f"[records]\ndir = {_toml_path(from_config)}\n")
+    write_home_config(ocx, f"[records]\ndir = {_toml_path(from_config)}\n")
 
     # Layer 2 only — the config tier is in effect.
     result = ocx.run(
@@ -1399,7 +1373,7 @@ def test_package_test_of_an_entrypoint_package_writes_no_record(
 
     # The same run with the sink in a config file the child re-reads itself, so
     # the exclusion cannot be satisfied merely by not forwarding the env.
-    _write_home_config(ocx, f"[records]\ndir = {_toml_path(sink)}\n")
+    write_home_config(ocx, f"[records]\ndir = {_toml_path(sink)}\n")
     from_config = ocx.run(
         "package", "test",
         "-p", pkg.platform, "-m", str(metadata), "-i", pkg.short, str(bundle),
@@ -1576,7 +1550,7 @@ def test_run_record_validates_against_the_published_schema(
     project = _project_with_tool(ocx, tmp_path, published_package)
     sink = _sink(tmp_path, "schema-run")
 
-    result = _run_in(ocx, project, "exec", "--records-dir", str(sink), "--", "hello")
+    result = run_in(ocx, project, "exec", "--records-dir", str(sink), "--", "hello")
     assert result.returncode == EXIT_SUCCESS, result.stderr
 
     record = _one_record(sink)
@@ -2123,7 +2097,7 @@ def test_registries_name_the_content_host_not_the_logical_namespace(
     # `[registries."ocx.sh"] index = <fixture>` plus the loopback escape hatch
     # the read-path SSRF guard needs — same configuration as the fixture's home
     # module, `test_index_ocx_sh.py::configure_index_source`.
-    _write_home_config(
+    write_home_config(
         ocx,
         f'[registries."ocx.sh"]\n'
         f'index = "{index_server.base_url}"\n'
@@ -2194,7 +2168,7 @@ def test_required_true_with_no_sink_is_a_configuration_error(
     not by clearing an I/O condition.
     """
     ocx.plain("package", "install", "--select", published_package.short)
-    _write_home_config(ocx, "[records]\nrequired = true\n")
+    write_home_config(ocx, "[records]\nrequired = true\n")
 
     result = ocx.run(
         "package", "exec", published_package.short, "--", "hello",
@@ -2288,7 +2262,7 @@ def test_a_forged_scratch_pkg_root_cannot_escape_a_required_policy(
     shutil.copytree(pkg_root, forged, symlinks=True)
 
     sink = _sink(tmp_path, "forged")
-    _write_home_config(
+    write_home_config(
         ocx,
         f"[records]\ndir = {_toml_path(sink)}\nrequired = true\n",
     )
@@ -2315,7 +2289,7 @@ def test_a_forged_scratch_pkg_root_cannot_escape_a_required_policy(
 
     # The discriminator: the same forged root under a warn-only policy still
     # runs, so what refuses above is the posture and not the copy.
-    _write_home_config(ocx, f"[records]\ndir = {_toml_path(sink)}\n")
+    write_home_config(ocx, f"[records]\ndir = {_toml_path(sink)}\n")
     warn_only = ocx.run(
         "launcher", "exec", str(forged), "--", "hello",
         format=None, check=False,
@@ -2411,7 +2385,7 @@ def _publish_companion_for(
         cascade=True,
         platform="any",
     )
-    _write_home_config(
+    write_home_config(
         ocx, f'[patches]\nregistry = "{ocx.registry}/{companion_repo}_patches"\nrequired = false\n'
     )
     descriptor = tmp_path / "record_descriptor.json"
@@ -2568,7 +2542,7 @@ def test_a_self_view_records_the_companion_private_and_its_dependencies(
         ],
     )
     base = make_package(ocx, unique_repo, "1.0.0", tmp_path / "base", cascade=True)
-    _write_home_config(
+    write_home_config(
         ocx, f'[patches]\nregistry = "{ocx.registry}/{companion_repo}_patches"\nrequired = false\n'
     )
     descriptor = tmp_path / "self_descriptor.json"

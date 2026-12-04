@@ -29,6 +29,7 @@ from src.helpers import make_package
 from src.registry import push_raw_config_package
 from src.runner import OcxRunner
 from src.terminal import requires_pty, run_on_a_terminal
+from src.toolchain_fixtures import run_in
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32",
@@ -118,18 +119,6 @@ def _update_warnings(terminal: str, key: str) -> list[str]:
     """Terminal lines that are an `[update]` warning about `key`."""
     pattern = re.compile(rf"\[update\][ .]+{re.escape(key)}\b")
     return [line for line in terminal.splitlines() if pattern.search(line)]
-
-
-def _run_in(ocx: OcxRunner, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [str(ocx.binary), *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=dict(ocx.env),
-        stdin=subprocess.DEVNULL,
-        check=False,
-    )
 
 
 def _snapshot_digest(ocx: OcxRunner) -> str:
@@ -259,11 +248,11 @@ def test_update_section_in_ocx_toml_is_refused_by_name(ocx: OcxRunner, unique_re
     body = f'[tools]\ntool = "{ocx.registry}/{repo}:1.0.0"\n'
 
     manifest.write_text(body)
-    control = _run_in(ocx, project, "lock")
+    control = run_in(ocx, project, "lock")
     assert control.returncode == 0, f"control: the plain project must lock\n{control.stderr}"
 
     manifest.write_text(body + '\n[update]\nself = "apply"\n')
-    refused = _run_in(ocx, project, "lock")
+    refused = run_in(ocx, project, "lock")
     assert refused.returncode == EXIT_CONFIG, (
         f"`[update]` in ocx.toml must exit {EXIT_CONFIG}; got {refused.returncode}\n{refused.stderr}"
     )
@@ -520,11 +509,11 @@ def test_ocx_toml_env_cannot_declare_an_update_key(ocx: OcxRunner, unique_repo: 
     tools = f'[tools]\ntool = "{ocx.registry}/{repo}:1.0.0"\n'
 
     manifest.write_text(tools + '\n[env]\nUPDATE_PROBE_KEY = "apply"\n')
-    control = _run_in(ocx, project, "lock")
+    control = run_in(ocx, project, "lock")
     assert control.returncode == 0, f"control: a non-reserved [env] key must lock\n{control.stderr}"
 
     manifest.write_text(tools + '\n[env]\nOCX_SELF_UPDATE = "apply"\n')
-    refused = _run_in(ocx, project, "lock")
+    refused = run_in(ocx, project, "lock")
     assert refused.returncode == EXIT_CONFIG, (
         f"a reserved [env] key must exit {EXIT_CONFIG}; got {refused.returncode}\n{refused.stderr}"
     )

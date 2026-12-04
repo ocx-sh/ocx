@@ -523,35 +523,15 @@ impl StateStore {
 }
 
 /// Publishes a zero-byte file at `path` by rename, so readers never see it absent.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "publishes ocx's own zero-byte throttle marker under state/"
-)]
 fn touch_atomic(path: &Path) -> std::io::Result<()> {
-    use std::fs;
-
     let parent = path
         .parent()
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "state path has no parent"))?;
 
-    fs::create_dir_all(parent)?;
+    std::fs::create_dir_all(parent)?;
 
-    let unique_suffix = {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        // A counter, not wall-clock nanos: coarse macOS timers collided concurrent writers on one temp name.
-        static COUNTER: AtomicU64 = AtomicU64::new(0);
-        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        format!("{}.{}", std::process::id(), n)
-    };
-    let tmp_path = parent.join(format!(
-        ".{}.tmp.{}",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("state"),
-        unique_suffix
-    ));
-    fs::write(&tmp_path, b"")?;
-    fs::rename(&tmp_path, path)?;
-
-    Ok(())
+    let tmp = tempfile::NamedTempFile::new_in(parent)?;
+    ocx_util::fs::persist_temp_file(tmp, path)
 }
 
 #[cfg(test)]

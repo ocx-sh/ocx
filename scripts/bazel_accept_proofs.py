@@ -158,6 +158,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from _selftest import make_expect
 from bazel_floor_proofs import task_cmds
 from bazel_gate_proofs import (
     ACCEPTANCE_MODULE_TARGETS,
@@ -1776,10 +1777,7 @@ def fixture_named_set(basename: str, digest: str, length: int) -> str:
 # ---------------------------------------------------------------------------
 
 
-def expect(condition: bool, problem: str) -> None:
-    """A loud exit — a bare `assert` vanishes under `python3 -O`."""
-    if not condition:
-        raise SystemExit(f"bazel accept proofs self-test: {problem}")
+expect = make_expect("bazel accept proofs self-test")
 
 
 def _no_prefix_reader(tags: set[str]) -> bool:

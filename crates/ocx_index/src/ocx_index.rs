@@ -1061,7 +1061,7 @@ impl OcxIndex {
     }
 
     async fn fetch_root_unchecked(&self, repository: &str, freshness: Freshness) -> Result<Option<CachedRoot>> {
-        let url = format!("{}/p/{}.json", self.base_url, repository);
+        let url = format!("{}/{}", self.base_url, crate::wire::root_rel_path(repository));
         let fetched = match freshness {
             Freshness::Cacheable => self.transport.get(&url).await?,
             Freshness::Revalidate => self.transport.get_uncached(&url).await?,
@@ -1108,11 +1108,9 @@ impl OcxIndex {
         digest: &ocx_oci::Digest,
     ) -> Result<Option<(Vec<u8>, ocx_oci::ImageIndex)>> {
         let url = format!(
-            "{}/p/{}/o/{}/{}.json",
+            "{}/{}",
             self.base_url,
-            repository,
-            digest.algorithm().prefix(),
-            digest.hex()
+            crate::wire::object_rel_path(repository, digest, "json")
         );
         let bytes = match self.transport.get(&url).await? {
             IndexFetch::Found { bytes } => bytes,

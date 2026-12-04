@@ -341,7 +341,6 @@ mod tests {
     use tempfile::TempDir;
 
     use ocx_config::patch::ResolvedPatchConfig;
-    use ocx_index::{ChainMode, Index, LocalConfig, LocalIndex};
     use ocx_oci::{Digest, PackageRef, PinnedPackageRef};
     use ocx_package::{
         install_info::InstallInfo, metadata, metadata::bundle, metadata::dependency, metadata::entrypoint::Entrypoints,
@@ -401,31 +400,6 @@ mod tests {
     }
 
     // ── Seed helpers (DAMP — self-contained per quality-core test guidance) ───────
-
-    /// Build an offline scratch `PackageManager` with the `[patches]` tier set.
-    ///
-    /// Mirrors the scratch store the CLI `run_patch_test` builds: an offline
-    /// manager over a tempdir-backed `FileStructure`, so required-companion
-    /// resolution fails closed when the companion is absent (no network rescue).
-    fn make_scratch_manager(root: &Path, patches: ResolvedPatchConfig) -> PackageManager {
-        let file_structure = FileStructure::with_root(root.to_path_buf());
-        let local_index = LocalIndex::new(LocalConfig {
-            index_store: ocx_index::IndexStore::machine_local(&file_structure),
-        });
-        let index = Index::from_chained(local_index, vec![], ChainMode::Offline);
-        PackageManager::new(file_structure, index, None, PATCH_REGISTRY).with_patches(Some(patches))
-    }
-
-    /// Tier config: `required` controls the fail posture for matched companions.
-    fn patch_config(required: bool) -> ResolvedPatchConfig {
-        ResolvedPatchConfig {
-            system_required: false,
-            no_patches: std::collections::BTreeSet::new(),
-            registry: PATCH_REGISTRY.to_string(),
-            path_template: "{registry}/{repository}".to_string(),
-            required,
-        }
-    }
 
     /// The host platform — what the CLI resolves when `-p` is absent.
     fn host_platform() -> ocx_oci::Platform {
@@ -538,8 +512,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn seeded_descriptor_with_present_companion_yields_companion_interface_var() {
         let dir = TempDir::new().unwrap();
-        let patches = patch_config(true);
-        let manager = make_scratch_manager(dir.path(), patches.clone());
+        let patches = crate::test_support::patch_config(PATCH_REGISTRY, true);
+        let manager =
+            crate::test_support::offline_manager(dir.path(), PATCH_REGISTRY).with_patches(Some(patches.clone()));
         let store = manager.file_structure().packages.clone();
         let tag_store = manager.file_structure().clone();
 
@@ -624,8 +599,9 @@ mod tests {
     async fn a_private_companion_var_is_previewed_on_the_self_view_only() {
         for (self_view, expected) in [(false, false), (true, true)] {
             let dir = TempDir::new().unwrap();
-            let patches = patch_config(true);
-            let manager = make_scratch_manager(dir.path(), patches.clone());
+            let patches = crate::test_support::patch_config(PATCH_REGISTRY, true);
+            let manager =
+                crate::test_support::offline_manager(dir.path(), PATCH_REGISTRY).with_patches(Some(patches.clone()));
             let store = manager.file_structure().packages.clone();
             let companion_digest = sha256('c');
             let companion_tag_id = PackageRef::new_registry("launcher-opts", PATCH_REGISTRY).clone_with_tag("latest");
@@ -693,9 +669,10 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let patches = ResolvedPatchConfig {
             registry: PATCH_REGISTRY_PATH_PREFIXED.to_string(),
-            ..patch_config(true)
+            ..crate::test_support::patch_config(PATCH_REGISTRY, true)
         };
-        let manager = make_scratch_manager(dir.path(), patches.clone());
+        let manager =
+            crate::test_support::offline_manager(dir.path(), PATCH_REGISTRY).with_patches(Some(patches.clone()));
         let store = manager.file_structure().packages.clone();
         let tag_store = manager.file_structure().clone();
 
@@ -763,8 +740,9 @@ mod tests {
         use super::super::patch_discovery::{global_descriptor_id, load_descriptor_from_cas};
 
         let dir = TempDir::new().unwrap();
-        let patches = patch_config(false);
-        let manager = make_scratch_manager(dir.path(), patches.clone());
+        let patches = crate::test_support::patch_config(PATCH_REGISTRY, false);
+        let manager =
+            crate::test_support::offline_manager(dir.path(), PATCH_REGISTRY).with_patches(Some(patches.clone()));
         let store = manager.file_structure().packages.clone();
         let base = make_base(dir.path(), &store, "cmake", 'r');
 
@@ -809,8 +787,9 @@ mod tests {
         use super::super::patch_discovery::global_descriptor_id;
 
         let dir = TempDir::new().unwrap();
-        let patches = patch_config(false);
-        let manager = make_scratch_manager(dir.path(), patches.clone());
+        let patches = crate::test_support::patch_config(PATCH_REGISTRY, false);
+        let manager =
+            crate::test_support::offline_manager(dir.path(), PATCH_REGISTRY).with_patches(Some(patches.clone()));
         let store = manager.file_structure().packages.clone();
         let base = make_base(dir.path(), &store, "cmake", 'r');
 
@@ -851,8 +830,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn required_companion_absent_fails_closed() {
         let dir = TempDir::new().unwrap();
-        let patches = patch_config(true);
-        let manager = make_scratch_manager(dir.path(), patches.clone());
+        let patches = crate::test_support::patch_config(PATCH_REGISTRY, true);
+        let manager =
+            crate::test_support::offline_manager(dir.path(), PATCH_REGISTRY).with_patches(Some(patches.clone()));
         let store = manager.file_structure().packages.clone();
 
         // Companion identifier the descriptor names — deliberately NOT installed.

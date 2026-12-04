@@ -642,16 +642,6 @@ mod tests {
 
     use super::{find_latest_version, query_installed_version};
 
-    /// Build a minimal offline [`PackageManager`] for unit tests.
-    fn make_offline_manager(ocx_home: &Path) -> PackageManager {
-        let fs = FileStructure::with_root(ocx_home.to_path_buf());
-        let local_index = LocalIndex::new(LocalConfig {
-            index_store: IndexStore::new(ocx_home.join("index")),
-        });
-        let index = Index::from_chained(local_index, vec![], ChainMode::Offline);
-        PackageManager::new(fs, index, None, "ocx.sh")
-    }
-
     // ── find_latest_version (ported verbatim from app/update_check.rs) ───────
 
     /// Highest patch release wins; non-patch tags are ignored.
@@ -740,7 +730,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn check_update_throttle_short_circuit_does_not_touch() {
         let tmp = tempfile::tempdir().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "ocx.sh");
         let identifier = ocx_oci::PackageRef::new_registry("ocx/cli", ocx_oci::OCX_SH_REGISTRY);
 
         // Write a fresh state file — within any reasonable interval.
@@ -772,7 +762,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn check_update_bypass_with_zero_duration() {
         let tmp = tempfile::tempdir().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "ocx.sh");
         let identifier = ocx_oci::PackageRef::new_registry("ocx/cli", ocx_oci::OCX_SH_REGISTRY);
 
         // Write a *very fresh* state file — would throttle under any positive interval.
@@ -801,7 +791,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn check_update_touches_state_on_probe_error() {
         let tmp = tempfile::tempdir().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "ocx.sh");
         let identifier = ocx_oci::PackageRef::new_registry("ocx/cli", ocx_oci::OCX_SH_REGISTRY);
         let state_path = manager.file_structure().state.update_check_file(&identifier);
         assert!(!state_path.exists(), "precondition: state file absent");
@@ -836,7 +826,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn self_check_update_offline_returns_skipped() {
         let tmp = tempfile::tempdir().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "ocx.sh");
         // None → 24h default.  Offline manager short-circuits in check_update.
         let result = manager.self_check_update(None, super::TagProbe::Remote).await;
         assert!(
@@ -859,7 +849,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn self_check_update_throttled_returns_skipped_without_subprocess() {
         let tmp = tempfile::tempdir().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "ocx.sh");
         let identifier = ocx_oci::PackageRef::new_registry("ocx/cli", ocx_oci::OCX_SH_REGISTRY);
 
         // Write a fresh state file so the throttle fires.
@@ -888,7 +878,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn self_check_update_bypass_on_offline_returns_skipped() {
         let tmp = tempfile::tempdir().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "ocx.sh");
 
         // Duration::ZERO bypasses throttle; offline manager → no client →
         // probe path returns Skipped("offline mode") before subprocess query.
@@ -919,7 +909,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn tag_probe_index_consults_local_index_not_client() {
         let tmp = tempfile::tempdir().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "ocx.sh");
         let identifier = ocx_oci::PackageRef::new_registry("ocx/cli", ocx_oci::OCX_SH_REGISTRY);
 
         // Remote probe: no client → Skipped(Offline) before touching the index.
@@ -1072,7 +1062,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn query_installed_version_returns_none_on_bootstrap() {
         let tmp = tempfile::tempdir().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "ocx.sh");
         let identifier = ocx_oci::PackageRef::new_registry("ocx/cli", ocx_oci::OCX_SH_REGISTRY);
 
         let result = query_installed_version(&manager, &identifier).await;

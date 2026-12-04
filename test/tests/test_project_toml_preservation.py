@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import difflib
 import os
-import subprocess
 from pathlib import Path
 from uuid import uuid4
 
@@ -22,20 +21,11 @@ import pytest
 
 from src.helpers import PackageInfo, make_package
 from src.runner import OcxRunner
+from src.toolchain_fixtures import run_in
 
 EXIT_SUCCESS = 0
 
 SCHEMA_DIRECTIVE = "#:schema https://ocx.sh/schemas/project/v1.json"
-
-
-def _run_cmd(ocx: OcxRunner, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [str(ocx.binary), *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=ocx.env, check=False,
-    )
 
 
 def _project(tmp_path: Path, body: str) -> Path:
@@ -80,7 +70,7 @@ def test_add_preserves_the_manifest_file_mode(
     manifest = project_dir / "ocx.toml"
     manifest.chmod(0o644)
 
-    result = _run_cmd(ocx, project_dir, "add", added.fq)
+    result = run_in(ocx, project_dir, "add", added.fq)
     assert result.returncode == EXIT_SUCCESS, f"add failed: {result.stderr}"
 
     mode = manifest.stat().st_mode & 0o777
@@ -106,7 +96,7 @@ def test_add_preserves_comments_and_schema_directive(
     )
     project_dir = _project(tmp_path, body)
 
-    result = _run_cmd(ocx, project_dir, "add", added.fq)
+    result = run_in(ocx, project_dir, "add", added.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -141,7 +131,7 @@ def test_add_inserts_exactly_one_line(ocx: OcxRunner, tmp_path: Path) -> None:
     )
     project_dir = _project(tmp_path, body)
 
-    result = _run_cmd(ocx, project_dir, "add", added.fq)
+    result = run_in(ocx, project_dir, "add", added.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -170,7 +160,7 @@ def test_add_emits_no_empty_group_or_package_tables(
     added = _publish(ocx, tmp_path, "notables")
     project_dir = _project(tmp_path, "[tools]\n")
 
-    result = _run_cmd(ocx, project_dir, "add", added.fq)
+    result = run_in(ocx, project_dir, "add", added.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -199,7 +189,7 @@ def test_add_preserves_declaration_order(ocx: OcxRunner, tmp_path: Path) -> None
     )
     project_dir = _project(tmp_path, body)
 
-    result = _run_cmd(ocx, project_dir, "add", added.fq)
+    result = run_in(ocx, project_dir, "add", added.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -221,7 +211,7 @@ def test_add_to_group_preserves_comments(ocx: OcxRunner, tmp_path: Path) -> None
     body = f"{SCHEMA_DIRECTIVE}\n# keep me\n\n[tools]\n"
     project_dir = _project(tmp_path, body)
 
-    result = _run_cmd(ocx, project_dir, "add", "--group", "ci", added.fq)
+    result = run_in(ocx, project_dir, "add", "--group", "ci", added.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add --group failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -270,7 +260,7 @@ def test_add_preserves_bare_repo_binding_byte_identical(
     )
     project_dir = _project(tmp_path, body)
 
-    result = _run_cmd(ocx, project_dir, "add", added.fq)
+    result = run_in(ocx, project_dir, "add", added.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -301,10 +291,10 @@ def test_remove_preserves_surviving_comments(ocx: OcxRunner, tmp_path: Path) -> 
     )
     project_dir = _project(tmp_path, body)
 
-    lock = _run_cmd(ocx, project_dir, "lock")
+    lock = run_in(ocx, project_dir, "lock")
     assert lock.returncode == EXIT_SUCCESS, f"baseline lock failed: {lock.stderr!r}"
 
-    result = _run_cmd(ocx, project_dir, "remove", dropped.repo)
+    result = run_in(ocx, project_dir, "remove", dropped.repo)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx remove failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -338,11 +328,11 @@ def test_add_then_remove_round_trips_byte_identical(
     )
     project_dir = _project(tmp_path, body)
 
-    add_result = _run_cmd(ocx, project_dir, "add", transient.fq)
+    add_result = run_in(ocx, project_dir, "add", transient.fq)
     assert add_result.returncode == EXIT_SUCCESS, (
         f"ocx add failed: rc={add_result.returncode}, stderr={add_result.stderr!r}"
     )
-    remove_result = _run_cmd(ocx, project_dir, "remove", transient.repo)
+    remove_result = run_in(ocx, project_dir, "remove", transient.repo)
     assert remove_result.returncode == EXIT_SUCCESS, (
         f"ocx remove failed: rc={remove_result.returncode}, stderr={remove_result.stderr!r}"
     )
@@ -374,7 +364,7 @@ def test_add_preserves_env_and_package_sections(
     body = f"[tools]\n{kept.repo} = \"{kept.fq}\"\n\n{tail}"
     project_dir = _project(tmp_path, body)
 
-    result = _run_cmd(ocx, project_dir, "add", added.fq)
+    result = run_in(ocx, project_dir, "add", added.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -398,12 +388,12 @@ def test_init_then_add_keeps_schema_directive_first(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir(exist_ok=True)
-    init_result = _run_cmd(ocx, project_dir, "init")
+    init_result = run_in(ocx, project_dir, "init")
     assert init_result.returncode == EXIT_SUCCESS, (
         f"ocx init failed: rc={init_result.returncode}, stderr={init_result.stderr!r}"
     )
 
-    result = _run_cmd(ocx, project_dir, "add", added.fq)
+    result = run_in(ocx, project_dir, "add", added.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -432,7 +422,7 @@ def test_add_keeps_schema_directive_first_when_file_has_no_tools_table(
     body = f"{SCHEMA_DIRECTIVE}\n# my toolchain\n"
     project_dir = _project(tmp_path, body)
 
-    result = _run_cmd(ocx, project_dir, "add", added.fq)
+    result = run_in(ocx, project_dir, "add", added.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -458,7 +448,7 @@ def test_add_to_group_keeps_schema_directive_first_when_file_has_no_tools_table(
     body = f"{SCHEMA_DIRECTIVE}\n# my toolchain\n"
     project_dir = _project(tmp_path, body)
 
-    result = _run_cmd(ocx, project_dir, "add", "--group", "ci", added.fq)
+    result = run_in(ocx, project_dir, "add", "--group", "ci", added.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add --group failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -481,7 +471,7 @@ def test_global_add_preserves_comments(ocx: OcxRunner, tmp_path: Path) -> None:
     body = f"{SCHEMA_DIRECTIVE}\n# global toolchain\n\n[tools]\n"
     global_toml.write_text(body)
 
-    result = _run_cmd(ocx, tmp_path, "--global", "add", added.fq)
+    result = run_in(ocx, tmp_path, "--global", "add", added.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx --global add failed: rc={result.returncode}, stderr={result.stderr!r}"
     )

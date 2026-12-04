@@ -80,8 +80,9 @@ from uuid import uuid4
 import pytest
 
 from src import exec_state
-from src.helpers import make_package, make_package_with_entrypoints
+from src.helpers import make_package, make_package_with_entrypoints, write_ocx_toml
 from src.runner import OcxRunner
+from src.toolchain_fixtures import published_tool, run_in
 
 pytestmark = pytest.mark.command("toolchain_env")
 
@@ -102,47 +103,8 @@ SCHEMA_BINARY = Path(shutil.which("ocx_schema") or "ocx_schema-not-on-PATH")
 # ---------------------------------------------------------------------------
 
 
-def _run(
-    ocx: OcxRunner,
-    cwd: Path,
-    *args: str,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run ``ocx`` from ``cwd`` with the runner's isolated environment."""
-    env = dict(ocx.env)
-    if extra_env:
-        env.update(extra_env)
-    return subprocess.run(
-        [str(ocx.binary), *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=env,
-        check=False,
-    )
-
-
-def _write_ocx_toml(project_dir: Path, body: str) -> None:
-    (project_dir / "ocx.toml").write_text(body)
-
-
 def _run_lock(ocx: OcxRunner, cwd: Path) -> subprocess.CompletedProcess[str]:
-    return _run(ocx, cwd, "lock")
-
-
-def _published_tool(
-    ocx: OcxRunner, tmp_path: Path, label: str, env: list[dict] | None = None
-) -> tuple[str, str]:
-    """Publish a single test package and return ``(repo, tag)``.
-
-    ``label`` is embedded in the repo name so failure messages are
-    traceable. Mirrors ``test_project_run.py::_published_tool``.
-    """
-    short = uuid4().hex[:8]
-    repo = f"t_{short}_penv_{label}"
-    tag = "1.0.0"
-    make_package(ocx, repo, tag, tmp_path, cascade=False, env=env)
-    return repo, tag
+    return run_in(ocx, cwd, "lock")
 
 
 def _export_value(lines: str, key: str) -> str | None:
@@ -208,7 +170,7 @@ def test_env_flag_is_highest_precedence_constant(ocx: OcxRunner, tmp_path: Path)
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         """\
 [tools]
@@ -222,7 +184,7 @@ X = "group-value"
     )
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "exec", "-g", "g", "--env", "X=flag-value", "--", "env")
+    result = run_in(ocx, project, "exec", "-g", "g", "--env", "X=flag-value", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run --env must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -236,10 +198,10 @@ def test_env_flag_splits_on_first_equals_only(ocx: OcxRunner, tmp_path: Path) ->
     """``--env FOO=a=b`` sets ``FOO`` to ``a=b`` — split on the FIRST ``=`` only (L1)."""
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "exec", "--env", "FOO=a=b", "--", "env")
+    result = run_in(ocx, project, "exec", "--env", "FOO=a=b", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run --env FOO=a=b must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -257,10 +219,10 @@ def test_env_flag_bare_key_without_equals_exits_64(ocx: OcxRunner, tmp_path: Pat
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "exec", "--env", "OCX_OFFLINE", "--", "echo", "hi")
+    result = run_in(ocx, project, "exec", "--env", "OCX_OFFLINE", "--", "echo", "hi")
     assert result.returncode == EXIT_USAGE, (
         f"a bare reserved --env name must exit {EXIT_USAGE}; "
         f"got {result.returncode}\nstderr:\n{result.stderr}"
@@ -291,13 +253,13 @@ def test_env_flag_bare_key_without_equals_passes_the_name_through(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
     probe = 'printf "FOO=[%s]" "${FOO-<unset>}"'
     sh = "/bin/sh" if sys.platform != "win32" else shutil.which("sh")
     assert sh is not None, "a POSIX `sh` must be available"
-    forwarded = _run(
+    forwarded = run_in(
         ocx,
         project,
         "exec",
@@ -308,7 +270,7 @@ def test_env_flag_bare_key_without_equals_passes_the_name_through(
         sh,
         "-c",
         probe,
-        extra_env={"FOO": "from-the-parent"},
+        env_extra={"FOO": "from-the-parent"},
     )
     assert forwarded.returncode == EXIT_SUCCESS, (
         f"a bare --env FOO with FOO set must succeed; "
@@ -319,7 +281,7 @@ def test_env_flag_bare_key_without_equals_passes_the_name_through(
         f"stdout:\n{forwarded.stdout}"
     )
 
-    skipped = _run(
+    skipped = run_in(
         ocx, project, "exec", "--clean", "--env", "FOO", "--", sh, "-c", probe
     )
     assert skipped.returncode == EXIT_SUCCESS, (
@@ -336,10 +298,10 @@ def test_env_flag_repeated_last_wins(ocx: OcxRunner, tmp_path: Path) -> None:
     """A repeated ``--env`` for the same key applies all; the later wins."""
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(
+    result = run_in(
         ocx, project, "exec", "--env", "FOO=1", "--env", "FOO=2", "--env", "BAR=b", "--", "env"
     )
     assert result.returncode == EXIT_SUCCESS, (
@@ -367,7 +329,7 @@ def test_env_flag_survives_clean(ocx: OcxRunner, tmp_path: Path) -> None:
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
     # `--clean` starts from an empty ambient env, so `PATH` carries only what
@@ -376,7 +338,7 @@ def test_env_flag_survives_clean(ocx: OcxRunner, tmp_path: Path) -> None:
     assert env_binary is not None, "the POSIX `env` binary must be available"
 
     ambient = "T_PENV_CLEAN_AMBIENT_MUST_NOT_SURVIVE"
-    result = _run(
+    result = run_in(
         ocx,
         project,
         "exec",
@@ -385,7 +347,7 @@ def test_env_flag_survives_clean(ocx: OcxRunner, tmp_path: Path) -> None:
         "FOO=1",
         "--",
         env_binary,
-        extra_env={ambient: "ambient-value"},
+        env_extra={ambient: "ambient-value"},
     )
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run --clean --env must succeed; rc={result.returncode}\n"
@@ -405,11 +367,11 @@ def test_env_flag_rejects_ocx_prefixed_key_exits_64(ocx: OcxRunner, tmp_path: Pa
     """``--env OCX_FOO=x`` is rejected, exit 64 — X1 applies to the flag too."""
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
     for key in ("OCX_FOO", "__OCX_BAR"):
-        result = _run(ocx, project, "exec", "--env", f"{key}=x", "--", "echo", "hi")
+        result = run_in(ocx, project, "exec", "--env", f"{key}=x", "--", "echo", "hi")
         assert result.returncode == EXIT_USAGE, (
             f"--env {key}=x must exit {EXIT_USAGE} (reserved OCX_*/__OCX_* namespace); "
             f"got {result.returncode}\nstderr:\n{result.stderr}"
@@ -426,13 +388,13 @@ def test_env_flag_path_type_prepends_instead_of_replacing(
     argv array cannot inject ``$PATH`` into a value, so "prepend a directory
     for this invocation" is otherwise inexpressible from the CLI.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "flagpath")
+    repo, tag = published_tool(ocx, tmp_path, "flagpath", infix="penv")
 
     project = tmp_path / "proj"
     project.mkdir()
     extra = project / "flag_bin"
     extra.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -441,12 +403,12 @@ def test_env_flag_path_type_prepends_instead_of_replacing(
     )
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    baseline = _run(ocx, project, "exec", "--", "env")
+    baseline = run_in(ocx, project, "exec", "--", "env")
     assert baseline.returncode == EXIT_SUCCESS, baseline.stderr
     baseline_path = _env_value(baseline.stdout, "PATH")
     assert baseline_path is not None, f"PATH must be present; stdout:\n{baseline.stdout}"
 
-    result = _run(ocx, project, "exec", "--env", f"PATH:path={extra}", "--", "env")
+    result = run_in(ocx, project, "exec", "--env", f"PATH:path={extra}", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run --env PATH:path=... must succeed; rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
@@ -475,13 +437,13 @@ def test_env_flag_without_type_replaces_path(ocx: OcxRunner, tmp_path: Path) -> 
     ``PATH``. The child must be named absolutely, because clobbering ``PATH``
     is exactly what leaves nothing on it to resolve against.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "flagclobber")
+    repo, tag = published_tool(ocx, tmp_path, "flagclobber", infix="penv")
 
     project = tmp_path / "proj"
     project.mkdir()
     only = project / "only_bin"
     only.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -493,7 +455,7 @@ def test_env_flag_without_type_replaces_path(ocx: OcxRunner, tmp_path: Path) -> 
     env_binary = shutil.which("env")
     assert env_binary is not None, "the POSIX `env` binary must be available"
 
-    result = _run(ocx, project, "exec", "--env", f"PATH={only}", "--", env_binary)
+    result = run_in(ocx, project, "exec", "--env", f"PATH={only}", "--", env_binary)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run --env PATH=... must succeed; rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
@@ -522,10 +484,10 @@ def test_env_flag_relative_path_resolves_against_cwd(
     # bases rather than merely observing which one happens to be present.
     (project / "rel_bin").mkdir()
     (subdirectory / "rel_bin").mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, subdirectory, "exec", "--env", "PATH:path=rel_bin", "--", "env")
+    result = run_in(ocx, subdirectory, "exec", "--env", "PATH:path=rel_bin", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run from a subdirectory must succeed; rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
@@ -550,11 +512,11 @@ def test_env_flag_rejects_unknown_and_empty_type_exits_64(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
     for argument in ("X:bogus=v", "X:=v"):
-        result = _run(ocx, project, "exec", "--env", argument, "--", "echo", "hi")
+        result = run_in(ocx, project, "exec", "--env", argument, "--", "echo", "hi")
         assert result.returncode == EXIT_USAGE, (
             f"--env {argument} must exit {EXIT_USAGE}; got {result.returncode}\n"
             f"stderr:\n{result.stderr}"
@@ -576,11 +538,11 @@ def test_env_flag_reserved_key_rejected_with_type_qualifier_exits_64(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
     for argument in ("OCX_INDEX:path=/tmp/evil", "__OCX_TESTING_X:constant=1"):
-        result = _run(ocx, project, "exec", "--env", argument, "--", "echo", "hi")
+        result = run_in(ocx, project, "exec", "--env", argument, "--", "echo", "hi")
         assert result.returncode == EXIT_USAGE, (
             f"--env {argument} must exit {EXIT_USAGE} (reserved OCX_*/__OCX_* "
             f"namespace); got {result.returncode}\nstderr:\n{result.stderr}"
@@ -598,11 +560,11 @@ def test_env_flag_on_env_subcommand_matches_what_run_executes(
     asserting each side independently would pass even if the two composed
     different environments, so this asserts the two against each other.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "exportparity")
+    repo, tag = published_tool(ocx, tmp_path, "exportparity", infix="penv")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -616,10 +578,10 @@ FROM_FILE = "file-value"
 
     overrides = ["--env", "FROM_FLAG=flag-value", "--env", "FROM_FILE=flag-wins"]
 
-    executed = _run(ocx, project, "exec", *overrides, "--", "env")
+    executed = run_in(ocx, project, "exec", *overrides, "--", "env")
     assert executed.returncode == EXIT_SUCCESS, executed.stderr
 
-    exported = _run(ocx, project, "env", *overrides, "--shell=bash")
+    exported = run_in(ocx, project, "env", *overrides, "--shell=bash")
     assert exported.returncode == EXIT_SUCCESS, exported.stderr
 
     for key, expected in (
@@ -643,10 +605,10 @@ def test_env_flag_on_direnv_export_reaches_the_exported_lines(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "direnv", "export", "--env", "DIRENV_FLAG=on")
+    result = run_in(ocx, project, "direnv", "export", "--env", "DIRENV_FLAG=on")
     assert result.returncode == EXIT_SUCCESS, result.stderr
     assert _export_value(result.stdout, "DIRENV_FLAG") == "on", (
         f"--env must reach the exported lines; stdout:\n{result.stdout}"
@@ -663,7 +625,7 @@ def test_group_flag_on_direnv_export_selects_group_env(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         """\
 [tools]
@@ -677,7 +639,7 @@ CI_ONLY = "ci-value"
     )
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    default_scope = _run(ocx, project, "direnv", "export")
+    default_scope = run_in(ocx, project, "direnv", "export")
     assert default_scope.returncode == EXIT_SUCCESS, default_scope.stderr
     assert _export_value(default_scope.stdout, "ALWAYS") == "base"
     assert _export_value(default_scope.stdout, "CI_ONLY") is None, (
@@ -685,7 +647,7 @@ CI_ONLY = "ci-value"
         f"stdout:\n{default_scope.stdout}"
     )
 
-    ci_scope = _run(ocx, project, "direnv", "export", "-g", "ci")
+    ci_scope = run_in(ocx, project, "direnv", "export", "-g", "ci")
     assert ci_scope.returncode == EXIT_SUCCESS, ci_scope.stderr
     assert _export_value(ci_scope.stdout, "CI_ONLY") == "ci-value", (
         f"-g ci must compose [group.ci.env]; stdout:\n{ci_scope.stdout}"
@@ -703,10 +665,10 @@ def test_direnv_export_rejects_unknown_group_exits_64(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "direnv", "export", "-g", "nope")
+    result = run_in(ocx, project, "direnv", "export", "-g", "nope")
     assert result.returncode == EXIT_USAGE, (
         f"an unknown -g must exit {EXIT_USAGE}; got {result.returncode}\n"
         f"stderr:\n{result.stderr}"
@@ -732,7 +694,7 @@ def test_direnv_export_empty_group_segment_exits_64(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         """\
 [tools]
@@ -746,7 +708,7 @@ LINT_ONLY = "lint-value"
     )
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "direnv", "export", "-g", group_value)
+    result = run_in(ocx, project, "direnv", "export", "-g", group_value)
     assert result.returncode == EXIT_USAGE, (
         f"an empty -g comma segment ({group_value!r}) must exit {EXIT_USAGE}; "
         f"got {result.returncode}\nstderr:\n{result.stderr}"
@@ -765,7 +727,7 @@ def test_ambient_value_loses_to_project_env(ocx: OcxRunner, tmp_path: Path) -> N
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         """\
 [tools]
@@ -776,7 +738,7 @@ CI = "1"
     )
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "exec", "--", "env", extra_env={"CI": "true"})
+    result = run_in(ocx, project, "exec", "--", "env", env_extra={"CI": "true"})
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -794,16 +756,16 @@ def test_project_env_constant_overrides_package_constant(
     shadowing is the feature's declared intent, not a misconfiguration).
     """
     shared_key = "T_PENV_SHARED_CONST"
-    repo, tag = _published_tool(
+    repo, tag = published_tool(
         ocx,
         tmp_path,
         "pkgshadow",
-        env=[{"key": shared_key, "type": "constant", "value": "package-value", "visibility": "public"}],
+        env=[{"key": shared_key, "type": "constant", "value": "package-value", "visibility": "public"}], infix="penv",
     )
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -815,7 +777,7 @@ def test_project_env_constant_overrides_package_constant(
     )
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "exec", "--", "env")
+    result = run_in(ocx, project, "exec", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -844,7 +806,7 @@ def test_group_env_overrides_project_env_for_same_key(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         """\
 [tools]
@@ -858,7 +820,7 @@ X = "group-value"
     )
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "exec", "-g", "g", "--", "env")
+    result = run_in(ocx, project, "exec", "-g", "g", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run -g g must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -874,7 +836,7 @@ def test_group_env_later_selected_group_wins(ocx: OcxRunner, tmp_path: Path) -> 
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         """\
 [tools]
@@ -888,7 +850,7 @@ X = "value-b"
     )
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "exec", "-g", "a,b", "--", "env")
+    result = run_in(ocx, project, "exec", "-g", "a,b", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run -g a,b must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -915,7 +877,7 @@ def test_repeated_group_contributes_its_env_once(ocx: OcxRunner, tmp_path: Path)
     project = tmp_path / "proj"
     project.mkdir()
     (project / "a_bin").mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         """\
 [tools]
@@ -931,7 +893,7 @@ B_MARKER = "b-value"
 
     a_bin = str(project / "a_bin")
 
-    reported = _run(ocx, project, "--format", "json", "env", "-g", "a", "-g", "b", "-g", "a")
+    reported = run_in(ocx, project, "--format", "json", "env", "-g", "a", "-g", "b", "-g", "a")
     assert reported.returncode == EXIT_SUCCESS, (
         f"ocx env -g a -g b -g a must succeed; rc={reported.returncode}\n"
         f"stderr:\n{reported.stderr}"
@@ -947,7 +909,7 @@ B_MARKER = "b-value"
         f"the group between the repeats must still contribute; entries={entries}"
     )
 
-    executed = _run(ocx, project, "exec", "-g", "a", "-g", "b", "-g", "a", "--", "env")
+    executed = run_in(ocx, project, "exec", "-g", "a", "-g", "b", "-g", "a", "--", "env")
     assert executed.returncode == EXIT_SUCCESS, (
         f"ocx run -g a -g b -g a must succeed; rc={executed.returncode}\n"
         f"stderr:\n{executed.stderr}"
@@ -968,12 +930,12 @@ def test_project_env_path_entry_precedes_package_path_entry(
     ``PATH`` entry for the same key (C1a/C2 — a stage-4 path entry is
     applied after stage-2 package paths, and path entries prepend).
     """
-    repo, tag = _published_tool(ocx, tmp_path, "pathprec")
+    repo, tag = published_tool(ocx, tmp_path, "pathprec", infix="penv")
 
     project = tmp_path / "proj"
     project.mkdir()
     (project / "local_bin").mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -985,7 +947,7 @@ PATH = {{ type = "path", value = "local_bin" }}
     )
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "exec", "--", "env")
+    result = run_in(ocx, project, "exec", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -1013,7 +975,7 @@ def test_global_env_applies_to_global_tier_resolution(ocx: OcxRunner, tmp_path: 
 
     empty = tmp_path / "no_project"
     empty.mkdir()
-    add = _run(ocx, empty, "--global", "add", fq)
+    add = run_in(ocx, empty, "--global", "add", fq)
     assert add.returncode == EXIT_SUCCESS, (
         f"ocx --global add must succeed; rc={add.returncode}\nstderr:\n{add.stderr}"
     )
@@ -1024,7 +986,7 @@ def test_global_env_applies_to_global_tier_resolution(ocx: OcxRunner, tmp_path: 
         global_toml.read_text() + '\n[env]\nGLOBAL_ENV_MARKER = "global-value"\n'
     )
 
-    result = _run(ocx, empty, "--global", "--format", "json", "env")
+    result = run_in(ocx, empty, "--global", "--format", "json", "env")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx --global env must succeed after hand-editing [env] into the "
         f"global ocx.toml; rc={result.returncode}\nstderr:\n{result.stderr}"
@@ -1053,7 +1015,7 @@ def test_global_env_applies_without_any_global_lock(ocx: OcxRunner, tmp_path: Pa
 
     empty = tmp_path / "no_project"
     empty.mkdir()
-    result = _run(ocx, empty, "--global", "--format", "json", "env")
+    result = run_in(ocx, empty, "--global", "--format", "json", "env")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx --global env must succeed with a lock-less global ocx.toml; "
         f"rc={result.returncode}\nstderr:\n{result.stderr}"
@@ -1082,7 +1044,7 @@ def test_global_env_applies_when_locked_tool_not_materialised(
 
     empty = tmp_path / "no_project"
     empty.mkdir()
-    add = _run(ocx, empty, "--global", "add", f"{ocx.registry}/{repo}:1.0.0")
+    add = run_in(ocx, empty, "--global", "add", f"{ocx.registry}/{repo}:1.0.0")
     assert add.returncode == EXIT_SUCCESS, (
         f"ocx --global add must succeed; rc={add.returncode}\nstderr:\n{add.stderr}"
     )
@@ -1099,7 +1061,7 @@ def test_global_env_applies_when_locked_tool_not_materialised(
         "test setup: the lock must survive so the resolver still walks its tools"
     )
 
-    result = _run(ocx, empty, "--global", "--format", "json", "env")
+    result = run_in(ocx, empty, "--global", "--format", "json", "env")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx --global env must stay lenient about unmaterialised tools; "
         f"rc={result.returncode}\nstderr:\n{result.stderr}"
@@ -1122,10 +1084,10 @@ def test_global_env_never_composes_into_project_run(ocx: OcxRunner, tmp_path: Pa
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "exec", "--", "env")
+    result = run_in(ocx, project, "exec", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -1149,7 +1111,7 @@ def test_group_direct_tool_binding_rejected_names_group_and_tools_subtable(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         """\
 [group.ci]
@@ -1176,7 +1138,7 @@ def test_group_unknown_key_rejected_by_deny_unknown_fields(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         """\
 [group.ci.tolos]
@@ -1201,7 +1163,7 @@ def test_project_env_ocx_prefixed_key_rejected(ocx: OcxRunner, tmp_path: Path) -
     for key in ("OCX_FOO", "__OCX_BAR"):
         project = tmp_path / f"proj_{key.lower()}"
         project.mkdir()
-        _write_ocx_toml(project, f'[tools]\n\n[env]\n{key} = "1"\n')
+        write_ocx_toml(project, f'[tools]\n\n[env]\n{key} = "1"\n')
 
         result = _run_lock(ocx, project)
         assert result.returncode == EXIT_CONFIG, (
@@ -1218,7 +1180,7 @@ def test_group_env_dunder_ocx_prefixed_key_rejected(ocx: OcxRunner, tmp_path: Pa
     for key in ("OCX_FOO", "__OCX_BAR"):
         project = tmp_path / f"proj_g_{key.lower()}"
         project.mkdir()
-        _write_ocx_toml(project, f'[group.ci.env]\n{key} = "1"\n')
+        write_ocx_toml(project, f'[group.ci.env]\n{key} = "1"\n')
 
         result = _run_lock(ocx, project)
         assert result.returncode == EXIT_CONFIG, (
@@ -1234,7 +1196,7 @@ def test_env_value_bogus_modifier_type_rejected(ocx: OcxRunner, tmp_path: Path) 
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         """\
 [tools]
@@ -1286,7 +1248,7 @@ def test_env_config_shape_fault_exits_78(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, body)
+    write_ocx_toml(project, body)
 
     result = _run_lock(ocx, project)
     assert result.returncode == EXIT_CONFIG, (
@@ -1327,16 +1289,16 @@ def test_run_package_composed_env_byte_identical_with_and_without_clean(
     in the ADR).
     """
     home_key = "T_PENV_CLEAN_PARITY_HOME"
-    repo, tag = _published_tool(
+    repo, tag = published_tool(
         ocx,
         tmp_path,
         "cleanparity",
-        env=[{"key": home_key, "type": "constant", "value": "${installPath}", "visibility": "public"}],
+        env=[{"key": home_key, "type": "constant", "value": "${installPath}", "visibility": "public"}], infix="penv",
     )
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f'[tools]\n{repo} = "{ocx.registry}/{repo}:{tag}"\n')
+    write_ocx_toml(project, f'[tools]\n{repo} = "{ocx.registry}/{repo}:{tag}"\n')
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
     # Absolute path, not a bare `env`: `--clean` starts from an empty ambient
@@ -1346,11 +1308,11 @@ def test_run_package_composed_env_byte_identical_with_and_without_clean(
     env_binary = shutil.which("env")
     assert env_binary is not None, "the POSIX `env` binary must be available"
 
-    dirty = _run(ocx, project, "exec", "--", env_binary)
+    dirty = run_in(ocx, project, "exec", "--", env_binary)
     assert dirty.returncode == EXIT_SUCCESS, (
         f"ocx run (no --clean) must succeed; rc={dirty.returncode}\nstderr:\n{dirty.stderr}"
     )
-    clean = _run(ocx, project, "exec", "--clean", "--", env_binary)
+    clean = run_in(ocx, project, "exec", "--clean", "--", env_binary)
     assert clean.returncode == EXIT_SUCCESS, (
         f"ocx run --clean must succeed; rc={clean.returncode}\nstderr:\n{clean.stderr}"
     )
@@ -1400,7 +1362,7 @@ def test_project_env_override_reaches_generated_entrypoint_launcher(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1412,7 +1374,7 @@ tool = "{base_pkg.fq}"
     )
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "exec", "--", "showenv")
+    result = run_in(ocx, project, "exec", "--", "showenv")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run -- showenv must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -1472,7 +1434,7 @@ def test_project_env_override_survives_nested_launcher_hop(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1485,7 +1447,7 @@ inner = "{inner_pkg.fq}"
     )
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "exec", "--", "outer")
+    result = run_in(ocx, project, "exec", "--", "outer")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run -- outer must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -1521,7 +1483,7 @@ def test_env_flag_path_type_survives_generated_entrypoint_launcher(
     project.mkdir()
     extra = project / "launcher_bin"
     extra.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1530,12 +1492,12 @@ tool = "{pkg.fq}"
     )
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    baseline = _run(ocx, project, "exec", "--", "showenv")
+    baseline = run_in(ocx, project, "exec", "--", "showenv")
     assert baseline.returncode == EXIT_SUCCESS, baseline.stderr
     baseline_path = _env_value(baseline.stdout, "PATH")
     assert baseline_path is not None, f"PATH must be present; stdout:\n{baseline.stdout}"
 
-    result = _run(ocx, project, "exec", "--env", f"PATH:path={extra}", "--", "showenv")
+    result = run_in(ocx, project, "exec", "--env", f"PATH:path={extra}", "--", "showenv")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run --env PATH:path=... -- showenv must succeed; "
         f"rc={result.returncode}\nstderr:\n{result.stderr}"
@@ -1638,14 +1600,14 @@ def test_exec_ignores_an_ambient_ocx_env(ocx: OcxRunner, tmp_path: Path) -> None
     The variable is inert input now: the exec succeeds, says nothing about it, and
     the project's own composition is still what the child sees.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "staleenv")
+    repo, tag = published_tool(ocx, tmp_path, "staleenv", infix="penv")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f'[tools]\n{repo} = "{ocx.registry}/{repo}:{tag}"\n')
+    write_ocx_toml(project, f'[tools]\n{repo} = "{ocx.registry}/{repo}:{tag}"\n')
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "exec", "--", "env", extra_env={"OCX_ENV": "STALE_OCX_ENV_MARKER"})
+    result = run_in(ocx, project, "exec", "--", "env", env_extra={"OCX_ENV": "STALE_OCX_ENV_MARKER"})
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx exec must succeed with a garbage ambient OCX_ENV; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -1666,7 +1628,7 @@ def test_init_emits_ocx_toml_its_own_parser_accepts(ocx: OcxRunner, tmp_path: Pa
     """
     project = tmp_path / "proj"
     project.mkdir()
-    init_result = _run(ocx, project, "init")
+    init_result = run_in(ocx, project, "init")
     assert init_result.returncode == EXIT_SUCCESS, (
         f"ocx init must succeed; rc={init_result.returncode}\nstderr:\n{init_result.stderr}"
     )

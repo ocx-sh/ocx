@@ -39,7 +39,7 @@ from uuid import uuid4
 
 import pytest
 
-from src.helpers import bash_executable, make_package
+from src.helpers import bash_executable, make_package, write_ocx_toml
 from src.runner import OcxRunner
 from src.shell_eval import (
     PATH_HELPERS,
@@ -47,6 +47,7 @@ from src.shell_eval import (
     require_dirs_on_path,
     run_after_sourcing,
 )
+from src.toolchain_fixtures import run_in
 
 # ---------------------------------------------------------------------------
 # Exit code constants — mirror crates/ocx_lib/src/cli/exit_code.rs
@@ -65,42 +66,16 @@ def _ocx_cmd(ocx: OcxRunner, *args: str) -> list[str]:
     return [str(ocx.binary), *args]
 
 
-def _run(
-    ocx: OcxRunner,
-    cwd: Path,
-    *args: str,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run ``ocx`` with ``cwd`` so the project CWD-walk fires."""
-    cmd = _ocx_cmd(ocx, *args)
-    env = dict(ocx.env)
-    if extra_env:
-        env.update(extra_env)
-    return subprocess.run(
-        cmd,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=env, check=False,
-    )
-
-
 def _run_lock(
     ocx: OcxRunner, cwd: Path, *extra: str
 ) -> subprocess.CompletedProcess[str]:
-    return _run(ocx, cwd, "lock", *extra)
+    return run_in(ocx, cwd, "lock", *extra)
 
 
 def _run_pull(
     ocx: OcxRunner, cwd: Path, *extra: str
 ) -> subprocess.CompletedProcess[str]:
-    return _run(ocx, cwd, "pull", *extra)
-
-
-def _write_ocx_toml(project_dir: Path, body: str) -> Path:
-    path = project_dir / "ocx.toml"
-    path.write_text(body)
-    return path
+    return run_in(ocx, cwd, "pull", *extra)
 
 
 def _published_tool(
@@ -137,7 +112,7 @@ def test_direnv_export_emits_bash_exports(ocx: OcxRunner, tmp_path: Path) -> Non
     repo, tag = _published_tool(ocx, tmp_path, "bash_export")
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -147,7 +122,7 @@ hello = "{ocx.registry}/{repo}:{tag}"
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
     assert _run_pull(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(ocx, project, "direnv", "export")
+    result = run_in(ocx, project, "direnv", "export")
 
     assert result.returncode == EXIT_SUCCESS, (
         f"direnv export must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
@@ -178,7 +153,7 @@ def test_direnv_export_skips_uninstalled_tool_with_stderr_note(
     repo_missing, tag_missing = _published_tool(ocx, tmp_path, "miss", bin_name="beta")
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -194,11 +169,11 @@ beta = "{ocx.registry}/{repo_missing}:{tag_missing}"
     # this test asserts.
     assert _run_lock(ocx, project, "--no-pull").returncode == EXIT_SUCCESS
     assert (
-        _run(ocx, project, "package", "pull", f"{ocx.registry}/{repo_installed}:{tag_installed}").returncode
+        run_in(ocx, project, "package", "pull", f"{ocx.registry}/{repo_installed}:{tag_installed}").returncode
         == EXIT_SUCCESS
     )
 
-    result = _run(ocx, project, "direnv", "export", "--no-pull")
+    result = run_in(ocx, project, "direnv", "export", "--no-pull")
 
     assert result.returncode == EXIT_SUCCESS, result.stderr
     assert "beta" in result.stderr, (
@@ -225,7 +200,7 @@ def test_direnv_export_warns_on_stale_lock(ocx: OcxRunner, tmp_path: Path) -> No
     repo_b, tag_b = _published_tool(ocx, tmp_path, "stale_b", bin_name="beta")
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -236,7 +211,7 @@ alpha = "{ocx.registry}/{repo_a}:{tag_a}"
     assert _run_pull(ocx, project).returncode == EXIT_SUCCESS
 
     # Mutate ocx.toml AFTER locking — declaration_hash now mismatches.
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -245,7 +220,7 @@ beta = "{ocx.registry}/{repo_b}:{tag_b}"
 """,
     )
 
-    result = _run(ocx, project, "direnv", "export")
+    result = run_in(ocx, project, "direnv", "export")
 
     assert result.returncode == EXIT_SUCCESS, (
         f"direnv export with stale lock must NOT fail (unlike ocx exec); "
@@ -270,9 +245,9 @@ def test_direnv_export_no_project_emits_nothing(ocx: OcxRunner, tmp_path: Path) 
     empty = tmp_path / "no_project"
     empty.mkdir()
 
-    result = _run(
+    result = run_in(
         ocx, empty, "direnv", "export",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
 
     assert result.returncode == EXIT_SUCCESS, (
@@ -293,7 +268,7 @@ def test_direnv_export_no_project_emits_nothing(ocx: OcxRunner, tmp_path: Path) 
 
 def test_shell_hook_removed(ocx: OcxRunner, tmp_path: Path) -> None:
     """``ocx shell hook`` is deleted → exit 64 + clap unrecognised-subcommand."""
-    result = _run(ocx, tmp_path, "shell", "hook", "--shell", "bash")
+    result = run_in(ocx, tmp_path, "shell", "hook", "--shell", "bash")
 
     assert result.returncode != EXIT_SUCCESS, (
         "ocx shell hook must fail (deleted); got exit 0"
@@ -315,9 +290,9 @@ def test_shell_hook_unchanged_fingerprint_emits_empty_removed(
     The per-prompt fingerprint/sentinel mechanism (``_OCX_APPLIED``) is removed
     along with the command. No shell activation happens via this path.
     """
-    result = _run(
+    result = run_in(
         ocx, tmp_path, "shell", "hook", "--shell", "bash",
-        extra_env={"_OCX_APPLIED": "v1:" + "ab" * 32},
+        env_extra={"_OCX_APPLIED": "v1:" + "ab" * 32},
     )
     assert result.returncode == EXIT_USAGE, (
         f"ocx shell hook must exit {EXIT_USAGE} (deleted); "
@@ -329,7 +304,7 @@ def test_shell_hook_changed_fingerprint_removed(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
     """``ocx shell hook`` (any fingerprint change path) → exit 64 (deleted)."""
-    result = _run(ocx, tmp_path, "shell", "hook", "--shell", "bash")
+    result = run_in(ocx, tmp_path, "shell", "hook", "--shell", "bash")
     assert result.returncode == EXIT_USAGE, (
         f"ocx shell hook must exit {EXIT_USAGE} (deleted); "
         f"got {result.returncode}\nstderr:\n{result.stderr}"
@@ -360,9 +335,9 @@ def test_shell_hook_v2_payload_removed(
 ) -> None:
     """``ocx shell hook`` with forged ``v2:`` payload → exit 64 (deleted)."""
     forged = "v2:" + ("de" * 32)
-    result = _run(
+    result = run_in(
         ocx, tmp_path, "shell", "hook", "--shell", "bash",
-        extra_env={"_OCX_APPLIED": forged},
+        env_extra={"_OCX_APPLIED": forged},
     )
     assert result.returncode == EXIT_USAGE, (
         f"ocx shell hook must exit {EXIT_USAGE} (deleted); "
@@ -439,7 +414,7 @@ def test_remote_flag_does_not_force_network_for_direnv_export(
     repo, tag = _published_tool(ocx, tmp_path, "remote_hook")
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -449,9 +424,9 @@ hello = "{ocx.registry}/{repo}:{tag}"
     assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
     assert _run_pull(ocx, project).returncode == EXIT_SUCCESS
 
-    result = _run(
+    result = run_in(
         ocx, project, "--remote", "direnv", "export",
-        extra_env={"OCX_OFFLINE": "1"},
+        env_extra={"OCX_OFFLINE": "1"},
     )
 
     assert result.returncode == EXIT_SUCCESS, (
@@ -477,9 +452,9 @@ def test_remote_flag_does_not_force_network_for_shell_hook_removed(
     'remote-does-not-force-network-for-shell-hook' contract by asserting the
     command no longer exists.
     """
-    result = _run(
+    result = run_in(
         ocx, tmp_path, "--remote", "shell", "hook", "--shell", "bash",
-        extra_env={"OCX_OFFLINE": "1"},
+        env_extra={"OCX_OFFLINE": "1"},
     )
     assert result.returncode == EXIT_USAGE, (
         f"ocx shell hook (even with --remote) must exit {EXIT_USAGE} (deleted); "
@@ -500,9 +475,9 @@ def test_shell_hook_empty_applied_treated_as_no_prior_state_removed(
     The _OCX_APPLIED sentinel mechanism is removed along with the shell hook
     command. Any invocation exits 64.
     """
-    result = _run(
+    result = run_in(
         ocx, tmp_path, "shell", "hook", "--shell", "bash",
-        extra_env={"_OCX_APPLIED": ""},
+        env_extra={"_OCX_APPLIED": ""},
     )
     assert result.returncode == EXIT_USAGE, (
         f"ocx shell hook must exit {EXIT_USAGE} (deleted); "
@@ -527,7 +502,7 @@ def test_direnv_export_missing_lock_present_toml_emits_stderr_and_exits_zero(
     repo, tag = _published_tool(ocx, tmp_path, "no_lock")
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -536,7 +511,7 @@ hello = "{ocx.registry}/{repo}:{tag}"
     )
     # Deliberately skip `ocx lock` and `ocx pull`.
 
-    result = _run(ocx, project, "direnv", "export")
+    result = run_in(ocx, project, "direnv", "export")
 
     assert result.returncode == EXIT_SUCCESS, (
         f"missing lock must NOT fail direnv export; rc={result.returncode}\n"
@@ -558,7 +533,7 @@ hello = "{ocx.registry}/{repo}:{tag}"
 
 def test_top_level_hook_env_removed(ocx: OcxRunner, tmp_path: Path) -> None:
     """``ocx hook-env`` must exit non-zero (clap unrecognized-subcommand error)."""
-    result = _run(ocx, tmp_path, "hook-env")
+    result = run_in(ocx, tmp_path, "hook-env")
 
     assert result.returncode != 0, (
         f"ocx hook-env must fail with non-zero exit; rc={result.returncode}\n"
@@ -576,7 +551,7 @@ def test_top_level_hook_env_removed(ocx: OcxRunner, tmp_path: Path) -> None:
 
 def test_top_level_shell_hook_removed(ocx: OcxRunner, tmp_path: Path) -> None:
     """``ocx shell-hook`` must exit non-zero (clap unrecognized-subcommand error)."""
-    result = _run(ocx, tmp_path, "shell-hook")
+    result = run_in(ocx, tmp_path, "shell-hook")
 
     assert result.returncode != 0, (
         f"ocx shell-hook must fail with non-zero exit; rc={result.returncode}\n"
@@ -624,7 +599,7 @@ def test_global_env_sh_activation_replaces_departed_hook(
     fq = f"{ocx.registry}/{repo}:1.0.0"
 
     # Add into the global tier.
-    add = _run(ocx, tmp_path, "--global", "add", fq)
+    add = run_in(ocx, tmp_path, "--global", "add", fq)
     assert add.returncode == EXIT_SUCCESS, (
         f"add --global must succeed; stderr:\n{add.stderr}"
     )
@@ -632,7 +607,7 @@ def test_global_env_sh_activation_replaces_departed_hook(
     # `add --global` installs (creates candidate symlink) but does NOT set the
     # `current` symlink.  `resolve_global_current_env` requires `current` symlinks.
     # Select the package so it appears in `ocx env --global` output.
-    sel = _run(ocx, tmp_path, "package", "select", fq)
+    sel = run_in(ocx, tmp_path, "package", "select", fq)
     assert sel.returncode == EXIT_SUCCESS, (
         f"package select must succeed after add --global; rc={sel.returncode}\nstderr:\n{sel.stderr}"
     )
@@ -640,9 +615,9 @@ def test_global_env_sh_activation_replaces_departed_hook(
     # `ocx --global env --shell=sh` must emit sourceable POSIX export lines.
     empty = tmp_path / "no_project"
     empty.mkdir()
-    env_result = _run(
+    env_result = run_in(
         ocx, empty, "--global", "env", "--shell=sh",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert env_result.returncode == EXIT_SUCCESS, (
         f"ocx --global env --shell=sh must succeed; "
@@ -657,9 +632,9 @@ def test_global_env_sh_activation_replaces_departed_hook(
     # eval "..." to handle paths with spaces, $, ", !, and \ correctly.
 
     # Directory presence, not `command -v gtool`: the fixture tool is a `.bat` on Windows.
-    report = _run(
+    report = run_in(
         ocx, empty, "--format", "json", "--global", "env",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert report.returncode == EXIT_SUCCESS, f"--format json --global env must succeed:\n{report.stderr}"
     path_dirs = [item["value"] for item in json.loads(report.stdout)["items"] if item["key"] == "PATH"]
@@ -685,7 +660,7 @@ def test_global_env_sh_activation_replaces_departed_hook(
     )
 
     # Remove the tool — global toolchain is now empty (no tools, no current symlinks).
-    remove = _run(ocx, tmp_path, "--global", "remove", fq)
+    remove = run_in(ocx, tmp_path, "--global", "remove", fq)
     assert remove.returncode == EXIT_SUCCESS, (
         f"remove --global must succeed; stderr:\n{remove.stderr}"
     )
@@ -696,9 +671,9 @@ def test_global_env_sh_activation_replaces_departed_hook(
     # ERROR line on every shell after the last tool is removed (and break
     # `Invoke-Expression` on PowerShell). The non-`--shell` report path still
     # exits 64 — see test_env_global_no_toml_exits_64 in test_toolchain_env.py.
-    env_empty = _run(
+    env_empty = run_in(
         ocx, empty, "--global", "env", "--shell=sh",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert env_empty.returncode == EXIT_SUCCESS, (
         f"--global env --shell=sh after removing all tools must exit 0 (silent no-op); "
@@ -724,7 +699,7 @@ def test_shell_init_non_posix_static_file_omits_global_prepend_removed(
     is ``ocx --global env --shell=<family>`` (C5 / handshake §4).
     """
     for shell in ("fish", "nushell", "powershell", "elvish"):
-        result = _run(ocx, tmp_path, "shell", "init", "--shell", shell)
+        result = run_in(ocx, tmp_path, "shell", "init", "--shell", shell)
         assert result.returncode == EXIT_USAGE, (
             f"ocx shell init --shell {shell} must exit {EXIT_USAGE} (deleted); "
             f"got {result.returncode}\nstderr:\n{result.stderr}"
@@ -800,7 +775,7 @@ def test_direnv_export_byte_stability_after_emit_lines_extraction(
     )
 
     # First run: capture baseline output.
-    first = _run(ocx, project, "direnv", "export")
+    first = run_in(ocx, project, "direnv", "export")
     assert first.returncode == EXIT_SUCCESS, (
         f"W7 baseline: direnv export must exit 0; stderr:\n{first.stderr}"
     )
@@ -810,7 +785,7 @@ def test_direnv_export_byte_stability_after_emit_lines_extraction(
     )
 
     # Second run: output must be byte-identical (characterisation contract).
-    second = _run(ocx, project, "direnv", "export")
+    second = run_in(ocx, project, "direnv", "export")
     assert second.returncode == EXIT_SUCCESS, (
         f"W7 second run: direnv export must exit 0; stderr:\n{second.stderr}"
     )

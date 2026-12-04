@@ -81,7 +81,7 @@ async fn attest_with(
 ) -> Result<AttestReport, PackageError> {
     // Refused here too, or `require_client`'s `OfflineMode` (81) shadows the 77 policy code scripts branch on.
     if opts.offline {
-        return Err(map_attest_error(
+        return Err(super::sign::map_sign_error(
             package.clone(),
             SignError::new(package.clone(), SignErrorKind::OfflineAttestRefused),
         ));
@@ -90,7 +90,7 @@ async fn attest_with(
     // `RawValue`, not `Value`: validates without normalizing, so the signed bytes are the file's own.
     let predicate: Box<serde_json::value::RawValue> = serde_json::from_slice(&opts.predicate).map_err(|_| {
         // Parse error discarded: it quotes user-file bytes that would reach the terminal unsanitized.
-        map_attest_error(
+        super::sign::map_sign_error(
             package.clone(),
             SignError::new(package.clone(), SignErrorKind::PredicateNotJson),
         )
@@ -102,7 +102,7 @@ async fn attest_with(
 
     let signer = super::sign::shared_signer(signer, &opts.key, opts.rekor_upload, &opts.rekor_url)
         .await
-        .map_err(|kind| map_attest_error(package.clone(), SignError::new(package.clone(), kind)))?;
+        .map_err(|kind| super::sign::map_sign_error(package.clone(), SignError::new(package.clone(), kind)))?;
     let trusted_hosts = manager.index().trusted_hosts_for(package.registry()).to_vec();
     let token_provider = DispatchingTokenProvider::new(opts.identity_token, opts.no_tty, trusted_hosts);
     // Sign iff signing material is visible; `--key` counts, or naming a key degrades to unsigned without OIDC.
@@ -132,7 +132,7 @@ async fn attest_with(
     };
     let result = AttestPipeline::run(client, context)
         .await
-        .map_err(|err| map_attest_error(package.clone(), err))?;
+        .map_err(|err| super::sign::map_sign_error(package.clone(), err))?;
     Ok(AttestReport { result })
 }
 
@@ -145,75 +145,24 @@ impl PackageManager {
         tags: &[String],
         opts: &AttestOptions,
     ) -> Vec<super::sign::SweptTag<AttestReport>> {
-        use super::sign::{SweptOutcome, SweptTag};
-        use std::collections::HashMap;
-
-        // Subject digest -> the tag whose run attested it.
-        let mut attested: HashMap<ocx_oci::Digest, String> = HashMap::new();
-        let mut signer = None;
-        let mut swept = Vec::with_capacity(tags.len());
-        for tag in tags {
-            let identifier = package.clone_with_tag(tag.clone());
-            let outcome = match self.resolve_swept_index(&identifier).await {
-                Err(error) => SweptOutcome::Failed(Box::new(error)),
-                Ok(None) => {
-                    log::warn!("Skipping '{identifier}': it resolves to a single manifest, which push already signed.");
-                    SweptOutcome::SkippedBareManifest
-                }
-                Ok(Some(resolved)) => match attested.get(&resolved.0).cloned() {
-                    Some(first) => {
-                        log::warn!(
-                            "Skipping '{identifier}': it names the index tag '{first}' was already attested as; \
-                             an attestation is a referrer of the subject digest, so one covers both."
-                        );
-                        SweptOutcome::CoveredBy(first)
-                    }
-                    None => {
-                        match attest_with(self, &identifier, None, opts.clone(), Some(&resolved), &mut signer).await {
-                            Ok(report) => {
-                                attested.insert(resolved.0.clone(), tag.clone());
-                                SweptOutcome::Done(report)
-                            }
-                            Err(error) => SweptOutcome::Failed(Box::new(error)),
-                        }
-                    }
-                },
-            };
-            swept.push(SweptTag {
-                tag: tag.clone(),
-                outcome,
-            });
-        }
-        swept
+        self.sweep_tags(
+            "attested",
+            "an attestation",
+            package,
+            tags,
+            async |identifier, resolved, signer| {
+                attest_with(self, identifier, None, opts.clone(), Some(resolved), signer).await
+            },
+        )
+        .await
     }
-}
-
-/// Wrap a [`SignError`] in a [`PackageError`] tagged with `identifier`, keeping the attest exit code.
-fn map_attest_error(identifier: ocx_oci::PackageRef, err: SignError) -> PackageError {
-    PackageError::new(
-        identifier,
-        PackageErrorKind::Internal(crate::Error::Sign(Box::new(err))),
-    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::error::PackageErrorKind;
-    use ocx_index::{ChainMode, Index, IndexStore, LocalConfig, LocalIndex};
     use ocx_sign::sign::SignErrorKind;
-    use ocx_store::file_structure::FileStructure;
-
-    /// A minimal offline manager — no OCI client, which is what `is_offline`
-    /// reads.
-    fn offline_manager(ocx_home: &std::path::Path) -> PackageManager {
-        let fs = FileStructure::with_root(ocx_home.to_path_buf());
-        let local_index = LocalIndex::new(LocalConfig {
-            index_store: IndexStore::new(ocx_home.join("index")),
-        });
-        let index = Index::from_chained(local_index, vec![], ChainMode::Offline);
-        PackageManager::new(fs, index, None, "localhost:5000")
-    }
 
     fn options(predicate: &[u8]) -> AttestOptions {
         AttestOptions {
@@ -257,7 +206,7 @@ mod tests {
     #[tokio::test]
     async fn attest_one_refuses_offline_as_a_policy_rejection_not_a_missing_client() {
         let temp = tempfile::TempDir::new().expect("ocx home");
-        let manager = offline_manager(temp.path());
+        let manager = crate::test_support::offline_manager(temp.path(), "localhost:5000");
         let package = ocx_oci::PackageRef::parse("registry.example/pkg:1.0").expect("identifier");
 
         let error = manager
@@ -287,7 +236,7 @@ mod tests {
     #[tokio::test]
     async fn attest_one_refuses_a_predicate_that_is_not_json() {
         let temp = tempfile::TempDir::new().expect("ocx home");
-        let manager = offline_manager(temp.path());
+        let manager = crate::test_support::offline_manager(temp.path(), "localhost:5000");
         let package = ocx_oci::PackageRef::parse("registry.example/pkg:1.0").expect("identifier");
 
         for bytes in [b"not json at all".to_vec(), vec![0xff, 0xfe, 0xfd]] {

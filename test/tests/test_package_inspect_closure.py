@@ -23,17 +23,14 @@ from pathlib import Path
 import pytest
 
 from src import OcxRunner
-from src.helpers import inspect_entry, make_package, make_package_with_entrypoints
-from src.registry import fetch_platform_manifest_digest
-from src.runner import PackageInfo
+from src.helpers import (
+    dep_entry,
+    inspect_entry,
+    make_package,
+    make_package_with_entrypoints,
+)
 
 pytestmark = pytest.mark.command("package_inspect")
-
-
-def _dep_entry(ocx: OcxRunner, pkg: PackageInfo, *, visibility: str) -> dict:
-    """Build a digest-pinned dependency descriptor for `make_package(dependencies=...)`."""
-    digest = fetch_platform_manifest_digest(ocx.registry, pkg.repo, pkg.tag)
-    return {"identifier": f"{pkg.fq}@{digest}", "visibility": visibility}
 
 
 def _node(deps: list[dict], repo: str) -> dict:
@@ -84,8 +81,8 @@ def test_inspect_closure_closure_and_surface(
         ocx, unique_repo, "1.0.0", tmp_path,
         binaries=[],  # declared-empty root claim keeps interface_binaries_complete True
         dependencies=[
-            _dep_entry(ocx, dep_public, visibility="public"),
-            _dep_entry(ocx, dep_sealed, visibility="sealed"),
+            dep_entry(ocx, dep_public, visibility="public"),
+            dep_entry(ocx, dep_sealed, visibility="sealed"),
         ],
     )
 
@@ -163,7 +160,7 @@ def test_inspect_closure_offline_after_warm_matches_online(
     dep = make_package(ocx, f"{unique_repo}_dep", "1.0.0", tmp_path)
     root = make_package(
         ocx, unique_repo, "1.0.0", tmp_path,
-        dependencies=[_dep_entry(ocx, dep, visibility="public")],
+        dependencies=[dep_entry(ocx, dep, visibility="public")],
     )
 
     online = inspect_entry(
@@ -190,7 +187,7 @@ def test_inspect_closure_offline_unwarmed_dep_exits_81(
     dep = make_package(ocx, f"{unique_repo}_dep", "1.0.0", tmp_path)
     root = make_package(
         ocx, unique_repo, "1.0.0", tmp_path,
-        dependencies=[_dep_entry(ocx, dep, visibility="public")],
+        dependencies=[dep_entry(ocx, dep, visibility="public")],
     )
 
     # Warm the root's own manifest+config blob (not the dep's — plain
@@ -217,7 +214,7 @@ def test_inspect_closure_image_index_root_selects_platform(
     dep = make_package(ocx, f"{unique_repo}_dep", "1.0.0", tmp_path)
     root = make_package(
         ocx, unique_repo, "1.0.0", tmp_path,
-        dependencies=[_dep_entry(ocx, dep, visibility="public")],
+        dependencies=[dep_entry(ocx, dep, visibility="public")],
     )
 
     data = inspect_entry(
@@ -240,17 +237,17 @@ def test_inspect_closure_diamond_lists_shared_dep_once(
     leaf = make_package(ocx, f"{unique_repo}_leaf", "1.0.0", tmp_path)
     left = make_package(
         ocx, f"{unique_repo}_left", "1.0.0", tmp_path,
-        dependencies=[_dep_entry(ocx, leaf, visibility="public")],
+        dependencies=[dep_entry(ocx, leaf, visibility="public")],
     )
     right = make_package(
         ocx, f"{unique_repo}_right", "1.0.0", tmp_path,
-        dependencies=[_dep_entry(ocx, leaf, visibility="public")],
+        dependencies=[dep_entry(ocx, leaf, visibility="public")],
     )
     app = make_package(
         ocx, unique_repo, "1.0.0", tmp_path,
         dependencies=[
-            _dep_entry(ocx, left, visibility="public"),
-            _dep_entry(ocx, right, visibility="public"),
+            dep_entry(ocx, left, visibility="public"),
+            dep_entry(ocx, right, visibility="public"),
         ],
     )
 
@@ -284,7 +281,7 @@ def test_inspect_closure_undeclared_binaries_makes_aggregate_incomplete(
     root = make_package(
         ocx, unique_repo, "1.0.0", tmp_path,
         binaries=[],
-        dependencies=[_dep_entry(ocx, dep, visibility="public")],
+        dependencies=[dep_entry(ocx, dep, visibility="public")],
     )
 
     data = inspect_entry(
@@ -311,7 +308,7 @@ def test_inspect_closure_declared_empty_binaries_keeps_aggregate_complete(
     root = make_package(
         ocx, unique_repo, "1.0.0", tmp_path,
         binaries=[],
-        dependencies=[_dep_entry(ocx, dep, visibility="public")],
+        dependencies=[dep_entry(ocx, dep, visibility="public")],
     )
 
     data = inspect_entry(
@@ -343,7 +340,7 @@ def test_inspect_closure_entrypoints_admitted_to_surface(
     root = make_package(
         ocx, unique_repo, "1.0.0", tmp_path,
         binaries=[],
-        dependencies=[_dep_entry(ocx, dep, visibility="public")],
+        dependencies=[dep_entry(ocx, dep, visibility="public")],
     )
 
     data = inspect_entry(
@@ -375,7 +372,7 @@ def test_inspect_closure_integrations_node_list_and_plain_rendering(
     root = make_package(
         ocx, unique_repo, "1.0.0", tmp_path,
         binaries=[],
-        dependencies=[_dep_entry(ocx, dep, visibility="public")],
+        dependencies=[dep_entry(ocx, dep, visibility="public")],
     )
 
     data = inspect_entry(
@@ -457,16 +454,16 @@ def test_inspect_closure_surface_equals_env_and_env_self(ocx: OcxRunner, unique_
     mid = make_package(
         ocx, f"{unique_repo}_mid", "1.0.0", tmp_path,
         bins=["mid"], env=[pub_path],
-        dependencies=[_dep_entry(ocx, leaf_a, visibility="interface")],
+        dependencies=[dep_entry(ocx, leaf_a, visibility="interface")],
     )
     app = make_package_with_entrypoints(
         ocx, f"{unique_repo}_app", tmp_path,
         entrypoints=["app"], bins=["app"], tag="1.0.0",
         env=[pub_path, {"key": "APP_HOME", "type": "constant", "value": "${installPath}", "visibility": "public"}],
         dependencies=[
-            _dep_entry(ocx, mid, visibility="interface"),
-            _dep_entry(ocx, leaf_a, visibility="public"),
-            _dep_entry(ocx, leaf_b, visibility="private"),
+            dep_entry(ocx, mid, visibility="interface"),
+            dep_entry(ocx, leaf_a, visibility="public"),
+            dep_entry(ocx, leaf_b, visibility="private"),
         ],
         integrations={"com.example.app": {"note": "from app"}},
     )
@@ -565,8 +562,8 @@ def test_inspect_closure_entrypoint_conflict_reports_payload_and_exits_65(
         ocx, unique_repo, "1.0.0", tmp_path,
         binaries=[],
         dependencies=[
-            _dep_entry(ocx, first, visibility="public"),
-            _dep_entry(ocx, second, visibility="public"),
+            dep_entry(ocx, first, visibility="public"),
+            dep_entry(ocx, second, visibility="public"),
         ],
     )
 
@@ -600,7 +597,7 @@ def test_inspect_closure_without_conflicts_exits_zero(
     root = make_package(
         ocx, unique_repo, "1.0.0", tmp_path,
         binaries=[],
-        dependencies=[_dep_entry(ocx, dep, visibility="public")],
+        dependencies=[dep_entry(ocx, dep, visibility="public")],
     )
 
     import json as _json

@@ -7,7 +7,12 @@ from pathlib import Path
 import pytest
 
 from src.assertions import assert_not_exists, assert_symlink_exists
-from src.helpers import make_package, make_package_with_entrypoints, rglob_no_links
+from src.helpers import (
+    dep_entry,
+    make_package,
+    make_package_with_entrypoints,
+    rglob_no_links,
+)
 from src.registry import fetch_platform_manifest_digest
 from src.runner import OcxRunner, PackageInfo, registry_dir
 
@@ -47,15 +52,6 @@ def _push_with_deps(
     )
 
 
-def _dep_entry(ocx: OcxRunner, pkg: PackageInfo, *, visibility: str | None = None) -> dict:
-    """Build a dependency descriptor from a published PackageInfo."""
-    digest = fetch_platform_manifest_digest(ocx.registry, pkg.repo, pkg.tag)
-    entry: dict = {"identifier": f"{pkg.fq}@{digest}"}
-    if visibility is not None:
-        entry["visibility"] = visibility
-    return entry
-
-
 def _objects_dir(ocx: OcxRunner) -> Path:
     """Return the packages/ directory root."""
     return Path(ocx.ocx_home) / "packages"
@@ -84,7 +80,7 @@ def test_install_with_one_dep_pulls_both(ocx: OcxRunner, unique_repo: str, tmp_p
     app_repo = f"{unique_repo}_app"
 
     leaf = _push_leaf(ocx, leaf_repo, tmp_path)
-    dep = _dep_entry(ocx, leaf)
+    dep = dep_entry(ocx, leaf)
     app = _push_with_deps(ocx, app_repo, "1.0.0", tmp_path, deps=[dep])
 
     ocx.json("package", "install", "--select", app.short)
@@ -99,7 +95,7 @@ def test_install_deps_no_symlinks_for_deps(ocx: OcxRunner, unique_repo: str, tmp
     app_repo = f"{unique_repo}_app"
 
     leaf = _push_leaf(ocx, leaf_repo, tmp_path)
-    dep = _dep_entry(ocx, leaf)
+    dep = dep_entry(ocx, leaf)
     app = _push_with_deps(ocx, app_repo, "1.0.0", tmp_path, deps=[dep])
 
     ocx.json("package", "install", "--select", app.short)
@@ -125,7 +121,7 @@ def test_clean_does_not_collect_dependency(ocx: OcxRunner, unique_repo: str, tmp
     app_repo = f"{unique_repo}_app"
 
     leaf = _push_leaf(ocx, leaf_repo, tmp_path)
-    dep = _dep_entry(ocx, leaf)
+    dep = dep_entry(ocx, leaf)
     app = _push_with_deps(ocx, app_repo, "1.0.0", tmp_path, deps=[dep])
 
     ocx.json("package", "install", "--select", app.short)
@@ -143,7 +139,7 @@ def test_clean_collects_chain_after_uninstall(ocx: OcxRunner, unique_repo: str, 
     app_repo = f"{unique_repo}_app"
 
     leaf = _push_leaf(ocx, leaf_repo, tmp_path)
-    dep = _dep_entry(ocx, leaf)
+    dep = dep_entry(ocx, leaf)
     app = _push_with_deps(ocx, app_repo, "1.0.0", tmp_path, deps=[dep])
 
     ocx.json("package", "install", "--select", app.short)
@@ -168,8 +164,8 @@ def test_transitive_chain_pulls_all_three(ocx: OcxRunner, unique_repo: str, tmp_
     a_repo = f"{unique_repo}_a"
 
     c = _push_leaf(ocx, c_repo, tmp_path)
-    b = _push_with_deps(ocx, b_repo, "1.0.0", tmp_path, deps=[_dep_entry(ocx, c)])
-    a = _push_with_deps(ocx, a_repo, "1.0.0", tmp_path, deps=[_dep_entry(ocx, b)])
+    b = _push_with_deps(ocx, b_repo, "1.0.0", tmp_path, deps=[dep_entry(ocx, c)])
+    a = _push_with_deps(ocx, a_repo, "1.0.0", tmp_path, deps=[dep_entry(ocx, b)])
 
     ocx.json("package", "install", "--select", a.short)
 
@@ -187,7 +183,7 @@ def test_env_includes_dependency_vars(ocx: OcxRunner, unique_repo: str, tmp_path
     app_repo = f"{unique_repo}_app"
 
     leaf = _push_leaf(ocx, leaf_repo, tmp_path)
-    dep = _dep_entry(ocx, leaf, visibility="public")
+    dep = dep_entry(ocx, leaf, visibility="public")
     app = _push_with_deps(ocx, app_repo, "1.0.0", tmp_path, deps=[dep])
 
     ocx.json("package", "install", "--select", app.short)
@@ -217,9 +213,9 @@ def test_diamond_dep_deduplicates(ocx: OcxRunner, unique_repo: str, tmp_path: Pa
     a_repo = f"{unique_repo}_a"
 
     d = _push_leaf(ocx, d_repo, tmp_path)
-    b = _push_with_deps(ocx, b_repo, "1.0.0", tmp_path, deps=[_dep_entry(ocx, d)])
-    c = _push_with_deps(ocx, c_repo, "1.0.0", tmp_path, deps=[_dep_entry(ocx, d)])
-    a = _push_with_deps(ocx, a_repo, "1.0.0", tmp_path, deps=[_dep_entry(ocx, b), _dep_entry(ocx, c)])
+    b = _push_with_deps(ocx, b_repo, "1.0.0", tmp_path, deps=[dep_entry(ocx, d)])
+    c = _push_with_deps(ocx, c_repo, "1.0.0", tmp_path, deps=[dep_entry(ocx, d)])
+    a = _push_with_deps(ocx, a_repo, "1.0.0", tmp_path, deps=[dep_entry(ocx, b), dep_entry(ocx, c)])
 
     ocx.json("package", "install", "--select", a.short)
 
@@ -308,7 +304,7 @@ def _setup_leaf_and_app(ocx, unique_repo, tmp_path):
     leaf_repo = f"{unique_repo}_leaf"
     app_repo = f"{unique_repo}_app"
     leaf = _push_leaf(ocx, leaf_repo, tmp_path)
-    dep = _dep_entry(ocx, leaf)
+    dep = dep_entry(ocx, leaf)
     app = _push_with_deps(ocx, app_repo, "1.0.0", tmp_path, deps=[dep])
     ocx.json("package", "install", "--select", app.short)
     return leaf, app
@@ -319,7 +315,7 @@ def _setup_leaf_and_app_public(ocx, unique_repo, tmp_path):
     leaf_repo = f"{unique_repo}_leaf"
     app_repo = f"{unique_repo}_app"
     leaf = _push_leaf(ocx, leaf_repo, tmp_path)
-    dep = _dep_entry(ocx, leaf, visibility="public")
+    dep = dep_entry(ocx, leaf, visibility="public")
     app = _push_with_deps(ocx, app_repo, "1.0.0", tmp_path, deps=[dep])
     ocx.json("package", "install", "--select", app.short)
     return leaf, app
@@ -331,8 +327,8 @@ def _setup_chain(ocx, unique_repo, tmp_path):
     b_repo = f"{unique_repo}_b"
     a_repo = f"{unique_repo}_a"
     c = _push_leaf(ocx, c_repo, tmp_path)
-    b = _push_with_deps(ocx, b_repo, "1.0.0", tmp_path, deps=[_dep_entry(ocx, c)])
-    a = _push_with_deps(ocx, a_repo, "1.0.0", tmp_path, deps=[_dep_entry(ocx, b)])
+    b = _push_with_deps(ocx, b_repo, "1.0.0", tmp_path, deps=[dep_entry(ocx, c)])
+    a = _push_with_deps(ocx, a_repo, "1.0.0", tmp_path, deps=[dep_entry(ocx, b)])
     ocx.json("package", "install", "--select", a.short)
     return c, b, a
 
@@ -344,11 +340,11 @@ def _setup_diamond(ocx, unique_repo, tmp_path):
     c_repo = f"{unique_repo}_c"
     a_repo = f"{unique_repo}_a"
     d = _push_leaf(ocx, d_repo, tmp_path)
-    b = _push_with_deps(ocx, b_repo, "1.0.0", tmp_path, deps=[_dep_entry(ocx, d)])
-    c = _push_with_deps(ocx, c_repo, "1.0.0", tmp_path, deps=[_dep_entry(ocx, d)])
+    b = _push_with_deps(ocx, b_repo, "1.0.0", tmp_path, deps=[dep_entry(ocx, d)])
+    c = _push_with_deps(ocx, c_repo, "1.0.0", tmp_path, deps=[dep_entry(ocx, d)])
     a = _push_with_deps(
         ocx, a_repo, "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, b), _dep_entry(ocx, c)],
+        deps=[dep_entry(ocx, b), dep_entry(ocx, c)],
     )
     ocx.json("package", "install", "--select", a.short)
     return d, b, c, a
@@ -361,11 +357,11 @@ def _setup_diamond_public(ocx, unique_repo, tmp_path):
     c_repo = f"{unique_repo}_c"
     a_repo = f"{unique_repo}_a"
     d = _push_leaf(ocx, d_repo, tmp_path)
-    b = _push_with_deps(ocx, b_repo, "1.0.0", tmp_path, deps=[_dep_entry(ocx, d, visibility="public")])
-    c = _push_with_deps(ocx, c_repo, "1.0.0", tmp_path, deps=[_dep_entry(ocx, d, visibility="public")])
+    b = _push_with_deps(ocx, b_repo, "1.0.0", tmp_path, deps=[dep_entry(ocx, d, visibility="public")])
+    c = _push_with_deps(ocx, c_repo, "1.0.0", tmp_path, deps=[dep_entry(ocx, d, visibility="public")])
     a = _push_with_deps(
         ocx, a_repo, "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, b, visibility="public"), _dep_entry(ocx, c, visibility="public")],
+        deps=[dep_entry(ocx, b, visibility="public"), dep_entry(ocx, c, visibility="public")],
     )
     ocx.json("package", "install", "--select", a.short)
     return d, b, c, a
@@ -463,8 +459,8 @@ def _setup_chain_public(ocx, unique_repo, tmp_path):
     b_repo = f"{unique_repo}_b"
     a_repo = f"{unique_repo}_a"
     c = _push_leaf(ocx, c_repo, tmp_path)
-    b = _push_with_deps(ocx, b_repo, "1.0.0", tmp_path, deps=[_dep_entry(ocx, c, visibility="public")])
-    a = _push_with_deps(ocx, a_repo, "1.0.0", tmp_path, deps=[_dep_entry(ocx, b, visibility="public")])
+    b = _push_with_deps(ocx, b_repo, "1.0.0", tmp_path, deps=[dep_entry(ocx, c, visibility="public")])
+    a = _push_with_deps(ocx, a_repo, "1.0.0", tmp_path, deps=[dep_entry(ocx, b, visibility="public")])
     ocx.json("package", "install", "--select", a.short)
     return c, b, a
 
@@ -595,7 +591,7 @@ def test_clean_preserves_shared_dependency(ocx: OcxRunner, unique_repo: str, tmp
     b_repo = f"{unique_repo}_b"
 
     d = _push_leaf(ocx, d_repo, tmp_path)
-    d_dep = _dep_entry(ocx, d)
+    d_dep = dep_entry(ocx, d)
     a = _push_with_deps(ocx, a_repo, "1.0.0", tmp_path, deps=[d_dep])
     b = _push_with_deps(ocx, b_repo, "1.0.0", tmp_path, deps=[d_dep])
 
@@ -633,7 +629,7 @@ def test_env_dependency_order_deps_first(ocx: OcxRunner, unique_repo: str, tmp_p
     app_repo = f"{unique_repo}_app"
 
     leaf = _push_leaf(ocx, leaf_repo, tmp_path)
-    dep = _dep_entry(ocx, leaf, visibility="public")
+    dep = dep_entry(ocx, leaf, visibility="public")
     app = _push_with_deps(ocx, app_repo, "1.0.0", tmp_path, deps=[dep])
     ocx.json("package", "install", "--select", app.short)
 
@@ -699,8 +695,8 @@ def test_deps_flat_conflicting_digests_reports_error(
     d_v2 = make_package(ocx, d_repo, "2.0.0", tmp_path)
 
     # A depends on D v1 (exported), B depends on D v2 (exported) — conflicting digests
-    a = _push_with_deps(ocx, a_repo, "1.0.0", tmp_path, deps=[_dep_entry(ocx, d_v1, visibility="public")])
-    b = _push_with_deps(ocx, b_repo, "1.0.0", tmp_path, deps=[_dep_entry(ocx, d_v2, visibility="public")])
+    a = _push_with_deps(ocx, a_repo, "1.0.0", tmp_path, deps=[dep_entry(ocx, d_v1, visibility="public")])
+    b = _push_with_deps(ocx, b_repo, "1.0.0", tmp_path, deps=[dep_entry(ocx, d_v2, visibility="public")])
 
     ocx.json("package", "install", "--select", a.short)
     ocx.json("package", "install", "--select", b.short)
@@ -725,7 +721,7 @@ def test_shell_env_includes_transitive_dep_vars(
     """shell env on A->B (exported) should include B's env vars as shell exports."""
     leaf = _push_leaf(ocx, f"{unique_repo}_leaf", tmp_path)
     app = _push_with_deps(
-        ocx, f"{unique_repo}_app", "1.0.0", tmp_path, deps=[_dep_entry(ocx, leaf, visibility="public")]
+        ocx, f"{unique_repo}_app", "1.0.0", tmp_path, deps=[dep_entry(ocx, leaf, visibility="public")]
     )
     ocx.json("package", "install", "--select", app.short)
 
@@ -787,14 +783,14 @@ def test_deep_conflict_at_depth_two(
     d_v2 = make_package(ocx, d_repo, "2.0.0", tmp_path)
 
     b = _push_with_deps(
-        ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[_dep_entry(ocx, d_v1, visibility="public")]
+        ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[dep_entry(ocx, d_v1, visibility="public")]
     )
     c = _push_with_deps(
-        ocx, f"{unique_repo}_c", "1.0.0", tmp_path, deps=[_dep_entry(ocx, d_v2, visibility="public")]
+        ocx, f"{unique_repo}_c", "1.0.0", tmp_path, deps=[dep_entry(ocx, d_v2, visibility="public")]
     )
     a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, b, visibility="public"), _dep_entry(ocx, c, visibility="public")],
+        deps=[dep_entry(ocx, b, visibility="public"), dep_entry(ocx, c, visibility="public")],
     )
 
     ocx.json("package", "install", "--select", a.short)
@@ -829,13 +825,13 @@ def test_clean_preserves_shared_transitive_dep(
     """A->B->D and C->D: uninstall A, clean should preserve D (still needed by C)."""
     d = _push_leaf(ocx, f"{unique_repo}_d", tmp_path)
     b = _push_with_deps(
-        ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[_dep_entry(ocx, d)]
+        ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[dep_entry(ocx, d)]
     )
     a = _push_with_deps(
-        ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[_dep_entry(ocx, b)]
+        ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[dep_entry(ocx, b)]
     )
     c = _push_with_deps(
-        ocx, f"{unique_repo}_c", "1.0.0", tmp_path, deps=[_dep_entry(ocx, d)]
+        ocx, f"{unique_repo}_c", "1.0.0", tmp_path, deps=[dep_entry(ocx, d)]
     )
 
     ocx.json("package", "install", "--select", a.short)
@@ -857,13 +853,13 @@ def test_deps_multi_root_shared_transitive(
     """A->B->D and C->B->D (all public): deps on both roots shows B and D once each."""
     d = _push_leaf(ocx, f"{unique_repo}_d", tmp_path)
     b = _push_with_deps(
-        ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[_dep_entry(ocx, d, visibility="public")]
+        ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[dep_entry(ocx, d, visibility="public")]
     )
     a = _push_with_deps(
-        ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[_dep_entry(ocx, b, visibility="public")]
+        ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[dep_entry(ocx, b, visibility="public")]
     )
     c = _push_with_deps(
-        ocx, f"{unique_repo}_c", "1.0.0", tmp_path, deps=[_dep_entry(ocx, b, visibility="public")]
+        ocx, f"{unique_repo}_c", "1.0.0", tmp_path, deps=[dep_entry(ocx, b, visibility="public")]
     )
 
     ocx.json("package", "install", "--select", a.short)
@@ -946,13 +942,13 @@ def test_clean_partial_diamond_preserves_shared_leaf(
 ):
     """A->{B,C}->D and E->D: uninstall A, clean removes A+B+C but preserves D (E refs it)."""
     d = _push_leaf(ocx, f"{unique_repo}_d", tmp_path)
-    d_dep = _dep_entry(ocx, d)
+    d_dep = dep_entry(ocx, d)
 
     b = _push_with_deps(ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[d_dep])
     c = _push_with_deps(ocx, f"{unique_repo}_c", "1.0.0", tmp_path, deps=[d_dep])
     a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, b), _dep_entry(ocx, c)],
+        deps=[dep_entry(ocx, b), dep_entry(ocx, c)],
     )
     e = _push_with_deps(ocx, f"{unique_repo}_e", "1.0.0", tmp_path, deps=[d_dep])
 
@@ -1034,7 +1030,7 @@ def test_env_candidate_deduplicates_root_that_is_also_dependency(
     app_repo = f"{unique_repo}_app"
 
     lib = _push_leaf(ocx, lib_repo, tmp_path)
-    dep = _dep_entry(ocx, lib, visibility="public")
+    dep = dep_entry(ocx, lib, visibility="public")
     app = _push_with_deps(ocx, app_repo, "1.0.0", tmp_path, deps=[dep])
 
     # Install both — app gets candidate symlink, lib gets candidate symlink.
@@ -1064,7 +1060,7 @@ def test_sealed_suppresses_dep_env(
     b = _push_leaf(ocx, f"{unique_repo}_b", tmp_path)
     a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, b, visibility="sealed")],
+        deps=[dep_entry(ocx, b, visibility="sealed")],
     )
     ocx.json("package", "install", "--select", a.short)
 
@@ -1083,7 +1079,7 @@ def test_public_includes_dep_env(
     b = _push_leaf(ocx, f"{unique_repo}_b", tmp_path)
     a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, b, visibility="public")],
+        deps=[dep_entry(ocx, b, visibility="public")],
     )
     ocx.json("package", "install", "--select", a.short)
 
@@ -1105,11 +1101,11 @@ def test_sealed_conflicting_deps_coexist(
 
     a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, d_v1, visibility="sealed")],
+        deps=[dep_entry(ocx, d_v1, visibility="sealed")],
     )
     b = _push_with_deps(
         ocx, f"{unique_repo}_b", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, d_v2, visibility="sealed")],
+        deps=[dep_entry(ocx, d_v2, visibility="sealed")],
     )
 
     ocx.json("package", "install", "--select", a.short)
@@ -1142,11 +1138,11 @@ def test_public_conflicting_deps_error(
 
     a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, d_v1, visibility="public")],
+        deps=[dep_entry(ocx, d_v1, visibility="public")],
     )
     b = _push_with_deps(
         ocx, f"{unique_repo}_b", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, d_v2, visibility="public")],
+        deps=[dep_entry(ocx, d_v2, visibility="public")],
     )
 
     ocx.json("package", "install", "--select", a.short)
@@ -1179,14 +1175,14 @@ def test_env_diamond_conflict_errors(
     d_v2 = make_package(ocx, d_repo, "2.0.0", tmp_path)
 
     b = _push_with_deps(
-        ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[_dep_entry(ocx, d_v1, visibility="public")]
+        ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[dep_entry(ocx, d_v1, visibility="public")]
     )
     c = _push_with_deps(
-        ocx, f"{unique_repo}_c", "1.0.0", tmp_path, deps=[_dep_entry(ocx, d_v2, visibility="public")]
+        ocx, f"{unique_repo}_c", "1.0.0", tmp_path, deps=[dep_entry(ocx, d_v2, visibility="public")]
     )
     a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, b, visibility="public"), _dep_entry(ocx, c, visibility="public")],
+        deps=[dep_entry(ocx, b, visibility="public"), dep_entry(ocx, c, visibility="public")],
     )
 
     ocx.json("package", "install", "--select", a.short)
@@ -1257,11 +1253,11 @@ def test_transitive_public_propagates(
     c = _push_leaf(ocx, f"{unique_repo}_c", tmp_path)
     b = _push_with_deps(
         ocx, f"{unique_repo}_b", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, c, visibility="public")],
+        deps=[dep_entry(ocx, c, visibility="public")],
     )
     a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, b, visibility="public")],
+        deps=[dep_entry(ocx, b, visibility="public")],
     )
     ocx.json("package", "install", "--select", a.short)
 
@@ -1280,11 +1276,11 @@ def test_sealed_blocks_transitive_chain(
     c = _push_leaf(ocx, f"{unique_repo}_c", tmp_path)
     b = _push_with_deps(
         ocx, f"{unique_repo}_b", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, c, visibility="public")],
+        deps=[dep_entry(ocx, c, visibility="public")],
     )
     a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, b, visibility="sealed")],
+        deps=[dep_entry(ocx, b, visibility="sealed")],
     )
     ocx.json("package", "install", "--select", a.short)
 
@@ -1303,7 +1299,7 @@ def test_gc_protects_sealed_dep(
     b = _push_leaf(ocx, f"{unique_repo}_b", tmp_path)
     a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, b, visibility="sealed")],
+        deps=[dep_entry(ocx, b, visibility="sealed")],
     )
     ocx.json("package", "install", "--select", a.short)
     assert _count_object_dirs(ocx) == 2  # A + B
@@ -1337,7 +1333,7 @@ def test_private_includes_dep_env_for_direct_target(
     ])
     _push_with_deps(
         ocx, f"{unique_repo}_app", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, b, visibility="private")],
+        deps=[dep_entry(ocx, b, visibility="private")],
     )
     ocx.json("package", "install", "--select", f"{unique_repo}_app:1.0.0")
 
@@ -1362,11 +1358,11 @@ def test_private_suppresses_dep_env_for_consumer(
     ])
     a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, b, visibility="private")],
+        deps=[dep_entry(ocx, b, visibility="private")],
     )
     _push_with_deps(
         ocx, f"{unique_repo}_root", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, a, visibility="public")],
+        deps=[dep_entry(ocx, a, visibility="public")],
     )
     ocx.json("package", "install", "--select", f"{unique_repo}_root:1.0.0")
 
@@ -1394,7 +1390,7 @@ def test_interface_includes_dep_env(
     ])
     _push_with_deps(
         ocx, f"{unique_repo}_app", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, b, visibility="interface")],
+        deps=[dep_entry(ocx, b, visibility="interface")],
     )
     ocx.json("package", "install", "--select", f"{unique_repo}_app:1.0.0")
 
@@ -1412,7 +1408,7 @@ def test_deps_flat_shows_visibility_column(
     leaf = _push_leaf(ocx, f"{unique_repo}_leaf", tmp_path)
     _push_with_deps(
         ocx, f"{unique_repo}_app", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, leaf, visibility="public")],
+        deps=[dep_entry(ocx, leaf, visibility="public")],
     )
     ocx.run("package", "install", "--select", f"{unique_repo}_app:1.0.0")
 
@@ -1591,7 +1587,7 @@ def test_deps_flat_surface_gating_without_self(
 
     leaf = _push_leaf(ocx, leaf_repo, tmp_path)
     # Sealed edge: leaf is internal to app, not visible on the interface surface.
-    dep = _dep_entry(ocx, leaf, visibility="sealed")
+    dep = dep_entry(ocx, leaf, visibility="sealed")
     app = _push_with_deps(ocx, app_repo, "1.0.0", tmp_path, deps=[dep])
     ocx.json("package", "install", "--select", app.short)
 
@@ -1625,7 +1621,7 @@ def test_deps_flat_surface_gating_with_self(
     leaf = _push_leaf(ocx, leaf_repo, tmp_path)
     # Private edge: leaf is visible to app itself (private surface) but not to
     # app's consumers (interface surface).
-    dep = _dep_entry(ocx, leaf, visibility="private")
+    dep = dep_entry(ocx, leaf, visibility="private")
     app = _push_with_deps(ocx, app_repo, "1.0.0", tmp_path, deps=[dep])
     ocx.json("package", "install", "--select", app.short)
 

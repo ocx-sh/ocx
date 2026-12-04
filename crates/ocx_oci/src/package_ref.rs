@@ -386,7 +386,7 @@ fn prepend_domain(name: &str, domain: &str) -> String {
     match name.split_once('/') {
         None => format!("{domain}/{name}"),
         Some((left, _)) => {
-            if !(left.contains('.') || left.contains(':')) && left != "localhost" {
+            if !segment_is_host(left) {
                 format!("{domain}/{name}")
             } else {
                 name.into()

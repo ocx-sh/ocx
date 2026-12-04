@@ -209,6 +209,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from _selftest import make_expect
 from bazel_accept_proofs import env_reads, realm_findings
 from bazel_gate_proofs import Finding, codes, report
 
@@ -1390,10 +1391,7 @@ def reading_of(path: Path, name: str) -> Reading:
     return reading
 
 
-def expect(condition: bool, problem: str) -> None:
-    """A loud exit — a bare `assert` vanishes under `python3 -O`."""
-    if not condition:
-        raise SystemExit(f"bazel hermeticity proofs self-test: {problem}")
+expect = make_expect("bazel hermeticity proofs self-test")
 
 
 def landed(path: Path, needle: str) -> None:

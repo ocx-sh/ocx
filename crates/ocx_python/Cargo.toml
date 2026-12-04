@@ -18,8 +18,6 @@ ocx_package.workspace = true
 serde.workspace = true
 # Entrypoint values `compose_env` builds through the metadata's own serde shape.
 serde_json.workspace = true
-# The source wheel's sha256 and the repacked layer's digest.
-sha2.workspace = true
 # The repacked layer: a wheel's zip entries re-emitted as a deterministic
 # tar+zstd archive.
 tar.workspace = true

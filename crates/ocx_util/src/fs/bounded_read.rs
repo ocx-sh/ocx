@@ -33,6 +33,11 @@ pub enum BoundedReadError {
 }
 
 impl BoundedReadError {
+    /// Whether the read failed because the path is absent.
+    pub fn is_not_found(&self) -> bool {
+        matches!(self, Self::Io { source, .. } if source.kind() == std::io::ErrorKind::NotFound)
+    }
+
     /// The refusal as a `std::io::Error` that never names the path, which the caller may redact as a secret.
     pub fn into_io_error(self) -> std::io::Error {
         match self {
@@ -53,14 +58,7 @@ impl BoundedReadError {
 ///
 /// As [`read_bounded`].
 pub async fn read_bounded_async(path: &Path, cap: u64) -> Result<Vec<u8>, BoundedReadError> {
-    let target = path.to_path_buf();
-    match tokio::task::spawn_blocking(move || read_bounded(&target, cap)).await {
-        Ok(result) => result,
-        Err(join) => Err(BoundedReadError::Io {
-            path: path.to_path_buf(),
-            source: std::io::Error::other(format!("bounded read task panicked: {join}")),
-        }),
-    }
+    read_bounded_blocking(path, cap, true).await
 }
 
 /// Read all of `path` (blocking), refusing a non-regular file and anything over `cap` bytes.
@@ -80,8 +78,12 @@ pub fn read_bounded(path: &Path, cap: u64) -> Result<Vec<u8>, BoundedReadError> 
 ///
 /// As [`read_bounded`].
 pub async fn read_bounded_no_follow_async(path: &Path, cap: u64) -> Result<Vec<u8>, BoundedReadError> {
+    read_bounded_blocking(path, cap, false).await
+}
+
+async fn read_bounded_blocking(path: &Path, cap: u64, follow: bool) -> Result<Vec<u8>, BoundedReadError> {
     let target = path.to_path_buf();
-    match tokio::task::spawn_blocking(move || read_bounded_with(&target, cap, false)).await {
+    match tokio::task::spawn_blocking(move || read_bounded_with(&target, cap, follow)).await {
         Ok(result) => result,
         Err(join) => Err(BoundedReadError::Io {
             path: path.to_path_buf(),

@@ -46,13 +46,13 @@ Test inventory
 from __future__ import annotations
 
 import os
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from src.helpers import make_package
+from src.helpers import make_package, write_ocx_toml
 from src.runner import OcxRunner
+from src.toolchain_fixtures import run_in
 
 pytestmark = pytest.mark.command("toolchain_exec")
 
@@ -63,34 +63,6 @@ pytestmark = pytest.mark.command("toolchain_exec")
 EXIT_SUCCESS = 0
 EXIT_USAGE = 64    # UsageError: no ocx.toml / no global file / binding not found
 EXIT_CONFIG = 78   # ConfigError: ocx.lock absent
-
-# ---------------------------------------------------------------------------
-# Helpers (DAMP — descriptive and meaningful, co-located with tests)
-# ---------------------------------------------------------------------------
-
-
-def _run_cmd(
-    ocx: OcxRunner,
-    cwd: Path,
-    *args: str,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run an arbitrary ``ocx`` subcommand with ``cwd`` driving the CWD-walk."""
-    env = dict(ocx.env)
-    if extra_env:
-        env.update(extra_env)
-    return subprocess.run(
-        [str(ocx.binary), *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=env, check=False,
-    )
-
-
-def _write_ocx_toml(project_dir: Path, body: str) -> None:
-    (project_dir / "ocx.toml").write_text(body)
-
 
 # ---------------------------------------------------------------------------
 # 1. Bare `ocx run` with no project → exit 64, ignores global toolchain
@@ -113,14 +85,14 @@ def test_bare_run_no_project_exits_64(
     # global file.
     make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=["gonly"])
     fq = f"{ocx.registry}/{unique_repo}:1.0.0"
-    assert _run_cmd(ocx, tmp_path, "--global", "add", fq).returncode == EXIT_SUCCESS
+    assert run_in(ocx, tmp_path, "--global", "add", fq).returncode == EXIT_SUCCESS
 
     empty = tmp_path / "no_project_dir"
     empty.mkdir()
 
-    result = _run_cmd(
+    result = run_in(
         ocx, empty, "exec", "--", "echo", "hi",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
 
     assert result.returncode == EXIT_USAGE, (
@@ -151,15 +123,15 @@ def test_run_global_composes_global_toolchain_for_child(
     """
     make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=["gtool"])
     fq = f"{ocx.registry}/{unique_repo}:1.0.0"
-    assert _run_cmd(ocx, tmp_path, "--global", "add", fq).returncode == EXIT_SUCCESS
+    assert run_in(ocx, tmp_path, "--global", "add", fq).returncode == EXIT_SUCCESS
 
     # Run from a directory with NO project ocx.toml.
     empty = tmp_path / "no_project_here"
     empty.mkdir()
 
-    result = _run_cmd(
+    result = run_in(
         ocx, empty, "--global", "exec", "--", "gtool",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
 
     assert result.returncode == EXIT_SUCCESS, (
@@ -189,7 +161,7 @@ def test_bare_run_in_project_cannot_resolve_global_only_tool(
 
     make_package(ocx, g_repo, "1.0.0", tmp_path, bins=["gonly"])
     assert (
-        _run_cmd(ocx, tmp_path, "--global", "add", f"{ocx.registry}/{g_repo}:1.0.0").returncode
+        run_in(ocx, tmp_path, "--global", "add", f"{ocx.registry}/{g_repo}:1.0.0").returncode
         == EXIT_SUCCESS
     )
 
@@ -197,12 +169,12 @@ def test_bare_run_in_project_cannot_resolve_global_only_tool(
     make_package(ocx, p_repo, "1.0.0", tmp_path, bins=["ptool"])
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f'[tools]\nptool = "{ocx.registry}/{p_repo}:1.0.0"\n')
-    assert _run_cmd(ocx, project, "lock").returncode == EXIT_SUCCESS
-    assert _run_cmd(ocx, project, "pull").returncode == EXIT_SUCCESS
+    write_ocx_toml(project, f'[tools]\nptool = "{ocx.registry}/{p_repo}:1.0.0"\n')
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
 
     # `gonly` is only in the global file → bare run inside project must fail.
-    result = _run_cmd(ocx, project, "exec", "gonly", "--", "gonly")
+    result = run_in(ocx, project, "exec", "gonly", "--", "gonly")
     assert result.returncode != EXIT_SUCCESS, (
         f"bare `ocx run` inside a project must NOT resolve a global-only tool "
         f"(strict project-tier isolation); "
@@ -236,7 +208,7 @@ def test_run_global_does_not_mutate_parent_env(
     """
     make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=["gtool"])
     fq = f"{ocx.registry}/{unique_repo}:1.0.0"
-    assert _run_cmd(ocx, tmp_path, "--global", "add", fq).returncode == EXIT_SUCCESS
+    assert run_in(ocx, tmp_path, "--global", "add", fq).returncode == EXIT_SUCCESS
 
     empty = tmp_path / "no_project"
     empty.mkdir()
@@ -245,9 +217,9 @@ def test_run_global_does_not_mutate_parent_env(
     parent_path_before = os.environ.get("PATH", "")
 
     # Run the child (gtool prints its binary path to stdout).
-    result = _run_cmd(
+    result = run_in(
         ocx, empty, "--global", "exec", "--", "gtool",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert result.returncode == EXIT_SUCCESS, (
         f"--global run must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
@@ -290,7 +262,7 @@ def test_run_produces_no_strip_subshell_output(
     """
     make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=["gtool"])
     fq = f"{ocx.registry}/{unique_repo}:1.0.0"
-    assert _run_cmd(ocx, tmp_path, "--global", "add", fq).returncode == EXIT_SUCCESS
+    assert run_in(ocx, tmp_path, "--global", "add", fq).returncode == EXIT_SUCCESS
 
     empty = tmp_path / "empty_for_strip_check"
     empty.mkdir()
@@ -304,9 +276,9 @@ def test_run_produces_no_strip_subshell_output(
     ]
 
     # Path 1: bare run with no project (error path).
-    bare_result = _run_cmd(
+    bare_result = run_in(
         ocx, empty, "exec", "--", "echo", "hi",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert bare_result.returncode == EXIT_USAGE, (
         f"bare run must exit {EXIT_USAGE} (no project); rc={bare_result.returncode}"
@@ -319,9 +291,9 @@ def test_run_produces_no_strip_subshell_output(
         )
 
     # Path 2: --global run (success path).
-    global_result = _run_cmd(
+    global_result = run_in(
         ocx, empty, "--global", "exec", "--", "gtool",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert global_result.returncode == EXIT_SUCCESS, (
         f"--global run must succeed; rc={global_result.returncode}\nstderr:\n{global_result.stderr}"

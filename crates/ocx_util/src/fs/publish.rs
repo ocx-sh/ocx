@@ -481,7 +481,8 @@ fn is_busy_or_not_empty(error: &std::io::Error) -> bool {
     }
 }
 
-fn random_suffix() -> String {
+/// A process-and-call-unique hex suffix for staging names.
+pub(crate) fn random_suffix() -> String {
     use std::hash::{BuildHasher, Hasher};
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQUENCE: AtomicU64 = AtomicU64::new(0);

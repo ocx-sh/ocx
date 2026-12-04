@@ -9,6 +9,9 @@ pub use embedded_roots::seed_embedded_roots;
 
 use std::sync::OnceLock;
 
+/// The `User-Agent` every ocx HTTP client sends: `ocx/<workspace version>`.
+pub const USER_AGENT: &str = concat!("ocx/", env!("CARGO_PKG_VERSION"));
+
 /// Ceiling on an extra-CA-roots PEM bundle from any source.
 ///
 /// Stays under the 64 KiB config ceiling, or an inline bundle makes `config.toml` itself unloadable, and under

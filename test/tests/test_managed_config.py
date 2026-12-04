@@ -57,7 +57,12 @@ from pathlib import Path
 
 import pytest
 
-from src.helpers import copy_tree_keeping_links, make_package, push_managed_config
+from src.helpers import (
+    copy_tree_keeping_links,
+    make_package,
+    push_managed_config,
+    write_home_config,
+)
 from src.registry import push_raw_config_package
 from src.runner import OcxRunner
 from src.terminal import requires_pty, run_on_a_terminal
@@ -71,13 +76,6 @@ _MANAGED_FENCE_CLOSER = "# <<< ocx managed <<<"
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def write_home_config(ocx: OcxRunner, content: str) -> Path:
-    """Writes `content` to `$OCX_HOME/config.toml` (mirrors test_config.py)."""
-    path = Path(ocx.env["OCX_HOME"]) / "config.toml"
-    path.write_text(content)
-    return path
 
 
 def _publish_self_image(ocx: OcxRunner, tmp_path: Path, repo: str) -> str:

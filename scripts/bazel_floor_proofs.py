@@ -110,6 +110,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from _selftest import make_expect
 from bazel_gate_proofs import (
     CRATES_DOC_TEST_TARGETS,
     CRATES_TEST_TARGETS,
@@ -544,10 +545,7 @@ def _cached_as_skipped(bep: Path, universe: int) -> int:
 # ---------------------------------------------------------------------------
 
 
-def expect(condition: bool, problem: str) -> None:
-    """A loud exit — a bare `assert` vanishes under `python3 -O`."""
-    if not condition:
-        raise SystemExit(f"bazel floor proofs self-test: {problem}")
+expect = make_expect("bazel floor proofs self-test")
 
 
 def _suite(kind: str, package: str, cases: dict[str, tuple[bool, str]]) -> dict:

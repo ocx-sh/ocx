@@ -9,14 +9,14 @@ Spec sources:
 from __future__ import annotations
 
 import os
-import subprocess
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
-from src.helpers import make_package
+from src.helpers import make_package, write_ocx_toml
 from src.runner import OcxRunner
+from src.toolchain_fixtures import run_in
 
 # ---------------------------------------------------------------------------
 # Exit codes
@@ -28,25 +28,6 @@ EXIT_SUCCESS = 0
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _run_in(
-    ocx: OcxRunner,
-    cwd: Path,
-    *args: str,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    cmd = [str(ocx.binary), *args]
-    env = dict(ocx.env)
-    if extra_env:
-        env.update(extra_env)
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env, check=False)
-
-
-def _write_ocx_toml(project_dir: Path, body: str) -> Path:
-    path = project_dir / "ocx.toml"
-    path.write_text(body)
-    return path
 
 
 def _published_tool(
@@ -125,7 +106,7 @@ def test_run_later_group_env_overrides_earlier(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -138,11 +119,11 @@ def test_run_later_group_env_overrides_earlier(
 """,
     )
 
-    lock_result = _run_in(ocx, project, "lock")
+    lock_result = run_in(ocx, project, "lock")
     assert lock_result.returncode == EXIT_SUCCESS, lock_result.stderr
 
     # `env` reflects the composed environment; the last group on argv wins.
-    result = _run_in(ocx, project, "exec", "-g", "groupA", "-g", "groupB", "--", "env")
+    result = run_in(ocx, project, "exec", "-g", "groupA", "-g", "groupB", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx run -g groupA -g groupB failed: stderr={result.stderr!r}"
     )
@@ -187,7 +168,7 @@ def test_run_default_path_precedes_inherited(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -195,7 +176,7 @@ def test_run_default_path_precedes_inherited(
 """,
     )
 
-    lock_result = _run_in(ocx, project, "lock")
+    lock_result = run_in(ocx, project, "lock")
     assert lock_result.returncode == EXIT_SUCCESS, lock_result.stderr
 
     # Sentinel: a directory containing a `hello` script that prints
@@ -214,13 +195,13 @@ def test_run_default_path_precedes_inherited(
     # for "the project tool dir", and every spelling of that marker goes stale
     # the day the tree moves — which is what happened when the project
     # toolchain left `$OCX_HOME` for `<project>/.ocx/toolchain/`.
-    result = _run_in(
+    result = run_in(
         ocx,
         project,
         "exec",
         "--",
         "hello",
-        extra_env={"PATH": inherited_path},
+        env_extra={"PATH": inherited_path},
     )
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx exec -- hello failed: stderr={result.stderr!r}"
