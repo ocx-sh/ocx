@@ -1557,8 +1557,9 @@ pub(crate) struct DetachedVerified {
     pub tlog_index: Option<u64>,
 }
 
-/// The largest signature file a detached statement may carry.
-pub(crate) const MAX_DETACHED_BUNDLE_BYTES: usize = 256 * 1024;
+/// The largest signature file a detached statement may carry; a consumer deciding whether a served signature is
+/// usable checks it with [`crate::sign::parse_bundle`] against this cap.
+pub const MAX_DETACHED_BUNDLE_BYTES: usize = 256 * 1024;
 
 /// Verify `bundle_bytes` as a DSSE-wrapped in-toto Statement over `payload`, for [`crate::detached::verify_statement`].
 ///

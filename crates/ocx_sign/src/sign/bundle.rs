@@ -270,7 +270,7 @@ pub(crate) const MAX_BUNDLE_SIZE_BYTES: usize = 512 * 1024;
 ///
 /// `max_bytes` is the caller's: attestation bundles are bounded by `MAX_ATTESTATION_ENVELOPE_BYTES`.
 /// Returns `None` when over the cap or not deserializable.
-pub(crate) fn parse_bundle(bytes: &[u8], max_bytes: usize) -> Option<Bundle> {
+pub fn parse_bundle(bytes: &[u8], max_bytes: usize) -> Option<Bundle> {
     if bytes.len() > max_bytes {
         return None;
     }

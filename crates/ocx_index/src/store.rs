@@ -14,6 +14,23 @@ use ocx_oci::Digest;
 use ocx_util::fs::LockedFile;
 use ocx_util::result_ext::ResultExt;
 
+/// A temp file in `dir` for an atomic publish, created world-readable (0644, clipped by the umask): an index tree
+/// is public data a web server running as another user must be able to serve, and `NamedTempFile`'s 0600 default
+/// would persist as the published mode.
+fn staged_file(dir: &Path) -> std::io::Result<tempfile::NamedTempFile> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o644))
+            .tempfile_in(dir)
+    }
+    #[cfg(not(unix))]
+    {
+        tempfile::NamedTempFile::new_in(dir)
+    }
+}
+
 /// How long to wait for another writer's source-scoped index lock before surfacing it instead of hanging.
 pub const SOURCE_LOCK_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -137,7 +154,7 @@ impl IndexStore {
         let target_for_blocking = target.clone();
         let claimed = claimed_digest.clone();
         tokio::task::spawn_blocking(move || -> std::io::Result<()> {
-            let mut tmp = tempfile::NamedTempFile::new_in(&parent)?;
+            let mut tmp = staged_file(&parent)?;
             std::io::Write::write_all(&mut tmp, &bytes_owned)?;
             tmp.as_file().sync_data()?;
             match ocx_util::fs::persist_temp_file(tmp, &target_for_blocking) {
@@ -497,7 +514,7 @@ impl IndexStore {
 
         let target_owned = target.to_path_buf();
         tokio::task::spawn_blocking(move || -> std::io::Result<()> {
-            let mut tmp = tempfile::NamedTempFile::new_in(&parent)?;
+            let mut tmp = staged_file(&parent)?;
             std::io::Write::write_all(&mut tmp, &bytes)?;
             tmp.as_file().sync_data()?;
             ocx_util::fs::persist_temp_file(tmp, &target_owned)
@@ -2282,6 +2299,31 @@ mod wire_grammar_tests {
             matches!(err, crate::error::Error::MalformedIndexDocument { .. }),
             "expected MalformedIndexDocument, got {err:?}"
         );
+    }
+
+    /// #809: published index files are world-readable, so a web server running as another user can serve the tree.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn published_files_are_world_readable() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        let payload = b"payload".to_vec();
+        let digest = ocx_oci::Algorithm::Sha256.hash(&payload);
+        s.write_dispatch_object("ocx.sh", "kitware/cmake", &digest, &payload)
+            .await
+            .unwrap();
+        s.write_root_document("ocx.sh", "kitware/cmake", b"{}").await.unwrap();
+
+        for path in [
+            s.dispatch_object_path("ocx.sh", "kitware/cmake", &digest),
+            s.root_document_path("ocx.sh", "kitware/cmake"),
+        ] {
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            // Assumes the usual 022 umask: 0600 would fail this, 0644 passes.
+            assert_eq!(mode & 0o777, 0o644, "{path:?}");
+        }
     }
 
     /// C-003's fourth row, the local-filesystem twin of C-015: a permission

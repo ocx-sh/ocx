@@ -22,7 +22,7 @@ pub mod signer;
 pub(crate) mod simplesigning_write;
 pub mod state;
 
-pub use bundle::SignedBundle;
+pub use bundle::{SignedBundle, parse_bundle};
 pub use error::{SignError, SignErrorKind};
 pub use format::SignatureFormat;
 pub use key_backend::{KeyBackend, KeyBackendError, public_key_hint};
