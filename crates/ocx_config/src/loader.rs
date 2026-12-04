@@ -828,6 +828,16 @@ impl ConfigLoader {
                 let ceiling = ocx_env::OCX_CEILING_PATH
                     .get()
                     .map(|value| ocx_util::fs::path::lexical_normalize(&start.join(value)));
+                // Resolved through symlinks, or a ceiling spelled through one (macOS `/tmp`) never equals a walk
+                // level; a path that does not exist keeps its lexical form.
+                let ceiling = match ceiling {
+                    Some(path) => Some(
+                        tokio::fs::canonicalize(&path)
+                            .await
+                            .map_or(path, |resolved| dunce::simplified(&resolved).to_path_buf()),
+                    ),
+                    None => None,
+                };
                 Self::walk_for_project_file(start, ceiling.as_deref()).await
             }
             None => None,
@@ -955,8 +965,12 @@ impl ConfigLoader {
             }
 
             // After probing: the ceiling bounds going above it, not reading at it.
+            // Compared in resolved form too: the ceiling is canonical, a walk level may be spelled through a symlink.
             if let Some(ceiling) = ceiling
-                && current == ceiling
+                && (current == ceiling
+                    || tokio::fs::canonicalize(current)
+                        .await
+                        .is_ok_and(|resolved| dunce::simplified(&resolved) == ceiling))
             {
                 return None;
             }
@@ -3661,6 +3675,57 @@ mod tests {
         assert_eq!(
             resolved, None,
             "OCX_CEILING_PATH must bound the walk before reaching outer ocx.toml"
+        );
+    }
+
+    /// #572: a ceiling spelled through a symlink bounds the walk like its target, as macOS `/tmp` does.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn project_path_walk_stops_at_a_symlinked_ceiling() {
+        let env = ocx_env::overrides::lock();
+        let _ocx_home = env.isolate_project_home();
+        env.remove(&ocx_env::OCX_NO_PROJECT);
+        env.remove(&ocx_env::OCX_PROJECT);
+        let dir = TempDir::new().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        write_file(&root.join("ocx.toml"), "");
+        let ceiling = root.join("ceiling");
+        std::fs::create_dir(&ceiling).unwrap();
+        let cwd = ceiling.join("project");
+        std::fs::create_dir(&cwd).unwrap();
+        let link = root.join("link");
+        std::os::unix::fs::symlink(&ceiling, &link).unwrap();
+        env.set(&ocx_env::OCX_CEILING_PATH, link.to_str().unwrap());
+
+        let resolved = ConfigLoader::project_path(Some(&cwd), None)
+            .await
+            .expect("ceiling-bounded walk should resolve, not error");
+        assert_eq!(resolved, None, "a symlinked ceiling must bound the walk");
+    }
+
+    /// A working directory spelled through a symlink meets the (resolved) ceiling, as macOS `/var` does.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn project_path_walk_stops_at_the_ceiling_when_cwd_is_spelled_through_a_symlink() {
+        let env = ocx_env::overrides::lock();
+        let _ocx_home = env.isolate_project_home();
+        env.remove(&ocx_env::OCX_NO_PROJECT);
+        env.remove(&ocx_env::OCX_PROJECT);
+        let dir = TempDir::new().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        write_file(&root.join("ocx.toml"), "");
+        let ceiling = root.join("ceiling");
+        std::fs::create_dir_all(ceiling.join("project")).unwrap();
+        let link = root.join("link");
+        std::os::unix::fs::symlink(&ceiling, &link).unwrap();
+        env.set(&ocx_env::OCX_CEILING_PATH, ceiling.to_str().unwrap());
+
+        let resolved = ConfigLoader::project_path(Some(&link.join("project")), None)
+            .await
+            .expect("ceiling-bounded walk should resolve, not error");
+        assert_eq!(
+            resolved, None,
+            "a cwd reached through a symlink must still meet the ceiling"
         );
     }
 
