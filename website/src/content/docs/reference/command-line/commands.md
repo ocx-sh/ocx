@@ -68,7 +68,7 @@ ocx add [OPTIONS] <[NAME=]IDENTIFIER>...
 
 ## `ocx clean` {#clean}
 
-Remove unreferenced objects from the local object store.
+Remove unreferenced objects, stale temp directories and the entry-point directories of other OCX builds.
 
 An object is unreferenced when no candidate or current symlink points to it and no installed package depends on it. A registered project's `ocx.lock` also pins objects, patch companions included.
 

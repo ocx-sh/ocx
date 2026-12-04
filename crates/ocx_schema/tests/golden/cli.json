@@ -1141,7 +1141,7 @@
           "clean"
         ],
         "version": 1,
-        "summary": "Remove unreferenced objects from the local object store",
+        "summary": "Remove unreferenced objects, stale temp directories and the entry-point directories of other OCX builds",
         "hidden": false,
         "external_subcommands": false,
         "output": [
@@ -15161,7 +15161,7 @@
       "name": "OCX_BINARY_PIN",
       "value": "path",
       "visibility": "public",
-      "summary": " Absolute path to the running `ocx`, set on every spawn so a child OCX runs the same",
+      "summary": " Absolute path to the running `ocx`, set on every spawn so a child OCX runs the same binary, not whatever `$PATH` resolves.",
       "secret": false,
       "accepts_reference": false,
       "propagation": "binary_pin",
