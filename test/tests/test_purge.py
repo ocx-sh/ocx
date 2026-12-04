@@ -7,8 +7,7 @@ from pathlib import Path
 import pytest
 
 from src import OcxRunner, PackageInfo, assert_dir_exists, assert_not_exists
-from src.helpers import make_package, rglob_no_links
-from src.registry import fetch_platform_manifest_digest
+from src.helpers import dep_entry, make_package, rglob_no_links
 from tests.test_assembly import _make_two_packages_sharing_layer
 
 pytestmark = pytest.mark.command("uninstall")
@@ -20,11 +19,6 @@ pytestmark = pytest.mark.command("uninstall")
 
 def _push_leaf(ocx: OcxRunner, repo: str, tmp_path: Path, **kwargs) -> PackageInfo:
     return make_package(ocx, repo, "1.0.0", tmp_path, **kwargs)
-
-
-def _dep_entry(ocx: OcxRunner, pkg: PackageInfo) -> dict:
-    digest = fetch_platform_manifest_digest(ocx.registry, pkg.repo, pkg.tag)
-    return {"identifier": f"{pkg.fq}@{digest}"}
 
 
 def _push_with_deps(
@@ -74,7 +68,7 @@ def test_purge_cascades_to_transitive_deps(
     """A->B: purging A also removes orphaned B."""
     leaf = _push_leaf(ocx, f"{unique_repo}_leaf", tmp_path)
     app = _push_with_deps(
-        ocx, f"{unique_repo}_app", "1.0.0", tmp_path, deps=[_dep_entry(ocx, leaf)]
+        ocx, f"{unique_repo}_app", "1.0.0", tmp_path, deps=[dep_entry(ocx, leaf)]
     )
     ocx.json("package", "install", "--select", app.short)
     assert _count_object_dirs(ocx) == 2
@@ -89,10 +83,10 @@ def test_purge_cascades_through_chain(
     """A->B->C: purging A removes the entire chain."""
     c = _push_leaf(ocx, f"{unique_repo}_c", tmp_path)
     b = _push_with_deps(
-        ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[_dep_entry(ocx, c)]
+        ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[dep_entry(ocx, c)]
     )
     a = _push_with_deps(
-        ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[_dep_entry(ocx, b)]
+        ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[dep_entry(ocx, b)]
     )
     ocx.json("package", "install", "--select", a.short)
     assert _count_object_dirs(ocx) == 3
@@ -132,11 +126,11 @@ def test_purge_does_not_collect_unrelated_orphan_with_deps(
     """Purging A->B should not collect unrelated orphaned X->Y."""
     leaf_b = _push_leaf(ocx, f"{unique_repo}_b", tmp_path)
     pkg_a = _push_with_deps(
-        ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[_dep_entry(ocx, leaf_b)]
+        ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[dep_entry(ocx, leaf_b)]
     )
     leaf_y = _push_leaf(ocx, f"{unique_repo}_y", tmp_path)
     pkg_x = _push_with_deps(
-        ocx, f"{unique_repo}_x", "1.0.0", tmp_path, deps=[_dep_entry(ocx, leaf_y)]
+        ocx, f"{unique_repo}_x", "1.0.0", tmp_path, deps=[dep_entry(ocx, leaf_y)]
     )
 
     ocx.json("package", "install", "--select", pkg_a.short)
@@ -161,7 +155,7 @@ def test_purge_preserves_shared_dep_when_one_pkg_uninstalled(
 ):
     """A->C and B->C: purging A preserves C because B still needs it."""
     leaf_c = _push_leaf(ocx, f"{unique_repo}_c", tmp_path)
-    dep_c = _dep_entry(ocx, leaf_c)
+    dep_c = dep_entry(ocx, leaf_c)
 
     pkg_a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[dep_c]
@@ -184,7 +178,7 @@ def test_purge_collects_shared_dep_when_both_pkgs_uninstalled(
 ):
     """A->C and B->C: purging both A and B also collects C."""
     leaf_c = _push_leaf(ocx, f"{unique_repo}_c", tmp_path)
-    dep_c = _dep_entry(ocx, leaf_c)
+    dep_c = dep_entry(ocx, leaf_c)
 
     pkg_a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[dep_c]
@@ -207,7 +201,7 @@ def test_purge_collects_shared_dep_sequential_uninstall(
 ):
     """A->C and B->C: purge A (C survives), then purge B (C now collected)."""
     leaf_c = _push_leaf(ocx, f"{unique_repo}_c", tmp_path)
-    dep_c = _dep_entry(ocx, leaf_c)
+    dep_c = dep_entry(ocx, leaf_c)
 
     pkg_a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[dep_c]
@@ -239,14 +233,14 @@ def test_purge_diamond_shared_leaf_survives_partial(
 ):
     """A->{B,C}, B->D, C->D: purge A collects everything (D shared but only reachable from A)."""
     d = _push_leaf(ocx, f"{unique_repo}_d", tmp_path)
-    dep_d = _dep_entry(ocx, d)
+    dep_d = dep_entry(ocx, d)
 
     b = _push_with_deps(ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[dep_d])
     c = _push_with_deps(ocx, f"{unique_repo}_c", "1.0.0", tmp_path, deps=[dep_d])
 
     a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, b), _dep_entry(ocx, c)]
+        deps=[dep_entry(ocx, b), dep_entry(ocx, c)]
     )
 
     ocx.json("package", "install", "--select", a.short)
@@ -267,10 +261,10 @@ def test_purge_protects_dep_still_reachable_from_other_root(
     """R->A->B: purging A's candidate preserves A and B because R still depends on A."""
     b = _push_leaf(ocx, f"{unique_repo}_b", tmp_path)
     a = _push_with_deps(
-        ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[_dep_entry(ocx, b)]
+        ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[dep_entry(ocx, b)]
     )
     r = _push_with_deps(
-        ocx, f"{unique_repo}_r", "1.0.0", tmp_path, deps=[_dep_entry(ocx, a)]
+        ocx, f"{unique_repo}_r", "1.0.0", tmp_path, deps=[dep_entry(ocx, a)]
     )
 
     ocx.json("package", "install", "--select", a.short)

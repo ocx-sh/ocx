@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use ocx_util::fs::{BoundedReadError, read_bounded};
+use ocx_util::fs::{BoundedReadError, read_bounded_async};
 use ocx_util::prelude::VecExt as _;
 
 /// The largest a `--tags-file` may be: about a thousand 128-character tags.
@@ -28,20 +28,6 @@ pub struct TagsOpt {
     tags_file: Option<PathBuf>,
 }
 
-/// Read a `--tags-file` bounded at [`MAX_TAGS_FILE_BYTES`], unparsed, with the
-/// refusal still typed for the caller that treats absence as an empty set.
-async fn read_tags_bytes(path: &std::path::Path) -> Result<Vec<u8>, BoundedReadError> {
-    let target = path.to_path_buf();
-    match tokio::task::spawn_blocking(move || read_bounded(&target, MAX_TAGS_FILE_BYTES)).await {
-        Ok(result) => result,
-        // `Other`, never `NotFound`, or a panicked task reads as an absent file.
-        Err(join) => Err(BoundedReadError::Io {
-            path: path.to_path_buf(),
-            source: std::io::Error::other(format!("tags-file read task panicked: {join}")),
-        }),
-    }
-}
-
 /// Every way this file can be unusable maps to one I/O error: `--tags-file`
 /// failures are exit 74.
 fn tags_file_error(path: &std::path::Path, error: BoundedReadError) -> anyhow::Error {
@@ -58,7 +44,7 @@ fn tags_file_error(path: &std::path::Path, error: BoundedReadError) -> anyhow::E
 /// # Errors
 /// When the path cannot be read: missing, not a regular file, or past the cap.
 pub(crate) async fn read_tags_file(path: &std::path::Path) -> anyhow::Result<Vec<String>> {
-    let bytes = read_tags_bytes(path)
+    let bytes = read_bounded_async(path, MAX_TAGS_FILE_BYTES)
         .await
         .map_err(|error| tags_file_error(path, error))?;
     Ok(crate::conventions::parse_tags_file(&bytes))
@@ -73,9 +59,9 @@ pub(crate) async fn read_tags_file(path: &std::path::Path) -> anyhow::Result<Vec
 /// # Errors
 /// When the path exists and cannot be read: not a regular file, or past the cap.
 pub(crate) async fn read_tags_file_if_present(path: &std::path::Path) -> anyhow::Result<Vec<String>> {
-    match read_tags_bytes(path).await {
+    match read_bounded_async(path, MAX_TAGS_FILE_BYTES).await {
         Ok(bytes) => Ok(crate::conventions::parse_tags_file(&bytes)),
-        Err(BoundedReadError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) if error.is_not_found() => Ok(Vec::new()),
         Err(error) => Err(tags_file_error(path, error)),
     }
 }

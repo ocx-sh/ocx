@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-use tokio::task::JoinSet;
-
-use crate::{error::PackageError, error::PackageErrorKind};
+use crate::error::PackageErrorKind;
 use ocx_package::install_info::InstallInfo;
 
 use super::super::PackageManager;
@@ -88,29 +86,12 @@ impl PackageManager {
         packages: Vec<ocx_oci::PackageRef>,
         platform: ocx_oci::Platform,
     ) -> Result<Vec<InstallInfo>, crate::error::Error> {
-        if packages.is_empty() {
-            return Ok(Vec::new());
-        }
-        if packages.len() == 1 {
-            let info = self
-                .find(&packages[0], platform)
-                .await
-                .map_err(|kind| crate::error::Error::FindFailed(vec![PackageError::new(packages[0].clone(), kind)]))?;
-            return Ok(vec![info]);
-        }
-
-        let mut tasks = JoinSet::new();
-        for package in &packages {
+        super::common::fan_out(&packages, None, crate::error::Error::FindFailed, |package| {
             let mgr = self.clone();
-            let package = package.clone();
             let platform = platform.clone();
-            tasks.spawn(async move {
-                let result = mgr.find(&package, platform).await;
-                (package, result)
-            });
-        }
-
-        super::common::drain_package_tasks(&packages, tasks, crate::error::Error::FindFailed).await
+            async move { mgr.find(&package, platform).await }
+        })
+        .await
     }
 }
 

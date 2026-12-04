@@ -13,7 +13,7 @@ in `crates/ocx_index/src/ocx_index.rs`). The dispatch object a root's
 (`adr_oci_index_only_dispatch.md` D1).
 
 The `[registries."ocx.sh"] index = "<url>"` config-writing mechanism mirrors
-`test_oci_registry_mirror.py::write_home_config`; the fixture server's
+`src/helpers.py::write_home_config`; the fixture server's
 readiness wait mirrors `test/conftest.py::_wait_for_reachable`.
 
 Commands route through `ocx index update` (never `ocx package install`) for

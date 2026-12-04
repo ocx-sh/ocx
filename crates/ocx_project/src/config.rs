@@ -473,46 +473,8 @@ impl ProjectConfig {
     /// Load and parse a [`ProjectConfig`] from `path`; a file over 64 KiB is
     /// [`super::error::ProjectErrorKind::FileTooLarge`].
     pub async fn from_path(path: &Path) -> Result<Self, super::Error> {
-        use tokio::io::AsyncReadExt;
-        let limit = super::internal::FILE_SIZE_LIMIT_BYTES;
-
-        let file = tokio::fs::File::open(path)
-            .await
-            .map_err(|e| ProjectError::new(path.to_path_buf(), ProjectErrorKind::Io(e)))?;
-        // `metadata.len()` fast-paths ordinary files; the bounded `take` below is the
-        // real cap for procfs and pipes, whose length reads 0.
-        let metadata = file
-            .metadata()
-            .await
-            .map_err(|e| ProjectError::new(path.to_path_buf(), ProjectErrorKind::Io(e)))?;
-        if metadata.len() > limit {
-            return Err(ProjectError::new(
-                path.to_path_buf(),
-                ProjectErrorKind::FileTooLarge {
-                    size: metadata.len(),
-                    limit,
-                },
-            )
-            .into());
-        }
-
-        let mut content = String::new();
-        let mut taken = file.take(limit + 1);
-        taken
-            .read_to_string(&mut content)
-            .await
-            .map_err(|e| ProjectError::new(path.to_path_buf(), ProjectErrorKind::Io(e)))?;
-        if content.len() as u64 > limit {
-            return Err(ProjectError::new(
-                path.to_path_buf(),
-                ProjectErrorKind::FileTooLarge {
-                    size: content.len() as u64,
-                    limit,
-                },
-            )
-            .into());
-        }
-        Self::from_str_with_path(&content, path.to_path_buf())
+        let bytes = super::internal::read_capped(path).await?;
+        Self::from_toml_bytes_with_path(&bytes, path.to_path_buf())
     }
 
     fn from_str_with_path(s: &str, path: PathBuf) -> Result<Self, super::Error> {

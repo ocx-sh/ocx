@@ -3,7 +3,7 @@
 
 //! Pure assembly of OCI image manifests.
 
-use super::client::error::ClientError;
+use super::client::error::{ClientError, descriptor_size};
 
 /// Fluent assembler for [`crate::ImageManifest`]. No I/O, no network.
 ///
@@ -106,9 +106,7 @@ impl ManifestBuilder {
 
         let config_bytes_len = config.bytes.len();
         let config_digest = Algorithm::Sha256.hash(&config.bytes);
-        let config_size = i64::try_from(config_bytes_len).map_err(|_| {
-            ClientError::InvalidManifest(format!("config blob size {config_bytes_len} exceeds i64::MAX"))
-        })?;
+        let config_size = descriptor_size(config_bytes_len, "config blob")?;
 
         let manifest = crate::ImageManifest {
             media_type: Some(MEDIA_TYPE_OCI_IMAGE_MANIFEST.to_string()),

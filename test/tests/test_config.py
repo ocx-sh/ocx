@@ -22,18 +22,12 @@ import re
 import subprocess
 from pathlib import Path
 
+from src.helpers import write_home_config
 from src.runner import OcxRunner
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def write_home_config(ocx: OcxRunner, content: str) -> Path:
-    """Write content to $OCX_HOME/config.toml."""
-    path = Path(ocx.env["OCX_HOME"]) / "config.toml"
-    path.write_text(content)
-    return path
 
 
 def run_with_extra_env(

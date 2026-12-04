@@ -41,15 +41,6 @@ pub enum Implementation {
     CPython,
 }
 
-/// The os/arch facts a marker environment is derived from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlatformFacts {
-    /// The operating-system axis.
-    pub operating_system: TargetOperatingSystem,
-    /// The CPU-architecture axis.
-    pub architecture: TargetArchitecture,
-}
-
 /// A variant: a bounded set of platform-fact constraints, never a free-form tag regex.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VariantConstraints {
@@ -129,9 +120,9 @@ pub struct MarkerEnvironment {
     pub platform_python_implementation: String,
 }
 
-/// Derives the PEP 508 [`MarkerEnvironment`] for a target from its facts and interpreter pin.
-pub fn marker_environment(facts: &PlatformFacts, interpreter: &InterpreterPin) -> MarkerEnvironment {
-    let os = facts.operating_system;
+/// Derives the PEP 508 [`MarkerEnvironment`] for a target from its platform and interpreter pin.
+pub fn marker_environment(platform: &TargetPlatform, interpreter: &InterpreterPin) -> MarkerEnvironment {
+    let os = platform.operating_system;
     let (sys_platform, platform_system, os_name) = match os {
         TargetOperatingSystem::Linux => ("linux", "Linux", "posix"),
         TargetOperatingSystem::Darwin => ("darwin", "Darwin", "posix"),
@@ -144,7 +135,7 @@ pub fn marker_environment(facts: &PlatformFacts, interpreter: &InterpreterPin) -
         python_version: interpreter.python_version.clone(),
         python_full_version: interpreter.python_full_version.clone(),
         sys_platform: sys_platform.to_string(),
-        platform_machine: platform_machine(os, facts.architecture).to_string(),
+        platform_machine: platform_machine(os, platform.architecture).to_string(),
         platform_system: platform_system.to_string(),
         os_name: os_name.to_string(),
         implementation_name: implementation_name.to_string(),
@@ -205,11 +196,11 @@ mod tests {
 
     #[test]
     fn marker_env_cpython_312_linux_x86_64() {
-        let facts = PlatformFacts {
+        let platform = TargetPlatform {
             operating_system: TargetOperatingSystem::Linux,
             architecture: TargetArchitecture::Amd64,
         };
-        let env = marker_environment(&facts, &cpython("3.12", "3.12.1", "cp312"));
+        let env = marker_environment(&platform, &cpython("3.12", "3.12.1", "cp312"));
         assert_eq!(env.python_version, "3.12");
         assert_eq!(env.python_full_version, "3.12.1");
         assert_eq!(env.sys_platform, "linux");
@@ -231,18 +222,18 @@ mod tests {
             (TargetOperatingSystem::Windows, TargetArchitecture::Arm64, "ARM64"),
         ];
         for (os, arch, expected) in cases {
-            let facts = PlatformFacts {
+            let platform = TargetPlatform {
                 operating_system: os,
                 architecture: arch,
             };
-            let env = marker_environment(&facts, &cpython("3.13", "3.13.0", "cp313"));
+            let env = marker_environment(&platform, &cpython("3.13", "3.13.0", "cp313"));
             assert_eq!(env.platform_machine, expected, "platform_machine for {os:?}/{arch:?}");
         }
     }
 
     #[test]
     fn marker_env_windows_and_darwin_os_axis() {
-        let win = PlatformFacts {
+        let win = TargetPlatform {
             operating_system: TargetOperatingSystem::Windows,
             architecture: TargetArchitecture::Amd64,
         };
@@ -256,7 +247,7 @@ mod tests {
             ("win32", "Windows", "nt")
         );
 
-        let mac = PlatformFacts {
+        let mac = TargetPlatform {
             operating_system: TargetOperatingSystem::Darwin,
             architecture: TargetArchitecture::Arm64,
         };

@@ -462,7 +462,7 @@ pub fn proxy_rules() -> Arc<ProxyRules> {
 }
 
 /// `localhost` and `*.localhost` are loopback by definition (RFC 6761 §6.3).
-fn is_loopback_name(name: &str) -> bool {
+pub fn is_loopback_name(name: &str) -> bool {
     let name = name.strip_suffix('.').unwrap_or(name).to_ascii_lowercase();
     name == "localhost" || name.ends_with(".localhost")
 }

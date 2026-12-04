@@ -21,6 +21,7 @@ from uuid import uuid4
 
 import pytest
 
+from src.registry import fetch_platform_manifest_digest
 from src.runner import OcxRunner, PackageInfo, current_platform, registry_dir
 
 # ---------------------------------------------------------------------------
@@ -414,7 +415,35 @@ def inspect_names(payload: dict) -> list[str]:
 def write_ocx_toml(project_dir: Path, body: str) -> Path:
     """Write ``body`` to ``project_dir/ocx.toml`` and return the file's path."""
     path = project_dir / "ocx.toml"
-    path.write_text(body)
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
+def dep_entry(
+    ocx: OcxRunner,
+    pkg: PackageInfo,
+    *,
+    visibility: str | None = None,
+    name: str | None = None,
+) -> dict:
+    """Build a dependency descriptor from a published PackageInfo.
+
+    ``visibility`` and ``name`` are added to the entry only when given.
+    """
+    digest = fetch_platform_manifest_digest(ocx.registry, pkg.repo, pkg.tag)
+    entry: dict = {"identifier": f"{pkg.fq}@{digest}"}
+    if visibility is not None:
+        entry["visibility"] = visibility
+    if name is not None:
+        entry["name"] = name
+    return entry
+
+
+def write_home_config(ocx: OcxRunner, content: str) -> Path:
+    """Write ``$OCX_HOME/config.toml`` — the machine tier — and return its path."""
+    path = Path(ocx.env["OCX_HOME"]) / "config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
     return path
 
 

@@ -17,12 +17,12 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use flate2::bufread::ZlibDecoder;
 
-use super::header;
 use super::types::{
     AppliedValue, ExecState, HeaderView, Inherited, MAJOR, MAX_ENCODED, MAX_INFLATED, MAX_INHERITED_SCOPES,
     MAX_RECORDED_TIERS, MAX_RECORDS, Narrowing, Pinned, PinnedTier, Policy, ReplayValue, Scope, Selection, Truncation,
     UnreadableReason, ValueKind,
 };
+use super::{header, is_never_constant};
 
 /// Longest group name a project accepts (`ocx_package::metadata::slug::SLUG_MAX_LEN`).
 const GROUP_NAME_MAX_LEN: usize = 64;
@@ -224,7 +224,7 @@ fn validate_pinned(pinned: &Pinned) -> Result<(), UnreadableReason> {
     if !pinned.groups.iter().all(|group| is_group_name(group)) {
         return Err(invalid("selection.pinned.groups"));
     }
-    if !is_hex(&pinned.invocation_digest, 64) {
+    if !ocx_util::string_ext::is_hex(&pinned.invocation_digest, 64) {
         return Err(invalid("selection.pinned.invocation_digest"));
     }
     Ok(())
@@ -238,7 +238,7 @@ fn validate_session(state: &ExecState) -> Result<(), UnreadableReason> {
         if !hint.dir.is_absolute() {
             return Err(invalid("session.project.dir"));
         }
-        if !is_hex(&hint.key, 16) {
+        if !ocx_util::string_ext::is_hex(&hint.key, 16) {
             return Err(invalid("session.project.key"));
         }
     }
@@ -388,12 +388,9 @@ fn is_records_filename(name: &str) -> bool {
     !matches!(name, "." | "..") && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\'))
 }
 
-fn is_hex(text: &str, len: usize) -> bool {
-    text.len() == len && text.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
 fn is_sha256_digest(text: &str) -> bool {
-    text.strip_prefix("sha256:").is_some_and(|hex| is_hex(hex, 64))
+    text.strip_prefix("sha256:")
+        .is_some_and(|hex| ocx_util::string_ext::is_hex(hex, 64))
 }
 
 /// A project group name: `[A-Za-z0-9][A-Za-z0-9._-]*`, at most 64 bytes.
@@ -402,19 +399,6 @@ fn is_group_name(name: &str) -> bool {
     name.len() <= GROUP_NAME_MAX_LEN
         && bytes.next().is_some_and(|b| b.is_ascii_alphanumeric())
         && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-}
-
-/// `PATH` and `PATHEXT` are never constants; keys fold ASCII case on Windows.
-fn is_never_constant(key: &str) -> bool {
-    ["PATH", "PATHEXT"].iter().any(|reserved| key_eq(key, reserved))
-}
-
-fn key_eq(left: &str, right: &str) -> bool {
-    if cfg!(windows) {
-        left.eq_ignore_ascii_case(right)
-    } else {
-        left == right
-    }
 }
 
 #[cfg(test)]

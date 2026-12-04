@@ -312,9 +312,7 @@ impl CatalogCheck {
                 Ok(record) => Some(record.expires_high_water),
                 Err(error) => unreadable(&error),
             },
-            Err(ocx_util::fs::BoundedReadError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
-                None
-            }
+            Err(error) if error.is_not_found() => None,
             Err(error) => unreadable(&error),
         };
         if let Some(recorded) = recorded.filter(|recorded| *recorded > served) {

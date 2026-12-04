@@ -544,45 +544,13 @@ impl ProjectLock {
 
     /// Load from `path`; a missing file is an error (see [`Self::from_path`]).
     pub async fn load(path: &Path) -> Result<Self, super::Error> {
-        use tokio::io::AsyncReadExt;
-        let limit = super::internal::FILE_SIZE_LIMIT_BYTES;
-
-        let file = tokio::fs::File::open(path)
-            .await
-            .map_err(|e| ProjectError::new(path.to_path_buf(), ProjectErrorKind::Io(e)))?;
-        // `metadata.len()` fast-paths oversized files; the bounded `take` guards
-        // procfs and pipes, whose metadata reports 0.
-        let metadata = file
-            .metadata()
-            .await
-            .map_err(|e| ProjectError::new(path.to_path_buf(), ProjectErrorKind::Io(e)))?;
-        if metadata.len() > limit {
-            return Err(ProjectError::new(
+        let bytes = super::internal::read_capped(path).await?;
+        let content = String::from_utf8(bytes).map_err(|e| {
+            ProjectError::new(
                 path.to_path_buf(),
-                ProjectErrorKind::FileTooLarge {
-                    size: metadata.len(),
-                    limit,
-                },
+                ProjectErrorKind::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
             )
-            .into());
-        }
-
-        let mut content = String::new();
-        let mut taken = file.take(limit + 1);
-        taken
-            .read_to_string(&mut content)
-            .await
-            .map_err(|e| ProjectError::new(path.to_path_buf(), ProjectErrorKind::Io(e)))?;
-        if content.len() as u64 > limit {
-            return Err(ProjectError::new(
-                path.to_path_buf(),
-                ProjectErrorKind::FileTooLarge {
-                    size: content.len() as u64,
-                    limit,
-                },
-            )
-            .into());
-        }
+        })?;
         Self::from_str_with_path(&content, path.to_path_buf())
     }
 

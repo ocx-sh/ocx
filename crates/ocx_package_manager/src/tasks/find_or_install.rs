@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-use tokio::task::JoinSet;
-
-use crate::{concurrency::Concurrency, error::PackageError, error::PackageErrorKind};
+use crate::{concurrency::Concurrency, error::PackageErrorKind};
 use ocx_package::install_info::InstallInfo;
 
 use super::super::PackageManager;
@@ -62,33 +60,16 @@ impl PackageManager {
         platform: ocx_oci::Platform,
         concurrency: Concurrency,
     ) -> Result<Vec<FoundPackage>, crate::error::Error> {
-        if packages.is_empty() {
-            return Ok(Vec::new());
-        }
-        if packages.len() == 1 {
-            let found = self
-                .find_or_install(&packages[0], platform)
-                .await
-                .map_err(|kind| crate::error::Error::FindFailed(vec![PackageError::new(packages[0].clone(), kind)]))?;
-            return Ok(vec![found]);
-        }
-
-        let semaphore = concurrency.semaphore();
-        let mut tasks: JoinSet<(ocx_oci::PackageRef, Result<FoundPackage, PackageErrorKind>)> = JoinSet::new();
-
-        for package in packages {
-            let mgr = self.clone();
-            let pkg = package.clone();
-            let plat = platform.clone();
-            let sem = semaphore.clone();
-
-            tasks.spawn(async move {
-                let _permit = super::super::concurrency::acquire_permit(&sem).await;
-                let result = mgr.find_or_install(&pkg, plat).await;
-                (pkg, result)
-            });
-        }
-
-        super::common::drain_package_tasks(packages, tasks, crate::error::Error::FindFailed).await
+        super::common::fan_out(
+            packages,
+            concurrency.semaphore(),
+            crate::error::Error::FindFailed,
+            |package| {
+                let mgr = self.clone();
+                let platform = platform.clone();
+                async move { mgr.find_or_install(&package, platform).await }
+            },
+        )
+        .await
     }
 }

@@ -6,31 +6,16 @@
 use std::path::{Path, PathBuf};
 
 /// Failure modes of [`same_filesystem`].
-#[derive(Debug, ocx_exit::Classify)]
+#[derive(Debug, thiserror::Error, ocx_exit::Classify)]
 pub enum SameFilesystemError {
     /// I/O failure resolving an existing ancestor of one of the inputs.
+    #[error("I/O error checking filesystem for '{}': {source}", path.display())]
     #[exit(
         IoError,
         slug = "same_filesystem_check_failed",
         summary = "Probing whether two paths share a filesystem failed"
     )]
     Io { path: PathBuf, source: std::io::Error },
-}
-
-impl std::fmt::Display for SameFilesystemError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Io { path, source } => write!(f, "I/O error checking filesystem for '{}': {source}", path.display(),),
-        }
-    }
-}
-
-impl std::error::Error for SameFilesystemError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Io { source, .. } => Some(source),
-        }
-    }
 }
 
 /// Whether `a` and `b` share a filesystem; a path that does not exist yet is keyed off its nearest existing ancestor.

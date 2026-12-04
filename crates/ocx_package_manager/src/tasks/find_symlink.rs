@@ -111,23 +111,7 @@ impl PackageManager {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use crate::PackageManager;
-    use ocx_index::{ChainMode, Index, IndexStore, LocalConfig, LocalIndex};
-    use ocx_store::{file_structure::FileStructure, file_structure::write_digest_file};
-
-    /// Build a minimal offline [`PackageManager`] rooted at `ocx_home`.
-    ///
-    /// Mirrors `make_offline_manager` from `tasks/update_check.rs`.
-    fn make_offline_manager(ocx_home: &Path) -> PackageManager {
-        let fs = FileStructure::with_root(ocx_home.to_path_buf());
-        let local_index = LocalIndex::new(LocalConfig {
-            index_store: IndexStore::new(ocx_home.join("index")),
-        });
-        let index = Index::from_chained(local_index, vec![], ChainMode::Offline);
-        PackageManager::new(fs, index, None, "ocx.sh")
-    }
+    use ocx_store::file_structure::write_digest_file;
 
     // ── installed_current_digest: absent `current` symlink ───────────────────
 
@@ -137,7 +121,7 @@ mod tests {
     #[tokio::test]
     async fn installed_current_digest_absent_symlink_returns_none() {
         let tmp = tempfile::tempdir().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "ocx.sh");
         let identifier = ocx_oci::PackageRef::new_registry("ocx/cli", ocx_oci::OCX_SH_REGISTRY);
 
         // No symlink created; `current` path does not exist.
@@ -152,7 +136,7 @@ mod tests {
     #[tokio::test]
     async fn installed_current_digest_healthy_install_returns_digest() {
         let tmp = tempfile::tempdir().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "ocx.sh");
         let identifier = ocx_oci::PackageRef::new_registry("ocx/cli", ocx_oci::OCX_SH_REGISTRY);
 
         // Build a fake package root directory with a `digest` file.
@@ -186,7 +170,7 @@ mod tests {
     #[tokio::test]
     async fn installed_current_digest_dangling_symlink_returns_none() {
         let tmp = tempfile::tempdir().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "ocx.sh");
         let identifier = ocx_oci::PackageRef::new_registry("ocx/cli", ocx_oci::OCX_SH_REGISTRY);
 
         // Create a `current` symlink pointing at a directory that does not exist.
@@ -208,7 +192,7 @@ mod tests {
     #[tokio::test]
     async fn installed_current_digest_malformed_digest_file_returns_none() {
         let tmp = tempfile::tempdir().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "ocx.sh");
         let identifier = ocx_oci::PackageRef::new_registry("ocx/cli", ocx_oci::OCX_SH_REGISTRY);
 
         let package_root = tmp.path().join("packages").join("malformed_pkg");
@@ -231,7 +215,7 @@ mod tests {
     #[tokio::test]
     async fn find_symlink_path_outside_store_is_not_found() {
         let tmp = tempfile::tempdir().unwrap();
-        let manager = make_offline_manager(&tmp.path().join("home"));
+        let manager = crate::test_support::offline_manager(&tmp.path().join("home"), "ocx.sh");
         let outside = tmp.path().join("outside");
         std::fs::create_dir_all(&outside).unwrap();
         let source = crate::composer::LinkSource::Path(outside);

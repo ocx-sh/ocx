@@ -93,9 +93,7 @@ pub fn read_marker(dir: &Path) -> Result<Option<ExportMarker>, ExportMarkerError
     };
     let bytes = match ocx_util::fs::read_bounded(&path, MARKER_CAP) {
         Ok(bytes) => bytes,
-        Err(ocx_util::fs::BoundedReadError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(None);
-        }
+        Err(error) if error.is_not_found() => return Ok(None),
         Err(ocx_util::fs::BoundedReadError::Io { source, .. }) => {
             return Err(LookupError::Io { path, source }.into());
         }

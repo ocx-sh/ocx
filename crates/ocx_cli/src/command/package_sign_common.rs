@@ -470,19 +470,29 @@ pub(super) fn rounds_need_trust_root(rounds: &[Round]) -> bool {
 ///
 /// A policy-mode run judges each entry against its own instance's root, one pass per instance.
 pub(super) fn round_instances(rounds: &[Round], selected: &SigstoreAuthority) -> Vec<SigstoreAuthority> {
-    let named: std::collections::BTreeSet<SigstoreAuthority> = rounds
-        .iter()
-        .flat_map(|round| &round.policies)
-        .flat_map(|policy| &policy.backends)
-        .filter_map(|backend| match backend {
-            ocx_trust::PolicyBackend::Keyless(keyless) => Some(keyless.instance.clone()),
-            ocx_trust::PolicyBackend::Key(_) => None,
-        })
-        .collect();
+    let named = ocx_trust::keyless_instances(rounds.iter().flat_map(|round| &round.policies));
     if named.is_empty() {
         vec![selected.clone()]
     } else {
-        named.into_iter().collect()
+        named.into_iter().cloned().collect()
+    }
+}
+
+/// The Rekor endpoint and trust-root override of one pass: the flag and the variable override the selected
+/// instance only, every other instance resolves its own endpoint.
+pub(super) fn pass_endpoint<'a>(
+    context: &crate::app::Context,
+    identifier: &ocx_oci::PackageRef,
+    pass_instance: &SigstoreAuthority,
+    selected: &SigstoreAuthority,
+    rekor_url: &Url,
+    selected_override: Option<&'a Path>,
+) -> anyhow::Result<(Url, Option<&'a Path>)> {
+    if pass_instance == selected {
+        Ok((rekor_url.clone(), selected_override))
+    } else {
+        let endpoint = resolve_rekor_endpoint(context.config_trust_sigstore(), identifier, None, pass_instance)?;
+        Ok((endpoint, None))
     }
 }
 

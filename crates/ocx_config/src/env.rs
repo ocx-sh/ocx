@@ -345,7 +345,7 @@ fn command_is_path(command: &OsStr) -> bool {
 }
 
 /// `Ok(())` when the candidate can be executed, else `Err(mode)` with its permission bits.
-// ponytail: duplicated 3-line POSIX bit test; sharing would invert env→package layering
+// ponytail: 3-line POSIX bit test kept local: the verdict also needs the raw mode for `Err`
 #[cfg(unix)]
 fn executable_verdict(metadata: &std::fs::Metadata) -> Result<(), u32> {
     use std::os::unix::fs::PermissionsExt;
@@ -1125,7 +1125,6 @@ mod tests {
     /// line, exactly where a real generated trampoline puts it.
     #[cfg(unix)]
     fn write_trampoline(dir: &std::path::Path, name: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.join(name);
         std::fs::write(
             &path,
@@ -1141,7 +1140,7 @@ mod tests {
             ),
         )
         .unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        ocx_test_support::fs::make_executable(&path);
         path
     }
 
@@ -1927,7 +1926,6 @@ mod tests {
     #[test]
     fn a_toolchain_record_in_a_non_utf8_directory_is_refused() {
         use std::os::unix::ffi::OsStrExt;
-        use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join(std::ffi::OsStr::from_bytes(b"bin-\xff"));
         // macOS APFS refuses a name that is not UTF-8; only that refusal skips, any other error fails.
@@ -1939,7 +1937,7 @@ mod tests {
             result => result.unwrap(),
         }
         let tool = write_record(&dir, "tool", "");
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        ocx_test_support::fs::make_executable(&tool);
         write_record(&dir, "tool.launch", r#"{"kind":"toolchain","schema_version":1}"#);
 
         let mut env = Env::clean();

@@ -75,7 +75,7 @@ pub fn is_internal_namespace(tag: &str) -> bool {
 pub fn parse_keep(value: &str, separator: char) -> Option<(Algorithm, &str)> {
     Algorithm::ALL.iter().find_map(|algorithm| {
         let hex = value.strip_prefix(algorithm.prefix())?.strip_prefix(separator)?;
-        (hex.len() == algorithm.hex_len() && hex.chars().all(|c| c.is_ascii_hexdigit())).then_some((*algorithm, hex))
+        ocx_util::string_ext::is_hex(hex, algorithm.hex_len()).then_some((*algorithm, hex))
     })
 }
 

@@ -50,31 +50,49 @@ impl Algorithm {
 
     /// Streams the file at `path` through this algorithm on a blocking thread, without loading it into memory.
     pub async fn hash_file(self, path: &std::path::Path) -> std::io::Result<Digest> {
-        let hex = match self {
-            Self::Sha256 => hash_file_hex::<sha2::Sha256>(path.to_path_buf()).await?,
-            Self::Sha384 => hash_file_hex::<sha2::Sha384>(path.to_path_buf()).await?,
-            Self::Sha512 => hash_file_hex::<sha2::Sha512>(path.to_path_buf()).await?,
-        };
-        Ok(match self {
-            Self::Sha256 => Digest::Sha256(hex),
-            Self::Sha384 => Digest::Sha384(hex),
-            Self::Sha512 => Digest::Sha512(hex),
-        })
+        let (_, digest) = hash_file_blocking(self, path.to_path_buf(), false).await?;
+        Ok(digest)
     }
 
     /// Reads a file into memory and hashes it in a single disk pass, returning `(bytes, digest)`.
     pub async fn hash_file_read(self, path: &std::path::Path) -> std::io::Result<(Vec<u8>, Digest)> {
-        let (bytes, hex) = match self {
-            Self::Sha256 => hash_file_read_hex::<sha2::Sha256>(path.to_path_buf()).await?,
-            Self::Sha384 => hash_file_read_hex::<sha2::Sha384>(path.to_path_buf()).await?,
-            Self::Sha512 => hash_file_read_hex::<sha2::Sha512>(path.to_path_buf()).await?,
-        };
-        let digest = match self {
-            Self::Sha256 => Digest::Sha256(hex),
-            Self::Sha384 => Digest::Sha384(hex),
-            Self::Sha512 => Digest::Sha512(hex),
-        };
-        Ok((bytes, digest))
+        hash_file_blocking(self, path.to_path_buf(), true).await
+    }
+}
+
+/// A running hash in one of the OCI digest algorithms, chosen at runtime.
+pub(crate) enum DigestHasher {
+    Sha256(sha2::Sha256),
+    Sha384(sha2::Sha384),
+    Sha512(sha2::Sha512),
+}
+
+impl DigestHasher {
+    pub(crate) fn new(algorithm: Algorithm) -> Self {
+        use sha2::Digest as _;
+        match algorithm {
+            Algorithm::Sha256 => Self::Sha256(sha2::Sha256::new()),
+            Algorithm::Sha384 => Self::Sha384(sha2::Sha384::new()),
+            Algorithm::Sha512 => Self::Sha512(sha2::Sha512::new()),
+        }
+    }
+
+    pub(crate) fn update(&mut self, bytes: &[u8]) {
+        use sha2::Digest as _;
+        match self {
+            Self::Sha256(h) => h.update(bytes),
+            Self::Sha384(h) => h.update(bytes),
+            Self::Sha512(h) => h.update(bytes),
+        }
+    }
+
+    pub(crate) fn finalize(self) -> Digest {
+        use sha2::Digest as _;
+        match self {
+            Self::Sha256(h) => Digest::Sha256(hex::encode(h.finalize())),
+            Self::Sha384(h) => Digest::Sha384(hex::encode(h.finalize())),
+            Self::Sha512(h) => Digest::Sha512(hex::encode(h.finalize())),
+        }
     }
 }
 
@@ -126,59 +144,41 @@ impl Digest {
     }
 }
 
-/// Streams a file through a `sha2::Digest` hasher in 64 KiB chunks on a blocking thread, returning lowercase hex.
-async fn hash_file_hex<H>(path: std::path::PathBuf) -> std::io::Result<String>
-where
-    H: sha2::Digest + Send + 'static,
-    sha2::digest::Output<H>: AsRef<[u8]>,
-{
+/// Streams a file through a [`DigestHasher`] in 64 KiB chunks on a blocking thread.
+///
+/// With `capture` the file bytes come back too (the whole file is held in memory); otherwise the `Vec` is empty.
+async fn hash_file_blocking(
+    algorithm: Algorithm,
+    path: std::path::PathBuf,
+    capture: bool,
+) -> std::io::Result<(Vec<u8>, Digest)> {
     tokio::task::spawn_blocking(move || {
         use std::io::Read;
 
         let mut file = std::fs::File::open(&path)?;
-        let mut hasher = H::new();
+        let mut bytes = Vec::new();
+        if capture {
+            // Callers must pre-cap the size: the whole file is held in memory.
+            let expected_len = file
+                .metadata()
+                .ok()
+                .and_then(|m| usize::try_from(m.len()).ok())
+                .unwrap_or(0);
+            bytes.reserve(expected_len);
+        }
+        let mut hasher = DigestHasher::new(algorithm);
         let mut buf = vec![0u8; 64 * 1024];
         loop {
             let n = file.read(&mut buf)?;
             if n == 0 {
                 break;
             }
-            sha2::Digest::update(&mut hasher, &buf[..n]);
-        }
-        Ok(hex::encode(hasher.finalize()))
-    })
-    .await
-    .map_err(std::io::Error::other)?
-}
-
-/// Like [`hash_file_hex`], but also returns the file bytes.
-async fn hash_file_read_hex<H>(path: std::path::PathBuf) -> std::io::Result<(Vec<u8>, String)>
-where
-    H: sha2::Digest + Send + 'static,
-    sha2::digest::Output<H>: AsRef<[u8]>,
-{
-    tokio::task::spawn_blocking(move || {
-        use std::io::Read;
-
-        let mut file = std::fs::File::open(&path)?;
-        // Callers must pre-cap the size: the whole file is held in memory.
-        let expected_len = file
-            .metadata()
-            .ok()
-            .and_then(|m| usize::try_from(m.len()).ok())
-            .unwrap_or(0);
-        let mut bytes = Vec::with_capacity(expected_len);
-        let mut hasher = H::new();
-        let mut buf = vec![0u8; 64 * 1024];
-        loop {
-            let n = file.read(&mut buf)?;
-            if n == 0 {
-                break;
+            hasher.update(&buf[..n]);
+            if capture {
+                bytes.extend_from_slice(&buf[..n]);
             }
-            sha2::Digest::update(&mut hasher, &buf[..n]);
-            bytes.extend_from_slice(&buf[..n]);
         }
-        Ok((bytes, hex::encode(hasher.finalize())))
+        Ok((bytes, hasher.finalize()))
     })
     .await
     .map_err(std::io::Error::other)?
@@ -200,7 +200,7 @@ impl TryFrom<&str> for Digest {
     fn try_from(value: &str) -> Result<Self, Self::Error> {
         for algorithm in Algorithm::ALL {
             if let Some(hex) = value.strip_prefix(algorithm.prefix()).and_then(|s| s.strip_prefix(':')) {
-                if hex.len() != algorithm.hex_len() || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                if !ocx_util::string_ext::is_hex(hex, algorithm.hex_len()) {
                     return Err(DigestError::Invalid(value.to_owned()));
                 }
                 let hex = hex.to_ascii_lowercase();

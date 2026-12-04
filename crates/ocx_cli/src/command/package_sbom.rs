@@ -299,17 +299,14 @@ impl PackageSbom {
         let selected_override = package_sign_common::selected_trust_root_override(self.trusted_root.as_deref());
         let mut first_refusal = None;
         for pass_instance in instances {
-            let (pass_rekor, pass_override) = if pass_instance == instance {
-                (rekor_url.clone(), selected_override.as_deref())
-            } else {
-                let endpoint = package_sign_common::resolve_rekor_endpoint(
-                    context.config_trust_sigstore(),
-                    identifier,
-                    None,
-                    &pass_instance,
-                )?;
-                (endpoint, None)
-            };
+            let (pass_rekor, pass_override) = package_sign_common::pass_endpoint(
+                context,
+                identifier,
+                &pass_instance,
+                &instance,
+                &rekor_url,
+                selected_override.as_deref(),
+            )?;
             // `TrustRoot::default()` has no anchors, so leaked into a signed pass it fails closed (`NoCtLogKey`).
             let (trust_root, transparency) = match verification {
                 VerificationMode::Permissive => (TrustRoot::default(), Transparency::Verify),

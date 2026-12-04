@@ -31,7 +31,8 @@ pub use same_dir::same_dir;
 pub use same_filesystem::{SameFilesystemError, same_filesystem};
 pub use scoped_lock::{lock_scoped, lock_scoped_blocking};
 pub use symlink_walk::{SymlinkWalkError, refuse_if_symlink_in_path, refuse_if_symlink_in_path_sync};
-pub use user_file::{NewFileMode, UserFileRefusal, replace_user_file, resolve_user_file, user_file_refusal};
+pub(crate) use user_file::parent_dir;
+pub use user_file::{NewFileMode, UserFileRefusal, replace_user_file, resolve_user_file, stage, user_file_refusal};
 
 use crate::error::FileError;
 
@@ -272,6 +273,24 @@ fn persist_with_retry<Published>(
     }
 }
 
+/// Creates a temp file in `dir` with open mode `mode` on Unix; `mode` is ignored elsewhere.
+///
+/// The open mode is clipped by the umask.
+pub(crate) fn temp_file_in(dir: &std::path::Path, mode: u32) -> std::io::Result<tempfile::NamedTempFile> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(mode))
+            .tempfile_in(dir)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = mode;
+        tempfile::NamedTempFile::new_in(dir)
+    }
+}
+
 /// Atomically write `bytes` to `target` as a private file (`0o600` on Unix); `target`'s parent must exist. Blocking.
 ///
 /// For ocx-owned paths only; a file the user owns takes [`replace_user_file`].
@@ -286,15 +305,7 @@ pub fn write_private_file_atomic(target: &std::path::Path, bytes: &[u8]) -> std:
         .parent()
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "target path has no parent"))?;
 
-    #[cfg(unix)]
-    let mut tmp = {
-        use std::os::unix::fs::PermissionsExt as _;
-        tempfile::Builder::new()
-            .permissions(std::fs::Permissions::from_mode(0o600))
-            .tempfile_in(dir)?
-    };
-    #[cfg(not(unix))]
-    let mut tmp = tempfile::Builder::new().tempfile_in(dir)?;
+    let mut tmp = temp_file_in(dir, 0o600)?;
 
     tmp.write_all(bytes)?;
     persist_temp_file(tmp, target)

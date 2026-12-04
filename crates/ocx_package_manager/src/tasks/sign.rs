@@ -142,8 +142,35 @@ impl PackageManager {
         tags: &[String],
         opts: &SignOptions,
     ) -> Vec<SweptTag<SignReport>> {
-        // Subject digest -> the tag whose run signed it.
-        let mut signed: HashMap<ocx_oci::Digest, String> = HashMap::new();
+        self.sweep_tags(
+            "signed",
+            "a signature",
+            package,
+            tags,
+            async |identifier, resolved, signer| {
+                sign_with(self, identifier, None, opts.clone(), Some(resolved), signer).await
+            },
+        )
+        .await
+    }
+
+    /// The sweep both `sign_tags` and `attest_tags` run: resolve each tag once, skip bare manifests and
+    /// tags naming an index an earlier run already covered, and run `act` on the rest with the shared
+    /// signer slot. `verb` and `noun` ("signed", "a signature") word the covered-tag warning.
+    pub(super) async fn sweep_tags<R>(
+        &self,
+        verb: &str,
+        noun: &str,
+        package: &ocx_oci::PackageRef,
+        tags: &[String],
+        mut act: impl AsyncFnMut(
+            &ocx_oci::PackageRef,
+            &(ocx_oci::Digest, ocx_oci::Manifest),
+            &mut Option<Box<dyn Signer>>,
+        ) -> Result<R, PackageError>,
+    ) -> Vec<SweptTag<R>> {
+        // Subject digest -> the tag whose run completed it.
+        let mut done: HashMap<ocx_oci::Digest, String> = HashMap::new();
         let mut signer = None;
         let mut swept = Vec::with_capacity(tags.len());
         for tag in tags {
@@ -154,23 +181,21 @@ impl PackageManager {
                     log::warn!("Skipping '{identifier}': it resolves to a single manifest, which push already signed.");
                     SweptOutcome::SkippedBareManifest
                 }
-                Ok(Some(resolved)) => match signed.get(&resolved.0).cloned() {
+                Ok(Some(resolved)) => match done.get(&resolved.0).cloned() {
                     Some(first) => {
                         log::warn!(
-                            "Skipping '{identifier}': it names the index tag '{first}' was already signed as; \
-                             a signature is a referrer of the subject digest, so one covers both."
+                            "Skipping '{identifier}': it names the index tag '{first}' was already {verb} as; \
+                             {noun} is a referrer of the subject digest, so one covers both."
                         );
                         SweptOutcome::CoveredBy(first)
                     }
-                    None => {
-                        match sign_with(self, &identifier, None, opts.clone(), Some(&resolved), &mut signer).await {
-                            Ok(report) => {
-                                signed.insert(resolved.0.clone(), tag.clone());
-                                SweptOutcome::Done(report)
-                            }
-                            Err(error) => SweptOutcome::Failed(Box::new(error)),
+                    None => match act(&identifier, &resolved, &mut signer).await {
+                        Ok(report) => {
+                            done.insert(resolved.0.clone(), tag.clone());
+                            SweptOutcome::Done(report)
                         }
-                    }
+                        Err(error) => SweptOutcome::Failed(Box::new(error)),
+                    },
                 },
             };
             swept.push(SweptTag {
@@ -319,7 +344,7 @@ fn build_signer_blocking(
 
 /// Wrap a [`SignError`] in a [`PackageError`] tagged with `identifier`,
 /// preserving the sign exit code through `PackageErrorKind::Internal`.
-fn map_sign_error(identifier: ocx_oci::PackageRef, err: SignError) -> PackageError {
+pub(super) fn map_sign_error(identifier: ocx_oci::PackageRef, err: SignError) -> PackageError {
     PackageError::new(
         identifier,
         PackageErrorKind::Internal(crate::Error::Sign(Box::new(err))),

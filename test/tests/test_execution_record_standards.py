@@ -100,6 +100,7 @@ from src.helpers import (
 )
 from src.registry import fetch_platform_manifest_digest
 from src.runner import OcxRunner, PackageInfo
+from src.toolchain_fixtures import run_in
 from tests.test_execution_records import (
     BARE_SHA256,
     EXIT_SUCCESS,
@@ -108,7 +109,6 @@ from tests.test_execution_records import (
     _package_root,
     _project_with_tool,
     _root_entry,
-    _run_in,
     _sink,
 )
 
@@ -344,7 +344,7 @@ def test_project_tier_exec_with_dependency_closure_is_standards_compliant(
     project = _project_with_tool(ocx, tmp_path, root)
     sink = _sink(tmp_path, "standards-project-closure")
 
-    result = _run_in(ocx, project, "exec", "--records-dir", str(sink), "--", "hello")
+    result = run_in(ocx, project, "exec", "--records-dir", str(sink), "--", "hello")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx exec with a dependency closure must succeed; rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
@@ -432,11 +432,11 @@ def test_launcher_shim_frame_is_standards_compliant(
     project = tmp_path / "lazy-proj"
     project.mkdir()
     write_ocx_toml(project, f'lazy-mode = "always"\n\n[tools]\nhello = "{pkg.fq}"\n')
-    lock = _run_in(ocx, project, "lock", "--no-pull")
+    lock = run_in(ocx, project, "lock", "--no-pull")
     assert lock.returncode == EXIT_SUCCESS, (
         f"ocx lock --no-pull failed: rc={lock.returncode}\nstderr:\n{lock.stderr}"
     )
-    composed = _run_in(ocx, project, "--format", "json", "env")
+    composed = run_in(ocx, project, "--format", "json", "env")
     assert composed.returncode == EXIT_SUCCESS, f"ocx env failed:\n{composed.stderr}"
     shim_bin = assert_shim_dir_exists(ocx, pkg.repo, "the cold tool composes as a shim")
 

@@ -4,8 +4,7 @@ from pathlib import Path
 import pytest
 
 from src import OcxRunner, PackageInfo
-from src.helpers import make_package
-from src.registry import fetch_platform_manifest_digest
+from src.helpers import dep_entry, make_package
 
 # Basic offline find/exec behaviour (with and without cache purge) lives in
 # `test/scenarios/offline/*.sh`. This file covers offline assertions that
@@ -19,14 +18,6 @@ from src.registry import fetch_platform_manifest_digest
 
 def _push_leaf(ocx: OcxRunner, repo: str, tmp_path: Path, **kwargs) -> PackageInfo:
     return make_package(ocx, repo, "1.0.0", tmp_path, **kwargs)
-
-
-def _dep_entry(ocx: OcxRunner, pkg: PackageInfo, *, visibility: str | None = None) -> dict:
-    digest = fetch_platform_manifest_digest(ocx.registry, pkg.repo, pkg.tag)
-    entry: dict = {"identifier": f"{pkg.fq}@{digest}"}
-    if visibility is not None:
-        entry["visibility"] = visibility
-    return entry
 
 
 def _push_with_deps(
@@ -45,8 +36,8 @@ def test_env_offline_includes_transitive_dep_vars(
 ):
     """Install A->B->C (all exported) online, then offline env on A includes C's env vars."""
     c = _push_leaf(ocx, f"{unique_repo}_c", tmp_path)
-    b = _push_with_deps(ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[_dep_entry(ocx, c, visibility="public")])
-    a = _push_with_deps(ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[_dep_entry(ocx, b, visibility="public")])
+    b = _push_with_deps(ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[dep_entry(ocx, c, visibility="public")])
+    a = _push_with_deps(ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[dep_entry(ocx, b, visibility="public")])
 
     ocx.json("package", "install", "--select", a.short)
 
@@ -66,7 +57,7 @@ def test_exec_offline_with_transitive_deps(
     """Install A->B (exported) online, then offline exec on A sees B's env vars."""
     leaf = _push_leaf(ocx, f"{unique_repo}_leaf", tmp_path)
     app = _push_with_deps(
-        ocx, f"{unique_repo}_app", "1.0.0", tmp_path, deps=[_dep_entry(ocx, leaf, visibility="public")]
+        ocx, f"{unique_repo}_app", "1.0.0", tmp_path, deps=[dep_entry(ocx, leaf, visibility="public")]
     )
 
     ocx.json("package", "install", "--select", app.short)
@@ -86,8 +77,8 @@ def test_deps_offline_shows_transitive_tree(
 ):
     """Install A->B->C online, then offline deps shows full transitive tree."""
     c = _push_leaf(ocx, f"{unique_repo}_c", tmp_path)
-    b = _push_with_deps(ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[_dep_entry(ocx, c)])
-    a = _push_with_deps(ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[_dep_entry(ocx, b)])
+    b = _push_with_deps(ocx, f"{unique_repo}_b", "1.0.0", tmp_path, deps=[dep_entry(ocx, c)])
+    a = _push_with_deps(ocx, f"{unique_repo}_a", "1.0.0", tmp_path, deps=[dep_entry(ocx, b)])
 
     ocx.json("package", "install", "--select", a.short)
 
@@ -108,11 +99,11 @@ def test_deps_flat_offline_shows_topological_order(
     c = _push_leaf(ocx, f"{unique_repo}_c", tmp_path)
     b = _push_with_deps(
         ocx, f"{unique_repo}_b", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, c, visibility="public")],
+        deps=[dep_entry(ocx, c, visibility="public")],
     )
     a = _push_with_deps(
         ocx, f"{unique_repo}_a", "1.0.0", tmp_path,
-        deps=[_dep_entry(ocx, b, visibility="public")],
+        deps=[dep_entry(ocx, b, visibility="public")],
     )
 
     ocx.json("package", "install", "--select", a.short)

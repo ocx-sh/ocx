@@ -7,42 +7,10 @@ use std::io;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-use sha2::Digest as _;
 use tokio::io::AsyncRead;
 use tokio::io::ReadBuf;
 
-/// Running hasher for one of the OCI digest algorithms, chosen at runtime.
-enum DigestState {
-    Sha256(sha2::Sha256),
-    Sha384(sha2::Sha384),
-    Sha512(sha2::Sha512),
-}
-
-impl DigestState {
-    fn new(algorithm: crate::Algorithm) -> Self {
-        match algorithm {
-            crate::Algorithm::Sha256 => Self::Sha256(sha2::Sha256::new()),
-            crate::Algorithm::Sha384 => Self::Sha384(sha2::Sha384::new()),
-            crate::Algorithm::Sha512 => Self::Sha512(sha2::Sha512::new()),
-        }
-    }
-
-    fn update(&mut self, bytes: &[u8]) {
-        match self {
-            Self::Sha256(h) => sha2::Digest::update(h, bytes),
-            Self::Sha384(h) => sha2::Digest::update(h, bytes),
-            Self::Sha512(h) => sha2::Digest::update(h, bytes),
-        }
-    }
-
-    fn finalize(self) -> crate::Digest {
-        match self {
-            Self::Sha256(h) => crate::Digest::Sha256(hex::encode(h.finalize())),
-            Self::Sha384(h) => crate::Digest::Sha384(hex::encode(h.finalize())),
-            Self::Sha512(h) => crate::Digest::Sha512(hex::encode(h.finalize())),
-        }
-    }
-}
+use crate::digest::DigestHasher;
 
 /// An [`AsyncRead`] wrapper digesting every byte it successfully delivers.
 ///
@@ -60,7 +28,7 @@ impl DigestState {
 /// ```
 pub(crate) struct HashingAsyncReader<R> {
     inner: R,
-    state: DigestState,
+    state: DigestHasher,
     bytes_read: u64,
 }
 
@@ -69,7 +37,7 @@ impl<R: AsyncRead + Unpin> HashingAsyncReader<R> {
     pub fn new(inner: R, algorithm: crate::Algorithm) -> Self {
         Self {
             inner,
-            state: DigestState::new(algorithm),
+            state: DigestHasher::new(algorithm),
             bytes_read: 0,
         }
     }

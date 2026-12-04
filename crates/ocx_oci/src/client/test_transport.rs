@@ -531,12 +531,7 @@ impl OciTransport for StubTransport {
             });
         }
         let digest = Algorithm::Sha256.hash(manifest_bytes).to_string();
-        let size = i64::try_from(manifest_bytes.len()).map_err(|_| {
-            ClientError::InvalidManifest(format!(
-                "referrer manifest size {} exceeds i64::MAX",
-                manifest_bytes.len()
-            ))
-        })?;
+        let size = super::error::descriptor_size(manifest_bytes.len(), "referrer manifest")?;
         let descriptor = crate::Descriptor {
             media_type: media_type.to_string(),
             digest: digest.clone(),

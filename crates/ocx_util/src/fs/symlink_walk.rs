@@ -6,45 +6,26 @@
 use std::path::{Path, PathBuf};
 
 /// Failure mode of [`refuse_if_symlink_in_path`].
-#[derive(Debug, ocx_exit::Classify)]
+#[derive(Debug, thiserror::Error, ocx_exit::Classify)]
 pub enum SymlinkWalkError {
+    #[error(
+        "destination '{}' must not resolve through a symlink: '{}' is a symlink",
+        path.display(),
+        ancestor.display(),
+    )]
     #[exit(
         UsageError,
         slug = "destination_through_symlink",
         summary = "A destination path resolves through a symlink"
     )]
     Ancestor { path: PathBuf, ancestor: PathBuf },
+    #[error("I/O error checking path component '{}': {source}", path.display())]
     #[exit(
         IoError,
         slug = "symlink_walk_io",
         summary = "Inspecting a destination path component failed"
     )]
     Io { path: PathBuf, source: std::io::Error },
-}
-
-impl std::fmt::Display for SymlinkWalkError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Ancestor { path, ancestor } => write!(
-                f,
-                "destination '{}' must not resolve through a symlink: '{}' is a symlink",
-                path.display(),
-                ancestor.display(),
-            ),
-            Self::Io { path, source } => {
-                write!(f, "I/O error checking path component '{}': {source}", path.display())
-            }
-        }
-    }
-}
-
-impl std::error::Error for SymlinkWalkError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Ancestor { .. } => None,
-            Self::Io { source, .. } => Some(source),
-        }
-    }
 }
 
 /// Refuses when `path` itself or any existing ancestor below `boundary` is a symlink; missing ancestors pass.

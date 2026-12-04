@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from src.helpers import SIGSTORE_DIR, push_managed_config
+from src.helpers import SIGSTORE_DIR, push_managed_config, write_home_config
 from src.runner import OcxRunner
 
 pytestmark = pytest.mark.command("config_test")
@@ -30,14 +30,6 @@ _CA_PEM = (SIGSTORE_DIR / "keys" / "fulcio-ca.crt.pem").read_text()
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _write_home_config(ocx: OcxRunner, content: str) -> Path:
-    """Write ``$OCX_HOME/config.toml`` — the machine tier the candidate merges onto."""
-    path = Path(ocx.env["OCX_HOME"]) / "config.toml"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content)
-    return path
 
 
 def _write_candidate(tmp_path: Path, content: str, name: str = "candidate.toml") -> Path:
@@ -91,7 +83,7 @@ def test_config_test_writes_nothing(
     """
     home = Path(ocx.env["OCX_HOME"])
     snapshot_dir = home / "state" / "managed-config"
-    machine_config = _write_home_config(ocx, '[registry]\ndefault = "machine.example"\n')
+    machine_config = write_home_config(ocx, '[registry]\ndefault = "machine.example"\n')
     before = machine_config.read_text()
     candidate_text = '[registry]\ndefault = "corp.example.com"\n'
     candidate = _write_candidate(tmp_path, candidate_text)
@@ -134,7 +126,7 @@ _TYPO_CONFIG = '[registry]\ndefault = "machine.example"\ntimeuot = 30\n'
 
 
 def test_ordinary_command_stays_silent_about_an_unknown_config_key(ocx: OcxRunner) -> None:
-    _write_home_config(ocx, _TYPO_CONFIG)
+    write_home_config(ocx, _TYPO_CONFIG)
 
     result = ocx.run("about", check=False)
 

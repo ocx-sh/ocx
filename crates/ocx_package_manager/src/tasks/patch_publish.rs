@@ -133,21 +133,9 @@ impl PackageManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
     use tempfile::TempDir;
 
-    use ocx_index::{ChainMode, Index, LocalConfig, LocalIndex};
     use ocx_oci::client::test_transport::StubTransportData;
-    use ocx_store::file_structure::FileStructure;
-
-    fn make_offline_manager(ocx_home: &Path) -> PackageManager {
-        let fs = FileStructure::with_root(ocx_home.to_path_buf());
-        let local_index = LocalIndex::new(LocalConfig {
-            index_store: ocx_index::IndexStore::machine_local(&fs),
-        });
-        let index = Index::from_chained(local_index, vec![], ChainMode::Offline);
-        PackageManager::new(fs, index, None, "localhost:5000")
-    }
 
     fn valid_descriptor_bytes() -> Vec<u8> {
         serde_json::json!({
@@ -162,7 +150,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn publish_offline_returns_error() {
         let tmp = TempDir::new().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "localhost:5000");
         let patch_repo = PackageRef::new_registry("global", "patches.example.com");
 
         let result = manager
@@ -180,7 +168,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn publish_rejects_malformed_descriptor() {
         let tmp = TempDir::new().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "localhost:5000");
         let patch_repo = PackageRef::new_registry("global", "patches.example.com");
 
         let result = manager.publish_patch_descriptor(&patch_repo, b"not json {{{").await;

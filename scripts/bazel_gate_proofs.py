@@ -78,6 +78,8 @@ import re
 import sys
 from pathlib import Path
 
+from _selftest import make_expect
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # ---------------------------------------------------------------------------
@@ -1118,10 +1120,7 @@ def sample_drift_universe() -> tuple[dict[str, set[str]], dict[str, set[str]], d
 # ---------------------------------------------------------------------------
 
 
-def expect(condition: bool, problem: str) -> None:
-    """A loud exit — a bare `assert` vanishes under `python3 -O`."""
-    if not condition:
-        raise SystemExit(f"bazel gate proofs self-test: {problem}")
+expect = make_expect("bazel gate proofs self-test")
 
 
 def _presence_reader(path: Path) -> set[str]:

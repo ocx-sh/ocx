@@ -69,10 +69,8 @@ pub fn is_valid_cas_path(dir: &Path) -> bool {
     let remaining = tail[0];
 
     Algorithm::ALL.iter().any(|a| a.prefix() == algorithm)
-        && prefix.len() == CAS_SHARD_PREFIX_LEN
-        && prefix.bytes().all(|b| b.is_ascii_hexdigit())
-        && remaining.len() == CAS_SHARD_SUFFIX_LEN
-        && remaining.bytes().all(|b| b.is_ascii_hexdigit())
+        && ocx_util::string_ext::is_hex(prefix, CAS_SHARD_PREFIX_LEN)
+        && ocx_util::string_ext::is_hex(remaining, CAS_SHARD_SUFFIX_LEN)
 }
 
 #[cfg(test)]

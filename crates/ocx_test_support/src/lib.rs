@@ -8,6 +8,8 @@ pub mod boundary;
 pub mod data;
 #[cfg(unix)]
 pub mod fifo;
+#[cfg(unix)]
+pub mod fs;
 pub mod net;
 pub mod paths;
 pub mod pki;

@@ -35,8 +35,9 @@ from uuid import uuid4
 import pytest
 
 from src.assertions import assert_not_exists
-from src.helpers import make_package, rglob_no_links
+from src.helpers import make_package, write_ocx_toml
 from src.runner import OcxRunner, current_platform, registry_dir
+from src.toolchain_fixtures import packages_present_count, run_in
 
 pytestmark = pytest.mark.command("lock")
 
@@ -59,26 +60,6 @@ EXIT_NOT_FOUND = 79   # tag unresolvable
 def _ocx_cmd(ocx: OcxRunner, *args: str) -> list[str]:
     """Build an argv list for ``ocx`` with the runner's isolated env."""
     return [str(ocx.binary), *args]
-
-
-def _run_lock(
-    ocx: OcxRunner,
-    cwd: Path,
-    *extra: str,
-) -> subprocess.CompletedProcess[str]:
-    """Run ``ocx lock`` with ``cwd`` driving the ``ocx.toml`` CWD-walk.
-
-    We bypass ``OcxRunner.run`` because it does not expose ``cwd=`` and
-    ``ocx lock`` is the first command in the suite that needs it.
-    """
-    cmd = _ocx_cmd(ocx, "lock", *extra)
-    return subprocess.run(
-        cmd,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=ocx.env, check=False,
-    )
 
 
 def _run_lock_with_project(
@@ -122,13 +103,6 @@ def _two_pushed_tools(
     make_package(ocx, repo_a, tag_a, tmp_path, cascade=False)
     make_package(ocx, repo_b, tag_b, tmp_path, cascade=False)
     return repo_a, tag_a, repo_b, tag_b
-
-
-def _write_ocx_toml(project_dir: Path, body: str) -> Path:
-    """Write an ``ocx.toml`` into ``project_dir`` and return the path."""
-    path = project_dir / "ocx.toml"
-    path.write_text(body)
-    return path
 
 
 def _read_lock_text(project_dir: Path) -> str:
@@ -191,7 +165,7 @@ def test_lock_two_tools_produces_valid_lock_file(
     repo_a, tag_a, repo_b, tag_b = _two_pushed_tools(ocx, tmp_path)
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -200,7 +174,7 @@ beta = "{ocx.registry}/{repo_b}:{tag_b}"
 """,
     )
 
-    result = _run_lock(ocx, project)
+    result = run_in(ocx, project, "lock")
 
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx lock failed: rc={result.returncode}\nstderr:\n{result.stderr}"
@@ -275,7 +249,7 @@ def test_lock_idempotent_byte_identical_on_rerun(
     repo_a, tag_a, repo_b, tag_b = _two_pushed_tools(ocx, tmp_path)
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -284,13 +258,13 @@ b = "{ocx.registry}/{repo_b}:{tag_b}"
 """,
     )
 
-    first = _run_lock(ocx, project)
+    first = run_in(ocx, project, "lock")
     assert first.returncode == EXIT_SUCCESS, (
         f"first lock failed: rc={first.returncode}\nstderr:\n{first.stderr}"
     )
     first_bytes = _read_lock_bytes(project)
 
-    second = _run_lock(ocx, project)
+    second = run_in(ocx, project, "lock")
     assert second.returncode == EXIT_SUCCESS, (
         f"second lock failed: rc={second.returncode}\nstderr:\n{second.stderr}"
     )
@@ -320,7 +294,7 @@ def test_lock_clean_does_not_bump_moved_tag(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -328,7 +302,7 @@ mover = "{ocx.registry}/{repo}:latest"
 """,
     )
 
-    initial = _run_lock(ocx, project)
+    initial = run_in(ocx, project, "lock")
     assert initial.returncode == EXIT_SUCCESS, initial.stderr
     initial_bytes = _read_lock_bytes(project)
     initial_leaves = _tool_leaf_digests(_read_lock_text(project), "mover")
@@ -348,7 +322,7 @@ mover = "{ocx.registry}/{repo}:latest"
     assert refresh.returncode == EXIT_SUCCESS, refresh.stderr
 
     # Clean reconcile: bare `ocx lock` must NOT bump the moved tag.
-    result = _run_lock(ocx, project)
+    result = run_in(ocx, project, "lock")
     assert result.returncode == EXIT_SUCCESS, (
         f"clean ocx lock failed: rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -381,7 +355,7 @@ def test_lock_dirty_keeps_the_pins_of_unchanged_bindings(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -389,7 +363,7 @@ a = "{ocx.registry}/{repo_a}:latest"
 """,
     )
 
-    initial = _run_lock(ocx, project)
+    initial = run_in(ocx, project, "lock")
     assert initial.returncode == EXIT_SUCCESS, initial.stderr
     initial_a = _tool_leaf_digests(_read_lock_text(project), "a")
     assert initial_a, "tool 'a' must record leaf digests"
@@ -407,7 +381,7 @@ a = "{ocx.registry}/{repo_a}:latest"
             env=ocx.env, check=False,
         )
         assert refresh.returncode == EXIT_SUCCESS, refresh.stderr
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -417,7 +391,7 @@ b = "{ocx.registry}/{repo_b}:1.0.0"
     )
 
     # Bare `ocx lock` locks the new tool `b` and leaves `a` where it was.
-    result = _run_lock(ocx, project)
+    result = run_in(ocx, project, "lock")
     assert result.returncode == EXIT_SUCCESS, (
         f"dirty ocx lock failed: rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -445,14 +419,14 @@ def test_lock_reresolves_an_entry_naming_another_repository(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
 a = "{ocx.registry}/{declared}:1.0.0"
 """,
     )
-    assert _run_lock(ocx, project).returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
 
     lock_path = project / "ocx.lock"
     locked = f'repository = "{ocx.registry}/{declared}"'
@@ -460,7 +434,7 @@ a = "{ocx.registry}/{declared}:1.0.0"
     assert locked in lock_text, lock_text
     lock_path.write_text(lock_text.replace(locked, f'repository = "{ocx.registry}/{other}"'))
 
-    result = _run_lock(ocx, project)
+    result = run_in(ocx, project, "lock")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx lock must repair the entry; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -491,7 +465,7 @@ def test_lock_tag_change_rewrites_only_that_entry(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -500,7 +474,7 @@ b = "{ocx.registry}/{repo_b}:1.0.0"
 """,
     )
 
-    first = _run_lock(ocx, project)
+    first = run_in(ocx, project, "lock")
     assert first.returncode == EXIT_SUCCESS, first.stderr
     first_text = _read_lock_text(project)
     first_hash = re.search(
@@ -515,7 +489,7 @@ b = "{ocx.registry}/{repo_b}:1.0.0"
     assert first_leaves_b, "tool 'b' must record at least one leaf digest"
 
     # Swap 'a' tag 1.0.0 → 2.0.0.
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -523,7 +497,7 @@ a = "{ocx.registry}/{repo_a}:2.0.0"
 b = "{ocx.registry}/{repo_b}:1.0.0"
 """,
     )
-    second = _run_lock(ocx, project)
+    second = run_in(ocx, project, "lock")
     assert second.returncode == EXIT_SUCCESS, second.stderr
     second_text = _read_lock_text(project)
     second_hash = re.search(
@@ -573,7 +547,7 @@ def test_lock_advisory_tag_change_but_same_digest_preserves_generated_at(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -581,7 +555,7 @@ tool = "{ocx.registry}/{repo}:1.0.0"
 """,
     )
 
-    first = _run_lock(ocx, project)
+    first = run_in(ocx, project, "lock")
     assert first.returncode == EXIT_SUCCESS, first.stderr
     first_text = _read_lock_text(project)
     first_generated_at = re.search(
@@ -590,14 +564,14 @@ tool = "{ocx.registry}/{repo}:1.0.0"
     first_leaves = _tool_leaf_digests(first_text, "tool")
 
     # Change advisory tag 1.0.0 → 1 (different tag, identical digest).
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
 tool = "{ocx.registry}/{repo}:1"
 """,
     )
-    second = _run_lock(ocx, project)
+    second = run_in(ocx, project, "lock")
     assert second.returncode == EXIT_SUCCESS, second.stderr
     second_text = _read_lock_text(project)
     second_generated_at = re.search(
@@ -630,7 +604,7 @@ def test_lock_nonexistent_tag_exits_79_no_file_written(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -638,7 +612,7 @@ tool = "{ocx.registry}/{repo}:does-not-exist"
 """,
     )
 
-    result = _run_lock(ocx, project)
+    result = run_in(ocx, project, "lock")
 
     assert result.returncode == EXIT_NOT_FOUND, (
         f"expected exit {EXIT_NOT_FOUND} for non-existent tag; "
@@ -666,7 +640,7 @@ def test_lock_no_toml_exits_64_usage_error(
     empty = tmp_path / "empty"
     empty.mkdir()
 
-    result = _run_lock(ocx, empty)
+    result = run_in(ocx, empty, "lock")
 
     assert result.returncode == EXIT_USAGE, (
         f"expected exit {EXIT_USAGE} for missing ocx.toml; "
@@ -699,7 +673,7 @@ def test_lock_rejects_group_flag(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [group.ci.tools]
@@ -708,7 +682,7 @@ tool = "{ocx.registry}/{repo}:1.0.0"
     )
 
     for flag in ("--group", "-g"):
-        result = _run_lock(ocx, project, flag, "ci")
+        result = run_in(ocx, project, "lock", flag, "ci")
         assert result.returncode == EXIT_USAGE, (
             f"`ocx lock {flag} ci` must be rejected (exit {EXIT_USAGE}); "
             f"got {result.returncode}\nstderr:\n{result.stderr}"
@@ -732,7 +706,7 @@ def test_lock_rejects_upgrade_flag(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -740,7 +714,7 @@ tool = "{ocx.registry}/{repo}:1.0.0"
 """,
     )
 
-    result = _run_lock(ocx, project, "--upgrade")
+    result = run_in(ocx, project, "lock", "--upgrade")
     assert result.returncode == EXIT_USAGE, (
         f"`ocx lock --upgrade` must be rejected (exit {EXIT_USAGE}); "
         f"got {result.returncode}\nstderr:\n{result.stderr}"
@@ -764,7 +738,7 @@ def test_lock_corrupt_existing_lock_exits_78(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -776,7 +750,7 @@ tool = "{ocx.registry}/{repo}:1.0.0"
     corrupt_body = "!! not toml at all !!\n<<<<<>>>>> invalid\n"
     (project / "ocx.lock").write_text(corrupt_body)
 
-    result = _run_lock(ocx, project)
+    result = run_in(ocx, project, "lock")
 
     assert result.returncode == EXIT_CONFIG, (
         f"expected exit {EXIT_CONFIG} for corrupt ocx.lock; "
@@ -811,14 +785,14 @@ def test_lock_gitattributes_note_emitted_when_line_missing(
     # --- Case A: no .gitattributes file at all → note emitted -----------
     proj_a = tmp_path / "proj_a"
     proj_a.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         proj_a,
         f"""\
 [tools]
 tool = "{ocx.registry}/{repo}:1.0.0"
 """,
     )
-    a = _run_lock(ocx, proj_a)
+    a = run_in(ocx, proj_a, "lock")
     assert a.returncode == EXIT_SUCCESS, a.stderr
     assert "ocx.lock merge=union" in a.stderr, (
         "note must appear when .gitattributes is missing; "
@@ -828,7 +802,7 @@ tool = "{ocx.registry}/{repo}:1.0.0"
     # --- Case B: .gitattributes present but line absent → note emitted --
     proj_b = tmp_path / "proj_b"
     proj_b.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         proj_b,
         f"""\
 [tools]
@@ -836,7 +810,7 @@ tool = "{ocx.registry}/{repo}:1.0.0"
 """,
     )
     (proj_b / ".gitattributes").write_text("*.rs diff=rust\n")
-    b = _run_lock(ocx, proj_b)
+    b = run_in(ocx, proj_b, "lock")
     assert b.returncode == EXIT_SUCCESS, b.stderr
     assert "ocx.lock merge=union" in b.stderr, (
         "note must appear when .gitattributes exists but lacks the line; "
@@ -846,7 +820,7 @@ tool = "{ocx.registry}/{repo}:1.0.0"
     # --- Case C: .gitattributes contains the line → note suppressed -----
     proj_c = tmp_path / "proj_c"
     proj_c.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         proj_c,
         f"""\
 [tools]
@@ -856,7 +830,7 @@ tool = "{ocx.registry}/{repo}:1.0.0"
     (proj_c / ".gitattributes").write_text(
         "*.rs diff=rust\nocx.lock merge=union\n"
     )
-    c = _run_lock(ocx, proj_c)
+    c = run_in(ocx, proj_c, "lock")
     assert c.returncode == EXIT_SUCCESS, c.stderr
     assert "ocx.lock merge=union" not in c.stderr, (
         "note must be suppressed when the line is already present; "
@@ -889,7 +863,7 @@ def test_lock_project_flag_uses_explicit_config_not_cwd(
     # CWD project: contains tool_a.
     cwd_proj = tmp_path / "default"
     cwd_proj.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         cwd_proj,
         f"""\
 [tools]
@@ -900,7 +874,7 @@ tool_a = "{ocx.registry}/{repo_a}:1.0.0"
     # Explicit project: contains tool_b.
     explicit_proj = tmp_path / "explicit"
     explicit_proj.mkdir()
-    explicit_toml = _write_ocx_toml(
+    explicit_toml = write_ocx_toml(
         explicit_proj,
         f"""\
 [tools]
@@ -952,7 +926,7 @@ def test_lock_resolves_root_and_all_groups(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -964,7 +938,7 @@ ruff = "{ocx.registry}/{repo_ruff}:0.11.0"
     )
 
     # Whole-file `ocx lock` → both root [tools] and [group.dev] resolved.
-    result = _run_lock(ocx, project)
+    result = run_in(ocx, project, "lock")
     assert result.returncode == EXIT_SUCCESS, (
         f"whole-file lock must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -997,7 +971,7 @@ def test_lock_same_name_across_groups_locks_both_entries(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1008,7 +982,7 @@ cmake = "{ocx.registry}/{repo}:3.0.0"
 """,
     )
 
-    result = _run_lock(ocx, project)
+    result = run_in(ocx, project, "lock")
 
     assert result.returncode == EXIT_SUCCESS, (
         f"same name across groups with identical content must succeed; "
@@ -1039,7 +1013,7 @@ def test_lock_check_succeeds_on_current(ocx: OcxRunner, tmp_path: Path) -> None:
     repo_a, tag_a, repo_b, tag_b = _two_pushed_tools(ocx, tmp_path)
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1049,11 +1023,11 @@ beta = "{ocx.registry}/{repo_b}:{tag_b}"
     )
 
     # First write the lock. Then snapshot its bytes; --check must not change them.
-    write = _run_lock(ocx, project)
+    write = run_in(ocx, project, "lock")
     assert write.returncode == EXIT_SUCCESS, write.stderr
     before = _read_lock_bytes(project)
 
-    check = _run_lock(ocx, project, "--check")
+    check = run_in(ocx, project, "lock", "--check")
     assert check.returncode == EXIT_SUCCESS, (
         f"ocx lock --check on a current lock must exit 0; "
         f"rc={check.returncode}\nstderr:\n{check.stderr}"
@@ -1072,19 +1046,19 @@ def test_lock_check_exits_65_on_drift(ocx: OcxRunner, tmp_path: Path) -> None:
     repo_a, tag_a, repo_b, tag_b = _two_pushed_tools(ocx, tmp_path)
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
 alpha = "{ocx.registry}/{repo_a}:{tag_a}"
 """,
     )
-    write = _run_lock(ocx, project)
+    write = run_in(ocx, project, "lock")
     assert write.returncode == EXIT_SUCCESS, write.stderr
     before = _read_lock_bytes(project)
 
     # Drift the manifest WITHOUT re-running `ocx lock`.
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1093,7 +1067,7 @@ beta = "{ocx.registry}/{repo_b}:{tag_b}"
 """,
     )
 
-    check = _run_lock(ocx, project, "--check")
+    check = run_in(ocx, project, "lock", "--check")
     assert check.returncode == 65, (
         f"ocx lock --check on a stale lock must exit 65 (DataError); "
         f"rc={check.returncode}\nstderr:\n{check.stderr}"
@@ -1114,7 +1088,7 @@ def test_lock_check_exits_78_on_missing_lock(ocx: OcxRunner, tmp_path: Path) -> 
     repo_a, tag_a, _, _ = _two_pushed_tools(ocx, tmp_path)
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1122,7 +1096,7 @@ alpha = "{ocx.registry}/{repo_a}:{tag_a}"
 """,
     )
 
-    check = _run_lock(ocx, project, "--check")
+    check = run_in(ocx, project, "lock", "--check")
     assert check.returncode == 78, (
         f"ocx lock --check with no lock present must exit 78 (ConfigError); "
         f"rc={check.returncode}\nstderr:\n{check.stderr}"
@@ -1149,18 +1123,6 @@ def _candidate_path(ocx: OcxRunner, repo: str, tag: str) -> Path:
     )
 
 
-def _packages_present_count(ocx: OcxRunner) -> int:
-    """Count ``content/`` directories under
-    ``$OCX_HOME/packages/{registry_dir}/`` — the eager-vs-lazy observable for
-    toolchain mutators under the no-symlink model
-    (``project_context.rs::materialize_lock`` calls ``pull_all``).
-    """
-    base = Path(ocx.ocx_home) / "packages" / registry_dir(ocx.registry)
-    if not base.exists():
-        return 0
-    return sum(1 for p in rglob_no_links(base, "content") if p.is_dir())
-
-
 def _single_tool_project(
     ocx: OcxRunner, tmp_path: Path
 ) -> tuple[Path, str, str]:
@@ -1177,7 +1139,7 @@ def _single_tool_project(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1202,13 +1164,13 @@ def test_lock_eager_default_warms_object_store_without_symlinks(
     """
     project, repo, tag = _single_tool_project(ocx, tmp_path)
 
-    result = _run_lock(ocx, project)
+    result = run_in(ocx, project, "lock")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx lock failed: rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert (project / "ocx.lock").is_file(), "ocx.lock must be written"
 
-    assert _packages_present_count(ocx) >= 1, (
+    assert packages_present_count(ocx) >= 1, (
         "eager ocx lock must pre-warm the object store"
     )
     candidate = _candidate_path(ocx, repo, tag)
@@ -1226,13 +1188,13 @@ def test_lock_no_pull_skips_install(
     """
     project, repo, tag = _single_tool_project(ocx, tmp_path)
 
-    result = _run_lock(ocx, project, "--no-pull")
+    result = run_in(ocx, project, "lock", "--no-pull")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx lock --no-pull failed: rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert (project / "ocx.lock").is_file(), "ocx.lock must be written even with --no-pull"
 
-    assert _packages_present_count(ocx) == 0, (
+    assert packages_present_count(ocx) == 0, (
         "ocx lock --no-pull must not warm the object store"
     )
     candidate = _candidate_path(ocx, repo, tag)
@@ -1249,13 +1211,13 @@ def test_lock_pull_then_no_pull_last_wins_no_install(
     """
     project, repo, tag = _single_tool_project(ocx, tmp_path)
 
-    result = _run_lock(ocx, project, "--pull", "--no-pull")
+    result = run_in(ocx, project, "lock", "--pull", "--no-pull")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx lock --pull --no-pull failed: rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert (project / "ocx.lock").is_file(), "ocx.lock must be written"
 
-    assert _packages_present_count(ocx) == 0, (
+    assert packages_present_count(ocx) == 0, (
         "--no-pull must win: object store stays cold"
     )
     candidate = _candidate_path(ocx, repo, tag)
@@ -1272,13 +1234,13 @@ def test_lock_no_pull_then_pull_last_wins_installs(
     """
     project, repo, tag = _single_tool_project(ocx, tmp_path)
 
-    result = _run_lock(ocx, project, "--no-pull", "--pull")
+    result = run_in(ocx, project, "lock", "--no-pull", "--pull")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx lock --no-pull --pull failed: rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert (project / "ocx.lock").is_file(), "ocx.lock must be written"
 
-    assert _packages_present_count(ocx) >= 1, (
+    assert packages_present_count(ocx) >= 1, (
         "--pull must win: object store warms"
     )
     candidate = _candidate_path(ocx, repo, tag)
@@ -1305,7 +1267,7 @@ def test_lock_rejects_committed_v1_lock_with_regenerate_hint(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1330,7 +1292,7 @@ pinned = "{ocx.registry}/{repo}@sha256:{fake_index_digest}"
 """
     )
 
-    result = _run_lock(ocx, project)
+    result = run_in(ocx, project, "lock")
     assert result.returncode == EXIT_CONFIG, (
         f"a V1 lock must be rejected (exit {EXIT_CONFIG}); "
         f"got rc={result.returncode}\nstderr:\n{result.stderr}"
@@ -1358,7 +1320,7 @@ def test_lock_rejects_committed_v2_lock_with_regenerate_hint(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1386,7 +1348,7 @@ repository = "{ocx.registry}/{repo}"
 """
     )
 
-    result = _run_lock(ocx, project)
+    result = run_in(ocx, project, "lock")
     assert result.returncode == EXIT_CONFIG, (
         f"a V2 lock must be rejected (exit {EXIT_CONFIG}); "
         f"got rc={result.returncode}\nstderr:\n{result.stderr}"
@@ -1421,7 +1383,7 @@ def test_fault_injected_add_rolls_back_committed_lock_without_panic(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1429,7 +1391,7 @@ existing = "{ocx.registry}/{repo_existing}:1.0.0"
 """,
     )
 
-    warm = _run_lock(ocx, project)
+    warm = run_in(ocx, project, "lock")
     assert warm.returncode == EXIT_SUCCESS, (
         f"setup lock failed: rc={warm.returncode}\nstderr:\n{warm.stderr}"
     )
@@ -1492,7 +1454,7 @@ def test_lock_offline_uncached_dirty_exits_non_zero(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1585,7 +1547,7 @@ def test_relock_new_platform_lock_is_noop_update_adds_key(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1593,7 +1555,7 @@ tool = "{ocx.registry}/{repo}:{tag}"
 """,
     )
 
-    first_lock = _run_lock(ocx, project, "--no-pull")
+    first_lock = run_in(ocx, project, "lock", "--no-pull")
     assert first_lock.returncode == EXIT_SUCCESS, (
         f"first lock failed: rc={first_lock.returncode}\nstderr:\n{first_lock.stderr}"
     )
@@ -1628,7 +1590,7 @@ tool = "{ocx.registry}/{repo}:{tag}"
     # must carry the existing pin forward verbatim — it must NOT pick up the
     # newly-shipped platform. That is the moving-content advance reserved for
     # `ocx update`.
-    clean_relock = _run_lock(ocx, project, "--no-pull")
+    clean_relock = run_in(ocx, project, "lock", "--no-pull")
     assert clean_relock.returncode == EXIT_SUCCESS, (
         f"clean relock failed: rc={clean_relock.returncode}\nstderr:\n{clean_relock.stderr}"
     )
@@ -1703,8 +1665,8 @@ def test_lock_after_toml_edit_resolves_only_the_edited_binding(
 a = "{ocx.registry}/{repo_a}:{{a_tag}}"
 b = "{ocx.registry}/{repo_b}:latest"
 """
-    _write_ocx_toml(project, toml_template.format(a_tag="1.0.0"))
-    first = _run_lock(ocx, project, "--no-pull")
+    write_ocx_toml(project, toml_template.format(a_tag="1.0.0"))
+    first = run_in(ocx, project, "lock", "--no-pull")
     assert first.returncode == EXIT_SUCCESS, first.stderr
     first_text = _read_lock_text(project)
     first_a = _tool_leaf_digests(first_text, "a")
@@ -1712,9 +1674,9 @@ b = "{ocx.registry}/{repo_b}:latest"
 
     # B's moving tag advances upstream (and in the local index); A's declaration changes.
     make_package(ocx, repo_b, "2.0.0", tmp_path, cascade=True)
-    _write_ocx_toml(project, toml_template.format(a_tag="2.0.0"))
+    write_ocx_toml(project, toml_template.format(a_tag="2.0.0"))
 
-    second = _run_lock(ocx, project, "--no-pull")
+    second = run_in(ocx, project, "lock", "--no-pull")
     assert second.returncode == EXIT_SUCCESS, second.stderr
     second_text = _read_lock_text(project)
 
@@ -1740,7 +1702,7 @@ def test_lock_migrates_a_clean_v3_lock_without_the_registry(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1748,7 +1710,7 @@ a = "{ocx.registry}/{repo_a}:1.0.0"
 b = "{ocx.registry}/{repo_b}:2.0.0"
 """,
     )
-    first = _run_lock(ocx, project, "--no-pull")
+    first = run_in(ocx, project, "lock", "--no-pull")
     assert first.returncode == EXIT_SUCCESS, first.stderr
     v3_text = _as_v3(_read_lock_text(project))
     (project / "ocx.lock").write_text(v3_text)
@@ -1784,14 +1746,14 @@ def test_read_only_commands_leave_a_v3_lock_untouched(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
 tool = "{ocx.registry}/{repo}:1.0.0"
 """,
     )
-    first = _run_lock(ocx, project)
+    first = run_in(ocx, project, "lock")
     assert first.returncode == EXIT_SUCCESS, first.stderr
     (project / "ocx.lock").write_text(_as_v3(_read_lock_text(project)))
     v3_bytes = _read_lock_bytes(project)
@@ -1838,17 +1800,17 @@ def test_lock_re_resolves_every_binding_of_a_drifted_v3_lock_and_says_so(
 a = "{ocx.registry}/{repo_a}:{{a_tag}}"
 b = "{ocx.registry}/{repo_b}:latest"
 """
-    _write_ocx_toml(project, toml_template.format(a_tag="1.0.0"))
-    first = _run_lock(ocx, project, "--no-pull")
+    write_ocx_toml(project, toml_template.format(a_tag="1.0.0"))
+    first = run_in(ocx, project, "lock", "--no-pull")
     assert first.returncode == EXIT_SUCCESS, first.stderr
     (project / "ocx.lock").write_text(_as_v3(_read_lock_text(project)))
     first_b = _tool_leaf_digests(_read_lock_text(project), "b")
 
     # b's moving tag advances upstream; only a's declaration is edited.
     make_package(ocx, repo_b, "2.0.0", tmp_path, cascade=True)
-    _write_ocx_toml(project, toml_template.format(a_tag="2.0.0"))
+    write_ocx_toml(project, toml_template.format(a_tag="2.0.0"))
 
-    second = _run_lock(ocx, project, "--no-pull")
+    second = run_in(ocx, project, "lock", "--no-pull")
     assert second.returncode == EXIT_SUCCESS, second.stderr
     assert "carries no declared tags; re-resolving every binding" in second.stderr, second.stderr
     second_text = _read_lock_text(project)

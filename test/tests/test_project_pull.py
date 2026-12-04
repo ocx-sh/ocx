@@ -39,13 +39,13 @@ from __future__ import annotations
 import re as _re_pull
 import subprocess
 from pathlib import Path
-from uuid import uuid4
 
 import pytest
 
 from src import registry_dir
-from src.helpers import make_package, rglob_no_links
+from src.helpers import rglob_no_links, write_ocx_toml
 from src.runner import OcxRunner, current_platform
+from src.toolchain_fixtures import published_tool, run_in
 
 pytestmark = pytest.mark.command("pull")
 
@@ -80,22 +80,8 @@ def _run_pull(
     *extra: str,
     extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run ``ocx pull`` with ``cwd`` driving the ``ocx.toml`` CWD-walk.
-
-    ``OcxRunner.run`` does not expose ``cwd=``, so go straight to
-    ``subprocess.run`` — same pattern as ``test_lock._run_lock``.
-    """
-    cmd = _ocx_cmd(ocx, "pull", *extra)
-    env = dict(ocx.env)
-    if extra_env:
-        env.update(extra_env)
-    return subprocess.run(
-        cmd,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=env, check=False,
-    )
+    """Run ``ocx pull`` with ``cwd`` driving the ``ocx.toml`` CWD-walk."""
+    return run_in(ocx, cwd, "pull", *extra, env_extra=extra_env)
 
 
 def _run_lock(
@@ -111,51 +97,7 @@ def _run_lock(
     lock-only. Callers that want the eager-default lock behavior can
     override by passing ``"--pull"`` in ``extra``.
     """
-    cmd = _ocx_cmd(ocx, "lock", "--no-pull", *extra)
-    return subprocess.run(
-        cmd,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=ocx.env, check=False,
-    )
-
-
-def _write_ocx_toml(project_dir: Path, body: str) -> Path:
-    """Write an ``ocx.toml`` into ``project_dir`` and return the path."""
-    path = project_dir / "ocx.toml"
-    path.write_text(body)
-    return path
-
-
-def _published_tool(
-    ocx: OcxRunner, tmp_path: Path, label: str
-) -> tuple[str, str]:
-    """Publish a single test package (one tag) and return ``(repo, tag)``.
-
-    ``label`` is a short string (``a``, ``ci``, etc.) embedded in the repo
-    name so failure messages map back to the test's role for the package.
-    """
-    short = uuid4().hex[:8]
-    repo = f"t_{short}_pull_{label}"
-    tag = "1.0.0"
-    make_package(ocx, repo, tag, tmp_path, cascade=False)
-    return repo, tag
-
-
-def _content_path(ocx_home: Path, registry: str) -> Path:
-    """Filesystem prefix under which pulled packages for ``registry`` appear.
-
-    The object store layout is
-    ``packages/{registry_dir}/{algo}/{2hex}/{remaining_hex}/content/`` — keyed
-    on digest, not repo name. We assert presence by walking the registry-
-    scoped subtree for **any** ``content/`` directory: the digest is opaque
-    to the test, so a precise content-path assertion would re-implement the
-    object-store layout. The walk is sufficient because each test publishes
-    its own UUID-prefixed repos, and each registry directory is exclusive to
-    a single test's ``OCX_HOME``.
-    """
-    return ocx_home / "packages" / registry_dir(registry)
+    return run_in(ocx, cwd, "lock", "--no-pull", *extra)
 
 
 def _packages_present_count(ocx_home: Path, registry: str) -> int:
@@ -165,7 +107,15 @@ def _packages_present_count(ocx_home: Path, registry: str) -> int:
     somewhere under ``packages/{registry_dir}/...``. Counting them lets a
     test assert "exactly N tools pulled" without parsing digests.
     """
-    base = _content_path(ocx_home, registry)
+    # The object store layout is
+    # ``packages/{registry_dir}/{algo}/{2hex}/{remaining_hex}/content/`` — keyed
+    # on digest, not repo name. We assert presence by walking the registry-
+    # scoped subtree for **any** ``content/`` directory: the digest is opaque
+    # to the test, so a precise content-path assertion would re-implement the
+    # object-store layout. The walk is sufficient because each test publishes
+    # its own UUID-prefixed repos, and each registry directory is exclusive to
+    # a single test's ``OCX_HOME``.
+    base = ocx_home / "packages" / registry_dir(registry)
     if not base.exists():
         return 0
     return sum(1 for _ in rglob_no_links(base, "content") if _.is_dir())
@@ -184,12 +134,12 @@ def _two_group_project(
     ocx: OcxRunner, tmp_path: Path, label: str
 ) -> tuple[Path, str, str]:
     """A locked project: (project, default tool reference, ``[group.ci]`` tool reference)."""
-    repo_default, tag_default = _published_tool(ocx, tmp_path, f"{label}_default")
-    repo_ci, tag_ci = _published_tool(ocx, tmp_path, f"{label}_ci")
+    repo_default, tag_default = published_tool(ocx, tmp_path, f"{label}_default", infix="pull")
+    repo_ci, tag_ci = published_tool(ocx, tmp_path, f"{label}_ci", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -287,13 +237,13 @@ def test_pull_group_filter_pulls_only_named_group(
     Setup has three buckets (root [tools], [group.ci], [group.lint]); we
     assert that exactly one package — the ci one — lands in the store.
     """
-    repo_default, tag_default = _published_tool(ocx, tmp_path, "filter_default")
-    repo_ci, tag_ci = _published_tool(ocx, tmp_path, "filter_ci")
-    repo_lint, tag_lint = _published_tool(ocx, tmp_path, "filter_lint")
+    repo_default, tag_default = published_tool(ocx, tmp_path, "filter_default", infix="pull")
+    repo_ci, tag_ci = published_tool(ocx, tmp_path, "filter_ci", infix="pull")
+    repo_lint, tag_lint = published_tool(ocx, tmp_path, "filter_lint", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -349,12 +299,12 @@ def test_pull_group_default_pulls_only_top_level_tools(
     the literal name ``default`` selects the unnamed root table only, not
     the named ``[group.*]`` blocks.
     """
-    repo_default, tag_default = _published_tool(ocx, tmp_path, "only_default")
-    repo_ci, tag_ci = _published_tool(ocx, tmp_path, "only_ci")
+    repo_default, tag_default = published_tool(ocx, tmp_path, "only_default", infix="pull")
+    repo_ci, tag_ci = published_tool(ocx, tmp_path, "only_ci", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -396,13 +346,13 @@ def test_pull_group_filter_repeated_flag_unions(
     ``test_exec_unions_multiple_groups_comma`` — the same union semantics
     apply here.
     """
-    repo_default, tag_default = _published_tool(ocx, tmp_path, "rep_default")
-    repo_ci, tag_ci = _published_tool(ocx, tmp_path, "rep_ci")
-    repo_lint, tag_lint = _published_tool(ocx, tmp_path, "rep_lint")
+    repo_default, tag_default = published_tool(ocx, tmp_path, "rep_default", infix="pull")
+    repo_ci, tag_ci = published_tool(ocx, tmp_path, "rep_ci", infix="pull")
+    repo_lint, tag_lint = published_tool(ocx, tmp_path, "rep_lint", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -447,13 +397,13 @@ def test_pull_all_keyword_pulls_every_group(
     same ``all`` keyword as ``run``/``env``. Distinct from the no-flag default
     (which already warms every tool) — this proves the keyword *resolves*.
     """
-    repo_default, tag_default = _published_tool(ocx, tmp_path, "allkw_default")
-    repo_ci, tag_ci = _published_tool(ocx, tmp_path, "allkw_ci")
-    repo_lint, tag_lint = _published_tool(ocx, tmp_path, "allkw_lint")
+    repo_default, tag_default = published_tool(ocx, tmp_path, "allkw_default", infix="pull")
+    repo_ci, tag_ci = published_tool(ocx, tmp_path, "allkw_ci", infix="pull")
+    repo_lint, tag_lint = published_tool(ocx, tmp_path, "allkw_lint", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -531,11 +481,11 @@ def test_pull_missing_lock_exits_78(
     a project config is present is a ConfigError. Mirrors
     ``test_exec_default_group_lock_missing_errors_78``.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "missing_lock")
+    repo, tag = published_tool(ocx, tmp_path, "missing_lock", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -575,12 +525,12 @@ def test_pull_stale_lock_exits_65(
     lock bytes are unchanged after the failed run (distinguishes pull from
     ``ocx update``, which would silently re-resolve).
     """
-    repo_a, tag_a = _published_tool(ocx, tmp_path, "stale_a")
-    repo_b, tag_b = _published_tool(ocx, tmp_path, "stale_b")
+    repo_a, tag_a = published_tool(ocx, tmp_path, "stale_a", infix="pull")
+    repo_b, tag_b = published_tool(ocx, tmp_path, "stale_b", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -594,7 +544,7 @@ alpha = "{ocx.registry}/{repo_a}:{tag_a}"
     lock_bytes_before = (project / "ocx.lock").read_bytes()
 
     # Mutate ocx.toml — declaration_hash now differs from the locked value.
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -635,11 +585,11 @@ def test_pull_unknown_group_exits_64(
     ``test_exec_unknown_group_errors_64`` — selecting a group not declared
     in ``ocx.toml`` is a usage error in every Phase 3+/4+/6+ command.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "unknown_group")
+    repo, tag = published_tool(ocx, tmp_path, "unknown_group", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -683,12 +633,12 @@ def test_pull_empty_group_segment_exits_64(
     cover a leading comma (``,ci``), a trailing comma (``lint,``), and a
     comma-only value (``,,``).
     """
-    repo_ci, tag_ci = _published_tool(ocx, tmp_path, "empty_seg_ci")
-    repo_lint, tag_lint = _published_tool(ocx, tmp_path, "empty_seg_lint")
+    repo_ci, tag_ci = published_tool(ocx, tmp_path, "empty_seg_ci", infix="pull")
+    repo_lint, tag_lint = published_tool(ocx, tmp_path, "empty_seg_lint", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [group.ci.tools]
@@ -736,11 +686,11 @@ def test_pull_does_not_create_symlinks(
     ``test_package_pull_does_not_create_candidate_symlink``) — same
     parity, distinct command.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "no_symlinks")
+    repo, tag = published_tool(ocx, tmp_path, "no_symlinks", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -801,12 +751,12 @@ def test_pull_idempotent_second_run_no_changes(
     progress-bar output) and depend on internals not contractually fixed
     in the plan.
     """
-    repo_a, tag_a = _published_tool(ocx, tmp_path, "idem_a")
-    repo_b, tag_b = _published_tool(ocx, tmp_path, "idem_b")
+    repo_a, tag_a = published_tool(ocx, tmp_path, "idem_a", infix="pull")
+    repo_b, tag_b = published_tool(ocx, tmp_path, "idem_b", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -860,11 +810,11 @@ def test_pull_does_not_modify_ocx_lock(
     which re-fires ``direnv watch_file ocx.lock`` for consumers that rely on
     the mtime change. Asserted here via byte-level equality before/after.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "readonly_lock")
+    repo, tag = published_tool(ocx, tmp_path, "readonly_lock", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -907,11 +857,11 @@ def test_pull_offline_succeeds_when_objects_already_present(
     network attempt into a hard error (``OfflineBlocked``, exit 81), so
     a clean exit 0 here proves the cache hit.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "offline_cached")
+    repo, tag = published_tool(ocx, tmp_path, "offline_cached", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -958,11 +908,11 @@ def test_pull_quiet_flag_produces_empty_stdout(
     already locks in the table format. Stderr is intentionally not asserted
     on — progress and errors continue to surface there.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "quiet_flag")
+    repo, tag = published_tool(ocx, tmp_path, "quiet_flag", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -997,11 +947,11 @@ def test_pull_quiet_env_var_produces_empty_stdout(
 
     Locks in the env-var fallback path — same suppression, no flag.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "quiet_env")
+    repo, tag = published_tool(ocx, tmp_path, "quiet_env", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1027,11 +977,11 @@ def test_pull_default_stdout_not_empty(
     """Without ``--quiet`` / ``OCX_QUIET``, ``ocx pull`` still emits the
     standard report (regression guard against accidental quiet default).
     """
-    repo, tag = _published_tool(ocx, tmp_path, "loud_default")
+    repo, tag = published_tool(ocx, tmp_path, "loud_default", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1064,13 +1014,13 @@ def test_pull_jobs_one_serial_completes(
     Stronger timing-based parallelism assertions belong in a perf suite —
     this test guards the deadlock-safety invariant only.
     """
-    repo_a, tag_a = _published_tool(ocx, tmp_path, "jobs1_a")
-    repo_b, tag_b = _published_tool(ocx, tmp_path, "jobs1_b")
-    repo_c, tag_c = _published_tool(ocx, tmp_path, "jobs1_c")
+    repo_a, tag_a = published_tool(ocx, tmp_path, "jobs1_a", infix="pull")
+    repo_b, tag_b = published_tool(ocx, tmp_path, "jobs1_b", infix="pull")
+    repo_c, tag_c = published_tool(ocx, tmp_path, "jobs1_c", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1104,11 +1054,11 @@ def test_pull_jobs_zero_resolves_to_cores(
     Parallel convention so CI matrices can request "saturate this runner"
     without computing the core count themselves.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "jobs0")
+    repo, tag = published_tool(ocx, tmp_path, "jobs0", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1159,12 +1109,12 @@ def test_pull_dry_run_lists_all_locked_tools_no_writes(
     `would_fetch` status (since the store is empty), and no `content/`
     directory created under ``packages/``.
     """
-    repo_a, tag_a = _published_tool(ocx, tmp_path, "dryrun_a")
-    repo_b, tag_b = _published_tool(ocx, tmp_path, "dryrun_b")
+    repo_a, tag_a = published_tool(ocx, tmp_path, "dryrun_a", infix="pull")
+    repo_b, tag_b = published_tool(ocx, tmp_path, "dryrun_b", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1214,11 +1164,11 @@ def test_pull_dry_run_after_warm_pull_reports_cached(
     first decision, so a cached entry on dry-run means the real pull would
     short-circuit for that package.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "dryrun_warm")
+    repo, tag = published_tool(ocx, tmp_path, "dryrun_warm", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1275,11 +1225,11 @@ def test_pull_emits_package_root_not_content_dir(
     A regression in either site would surface a trailing ``/content`` and
     a missing ``<path>/content`` subdir on disk.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "pull_root")
+    repo, tag = published_tool(ocx, tmp_path, "pull_root", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1364,11 +1314,11 @@ def test_pull_dry_run_does_not_modify_lock(
     no-touch contract: ``--dry-run`` must never advance the lock's mtime even
     when the real pull would.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "dryrun_lock")
+    repo, tag = published_tool(ocx, tmp_path, "dryrun_lock", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1405,11 +1355,11 @@ def test_pull_dry_run_stale_lock_exits_65_before_preview(
     A stale lock must exit 65 even with ``--dry-run`` — the preview is not
     a way to bypass declaration_hash validation.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "dryrun_stale")
+    repo, tag = published_tool(ocx, tmp_path, "dryrun_stale", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    config_path = _write_ocx_toml(
+    config_path = write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1447,11 +1397,11 @@ def test_pull_jobs_cli_overrides_env(
     cheaply observe the active permit count from outside, so the assertion
     is liveness only — both env and flag set, exit 0, store populated.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "jobs_override")
+    repo, tag = published_tool(ocx, tmp_path, "jobs_override", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1498,11 +1448,11 @@ def test_pull_advances_lock_mtime_on_success(
     """
     import time
 
-    repo, tag = _published_tool(ocx, tmp_path, "mtime_advance")
+    repo, tag = published_tool(ocx, tmp_path, "mtime_advance", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1557,11 +1507,11 @@ def test_pull_resolves_host_leaf_from_platforms_table(
        one leaf digest recorded.
     2. ``ocx pull`` exits 0 and the package appears in the object store.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "v3pull")
+    repo, tag = published_tool(ocx, tmp_path, "v3pull", infix="pull")
 
     project = tmp_path / "proj_v3pull"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1608,11 +1558,11 @@ def test_pull_repeated_platform_flag_exits_64(ocx: OcxRunner, tmp_path: Path) ->
     command (D4 of `adr_platform_model_unification.md`); a second occurrence
     is a clap usage error regardless of the lock's format version.
     """
-    repo, tag = _published_tool(ocx, tmp_path, "multiplatform")
+    repo, tag = published_tool(ocx, tmp_path, "multiplatform", infix="pull")
 
     project = tmp_path / "proj_multiplatform"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1656,11 +1606,11 @@ def test_pull_host_platform_absent_exits_78_before_network(
     4. Run ``ocx --offline pull`` → expect the same exit 78 (same error,
        proving the check is pre-network and not triggered by a registry 404).
     """
-    repo, tag = _published_tool(ocx, tmp_path, "absent_host")
+    repo, tag = published_tool(ocx, tmp_path, "absent_host", infix="pull")
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]
@@ -1766,10 +1716,10 @@ def _consent_fixture(ocx: OcxRunner, tmp_path: Path, label: str) -> Path:
     so it is run with ``OCX_NO_CONSENT=1`` — otherwise setup would leave the
     very stamp these tests are about to look for.
     """
-    repo, tag = _published_tool(ocx, tmp_path, label)
+    repo, tag = published_tool(ocx, tmp_path, label, infix="pull")
     project = tmp_path / f"proj_{label}"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f"""\
 [tools]

@@ -50,14 +50,14 @@ import json
 import os
 import re as _re_clean
 import stat
-import subprocess
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
-from src.helpers import make_package, rglob_no_links
-from src.runner import OcxRunner, registry_dir
+from src.helpers import make_package, write_ocx_toml
+from src.runner import OcxRunner
+from src.toolchain_fixtures import packages_present_count, run_in
 
 pytestmark = pytest.mark.command("clean")
 
@@ -83,33 +83,6 @@ def _ocx_cmd(ocx: OcxRunner, *args: str) -> list[str]:
     return [str(ocx.binary), *args]
 
 
-def _run(
-    ocx: OcxRunner,
-    cwd: Path,
-    *args: str,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run an ocx sub-command with ``cwd`` set (needed for CWD-walk logic)."""
-    cmd = _ocx_cmd(ocx, *args)
-    env = dict(ocx.env)
-    if extra_env:
-        env.update(extra_env)
-    return subprocess.run(
-        cmd,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=env, check=False,
-    )
-
-
-def _write_ocx_toml(project_dir: Path, body: str) -> Path:
-    """Write an ``ocx.toml`` into ``project_dir`` and return its path."""
-    path = project_dir / "ocx.toml"
-    path.write_text(body, encoding="utf-8")
-    return path
-
-
 def _published_tool(ocx: OcxRunner, tmp_path: Path, label: str) -> tuple[str, str]:
     """Publish a unique test package and return ``(repo, tag)``."""
     short = uuid4().hex[:8]
@@ -117,19 +90,6 @@ def _published_tool(ocx: OcxRunner, tmp_path: Path, label: str) -> tuple[str, st
     tag = "1.0.0"
     make_package(ocx, repo, tag, tmp_path, cascade=False)
     return repo, tag
-
-
-def _packages_present_count(ocx_home: Path, registry: str) -> int:
-    """Count distinct ``content/`` directories in the object store.
-
-    Each pulled (or installed) package contributes exactly one ``content/``
-    directory under ``packages/{registry_dir}/``.  Counting them lets us assert
-    "exactly N packages present" without knowing the content-addressed path.
-    """
-    base = ocx_home / "packages" / registry_dir(registry)
-    if not base.exists():
-        return 0
-    return sum(1 for p in rglob_no_links(base, "content") if p.is_dir())
 
 
 def _setup_project_a(
@@ -146,7 +106,7 @@ def _setup_project_a(
     repo, tag = _published_tool(ocx, tmp_path, "proj_a")
     proj_a.mkdir(parents=True, exist_ok=True)
 
-    _write_ocx_toml(
+    write_ocx_toml(
         proj_a,
         f"""\
 [tools]
@@ -158,7 +118,7 @@ the_tool = "{ocx.registry}/{repo}:{tag}"
     # ``ProjectLock::save`` tail calls ``ProjectRegistry::register`` —
     # this is the call that triggers the ``unimplemented!()`` panic in
     # stub mode (expected test failure signal #1).
-    lock_result = _run(ocx, proj_a, "lock")
+    lock_result = run_in(ocx, proj_a, "lock")
     assert lock_result.returncode == EXIT_SUCCESS, (
         f"ocx lock failed in project A setup: rc={lock_result.returncode}\n"
         f"stderr:\n{lock_result.stderr}"
@@ -167,7 +127,7 @@ the_tool = "{ocx.registry}/{repo}:{tag}"
     # ``ocx pull`` downloads blobs into the object store without creating
     # install symlinks (metadata-first pull path).  This populates the
     # packages/ tree that the GC will later attempt to collect.
-    pull_result = _run(ocx, proj_a, "pull")
+    pull_result = run_in(ocx, proj_a, "pull")
     assert pull_result.returncode == EXIT_SUCCESS, (
         f"ocx pull failed in project A setup: rc={pull_result.returncode}\n"
         f"stderr:\n{pull_result.stderr}"
@@ -185,7 +145,7 @@ def _run_clean_json(
 
     ``cwd`` drives which project is "active" for the GC invocation.
     """
-    result = _run(ocx, cwd, "--format", "json", "clean", "--dry-run", *extra_flags)
+    result = run_in(ocx, cwd, "--format", "json", "clean", "--dry-run", *extra_flags)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx clean --dry-run failed: rc={result.returncode}\n"
         f"stderr:\n{result.stderr}\nstdout:\n{result.stdout}"
@@ -223,8 +183,8 @@ def test_package_held_by_other_project_survives_clean(
     _setup_project_a(ocx, tmp_path, proj_a)
 
     # Confirm the package is present in the object store.
-    ocx_home = Path(ocx.env["OCX_HOME"])
-    count_before = _packages_present_count(ocx_home, ocx.registry)
+    Path(ocx.env["OCX_HOME"])
+    count_before = packages_present_count(ocx)
     assert count_before >= 1, (
         f"expected at least one package in object store after pull; "
         f"got {count_before}"
@@ -409,12 +369,12 @@ the_tool = "{ocx.registry}/{repo}:{tag}"
     # `ocx --project workspace.toml lock` from proj_a registers the lock
     # under the custom config-file path. `--project` is a global flag
     # (lives on Cli, not the subcommand) so it must precede `lock`.
-    lock_result = _run(ocx, proj_a, "--project", "workspace.toml", "lock")
+    lock_result = run_in(ocx, proj_a, "--project", "workspace.toml", "lock")
     assert lock_result.returncode == EXIT_SUCCESS, (
         f"ocx --project workspace.toml lock failed: rc={lock_result.returncode}\n"
         f"stderr:\n{lock_result.stderr}"
     )
-    pull_result = _run(ocx, proj_a, "--project", "workspace.toml", "pull")
+    pull_result = run_in(ocx, proj_a, "--project", "workspace.toml", "pull")
     assert pull_result.returncode == EXIT_SUCCESS, (
         f"ocx --project workspace.toml pull failed: rc={pull_result.returncode}\n"
         f"stderr:\n{pull_result.stderr}"
@@ -467,8 +427,8 @@ def test_force_does_not_collect_actively_installed_packages(
     )
 
     # Confirm the package is present in the object store.
-    ocx_home = Path(ocx.env["OCX_HOME"])
-    count = _packages_present_count(ocx_home, ocx.registry)
+    Path(ocx.env["OCX_HOME"])
+    count = packages_present_count(ocx)
     assert count >= 1, f"expected package in store after install; got {count}"
 
     # Run ``ocx clean --force --dry-run --format json`` from project B.
@@ -543,7 +503,7 @@ def test_clean_io_failure_is_non_fatal(
     # ``ocx clean --dry-run`` from project B must still succeed (rc=0), NOT
     # exit 78 (ConfigError). The exact would-collect set is unconstrained
     # here — the contract under test is "non-fatal", i.e. clean proceeds.
-    result = _run(ocx, proj_b, "--format", "json", "clean", "--dry-run")
+    result = run_in(ocx, proj_b, "--format", "json", "clean", "--dry-run")
     assert result.returncode == EXIT_SUCCESS, (
         f"broken ledger state must be non-fatal (no exit 78); "
         f"got rc={result.returncode}\nstderr:\n{result.stderr}\n"
@@ -595,8 +555,8 @@ def test_transiently_unreachable_holder_survives_clean(
     # B pins a package (lock → register in the symlink ledger, pull → blobs).
     _repo, _tag = _setup_project_a(ocx, tmp_path, proj_b)
 
-    ocx_home = Path(ocx.env["OCX_HOME"])
-    count_before = _packages_present_count(ocx_home, ocx.registry)
+    Path(ocx.env["OCX_HOME"])
+    count_before = packages_present_count(ocx)
     assert count_before >= 1, (
         f"expected B's package present after pull; got {count_before}"
     )
@@ -620,7 +580,7 @@ def test_transiently_unreachable_holder_survives_clean(
 
             pytest.skip("running as root: cannot construct unreachable path")
 
-        result = _run(ocx, proj_a, "--format", "json", "clean", "--dry-run")
+        result = run_in(ocx, proj_a, "--format", "json", "clean", "--dry-run")
     finally:
         os.chmod(gate, original_mode)
 
@@ -698,8 +658,8 @@ def test_live_holder_with_unreadable_lock_survives_clean(
     # enumeration/probe layer is NOT what this test exercises).
     _setup_project_a(ocx, tmp_path, proj_b)
 
-    ocx_home = Path(ocx.env["OCX_HOME"])
-    count_before = _packages_present_count(ocx_home, ocx.registry)
+    Path(ocx.env["OCX_HOME"])
+    count_before = packages_present_count(ocx)
     assert count_before >= 1, (
         f"expected B's package present after pull; got {count_before}"
     )
@@ -726,7 +686,7 @@ def test_live_holder_with_unreadable_lock_survives_clean(
 
             pytest.skip("running as root: cannot make ocx.lock unreadable")
 
-        result = _run(ocx, proj_a, "--format", "json", "clean", "--dry-run")
+        result = run_in(ocx, proj_a, "--format", "json", "clean", "--dry-run")
     finally:
         os.chmod(lock_b, original_mode)
 
@@ -809,13 +769,13 @@ def test_clean_survives_departed_project_before_survivor(
     repo, tag = _published_tool(ocx, tmp_path, "shared")
     tool_ref = f"{ocx.registry}/{repo}:{tag}"
     for proj in (proj_a, proj_b):
-        _write_ocx_toml(proj, f'[tools]\nthe_tool = "{tool_ref}"\n')
-        lock_res = _run(ocx, proj, "lock")
+        write_ocx_toml(proj, f'[tools]\nthe_tool = "{tool_ref}"\n')
+        lock_res = run_in(ocx, proj, "lock")
         assert lock_res.returncode == EXIT_SUCCESS, (
             f"ocx lock failed for {proj}: rc={lock_res.returncode}\n"
             f"stderr:\n{lock_res.stderr}"
         )
-        pull_res = _run(ocx, proj, "pull")
+        pull_res = run_in(ocx, proj, "pull")
         assert pull_res.returncode == EXIT_SUCCESS, (
             f"ocx pull failed for {proj}: rc={pull_res.returncode}\n"
             f"stderr:\n{pull_res.stderr}"
@@ -855,7 +815,7 @@ def test_clean_survives_departed_project_before_survivor(
     assert (survivor_proj / "ocx.lock").exists(), "survivor's ocx.lock must remain"
 
     # Confirm the shared package is still in the object store before the GC.
-    count_before = _packages_present_count(ocx_home, ocx.registry)
+    count_before = packages_present_count(ocx)
     assert count_before >= 1, (
         f"expected shared package present after pull; got {count_before}"
     )

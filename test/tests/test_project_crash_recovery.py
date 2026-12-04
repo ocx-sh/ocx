@@ -37,8 +37,9 @@ from uuid import uuid4
 
 import pytest
 
-from src.helpers import make_package
+from src.helpers import make_package, write_ocx_toml
 from src.runner import OcxRunner
+from src.toolchain_fixtures import run_in
 
 # ---------------------------------------------------------------------------
 # Exit codes — mirror crates/ocx_lib/src/cli/exit_code.rs
@@ -53,19 +54,6 @@ EXIT_UNAVAILABLE = 69
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _run_in(
-    ocx: OcxRunner,
-    cwd: Path,
-    *args: str,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    cmd = [str(ocx.binary), *args]
-    env = dict(ocx.env)
-    if extra_env:
-        env.update(extra_env)
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env, check=False)
 
 
 def _spawn_in(
@@ -86,12 +74,6 @@ def _spawn_in(
         text=True,
         env=env,
     )
-
-
-def _write_ocx_toml(project_dir: Path, body: str) -> Path:
-    path = project_dir / "ocx.toml"
-    path.write_text(body)
-    return path
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +108,7 @@ def test_kill_mid_add_leaves_recoverable_state(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
 
     fq_a = f"{ocx.registry}/{repo_a}:1.0.0"
     fq_b = f"{ocx.registry}/{repo_b}:1.0.0"
@@ -147,7 +129,7 @@ def test_kill_mid_add_leaves_recoverable_state(
 
     # The next mutator fails closed against the orphaned (stale) lock and
     # names `ocx lock` as the remedy — never a silent self-heal re-resolve.
-    stale = _run_in(ocx, project, "add", fq_b)
+    stale = run_in(ocx, project, "add", fq_b)
     assert stale.returncode == EXIT_DATA, (
         f"recovery `ocx add` against an orphaned lock must fail closed (exit "
         f"{EXIT_DATA}); rc={stale.returncode}, stderr={stale.stderr!r}"
@@ -157,14 +139,14 @@ def test_kill_mid_add_leaves_recoverable_state(
     )
 
     # A single `ocx lock` reconciles the whole file — no manual cleanup.
-    relock = _run_in(ocx, project, "lock")
+    relock = run_in(ocx, project, "lock")
     assert relock.returncode == EXIT_SUCCESS, (
         f"`ocx lock` must reconcile the orphaned lock; rc={relock.returncode}, "
         f"stderr={relock.stderr!r}"
     )
 
     # Now the recovery add proceeds.
-    result = _run_in(ocx, project, "add", fq_b)
+    result = run_in(ocx, project, "add", fq_b)
     assert result.returncode == EXIT_SUCCESS, (
         f"recovery `ocx add` must succeed after `ocx lock`; "
         f"rc={result.returncode}, stderr={result.stderr!r}"
@@ -209,7 +191,7 @@ def test_kill_mid_add_leaves_ocx_toml_intact(
         "\n"
         "[tools]\n"
     )
-    toml_path = _write_ocx_toml(project, body)
+    toml_path = write_ocx_toml(project, body)
     before = toml_path.read_bytes()
 
     proc = _spawn_in(
@@ -259,17 +241,17 @@ def test_partial_lock_write_rolled_back(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
 
     fq = f"{ocx.registry}/{repo}:1.0.0"
 
     # First attempt: fault-injected after lock write, before manifest write.
-    failed = _run_in(
+    failed = run_in(
         ocx,
         project,
         "add",
         fq,
-        extra_env={"__OCX_TESTING_FAULT": "after_lock_write"},
+        env_extra={"__OCX_TESTING_FAULT": "after_lock_write"},
     )
     assert failed.returncode != EXIT_SUCCESS, (
         f"fault-injected add must fail; got rc={failed.returncode}, "
@@ -284,7 +266,7 @@ def test_partial_lock_write_rolled_back(
     )
 
     # Retry without the fault hook: must succeed and produce a consistent pair.
-    result = _run_in(ocx, project, "add", fq)
+    result = run_in(ocx, project, "add", fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"retry add must succeed after rollback; "
         f"rc={result.returncode}, stderr={result.stderr!r}"
@@ -320,7 +302,7 @@ def test_resolver_failure_rolls_back_manifest(
     project = tmp_path / "proj"
     project.mkdir()
     original_toml = "[tools]\n"
-    _write_ocx_toml(project, original_toml)
+    write_ocx_toml(project, original_toml)
     original_bytes = (project / "ocx.toml").read_bytes()
     lock_existed_before = (project / "ocx.lock").exists()
 
@@ -328,7 +310,7 @@ def test_resolver_failure_rolls_back_manifest(
     # test registry, so the manifest endpoint returns 404.
     nonexistent = f"{ocx.registry}/never_published_{uuid4().hex[:8]}:1.0.0"
 
-    result = _run_in(ocx, project, "add", nonexistent)
+    result = run_in(ocx, project, "add", nonexistent)
     assert result.returncode != EXIT_SUCCESS, (
         f"add must fail when the new binding cannot resolve; "
         f"rc={result.returncode}, stderr={result.stderr!r}"

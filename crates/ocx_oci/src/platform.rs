@@ -190,6 +190,16 @@ impl Platform {
         })
     }
 
+    /// The current host's platform, or [`Platform::Any`] when the host is unsupported.
+    pub fn host_or_any() -> Self {
+        Self::current().unwrap_or(Self::Any)
+    }
+
+    /// `platform` rendered for display, or `any` when absent.
+    pub fn display_or_any(platform: Option<&Self>) -> String {
+        platform.map_or_else(|| Self::Any.to_string(), Self::to_string)
+    }
+
     /// This platform with every `os.features` entry in `feature`'s namespace replaced by `feature`.
     ///
     /// Replace, never union: features are ANDed by [`is_compatible`], so
@@ -1575,6 +1585,14 @@ mod tests {
         let current = Platform::current();
         assert!(current.is_some());
         assert!(!current.unwrap().is_any());
+    }
+
+    #[test]
+    fn display_or_any_renders_the_platform_or_any() {
+        let linux: Platform = "linux/amd64".parse().unwrap();
+        assert_eq!(Platform::display_or_any(Some(&linux)), "linux/amd64");
+        assert_eq!(Platform::display_or_any(None), "any");
+        assert_eq!(Platform::host_or_any(), Platform::current().unwrap_or(Platform::Any));
     }
 
     #[test]

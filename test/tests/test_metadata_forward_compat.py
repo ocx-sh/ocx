@@ -22,13 +22,13 @@ from __future__ import annotations
 
 import io
 import json
-import subprocess
 import tarfile
 from pathlib import Path
 
 from src.helpers import make_package
 from src.registry import fetch_platform_manifest_digest, push_raw_package
 from src.runner import OcxRunner, current_platform
+from src.toolchain_fixtures import run_in
 
 EXIT_USAGE = 64  # UsageError (sysexits EX_USAGE)
 EXIT_DATA_ERR = 65  # DataError (sysexits EX_DATAERR)
@@ -90,18 +90,6 @@ def _push_unknown_type_package(ocx: OcxRunner, repo: str, tag: str, key: str) ->
         ocx.registry, repo, tag, metadata, layer_buffer.getvalue(), platform=(os_name, arch)
     )
     ocx.plain("index", "update", f"{repo}:{tag}")
-
-
-def _run_in(ocx: OcxRunner, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """Runs ocx with the process `cwd` set to a project directory.
-
-    `OcxRunner.run()` has no `cwd` parameter — every OCI-tier test passes
-    identifiers, never a project directory. Project-tier tests reach for the
-    raw subprocess call directly instead, the same as `test_status.py::_run`.
-    """
-    return subprocess.run(
-        [str(ocx.binary), *args], cwd=cwd, capture_output=True, text=True, env=ocx.env, check=False
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -172,7 +160,7 @@ def test_project_toml_unknown_env_modifier_type_exits_config_error(
         '[env]\nSOMEVAR = { type = "frobnicate", value = "x" }\n', encoding="utf-8"
     )
 
-    result = _run_in(ocx, project, "status")
+    result = run_in(ocx, project, "status")
 
     assert result.returncode == EXIT_CONFIG_ERROR, (
         f"expected exit {EXIT_CONFIG_ERROR} (ConfigError); got {result.returncode}\n"

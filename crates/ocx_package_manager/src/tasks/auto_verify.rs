@@ -150,12 +150,7 @@ impl AutoVerify {
     /// IPv6 literal, whose table must name its root.
     fn home_root_of(&self, instance: &SigstoreAuthority) -> Option<PathBuf> {
         let sigstore_dir = self.home_trusted_root.as_deref()?.parent()?;
-        Some(
-            sigstore_dir
-                .join("instances")
-                .join(instance.convention_dir_name()?)
-                .join("trusted-root.json"),
-        )
+        ocx_trust::instance_trusted_root_under(sigstore_dir, instance)
     }
 
     /// The referrer digests a lookup-only verify accepted for `subject` on `registry`: the referrer manifest, or
@@ -509,12 +504,7 @@ impl PackageManager {
                 .chain(&rounds.operator)
                 .flat_map(|policy| &policy.backends)
         };
-        let instances: BTreeSet<SigstoreAuthority> = backends()
-            .filter_map(|backend| match backend {
-                PolicyBackend::Keyless(keyless) => Some(keyless.instance.clone()),
-                PolicyBackend::Key(_) => None,
-            })
-            .collect();
+        let instances = ocx_trust::keyless_instances(rounds.publishers.iter().chain(&rounds.operator));
         let has_key = backends().any(|backend| matches!(backend, PolicyBackend::Key(_)));
 
         let mut keyless_skipped = false;
@@ -571,14 +561,14 @@ impl PackageManager {
         &self,
         auto_verify: &AutoVerify,
         resolved: &ocx_oci::PackageRef,
-        instances: &BTreeSet<SigstoreAuthority>,
+        instances: &BTreeSet<&SigstoreAuthority>,
     ) -> Result<Vec<TrustRoot>, PackageErrorKind> {
         let public = SigstoreAuthority::public();
         let mut roots = Vec::with_capacity(instances.len());
-        if instances.contains(&public) {
+        if instances.contains(&&public) {
             roots.push(self.auto_verify_trust_root(auto_verify, resolved).await?.clone());
         }
-        for instance in instances.iter().filter(|instance| **instance != public) {
+        for instance in instances.iter().copied().filter(|instance| **instance != public) {
             if auto_verify
                 .sigstore_trust
                 .as_ref()

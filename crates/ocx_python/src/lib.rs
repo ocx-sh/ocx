@@ -33,8 +33,8 @@ pub use compose::{ComposeError, EntrypointSelection, EnvComposition, EnvSpec, Wh
 pub use lock::{LockError, LockedPackage, LockedWheel, Pylock, parse_pylock};
 pub use naming::{WheelReference, WheelScope, normalize_package_name, wheel_reference};
 pub use platform::{
-    Implementation, InterpreterPin, LibcFamily, MarkerEnvironment, PlatformError, PlatformFacts, PythonTarget,
-    TargetArchitecture, TargetOperatingSystem, TargetPlatform, VariantConstraints, marker_environment,
+    Implementation, InterpreterPin, LibcFamily, MarkerEnvironment, PlatformError, PythonTarget, TargetArchitecture,
+    TargetOperatingSystem, TargetPlatform, VariantConstraints, marker_environment,
 };
 pub use repack::{
     ConsoleScript, REPACK_VERSION, RepackError, RepackedWheel, WheelDescription, read_wheel_description, repack_wheel,

@@ -99,9 +99,7 @@ impl BlobStore {
         let bytes_owned = bytes.to_vec();
         let target_for_blocking = target.to_path_buf();
         tokio::task::spawn_blocking(move || -> std::io::Result<()> {
-            let mut tmp = tempfile::NamedTempFile::new_in(&parent)?;
-            std::io::Write::write_all(&mut tmp, &bytes_owned)?;
-            tmp.as_file().sync_data()?;
+            let tmp = ocx_util::fs::stage(&parent, &bytes_owned, 0o600)?;
             match ocx_util::fs::persist_temp_file(tmp, &target_for_blocking) {
                 Ok(()) => Ok(()),
                 // Success only if the target holds our bytes: an `exists()` check would accept `replace_blob`'s corrupt original.

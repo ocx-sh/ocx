@@ -14,23 +14,6 @@ use ocx_oci::Digest;
 use ocx_util::fs::LockedFile;
 use ocx_util::result_ext::ResultExt;
 
-/// A temp file in `dir` for an atomic publish, created world-readable (0644, clipped by the umask): an index tree
-/// is public data a web server running as another user must be able to serve, and `NamedTempFile`'s 0600 default
-/// would persist as the published mode.
-fn staged_file(dir: &Path) -> std::io::Result<tempfile::NamedTempFile> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        tempfile::Builder::new()
-            .permissions(std::fs::Permissions::from_mode(0o644))
-            .tempfile_in(dir)
-    }
-    #[cfg(not(unix))]
-    {
-        tempfile::NamedTempFile::new_in(dir)
-    }
-}
-
 /// How long to wait for another writer's source-scoped index lock before surfacing it instead of hanging.
 pub const SOURCE_LOCK_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -154,9 +137,9 @@ impl IndexStore {
         let target_for_blocking = target.clone();
         let claimed = claimed_digest.clone();
         tokio::task::spawn_blocking(move || -> std::io::Result<()> {
-            let mut tmp = staged_file(&parent)?;
-            std::io::Write::write_all(&mut tmp, &bytes_owned)?;
-            tmp.as_file().sync_data()?;
+            // World-readable (0644, clipped by the umask): an index tree is public data a web server running as
+            // another user must be able to serve, and a 0600 temp file would persist as the published mode.
+            let tmp = ocx_util::fs::stage(&parent, &bytes_owned, 0o644)?;
             match ocx_util::fs::persist_temp_file(tmp, &target_for_blocking) {
                 Ok(()) => Ok(()),
                 // Success only if the on-disk object now hashes to `claimed`: a bare `exists()`
@@ -514,9 +497,8 @@ impl IndexStore {
 
         let target_owned = target.to_path_buf();
         tokio::task::spawn_blocking(move || -> std::io::Result<()> {
-            let mut tmp = staged_file(&parent)?;
-            std::io::Write::write_all(&mut tmp, &bytes)?;
-            tmp.as_file().sync_data()?;
+            // World-readable (0644, clipped by the umask): see the content-addressed write above.
+            let tmp = ocx_util::fs::stage(&parent, &bytes, 0o644)?;
             ocx_util::fs::persist_temp_file(tmp, &target_owned)
         })
         .await
@@ -643,8 +625,6 @@ const MAX_WIRE_REPOSITORIES: usize = 1 << 20;
 /// A refusal is an I/O error of kind `InvalidInput`, so a caller reading an untrusted tree can tell it from a
 /// disk failure.
 async fn read_index_document(target: &Path, refuse_links: bool) -> Result<Option<Vec<u8>>> {
-    use ocx_util::fs::BoundedReadError;
-
     let cap = ocx_oci::client::MAX_INDEX_DOCUMENT_BYTES as u64;
     let read = if refuse_links {
         ocx_util::fs::read_bounded_no_follow_async(target, cap).await
@@ -653,7 +633,7 @@ async fn read_index_document(target: &Path, refuse_links: bool) -> Result<Option
     };
     match read {
         Ok(bytes) => Ok(Some(bytes)),
-        Err(BoundedReadError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) if error.is_not_found() => Ok(None),
         Err(error) => Err(super::error::file_error(target, error.into_io_error())),
     }
 }
@@ -705,7 +685,7 @@ async fn is_dispatch_object_cas_dir(dir: &std::path::Path) -> bool {
                 && path
                     .file_stem()
                     .and_then(|stem| stem.to_str())
-                    .is_some_and(|hex| hex.len() == algorithm.hex_len() && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .is_some_and(|hex| ocx_util::string_ext::is_hex(hex, algorithm.hex_len()))
         }) {
             return true;
         }

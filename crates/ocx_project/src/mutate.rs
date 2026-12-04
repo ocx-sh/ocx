@@ -115,29 +115,12 @@ fn invalid_group_name(name: &str, path: &Path) -> Error {
 /// - [`ProjectErrorKind::Io`] — unreadable, not a regular file, or not UTF-8.
 /// - [`ProjectErrorKind::TomlParse`] — the text is not a project config.
 pub async fn read_manifest_snapshot(config_path: &Path) -> Result<ManifestSnapshot, Error> {
-    use ocx_util::fs::BoundedReadError;
-
-    let limit = crate::internal::FILE_SIZE_LIMIT_BYTES;
-    let bytes = match ocx_util::fs::read_bounded_async(config_path, limit).await {
+    let bytes = match crate::internal::read_capped(config_path).await {
         Ok(bytes) => bytes,
-        Err(BoundedReadError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(BoundedReadError::TooLarge { cap, .. }) => {
-            // `read_bounded` does not report the size; the refusal proves `cap + 1`.
-            let size = tokio::fs::metadata(config_path)
-                .await
-                .map(|metadata| metadata.len())
-                .unwrap_or(cap + 1);
-            return Err(Error::from(ProjectError::new(
-                config_path.to_path_buf(),
-                ProjectErrorKind::FileTooLarge { size, limit: cap },
-            )));
+        Err(Error::Project(pe)) if matches!(&pe.kind, ProjectErrorKind::Io(io) if io.kind() == std::io::ErrorKind::NotFound) => {
+            Vec::new()
         }
-        Err(error) => {
-            return Err(Error::from(ProjectError::new(
-                config_path.to_path_buf(),
-                ProjectErrorKind::Io(error.into_io_error()),
-            )));
-        }
+        Err(error) => return Err(error),
     };
 
     let config = crate::config::ProjectConfig::from_toml_bytes_with_path(&bytes, config_path.to_path_buf())?;

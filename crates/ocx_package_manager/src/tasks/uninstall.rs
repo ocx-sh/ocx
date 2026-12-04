@@ -202,8 +202,7 @@ async fn uninstall_symlinks(
 
 #[cfg(test)]
 mod tests {
-    use ocx_index::{ChainMode, Index, IndexStore, LocalConfig, LocalIndex};
-    use ocx_store::file_structure::{FileStructure, write_digest_file};
+    use ocx_store::file_structure::write_digest_file;
     use ocx_store::reference_manager::ReferenceManager;
 
     use crate::activity::{Action, ActivityLog, Role};
@@ -211,18 +210,6 @@ mod tests {
     use super::*;
 
     const REGISTRY: &str = "example.com";
-
-    fn manager(ocx_home: &std::path::Path) -> PackageManager {
-        let file_structure = FileStructure::with_root(ocx_home.to_path_buf());
-        let index = Index::from_chained(
-            LocalIndex::new(LocalConfig {
-                index_store: IndexStore::new(ocx_home.join("index")),
-            }),
-            vec![],
-            ChainMode::Offline,
-        );
-        PackageManager::new(file_structure, index, None, REGISTRY)
-    }
 
     /// Installs the shape `ocx package install` leaves: a package directory with its `digest` file
     /// and a candidate symlink to it. Returns the tag-only request.
@@ -254,7 +241,7 @@ mod tests {
     async fn uninstall_records_the_pinned_identity() {
         let dir = tempfile::tempdir().unwrap();
         let log = ActivityLog::new();
-        let manager = manager(dir.path()).with_activity_log(log.clone());
+        let manager = crate::test_support::offline_manager(dir.path(), REGISTRY).with_activity_log(log.clone());
         let request = install_candidate(&manager, "acme/tool", "1.0", "a").await;
 
         let results = manager
@@ -277,14 +264,14 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn no_log_attached_records_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let bare = manager(dir.path());
+        let bare = crate::test_support::offline_manager(dir.path(), REGISTRY);
         assert!(bare.activity_log().is_none());
         let request = install_candidate(&bare, "acme/tool", "1.0", "a").await;
         let results = bare.uninstall_all(&[request], false, false).await.unwrap();
         assert!(results[0].is_some(), "the removal itself still happens");
 
         let log = ActivityLog::new();
-        let logged = manager(dir.path()).with_activity_log(log.clone());
+        let logged = crate::test_support::offline_manager(dir.path(), REGISTRY).with_activity_log(log.clone());
         let request = install_candidate(&logged, "acme/other", "1.0", "b").await;
         logged.uninstall_all(&[request], false, false).await.unwrap();
         assert_eq!(log.drain().len(), 1, "an attached log does record");
@@ -295,7 +282,7 @@ mod tests {
     async fn an_absent_candidate_records_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let log = ActivityLog::new();
-        let manager = manager(dir.path()).with_activity_log(log.clone());
+        let manager = crate::test_support::offline_manager(dir.path(), REGISTRY).with_activity_log(log.clone());
         let request = ocx_oci::PackageRef::new_registry("acme/tool", REGISTRY).clone_with_tag("1.0");
 
         let results = manager.uninstall_all(&[request], false, false).await.unwrap();

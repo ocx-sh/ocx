@@ -3,9 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use tokio::task::JoinSet;
-
-use crate::{composer, error::PackageError, error::PackageErrorKind, tasks::resolve::ResolvedChain};
+use crate::{composer, error::PackageErrorKind, tasks::resolve::ResolvedChain};
 use ocx_index::IndexOperation;
 use ocx_package::{metadata, metadata::ValidMetadata};
 use ocx_store::file_structure;
@@ -174,28 +172,12 @@ impl PackageManager {
         platform: ocx_oci::Platform,
         options: InspectOptions,
     ) -> Result<Vec<InspectResult>, crate::error::Error> {
-        if packages.is_empty() {
-            return Ok(Vec::new());
-        }
-        if packages.len() == 1 {
-            let result = self.inspect(&packages[0], platform, options).await.map_err(|kind| {
-                crate::error::Error::InspectFailed(vec![PackageError::new(packages[0].clone(), kind)])
-            })?;
-            return Ok(vec![result]);
-        }
-
-        let mut tasks = JoinSet::new();
-        for package in &packages {
+        super::common::fan_out(&packages, None, crate::error::Error::InspectFailed, |package| {
             let mgr = self.clone();
-            let package = package.clone();
             let platform = platform.clone();
-            tasks.spawn(async move {
-                let result = mgr.inspect(&package, platform, options).await;
-                (package, result)
-            });
-        }
-
-        super::common::drain_package_tasks(&packages, tasks, crate::error::Error::InspectFailed).await
+            async move { mgr.inspect(&package, platform, options).await }
+        })
+        .await
     }
 }
 
@@ -351,22 +333,14 @@ pub(super) fn admitted_on_surface(node: &ClosureNode, self_view: bool) -> bool {
 /// and `collect_repo_digest_conflicts`.
 fn detect_closure_conflicts(nodes: &[ClosureNode]) -> ClosureConflicts {
     let mut entrypoint_owners: BTreeMap<metadata::EntrypointName, Vec<ocx_oci::PinnedPackageRef>> = BTreeMap::new();
-    let mut repository_digests: BTreeMap<ocx_oci::Repository, Vec<ocx_oci::Digest>> = BTreeMap::new();
 
-    for node in nodes.iter().filter(|node| admitted_on_surface(node, false)) {
+    let admitted: Vec<&ClosureNode> = nodes.iter().filter(|node| admitted_on_surface(node, false)).collect();
+    for node in &admitted {
         for name in &node.entrypoints {
             entrypoint_owners
                 .entry(name.clone())
                 .or_default()
                 .push(node.identifier.clone());
-        }
-        let digests = repository_digests
-            .entry(ocx_oci::Repository::from(node.identifier.as_identifier()))
-            .or_default();
-        let digest = node.identifier.digest();
-        // Two tags at one digest are not a conflict.
-        if !digests.contains(&digest) {
-            digests.push(digest);
         }
     }
 
@@ -375,10 +349,14 @@ fn detect_closure_conflicts(nodes: &[ClosureNode]) -> ClosureConflicts {
         .filter(|(_, owners)| owners.len() > 1)
         .map(|(name, packages)| EntrypointConflict { name, packages })
         .collect();
-    let repositories = repository_digests
+    // Two tags at one digest are not a conflict.
+    let repositories = composer::RepositoryDigests::default()
+        .conflicts_with(admitted.iter().map(|node| &node.identifier))
         .into_iter()
-        .filter(|(_, digests)| digests.len() > 1)
-        .map(|(repository, digests)| RepositoryConflict { repository, digests })
+        .map(|conflict| RepositoryConflict {
+            repository: conflict.repository,
+            digests: conflict.identifiers.iter().map(|id| id.digest()).collect(),
+        })
         .collect();
 
     ClosureConflicts {

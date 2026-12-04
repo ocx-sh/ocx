@@ -18,8 +18,9 @@ from uuid import uuid4
 import pytest
 
 from src.assertions import assert_not_exists
-from src.helpers import make_package, rglob_no_links
+from src.helpers import make_package, write_ocx_toml
 from src.runner import OcxRunner, registry_dir
+from src.toolchain_fixtures import packages_present_count, run_in
 
 pytestmark = pytest.mark.command("add")
 
@@ -32,23 +33,6 @@ EXIT_DATA_ERROR = 65
 EXIT_CONFIG = 78
 
 
-def _run_cmd(ocx: OcxRunner, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    cmd = [str(ocx.binary), *args]
-    return subprocess.run(
-        cmd,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=ocx.env, check=False,
-    )
-
-
-def _write_ocx_toml(project_dir: Path, body: str) -> Path:
-    path = project_dir / "ocx.toml"
-    path.write_text(body)
-    return path
-
-
 def _candidate_path(ocx: OcxRunner, repo: str, tag: str) -> Path:
     return (
         Path(ocx.ocx_home)
@@ -58,21 +42,6 @@ def _candidate_path(ocx: OcxRunner, repo: str, tag: str) -> Path:
         / "candidates"
         / tag
     )
-
-
-def _packages_present_count(ocx: OcxRunner) -> int:
-    """Count distinct ``content/`` directories under
-    ``$OCX_HOME/packages/{registry_dir}/`` — the object-store observable for
-    eager-vs-lazy materialization. Toolchain mutators (`add`/`lock`/`update`)
-    pull blobs and assemble package content but never create candidate or
-    `current` symlinks under the new model (see
-    ``project_context.rs::materialize_lock``), so package count is the only
-    public signal that distinguishes ``--pull`` from ``--no-pull``.
-    """
-    base = Path(ocx.ocx_home) / "packages" / registry_dir(ocx.registry)
-    if not base.exists():
-        return 0
-    return sum(1 for p in rglob_no_links(base, "content") if p.is_dir())
 
 
 @pytest.mark.smoke
@@ -91,9 +60,9 @@ def test_add_appends_to_tools_table(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    result = _run_cmd(ocx, project_dir, "add", pkg.fq)
+    result = run_in(ocx, project_dir, "add", pkg.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -105,7 +74,7 @@ def test_add_appends_to_tools_table(
 
     assert (project_dir / "ocx.lock").exists(), "ocx.lock must exist after ocx add"
 
-    assert _packages_present_count(ocx) >= 1, (
+    assert packages_present_count(ocx) >= 1, (
         "eager ocx add must materialize the package into the object store"
     )
     candidate = _candidate_path(ocx, repo, "1.0.0")
@@ -127,9 +96,9 @@ def test_add_to_named_group_via_flag(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    result = _run_cmd(ocx, project_dir, "add", "--group", "ci", pkg.fq)
+    result = run_in(ocx, project_dir, "add", "--group", "ci", pkg.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add --group ci failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -145,7 +114,7 @@ def test_add_to_named_group_via_flag(
 
     assert (project_dir / "ocx.lock").exists(), "ocx.lock must exist after ocx add --group"
 
-    assert _packages_present_count(ocx) >= 1, (
+    assert packages_present_count(ocx) >= 1, (
         "eager ocx add --group must materialize the package into the object store"
     )
     candidate = _candidate_path(ocx, repo, "2.0.0")
@@ -169,9 +138,9 @@ def test_add_rejects_existing_binding(
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
     original_toml = f'[tools]\n{repo} = "{ocx.registry}/{repo}:1.0.0"\n'
-    _write_ocx_toml(project_dir, original_toml)
+    write_ocx_toml(project_dir, original_toml)
 
-    result = _run_cmd(ocx, project_dir, "add", f"{ocx.registry}/{repo}:2.0.0")
+    result = run_in(ocx, project_dir, "add", f"{ocx.registry}/{repo}:2.0.0")
     assert result.returncode == EXIT_USAGE_ERROR, (
         f"ocx add duplicate should exit {EXIT_USAGE_ERROR}; "
         f"rc={result.returncode}, stderr={result.stderr!r}"
@@ -197,11 +166,11 @@ def test_add_with_bare_identifier_defaults_to_latest(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
     # Bare identifier: no tag component.
     bare_id = f"{ocx.registry}/{repo}"
-    result = _run_cmd(ocx, project_dir, "add", bare_id)
+    result = run_in(ocx, project_dir, "add", bare_id)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add bare identifier failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -235,7 +204,7 @@ def test_add_atomic_full_lockfile_rewrite(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project_dir,
         f'[tools]\n'
         f'{repo_a} = "{ocx.registry}/{repo_a}:1.0.0"\n'
@@ -255,7 +224,7 @@ def test_add_atomic_full_lockfile_rewrite(
     )
 
     # Now add a new tool.
-    result = _run_cmd(ocx, project_dir, "add", f"{ocx.registry}/{repo_new}:1.0.0")
+    result = run_in(ocx, project_dir, "add", f"{ocx.registry}/{repo_new}:1.0.0")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add new tool failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -281,7 +250,7 @@ def test_add_fails_without_ocx_toml(
     project_dir = tmp_path / "empty_proj"
     project_dir.mkdir()
 
-    result = _run_cmd(ocx, project_dir, "add", f"{ocx.registry}/foo:1.0")
+    result = run_in(ocx, project_dir, "add", f"{ocx.registry}/foo:1.0")
     assert result.returncode == EXIT_USAGE_ERROR, (
         f"ocx add without ocx.toml should exit {EXIT_USAGE_ERROR}; "
         f"rc={result.returncode}, stderr={result.stderr!r}"
@@ -306,9 +275,9 @@ def test_add_rejects_path_traversal_group_name(
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
     original_toml = "[tools]\n"
-    _write_ocx_toml(project_dir, original_toml)
+    write_ocx_toml(project_dir, original_toml)
 
-    result = _run_cmd(ocx, project_dir, "add", "--group", "../../etc", f"{ocx.registry}/foo:1.0")
+    result = run_in(ocx, project_dir, "add", "--group", "../../etc", f"{ocx.registry}/foo:1.0")
     assert result.returncode == EXIT_USAGE_ERROR, (
         f"ocx add with path-traversal group should exit {EXIT_USAGE_ERROR}; "
         f"rc={result.returncode}, stderr={result.stderr!r}"
@@ -347,14 +316,14 @@ def test_add_eager_default_warms_object_store_without_symlinks(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    result = _run_cmd(ocx, project_dir, "add", pkg.fq)
+    result = run_in(ocx, project_dir, "add", pkg.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
 
-    assert _packages_present_count(ocx) >= 1, (
+    assert packages_present_count(ocx) >= 1, (
         "eager ocx add must materialize the package into the object store"
     )
     candidate = _candidate_path(ocx, repo, "1.0.0")
@@ -376,9 +345,9 @@ def test_add_no_pull_skips_install(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    result = _run_cmd(ocx, project_dir, "add", "--no-pull", pkg.fq)
+    result = run_in(ocx, project_dir, "add", "--no-pull", pkg.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add --no-pull failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -393,7 +362,7 @@ def test_add_no_pull_skips_install(
     )
     # Object store must stay cold — the only observable that distinguishes
     # --no-pull from eager under the no-symlink mutator model.
-    assert _packages_present_count(ocx) == 0, (
+    assert packages_present_count(ocx) == 0, (
         "ocx add --no-pull must not materialize the package into the object store"
     )
     candidate = _candidate_path(ocx, repo, "1.0.0")
@@ -414,14 +383,14 @@ def test_add_pull_then_no_pull_last_wins_no_install(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    result = _run_cmd(ocx, project_dir, "add", "--pull", "--no-pull", pkg.fq)
+    result = run_in(ocx, project_dir, "add", "--pull", "--no-pull", pkg.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add --pull --no-pull failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
 
-    assert _packages_present_count(ocx) == 0, (
+    assert packages_present_count(ocx) == 0, (
         "--no-pull must win: object store stays cold"
     )
     candidate = _candidate_path(ocx, repo, "1.0.0")
@@ -442,14 +411,14 @@ def test_add_no_pull_then_pull_last_wins_installs(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    result = _run_cmd(ocx, project_dir, "add", "--no-pull", "--pull", pkg.fq)
+    result = run_in(ocx, project_dir, "add", "--no-pull", "--pull", pkg.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add --no-pull --pull failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
 
-    assert _packages_present_count(ocx) >= 1, (
+    assert packages_present_count(ocx) >= 1, (
         "--pull must win: object store warms"
     )
     candidate = _candidate_path(ocx, repo, "1.0.0")
@@ -477,9 +446,9 @@ def test_add_writes_v3_lock_shape(
 
     project_dir = tmp_path / "proj_v3shape"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    result = _run_cmd(ocx, project_dir, "add", pkg.fq)
+    result = run_in(ocx, project_dir, "add", pkg.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -550,7 +519,7 @@ def test_add_preserves_untouched_pin_when_upstream_tag_moved(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project_dir,
         f'[tools]\na = "{ocx.registry}/{repo_a}:latest"\n',
     )
@@ -578,7 +547,7 @@ def test_add_preserves_untouched_pin_when_upstream_tag_moved(
     assert refresh.returncode == EXIT_SUCCESS, refresh.stderr
 
     # Add B. A is untouched → its leaves must NOT change.
-    result = _run_cmd(ocx, project_dir, "add", "--no-pull", f"{ocx.registry}/{repo_b}:1.0.0")
+    result = run_in(ocx, project_dir, "add", "--no-pull", f"{ocx.registry}/{repo_b}:1.0.0")
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add B failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -612,7 +581,7 @@ def test_add_fails_when_toml_handedited_since_lock(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project_dir,
         f'[tools]\n'
         f'a = "{ocx.registry}/{repo_a}:1.0.0"\n'
@@ -630,14 +599,14 @@ def test_add_fails_when_toml_handedited_since_lock(
 
     # Hand-edit an UNRELATED binding's tag since the lock — declaration_hash
     # now drifts from the lock's stored hash.
-    _write_ocx_toml(
+    write_ocx_toml(
         project_dir,
         f'[tools]\n'
         f'a = "{ocx.registry}/{repo_a}:1.0.0"\n'
         f'b = "{ocx.registry}/{repo_b}:2.0.0"\n',
     )
 
-    result = _run_cmd(ocx, project_dir, "add", "--no-pull", pkg_new.fq)
+    result = run_in(ocx, project_dir, "add", "--no-pull", pkg_new.fq)
     assert result.returncode == EXIT_DATA_ERROR, (
         f"ocx add on a hand-edited ocx.toml must exit {EXIT_DATA_ERROR}; "
         f"rc={result.returncode}\nstderr:\n{result.stderr}"
@@ -660,10 +629,10 @@ def test_add_with_no_lock_succeeds(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
     assert_not_exists(project_dir / "ocx.lock")
 
-    result = _run_cmd(ocx, project_dir, "add", "--no-pull", pkg.fq)
+    result = run_in(ocx, project_dir, "add", "--no-pull", pkg.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"bootstrap add (no lock) must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
@@ -681,7 +650,7 @@ def test_add_with_empty_tools_lock_succeeds(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
     # An empty-tools lock current with the empty config (lock first so the
     # declaration_hash matches the empty [tools] table exactly).
@@ -694,7 +663,7 @@ def test_add_with_empty_tools_lock_succeeds(
     )
     assert lock_r.returncode == EXIT_SUCCESS, f"baseline empty lock failed: {lock_r.stderr}"
 
-    result = _run_cmd(ocx, project_dir, "add", "--no-pull", pkg.fq)
+    result = run_in(ocx, project_dir, "add", "--no-pull", pkg.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"add against an empty-tools lock must succeed; "
         f"rc={result.returncode}\nstderr:\n{result.stderr}"
@@ -721,9 +690,9 @@ def test_add_multiple_identifiers_in_one_call(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    result = _run_cmd(ocx, project_dir, "add", "--no-pull", pkg_a.fq, pkg_b.fq)
+    result = run_in(ocx, project_dir, "add", "--no-pull", pkg_a.fq, pkg_b.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add A B failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -748,11 +717,11 @@ def test_add_batch_atomic_on_duplicate_in_batch(
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
     original_toml = "[tools]\n"
-    _write_ocx_toml(project_dir, original_toml)
+    write_ocx_toml(project_dir, original_toml)
 
     # Both identifiers derive binding key = repo basename → duplicate in batch.
     bare = f"{ocx.registry}/{repo}"
-    result = _run_cmd(ocx, project_dir, "add", "--no-pull", pkg.fq, bare)
+    result = run_in(ocx, project_dir, "add", "--no-pull", pkg.fq, bare)
     assert result.returncode == EXIT_USAGE_ERROR, (
         f"duplicate-in-batch add should exit {EXIT_USAGE_ERROR}; "
         f"rc={result.returncode}, stderr={result.stderr!r}"
@@ -775,9 +744,9 @@ def test_add_multiple_group_applies_to_all(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    result = _run_cmd(ocx, project_dir, "add", "--group", "ci", "--no-pull", pkg_a.fq, pkg_b.fq)
+    result = run_in(ocx, project_dir, "add", "--group", "ci", "--no-pull", pkg_a.fq, pkg_b.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add --group ci A B failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
@@ -801,13 +770,13 @@ def test_add_no_pull_batch_stays_cold(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    result = _run_cmd(ocx, project_dir, "add", "--no-pull", pkg_a.fq, pkg_b.fq)
+    result = run_in(ocx, project_dir, "add", "--no-pull", pkg_a.fq, pkg_b.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add --no-pull A B failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
-    assert _packages_present_count(ocx) == 0, (
+    assert packages_present_count(ocx) == 0, (
         "batch --no-pull must not materialize any package into the object store"
     )
 
@@ -838,14 +807,14 @@ def test_add_explicit_name_resolves_basename_collision(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    first = _run_cmd(ocx, project_dir, "add", "--no-pull", gitlab_pkg.fq)
+    first = run_in(ocx, project_dir, "add", "--no-pull", gitlab_pkg.fq)
     assert first.returncode == EXIT_SUCCESS, (
         f"first add failed: rc={first.returncode}, stderr={first.stderr!r}"
     )
 
-    second = _run_cmd(ocx, project_dir, "add", "--no-pull", f"glab={github_pkg.fq}")
+    second = run_in(ocx, project_dir, "add", "--no-pull", f"glab={github_pkg.fq}")
     assert second.returncode == EXIT_SUCCESS, (
         f"aliased add of a colliding basename failed: "
         f"rc={second.returncode}, stderr={second.stderr!r}"
@@ -859,7 +828,7 @@ def test_add_explicit_name_resolves_basename_collision(
     locked_names = {entry["name"] for entry in lock_tools}
     assert {"cli", "glab"} <= locked_names, f"both bindings must be locked; got {locked_names!r}"
 
-    removed = _run_cmd(ocx, project_dir, "remove", "glab")
+    removed = run_in(ocx, project_dir, "remove", "glab")
     assert removed.returncode == EXIT_SUCCESS, (
         f"ocx remove <alias> failed: rc={removed.returncode}, stderr={removed.stderr!r}"
     )
@@ -888,9 +857,9 @@ def test_add_twice_is_idempotent_and_leaves_manifest_byte_identical(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    first = _run_cmd(ocx, project_dir, "add", "--no-pull", pkg.fq)
+    first = run_in(ocx, project_dir, "add", "--no-pull", pkg.fq)
     assert first.returncode == EXIT_SUCCESS, (
         f"first add failed: rc={first.returncode}, stderr={first.stderr!r}"
     )
@@ -898,7 +867,7 @@ def test_add_twice_is_idempotent_and_leaves_manifest_byte_identical(
     pin_before = _leaves_for_add((project_dir / "ocx.lock").read_text(), repo)
     assert pin_before, "the first add must record leaf digests"
 
-    second = _run_cmd(ocx, project_dir, "add", "--no-pull", pkg.fq)
+    second = run_in(ocx, project_dir, "add", "--no-pull", pkg.fq)
     assert second.returncode == EXIT_SUCCESS, (
         f"re-adding an identical binding must exit {EXIT_SUCCESS}; "
         f"rc={second.returncode}, stderr={second.stderr!r}"
@@ -926,19 +895,19 @@ def test_adding_the_same_package_twice_leaves_a_project_that_locks_and_runs(
     pkg = make_package(ocx, repo, "1.0.0", tmp_path, cascade=False)
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    first = _run_cmd(ocx, project_dir, "add", pkg.fq)
+    first = run_in(ocx, project_dir, "add", pkg.fq)
     assert first.returncode == EXIT_SUCCESS, first.stderr
     files_before = [(project_dir / name).read_bytes() for name in ("ocx.toml", "ocx.lock")]
 
-    second = _run_cmd(ocx, project_dir, "add", pkg.fq)
+    second = run_in(ocx, project_dir, "add", pkg.fq)
     assert second.returncode == EXIT_SUCCESS, second.stderr
     assert [(project_dir / name).read_bytes() for name in ("ocx.toml", "ocx.lock")] == files_before
 
-    lock = _run_cmd(ocx, project_dir, "lock")
+    lock = run_in(ocx, project_dir, "lock")
     assert lock.returncode == EXIT_SUCCESS, lock.stderr
-    run = _run_cmd(ocx, project_dir, "exec", "--", "hello")
+    run = run_in(ocx, project_dir, "exec", "--", "hello")
     assert run.returncode == EXIT_SUCCESS, run.stderr
     assert pkg.marker in run.stdout, run.stdout
 
@@ -956,9 +925,9 @@ def test_add_relocks_a_binding_whose_lock_entry_was_removed(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    seeded = _run_cmd(ocx, project_dir, "add", "--no-pull", pkg_a.fq, pkg_b.fq)
+    seeded = run_in(ocx, project_dir, "add", "--no-pull", pkg_a.fq, pkg_b.fq)
     assert seeded.returncode == EXIT_SUCCESS, (
         f"seeding add failed: rc={seeded.returncode}, stderr={seeded.stderr!r}"
     )
@@ -978,7 +947,7 @@ def test_add_relocks_a_binding_whose_lock_entry_was_removed(
         "the surgery must leave B's lock entry intact"
     )
 
-    result = _run_cmd(ocx, project_dir, "add", "--no-pull", pkg_a.fq)
+    result = run_in(ocx, project_dir, "add", "--no-pull", pkg_a.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"re-adding an unlocked declared binding must exit {EXIT_SUCCESS}; "
         f"rc={result.returncode}, stderr={result.stderr!r}"
@@ -1011,22 +980,22 @@ def test_add_pulls_a_declared_binding_the_store_never_materialized(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    cold = _run_cmd(ocx, project_dir, "add", "--no-pull", pkg.fq)
+    cold = run_in(ocx, project_dir, "add", "--no-pull", pkg.fq)
     assert cold.returncode == EXIT_SUCCESS, (
         f"cold add failed: rc={cold.returncode}, stderr={cold.stderr!r}"
     )
-    assert _packages_present_count(ocx) == 0, (
+    assert packages_present_count(ocx) == 0, (
         "--no-pull must leave the object store cold"
     )
 
-    warm = _run_cmd(ocx, project_dir, "add", pkg.fq)
+    warm = run_in(ocx, project_dir, "add", pkg.fq)
     assert warm.returncode == EXIT_SUCCESS, (
         f"re-add must exit {EXIT_SUCCESS} and pull; "
         f"rc={warm.returncode}, stderr={warm.stderr!r}"
     )
-    assert _packages_present_count(ocx) == 1, (
+    assert packages_present_count(ocx) == 1, (
         "the re-add must materialize the package the first add deferred"
     )
 
@@ -1045,9 +1014,9 @@ def test_add_batch_repeating_the_same_identifier_collapses(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
-    result = _run_cmd(ocx, project_dir, "add", "--no-pull", pkg.fq, pkg.fq)
+    result = run_in(ocx, project_dir, "add", "--no-pull", pkg.fq, pkg.fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"a batch repeating one identifier must exit {EXIT_SUCCESS}; "
         f"rc={result.returncode}, stderr={result.stderr!r}"
@@ -1077,10 +1046,10 @@ def test_add_does_not_move_a_pin_when_the_upstream_tag_advanced(
 
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
-    _write_ocx_toml(project_dir, "[tools]\n")
+    write_ocx_toml(project_dir, "[tools]\n")
 
     bare_id = f"{ocx.registry}/{repo}"
-    first = _run_cmd(ocx, project_dir, "add", "--no-pull", bare_id)
+    first = run_in(ocx, project_dir, "add", "--no-pull", bare_id)
     assert first.returncode == EXIT_SUCCESS, (
         f"first add failed: rc={first.returncode}, stderr={first.stderr!r}"
     )
@@ -1090,10 +1059,10 @@ def test_add_does_not_move_a_pin_when_the_upstream_tag_advanced(
 
     # Move the upstream ``:latest`` to a new digest and let the local index see it.
     make_package(ocx, repo, "2.0.0", tmp_path, cascade=True)
-    refresh = _run_cmd(ocx, project_dir, "index", "update", bare_id)
+    refresh = run_in(ocx, project_dir, "index", "update", bare_id)
     assert refresh.returncode == EXIT_SUCCESS, refresh.stderr
 
-    second = _run_cmd(ocx, project_dir, "add", "--no-pull", bare_id)
+    second = run_in(ocx, project_dir, "add", "--no-pull", bare_id)
     assert second.returncode == EXIT_SUCCESS, (
         f"re-add must exit {EXIT_SUCCESS}; rc={second.returncode}, stderr={second.stderr!r}"
     )
@@ -1125,9 +1094,9 @@ def test_add_conflicting_identifier_names_both_identifiers(
     project_dir = tmp_path / "proj"
     project_dir.mkdir()
     existing = f"{ocx.registry}/{repo}:1.0.0"
-    _write_ocx_toml(project_dir, f'[tools]\n{repo} = "{existing}"\n')
+    write_ocx_toml(project_dir, f'[tools]\n{repo} = "{existing}"\n')
 
-    result = _run_cmd(ocx, project_dir, "add", "--no-pull", newer.fq)
+    result = run_in(ocx, project_dir, "add", "--no-pull", newer.fq)
     assert result.returncode == EXIT_USAGE_ERROR, (
         f"a conflicting identifier must still exit {EXIT_USAGE_ERROR}; "
         f"rc={result.returncode}, stderr={result.stderr!r}"

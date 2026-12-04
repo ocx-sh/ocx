@@ -16,9 +16,6 @@ ocx_package_manager.workspace = true
 # `AuthoringMetadata`: the package metadata document's authoring shape, which
 # left `ocx_lib` with the package tier at WP-30.
 ocx_package.workspace = true
-# The `spec_vocabulary` conformance test names the OCI media-type and platform
-# vocabulary at its source rather than through `ocx_lib`'s re-exports.
-ocx_oci.workspace = true
 schemars.workspace = true
 serde_json.workspace = true
 # `cli.json` walks the clap tree and names the env and exit vocabularies it documents.
@@ -26,6 +23,11 @@ clap.workspace = true
 ocx_env.workspace = true
 ocx_exit.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
+# The `spec_vocabulary` conformance test names the OCI media-type and platform
+# vocabulary at its source rather than through `ocx_lib`'s re-exports.
+ocx_oci.workspace = true
 
 [lints]
 workspace = true

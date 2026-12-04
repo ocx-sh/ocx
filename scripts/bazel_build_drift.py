@@ -84,6 +84,7 @@ import subprocess
 import tomllib
 from pathlib import Path
 
+from _selftest import make_expect
 from bazel_gate_proofs import (
     CRATE_PACKAGES,
     CRATES_BINARY_TARGETS,
@@ -680,10 +681,7 @@ HUB = "ocx_util"
 LEAF = "ocx_exit"
 
 
-def expect(condition: bool, problem: str) -> None:
-    """A loud exit — a bare `assert` vanishes under `python3 -O`."""
-    if not condition:
-        raise SystemExit(f"bazel build drift self-test: {problem}")
+expect = make_expect("bazel build drift self-test")
 
 
 def _rule(

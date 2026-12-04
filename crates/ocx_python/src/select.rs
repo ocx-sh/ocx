@@ -14,8 +14,8 @@ use uv_platform_tags::{
 
 use crate::lock::{LockedPackage, LockedWheel, Pylock};
 use crate::platform::{
-    Implementation, LibcFamily, PlatformFacts, PythonTarget, TargetArchitecture, TargetOperatingSystem,
-    VariantConstraints, marker_environment,
+    Implementation, LibcFamily, PythonTarget, TargetArchitecture, TargetOperatingSystem, VariantConstraints,
+    marker_environment,
 };
 
 const DEFAULT_MANYLINUX_FLOOR: &str = "2_28";
@@ -85,11 +85,7 @@ pub fn select_wheels(lock: &Pylock, target: &PythonTarget) -> Result<Vec<WheelRe
 }
 
 fn build_marker_environment(target: &PythonTarget) -> Result<UvMarkerEnvironment, SelectError> {
-    let facts = PlatformFacts {
-        operating_system: target.platform.operating_system,
-        architecture: target.platform.architecture,
-    };
-    let env = marker_environment(&facts, &target.interpreter);
+    let env = marker_environment(&target.platform, &target.interpreter);
     UvMarkerEnvironment::try_from(MarkerEnvironmentBuilder {
         implementation_name: &env.implementation_name,
         // CPython reports its interpreter version as the implementation version.
@@ -271,33 +267,32 @@ fn linux_os(variant: &VariantConstraints) -> Result<Os, SelectError> {
 
 /// Parses a `python_version` marker value (`"3.13"`) into `(major, minor)`.
 fn parse_python_version(version: &str) -> Result<(u8, u8), SelectError> {
-    let mut parts = version.split('.');
-    let major = parts
-        .next()
-        .unwrap_or_default()
-        .parse::<u8>()
-        .map_err(|error| model_error("python major version", error))?;
-    let minor = parts
-        .next()
-        .unwrap_or_default()
-        .parse::<u8>()
-        .map_err(|error| model_error("python minor version", error))?;
-    Ok((major, minor))
+    parse_pair(version, '.', "python major version", "python minor version")
 }
 
 /// Parses a libc floor in wheel-tag spelling (`"2_28"`) into `(major, minor)`.
 fn parse_libc_floor(floor: &str) -> Result<(u16, u16), SelectError> {
-    let mut parts = floor.split('_');
+    parse_pair(floor, '_', "libc floor major", "libc floor minor")
+}
+
+/// Parses the first two `sep`-separated parts of `text` as integers; a missing part is an empty, hence invalid, number.
+fn parse_pair<T: std::str::FromStr<Err = std::num::ParseIntError>>(
+    text: &str,
+    sep: char,
+    major_label: &str,
+    minor_label: &str,
+) -> Result<(T, T), SelectError> {
+    let mut parts = text.split(sep);
     let major = parts
         .next()
         .unwrap_or_default()
-        .parse::<u16>()
-        .map_err(|error| model_error("libc floor major", error))?;
+        .parse::<T>()
+        .map_err(|error| model_error(major_label, error))?;
     let minor = parts
         .next()
         .unwrap_or_default()
-        .parse::<u16>()
-        .map_err(|error| model_error("libc floor minor", error))?;
+        .parse::<T>()
+        .map_err(|error| model_error(minor_label, error))?;
     Ok((major, minor))
 }
 

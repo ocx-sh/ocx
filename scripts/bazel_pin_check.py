@@ -38,6 +38,7 @@ import subprocess
 import tomllib
 from pathlib import Path
 
+from _selftest import make_expect
 from bazel_gate_proofs import (
     REPO_ROOT,
     Finding,
@@ -305,10 +306,7 @@ def run_check(
 # ---------------------------------------------------------------------------
 
 
-def expect(condition: bool, problem: str) -> None:
-    """A loud exit — a bare `assert` vanishes under `python3 -O`."""
-    if not condition:
-        raise SystemExit(f"bazel pin check self-test: {problem}")
+expect = make_expect("bazel pin check self-test")
 
 
 def _write_executable(path: Path, script: str) -> Path:

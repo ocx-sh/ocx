@@ -1285,47 +1285,6 @@ mod tests {
         dir.path().join(registry).join(format!("{repo}.json"))
     }
 
-    /// Build a minimal offline `PackageManager` for unit testing.
-    ///
-    /// No OCI client → `is_offline()` returns `true`. Useful for testing
-    /// short-circuit behaviour of `discover_and_install_patches_with_mode`.
-    fn make_offline_manager(ocx_home: &Path) -> super::super::super::PackageManager {
-        let fs = FileStructure::with_root(ocx_home.to_path_buf());
-        let local_index = LocalIndex::new(LocalConfig {
-            index_store: ocx_index::IndexStore::machine_local(&fs),
-        });
-        let index = Index::from_chained(local_index, vec![], ChainMode::Offline);
-        super::super::super::PackageManager::new(fs, index, None, "localhost:5000")
-    }
-
-    /// Build a minimal `ResolvedPatchConfig` for testing patch-tier presence.
-    fn test_patch_config() -> ResolvedPatchConfig {
-        ResolvedPatchConfig {
-            system_required: false,
-            no_patches: std::collections::BTreeSet::new(),
-            registry: "patches.corp.com".to_string(),
-            path_template: "{registry}/{repository}".to_string(),
-            required: true,
-        }
-    }
-
-    /// Build a non-offline `PackageManager` with a real (but unreachable) OCI client.
-    ///
-    /// `is_offline()` returns `false` because `client = Some(...)`. Network calls
-    /// will fail, but this lets tests probe code paths that the offline short-circuit
-    /// in `discover_and_install_patches_with_mode` would otherwise skip.
-    fn make_online_manager(ocx_home: &Path) -> super::super::super::PackageManager {
-        use ocx_oci::ClientBuilder;
-        let fs = FileStructure::with_root(ocx_home.to_path_buf());
-        let local_index = LocalIndex::new(LocalConfig {
-            index_store: ocx_index::IndexStore::machine_local(&fs),
-        });
-        let index = Index::from_chained(local_index, vec![], ChainMode::Offline);
-        // Client is Some → is_offline() = false, even though network calls would fail.
-        let client = ClientBuilder::new().build();
-        super::super::super::PackageManager::new(fs, index, Some(client), "localhost:5000")
-    }
-
     // ── Three-state TagStore helper ───────────────────────────────────────────
 
     /// `install_discovery_error_is_fatal` gates install-time discovery fatality
@@ -1350,11 +1309,11 @@ mod tests {
 
         let required_tier = ResolvedPatchConfig {
             required: true,
-            ..test_patch_config()
+            ..crate::test_support::patch_config("patches.corp.com", true)
         };
         let optional_tier = ResolvedPatchConfig {
             required: false,
-            ..test_patch_config()
+            ..crate::test_support::patch_config("patches.corp.com", true)
         };
 
         // Required tier: any discovery error is fatal (fail-closed).
@@ -1745,7 +1704,7 @@ mod tests {
     /// Traces: TESTABILITY §patch-repo PackageRef derivation.
     #[test]
     fn patch_descriptor_id_is_non_empty_sub_path() {
-        let patches = test_patch_config();
+        let patches = crate::test_support::patch_config("patches.corp.com", true);
         let base_id = PackageRef::parse("ocx.sh/cmake:3.28").expect("valid identifier");
         let patch_id = patch_descriptor_id(&patches, &base_id);
 
@@ -1788,7 +1747,7 @@ mod tests {
     /// DISTINCT from any sub-path); DELIVERABLES 2c.
     #[test]
     fn global_descriptor_id_is_distinct_from_package_specific() {
-        let patches = test_patch_config();
+        let patches = crate::test_support::patch_config("patches.corp.com", true);
         let global_id = global_descriptor_id(&patches);
         let base_id = PackageRef::parse("ocx.sh/cmake:3.28").expect("valid identifier");
         let pkg_specific_id = patch_descriptor_id(&patches, &base_id);
@@ -1829,7 +1788,7 @@ mod tests {
     fn path_prefixed_registry_keeps_bare_host_and_folds_prefix() {
         let patches = ResolvedPatchConfig {
             registry: "registry.corp.example/ocx-patches".to_string(),
-            ..test_patch_config()
+            ..crate::test_support::patch_config("patches.corp.com", true)
         };
 
         // Global descriptor: registry is the bare host; the prefix precedes `global`.
@@ -1872,7 +1831,7 @@ mod tests {
     /// repository is enforced, not merely documented.
     #[test]
     fn patch_descriptor_id_literal_global_template_does_not_collide() {
-        let mut patches = test_patch_config();
+        let mut patches = crate::test_support::patch_config("patches.corp.com", true);
         patches.path_template = "global".to_string();
         let base_id = PackageRef::parse("ocx.sh/cmake:3.28").expect("valid identifier");
 
@@ -1905,7 +1864,7 @@ mod tests {
     /// (data-dependent, not statically visible in the template) is also caught.
     #[test]
     fn patch_descriptor_id_repository_named_global_does_not_collide() {
-        let mut patches = test_patch_config();
+        let mut patches = crate::test_support::patch_config("patches.corp.com", true);
         patches.path_template = "{repository}".to_string();
         let base_id = PackageRef::parse("ocx.sh/global:1.0").expect("valid identifier");
 
@@ -1932,7 +1891,7 @@ mod tests {
     #[test]
     fn package_manager_new_has_no_patches() {
         let tmp = TempDir::new().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "localhost:5000");
         assert!(
             manager.patches().is_none(),
             "PackageManager::new() must initialize patches to None"
@@ -1945,8 +1904,9 @@ mod tests {
     #[test]
     fn package_manager_with_patches_some_sets_field() {
         let tmp = TempDir::new().unwrap();
-        let config = test_patch_config();
-        let manager = make_offline_manager(tmp.path()).with_patches(Some(config.clone()));
+        let config = crate::test_support::patch_config("patches.corp.com", true);
+        let manager =
+            crate::test_support::offline_manager(tmp.path(), "localhost:5000").with_patches(Some(config.clone()));
         let stored = manager
             .patches()
             .expect("with_patches(Some(...)) must store the config");
@@ -1961,8 +1921,8 @@ mod tests {
     #[test]
     fn package_manager_with_patches_none_keeps_none() {
         let tmp = TempDir::new().unwrap();
-        let manager = make_offline_manager(tmp.path())
-            .with_patches(Some(test_patch_config())) // set first
+        let manager = crate::test_support::offline_manager(tmp.path(), "localhost:5000")
+            .with_patches(Some(crate::test_support::patch_config("patches.corp.com", true))) // set first
             .with_patches(None); // then clear
         assert!(
             manager.patches().is_none(),
@@ -1988,7 +1948,8 @@ mod tests {
         let local_index = LocalIndex::new(LocalConfig {
             index_store: ocx_index::IndexStore::machine_local(&fs),
         });
-        let manager = make_offline_manager(tmp.path()).with_patches(Some(test_patch_config()));
+        let manager = crate::test_support::offline_manager(tmp.path(), "localhost:5000")
+            .with_patches(Some(crate::test_support::patch_config("patches.corp.com", true)));
         assert!(
             manager.patches().is_some(),
             "setup: patches must be Some before offline_view"
@@ -2015,7 +1976,7 @@ mod tests {
     async fn discover_patches_is_noop_when_no_patches_config() {
         let tmp = TempDir::new().unwrap();
         // Manager has no patches config (None).
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "localhost:5000");
         assert!(manager.patches().is_none(), "setup: patches must be None");
 
         let base_id = PackageRef::parse("ocx.sh/cmake:3.28").expect("valid identifier");
@@ -2045,7 +2006,8 @@ mod tests {
     async fn discover_patches_is_noop_when_offline() {
         let tmp = TempDir::new().unwrap();
         // Manager is offline (client = None) but has a patch config.
-        let manager = make_offline_manager(tmp.path()).with_patches(Some(test_patch_config()));
+        let manager = crate::test_support::offline_manager(tmp.path(), "localhost:5000")
+            .with_patches(Some(crate::test_support::patch_config("patches.corp.com", true)));
         assert!(manager.is_offline(), "setup: manager must be offline");
         assert!(
             manager.patches().is_some(),
@@ -2084,7 +2046,7 @@ mod tests {
         let client = ocx_oci::client::test_transport::stub_client(data);
         PackageManager::new(fs, index, Some(client), "localhost:5000").with_patches(Some(ResolvedPatchConfig {
             required,
-            ..test_patch_config()
+            ..crate::test_support::patch_config("patches.corp.com", true)
         }))
     }
 
@@ -2414,7 +2376,7 @@ mod tests {
             inner.blobs.insert(layer_digest.to_string(), layer_bytes.clone());
         }
 
-        let offline = make_offline_manager(tmp.path());
+        let offline = crate::test_support::offline_manager(tmp.path(), "localhost:5000");
         let error = load_snapshot_descriptor(&offline, &descriptor_id, &manifest_digest)
             .await
             .expect_err("offline cannot fetch");
@@ -2549,7 +2511,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn lazy_discovery_reuses_the_recorded_pin_without_resolving_the_tag() {
         let tmp = TempDir::new().unwrap();
-        let manager = make_offline_manager(tmp.path()).with_patches(Some(test_patch_config()));
+        let manager = crate::test_support::offline_manager(tmp.path(), "localhost:5000")
+            .with_patches(Some(crate::test_support::patch_config("patches.corp.com", true)));
         let companion_id = PackageRef::parse("patches.corp.com/certs/ca-bundle:1.0").expect("valid identifier");
         let digest = format!("sha256:{}", "a".repeat(64));
 
@@ -2592,7 +2555,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn companion_install_pins_into_patch_state_not_the_local_index() {
         let tmp = TempDir::new().unwrap();
-        let manager = make_offline_manager(tmp.path());
+        let manager = crate::test_support::offline_manager(tmp.path(), "localhost:5000");
         let companion_id = PackageRef::parse("patches.corp.com/certs/ca-bundle:1.0").expect("valid identifier");
         let pin_path = manager.file_structure().patch_companion_path(&companion_id);
 
@@ -2708,7 +2671,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn an_offline_companion_refusal_names_a_command_that_can_pin_it() {
         let tmp = TempDir::new().unwrap();
-        let manager = make_offline_manager(tmp.path()).with_patches(Some(test_patch_config()));
+        let manager = crate::test_support::offline_manager(tmp.path(), "localhost:5000")
+            .with_patches(Some(crate::test_support::patch_config("patches.corp.com", true)));
         let companion_id = PackageRef::parse("patches.corp.com/certs/ca-bundle:1.0").expect("valid identifier");
 
         let error = manager
@@ -2751,12 +2715,13 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn install_companion_does_not_write_patch_tag_store() {
         let tmp = TempDir::new().unwrap();
-        let patches = test_patch_config();
+        let patches = crate::test_support::patch_config("patches.corp.com", true);
 
         // Build an offline manager with a patch tier configured. The patch tier
         // would cause `discover_and_install_patches_with_mode` to attempt a network fetch
         // (if online) — but `install_companion` must never invoke discovery at all.
-        let manager = make_offline_manager(tmp.path()).with_patches(Some(patches.clone()));
+        let manager =
+            crate::test_support::offline_manager(tmp.path(), "localhost:5000").with_patches(Some(patches.clone()));
         assert!(manager.is_offline(), "setup: manager must be offline");
         assert!(manager.patches().is_some(), "setup: patches must be Some");
 
@@ -2853,12 +2818,13 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn install_companion_does_not_write_patch_tag_store_non_offline() {
         let tmp = TempDir::new().unwrap();
-        let patches = test_patch_config();
+        let patches = crate::test_support::patch_config("patches.corp.com", true);
 
         // Non-offline manager (has client) with patch tier configured.
         // The offline short-circuit will NOT fire inside discover_and_install_patches_with_mode
         // — if install_companion called it, it would proceed past the is_offline() check.
-        let manager = make_online_manager(tmp.path()).with_patches(Some(patches.clone()));
+        let manager =
+            crate::test_support::online_manager(tmp.path(), "localhost:5000").with_patches(Some(patches.clone()));
         assert!(!manager.is_offline(), "setup: manager must NOT be offline");
         assert!(manager.patches().is_some(), "setup: patches must be Some");
 
@@ -3137,7 +3103,8 @@ mod tests {
         // The important property: cross-registry companion logic (fix 6) is a WARN,
         // not a block — this confirms the design decision.
         let tmp = TempDir::new().unwrap();
-        let manager = make_offline_manager(tmp.path()).with_patches(Some(test_patch_config()));
+        let manager = crate::test_support::offline_manager(tmp.path(), "localhost:5000")
+            .with_patches(Some(crate::test_support::patch_config("patches.corp.com", true)));
         let base_id = PackageRef::parse("ocx.sh/cmake:3.28").expect("valid identifier");
         let result = manager
             .discover_and_install_patches_with_mode(

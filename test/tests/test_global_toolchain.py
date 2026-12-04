@@ -36,9 +36,10 @@ import pytest
 
 from src import OcxRunner
 from src.assertions import assert_not_exists, assert_symlink_exists
-from src.helpers import make_package
+from src.helpers import make_package, write_ocx_toml
 from src.runner import registry_dir
 from src.shell_eval import run_after_sourcing
+from src.toolchain_fixtures import run_in
 
 # ---------------------------------------------------------------------------
 # Exit code constants — mirror crates/ocx_lib/src/cli/exit_code.rs
@@ -61,25 +62,6 @@ GTOOL = "gtool.bat" if sys.platform == "win32" else "gtool"
 def _ocx_cmd(ocx: OcxRunner, *args: str) -> list[str]:
     """Build an argv list for ``ocx`` using the runner's isolated environment."""
     return [str(ocx.binary), *args]
-
-
-def _run_cmd(
-    ocx: OcxRunner,
-    cwd: Path,
-    *args: str,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run an arbitrary ``ocx`` subcommand with ``cwd`` driving the CWD-walk."""
-    env = dict(ocx.env)
-    if extra_env:
-        env.update(extra_env)
-    return subprocess.run(
-        _ocx_cmd(ocx, *args),
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        env=env, check=False,
-    )
 
 
 def _source_env_sh_script(
@@ -106,12 +88,6 @@ def _source_env_sh_script(
     )
 
 
-def _write_ocx_toml(project_dir: Path, body: str) -> Path:
-    path = project_dir / "ocx.toml"
-    path.write_text(body)
-    return path
-
-
 # ---------------------------------------------------------------------------
 # 1. Global add+install+select → a fresh NON-INTERACTIVE shell sees the tool
 # ---------------------------------------------------------------------------
@@ -131,7 +107,7 @@ def test_global_add_install_select_then_fresh_shell_sees_tool(
     make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=["gtool"])
     fq = f"{ocx.registry}/{unique_repo}:1.0.0"
 
-    add = _run_cmd(ocx, tmp_path, "--global", "add", fq)
+    add = run_in(ocx, tmp_path, "--global", "add", fq)
     assert add.returncode == EXIT_SUCCESS, (
         f"add --global must succeed; rc={add.returncode}\nstderr:\n{add.stderr}"
     )
@@ -140,7 +116,7 @@ def test_global_add_install_select_then_fresh_shell_sees_tool(
     # digest, not a `current` symlink.
 
     # Get the activation export lines via `ocx --global env --shell=sh`.
-    env_result = _run_cmd(ocx, tmp_path, "--global", "env", "--shell=sh")
+    env_result = run_in(ocx, tmp_path, "--global", "env", "--shell=sh")
     assert env_result.returncode == EXIT_SUCCESS, (
         f"ocx env --global --shell=sh must succeed; stderr:\n{env_result.stderr}"
     )
@@ -176,7 +152,7 @@ def test_global_add_when_global_file_absent(
     global_toml = ocx_home / "ocx.toml"
     assert not global_toml.exists(), "precondition: no global ocx.toml yet"
 
-    add = _run_cmd(ocx, tmp_path, "--global", "add", fq)
+    add = run_in(ocx, tmp_path, "--global", "add", fq)
     assert add.returncode == EXIT_SUCCESS, (
         f"add --global on absent global file must auto-init; "
         f"rc={add.returncode}\nstderr:\n{add.stderr}"
@@ -204,20 +180,20 @@ def test_project_tool_shadows_global_in_project(
     make_package(ocx, p_repo, "1.0.0", tmp_path, bins=["tool"])
 
     # Global tier carries `tool` → g_repo.
-    _run_cmd(ocx, tmp_path, "--global", "add", f"{ocx.registry}/{g_repo}:1.0.0")
+    run_in(ocx, tmp_path, "--global", "add", f"{ocx.registry}/{g_repo}:1.0.0")
 
     # Project declares `tool` → p_repo.
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f'[tools]\ntool = "{ocx.registry}/{p_repo}:1.0.0"\n',
     )
-    assert _run_cmd(ocx, project, "lock").returncode == EXIT_SUCCESS
-    assert _run_cmd(ocx, project, "pull").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
 
     # `ocx run` in the project resolves the PROJECT's `tool`, not the global.
-    result = _run_cmd(ocx, project, "exec", "--", "tool")
+    result = run_in(ocx, project, "exec", "--", "tool")
     assert result.returncode == EXIT_SUCCESS, (
         f"project run must resolve the project tool; stderr:\n{result.stderr}"
     )
@@ -259,7 +235,7 @@ def test_project_strict_isolation_global_bin_absent(
 
     make_package(ocx, g_repo, "1.0.0", tmp_path, bins=["gonly"])
     # Use the live `ocx --global add` (not the deleted `install --global`).
-    add = _run_cmd(ocx, tmp_path, "--global", "add", f"{ocx.registry}/{g_repo}:1.0.0")
+    add = run_in(ocx, tmp_path, "--global", "add", f"{ocx.registry}/{g_repo}:1.0.0")
     assert add.returncode == EXIT_SUCCESS, (
         f"add --global must succeed; rc={add.returncode}\nstderr:\n{add.stderr}"
     )
@@ -268,17 +244,17 @@ def test_project_strict_isolation_global_bin_absent(
     make_package(ocx, p_repo, "1.0.0", tmp_path, bins=["ptool"])
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f'[tools]\nptool = "{ocx.registry}/{p_repo}:1.0.0"\n',
     )
-    assert _run_cmd(ocx, project, "lock").returncode == EXIT_SUCCESS
-    assert _run_cmd(ocx, project, "pull").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
 
     # Bare `ocx run gonly` inside the project must fail (binding not in project).
     # This verifies project-tier exclusivity — the global tier is never consulted
     # by bare `run`, so `gonly` is genuinely out of scope.
-    result = _run_cmd(ocx, project, "exec", "gonly", "--", "gonly")
+    result = run_in(ocx, project, "exec", "gonly", "--", "gonly")
     assert result.returncode != EXIT_SUCCESS, (
         f"bare `ocx run gonly` inside a project must NOT resolve a global-only "
         f"tool (strict project-tier isolation — no PATH strip needed, scope is "
@@ -290,7 +266,7 @@ def test_project_strict_isolation_global_bin_absent(
     )
 
     # Project's own tool is still reachable via bare `run` (regression guard).
-    project_result = _run_cmd(ocx, project, "exec", "--", "ptool")
+    project_result = run_in(ocx, project, "exec", "--", "ptool")
     assert project_result.returncode == EXIT_SUCCESS, (
         f"project-tier tool must still be reachable via bare `ocx run`; "
         f"rc={project_result.returncode}\nstderr:\n{project_result.stderr}"
@@ -309,7 +285,7 @@ def test_run_is_hermetic_ignores_global(
     resolve a tool that exists only in ``$OCX_HOME/ocx.toml`` — `run` reads
     only the in-effect project file, never the global one."""
     make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=["gonly"])
-    _run_cmd(
+    run_in(
         ocx, tmp_path, "--global", "add", f"{ocx.registry}/{unique_repo}:1.0.0"
     )
 
@@ -318,16 +294,16 @@ def test_run_is_hermetic_ignores_global(
     make_package(ocx, other_repo, "1.0.0", tmp_path, bins=["ptool"])
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f'[tools]\nptool = "{ocx.registry}/{other_repo}:1.0.0"\n',
     )
-    assert _run_cmd(ocx, project, "lock").returncode == EXIT_SUCCESS
-    assert _run_cmd(ocx, project, "pull").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
 
     # `gonly` is only in the global file → project `run gonly` must fail with
     # a binding-not-found error (not silently fall back to the global tier).
-    result = _run_cmd(ocx, project, "exec", "gonly", "--", "gonly")
+    result = run_in(ocx, project, "exec", "gonly", "--", "gonly")
     assert result.returncode != EXIT_SUCCESS, (
         f"project run must NOT resolve a global-only tool (hermetic / strict "
         f"isolation); rc={result.returncode}\nstdout:\n{result.stdout}"
@@ -346,21 +322,21 @@ def test_home_ocx_toml_not_discovered_without_global(
     ``$OCX_HOME/ocx.toml`` is NOT discovered when no project is in scope and
     no ``--global`` is given — the implicit home fallback was removed."""
     make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=["gonly"])
-    _run_cmd(
+    run_in(
         ocx, tmp_path, "--global", "add", f"{ocx.registry}/{unique_repo}:1.0.0"
     )
 
     # Empty dir, no project ocx.toml anywhere up the tree, NO --global.
     empty = tmp_path / "no_project"
     empty.mkdir()
-    result = _run_cmd(
+    result = run_in(
         ocx,
         empty,
         "exec",
         "gonly",
         "--",
         "gonly",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert result.returncode != EXIT_SUCCESS, (
         f"`ocx run` with no project and no --global must NOT fall back to "
@@ -383,7 +359,7 @@ def test_global_and_project_flags_conflict(
     explicit = tmp_path / "explicit.toml"
     explicit.write_text("[tools]\n")
 
-    result = _run_cmd(ocx, tmp_path, "--project", str(explicit), "--global", "add", fq)
+    result = run_in(ocx, tmp_path, "--project", str(explicit), "--global", "add", fq)
     assert result.returncode == EXIT_USAGE, (
         f"--global + --project must exit {EXIT_USAGE} (UsageError); "
         f"rc={result.returncode}\nstderr:\n{result.stderr}"
@@ -413,7 +389,7 @@ def test_env_global_with_explicit_project_flag_is_ignored_silently(
     explicit = tmp_path / "explicit.toml"
     explicit.write_text("[tools]\n")
 
-    result = _run_cmd(ocx, tmp_path, "--project", str(explicit), "add", fq, extra_env={"OCX_GLOBAL": "1"})
+    result = run_in(ocx, tmp_path, "--project", str(explicit), "add", fq, env_extra={"OCX_GLOBAL": "1"})
     _assert_ignored_silently(result)
 
 
@@ -424,7 +400,7 @@ def test_env_global_with_env_project_is_ignored_silently(ocx: OcxRunner, unique_
     explicit = tmp_path / "explicit.toml"
     explicit.write_text("[tools]\n")
 
-    result = _run_cmd(ocx, tmp_path, "add", fq, extra_env={"OCX_GLOBAL": "1", "OCX_PROJECT": str(explicit)})
+    result = run_in(ocx, tmp_path, "add", fq, env_extra={"OCX_GLOBAL": "1", "OCX_PROJECT": str(explicit)})
     _assert_ignored_silently(result)
 
 
@@ -456,13 +432,13 @@ def test_global_env_follows_lock_pin_not_current_symlink(
     make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=["gtool"])
     fq = f"{ocx.registry}/{unique_repo}:1.0.0"
 
-    add = _run_cmd(ocx, tmp_path, "--global", "add", fq)
+    add = run_in(ocx, tmp_path, "--global", "add", fq)
     assert add.returncode == EXIT_SUCCESS, (
         f"add --global must succeed; rc={add.returncode}\nstderr:\n{add.stderr}"
     )
 
     # Capture the baseline `ocx --global env --shell=sh` output.
-    env_before = _run_cmd(ocx, tmp_path, "--global", "env", "--shell=sh")
+    env_before = run_in(ocx, tmp_path, "--global", "env", "--shell=sh")
     assert env_before.returncode == EXIT_SUCCESS, (
         f"ocx --global env --shell=sh must succeed after add; "
         f"rc={env_before.returncode}\nstderr:\n{env_before.stderr}"
@@ -484,7 +460,7 @@ def test_global_env_follows_lock_pin_not_current_symlink(
 
     # `ocx --global env` must produce the SAME output as before — the lock pin
     # is the authoritative source, not the `current` symlink.
-    env_after = _run_cmd(ocx, tmp_path, "--global", "env", "--shell=sh")
+    env_after = run_in(ocx, tmp_path, "--global", "env", "--shell=sh")
     assert env_after.returncode == EXIT_SUCCESS, (
         f"ocx --global env --shell=sh must still succeed after current-symlink "
         f"removal; rc={env_after.returncode}\nstderr:\n{env_after.stderr}"
@@ -533,7 +509,7 @@ def test_global_update_takes_effect_without_select(
     v1 = make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=[bin_name])
     # Bind the global tier to ``latest`` (rolling tag), not the pinned ``1.0.0``.
     fq_latest = f"{ocx.registry}/{unique_repo}:latest"
-    add_v1 = _run_cmd(ocx, tmp_path, "--global", "add", fq_latest)
+    add_v1 = run_in(ocx, tmp_path, "--global", "add", fq_latest)
     assert add_v1.returncode == EXIT_SUCCESS, (
         f"add --global latest must succeed; rc={add_v1.returncode}\nstderr:\n{add_v1.stderr}"
     )
@@ -547,7 +523,7 @@ def test_global_update_takes_effect_without_select(
     # rewrites ocx.lock with the new digests.  ``latest`` now resolves to the v2
     # digest → lock is updated.  Note: update re-pins the lock only; it does NOT
     # download the new manifest blobs — that is pull's responsibility (step 4).
-    update = _run_cmd(ocx, tmp_path, "--global", "update")
+    update = run_in(ocx, tmp_path, "--global", "update")
     assert update.returncode == EXIT_SUCCESS, (
         f"ocx --global update must succeed; rc={update.returncode}\n"
         f"stderr:\n{update.stderr}"
@@ -557,14 +533,14 @@ def test_global_update_takes_effect_without_select(
     # env resolver can find the v2 manifests.  No ``ocx package select`` call is
     # made here or below — that is the contract under test (env reads the lock pin
     # directly, not the ``current`` symlink).
-    pull = _run_cmd(ocx, tmp_path, "--global", "pull")
+    pull = run_in(ocx, tmp_path, "--global", "pull")
     assert pull.returncode == EXIT_SUCCESS, (
         f"ocx --global pull must succeed after update; rc={pull.returncode}\n"
         f"stderr:\n{pull.stderr}"
     )
 
     # Step 5: env output must reference the v2 content path.
-    env_result = _run_cmd(ocx, tmp_path, "--global", "env", "--shell=sh")
+    env_result = run_in(ocx, tmp_path, "--global", "env", "--shell=sh")
     assert env_result.returncode == EXIT_SUCCESS, (
         f"ocx --global env --shell=sh must succeed after update; "
         f"rc={env_result.returncode}\nstderr:\n{env_result.stderr}"
@@ -614,13 +590,13 @@ def test_clean_keeps_global_lock_pinned_package(
     fq = f"{ocx.registry}/{unique_repo}:1.0.0"
 
     # Step 1: add to global toolchain — pulls the package and writes the lock.
-    add = _run_cmd(ocx, tmp_path, "--global", "add", fq)
+    add = run_in(ocx, tmp_path, "--global", "add", fq)
     assert add.returncode == EXIT_SUCCESS, (
         f"add --global must succeed; rc={add.returncode}\nstderr:\n{add.stderr}"
     )
 
     # Locate the installed package's content directory via install JSON output.
-    install_info = _run_cmd(ocx, tmp_path, "--format", "json", "package", "install",
+    install_info = run_in(ocx, tmp_path, "--format", "json", "package", "install",
                             "--select", fq)
     assert install_info.returncode == EXIT_SUCCESS, (
         f"package install --select must succeed to locate content dir; "
@@ -637,7 +613,7 @@ def test_clean_keeps_global_lock_pinned_package(
 
     # Step 2: deselect (remove the `current` symlink) so install symlinks no
     # longer protect the package.  The global lock remains.
-    deselect = _run_cmd(ocx, tmp_path, "package", "deselect", fq)
+    deselect = run_in(ocx, tmp_path, "package", "deselect", fq)
     # deselect may exit 0 (removed) or 79 (already absent) — both acceptable.
     assert deselect.returncode in (EXIT_SUCCESS, 79), (
         f"package deselect must exit 0 or 79; "
@@ -648,10 +624,10 @@ def test_clean_keeps_global_lock_pinned_package(
     # project-level lock protects the package; only the global lock does).
     no_project = tmp_path / "no_project"
     no_project.mkdir(exist_ok=True)
-    dry_run_result = _run_cmd(
+    dry_run_result = run_in(
         ocx, no_project,
         "--format", "json", "clean", "--dry-run",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert dry_run_result.returncode == EXIT_SUCCESS, (
         f"ocx clean --dry-run must succeed; "
@@ -670,9 +646,9 @@ def test_clean_keeps_global_lock_pinned_package(
     )
 
     # Step 4: real clean must not delete the package.
-    real_clean = _run_cmd(
+    real_clean = run_in(
         ocx, no_project, "clean",
-        extra_env={"OCX_NO_PROJECT": "1"},
+        env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert real_clean.returncode == EXIT_SUCCESS, (
         f"ocx clean (real) must succeed; "
@@ -699,7 +675,7 @@ def test_no_self_link_for_global_file(
     ``current`` install symlinks."""
     make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=["gtool"])
     fq = f"{ocx.registry}/{unique_repo}:1.0.0"
-    add = _run_cmd(ocx, tmp_path, "--global", "add", fq)
+    add = run_in(ocx, tmp_path, "--global", "add", fq)
     assert add.returncode == EXIT_SUCCESS, (
         f"add --global must succeed; stderr:\n{add.stderr}"
     )
@@ -742,7 +718,7 @@ def test_global_env_resolves_v3_leaf_digest(
     make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=["gtool"])
     fq = f"{ocx.registry}/{unique_repo}:1.0.0"
 
-    add = _run_cmd(ocx, tmp_path, "--global", "add", fq)
+    add = run_in(ocx, tmp_path, "--global", "add", fq)
     assert add.returncode == EXIT_SUCCESS, (
         f"add --global must succeed; rc={add.returncode}\nstderr:\n{add.stderr}"
     )
@@ -762,7 +738,7 @@ def test_global_env_resolves_v3_leaf_digest(
     )
 
     # ``ocx --global env --shell=sh`` must resolve the leaf and emit export lines.
-    env_result = _run_cmd(ocx, tmp_path, "--global", "env", "--shell=sh")
+    env_result = run_in(ocx, tmp_path, "--global", "env", "--shell=sh")
     assert env_result.returncode == EXIT_SUCCESS, (
         f"ocx --global env --shell=sh must succeed after add; "
         f"rc={env_result.returncode}\nstderr:\n{env_result.stderr}"
@@ -802,7 +778,7 @@ def test_global_partial_mutator_fail_closed_message_not_project_only(
     make_package(ocx, repo_extra, "1.0.0", tmp_path, bins=["xtool"])
 
     # Step 1: bind A into the global tier (auto-creates ocx.toml + ocx.lock).
-    add_a = _run_cmd(
+    add_a = run_in(
         ocx, tmp_path, "--global", "add", "--no-pull", f"{ocx.registry}/{repo_a}:1.0.0"
     )
     assert add_a.returncode == EXIT_SUCCESS, (
@@ -832,7 +808,7 @@ def test_global_partial_mutator_fail_closed_message_not_project_only(
     global_toml.write_text(drifted)
 
     # Step 3: a second --global add must fail closed against the stale lock.
-    add_b = _run_cmd(
+    add_b = run_in(
         ocx, tmp_path, "--global", "add", "--no-pull", f"{ocx.registry}/{repo_b}:1.0.0"
     )
     assert add_b.returncode == EXIT_DATA, (
@@ -872,13 +848,13 @@ def test_global_remove_emits_no_warning_for_ordinary_binding(
     make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=["gtool"])
     fq = f"{ocx.registry}/{unique_repo}:1.0.0"
 
-    add = _run_cmd(ocx, tmp_path, "--global", "add", fq)
+    add = run_in(ocx, tmp_path, "--global", "add", fq)
     assert add.returncode == EXIT_SUCCESS, (
         f"baseline --global add must succeed; rc={add.returncode}\n"
         f"stderr:\n{add.stderr}"
     )
 
-    remove = _run_cmd(ocx, tmp_path, "--global", "remove", fq)
+    remove = run_in(ocx, tmp_path, "--global", "remove", fq)
     assert remove.returncode == EXIT_SUCCESS, (
         f"--global remove must succeed; rc={remove.returncode}\n"
         f"stderr:\n{remove.stderr}"
@@ -896,7 +872,7 @@ def test_global_remove_emits_no_warning_for_ordinary_binding(
 
 def _install_select(ocx: OcxRunner, cwd: Path, fq: str) -> Path:
     """``ocx package install --select`` and return the reported package path."""
-    result = _run_cmd(ocx, cwd, "--format", "json", "package", "install", "--select", fq)
+    result = run_in(ocx, cwd, "--format", "json", "package", "install", "--select", fq)
     assert result.returncode == EXIT_SUCCESS, (
         f"package install --select must succeed; rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
@@ -953,14 +929,14 @@ def test_toolchain_command_leaves_package_install_symlinks(
     links = _install_links(ocx, unique_repo, "1.0.0")
     before = {name: link.resolve() for name, link in links.items()}
 
-    add = _run_cmd(ocx, cwd, "--global", "add", fq)
+    add = run_in(ocx, cwd, "--global", "add", fq)
     assert add.returncode == EXIT_SUCCESS, (
         f"--global add must succeed; rc={add.returncode}\nstderr:\n{add.stderr}"
     )
     _assert_links_unchanged(links, before, "--global add")
 
     args = [a.format(fq=fq) for a in argv]
-    result = _run_cmd(ocx, cwd, *args, extra_env=extra_env)
+    result = run_in(ocx, cwd, *args, env_extra=extra_env)
     assert result.returncode == EXIT_SUCCESS, (
         f"`ocx {' '.join(args)}` must succeed; rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
@@ -983,22 +959,22 @@ def test_global_remove_leaves_user_selection_to_package_uninstall(
     no_project = {"OCX_NO_PROJECT": "1"}
 
     # The issue's order: bind first, then install and select.
-    add = _run_cmd(ocx, cwd, "--global", "add", fq)
+    add = run_in(ocx, cwd, "--global", "add", fq)
     assert add.returncode == EXIT_SUCCESS, f"--global add failed:\n{add.stderr}"
     package_path = _install_select(ocx, cwd, fq)
     links = _install_links(ocx, unique_repo, "1.0.0")
     before = {name: link.resolve() for name, link in links.items()}
 
-    remove = _run_cmd(ocx, cwd, "--global", "remove", unique_repo)
+    remove = run_in(ocx, cwd, "--global", "remove", unique_repo)
     assert remove.returncode == EXIT_SUCCESS, f"--global remove failed:\n{remove.stderr}"
-    clean = _run_cmd(ocx, cwd, "clean", extra_env=no_project)
+    clean = run_in(ocx, cwd, "clean", env_extra=no_project)
     assert clean.returncode == EXIT_SUCCESS, f"clean failed:\n{clean.stderr}"
     _assert_links_unchanged(links, before, "--global remove + clean")
     assert package_path.is_dir(), f"selected package must survive clean: {package_path}"
 
-    uninstall = _run_cmd(ocx, cwd, "package", "uninstall", "--deselect", fq)
+    uninstall = run_in(ocx, cwd, "package", "uninstall", "--deselect", fq)
     assert uninstall.returncode == EXIT_SUCCESS, f"uninstall failed:\n{uninstall.stderr}"
-    clean = _run_cmd(ocx, cwd, "clean", extra_env=no_project)
+    clean = run_in(ocx, cwd, "clean", env_extra=no_project)
     assert clean.returncode == EXIT_SUCCESS, f"clean failed:\n{clean.stderr}"
     for link in links.values():
         assert_not_exists(link)
@@ -1019,9 +995,9 @@ def test_exported_ocx_global_is_ignored_silently(
     effect, stderr stays silent about it, and the exit code is unchanged."""
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
 
-    result = _run_cmd(
+    result = run_in(
         ocx,
         project,
         "--offline",
@@ -1029,7 +1005,7 @@ def test_exported_ocx_global_is_ignored_silently(
         "json",
         "shell",
         "state",
-        extra_env={"OCX_GLOBAL": "1", "OCX_CEILING_PATH": str(tmp_path)},
+        env_extra={"OCX_GLOBAL": "1", "OCX_CEILING_PATH": str(tmp_path)},
     )
 
     assert result.returncode == EXIT_SUCCESS, f"stderr:\n{result.stderr}"

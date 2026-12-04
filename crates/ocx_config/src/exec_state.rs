@@ -23,3 +23,16 @@ pub use encode::encode;
 pub use policy::{Disagreement, FieldClass, PolicyInputs, PolicyLayer, RootFlags, WriteMode};
 pub use revert::{RevertOutcome, revert};
 pub use types::*;
+
+/// `PATH` and `PATHEXT` are never constants; keys fold ASCII case on Windows.
+pub fn is_never_constant(key: &str) -> bool {
+    ["PATH", "PATHEXT"].iter().any(|reserved| key_eq(key, reserved))
+}
+
+fn key_eq(left: &str, right: &str) -> bool {
+    if cfg!(windows) {
+        left.eq_ignore_ascii_case(right)
+    } else {
+        left == right
+    }
+}

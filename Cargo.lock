@@ -4510,7 +4510,6 @@ dependencies = [
  "ocx_package",
  "serde",
  "serde_json",
- "sha2 0.11.1",
  "tar",
  "thiserror 2.0.21",
  "toml",

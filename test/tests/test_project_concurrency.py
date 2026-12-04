@@ -37,8 +37,9 @@ from uuid import uuid4
 
 import pytest
 
-from src.helpers import make_package
+from src.helpers import make_package, write_ocx_toml
 from src.runner import OcxRunner
+from src.toolchain_fixtures import run_in
 
 # ---------------------------------------------------------------------------
 # Exit codes — mirror crates/ocx_lib/src/cli/exit_code.rs
@@ -52,20 +53,6 @@ EXIT_TEMP_FAIL = 75  # ProjectErrorKind::Locked
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _run_in(
-    ocx: OcxRunner,
-    cwd: Path,
-    *args: str,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run ocx with cwd driving the project CWD-walk."""
-    cmd = [str(ocx.binary), *args]
-    env = dict(ocx.env)
-    if extra_env:
-        env.update(extra_env)
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env, check=False)
 
 
 def _spawn_in(
@@ -87,12 +74,6 @@ def _spawn_in(
         text=True,
         env=env,
     )
-
-
-def _write_ocx_toml(project_dir: Path, body: str) -> Path:
-    path = project_dir / "ocx.toml"
-    path.write_text(body)
-    return path
 
 
 def _mutation_lock_path(ocx: OcxRunner, project_dir: Path) -> Path:
@@ -137,7 +118,7 @@ def test_concurrent_add_serialized_by_the_mutation_lock(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
 
     fq_a = f"{ocx.registry}/{repo_a}:1.0.0"
     fq_b = f"{ocx.registry}/{repo_b}:1.0.0"
@@ -213,7 +194,7 @@ def test_concurrent_lock_command_serialized(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f'[tools]\n{repo_existing} = "{ocx.registry}/{repo_existing}:1.0.0"\n',
     )
@@ -307,9 +288,9 @@ def test_mutation_lock_holder_blocks_other_writers(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
 
-    first = _run_in(ocx, project, "add", f"{ocx.registry}/{repo_first}:1.0.0")
+    first = run_in(ocx, project, "add", f"{ocx.registry}/{repo_first}:1.0.0")
     assert first.returncode == EXIT_SUCCESS, (
         f"the premise add must succeed; rc={first.returncode}, stderr={first.stderr!r}"
     )
@@ -331,7 +312,7 @@ def test_mutation_lock_holder_blocks_other_writers(
 
     holder = _hold_flock(lock_file)
     try:
-        result = _run_in(ocx, project, "add", f"{ocx.registry}/{repo_second}:1.0.0")
+        result = run_in(ocx, project, "add", f"{ocx.registry}/{repo_second}:1.0.0")
         assert result.returncode == EXIT_TEMP_FAIL, (
             f"ocx add must exit {EXIT_TEMP_FAIL} while another process holds the mutation "
             f"lock; got {result.returncode}; stderr={result.stderr!r}"
@@ -361,11 +342,11 @@ def test_flock_on_ocx_toml_itself_does_not_block_a_mutation(
 
     project = tmp_path / "proj"
     project.mkdir()
-    toml_path = _write_ocx_toml(project, "[tools]\n")
+    toml_path = write_ocx_toml(project, "[tools]\n")
 
     holder = _hold_flock(toml_path)
     try:
-        result = _run_in(ocx, project, "add", f"{ocx.registry}/{repo}:1.0.0")
+        result = run_in(ocx, project, "add", f"{ocx.registry}/{repo}:1.0.0")
         assert result.returncode == EXIT_SUCCESS, (
             "a flock on ocx.toml must not block the mutation lock; "
             f"got {result.returncode}; stderr={result.stderr!r}"
@@ -413,7 +394,7 @@ def test_unlocked_reader_sees_one_document_across_a_split_read(
     # lands at the very end, the new document shares its whole prefix with the
     # old one, and an in-place rewrite splices back together into exactly the
     # new document — a test that could not tell the two designs apart.
-    toml_path = _write_ocx_toml(
+    toml_path = write_ocx_toml(
         project,
         f"[tools]\n{repo_seed} = \"{ocx.registry}/{repo_seed}:1.0.0\"\n"
         f"\n[group.ci.tools]\n{repo_grouped} = \"{ocx.registry}/{repo_grouped}:1.0.0\"\n",
@@ -426,7 +407,7 @@ def test_unlocked_reader_sees_one_document_across_a_split_read(
         observed = reader.read(len(before))
         assert observed == before, "the fixture reader must start with the whole current document"
 
-        result = _run_in(ocx, project, "add", f"{ocx.registry}/{repo_added}:1.0.0")
+        result = run_in(ocx, project, "add", f"{ocx.registry}/{repo_added}:1.0.0")
         assert result.returncode == EXIT_SUCCESS, (
             f"the add must succeed; rc={result.returncode}, stderr={result.stderr!r}"
         )

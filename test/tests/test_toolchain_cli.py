@@ -32,11 +32,12 @@ from uuid import uuid4
 
 import pytest
 
-from src.helpers import make_package
+from src.helpers import make_package, write_ocx_toml
 from src.runner import OcxRunner
 from src.toolchain_fixtures import (
     is_link,
     read_only_dir,
+    run_in,
     rust_debug,
     shell_bin,
     trampoline_body,
@@ -66,32 +67,6 @@ C068_LOCK_STALE = EXIT_DATA
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _run(
-    ocx: OcxRunner,
-    cwd: Path,
-    *args: str,
-    extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run ``ocx`` from ``cwd`` so the CWD walk is the project selector.
-
-    ``OcxRunner.run`` does not expose ``cwd=``, so go straight to
-    ``subprocess.run`` — the same pattern ``test_project_pull._run_pull`` uses.
-    """
-    env = dict(ocx.env)
-    if extra_env:
-        env.update(extra_env)
-    return subprocess.run(
-        [str(ocx.binary), *args],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env=env,
-        check=False,
-        timeout=180,
-    )
 
 
 def _snapshot(root: Path) -> dict[str, tuple[str, int, int, int]]:
@@ -129,12 +104,6 @@ def _toolchain_home(project: Path) -> Path:
     return project / ".ocx" / "toolchain"
 
 
-def _write_ocx_toml(project: Path, body: str) -> Path:
-    path = project / "ocx.toml"
-    path.write_text(body)
-    return path
-
-
 def _published_tool(ocx: OcxRunner, tmp_path: Path, label: str, bins: list[str]):
     """Publish one test package exposing ``bins`` and return its ``PackageInfo``."""
     repo = f"t_{uuid4().hex[:8]}_wp8_{label}"
@@ -151,8 +120,8 @@ def locked_project(ocx: OcxRunner, tmp_path: Path) -> tuple[Path, str]:
     package = _published_tool(ocx, tmp_path, "locked", bins=["wp8tool"])
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, f'[tools]\nwp8 = "{package.fq}"\n')
-    result = _run(ocx, project, "lock", "--no-pull")
+    write_ocx_toml(project, f'[tools]\nwp8 = "{package.fq}"\n')
+    result = run_in(ocx, project, "lock", "--no-pull")
     assert result.returncode == EXIT_SUCCESS, result.stderr
     return project, "wp8tool"
 
@@ -172,9 +141,9 @@ def test_project_flag_accepts_a_directory(ocx: OcxRunner, tmp_path: Path) -> Non
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, '[tools]\nx = "example.com/x:1.0.0"\n')
+    write_ocx_toml(project, '[tools]\nx = "example.com/x:1.0.0"\n')
 
-    result = _run(ocx, tmp_path, "--project", str(project), "env")
+    result = run_in(ocx, tmp_path, "--project", str(project), "env")
 
     assert result.returncode != EXIT_IO, (
         "RUL-55 — `--project <dir>` must not be refused as a non-regular file:\n"
@@ -197,7 +166,7 @@ def test_project_flag_still_accepts_a_file_of_any_name(
     manifest = project / "custom.toml"
     manifest.write_text('[tools]\nx = "example.com/x:1.0.0"\n')
 
-    result = _run(ocx, tmp_path, "--project", str(manifest), "env")
+    result = run_in(ocx, tmp_path, "--project", str(manifest), "env")
 
     assert result.returncode == C068_LOCK_MISSING, (
         f"an explicitly named project file must resolve; got {result.returncode}\n"
@@ -217,7 +186,7 @@ def test_project_flag_naming_an_absent_path_exits_79(
     """
     absent = tmp_path / "nowhere" / "ocx.toml"
 
-    result = _run(ocx, tmp_path, "--project", str(absent), "env")
+    result = run_in(ocx, tmp_path, "--project", str(absent), "env")
 
     assert result.returncode == EXIT_NOT_FOUND, (
         f"an explicit --project naming an absent file exits {EXIT_NOT_FOUND}; "
@@ -244,7 +213,7 @@ def test_exec_with_a_baked_home_holding_no_manifest_exits_64(
     elsewhere = tmp_path / "cwd"
     elsewhere.mkdir()
 
-    result = _run(ocx, elsewhere, "--project", str(baked), "exec", "--", "true")
+    result = run_in(ocx, elsewhere, "--project", str(baked), "exec", "--", "true")
 
     assert result.returncode == C068_NO_PROJECT, (
         f"C-068 — a baked home holding no ocx.toml exits {C068_NO_PROJECT}; "
@@ -262,11 +231,11 @@ def test_exec_with_a_baked_home_holding_no_lock_exits_78(
     """C-068 — ``LockMissing`` → **78**, naming the lock it looked for."""
     baked = tmp_path / "proj"
     baked.mkdir()
-    _write_ocx_toml(baked, '[tools]\nx = "example.com/x:1.0.0"\n')
+    write_ocx_toml(baked, '[tools]\nx = "example.com/x:1.0.0"\n')
     elsewhere = tmp_path / "cwd"
     elsewhere.mkdir()
 
-    result = _run(ocx, elsewhere, "--project", str(baked), "exec", "--", "true")
+    result = run_in(ocx, elsewhere, "--project", str(baked), "exec", "--", "true")
 
     assert result.returncode == C068_LOCK_MISSING, (
         f"C-068 — an absent lock exits {C068_LOCK_MISSING}; "
@@ -286,14 +255,14 @@ def test_exec_with_a_baked_home_holding_a_stale_lock_exits_65(
     """
     project, _ = locked_project
     # Mutate `ocx.toml` after locking: the declaration hash no longer matches.
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         (project / "ocx.toml").read_text() + 'extra = "example.com/extra:1.0.0"\n',
     )
     elsewhere = tmp_path / "cwd"
     elsewhere.mkdir()
 
-    result = _run(ocx, elsewhere, "--project", str(project), "exec", "--", "true")
+    result = run_in(ocx, elsewhere, "--project", str(project), "exec", "--", "true")
 
     assert result.returncode == C068_LOCK_STALE, (
         f"C-068 — a stale lock exits {C068_LOCK_STALE}; "
@@ -311,12 +280,12 @@ def test_the_three_baked_home_failures_are_three_distinct_codes(
     no_project.mkdir()
     no_lock = tmp_path / "unlocked"
     no_lock.mkdir()
-    _write_ocx_toml(no_lock, '[tools]\nx = "example.com/x:1.0.0"\n')
+    write_ocx_toml(no_lock, '[tools]\nx = "example.com/x:1.0.0"\n')
     cwd = tmp_path / "cwd"
     cwd.mkdir()
 
     codes = {
-        _run(ocx, cwd, "--project", str(target), "exec", "--", "true").returncode
+        run_in(ocx, cwd, "--project", str(target), "exec", "--", "true").returncode
         for target in (no_project, no_lock)
     }
     assert codes == {C068_NO_PROJECT, C068_LOCK_MISSING}, (
@@ -348,16 +317,16 @@ def test_mutation_commands_reject_dry_run(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
 
-    result = _run(ocx, project, command, "--dry-run", *operands)
+    result = run_in(ocx, project, command, "--dry-run", *operands)
 
     assert result.returncode == EXIT_USAGE, (
         f"RUL-54 — `ocx {command} --dry-run` must be a usage error; "
         f"got {result.returncode}\n{result.stderr}"
     )
     # The positive control on the same binary: `ocx pull` does take the flag.
-    assert _run(ocx, project, "pull", "-g", "all", "--dry-run").returncode != EXIT_USAGE, (
+    assert run_in(ocx, project, "pull", "-g", "all", "--dry-run").returncode != EXIT_USAGE, (
         "the control: `ocx pull --dry-run` must not be a usage error"
     )
 
@@ -375,14 +344,14 @@ def test_exec_refuses_stack_and_the_isolate_clean_pair(ocx: OcxRunner, tmp_path:
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, '[tools]\nx = "example.com/x:1.0.0"\n')
+    write_ocx_toml(project, '[tools]\nx = "example.com/x:1.0.0"\n')
 
     for argv in (["exec", "--stack", "--", "true"], ["exec", "--isolate", "--clean", "--", "true"]):
-        result = _run(ocx, project, *argv)
+        result = run_in(ocx, project, *argv)
         assert result.returncode == EXIT_USAGE, (
             f"`ocx {' '.join(argv)}` must be a usage error; got {result.returncode}\n{result.stderr}"
         )
-    control = _run(ocx, project, "exec", "--isolate", "--", "true")
+    control = run_in(ocx, project, "exec", "--isolate", "--", "true")
     assert control.returncode != EXIT_USAGE, f"the control: `--isolate` alone must parse:\n{control.stderr}"
 
 
@@ -403,10 +372,10 @@ def test_env_and_exec_accept_the_pinned_pair(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, '[tools]\nx = "example.com/x:1.0.0"\n')
+    write_ocx_toml(project, '[tools]\nx = "example.com/x:1.0.0"\n')
 
     for argv in (["env", flag], ["exec", flag, "--", "true"]):
-        result = _run(ocx, project, *argv)
+        result = run_in(ocx, project, *argv)
         assert result.returncode != EXIT_USAGE, (
             f"C-055 — `ocx {' '.join(argv)}` must accept {flag}:\n{result.stderr}"
         )
@@ -421,7 +390,7 @@ def test_the_global_tier_accepts_the_pinned_pair(
     There is a global ``ocx.toml``, so ``pinned`` has a producer on both tiers
     and the flag selects the emitter lane wherever a composition is.
     """
-    result = _run(ocx, tmp_path, "--global", "env", flag)
+    result = run_in(ocx, tmp_path, "--global", "env", flag)
     assert result.returncode != EXIT_USAGE, (
         f"RUL-50 — `ocx --global env {flag}` must not be a usage error:\n{result.stderr}"
     )
@@ -445,12 +414,12 @@ def test_shell_state_json_always_names_the_resolved_toolchain_home(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
     bare = tmp_path / "bare"
     bare.mkdir()
 
     for cwd, label in ((project, "with a project"), (bare, "with no project")):
-        result = _run(ocx, cwd, "--format", "json", "shell", "state")
+        result = run_in(ocx, cwd, "--format", "json", "shell", "state")
         assert result.returncode == EXIT_SUCCESS, (
             f"C-056 — `ocx shell state` exits 0 in every reportable state "
             f"({label}); got {result.returncode}\n{result.stderr}"
@@ -470,7 +439,7 @@ def test_shell_state_json_always_names_the_resolved_toolchain_home(
         )
 
     with_project = json.loads(
-        _run(ocx, project, "--format", "json", "shell", "state").stdout
+        run_in(ocx, project, "--format", "json", "shell", "state").stdout
     )
     assert str(_toolchain_home(project)) in with_project["toolchain_home"], (
         "C-056 — with a project in effect the home is the project's own tree, "
@@ -497,9 +466,9 @@ def test_shell_state_reports_a_relocated_home_under_toolchain_dir(
 
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
 
-    result = _run(ocx, project, "--format", "json", "shell", "state")
+    result = run_in(ocx, project, "--format", "json", "shell", "state")
     assert result.returncode == EXIT_SUCCESS, result.stderr
     reported = Path(json.loads(result.stdout)["toolchain_home"])
 
@@ -528,11 +497,11 @@ def test_shell_state_names_the_home_at_both_verbosity_tiers(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
     expected = rust_debug(str(_toolchain_home(project)))
 
     for argv in (["shell", "state"], ["shell", "state", "--verbose"]):
-        result = _run(ocx, project, *argv)
+        result = run_in(ocx, project, *argv)
         assert result.returncode == EXIT_SUCCESS, result.stderr
         assert expected in result.stdout, (
             f"C-056 — `ocx {' '.join(argv)}` must name the resolved home "
@@ -556,7 +525,7 @@ def test_pull_renders_the_toolchain_bin_directory(
     """C-054 — ``ocx pull`` renders ``<home>/toolchain/`` after the roots it
     selected have resolved. The baseline every case below is a delta against."""
     project, binary = locked_project
-    result = _run(ocx, project, "pull", "-g", "all")
+    result = run_in(ocx, project, "pull", "-g", "all")
     assert result.returncode == EXIT_SUCCESS, result.stderr
 
     trampoline = shell_bin(_toolchain_home(project)) / trampoline_name(binary)
@@ -591,9 +560,9 @@ def test_the_rendered_trampoline_executes_the_tool_it_names(
     package = _published_tool(ocx, tmp_path, "smoke", bins=["wp8smoke"])
     project = tmp_path / "smokeproj"
     project.mkdir()
-    _write_ocx_toml(project, f'[tools]\nsmoke = "{package.fq}"\n')
-    assert _run(ocx, project, "lock").returncode == EXIT_SUCCESS
-    assert _run(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
+    write_ocx_toml(project, f'[tools]\nsmoke = "{package.fq}"\n')
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
 
     trampoline = shell_bin(_toolchain_home(project)) / trampoline_name("wp8smoke")
     assert trampoline.exists(), (
@@ -640,7 +609,7 @@ def test_add_renders_the_new_tool_s_trampoline(
     project, _ = locked_project
     package = _published_tool(ocx, tmp_path, "added", bins=["wp8added"])
 
-    result = _run(ocx, project, "add", f"added={package.fq}")
+    result = run_in(ocx, project, "add", f"added={package.fq}")
     assert result.returncode == EXIT_SUCCESS, result.stderr
 
     assert (shell_bin(_toolchain_home(project)) / trampoline_name("wp8added")).exists(), (
@@ -654,11 +623,11 @@ def test_remove_prunes_the_removed_tool_s_trampoline(
     """C-054 / S-008 — ``ocx remove`` re-renders, and the prune half of C-044
     takes the trampoline with it. No other name changes."""
     project, binary = locked_project
-    assert _run(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
     trampoline = shell_bin(_toolchain_home(project)) / trampoline_name(binary)
     assert trampoline.exists(), "the control: the trampoline must exist before removal"
 
-    result = _run(ocx, project, "remove", "wp8")
+    result = run_in(ocx, project, "remove", "wp8")
     assert result.returncode == EXIT_SUCCESS, result.stderr
     # The removal publishes a new render directory and switches `active`; the old
     # directory is never edited (`ocx clean` retires it), so the trampoline is
@@ -678,14 +647,14 @@ def test_lock_and_update_re_render(
     be this command's doing.
     """
     project, binary = locked_project
-    assert _run(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
     assert (shell_bin(_toolchain_home(project)) / trampoline_name(binary)).exists(), (
         "the control: `ocx pull` must have rendered the tree first, or this case "
         "cannot tell a re-render from a tree that was never built"
     )
     shutil.rmtree(_toolchain_home(project))
 
-    result = _run(ocx, project, command)
+    result = run_in(ocx, project, command)
     assert result.returncode == EXIT_SUCCESS, result.stderr
     assert (shell_bin(_toolchain_home(project)) / trampoline_name(binary)).exists(), (
         f"C-054 — `ocx {command}` must re-render the toolchain home"
@@ -707,12 +676,12 @@ def test_update_narrowed_to_one_group_still_re_renders_the_whole_home(
     ci_tool = _published_tool(ocx, tmp_path, "ci", bins=["wp8ci"])
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(
+    write_ocx_toml(
         project,
         f'[tools]\nd = "{default_tool.fq}"\n\n[group.ci.tools]\nc = "{ci_tool.fq}"\n',
     )
 
-    assert _run(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
     home = _toolchain_home(project)
     assert (shell_bin(home) / trampoline_name("wp8default")).exists(), (
         "the control: the whole-home render must have run once, or a narrowed "
@@ -720,7 +689,7 @@ def test_update_narrowed_to_one_group_still_re_renders_the_whole_home(
     )
     shutil.rmtree(home)
 
-    result = _run(ocx, project, "update", "-g", "ci")
+    result = run_in(ocx, project, "update", "-g", "ci")
     assert result.returncode == EXIT_SUCCESS, result.stderr
 
     assert (shell_bin(home) / trampoline_name("wp8default")).exists(), (
@@ -741,7 +710,7 @@ def test_a_render_skip_never_rolls_the_commit_back(
     would trade a recoverable state for a lost one.
     """
     project, binary = locked_project
-    assert _run(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
     home = _toolchain_home(project)
     assert (shell_bin(home) / trampoline_name(binary)).exists(), (
         "the control: there must be a rendered tree to make unwritable, or the "
@@ -749,7 +718,7 @@ def test_a_render_skip_never_rolls_the_commit_back(
     )
     with read_only_dir(home):
         lock_before = (project / "ocx.lock").read_bytes()
-        result = _run(ocx, project, "lock", "--no-pull")
+        result = run_in(ocx, project, "lock", "--no-pull")
         assert result.returncode == EXIT_SUCCESS, (
             "RUL-53 — a render skip is a warn, not a failure:\n" + result.stderr
         )
@@ -778,7 +747,7 @@ def test_pull_dry_run_over_a_poisoned_tree_writes_nothing(
     would report a delta the run had itself already closed.
     """
     project, binary = locked_project
-    assert _run(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
 
     # Poison: repoint the rendered trampoline at a foreign body.
     poisoned = shell_bin(_toolchain_home(project)) / trampoline_name(binary)
@@ -791,7 +760,7 @@ def test_pull_dry_run_over_a_poisoned_tree_writes_nothing(
     poisoned.chmod(0o755)
 
     before = _snapshot(project)
-    result = _run(ocx, project, "pull", "-g", "all", "--dry-run")
+    result = run_in(ocx, project, "pull", "-g", "all", "--dry-run")
     after = _snapshot(project)
 
     assert result.returncode == EXIT_SUCCESS, result.stderr
@@ -825,7 +794,7 @@ def test_exec_never_resolves_a_command_out_of_a_trampoline_directory(
     ``ToolchainExec::execute``.
     """
     project, binary = locked_project
-    assert _run(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
     trampoline = shell_bin(_toolchain_home(project)) / trampoline_name(binary)
     assert trampoline.exists(), "the control: the trampoline must exist"
 
@@ -849,13 +818,13 @@ def test_exec_never_resolves_a_command_out_of_a_trampoline_directory(
 
     # The trampoline directory on PATH is the exact state `activate = "bin"`,
     # a `.envrc` or a `$GITHUB_PATH` line establishes.
-    result = _run(
+    result = run_in(
         ocx,
         project,
         "exec",
         "--",
         binary,
-        extra_env={"PATH": f"{trampoline.parent}{os.pathsep}{ocx.env['PATH']}"},
+        env_extra={"PATH": f"{trampoline.parent}{os.pathsep}{ocx.env['PATH']}"},
     )
 
     assert result.returncode == EXIT_SUCCESS, (
@@ -882,7 +851,7 @@ def test_exec_refuses_a_foreign_trampoline_answer(
     the input on which C-069 is the only defence.
     """
     project, _ = locked_project
-    assert _run(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull", "-g", "all").returncode == EXIT_SUCCESS
     project_bin = shell_bin(_toolchain_home(project))
     foreign_bin = shell_bin(tmp_path / "foreign" / "toolchain")
     foreign_bin.mkdir(parents=True)
@@ -909,13 +878,13 @@ def test_exec_refuses_a_foreign_trampoline_answer(
         )
     )
 
-    result = _run(
+    result = run_in(
         ocx,
         project,
         "exec",
         "--",
         "wp8foreign",
-        extra_env={"PATH": f"{foreign_bin}{os.pathsep}{ocx.env['PATH']}"},
+        env_extra={"PATH": f"{foreign_bin}{os.pathsep}{ocx.env['PATH']}"},
     )
 
     assert result.returncode == EXIT_DATA, (
@@ -940,13 +909,13 @@ def test_exec_refuses_a_foreign_trampoline_answer(
         ordinary = foreign_bin / "wp8ordinary"
         ordinary.write_text("#!/bin/sh\necho wp8-ordinary-ran\n")
         ordinary.chmod(0o755)
-    control = _run(
+    control = run_in(
         ocx,
         project,
         "exec",
         "--",
         "wp8ordinary",
-        extra_env={"PATH": f"{foreign_bin}{os.pathsep}{ocx.env['PATH']}"},
+        env_extra={"PATH": f"{foreign_bin}{os.pathsep}{ocx.env['PATH']}"},
     )
     assert control.returncode == EXIT_SUCCESS, (
         "the control: a non-trampoline file in the same directory must still "
@@ -974,9 +943,9 @@ def test_remove_no_longer_answers_a_group_name_from_its_own_charset_copy(
     """
     project = tmp_path / "proj"
     project.mkdir()
-    _write_ocx_toml(project, "[tools]\n")
+    write_ocx_toml(project, "[tools]\n")
 
-    dotted = _run(ocx, project, "remove", "--group", "a.b", "nosuch")
+    dotted = run_in(ocx, project, "remove", "--group", "a.b", "nosuch")
     assert dotted.returncode == 79, (
         f"a C-014-valid group name must reach the lookup and fail there (binding "
         f"not found), not at a charset refusal; "
@@ -1012,9 +981,9 @@ def _unconsented_project(
     package = _published_tool(ocx, tmp_path, "noconsent", bins=["wp8tool"])
     project = tmp_path / name
     project.mkdir()
-    _write_ocx_toml(project, f'[tools]\nwp8 = "{package.fq}"\n')
-    result = _run(
-        ocx, project, "lock", "--no-pull", extra_env={"OCX_NO_CONSENT": "1"}
+    write_ocx_toml(project, f'[tools]\nwp8 = "{package.fq}"\n')
+    result = run_in(
+        ocx, project, "lock", "--no-pull", env_extra={"OCX_NO_CONSENT": "1"}
     )
     assert result.returncode == EXIT_SUCCESS, result.stderr
     assert _consent_stamps(ocx.ocx_home) == [], (
@@ -1031,7 +1000,7 @@ def test_exec_records_a_consent_stamp(ocx: OcxRunner, tmp_path: Path) -> None:
     """
     project, binary = _unconsented_project(ocx, tmp_path)
 
-    result = _run(ocx, project, "exec", "--", binary)
+    result = run_in(ocx, project, "exec", "--", binary)
     assert result.returncode == EXIT_SUCCESS, result.stderr
 
     stamps = _consent_stamps(ocx.ocx_home)
@@ -1051,8 +1020,8 @@ def test_exec_with_no_consent_env_writes_no_stamp(
     """
     project, binary = _unconsented_project(ocx, tmp_path)
 
-    result = _run(
-        ocx, project, "exec", "--", binary, extra_env={"OCX_NO_CONSENT": "1"}
+    result = run_in(
+        ocx, project, "exec", "--", binary, env_extra={"OCX_NO_CONSENT": "1"}
     )
     assert result.returncode == EXIT_SUCCESS, result.stderr
 
@@ -1072,14 +1041,14 @@ def test_exec_consent_flag_outranks_the_env_var(
     """
     project, binary = _unconsented_project(ocx, tmp_path)
 
-    result = _run(
+    result = run_in(
         ocx,
         project,
         "exec",
         "--consent",
         "--",
         binary,
-        extra_env={"OCX_NO_CONSENT": "1"},
+        env_extra={"OCX_NO_CONSENT": "1"},
     )
     assert result.returncode == EXIT_SUCCESS, result.stderr
 
@@ -1115,7 +1084,7 @@ def test_exec_no_consent_reaches_a_nested_ocx(
     # Control: nothing suppresses, so both frames stamp — two keys, two stamps.
     # Without it the arm below would also pass on an `exec` that never reached
     # the nested ocx at all.
-    control = _run(ocx, outer, "exec", "--consent", "--", *nested)
+    control = run_in(ocx, outer, "exec", "--consent", "--", *nested)
     assert control.returncode == EXIT_SUCCESS, control.stderr
     stamps = _consent_stamps(ocx.ocx_home)
     assert len(stamps) == 2, (
@@ -1125,7 +1094,7 @@ def test_exec_no_consent_reaches_a_nested_ocx(
     for stamp in stamps:
         stamp.unlink()
 
-    result = _run(ocx, outer, "exec", "--no-consent", "--", *nested)
+    result = run_in(ocx, outer, "exec", "--no-consent", "--", *nested)
     assert result.returncode == EXIT_SUCCESS, result.stderr
     assert _consent_stamps(ocx.ocx_home) == [], (
         "`ocx exec --no-consent` must suppress the nested ocx's stamp too"

@@ -8,7 +8,7 @@ use std::{
 
 use tokio::task::JoinSet;
 
-use crate::{composer, error::PackageError, error::PackageErrorKind, patch::PatchDescriptor};
+use crate::{composer, error::PackageErrorKind, patch::PatchDescriptor};
 use ocx_index::{IndexOperation, SelectResult};
 use ocx_package::{
     install_info::InstallInfo, metadata::binary::BinaryName, metadata::entrypoint::EntrypointName,
@@ -616,28 +616,12 @@ impl PackageManager {
         packages: &[ocx_oci::PackageRef],
         platform: ocx_oci::Platform,
     ) -> Result<Vec<ResolvedChain>, crate::error::Error> {
-        if packages.is_empty() {
-            return Ok(Vec::new());
-        }
-        if packages.len() == 1 {
-            let pinned = self.resolve(&packages[0], platform).await.map_err(|kind| {
-                crate::error::Error::ResolveFailed(vec![PackageError::new(packages[0].clone(), kind)])
-            })?;
-            return Ok(vec![pinned]);
-        }
-
-        let mut tasks = JoinSet::new();
-        for package in packages {
+        super::common::fan_out(packages, None, crate::error::Error::ResolveFailed, |package| {
             let mgr = self.clone();
-            let package = package.clone();
             let platform = platform.clone();
-            tasks.spawn(async move {
-                let result = mgr.resolve(&package, platform).await;
-                (package, result)
-            });
-        }
-
-        super::common::drain_package_tasks(packages, tasks, crate::error::Error::ResolveFailed).await
+            async move { mgr.resolve(&package, platform).await }
+        })
+        .await
     }
 
     /// Resolve the composed env for the given roots; `self_view` selects the private
@@ -1555,11 +1539,6 @@ impl PackageManager {
     }
 }
 
-#[cfg(test)]
-fn host_platform() -> ocx_oci::Platform {
-    ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any)
-}
-
 /// Load a descriptor, frozen under an active snapshot: its manifest digest comes from the
 /// snapshot's per-source pin ([`descriptor_source_key`]), from the CAS or fetched at that digest,
 /// bypassing the live tag store. A source absent from the snapshot is `NotPresent`, so a
@@ -2242,7 +2221,7 @@ mod phase4_spec_tests {
 
     // ── Fixture helpers ───────────────────────────────────────────────────────
 
-    fn sha256(hex_char: char) -> Digest {
+    pub(super) fn sha256(hex_char: char) -> Digest {
         Digest::Sha256(hex_char.to_string().repeat(64))
     }
 
@@ -2260,25 +2239,11 @@ mod phase4_spec_tests {
     ///
     /// `patches = None` — use `with_patches(Some(...))` to enable the patch tier.
     fn make_manager(dir: &TempDir) -> PackageManager {
-        let fs = FileStructure::with_root(dir.path().to_path_buf());
-        let index = Index::from_chained(
-            LocalIndex::new(LocalConfig {
-                index_store: IndexStore::new(dir.path().join("index")),
-            }),
-            Vec::new(),
-            ChainMode::Offline,
-        );
-        PackageManager::new(fs, index, None, REGISTRY)
+        crate::test_support::offline_manager(dir.path(), REGISTRY)
     }
 
     fn test_patch_config() -> ResolvedPatchConfig {
-        ResolvedPatchConfig {
-            system_required: false,
-            no_patches: std::collections::BTreeSet::new(),
-            registry: PATCH_REGISTRY.to_string(),
-            path_template: "{registry}/{repository}".to_string(),
-            required: false,
-        }
+        crate::test_support::patch_config(PATCH_REGISTRY, false)
     }
 
     /// Seed the patch tier's companion pin (tag → digest) the way a discovery
@@ -2351,7 +2316,7 @@ mod phase4_spec_tests {
         write_companion_root_document(&file_structure, &companion_tag_id, &companion_digest);
         assert!(
             manager
-                .find_companion_local(&companion_tag_id, &super::host_platform())
+                .find_companion_local(&companion_tag_id, &ocx_oci::Platform::host_or_any())
                 .await
                 .expect("lookup must not error")
                 .is_none(),
@@ -2362,7 +2327,7 @@ mod phase4_spec_tests {
         seed_companion_pin(&file_structure, &companion_tag_id, &companion_digest);
         assert!(
             manager
-                .find_companion_local(&companion_tag_id, &super::host_platform())
+                .find_companion_local(&companion_tag_id, &ocx_oci::Platform::host_or_any())
                 .await
                 .expect("lookup must not error")
                 .is_some(),
@@ -2692,7 +2657,12 @@ mod phase4_spec_tests {
         // Manager with patches=None.
         let manager = make_manager(&dir); // patches=None by default
         let resolved = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
 
@@ -2761,7 +2731,12 @@ mod phase4_spec_tests {
         // With patches=Some but no descriptor persisted (NeverLooked → offline → no
         // fetch), resolve_env must succeed and produce exactly the compose output.
         let entries = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
 
@@ -2905,7 +2880,12 @@ mod phase4_spec_tests {
         ));
 
         let entries = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
 
@@ -3047,7 +3027,7 @@ mod phase4_spec_tests {
                 &[alpha, beta],
                 false,
                 super::EnvScope::package_tier(),
-                &super::host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await
             .unwrap();
@@ -3212,7 +3192,7 @@ mod phase4_spec_tests {
                 &[alpha, beta],
                 false,
                 super::EnvScope::package_tier(),
-                &super::host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await
             .unwrap();
@@ -3347,7 +3327,7 @@ mod phase4_spec_tests {
                 std::slice::from_ref(&root),
                 false,
                 super::EnvScope::package_tier(),
-                &super::host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await
             .unwrap();
@@ -3362,7 +3342,7 @@ mod phase4_spec_tests {
                 std::slice::from_ref(&root),
                 true,
                 super::EnvScope::package_tier(),
-                &super::host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await
             .unwrap();
@@ -3493,7 +3473,12 @@ mod phase4_spec_tests {
         // With no descriptor persisted (NeverLooked → offline → no fetch), resolve_env
         // succeeds and the companion's PRIVATE var is absent from the output.
         let entries = manager
-            .resolve_env(&[root], true, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                true,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
 
@@ -3598,7 +3583,7 @@ mod phase4_spec_tests {
                 std::slice::from_ref(&root),
                 true,
                 super::EnvScope::package_tier(),
-                &super::host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await
             .unwrap();
@@ -3610,7 +3595,12 @@ mod phase4_spec_tests {
         );
 
         let entries = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
         assert!(
@@ -3653,7 +3643,12 @@ mod phase4_spec_tests {
         // (NeverLooked → no fetch), build_site_patch_set reads local state only
         // and succeeds without contacting the network.
         let result = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await;
         assert!(
             result.is_ok(),
@@ -3697,7 +3692,12 @@ mod phase4_spec_tests {
         // With no descriptor persisted (NeverLooked → offline → no fetch), the
         // merge algorithm finds no companions for either source and succeeds.
         let result = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await;
         assert!(
             result.is_ok(),
@@ -3806,7 +3806,12 @@ mod phase4_spec_tests {
         // Companion is NOT installed locally: no tag-store entry, no package dir.
         // `find_companion_local` → `Ok(None)` → required=true → must return Err.
         let result = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await;
         assert!(
             result.is_err(),
@@ -3961,7 +3966,12 @@ mod phase4_spec_tests {
         let mut baseline: Option<(Vec<String>, Vec<String>)> = None;
         for run in 0..12 {
             let entries = manager
-                .resolve_env(&roots, false, super::EnvScope::package_tier(), &super::host_platform())
+                .resolve_env(
+                    &roots,
+                    false,
+                    super::EnvScope::package_tier(),
+                    &ocx_oci::Platform::host_or_any(),
+                )
                 .await
                 .unwrap();
             let base_order = suffixes(&entries, "BASE_");
@@ -4125,7 +4135,12 @@ mod phase4_spec_tests {
         // Merged required flag: pkg-specific (true) overrides global (false).
         // C7 fail-closed: must return Err because merged required=true.
         let result = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await;
         assert!(
             result.is_err(),
@@ -4310,7 +4325,12 @@ mod phase4_spec_tests {
 
         // ── Resolve and assert ─────────────────────────────────────────────────
         let entries = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
 
@@ -4493,7 +4513,12 @@ mod phase4_spec_tests {
         ));
 
         let entries = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
 
@@ -4646,7 +4671,12 @@ mod phase4_spec_tests {
         ));
 
         let result = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await;
         assert!(
             result.is_err(),
@@ -4740,7 +4770,12 @@ mod phase4_spec_tests {
         // Non-required tier with all-optional companions over cap: must succeed
         // (warn + truncate, not Err).
         let result = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await;
         assert!(
             result.is_ok(),
@@ -4857,7 +4892,12 @@ mod phase4_spec_tests {
         // also that if a later iteration reaches the cache hit for None, it
         // still fails closed (no silent bypass).
         let result = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await;
         assert!(
             result.is_err(),
@@ -4974,7 +5014,12 @@ mod phase4_spec_tests {
         // as a package → fail closed).  Before the fix this returned Ok(()) because
         // the schema mismatch in `read_tag_digest` produced a silent Err → warn+skip.
         let result = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await;
         assert!(
             result.is_err(),
@@ -5085,7 +5130,12 @@ mod phase4_spec_tests {
 
         // Must succeed and include the companion's CA_BUNDLE env var in the output.
         let entries = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
 
@@ -5326,7 +5376,7 @@ mod phase4_spec_tests {
         let installed = manager
             .install_companion(
                 &companion_id,
-                super::host_platform(),
+                ocx_oci::Platform::host_or_any(),
                 super::super::patch_discovery::PatchDiscoveryMode::Lazy,
             )
             .await
@@ -5347,7 +5397,7 @@ mod phase4_spec_tests {
         let result = manager
             .install_companion(
                 &companion_id,
-                super::host_platform(),
+                ocx_oci::Platform::host_or_any(),
                 super::super::patch_discovery::PatchDiscoveryMode::Revalidate,
             )
             .await;
@@ -5387,7 +5437,12 @@ mod phase4_spec_tests {
 
         let root = seed_root_arc(&manager.file_structure().packages.clone(), "rootpkg", 'r');
         let entries = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap_or_else(|e| {
                 panic!("remote-mode overlay must resolve the locally-installed companion, got Err: {e:?}")
@@ -5432,7 +5487,12 @@ mod phase4_spec_tests {
 
         let root = seed_root_arc(&offline.file_structure().packages.clone(), "rootpkg", 'r');
         let entries = offline
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap_or_else(|e| {
                 panic!("offline_view must apply the already-installed companion overlay, got Err: {e:?}")
@@ -5469,7 +5529,12 @@ mod phase4_spec_tests {
 
         let root = seed_root_arc(&offline.file_structure().packages.clone(), "rootpkg", 'r');
         let result = offline
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await;
         assert!(
             result.is_err(),
@@ -5629,7 +5694,12 @@ mod phase4_spec_tests {
         let root = Arc::new(make_install_info(dir.path(), "rootpkg", 'r', reaching_tc));
 
         let (_entries, _compose_count, _provenance, attribution) = manager
-            .resolve_env_with_attribution(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env_with_attribution(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("resolve_env_with_attribution must succeed");
 
@@ -5681,7 +5751,12 @@ mod phase4_spec_tests {
         let root = Arc::new(make_install_info(dir.path(), "rootpkg", 'r', ResolvedPackage::new()));
 
         let (_entries, _compose_count, _provenance, attribution) = manager
-            .resolve_env_with_attribution(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env_with_attribution(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("resolve_env_with_attribution must succeed");
 
@@ -5712,7 +5787,12 @@ mod phase4_spec_tests {
         let root = Arc::new(make_install_info(dir.path(), "rootpkg", 'r', ResolvedPackage::new()));
 
         let (_entries, _compose_count, _provenance, attribution) = manager
-            .resolve_env_with_attribution(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env_with_attribution(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("resolve_env_with_attribution must succeed");
 
@@ -5762,7 +5842,7 @@ mod phase4_spec_tests {
                     &[root],
                     self_view,
                     super::EnvScope::package_tier(),
-                    &super::host_platform(),
+                    &ocx_oci::Platform::host_or_any(),
                 )
                 .await
                 .unwrap();
@@ -5845,7 +5925,12 @@ mod phase4_spec_tests {
         let root = Arc::new(make_install_info(dir.path(), "rootpkg", 'r', tc_reaching(&shared_dep)));
 
         let (entries, patch_start, provenance) = manager
-            .resolve_env_with_patch_boundary(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env_with_patch_boundary(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
 
@@ -5896,7 +5981,12 @@ mod phase4_spec_tests {
         let root = Arc::new(make_install_info(dir.path(), "rootpkg", 'r', ResolvedPackage::new()));
 
         let (entries, patch_start, provenance) = manager
-            .resolve_env_with_patch_boundary(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env_with_patch_boundary(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
 
@@ -5985,7 +6075,12 @@ mod phase4_spec_tests {
         let root = Arc::new(make_install_info(dir.path(), "rootpkg", 'r', tc_reaching(&base_dep)));
 
         let error = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect_err("a required companion whose closure conflicts with the base must fail closed");
 
@@ -6018,7 +6113,12 @@ mod phase4_spec_tests {
         let root = Arc::new(make_install_info(dir.path(), "rootpkg", 'r', tc_reaching(&base_dep)));
 
         let entries = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("an optional conflicting companion is skipped, not fatal");
 
@@ -6057,7 +6157,12 @@ mod phase4_spec_tests {
             let root = Arc::new(make_install_info(dir.path(), "rootpkg", 'r', ResolvedPackage::new()));
 
             let result = manager
-                .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+                .resolve_env(
+                    &[root],
+                    false,
+                    super::EnvScope::package_tier(),
+                    &ocx_oci::Platform::host_or_any(),
+                )
                 .await;
 
             if required {
@@ -6127,7 +6232,12 @@ mod phase4_spec_tests {
             let root = Arc::new(make_install_info(dir.path(), "rootpkg", 'r', ResolvedPackage::new()));
 
             let error = manager
-                .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+                .resolve_env(
+                    &[root],
+                    false,
+                    super::EnvScope::package_tier(),
+                    &ocx_oci::Platform::host_or_any(),
+                )
                 .await
                 .expect_err("a root against another companion's dependency at another digest conflicts");
 
@@ -6177,7 +6287,12 @@ mod phase4_spec_tests {
         let root = Arc::new(make_install_info(dir.path(), "rootpkg", 'r', tc_reaching(&base_dep)));
 
         let entries = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("a dependency the companion's surface never admits cannot conflict");
 
@@ -6220,7 +6335,7 @@ mod phase4_spec_tests {
                     &[root],
                     self_view,
                     super::EnvScope::package_tier(),
-                    &super::host_platform(),
+                    &ocx_oci::Platform::host_or_any(),
                 )
                 .await;
 
@@ -6265,7 +6380,12 @@ mod phase4_spec_tests {
         ));
 
         let error = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect_err("the env would carry ca-bundle at two digests");
 
@@ -6301,7 +6421,12 @@ mod phase4_spec_tests {
         let root = Arc::new(make_install_info(dir.path(), "rootpkg", 'r', ResolvedPackage::new()));
 
         let (entries, _, _, attribution) = manager
-            .resolve_env_with_attribution(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env_with_attribution(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
 
@@ -6363,7 +6488,12 @@ mod phase4_spec_tests {
         let root = Arc::new(make_install_info(dir.path(), "rootpkg", 'r', ResolvedPackage::new()));
 
         let (entries, _, _, attribution) = manager
-            .resolve_env_with_attribution(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env_with_attribution(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
 
@@ -6442,7 +6572,7 @@ mod phase4_spec_tests {
                     &[root],
                     self_view,
                     super::EnvScope::package_tier(),
-                    &super::host_platform(),
+                    &ocx_oci::Platform::host_or_any(),
                 )
                 .await
                 .unwrap();
@@ -6471,7 +6601,12 @@ mod phase4_spec_tests {
         let root = Arc::new(make_install_info(dir.path(), "rootpkg", 'r', ResolvedPackage::new()));
 
         let (_, _, _, attribution) = manager
-            .resolve_env_with_attribution(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env_with_attribution(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
 
@@ -6585,7 +6720,7 @@ mod phase4_spec_tests {
                     &[root],
                     self_view,
                     super::EnvScope::package_tier(),
-                    &super::host_platform(),
+                    &ocx_oci::Platform::host_or_any(),
                 )
                 .await
                 .unwrap();
@@ -6662,7 +6797,12 @@ mod phase4_spec_tests {
             };
 
             let entries = manager
-                .resolve_env(&roots, true, super::EnvScope::package_tier(), &super::host_platform())
+                .resolve_env(
+                    &roots,
+                    true,
+                    super::EnvScope::package_tier(),
+                    &ocx_oci::Platform::host_or_any(),
+                )
                 .await
                 .unwrap();
 
@@ -6700,7 +6840,7 @@ mod phase4_spec_tests {
                 std::slice::from_ref(&root),
                 true,
                 super::EnvScope::package_tier(),
-                &super::host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await
             .unwrap();
@@ -6715,7 +6855,12 @@ mod phase4_spec_tests {
         );
 
         let interface_entries = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
         assert_eq!(
@@ -6748,7 +6893,12 @@ mod phase4_spec_tests {
         let root = seed_plantuml_with_private_jre(&dir, &store);
 
         let entries = manager
-            .resolve_env(&[root], true, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                true,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
         assert_eq!(
@@ -6787,7 +6937,12 @@ mod phase4_spec_tests {
         let root = seed_plantuml_with_private_jre(&dir, &store);
 
         let (entries, patch_start, provenance) = manager
-            .resolve_env_with_patch_boundary(&[root], true, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env_with_patch_boundary(
+                &[root],
+                true,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
         for key in ["C_PRIVATE", "C_INTERFACE", "C_PUBLIC"] {
@@ -6848,7 +7003,7 @@ mod phase4_spec_tests {
                     &[root],
                     self_view,
                     super::EnvScope::package_tier(),
-                    &super::host_platform(),
+                    &ocx_oci::Platform::host_or_any(),
                 )
                 .await
                 .unwrap();
@@ -6907,7 +7062,12 @@ mod phase4_spec_tests {
             let root = seed_plantuml_with_private_jre(&dir, &store);
 
             let (entries, _, _, attribution) = manager
-                .resolve_env_with_attribution(&[root], true, super::EnvScope::package_tier(), &super::host_platform())
+                .resolve_env_with_attribution(
+                    &[root],
+                    true,
+                    super::EnvScope::package_tier(),
+                    &ocx_oci::Platform::host_or_any(),
+                )
                 .await
                 .unwrap();
 
@@ -6945,7 +7105,12 @@ mod phase4_spec_tests {
         let root = Arc::new(make_install_info(dir.path(), "leafpkg", 'r', ResolvedPackage::new()));
 
         let entries = manager
-            .resolve_env(&[root], true, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                true,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .unwrap();
         assert_eq!(
@@ -6993,7 +7158,7 @@ mod phase4_spec_tests {
                 std::slice::from_ref(&root),
                 true,
                 super::EnvScope::package_tier(),
-                &super::host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await;
         let Err(error) = self_result else {
@@ -7007,7 +7172,12 @@ mod phase4_spec_tests {
         );
 
         manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("the interface view never carries the private var, so its path is never asserted");
     }
@@ -7062,7 +7232,12 @@ mod phase4_spec_tests {
         let root = Arc::new(make_install_info(dir.path(), "rootpkg", 'r', ResolvedPackage::new()));
 
         let (entries, _compose_count, _provenance, attribution) = manager
-            .resolve_env_with_attribution(&[root], true, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env_with_attribution(
+                &[root],
+                true,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("the --self surface carries no integrations, so a payload it discards must never be resolved");
 
@@ -7176,7 +7351,7 @@ mod phase4_spec_tests {
                 &[alpha, beta],
                 false,
                 super::EnvScope::package_tier(),
-                &super::host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await;
         assert!(
@@ -7205,37 +7380,19 @@ mod phase5a_spec_tests {
     use super::{
         super::patch_discovery::{PatchTagMap, global_descriptor_id},
         PatchRootScope, descriptor_source_key,
-        phase4_spec_tests::{seed_companion_pin, seed_package_with_constant_var},
+        phase4_spec_tests::{seed_companion_pin, seed_package_with_constant_var, sha256},
     };
 
     const REGISTRY: &str = "example.com";
     const PATCH_REGISTRY: &str = "patches.example.com";
 
-    pub(super) fn sha256(hex_char: char) -> Digest {
-        Digest::Sha256(hex_char.to_string().repeat(64))
-    }
-
     pub(super) fn test_patch_config() -> ResolvedPatchConfig {
-        ResolvedPatchConfig {
-            system_required: false,
-            no_patches: std::collections::BTreeSet::new(),
-            registry: PATCH_REGISTRY.to_string(),
-            path_template: "{registry}/{repository}".to_string(),
-            required: false,
-        }
+        crate::test_support::patch_config(PATCH_REGISTRY, false)
     }
 
     /// Build an offline `PackageManager` backed by a tempdir FileStructure.
     pub(super) fn make_manager(dir: &TempDir) -> PackageManager {
-        let fs = FileStructure::with_root(dir.path().to_path_buf());
-        let index = Index::from_chained(
-            LocalIndex::new(LocalConfig {
-                index_store: IndexStore::new(dir.path().join("index")),
-            }),
-            Vec::new(),
-            ChainMode::Offline,
-        );
-        PackageManager::new(fs, index, None, REGISTRY)
+        crate::test_support::offline_manager(dir.path(), REGISTRY)
     }
 
     /// Build a `ChainMode::Remote` `PackageManager` (no sources configured).
@@ -8056,8 +8213,8 @@ mod phase5b_spec_tests {
     use ocx_package::{metadata::visibility::Visibility, resolved_package::ResolvedPackage};
 
     use super::{
-        phase4_spec_tests::{seed_companion_pin, seed_package_with_constant_var, seed_root_arc},
-        phase5a_spec_tests::{make_manager, seed_global_descriptor_with_companion, sha256, test_patch_config},
+        phase4_spec_tests::{seed_companion_pin, seed_package_with_constant_var, seed_root_arc, sha256},
+        phase5a_spec_tests::{make_manager, seed_global_descriptor_with_companion, test_patch_config},
     };
 
     const PATCH_REGISTRY: &str = "patches.example.com";
@@ -8157,7 +8314,12 @@ mod phase5b_spec_tests {
 
         // This FAILS until Phase 5B implements snapshot preference in build_site_patch_set.
         let entries = manager_with_snapshot
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("resolve_env with snapshot must succeed");
 
@@ -8213,7 +8375,12 @@ mod phase5b_spec_tests {
         // No snapshot — live tag must win.
         let root = seed_root_arc(&store, "root", 'r');
         let entries = manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("resolve_env without snapshot must succeed");
 
@@ -8356,7 +8523,12 @@ mod phase5b_spec_tests {
             .with_patch_snapshot(Some(snapshot));
         let root = seed_root_arc(&frozen_manager.file_structure().packages.clone(), "alpha", 'a');
         let entries = frozen_manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("frozen resolve_env must succeed");
 
@@ -8460,7 +8632,12 @@ mod phase5b_spec_tests {
             .with_patch_snapshot(Some(snapshot));
         let root = seed_root_arc(&frozen_manager.file_structure().packages.clone(), "root", 'r');
         let entries = frozen_manager
-            .resolve_env(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("frozen resolve_env");
         let snap_var = entries.iter().find(|e| e.key == "SNAP_VAR");
@@ -8479,7 +8656,7 @@ mod phase5b_spec_tests {
                 &[root2],
                 false,
                 super::EnvScope::package_tier(),
-                &super::host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await
             .expect("floating resolve_env");
@@ -8633,7 +8810,7 @@ mod phase5d_spec_tests {
                     env: Vec::new(),
                     toolchain: None,
                 },
-                &super::host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await
             .expect("resolve_env_with_patch_boundary must succeed");
@@ -8671,7 +8848,7 @@ mod phase5d_spec_tests {
                     env: Vec::new(),
                     toolchain: None,
                 },
-                &super::host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await
             .expect("resolve_env_with_patch_boundary must succeed");
@@ -8710,7 +8887,7 @@ mod phase5d_spec_tests {
                     env: Vec::new(),
                     toolchain: None,
                 },
-                &super::host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await
             .expect("resolve_env_with_patch_boundary must succeed");
@@ -8750,7 +8927,7 @@ mod phase5d_spec_tests {
                     env: Vec::new(),
                     toolchain: None,
                 },
-                &super::host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await
             .expect("Project(empty) resolve must succeed");
@@ -8759,7 +8936,7 @@ mod phase5d_spec_tests {
                 &[root_no_project],
                 false,
                 super::EnvScope::package_tier(),
-                &super::host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await
             .expect("package-tier resolve must succeed");
@@ -8808,7 +8985,12 @@ mod phase5d_spec_tests {
         let root = seed_root_arc(&manager.file_structure().packages.clone(), "rootpkg", 'r');
 
         let (entries, _patch_start, _provenance) = manager
-            .resolve_env_with_patch_boundary(&[root], false, super::EnvScope::package_tier(), &super::host_platform())
+            .resolve_env_with_patch_boundary(
+                &[root],
+                false,
+                super::EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("resolve_env_with_patch_boundary must succeed");
 
@@ -8875,7 +9057,7 @@ mod c036_reserved_key_gate {
 
     use super::phase4_spec_tests::{seed_companion_pin, seed_global_descriptor, seed_package_with_constant_var};
     use super::phase5a_spec_tests::make_manager;
-    use super::{Entry, EnvScope, host_platform};
+    use super::{Entry, EnvScope};
 
     const REGISTRY: &str = "example.com";
     const PATCH_REGISTRY: &str = "patches.example.com";
@@ -8961,7 +9143,12 @@ mod c036_reserved_key_gate {
             let (manager, root) = manager_with_root(&dir, &[(reserved, "*/*"), BENIGN]);
 
             let entries = manager
-                .resolve_env(&[root], false, EnvScope::package_tier(), &host_platform())
+                .resolve_env(
+                    &[root],
+                    false,
+                    EnvScope::package_tier(),
+                    &ocx_oci::Platform::host_or_any(),
+                )
                 .await
                 .expect("an already-published package carrying a reserved key must keep resolving");
 
@@ -8990,7 +9177,12 @@ mod c036_reserved_key_gate {
             let (manager, root) = manager_with_root(&dir, &[(reserved, "*/*"), BENIGN]);
 
             let entries = manager
-                .resolve_env(&[root], false, EnvScope::package_tier(), &host_platform())
+                .resolve_env(
+                    &[root],
+                    false,
+                    EnvScope::package_tier(),
+                    &ocx_oci::Platform::host_or_any(),
+                )
                 .await
                 .expect("resolve_env must succeed");
             let stream = emitted_stream(Shell::Bash, &entries);
@@ -9041,7 +9233,12 @@ mod c036_reserved_key_gate {
 
         let root = seed_published_root(&store, &[BENIGN]);
         let (entries, patch_start, provenance) = manager
-            .resolve_env_with_patch_boundary(&[root], false, EnvScope::package_tier(), &host_platform())
+            .resolve_env_with_patch_boundary(
+                &[root],
+                false,
+                EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("a companion carrying a reserved key must not fail the composition");
 
@@ -9086,7 +9283,7 @@ mod c036_reserved_key_gate {
                         package: None,
                     }],
                 },
-                &host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await
             .expect("resolve_env must succeed");
@@ -9105,7 +9302,12 @@ mod c036_reserved_key_gate {
         let (manager, root) = manager_with_root(&dir, &[("MY_OCX_HOME", "/opt/ocx"), ("OCX", "1")]);
 
         let entries = manager
-            .resolve_env(&[root], false, EnvScope::package_tier(), &host_platform())
+            .resolve_env(
+                &[root],
+                false,
+                EnvScope::package_tier(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("resolve_env must succeed");
 
@@ -9134,9 +9336,9 @@ mod launch_identity_tests {
 
     use super::{
         phase4_spec_tests::{
-            seed_companion_pin, seed_global_descriptor_rules, seed_package_with_constant_var, seed_root_arc,
+            seed_companion_pin, seed_global_descriptor_rules, seed_package_with_constant_var, seed_root_arc, sha256,
         },
-        phase5a_spec_tests::{make_manager, sha256},
+        phase5a_spec_tests::make_manager,
     };
     use crate::PackageManager;
 
@@ -9190,7 +9392,7 @@ mod launch_identity_tests {
                     env: Vec::new(),
                     toolchain: None,
                 },
-                &super::host_platform(),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await
             .unwrap()

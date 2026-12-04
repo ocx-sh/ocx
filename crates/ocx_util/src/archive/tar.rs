@@ -283,7 +283,7 @@ fn extract_from_archive<R: std::io::Read>(
                 {
                     // A directory keeps owner rwx: without it later entries cannot land and the tree cannot be removed.
                     let owner = if landed_directory { 0o700 } else { 0 };
-                    let masked = (mode & !(0o7000 | 0o022)) | owner;
+                    let masked = super::cap_mode(mode) | owner;
                     std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(masked)).map_err(|e| Error::Io {
                         path: dst.clone(),
                         source: e,
