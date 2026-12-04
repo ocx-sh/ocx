@@ -297,17 +297,35 @@ async fn maybe_inject_fault(fault: Option<&str>, stage: CommitStage) -> Result<(
         )
         .into()),
         CommitStage::PauseBeforeManifestWrite => {
-            // Without a release path this waits forever; the test must arrange one.
-            let release = fault_release_file();
-            loop {
-                if let Some(ref path) = release
-                    && tokio::fs::metadata(path).await.is_ok()
-                {
-                    return Ok(());
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            }
+            wait_for_release(fault_release_file().as_deref(), FAULT_PAUSE_DEADLINE).await
         }
+    }
+}
+
+/// How long the pause stage waits for its release file, so a stray `__OCX_TESTING_FAULT` cannot hang a command
+/// after its lock is written.
+const FAULT_PAUSE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Poll until `release` exists; an absent release path, or none appearing within `deadline`, is an I/O error.
+async fn wait_for_release(release: Option<&std::ffi::OsStr>, deadline: std::time::Duration) -> Result<(), Error> {
+    let started = tokio::time::Instant::now();
+    loop {
+        if let Some(path) = release
+            && tokio::fs::metadata(path).await.is_ok()
+        {
+            return Ok(());
+        }
+        if started.elapsed() >= deadline {
+            return Err(ProjectError::new(
+                PathBuf::new(),
+                ProjectErrorKind::Io(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "injected pause was not released in time (test-only hook)",
+                )),
+            )
+            .into());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 }
 
@@ -337,5 +355,28 @@ async fn rollback_lock_after_failure(lock_path: &Path, previous_lock_bytes: Opti
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// #571: a pause nobody releases ends in an error at the deadline instead of polling forever.
+    #[tokio::test]
+    async fn an_unreleased_pause_times_out() {
+        let result = wait_for_release(None, Duration::from_millis(120)).await;
+        assert!(result.is_err(), "no release file must not wait forever");
+    }
+
+    #[tokio::test]
+    async fn an_existing_release_file_ends_the_pause() {
+        let dir = tempfile::tempdir().unwrap();
+        let release = dir.path().join("release");
+        std::fs::write(&release, "").unwrap();
+        wait_for_release(Some(release.as_os_str()), Duration::from_millis(120))
+            .await
+            .expect("an existing release file ends the pause");
     }
 }
