@@ -145,12 +145,12 @@ The global toolchain is lenient. `ocx --global env` never fails on an unconfigur
 eval "$(ocx env --shell=bash)"            # the current project toolchain
 eval "$(ocx --global env --shell=sh)"     # the global toolchain
 ocx env --ci=github                       # persist to $GITHUB_ENV and $GITHUB_PATH
-ocx env --ci=gitlab >> "${{ export_file }}"
+ocx env --ci=gitlab --export-file="${{ export_file }}"
 ```
 
 </ShellSession>
 
-`--ci=gitlab` writes JSON lines for the GitLab step runner's `${{ export_file }}`. That is an experimental path for `run:` keyword jobs and does not work with traditional `script:` jobs. [CI Integration][in-depth-ci] has a full step-runner example.
+`--ci=gitlab` writes JSON lines for the GitLab step runner's `${{ export_file }}`; `--export-file` names the file instead of stdout. That is an experimental path for `run:` keyword jobs and does not work with traditional `script:` jobs. [CI Integration][in-depth-ci] has a full step-runner example.
 
 [docker-images]: https://hub.docker.com/search?image_filter=official
 [github-actions-docs]: https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/using-pre-written-building-blocks-in-your-workflow

@@ -41,7 +41,7 @@ Every other path starts at step 3: install-time verification, policy roots and t
 
 Steps 1 to 3 are operator-named. A file that does not exist is an error, not a fall-through. Step 4 is a convention. Absent, it falls through to the cache, but present and unreadable, it fails.
 
-Step 6 dials `tuf-repo-cdn.sigstore.dev` through the shared Sigstore client and its address guard. A split-horizon DNS that answers that public name with a private address is refused (exit 78) rather than dialed. Pin a `trusted_root` (rung 3) on such a host.
+Step 6 dials `tuf-repo-cdn.sigstore.dev` through the shared Sigstore client and its address guard. A split-horizon DNS that answers that public name with a private address is refused (exit 78) rather than dialed. Pin a `trusted_root` (step 3) on such a host.
 
 ### Sigstore instances \{#sigstore-instances\}
 
@@ -127,7 +127,7 @@ The signer list is `index_publishers` when set, and it replaces the built-in lis
 
 `expires` sits inside the signed bytes. A signed catalog with no `expires` counts as expired, so a replayed catalog is never valid forever. A catalog whose `expires` is more than 400 days ahead is refused. The client also keeps the highest `expires` it has verified per source and refuses a lower one.
 
-Each failure maps to a slug: `index_catalog_expired` exits 81, `index_signature_invalid` and `index_catalog_rollback` exit 65. `index_expiry = "ignore"` lets an expired catalog pass, and it does not lift the 400-day bound. `ocx index sign` defaults to 30 days. `--expires-in-days` accepts 0 to 366, and the client refuses an `expires` more than 400 days ahead.
+Each failure maps to a slug: `index_catalog_expired` exits 81, `index_signature_invalid` and `index_catalog_rollback` exit 65. `index_expiry = "ignore"` lets an expired catalog pass, and it does not lift the 400-day bound. `ocx index sign` defaults to 30 days, and `--expires-in-days` accepts 0 to 366.
 
 ### The built-in `ocx.sh` signer \{#index-signatures-ocx-sh\}
 

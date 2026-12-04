@@ -37,7 +37,7 @@ OCX assembles every installed package under `content/` ([three-tier storage][in-
 
 ## Keep the archive stable \{#stable\}
 
-[`ocx package create`][cmd-package-create] sorts entries by filename and writes deterministic tar headers, so mtime, owner and directory iteration order do not reach the archive. The same tree packed with the same OCX version and the same compression settings (codec, level, and single- or multi-threaded) gives the same bytes and digest, also after `touch`. File content, names and the executable bit count. Changing any of them, or the codec, level or thread mode, gives a new digest, so a rebuilt binary is a new layer. A different OCX version may also change the bytes.
+[`ocx package create`][cmd-package-create] sorts entries by filename and writes deterministic tar headers, so mtime, owner and directory iteration order do not reach the archive. The same tree packed with the same OCX version and the same compression settings gives the same bytes and digest, also after `touch`. Those settings are the codec, the level, and single- or multi-threaded mode. File content, names and the executable bit count. Changing any of them, or the codec, level or thread mode, gives a new digest, so a rebuilt binary is a new layer. A different OCX version may also change the bytes.
 
 [Layer reuse][in-depth-storage-layers] depends on digest equality. A new layer in the registry means a new download for every consumer. Record the digest after the first push and reference it on later pushes, so an unchanged layer is not uploaded or pulled again:
 

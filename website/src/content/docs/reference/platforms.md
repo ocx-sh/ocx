@@ -16,7 +16,7 @@ specific      = os "/" arch [ "/" variant ] [ "+" feature-list ] ;
 os            = "linux" | "darwin" | "windows" | "wasip1" | "wasip2" ;
 arch          = "amd64" | "arm64" | "wasm" ;
 
-variant       = value ;                       (* e.g. "v7", "v8" *)
+variant       = value ;                       (* e.g. "v8" *)
 feature-list  = feature { "," feature } ;
 feature       = value ;                       (* e.g. "libc.glibc" *)
 ```
@@ -27,7 +27,7 @@ feature       = value ;                       (* e.g. "libc.glibc" *)
 | Example | Meaning |
 |---|---|
 | `linux/amd64` | Linux on x86-64, no refinements |
-| `linux/arm/v7` | Linux on 32-bit ARM, [`variant`][oci-image-index] `v7` |
+| `linux/arm64/v8` | Linux on 64-bit ARM, [`variant`][oci-image-index] `v8` |
 | `linux/amd64+libc.glibc` | Linux on x86-64, requires the `libc.glibc` entry in [`os.features`][oci-image-index] |
 | `linux/amd64+libc.glibc,libc.musl` | Linux on x86-64, requires both glibc and musl (a dual-libc override) |
 | `linux/arm64/v8+libc.glibc` | Every field combined |

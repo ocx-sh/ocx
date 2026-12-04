@@ -5,7 +5,7 @@ description: "Declare entry points so consumers get bare commands that run in th
 <!-- doc_type: how-to -->
 <!-- doc_tier: everyday -->
 
-By the end of this page your package declares named launchers. OCX generates one small script per name at install time. Each script lands on the consumer's PATH as a bare command once the consumer selects the package with `ocx package select` or `ocx package install --select`, or whenever `ocx exec` or `ocx env` composes the package's environment. The launcher runs the command in the package's own environment, so two packages that share a runtime stop fighting over one ambient interpreter.
+By the end of this page your package declares named launchers. OCX generates one small script per name at install time. Each script lands on the consumer's PATH as a bare command in two cases. One is when the consumer selects the package with `ocx package select` or `ocx package install --select`. The other is when `ocx exec` or `ocx env` composes the package's environment. The launcher runs the command in the package's own environment, so two packages that share a runtime stop fighting over one ambient interpreter.
 
 You need a package with a `bin/` directory and, for scripted tools, a [dependency][authoring-dependencies] that provides the interpreter. The [concept page][in-depth-entry-points] explains how launchers work, and the [field reference][reference-entry-points] lists every key.
 

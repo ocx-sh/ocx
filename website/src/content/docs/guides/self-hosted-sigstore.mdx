@@ -174,9 +174,7 @@ OCX reads the override as-is. It replaces the root of the one instance the run s
 
 `validate_sigstore_url` accepts `http://` only for loopback hosts: `127.0.0.0/8`, `::1` and `localhost`. Any non-loopback target must be `https://`.
 
-The same SSRF floor that guards registry traffic guards these endpoints. A URL is refused by **where it resolves**, not by how it is spelled. An endpoint that resolves into a forbidden range is rejected with exit 64 (`InvalidEndpointUrl`), the same code as any other malformed `--fulcio-url` or `--rekor-url`. A private-range or link-local address with no `trusted_hosts` entry is such a range. An endpoint that does not resolve at all exits 69 (`Unavailable`), and a rerun changes nothing until the host or the network is fixed.
-
-An endpoint that fails to resolve at all exits 69 instead. A rerun changes nothing until the host or the network is fixed.
+The same SSRF floor that guards registry traffic guards these endpoints. A URL is refused by **where it resolves**, not by how it is spelled. An endpoint that resolves into a forbidden range is rejected with exit 64 (`InvalidEndpointUrl`), the same code as any other malformed `--fulcio-url` or `--rekor-url`. A private-range or link-local address with no `trusted_hosts` entry is such a range. An endpoint that does not resolve at all exits 69 (`Unavailable`). A rerun changes nothing until the host or the network is fixed.
 
 A self-hosted Sigstore on a private network is therefore reachable only after its host is allow-listed. Use `[registries."<ns>"] trusted_hosts` in the operator `config.toml`, the same key that admits a private registry.
 

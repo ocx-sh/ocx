@@ -30,7 +30,7 @@ Pick the system you want to connect to OCX, and open the page that shows the sho
 
 ## Other integrations {#integration-more}
 
-Project documentation lives on separate sites: [rules_ocx (Bazel)][p-integrations-bazel], [ocx-sdk (Python)][p-integrations-python] [CMake][p-integrations-cmake] and the [Dev Container Feature][p-integrations-devcontainer].
+Project documentation lives on separate sites: [rules_ocx (Bazel)][p-integrations-bazel], [ocx-sdk (Python)][p-integrations-python], [CMake][p-integrations-cmake] and the [Dev Container Feature][p-integrations-devcontainer].
 
 <!-- pages -->
 [p-github-actions]: ./github-actions.mdx

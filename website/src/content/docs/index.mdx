@@ -5,6 +5,10 @@ description: "Install OCX, run one tool or declare a set of tools in ocx.toml, t
 {/* doc_type: landing */}
 {/* doc_tier: first-steps */}
 
+import InstallCommand from '@ocx-sh/theme/components/InstallCommand.astro'
+
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
+
 OCX fetches pre-built tools from any OCI registry and runs them in a clean, reproducible environment.
 
 ## Install OCX \{#install\}
@@ -12,10 +16,6 @@ OCX fetches pre-built tools from any OCI registry and runs them in a clean, repr
 <InstallCommand />
 
 ## Run a tool once \{#run-once\}
-
-import InstallCommand from '@ocx-sh/theme/components/InstallCommand.astro'
-
-import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
 
 This runs [Node.js][nodejs] straight from the registry, with no install and no symlink.
 

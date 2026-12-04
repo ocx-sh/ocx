@@ -81,7 +81,7 @@ A record describes what OCX was about to run and not what happened, so it has no
 `process` describes the process that runs the binary, and three of its fields are best-effort. A field that cannot be determined is omitted and never guessed.
 
 - `process.user.id`: from the kernel, cannot be forged by the caller's environment
-- `process.user.name`: read from `$USER`/`$LOGNAME`, can be forged. Omitted with `user` when the host has no passwd entry
+- `process.user.name`: read from `$USER`/`$LOGNAME` (`%USERNAME%` on Windows), can be forged. Omitted with `user` when the host has no passwd entry
 - `process.parent`: the pid of the process that launched OCX, when it is identifiable. Omitted for a bare shell invocation
 - `process.arch`: the architecture of the running `ocx` binary, in [OTel][otel-host]'s `host.arch` vocabulary
 - `process.executable`: the resolved executable, as a flat string
@@ -191,7 +191,6 @@ Every borrowed field name is pinned by this page and not by the standard it came
 | `schemaVersion`, `recordedAt`, `frame`, `scope`, `resolution` | OCX | No existing standard describes "a CLI invoked a binary with these packages" |
 | `sh.ocx.*` annotations (`role`, `binding`, `group`, `platform`, `visibility`, `kind`, `provenance`, `resolved-from`, `binaries`, `entrypoints`, `composition`, `identity`) | OCX | Everything OCX-specific lives in this namespace so the standard-shaped fields stay standard-shaped |
 
-
 ## Frames {#execution-records-frames}
 
 An entry point launcher re-enters OCX, so one invocation through a launcher writes two records, one per frame. Both carry the same package manifest digest, which is the join key.
@@ -217,7 +216,6 @@ A package composed with `lazy-mode = always` puts a generated shim on `PATH`, an
 | `executable["sh.ocx.kind"]` | `shim` — nothing has downloaded yet | `binary` — the now-materialized leaf executable |
 | `packages[].annotations["sh.ocx.composition"]` | `deferred`, on the package that composed but never materialized | absent — the package is real by the time this frame writes |
 | `resolution.autoInstalled` | absent for this package — the outer frame only composed it | present — this frame performed the pull |
-
 
 ### Patch companions {#execution-records-patch}
 

@@ -76,7 +76,7 @@ A [`[[trust.policy]]`][config-trust] entry only helps if the check it describes 
 
 Two sources can cover a package. A policy in the operator `config.toml` covers it by scope. A root that lists [`publishers`][index-publishers] covers it with no local configuration. When both apply, both must accept the signature.
 
-Once a package is covered, every command that fetches it verifies its signature. That includes [`ocx package install`][cmd-package-install] and [`ocx package pull`][cmd-package-pull]. It also includes every command that installs on demand: [`ocx package exec`][cmd-package-exec], [`ocx package env`][cmd-package-env], [`ocx exec`][cmd-run], [`ocx env`][cmd-env-root], and patch discovery ([`ocx patch why`][cmd-patch-why] and [`ocx patch test`][cmd-patch-test]). You add no flag and no separate step. With the `ghcr.io/acme/*` policy from the previous section in place:
+Once a package is covered, every command that fetches it verifies its signature. That includes [`ocx package install`][cmd-package-install] and [`ocx package pull`][cmd-package-pull]. It also includes every command that installs on demand: [`ocx package exec`][cmd-package-exec], [`ocx package env`][cmd-package-env], [`ocx exec`][cmd-run], [`ocx env`][cmd-env-root], and patch discovery ([`ocx patch why`][cmd-patch-why] and [`ocx patch test`][cmd-patch-test]). You add no flag and no separate step. With a `ghcr.io/acme/*` [trust policy][pin-signer-identity] in place:
 
 <ShellSession>
 
@@ -90,12 +90,12 @@ The check runs once the manifest digest resolves, before OCX downloads any layer
 
 | Exit code | Meaning |
 |---|---|
+| `65` | Tampered bundle, or a malformed publisher entry (`publishers_invalid`) |
 | `77` | Certificate identity or issuer mismatch, or no listed publisher signed the release (`publisher_mismatch`) |
 | `78` | Trust-root or policy problem |
+| `79` | Missing signature |
 | `81` | Offline with no pinned Rekor key in any trust-root rung or the cache (`offline_mode`), or the root lists no publishers under `signatures = "required"` (`publishers_required`) |
 | `82` | The root lists a publisher kind or claim this OCX does not recognise (`publishers_unrecognized`) |
-| `79` | Missing signature |
-| `65` | Tampered bundle, or a malformed publisher entry (`publishers_invalid`) |
 
 Nothing has reached the object store or a symlink yet, so a rejected artifact costs a manifest fetch, not a wasted download.
 
@@ -115,7 +115,7 @@ These switches also cover the index catalog signature check. The flag wins, then
 
 Every other command honours only the variable. A skipped check leaves the recorded expiry high-water mark untouched.
 
-### Verify under `--offline`
+### Verify under `--offline` \{#supply-chain-auto-verify-offline\}
 
 Under [`--offline`][arg-offline], a policy-covered install needs its trust material locally. Put a Sigstore trusted-root JSON at `$OCX_HOME/sigstore/trusted-root.json` or in a [`[sigstore."<host>"]` table][in-depth-self-hosted-sigstore], or rely on the cache a prior online verify wrote to `$OCX_HOME/state/trust_root/`. Offline never reaches the TUF fetch. With neither available, the install fails closed with exit `81` (`PolicyBlocked`, slug `offline_mode`) instead of installing something it could not check. This is the same rule that [verifying without network access](#supply-chain-offline) describes for the standalone command.
 
@@ -142,6 +142,7 @@ An index catalog check that verified also seeds that cache. It writes only after
 [env-sigstore-trusted-root]: ../reference/environment.md#ocx-sigstore-trusted-root
 [env-no-verify]: ../reference/environment.md#ocx-no-verify
 [config-trust]: ../reference/configuration.md#keys-trust
+[pin-signer-identity]: ./pin-signer-identity.mdx#supply-chain-trust-policy
 [index-publishers]: ./declare-publishers.mdx#supply-chain-publishers
 [index-publishers-signatures]: ./declare-publishers.mdx#supply-chain-publishers-signatures
 [in-depth-self-hosted-sigstore]: ./self-hosted-sigstore.mdx

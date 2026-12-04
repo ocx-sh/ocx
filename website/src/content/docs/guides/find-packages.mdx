@@ -21,7 +21,7 @@ ocx --remote index catalog
 
 </ShellSession>
 
-Each name carries its registry, as in `ocx.sh/nodejs/node`. Without an argument the command uses your default registry, `ocx.sh` unless `OCX_DEFAULT_REGISTRY` says otherwise. Name another registry as an argument to list that one instead.
+Each name carries its registry, as in `ocx.sh/nodejs/node`. Without an argument the command uses your default registry, `ocx.sh` unless `OCX_DEFAULT_REGISTRY` says otherwise. Name one or more other registries as arguments to list those instead.
 
 Add `--with-tags` to print the tags of every repository in the same run. The listing can be long, so pipe it to a pager or use `--format json` for scripts.
 
@@ -71,7 +71,7 @@ ocx --remote package description pull nodejs/node
 
 </ShellSession>
 
-Pass `--save-readme README.md` or `--save-logo logo.png` with a single package to save its README or logo. Each flag takes a file or a directory. A repository without a published description prints `No description found`.
+Pass `--save-readme README.md` or `--save-logo logo.png` with a single package to save its README or logo. Each flag takes a file or a directory. A repository without a published description prints `No description found for <identifier>`.
 
 ## Read a package name \{#namespaces\}
 

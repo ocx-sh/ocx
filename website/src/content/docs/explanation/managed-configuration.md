@@ -191,17 +191,23 @@ The client that fetches the snapshot trusts only the local tiers: system, user, 
 [`ocx config update` reference][cmd-config-update]: exit codes, JSON shape and `--check`.
 :::
 
-
+<!-- internal -->
 [config-page]: configuration.mdx#managed
 [tier-ocx-home]: configuration.mdx#tier-ocx-home
 [config-precedence]: configuration.mdx#precedence
 [config-unknown-keys]: configuration.mdx#merge-rules
+
+<!-- external -->
 [config-schema]: https://ocx.sh/schemas/config/v1.json
+
+<!-- reference -->
 [config-managed]: ../reference/configuration.md#keys-managed
 [config-managed-required]: ../reference/configuration.md#keys-managed-required
 [config-managed-refresh]: ../reference/configuration.md#keys-managed-refresh
 [config-managed-interval]: ../reference/configuration.md#keys-managed-interval
 [config-update]: ../reference/configuration.md#keys-update
+
+<!-- environment -->
 [env-insecure-registries]: ../reference/environment.md#ocx-insecure-registries
 [env-ocx-extra-ca-certs]: ../reference/environment.md#ocx-extra-ca-certs
 [env-config]: ../reference/environment.md#ocx-config
@@ -212,11 +218,15 @@ The client that fetches the snapshot trusts only the local tiers: system, user, 
 [env-ocx-self-update]: ../reference/environment.md#ocx-self-update
 [env-ocx-toolchain-update]: ../reference/environment.md#ocx-toolchain-update
 [env-ocx-update-check-interval]: ../reference/environment.md#ocx-update-check-interval
+
+<!-- commands -->
 [arg-config]: ../reference/command-line/index.md#arg-config
 [arg-offline]: ../reference/command-line/index.md#arg-offline
 [cmd-config-setup]: ../reference/command-line/config.md#config-setup
 [cmd-config-test]: ../reference/command-line/config.md#config-test
 [cmd-config-update]: ../reference/command-line/config.md#config-update
 [cmd-config-push]: ../reference/command-line/config.md#config-push
+
+<!-- guides -->
 [user-guide-managed-config]: ../guides/manage-config-centrally.mdx#managed-config
 [user-guide-managed-config-incompatible]: ../guides/manage-config-centrally.mdx#managed-config-incompatible

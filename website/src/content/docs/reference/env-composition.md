@@ -299,16 +299,12 @@ See [Project and group `[env]`][in-depth-project-env].
 [cmd-patch-test]: ./command-line/patch.md#patch-test
 [cmd-launcher-exec]: ../explanation/launcher-forwarding.md#launcher-embedding
 [arg-pinned]: ./project-file.md#project-config-pinned
-[arg-pinned-degrade]: ../explanation/toolchain-activation.mdx
+[arg-pinned-degrade]: ../explanation/toolchain-activation.mdx#pinned
 
 <!-- environment -->
 [env-ocx-project]: ./environment.md#ocx-project
 [env-ocx-env-state]: ./environment.md#ocx-env-state
 [env-ocx-binary-pin]: ./environment.md#ocx-binary-pin
-[env-default-registry]: ./environment.md#ocx-default-registry
-[env-insecure-registries]: ./environment.md#ocx-insecure-registries
-[env-no-project]: ./environment.md#ocx-no-project
-[env-no-config-refresh]: ./environment.md#ocx-no-config-refresh
 
 <!-- configuration -->
 [config-activate]: ../explanation/toolchain-activation.mdx#activate
