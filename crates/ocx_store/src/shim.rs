@@ -5,7 +5,7 @@
 //!
 //! Every `ocx` embeds every blob so it can vendor for any platform. Refresh on every `crates/ocx_shim` or
 //! `crates/ocx_launch` change: take the `ocx-shim-fresh-<target>` artifacts from that change's
-//! `build-windows-shims.yml` run (or `task rust:shim:build TARGET=<triple>`), copy them to `shims/`, update
+//! `launcher-build.yml` run (or `task rust:shim:build TARGET=<triple>`), copy them to `shims/`, update
 //! the matching sha256 in the test module's `RECORDED_SHA256`, and write `python3 scripts/shim_inputs.py
 //! --print` to `shim_inputs.sha256`. A change to any other build input (toolchain, `shim` profile, the
 //! launcher's dependencies, the Zig or cargo-zigbuild pin) needs the same refresh; that digest is how CI sees one.
@@ -24,7 +24,7 @@ struct Blob {
     bytes: &'static [u8],
 }
 
-// Blobs cut by `build-windows-shims.yml`; the SLSA attestation of that workflow run is their provenance.
+// Blobs cut by `launcher-build.yml`; the SLSA attestation of that workflow run is their provenance.
 const BLOBS: [Blob; 6] = [
     Blob {
         target: "x86_64-unknown-linux-musl",
@@ -100,27 +100,27 @@ mod tests {
     const RECORDED_SHA256: [(&str, &str); 6] = [
         (
             "x86_64-unknown-linux-musl",
-            "7dd7097cf767256188f05580ba6ef0432578fcd1cf199dac25418cc0b584a3b7",
+            "2e4aecf00cde07c58da09ef764445e2d19f7d576ec2574c6f5d3c60caff90e4b",
         ),
         (
             "aarch64-unknown-linux-musl",
-            "4814ff1e748a2ae5a2a641a50b0ac64ded5db55ade93f588d72986348b8d7add",
+            "0acd8974dc5cc1617eac3310fac92b493fd0e36a0f9a0489542f866fea74d353",
         ),
         (
             "x86_64-apple-darwin",
-            "a778bf97b6f71f5558018bc742c5525b514c67ef56554a9d21933f8efc11ecdd",
+            "d505282750cec41e0ac61fd40182fe071fd60428cc4e89cbeb1067289fd77029",
         ),
         (
             "aarch64-apple-darwin",
-            "61c6fe78f25a7dc8b2011d5d6a78df561fa4189c7881d1b77b87c702e6504d58",
+            "aa699dadfe48117b7be73db46bd6ccafc1f2882cf7abfe62e6ab73ee3c93efac",
         ),
         (
             "x86_64-pc-windows-gnullvm",
-            "64ed2dd7a57715b8fdeb791628947c3829a4194dca08b249002a6c037451e62e",
+            "61c8a4a3910571f362abb51b3735ae940f9c4faf49bf1a2a2abf8145f59c79a8",
         ),
         (
             "aarch64-pc-windows-gnullvm",
-            "59c061a42accc12ed3185c5a8543ec8ea47f877a93e958f339341bd3b9695d51",
+            "c49bd98d6a03f171d57e6bcc4bda571bc5e3cb8c64d601952a7d8e9b138220ae",
         ),
     ];
 
