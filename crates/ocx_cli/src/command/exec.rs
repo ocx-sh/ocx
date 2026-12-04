@@ -113,7 +113,7 @@ impl Exec {
         // Before any registry work, so a malformed name template fails before installing.
         let records = context.records(self.records.options())?;
 
-        let identifiers = options::Identifier::transform_all(self.packages.clone(), context.default_registry())?;
+        let identifiers = options::Identifier::transform_all(&self.packages, context.default_registry())?;
         let mode = resolved_lazy_mode(self.lazy_mode.mode(), self.self_view)?;
         let materialization = link_materialization(&self.content_path, identifiers.len(), mode)?;
         // Cloned: `identifiers` is also the record's requested set.

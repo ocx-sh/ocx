@@ -32,7 +32,7 @@ pub struct PackagePull {
 
 impl PackagePull {
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
-        let oci_packages = options::Identifier::transform_all(self.packages.clone(), context.default_registry())?;
+        let oci_packages = options::Identifier::transform_all(&self.packages, context.default_registry())?;
         // Not `context.manager()`, or `--verify`/`--no-verify` is ignored.
         let manager = crate::conventions::manager_with_verify_flag(&context, &self.verify);
         let install_infos = manager

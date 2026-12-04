@@ -21,12 +21,9 @@ impl Identifier {
         Ok(ocx_oci::OciIdentifier::parse_target(&self.raw, domain.as_ref())?)
     }
 
-    pub fn transform_all(
-        identifiers: impl IntoIterator<Item = Self>,
-        domain: impl AsRef<str>,
-    ) -> Result<Vec<ocx_oci::PackageRef>> {
+    pub fn transform_all(identifiers: &[Self], domain: impl AsRef<str>) -> Result<Vec<ocx_oci::PackageRef>> {
         let domain = domain.as_ref();
-        identifiers.into_iter().map(|id| id.with_domain(domain)).collect()
+        identifiers.iter().map(|id| id.with_domain(domain)).collect()
     }
 
     pub fn transform_optional(

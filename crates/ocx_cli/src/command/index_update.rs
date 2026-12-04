@@ -39,7 +39,7 @@ impl IndexUpdate {
         let index_sources = context.index_sources_for_run(self.verify.explicit());
         let refusals = context.index_refusals_for_run(self.verify.explicit());
 
-        let packages = options::Identifier::transform_all(self.packages.clone(), context.default_registry())?;
+        let packages = options::Identifier::transform_all(&self.packages, context.default_registry())?;
 
         if let Some(error) =
             index_common::refresh_packages(context.local_index(), &index_sources, &refusals, &oci_index, &packages)

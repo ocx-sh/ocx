@@ -38,7 +38,7 @@ type ResolvedTags = Vec<(String, ocx_oci::PackageRef, Vec<String>)>;
 
 impl IndexList {
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
-        let identifiers = options::Identifier::transform_all(self.packages.clone(), context.default_registry())?;
+        let identifiers = options::Identifier::transform_all(&self.packages, context.default_registry())?;
         for (raw, identifier) in self.packages.iter().zip(&identifiers) {
             if identifier.digest().is_some() && !self.platforms {
                 anyhow::bail!(

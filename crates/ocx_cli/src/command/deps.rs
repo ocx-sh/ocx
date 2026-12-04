@@ -77,7 +77,7 @@ pub struct Deps {
 impl Deps {
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
         let platform = conventions::platform_or_default(self.platform.platform.clone());
-        let identifiers = options::Identifier::transform_all(self.packages.clone(), context.default_registry())?;
+        let identifiers = options::Identifier::transform_all(&self.packages, context.default_registry())?;
 
         let manager = context.manager();
         let infos = manager.find_all(identifiers, platform).await?;
