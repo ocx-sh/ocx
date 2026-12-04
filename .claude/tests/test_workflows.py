@@ -339,6 +339,8 @@ def _step_reaches(step: dict, task: str) -> bool:
         pytest.param("ci:build", "rust:build", True, id="build-reaches-the-build"),
         pytest.param("ci:build", "claude:tests", False, id="build-does-not-reach-the-claude-tests"),
         pytest.param("ci:docs", "bazel:test:unit", False, id="docs-does-not-reach-the-unit-tests"),
+        # Deploy Docs runs it on main only; without this edge a dropped old anchor reds after the merge.
+        pytest.param("ci:docs", "website:check", True, id="docs-reaches-the-built-site-check"),
     ],
 )
 def test_the_task_reader_reaches_through_an_alias_and_stops_at_its_edge(alias: str, task: str, reached: bool) -> None:
