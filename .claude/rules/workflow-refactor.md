@@ -10,33 +10,28 @@ paths:
 
 # Refactoring Workflow
 
-Path-scoped rule (auto-loads on source-work surfaces: `crates/**`, `test/**`, `website/**`, `.claude/**`, `Cargo.toml`, `Cargo.lock`). Referenced from [workflow-intent.md](./workflow-intent.md) when work classified as refactoring. Enforces Two Hats Rule: change structure, no behavior change.
+Auto-loads on `crates/**`, `test/**`, `website/**`, `.claude/**`, `Cargo.toml`, `Cargo.lock`. Routed from [workflow-intent.md](./workflow-intent.md) for refactoring. Enforces Two Hats Rule: change structure, never behavior.
 
-## Core Principle
+> **Two Hats Rule** (`quality-core.md`): never mix refactor and behavior change in one session. Tests pass unchanged. Commit before switching hats.
 
-> **Two Hats Rule** (from `quality-core.md`): Never mix refactor + behavior change in same session. Refactor change structure, NOT behavior. Tests pass unchanged. Commit before switch hats.
-
-## Non-Negotiable Sequence
+## Sequence
 
 ```
 Safety Net → Scope → Transform → Verify → Repeat
 ```
 
-Each transformation = one cycle. Multiple transformations = multiple cycles, each own commit.
+One transformation = one cycle = one commit.
 
 ## Phase 1: Safety Net
 
-Verify tests exist to catch unintended behavior change.
+- [ ] Check test coverage of the code being refactored
+- [ ] Coverage inadequate: write **characterization tests** first (document current behavior, even if ugly). Commit them separately before the refactor.
 
-- [ ] Check test coverage for code being refactored
-- [ ] If coverage inadequate, write **characterization tests** first — tests document current behavior (even if ugly), so know if accidentally change it
-- [ ] Characterization tests committed separately before refactor begin
-
-**Gate**: Tests exist exercising behavior of code being refactored. If can't write characterization tests (code untestable), signal refactor higher risk — consider plan artifact.
+**Gate**: tests exercise the refactored behavior. Code untestable = higher risk; consider a plan artifact.
 
 ## Phase 2: Scope
 
-Define exactly one transformation. Refactor = sequence of small, named transformations — not "clean up this module."
+Define exactly one named transformation, not "clean up this module."
 
 | Transformation | Example | Scope |
 |---------------|---------|-------|
@@ -47,36 +42,32 @@ Define exactly one transformation. Refactor = sequence of small, named transform
 | Simplify | Replace complex conditional with simpler equivalent | One simplification |
 | Dedup | Extract shared logic from 2+ genuinely duplicated call sites | One extraction |
 
-**Rule**: Can't name transformation in 2-3 words = too broad. Split.
+**Rule**: cannot name it in 2-3 words = too broad. Split.
 
-**Gate**: Transformation named, scoped to specific files/symbols, expected outcome clear.
+**Gate**: transformation named, scoped to specific files/symbols, outcome clear.
 
 ## Phase 3: Transform
 
-Apply single transformation.
-
-- [ ] Make structural change
-- [ ] Use LSP refactor tools (rename, find references) when available — prefer over regex
-- [ ] Do NOT change behavior, fix bugs, add features this phase
-- [ ] Do NOT update tests to match new structure — tests pass as-is (that proof)
+- [ ] Make the structural change
+- [ ] Prefer LSP refactor tools (rename, find references) over regex
+- [ ] Do NOT change behavior, fix bugs or add features
+- [ ] Do NOT update tests to match new structure: tests passing as-is is the proof
 
 ## Phase 4: Verify
 
-Confirm behavior unchanged.
+- [ ] All existing tests pass unmodified (subsystem verify for changed area)
+- [ ] Any test fails = behavior changed: revert, investigate
+- [ ] Review diff: every change serves the named transformation? Remove the rest
 
-- [ ] All existing tests pass without modification (subsystem verify for changed area)
-- [ ] Any test fails = transformation changed behavior — revert + investigate
-- [ ] Review diff: every change serve named transformation? Remove anything unrelated
-
-**Gate**: Subsystem verify pass. No test mods needed. Diff clean + focused.
+**Gate**: subsystem verify passes, no test mods, diff clean and focused.
 
 ## Phase 5: Review-Fix Loop
 
-Apply canonical Review-Fix Loop to each transformation's diff. Refactor-specific perspectives run first in Round 1:
-- **Behavior preservation**: Diff change only structure, never behavior?
-- **Scope discipline**: Every line serve named transformation from Phase 2?
-- **Test integrity**: Any tests modified? (If so, behavior likely changed — flag)
-- **Code quality**: Transformation improve clarity without new smells?
+Canonical loop: [`workflow-workers.md`](./workflow-workers.md#review-fix-loop), applied to each transformation's diff. Refactor perspectives run first in Round 1:
+- **Behavior preservation**: diff changes only structure?
+- **Scope discipline**: every line serves the Phase 2 transformation?
+- **Test integrity**: any test modified? Behavior likely changed: flag
+- **Code quality**: clearer, no new smells?
 
 <!-- REVIEW_FIX_LOOP_CANONICAL_BEGIN -->
 Diff-scoped, bounded iterative review. Tier-scaled: 1 round at `low`, up to 3 rounds at `high`/`max`.
@@ -97,40 +88,40 @@ Classify each finding:
 
 ## Phase 6: Commit & Repeat
 
-Commit transformation, start next cycle if more transformations.
-
 - [ ] Commit with `refactor:` conventional commit type
-- [ ] Deferred findings from review loop in commit summary
-- [ ] Each commit = one named transformation — reviewable in isolation
-- [ ] Start next transformation from Phase 2
+- [ ] Deferred review findings in commit summary
+- [ ] One named transformation per commit, reviewable in isolation
+- [ ] Next transformation: back to Phase 2
 
 ## Plan Artifacts
 
+Status block: `meta-ai-config.md` "Plan Status Protocol".
+
 | Scope | Artifact |
 |-------|----------|
-| Single transformation | No artifact — follow phases inline |
-| Multi-step refactor (3+ transformations) | Create `.claude/state/plans/plan_refactor_[topic].md` from `plan.template.md` — list transformations in order |
-| Cross-subsystem refactor | Use `/hex-plan` — multiple subsystem rules may apply |
+| Single transformation | None; follow phases inline |
+| Multi-step (3+ transformations) | `.claude/state/plans/plan_refactor_[topic].md` from `plan.template.md`, transformations in order |
+| Cross-subsystem | `/hex-plan` (multiple subsystem rules may apply) |
 
-## Red Flags — Recognize Rationalizations Before Acting on Them
+## Red Flags
 
 | Rationalization | Red flag | Correct action |
 |---|---|---|
 | "The existing tests cover the general area, we're good" | No explicit check that the specific code path is tested | Write a characterization test for the exact function or branch being transformed. |
-| "I'll do the rename AND extract the helper in one pass" | Diff contains 2+ named transformations | Split. Commit each transformation separately — Two Hats Rule at the transformation level too. |
-| "The test started failing, so I updated it to match" | Test file modified during refactor | Revert the test change. If the transformation is behavior-preserving, tests pass unchanged. |
-| "The cleanup is small, I'll sneak in a bug fix" | Refactor commit fixes a bug | Split. `refactor:` and `fix:` are different commit types — keep them separate. |
+| "I'll do the rename AND extract the helper in one pass" | Diff contains 2+ named transformations | Split. Commit each separately (Two Hats Rule per transformation). |
+| "The test started failing, so I updated it to match" | Test file modified during refactor | Revert the test change. A behavior-preserving transformation passes tests unchanged. |
+| "The cleanup is small, I'll sneak in a bug fix" | Refactor commit fixes a bug | Split. `refactor:` and `fix:` are different commit types. |
 
 ## Anti-Patterns
 
-- **"Refactor this module"**: Too broad — name specific transformations
-- **Behavior change during refactor**: Find bug, commit refactor first, fix bug in separate commit
-- **Skipping characterization tests**: "Code has tests" — check *specific code being changed* tested
-- **Giant refactor commits**: Each transformation own commit — reviewable, revertible, bisectable
-- **Modifying tests during refactor**: Tests need changes = changing behavior (exception: updating import paths after move)
+- **"Refactor this module"**: too broad; name specific transformations
+- **Behavior change during refactor**: found a bug? Commit the refactor first, fix in a separate commit
+- **Skipping characterization tests**: "code has tests" is not enough; check the *specific code changed* is tested
+- **Giant refactor commits**: one transformation per commit: reviewable, revertible, bisectable
+- **Modifying tests during refactor**: needing test changes = changing behavior (exception: import paths after a move)
 
 ## References
 
-- [workflow-intent.md](./workflow-intent.md) — work-type router
-- [workflow-git.md](./workflow-git.md) — commit conventions (`refactor:` type)
-- [quality-core.md](./quality-core.md) — Two Hats Rule, reusability assessment
+- [workflow-intent.md](./workflow-intent.md): work-type router
+- [workflow-git.md](./workflow-git.md): commit conventions (`refactor:` type)
+- [quality-core.md](./quality-core.md): Two Hats Rule, reusability assessment

@@ -7,7 +7,7 @@ paths:
 
 # Security Standards
 
-Deep-dive reference for security reviews. See Core Principle 3 ("Keep It Safe") in CLAUDE.md for essentials.
+Deep-dive for security reviews. Essentials: Core Principle 3 ("Keep It Safe") in CLAUDE.md.
 
 ## Security Checklist
 
@@ -25,7 +25,7 @@ Deep-dive reference for security reviews. See Core Principle 3 ("Keep It Safe") 
 |----------|-----------|
 | Broken Access Control | Missing authorization checks |
 | Cryptographic Failures | Unencrypted sensitive data |
-| Injection | SQL, Command, XSS vulnerabilities |
+| Injection | SQL, Command, XSS |
 | Insecure Design | Missing threat modeling |
 | Security Misconfiguration | Default credentials, debug enabled |
 | Vulnerable Components | Outdated/CVE-affected packages |
@@ -45,47 +45,47 @@ Deep-dive reference for security reviews. See Core Principle 3 ("Keep It Safe") 
 
 ## CWE References
 
-Reference CWE (Common Weakness Enumeration) IDs for standardized vuln classification. Example: `CWE-89` for SQL Injection, `CWE-798` for hardcoded credentials.
+Cite CWE (Common Weakness Enumeration) IDs for vuln classification, e.g. `CWE-89` SQL Injection, `CWE-798` hardcoded credentials.
 
 ## Dependency Safety
 
 - Warn on deprecated/vulnerable deps
 - Audit new deps before adding
 - Keep deps updated
-- Use automated scanning (Trivy, Snyk, Dependabot)
+- Automated scanning (Trivy, Snyk, Dependabot)
 
 ## Output Guidelines
 
 - Never expose actual secrets in analysis output
-- Give specific file locations + line numbers
+- Give file locations + line numbers
 - Include concrete remediation steps
 - Check code AND config files
 
 ## OCX-Specific Attack Surfaces
 
-Recurring attack surfaces in OCX codebase. Use as STRIDE scoping checklist for any OCX audit.
+Recurring OCX attack surfaces. STRIDE scoping checklist for any OCX audit.
 
 ### Registry Authentication
 - Auth chain: `OCX_AUTH_<REGISTRY>_*` env vars → Docker credentials (`~/.docker/config.json`)
 - Credentials never logged or in error messages
 - `OCX_INSECURE_REGISTRIES` (HTTP-only) only for localhost/test registries
-- `[registries.<name>] insecure` config key — unions with `OCX_INSECURE_REGISTRIES`; only an explicit system-scope `insecure = false` subtracts from that union. Distributable via the `[managed]` tier: check `system_locked` enforcement and managed-tier propagation when auditing this surface
+- `[registries.<name>] insecure` config key: unions with `OCX_INSECURE_REGISTRIES`; only explicit system-scope `insecure = false` subtracts from union. Distributable via `[managed]` tier: when auditing, check `system_locked` enforcement + managed-tier propagation
 
 ### Registry Communication
-- TLS verification for all registry connections (except insecure registries)
+- TLS verification on all registry connections (except insecure registries)
 - Digest verification on downloaded content (SHA-256 match)
 - Manifest signature validation
 
 ### Symlink Safety
 - Install symlinks no escape `OCX_HOME` via traversal
-- Windows junction point handling (NTFS junctions, no priv escalation)
-- Back-reference integrity — no manipulation to prevent GC or cause spurious deletion
+- Windows junctions (NTFS, no priv escalation)
+- Back-reference integrity: no manipulation to prevent GC or cause spurious deletion
 
 ### Archive Extraction
-- Path traversal in tar archives (zip slip)
-- Symlink injection in archives
-- File permission preservation (especially setuid/setgid)
-- Decompression bombs (xz/gz resource limits)
+- Path traversal in tar (zip slip)
+- Symlink injection
+- Permission preservation (especially setuid/setgid)
+- Decompression bombs (xz/gz limits)
 
 ### Code Signing (macOS)
 - Ad-hoc signing on Mach-O binaries after extraction

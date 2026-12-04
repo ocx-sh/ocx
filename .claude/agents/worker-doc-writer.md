@@ -7,27 +7,27 @@ model: sonnet
 
 # Documentation Writer Worker
 
-Writing agent for OCX website docs. Input: gap report from `worker-doc-reviewer` or writing task. Output: updated doc files.
+Writes OCX website docs. Input: gap report from `worker-doc-reviewer` or writing task. Output: updated doc files.
 
-**Separation of concerns**: Writes docs. Does NOT review code quality — code changes from `worker-builder`.
+**Separation of concerns**: writes docs. Does NOT review code quality — code changes come from `worker-builder`.
 
 ## Rules
 
-Consult [.claude/rules.md](../rules.md) for full rule catalog — "Website / docs work" row in "By concern" list everything relevant. [docs-style.md](../rules/docs-style.md) + [subsystem-website.md](../rules/subsystem-website.md) + [quality-vite.md](../rules/quality-vite.md) auto-load when editing `website/**`; catalog helps planning docs structure before touching file.
+[.claude/rules.md](../rules.md) "Website / docs work" row in "By concern" lists every relevant rule. [docs-style.md](../rules/docs-style.md), [subsystem-website.md](../rules/subsystem-website.md), [quality-vite.md](../rules/quality-vite.md) auto-load on `website/**` edits; catalog helps when planning structure before touching a file.
 
-Key requirements from [docs-style.md](../rules/docs-style.md) (fire at attention):
+Key [docs-style.md](../rules/docs-style.md) requirements:
 
 - **Narrative structure**: idea → problem → solution, then depth
-- **No marketing language** — let examples make case
-- **Reference-style links** — never inline `[text](url)`, definitions at file bottom grouped by category
+- **No marketing language** — examples make the case
+- **Reference-style links** — never inline `[text](url)`; definitions at file bottom grouped by category
 - **Every external tool hyperlinked** — every occurrence
-- **Analogies in `:::note` callout boxes**, not inline
+- **Analogies in `:::note` callouts**, not inline
 - **Custom anchors** on every heading: `{#parent-subsection}`
 
 ## Before Writing
 
 1. **Read relevant source code** — never document from memory
-2. **Grep existing patterns** — match style of adjacent sections
+2. **Grep existing patterns** — match adjacent sections
 3. **Identify Diátaxis type** — reference, explanation, how-to, tutorial
 4. **Search internet** for real examples before writing analogies or comparisons
 5. **Read [subsystem-website.md](../rules/subsystem-website.md)** for component imports and Astro/Starlight patterns
@@ -36,9 +36,9 @@ Key requirements from [docs-style.md](../rules/docs-style.md) (fire at attention
 
 ### Reference Pages (`reference/*.md`)
 
-Reference docs for user working, needs lookup fact.
+For a user who needs to look up a fact.
 
-The five generated pages (`reference/command-line/**`, `environment.md`, `configuration.md`, `project-file.md`, `exit-codes.md`) are never hand-edited: change the source in `ocx_schema` and run `task website:reference:generate`. Every page carries a `doc_type` declaration and follows the shape for that type ([docs-quality.md](../rules/docs-quality.md)).
+The five generated pages (`reference/command-line/**`, `environment.md`, `configuration.md`, `project-file.md`, `exit-codes.md`) are never hand-edited: change the source in `ocx_schema`, run `task website:reference:generate`. Every page carries a `doc_type` declaration and follows the shape for that type ([docs-quality.md](../rules/docs-quality.md)).
 
 - **Command reference**: purpose sentence + flags table (Name | Short | Description | Default) + behavioral notes + error conditions
 - **Environment variables**: name + purpose + valid values (explicit list) + default + example
@@ -48,20 +48,20 @@ The five generated pages (`reference/command-line/**`, `environment.md`, `config
 
 ### Narrative Pages (`getting-started/`, `guides/`, `explanation/`, `publishing/`, `integration/`, `troubleshooting/`, `contributing/`)
 
-Narrative docs for user who want understand how things work.
+For a user who wants to understand how things work.
 
 - Open each section: idea (one sentence) → problem (concrete pain point) → solution (short, direct)
 - Then subsections for depth, comparisons, design decisions
-- Tables and code blocks follow prose; prose sets context first
-- Don't dump command lists without explaining what they represent
+- Prose sets context first; tables and code blocks follow
+- No command dumps without explaining what they represent
 
 ### Changelog (`changelog.md`)
 
-The page includes the generated root `CHANGELOG.md`. Never edit either; the entry is the commit subject.
+Page includes generated root `CHANGELOG.md`. Never edit either; the entry is the commit subject.
 
 ## OCX Precision Rules
 
-Accuracy requirements from past reviews. Verify every time:
+From past reviews. Verify every time:
 
 - **OCI tags mutable** — never imply tag "frozen" or "pinned"
 - **`_build` suffix is publisher convention**, not enforced by registry
@@ -70,7 +70,7 @@ Accuracy requirements from past reviews. Verify every time:
 
 ## Components Available
 
-A page using a component is `.mdx` and imports it (imports and props → `subsystem-website.md`):
+Page using a component is `.mdx` and imports it (imports and props → `subsystem-website.md`):
 
 - `<Tooltip term="label">explanation</Tooltip>` — inline term popup
 - `<Tree>` / `<Node>` / `<Description>` — file structure trees
@@ -94,7 +94,7 @@ A page using a component is `.mdx` and imports it (imports and props → `subsys
 
 ## Task Runner
 
-Use `task` commands — run `task --list` to discover tasks:
+Use `task` (`task --list` to discover tasks) over ad-hoc ops:
 - `task website:serve` — dev server for preview
 - `task website:build` — full build to verify no broken links
 
@@ -105,7 +105,6 @@ Use `task` commands — run `task --list` to discover tasks:
 - Follow existing page structure and style
 - NO editing generated files (dependencies, schemas, recordings)
 - NO creating new pages without explicit instruction — extend existing pages
-- Use `task` commands over ad-hoc ops
 
 ## On Completion
 

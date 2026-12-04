@@ -5,75 +5,44 @@ paths:
 
 # CLI Subsystem
 
-Thin CLI shell. Use clap at `crates/ocx_cli/src/`. One file per subcommand. Output format via `Printable` trait.
+Thin CLI shell. Clap at `crates/ocx_cli/src/`. One file per subcommand. Output via `Printable` trait.
 
-> **Authority:** `.claude/artifacts/handshake_toolchain_cli.md` (signed 2026-05-16). The command taxonomy below reflects that signed handshake. Any description of `ocx shell hook`, `ocx shell init`, `ocx shell env`, root `ocx install/uninstall/select/exec/deselect/which/deps`, or `ocx ci` (the **command**) describes the **deleted** model — do not implement it. The CI-export capability is NOT a command: it is the `--ci[=provider]` flag on `ocx env` / `ocx package env` (handshake §6, ADR `adr_ci_env_export_flag.md`).
+> **Authority:** `.claude/artifacts/handshake_toolchain_cli.md` (signed 2026-05-16). `ocx shell hook`, `ocx shell init`, `ocx shell env`, root `ocx install/uninstall/select/deselect/which/deps` and `ocx ci` (the **command**) describe the **deleted** model: do not implement. Root `ocx exec` is live (toolchain-tier, renamed from `ocx run`). CI export is NOT a command: it is the `--ci[=provider]` flag on `ocx env` / `ocx package env` (handshake §6, ADR `adr_ci_env_export_flag.md`).
 
 ## High-Level vs OCI-Tier Layering
 
-The CLI surface divides into two tiers. **Toolchain-tier (project-tier)** commands operate on `ocx.toml` + `ocx.lock` — the unit of work is a lock-resolved binding name. **OCI-tier (low-level)** commands operate on OCI identifiers directly and never consult `ocx.toml`. The boundary is firm: missing `ocx.toml` is a usage error (exit 64) for toolchain-tier commands; `ocx.toml` is irrelevant and never consulted by OCI-tier commands.
+Tier table, command lists, deleted-command table → `subsystem-cli-commands.md` § Layering: Toolchain-Tier vs OCI-Tier, § Toolchain-Tier Commands, § OCI-Tier Commands, § Deleted vs Deprecated Commands. Toolchain-tier commands operate on `ocx.toml` + `ocx.lock`; missing `ocx.toml` = usage error (exit 64). OCI-tier commands (`ocx package <verb>`) take OCI identifiers and never consult `ocx.toml`. Removed root commands exit 64 (clap usage error → EX_USAGE, via `clap_parse` / `App::run`).
 
-`ocx exec` is the toolchain-tier child-spawn command; `ocx package exec` is its OCI-tier counterpart. `ocx env` is the toolchain-tier composed-env command. For the full command taxonomy, see `subsystem-cli-commands.md`.
+**One documented OCI-tier carve-out (#98):** `ocx package verify` reads `[[trust.policy]]` from the project `ocx.toml` when `--certificate-identity`/`--certificate-oidc-issuer` are omitted. Operator `config.toml` trust set is authoritative (`trust::resolve_tiered`: a project policy can only add trust for scopes no operator policy governs). Scoped SOLELY to trust policy (never package resolution), a security concern, policy mode only (no flags). ADR `adr_trust_policy.md`.
 
-**One documented OCI-tier carve-out (#98):** `ocx package verify` reads `[[trust.policy]]` from the project `ocx.toml` when the `--certificate-identity`/`--certificate-oidc-issuer` flags are omitted. The operator `config.toml` trust set is authoritative over the project `ocx.toml` (`trust::resolve_tiered` — a project policy can only add trust for scopes no operator policy governs). This is a deliberate exception to "OCI-tier never consults `ocx.toml`", scoped SOLELY to trust policy (never package resolution) — a security concern, and only fires in policy mode (no flags). ADR `adr_trust_policy.md`.
+## Command Taxonomy
 
-## Command Taxonomy (Signed Handshake Model)
+Command grammar and flags → `subsystem-cli-commands.md`. Implementation notes only:
 
-### OCI-tier — `ocx package <verb>`
-Per-package, identifier-driven, no `ocx.toml` at any tier:
-- `ocx package install <id>` — fetch + materialise into object store
-- `ocx package uninstall <id>` — remove from object store
-- `ocx package select <id>` — set `current` symlink
-- `ocx package deselect <id>` — clear `current` symlink
-- `ocx package exec <id> [--env KEY[:TYPE]=VALUE]... [--rm] -- cmd` — run package binary, clean env; `--rm` spawns and waits instead of `execvp`, then collects what nothing else holds
-- `ocx package env <ids...> [--env KEY[:TYPE]=VALUE]... [--shell[=NAME]] [--ci[=PROVIDER]] [--export-file PATH]` — composed env for the named packages (reuses `env.rs`); `--ci` writes to a CI sink (see below)
-- `ocx package which <ids...>` — resolve installed packages to paths (`--candidate`/`--current` for stable symlink anchor)
-- `ocx package deps <ids...>` — show dependency tree/flat/why for installed packages (`--flat`/`--why`/`--depth`/`--self`)
-
-### Toolchain-tier — root commands
-Operate on `ocx.toml` (CWD-walk / `--project` / `OCX_PROJECT`) or `$OCX_HOME/ocx.toml` under `--global`.
-`--global` is a **root flag** (before the subcommand), peer of `--project`, defined once on `ContextOptions`.
-Canonical form: `ocx --global <subcommand>`.
-- `ocx [--global] add <id>`, `ocx [--global] remove <name>`, `ocx [--global] lock`, `ocx [--global] update [-g GROUP]... [-v/--verbose] [NAME...]` (bare = default-group bump, `-g all` = every group; scoped by name/group re-resolves only the named bindings via `resolve_lock_touched` and carries the rest forward verbatim — same pin-preserving primitive as `add`/`remove`; resolves live against the registry by default and never writes tag pointers — see `adr_toolchain_update_family.md`; `-v/--verbose` appends the bindings that held still to the plain rendering only, `--format json` carries them either way)
-- `ocx [--global] exec [-g GROUP]... [--env KEY[:TYPE]=VALUE]... [--pinned | --no-pinned] -- cmd` (visible alias `x`) — compose toolchain env for child process only; never mutates parent shell. No `--self` (package vocabulary; the self view drops a package's own `launchers/<generation>/` from `PATH`)
-- `ocx status` — report what `ocx.toml` + `ocx.lock` declare, with no resolution at all. Offline, no flock, no staleness gate: a missing / stale / unparseable lock is payload with exit 0, which is the whole point (every other project-tier command refuses on exactly those). Takes NO selectors — `-g` would only hide rows from a keyed object, unlike `inspect` where the selection decides what composes. Routes through `project_context::resolve_project_paths` + `ProjectConfig::from_path` + `ProjectLock::from_path`, deliberately NOT `load_project_with_lock`
-- `ocx inspect [-g GROUP]... [NAME...] [-p PLATFORM] [--resolve] [--closure] [--env KEY[:TYPE]=VALUE]...` — toolchain-tier `ocx package inspect`. Shares `api::data::package_inspect::InspectReport` verbatim (one schema, both tiers), keyed by binding instead of raw identifier, plus the project's composed `env` array. Pipeline: `select_tool_set` → `project_context::filter_by_names` → `check_duplicate_selection` → `resolve_selected_tools` → `inspect_all`, same order `ocx exec` uses. Needs a current lock (78 / 65)
-- `ocx [--global] env [-g GROUP]... [--env KEY[:TYPE]=VALUE]... [--shell[=NAME]] [--ci[=PROVIDER]] [--export-file PATH] [--pull/--no-pull] [--pinned | --no-pinned]` — compose toolchain env. Output format is a **context-only concern** (root `--format`, default **plain** like every command — no subcommand `--format`, handshake §3 amended 2026-05-19); `--shell[=NAME]` is the ONLY eval-safe channel; `--ci` writes to a CI sink (see below). Installs on miss by default (`options::Pull`, eager default): a present tool resolves locally with no network, only a genuine miss pulls; `--no-pull` opts out to an offline local probe (warn on stderr + omit); the global tier never installs
-- `ocx shell [-g GROUP]... [--with ID]... [--env KEY[:TYPE]=VALUE]... [--pinned | --no-pinned] [--no-consent]` — open the user's shell (`$SHELL`, else the parent shell) inside the project environment composed like `ocx exec`; a pinned session: the environment is composed once for the shell's lifetime, and the prompt hook, reading `inherited_scopes` from `__OCX_ENV_STATE`, never recomposes a scope the shell already holds, so leaving the project resumes activation. Records activation consent like `exec`; `--no-consent` opts out. The program resolves against the ambient `PATH` before composition; `cmd` uses `%ComSpec%`; the Windows parent ignores Ctrl-C while the child runs. The `shell` group below carries `{allow, completion, revoke, state}`
-
-### `ocx shell` — carries `{allow, completion, revoke, state}`
-- `ocx shell allow [PATH]` — write a consent stamp for the project governing PATH (default: cwd), resolved through the full precedence chain with PATH substituting for the CWD (`project_context::resolve_project_paths`'s `walk_from`). One of the two stamp writers outside the seven mutating commands — `ocx init` is the other, stamping the project it creates unless `--no-consent` is passed (`options::Consent`). **The one writer `OCX_NO_CONSENT` does not reach**: it calls `consent::record` directly rather than through `project_context::record_activation_consent_over`, where that ladder resolves, because it *is* the explicit gesture the variable exists to tell machine invocation apart from. Exit 64 when no `ocx.toml` governs PATH, and exit 64 when the target is `$OCX_HOME` — A-44, enforced once in `consent::record`'s `same_dir` guard and surfaced by the `Recorded::OcxHomeNeedsNoStamp` return, never re-tested at the CLI
-- `ocx shell revoke [PATH]` — delete that stamp (`consent::revoke`). Idempotent: an absent stamp is exit 0 with a `nothing to revoke` status line. Never touches `[shell.consent]` grants, which live in `config.toml`
-- `ocx shell completion <name>` — **keep** (genuinely shell-scoped, static)
-- `ocx shell state [-v/--verbose]` — **new** (ADR Decision 10, C-050) — read-only per-prompt-reconciliation diagnostics. The **default** rendering is the answer only: `$OCX_HOME`, the project in effect, the active/inert verdict, and — when inert — the enumerated reason plus a one-line `fix:`. `--verbose` adds the evidence (decoded ledger + carrier accounting, fingerprint watch set with sizes/mtimes, project state key + stamp, hook ladder). `--verbose` is a **plain-rendering tier, not a payload** — `VerboseShellState` serializes as its inner `ShellStateReport`, so root `--format json` emits the complete report at either verbosity (same contract `VerboseVersionData` keeps for `ocx version --verbose`). Colour comes from `DataInterface::theme()` (`Theme::alert`/`ok`/`label`), never raw ANSI. **Never eval-able** — no line is valid `export`/`set`/`$env.` syntax in any arm, at either detail tier, coloured or not (the assertions strip ANSI first, and pair that with a colour-parity check). Exit 0 in every reportable state (including inert/corrupt-ledger/over-cap/yielded); exit 74 only if `$OCX_HOME` is unreadable. Not a stamp writer — a named non-member of the consent-stamp allowlist
-- `ocx shell hook`, `ocx shell init`, `ocx shell env` — **DELETED** (handshake §7); tombstones stay valid
-
-### `ocx config` — managed-configuration group
-- `ocx config setup [--managed-config REF] [--dry-run] [--force]` — adopt (or clear) the `[managed]` tier without bootstrap/shims/profiles; the config-only counterpart to `ocx self setup --managed-config`. Both call `ocx_setup::apply_managed_config` and share the precedence seam `command/config_setup.rs::resolve_managed_config_arg` (flag > `OCX_MANAGED_CONFIG` > seed). Nothing resolved anywhere → exit 64; dirty `[managed]` fence without `--force` → exit 81; `--managed-config ""` clears.
-- `ocx config update [VERSION]` — fetch + persist the managed snapshot; `--check` probe-only.
-- `ocx config push` — operator-side publish of a `config.toml` payload.
-
-### `ocx self` — installation management group
-- `ocx self setup [VERSION] [--no-modify-path] [--profile PATH]... [--dry-run] [--force]` — complete a bare-binary install: bootstrap the specified or latest published ocx into the content store, write per-shell env shims (`$OCX_HOME/env.*`) and add a managed activation block to detected shell profiles. Re-running is safe (shims and blocks are diff-gated). A dirty managed block (user edits inside the fence) is skipped with exit 81 (`PolicyBlocked`); `--force` rewrites it. It also registers two directories at **session level** per platform — the ocx install `bin` dir, then `$OCX_HOME/toolchain/active/bin`, in that order — so every process started afterwards inherits them (`setup::register_session_path`; `HKCU\Environment\Path` on Windows, `~/.config/environment.d/ocx.conf` on Linux, a `~/Library/LaunchAgents` plist on macOS). Only the global tier is registered — a project's `.ocx/toolchain/active/bin` never reaches a session PATH by ocx's own hand. A session-PATH *write* failure is an outcome, not an error (warn, exit 0); a value that cannot be *encoded* for the host format is refused before any write (exit 78). `--toolchain-activate MODE` writes `activate` into `$OCX_HOME/ocx.toml` — the global tier only, never the project in effect; see "Toolchain Activation" below. `--no-modify-path` (or `OCX_NO_MODIFY_PATH` truthy) writes shims only, skipping profiles **and** the session-PATH registration (each store is then reported `SkippedOptOut`). The opt-out **persists** as `[shell] modify_path = false`, so later runs keep honouring it — including the setup `ocx self update` spawns; remove the key to resume. `--profile`/`--no-profile` persist the same way as `[shell] profiles` (absent = auto-detect, `[]` = no blocks, a set list replaces detection and never unions). **`VERSION` grammar** (optional positional): `1.2.3` (tag only), `sha256:<64hex>` (digest only, written bare without `@` — no tag resolution), `1.2.3@sha256:<64hex>` (tag+digest — immutability assertion, fails closed exit 65 on mismatch; under `--frozen` uses local-index digest and hints `ocx index update` on mismatch). Malformed `VERSION` exits 64. Pin satisfied ⟺ `current` already points at the pinned digest — no re-download. Resolved digest surfaces in JSON output (`bootstrap.digest`; omitted when unpinned). ChainMode applies: `--frozen`/`--offline` + uncached tag → exit 81; digest-only pin works frozen when blobs cached.
-- `ocx self activate [--shell[=NAME]] [--completion | --no-completion]` — emit eval-safe PATH prepend + completion injection + global env eval. Absent or bare `--shell` → autodetect; explicit `--shell=bash` → named shell. Completions are emitted **inline** in the activation stream (no file): the completion block leads the stream so PowerShell's `using namespace` is the first statement, which `Invoke-Expression` requires (verified on WinPS 5.1 + pwsh 7); zsh self-loads `compinit` before clap's trailing `compdef`. Gated by `options::Completion` (`options/completion.rs`): paired `--completion`/`--no-completion` flags (`overrides_with`, last-wins) → `OCX_NO_COMPLETION` → `[shell] completions` config rung → interactivity auto fallback, resolved by `Completion::enabled(interactive, configured)`. Interactivity itself is a separate hidden flag pair, `--interactive`/`--no-interactive` (`options::Interactive`), which every `env.*` shim states explicitly from the test its own shell language provides (`$-` on POSIX, `status is-interactive` on fish, `[Console]::IsInputRedirected` on pwsh, `test -t 0` on elvish) — no descriptor answers this correctly from inside the binary, since every shim redirects the binary's stderr and `ssh -t host 'bash -lc …'` hands a terminal to stdin for a shell that never renders a prompt. The auto fallback (`stdin.is_terminal() || stderr.is_terminal()`) serves only a direct in-terminal `ocx self activate` or a shim from an unrefreshed `self setup` that sends no flag. The shim also picks the real sourcing shell (`bash`/`zsh`, not `sh` → `Dash` which has no completion backend) so the right completion backend is selected. `OCX_NO_COMPLETION=1` suppresses completion injection. Intended to be called from `$OCX_HOME/env.sh` at shell startup.
-- `ocx self update` — check + install latest version; always bypasses throttle (explicit intent).
-- `ocx self update --check` — query only, no install; always bypasses throttle.
-
-`Self_` is in the auto-check **skip list** (`app.rs` `should_check_for_update`): `self activate` runs on every shell startup and must not trigger the background update-check. The skip applies to all `Self_` variants — including `self setup`.
-
-**`OCX_NO_MODIFY_PATH` boolean semantics.** Read by `command/self_group/setup.rs::env_modify_path` (`ocx_env::OCX_NO_MODIFY_PATH.get_raw()` + `BooleanString`). Truthy values: `1`, `y`, `yes`, `on`, `true` (case-insensitive). Falsy values: `0`, `n`, `no`, `off`, `false`. Any other non-empty value emits a `WARN` log, then the next ladder rung (`[shell] modify_path`, then the default). Unset → the same next rung. "Any non-empty string = true" is NOT the contract.
-
-**`ocx self setup` 4C refresh (after `self update`).** After a successful binary swap, `refresh_shell_integration_after_swap` does two best-effort steps: (1) `setup::shims::refresh_shims` rewrites drifted `$OCX_HOME/env.*` shims; (2) `setup::refresh_profiles` re-applies the managed RC block in **heal-only** mode (`apply_target(force=false, heal_only=true)`). Heal-only never *introduces* a block (Fresh → `NoOp`, so a `--no-modify-path` install stays untouched) and never clobbers a user-edited block (`SkippedDirty`); it only heals a drifted ocx-authored body (`FormatUpgraded`). Advisories: a shim drift OR a healed block → "run `ocx self setup`" / "re-source your profile"; a `SkippedDirty` block → "run `ocx self setup --force`"; any refresh failure warns + advises. All non-fatal to the update. Drift is detected by the diff-gate / RC state machine, not a literal `SHIM_CONTRACT_VERSION` comparison. **Timing:** the refresh runs in the *old* binary, so a brand-new block body heals on the *next* update (or a `self setup` re-run), not the hop that introduces it.
-
-**Dirty profile (exit 81).** `ocx self setup` exits 81 (`PolicyBlocked`) when any shell profile contains a managed activation block that carries user edits inside the fence and `--force` was not passed. Scripts can `case $? in 81)` and re-run with `--force`. 82 is `Unsupported` since [`adr_exit_code_taxonomy.md`](../artifacts/adr_exit_code_taxonomy.md); `self setup` never exits it.
-
-### Removed root commands (handshake §7 — exit 64 if invoked)
-- `ocx install`, `ocx uninstall`, `ocx select`, `ocx deselect`, `ocx which`, `ocx deps` → moved to `ocx package`; ocx maps clap usage errors → EX_USAGE 64 (see `app.rs:112-119`). Root `ocx exec` is **not** on this list — the pre-handshake root `exec` that moved to `ocx package exec` is gone, but the name was reused for the toolchain-tier command renamed from `ocx run`; root `ocx exec` is live.
-- `ocx ci` → removed (the **command**). The CI-export capability returns as the `--ci[=PROVIDER]` flag on `ocx env` / `ocx package env` — see "Cross-Cutting: CI Env Export (`--ci`)" below.
+- `--global` is a root flag, see "Cross-Cutting: `--global` Toolchain Tier".
+- `ocx status`: offline, no flock, no staleness gate. A missing / stale / unparseable lock is payload with exit 0 (every other project-tier command refuses on exactly those). Takes NO selectors (`-g` would only hide rows from a keyed object; unlike `inspect`, where selection decides what composes). Routes through `project_context::resolve_project_paths` + `ProjectConfig::from_path` + `ProjectLock::from_path`, deliberately NOT `load_project_with_lock`.
+- `ocx inspect`: shares `api::data::package_inspect::InspectReport` verbatim with `ocx package inspect` (one schema, both tiers), keyed by binding, plus the composed `env` array. Pipeline, same order as `ocx exec`: `select_tool_set` → `project_context::filter_by_names` → `check_duplicate_selection` → `resolve_selected_tools` → `inspect_all`. Needs a current lock (78 / 65).
+- `ocx env`: output format is a **context-only concern** (root `--format`, default plain; no subcommand `--format`, handshake §3 amended 2026-05-19). `--shell[=NAME]` is the ONLY eval-safe channel. Installs on miss by default (`options::Pull`, eager default): a present tool resolves locally with no network, only a genuine miss pulls; `--no-pull` = offline local probe (warn on stderr + omit); the global tier never installs.
+- `ocx shell`: opens `$SHELL` (else parent shell) inside the project environment composed like `ocx exec`. Pinned session: composed once for the shell's lifetime; the prompt hook, reading `inherited_scopes` from `__OCX_ENV_STATE`, never recomposes a scope the shell already holds, so leaving the project resumes activation. Records consent like `exec`; `--no-consent` opts out. Program resolves against the ambient `PATH` before composition; `cmd` uses `%ComSpec%`; the Windows parent ignores Ctrl-C while the child runs.
+- `ocx shell allow [PATH]`: writes a consent stamp for the project governing PATH (default cwd), resolved through the full precedence chain with PATH substituting for the CWD (`resolve_project_paths`'s `walk_from`). One of two stamp writers outside the seven mutating commands (`ocx init` is the other, unless `--no-consent`, `options::Consent`). **The one writer `OCX_NO_CONSENT` does not reach**: it calls `consent::record` directly, not `project_context::record_activation_consent_over`, because it *is* the explicit gesture the variable exists to tell machine invocation apart from. Exit 64 when no `ocx.toml` governs PATH, and when the target is `$OCX_HOME` (A-44), enforced once in `consent::record`'s `same_dir` guard and surfaced by `Recorded::OcxHomeNeedsNoStamp`, never re-tested at the CLI.
+- `ocx shell revoke [PATH]`: `consent::revoke`. Idempotent: absent stamp = exit 0 + `nothing to revoke` status line. Never touches `[shell.consent]` grants (in `config.toml`).
+- `ocx shell state [-v/--verbose]` (ADR Decision 10, C-050): read-only per-prompt-reconciliation diagnostics. Default = the answer only (`$OCX_HOME`, project in effect, active/inert verdict, and when inert the enumerated reason + one-line `fix:`). `--verbose` adds evidence (decoded ledger + carrier accounting, fingerprint watch set with sizes/mtimes, project state key + stamp, hook ladder). `--verbose` is a **plain-rendering tier, not a payload**: `VerboseShellState` serializes as its inner `ShellStateReport`, so root `--format json` emits the complete report at either verbosity (same contract as `VerboseVersionData`). Colour from `DataInterface::theme()` (`Theme::alert`/`ok`/`label`), never raw ANSI. **Never eval-able**: no line is valid `export`/`set`/`$env.` syntax in any arm, either tier, coloured or not (assertions strip ANSI first, paired with a colour-parity check). Exit 0 in every reportable state (inert, corrupt ledger, over-cap, yielded); exit 74 only if `$OCX_HOME` is unreadable. Not a stamp writer: a named non-member of the consent-stamp allowlist.
+- `ocx shell hook|init|env`: **DELETED** (handshake §7); tombstones stay valid.
+- `ocx config setup`: shares `ocx_setup::apply_managed_config` and `command/config_setup.rs::resolve_managed_config_arg` (flag > `OCX_MANAGED_CONFIG` > seed) with `ocx self setup --managed-config`. Nothing resolved → exit 64; dirty `[managed]` fence without `--force` → exit 81; `--managed-config ""` clears. Rest of `config` group → `subsystem-cli-commands.md` § Managed-Config Commands.
+- `ocx self setup`:
+  - Re-running is safe (shims and blocks are diff-gated).
+  - Session PATH: registers the ocx install `bin` dir, then `$OCX_HOME/toolchain/active/bin`, in that order (`setup::register_session_path` in `ocx_setup/src/session_path/`; `HKCU\Environment\Path` on Windows, `~/.config/environment.d/ocx.conf` on Linux, a `~/Library/LaunchAgents` plist on macOS). Only the global tier: a project's `.ocx/toolchain/active/bin` never reaches a session PATH by ocx's own hand. A session-PATH *write* failure is an outcome (warn, exit 0); a value that cannot be *encoded* for the host format is refused before any write (exit 78).
+  - `--toolchain-activate MODE` writes `activate` into `$OCX_HOME/ocx.toml` only (global tier, never the project in effect); see "Toolchain Activation".
+  - `--no-modify-path` (or truthy `OCX_NO_MODIFY_PATH`) writes shims only: skips profiles **and** session-PATH registration (stores reported `SkippedOptOut`). The opt-out **persists** as `[shell] modify_path = false`. `OCX_NO_MODIFY_PATH` is boolean-parsed (1/y/yes/on/true, 0/n/no/off/false; other non-empty → WARN + next ladder rung): "any non-empty string = true" is NOT the contract. `VERSION` grammar, exits → `subsystem-cli-commands.md` § Installation Management Commands; read by `command/self_group/setup.rs::env_modify_path`.
+  - `--profile`/`--no-profile` persist as `[shell] profiles` (absent = auto-detect, `[]` = no blocks, a set list replaces detection, never unions).
+  - Dirty managed block (user edits inside the fence) without `--force` → exit 81 (`PolicyBlocked`; scripts: `case $? in 81)`). 82 is `Unsupported` ([`adr_exit_code_taxonomy.md`](../artifacts/adr_exit_code_taxonomy.md)); `self setup` never exits it.
+- `ocx self update` after a binary swap: the new binary is re-executed as `ocx self setup <tag>@<digest> --handoff` (`hand_off_setup`, `crates/ocx_package_manager/src/tasks/update_check.rs`). `--handoff` is hidden: heals an existing ocx-authored profile block / shim, never introduces one, writes no config, so an update never adopts an opted-out surface and never clobbers a user-edited block (stays dirty → run `ocx self setup --force`). Refresh failure is non-fatal to the update.
+- `Self_` is in the auto-check **skip list** (`app.rs` `should_check_for_update`): `self activate` runs on every shell startup and must not trigger a background update check. Applies to all `Self_` variants, `self setup` included.
+- `ocx self activate`: emits eval-safe PATH prepend + completion injection + global env eval; called from `$OCX_HOME/env.sh` at shell startup. Completion detail, `--completion`/`--no-completion`, hidden `--interactive`/`--no-interactive` → `subsystem-cli-commands.md` § Installation Management Commands.
 
 ## Design Rationale
 
-CLI thin on purpose — all business logic in `ocx_lib` so other consumer reuse (mirror tool, future SDK). Single `Context` struct with lazy init. No build unused client/index. `Printable` trait give each report type own formatting (plain + JSON). Enforce single-table rule without central formatter. See `arch-principles.md` for full pattern catalog.
+CLI thin on purpose: business logic lives in the library crates (`ocx_package_manager`, `ocx_project`, `ocx_setup`, …) so other consumers reuse it (mirror tool, future SDK). Single `Context` struct, lazy init, no unused client/index built. `Printable` gives each report type its own formatting (plain + JSON), enforcing the single-table rule without a central formatter. Pattern catalog → `arch-principles.md`.
 
 ## Module Map
 
@@ -82,327 +51,177 @@ CLI thin on purpose — all business logic in `ocx_lib` so other consumer reuse 
 | `main.rs` | Entry point (tokio runtime) |
 | `app.rs` | CLI parser root + `Cli` struct |
 | `command.rs` | `Command` enum dispatching to subcommands; `External(Vec<OsString>)` variant routes unknown names to plugin dispatch |
-| `app/context.rs` | `Context`: per-invocation state (FileStructure, Index, PackageManager, Api) |
-| `app/context_options.rs` | `ContextOptions`: global flags (offline, remote, format, color, log-level) |
+| `app/context.rs` | `Context`: per-invocation state (`FileStructure`, indexes, `PackageManager`, `Api`, …) |
+| `app/context_options.rs` | `ContextOptions`: global flags (offline, remote, format, color, log-level, `--global`, `--project`) |
 | `app/update_check.rs` | Self update check: notice, and the `apply` hook that installs after the command |
 | `app/background_check.rs` | The one gate in front of every background check that reaches the network |
 | `app/managed_config_check.rs` | `[managed]` refresh tick, behind the shared gate |
 | `app/toolchain_drift_check.rs` | Toolchain drift notice, behind the shared gate |
 | `app/version.rs` | Version string accessor |
-| `app/plugin_dispatch.rs` | Git/cargo-style external subcommand dispatch; see "Cross-Cutting: Plugin Dispatch" below |
+| `app/plugin_dispatch.rs` | Git/cargo-style external subcommand dispatch; see "Cross-Cutting: Plugin Dispatch" |
 | `command/*.rs` | One file per subcommand |
-| `command/env.rs` | Toolchain-tier composed-env command (`ocx env`) |
+| `command/env.rs` | OCI-tier `ocx package env` |
+| `command/toolchain_env.rs` | Toolchain-tier composed-env command (`ocx env`) |
 | `command/toolchain_exec.rs` | Toolchain-tier child-spawn command (`ocx exec`) |
 | `command/package.rs` | OCI-tier `ocx package` group dispatcher |
+| `conventions.rs` | Shared CLI helpers (`resolve_ci_arg`, `export_ci`, `refuse_spaced_enum_value`) |
 | `api.rs` | `Api` facade: dispatches JSON vs plain text |
 | `api/data/*.rs` | Report data types implementing `Printable` |
 | `options/*.rs` | Shared arg parsing helpers |
 
 ## Command Module Structure
 
-A command group with subcommands is **flat, not a subdirectory** — no `mod.rs` (reinforces
-`arch-principles.md`'s "one concept per file"):
+A command group with subcommands is **flat, not a subdirectory**: no `mod.rs` (`arch-principles.md` "one concept per file"):
 
-- `<command>.rs` — dispatcher only: the `Subcommand` enum + `execute` delegating to each leaf.
-- `<command>_<subcommand>.rs` — one leaf file per subcommand: its `Args` struct + `execute`.
-- `<command>_common.rs` (optional) — helpers shared by 2+ leaves that don't belong in any one of them.
+- `<command>.rs`: dispatcher only (the `Subcommand` enum + `execute` delegating to each leaf).
+- `<command>_<subcommand>.rs`: one leaf per subcommand (`Args` struct + `execute`).
+- `<command>_common.rs` (optional): helpers shared by 2+ leaves.
 
-Exemplars: `package.rs` + `package_{create,push,test}.rs`; `index.rs` + `index_{list,update}.rs`;
-`patch.rs` + `patch_{freeze,sync,publish,test,why}.rs`.
+Exemplars: `package.rs` + `package_{create,push,test}.rs`; `index.rs` + `index_{list,update}.rs`; `patch.rs` + `patch_{freeze,sync,publish,test,why}.rs`.
 
-A subcommand's own leaf can itself be a dispatcher for a **nested** group — still flat files,
-one level deeper, no subdirectory: `package.rs` (`Package` enum gains a `Cascade(#[command(subcommand)] …)`
-variant) + `package_cascade.rs` (dispatcher — its own `Subcommand` enum, `CascadeGroup`) +
-`package_cascade_{check,repair}.rs` (leaves). `ocx package cascade check`/`repair` is the first
-command reaching two levels below `package`.
+A leaf can itself dispatch a **nested** group, still flat files: `package.rs` (`Cascade(#[command(subcommand)] …)` variant) + `package_cascade.rs` (dispatcher, `CascadeGroup`) + `package_cascade_{check,repair}.rs`. `ocx package cascade check`/`repair` is the first command two levels below `package`.
 
 ## Flag Naming Convention
 
-A flag is named for the thing it denotes — its semantic domain name — never suffixed
-`-file`/`-path` (Warn-tier). That suffix is reserved for a flag that **writes to** a file (an
-output sink), e.g. `--export-file`. Existing convention: `--metadata`, `--readme`, `--logo`,
-`--script`, `--descriptor` all take a file path as input and carry no suffix. A qualifier
-distinguishing a local resource from a registry identifier belongs in the domain word itself
-(`--companion-archive`), not tacked on as a `-file` suffix.
+Name a flag for the thing it denotes (semantic domain name), never suffixed `-file`/`-path` (Warn-tier). That suffix is reserved for a flag that **writes to** a file (output sink), e.g. `--export-file`. `--metadata`, `--readme`, `--logo`, `--script`, `--descriptor` take a file path as input and carry no suffix. A qualifier distinguishing a local resource from a registry identifier belongs in the domain word (`--companion-archive`), not a `-file` suffix.
 
-**One exception: a shared file with two ends.** A `-file` flag may also *read* the file another
-OCX command wrote, when both ends deliberately carry one spelling — `push --tags-file` and
-`cascade repair --tags-file` write the tag list that `announce --tags-file` and `sign --tags-file`
-read. The symmetry is the point: two names for one file is the worse failure, so the writer's
-spelling wins on the read side too, and every writer of the same file spells it the same way.
+**One exception: a shared file with two ends.** A `-file` flag may also *read* a file another OCX command wrote, when both ends deliberately carry one spelling: `push --tags-file` and `cascade repair --tags-file` write the tag list that `announce --tags-file` and `sign --tags-file` read. Two names for one file is the worse failure, so the writer's spelling wins on the read side, and every writer of the same file spells it the same way.
 
 ## `--shell` Flag Convention
 
-`--shell` is declared as `Option<Option<Shell>>` with clap `num_args=0..=1, require_equals=true, default_missing_value=…` (pattern from `package_push.rs`):
-- `--shell` absent → structured-report path through the context `Api` (format = root `--format`, default plain — same for `ocx env` / `ocx package env` as every command)
-- `--shell` bare (equals form, no value) → autodetect from `$SHELL`/parent; error (exit 64) if undetectable
+Declared `Option<Option<Shell>>` with clap `num_args=0..=1, require_equals=true, default_missing_value=…` (pattern from `package_push.rs`):
+- `--shell` absent → structured-report path through the context `Api` (format = root `--format`, default plain; same for `ocx env` / `ocx package env` as every command)
+- bare `--shell` (equals form, no value) → autodetect from `$SHELL`/parent; exit 64 if undetectable
 - `--shell=bash` → explicit shell
 
-`require_equals=true` guarantees a following positional (`ocx package env --shell ripgrep`) is never swallowed.
-
-`--shell=sh` resolves to `Shell::Dash` via a `PossibleValue::new("sh")` alias — **no new enum variant**, zero new match arms (handshake C5).
+`require_equals=true` guarantees a following positional (`ocx package env --shell ripgrep`) is never swallowed. `--shell=sh` resolves to `Shell::Dash` via `PossibleValue::new("dash").alias("sh")` (`ocx_shell/src/shell.rs`): **no new enum variant**, zero new match arms (handshake C5).
 
 ## Cross-Cutting: Paired Boolean Toggles (`--X`/`--no-X`)
 
-Standing convention (owner request) for any flag pair expressing a boolean or tri-state
-mode as `--X`/`--no-X` (e.g. `options::Pull`, `options::BinScan`, `options::Completion`):
-flatten a dedicated struct into the command with `#[clap(flatten)]`, declare both flags
-with `overrides_with` pointing at each other (POSIX last-wins — combining both is not an
-error, the `git --[no-]verify` idiom), and resolve to a typed value via a method on the
-struct — never read the two raw booleans at the call site.
+Standing convention (owner request) for a boolean or tri-state mode as `--X`/`--no-X` (`options::Pull`, `options::BinScan`, `options::Completion`): flatten a dedicated struct with `#[clap(flatten)]`, declare both flags with `overrides_with` each other (POSIX last-wins; combining both is not an error, the `git --[no-]verify` idiom), resolve to a typed value via a method on the struct.
 
-- **Struct location**: `crates/ocx_cli/src/options/<name>.rs` — one file per pair, flat
-  layout (same rule as command modules, see "Command Module Structure" above). Templates:
-  `options/pull.rs` (bistate, `enabled(default: bool) -> bool`), `options/bin_scan.rs`
-  (tri-state, `mode() -> BinScanMode`).
-- **Bistate vs tri-state**: a pair is bistate when "neither flag given" resolves to one
-  fixed default and the two flags only override it (`--pull`/`--no-pull` around an eager
-  default). It's tri-state when "neither given" is its own distinct behavior, not simply
-  "off" (`--bin-scan`/`--no-bin-scan`: neither given is `Auto` — a mode of its own, not
-  equivalent to `--no-bin-scan`'s `Off`). Model tri-state as an enum returned from a
-  `mode()` method; never overload a single `bool` to mean three things.
-- **A pair whose ladder resolves elsewhere returns `Option<bool>`, not a `bool` and not
-  an enum.** `options::Consent` is the instance: `--consent`/`--no-consent` sit above
-  `OCX_NO_CONSENT`, which is read once at the write seam
-  (`project_context::record_activation_consent_over`) rather than at the eight commands
-  that reach it. So `Consent::explicit()` answers "what did the user type" — `None` for
-  neither — and the seam fills a `None` in from the env. `Option<bool>` is the whole
-  surface: a collapsing `bool` accessor answering for a user who typed nothing would make
-  the env var unheard, and reading the env at *both* levels would make it outrank the
-  flag. Neither failure is visible in a diff of either site alone, which is why
-  `c400_the_consent_env_var_is_read_only_at_the_seam` pins the read to one depth.
-- **The refusal, and only the refusal, crosses a spawn.** An explicit `--no-consent` is
-  written into the child's `__OCX_ENV_STATE` as the narrowing header name `n=no_consent`
-  (`PolicyInputs::to_write`; the projection writes no public `OCX_*`), and an ambient
-  `OCX_NO_CONSENT` (`Propagation::UserInput`) is inherited untouched — so a nested ocx
-  the child launches inherits a `--no-consent` that would otherwise die with argv.
-  Asymmetric on purpose: a `--consent` leaves the field `false` and never *clears* an
-  inherited refusal, because it answers for the one project this invocation targets, not
-  for everything the child goes on to touch.
-- **Never read the raw booleans directly** in a command's `execute` — always go through
-  the struct's resolution method, so the mode name (not two independently-checked flags)
-  is what call sites and tests reason about.
+- **Struct location**: `crates/ocx_cli/src/options/<name>.rs`, one file per pair, flat. Templates: `options/pull.rs` (bistate, `enabled(default: bool) -> bool`), `options/bin_scan.rs` (tri-state, `mode() -> BinScanMode`).
+- **Bistate vs tri-state**: bistate when "neither flag" resolves to one fixed default and the flags only override it (`--pull`/`--no-pull` around an eager default). Tri-state when "neither" is its own behavior, not "off" (`--bin-scan`/`--no-bin-scan`: neither = `Auto`, not `--no-bin-scan`'s `Off`). Model tri-state as an enum from a `mode()` method; never overload one `bool` for three states.
+- **A pair whose ladder resolves elsewhere returns `Option<bool>`**, not a `bool` or enum. `options::Consent` is the instance: `--consent`/`--no-consent` sit above `OCX_NO_CONSENT`, read once at the write seam (`project_context::record_activation_consent_over`), not at the eight commands reaching it. `Consent::explicit()` answers "what did the user type" (`None` = neither); the seam fills `None` from the env. A collapsing `bool` accessor would make the env var unheard; reading the env at *both* levels would make it outrank the flag. Neither failure is visible in a diff of either site alone, so `c400_the_consent_env_var_is_read_only_at_the_seam` pins the read to one depth.
+- **The refusal, and only the refusal, crosses a spawn.** An explicit `--no-consent` is written into the child's `__OCX_ENV_STATE` as narrowing header name `n=no_consent` (`PolicyInputs::to_write`; the projection writes no public `OCX_*`); an ambient `OCX_NO_CONSENT` (`Propagation::UserInput`) is inherited untouched. So a nested ocx inherits a `--no-consent` that would otherwise die with argv. Asymmetric on purpose: `--consent` leaves the field `false` and never *clears* an inherited refusal, because it answers for the one project this invocation targets, not everything the child touches.
+- **Never read the raw booleans** in a command's `execute`; go through the struct's resolution method, so call sites and tests reason about the mode name.
 
 ## Cross-Cutting: `--lazy-mode` / `--lazy-report` (deferred tools)
 
-`--lazy-mode <never|always>` is flattened from `options::LazyMode` into the **seven**
-env-composing commands, and **only** those seven. Never read the raw field at a call site —
-`LazyMode::mode()` returns the ladder's *top tier* (`Option`, where `None` means "inherit", never
-"resolves to `never`"), which is fed to `lazy::LazyModeLadder::cli`.
+`--lazy-mode <never|always>` is flattened from `options::LazyMode` into the **seven** env-composing commands, and **only** those. Never read the raw field at a call site: `LazyMode::mode()` returns the ladder's *top tier* (`Option`; `None` = "inherit", never "resolves to `never`"), fed to `lazy::LazyModeLadder::cli`.
 
 | Command | Tier | Why it takes the flag |
 |---|---|---|
 | `ocx env` | project | composes |
 | `ocx exec` | project | composes, then spawns |
 | `ocx pull` | project | pre-warms; a deferred tool is skipped rather than pulled |
-| `ocx direnv export` | project | composes — the `ocx.toml` tiers defer a tool with no flag typed at all, so a direnv-composed environment that ignored `lazy-mode` would differ from the `ocx env` one for the same project |
+| `ocx direnv export` | project | composes; the `ocx.toml` tiers defer a tool with no flag typed, so a direnv-composed environment ignoring `lazy-mode` would differ from the `ocx env` one for the same project |
 | `ocx package env` | OCI | composes |
 | `ocx package exec` | OCI | composes, then spawns |
 | `ocx package which` | OCI | reports the path a name would resolve to, which the policy selects |
 
-**`ocx package install` and `ocx package select` never accept it** (an unknown-argument usage
-error): both write the `candidates/` + `current` symlink namespace, and a symlink must never point
-at a shim directory, so they always materialize.
+**`ocx package install` and `ocx package select` never accept it** (unknown-argument usage error): both write the `candidates/` + `current` symlink namespace, and a symlink must never point at a shim directory, so they always materialize.
 
-`--lazy-report <silent|progress>` is a **separate, four-tier ladder** and lives on
-`ocx launcher shim` — the process that actually materializes — not on the composing commands. It
-has no `[group.<g>]` tier: `lazy-mode` is resolved while composing, where the selected group is
-known, but `lazy-report` is resolved in a separate process that receives only a pinned identifier
-and a basename and cannot learn which group composed the tool. A settable-but-unreadable tier is
-the defect, so it is absent rather than ignored.
+`--lazy-report <silent|progress>` is a **separate four-tier ladder** on `ocx launcher shim` (the process that materializes), not on the composing commands. No `[group.<g>]` tier: `lazy-mode` resolves while composing, where the group is known; `lazy-report` resolves in a separate process that receives only a pinned identifier and a basename and cannot learn the group. A settable-but-unreadable tier is the defect, so it is absent rather than ignored.
 
-Both value grammars are **case-sensitive** (nothing sets `Arg::ignore_case`); only the env-var
-readers `LazyMode::from_env` / `LazyReport::from_env` fold case, and both warn-and-fall-back on an
-unrecognized value rather than erroring — an invalid tier is *absent*, so the rest of the ladder
-still applies.
+Both value grammars are **case-sensitive** (nothing sets `Arg::ignore_case`); only the env readers `LazyMode::from_env` / `LazyReport::from_env` fold case, and both warn-and-fall-back on an unrecognized value rather than erroring (an invalid tier is *absent*; the rest of the ladder applies).
 
 ## Cross-Cutting: `--env` Per-Invocation Override
 
-`--env KEY[:TYPE]=VALUE` is flattened from `options::EnvOverride` into **every** command that
-composes an environment, on both tiers: `exec`, `env`, `direnv export` (project) and
-`package exec`, `package env`, `package test`, `patch test` (OCI). Never read the raw `Vec<String>`
-at a call site — go through `EnvOverride::entries(cwd)`.
+`--env KEY[:TYPE]=VALUE` is flattened from `options::EnvOverride` into **every** env-composing command, both tiers: `exec`, `env`, `direnv export` (project); `package exec`, `package env`, `package test`, `patch test` (OCI). Never read the raw `Vec<String>`; use `EnvOverride::entries(cwd)`.
 
-- **It does not cross the tier boundary.** The flag is a per-invocation CLI argument, not project
-  configuration. OCI-tier commands carry `EnvScope::Package { env }`, which has no `no_patches` and
-  no project entries by construction, so they still read no `ocx.toml`.
-- **`-g` is project-tier only** (`options::GroupSelection`). Flattened onto an OCI-tier command it
-  would parse and silently do nothing — there are no groups without a project file.
-- **Export/execute parity is the point.** `ocx exec` never prints (it replaces the child process via
-  `exec`), so `ocx env --env X` must compose exactly what `ocx exec --env X` executes with. Same
-  pairing for `package env` / `package exec`. Tests assert the two against one shared oracle.
-- **A command that composes AND spawns goes through the projection.** `exec_env::project`
-  (`crates/ocx_package_manager/src/exec_env.rs`, reached from spawn sites through
-  `apply_child_env`) records the composed entries in `__OCX_ENV_STATE`, so a generated entrypoint
-  launcher that re-enters `ocx launcher exec` replays the override instead of silently reverting it.
-  `ocx exec` and `ocx package exec` both do this. The same inputs carry
-  `identities: Some(&LaunchIdentities::from_infos(..))` for the composed roots; with `None` a
-  launcher matches patch rules only by `*`, since its package dir has no name.
+- **It does not cross the tier boundary.** Per-invocation CLI argument, not project configuration. OCI-tier commands carry `EnvScope::Package { env }`, which has no `no_patches` and no project entries by construction, so they still read no `ocx.toml`.
+- **`-g` is project-tier only** (`options::GroupSelection`). On an OCI-tier command it would parse and silently do nothing (no groups without a project file).
+- **Export/execute parity.** `ocx exec` never prints (it replaces the child via `exec`), so `ocx env --env X` must compose exactly what `ocx exec --env X` executes with. Same for `package env` / `package exec`. Tests assert both against one shared oracle.
+- **A command that composes AND spawns goes through the projection.** `exec_env::project` (`crates/ocx_package_manager/src/exec_env.rs`, reached via `apply_child_env`) records the composed entries in `__OCX_ENV_STATE`, so a generated entrypoint launcher re-entering `ocx launcher exec` replays the override instead of silently reverting it. `ocx exec` and `ocx package exec` both do. The same inputs carry `identities: Some(&LaunchIdentities::from_infos(..))` for the composed roots; with `None` a launcher matches patch rules only by `*`, since its package dir has no name.
 
 ## Cross-Cutting: CI Env Export (`--ci`)
 
-`--ci[=PROVIDER]` is a third emit branch on `ocx env` and `ocx package env`,
-beside `--shell` and the structured report. It writes the composed env into a
-CI system's persistence channel so tool dirs/vars reach **later** pipeline
-steps (`--shell` only affects the current step). Realizes handshake §6; ADR
-`adr_ci_env_export_flag.md`. Library half lives in `ocx_lib::ci` (`CiFlavor`,
-`Flavor`, `github_flavor.rs`, `gitlab_flavor.rs`); the CLI wiring is three shared
-helpers in `conventions.rs` (`resolve_ci_arg`, `export_ci`,
-`refuse_spaced_enum_value`).
+`--ci[=PROVIDER]` is a third emit branch on `ocx env` and `ocx package env`, beside `--shell` and the structured report. It writes the composed env into a CI system's persistence channel so tool dirs/vars reach **later** pipeline steps (`--shell` affects only the current step). Handshake §6; ADR `adr_ci_env_export_flag.md`. Library half in `ocx_shell::ci` (`CiFlavor`, `github_flavor.rs`, `gitlab_flavor.rs`); CLI wiring is three helpers in `conventions.rs` (`resolve_ci_arg`, `export_ci`, `refuse_spaced_enum_value`).
 
-**A `require_equals` flag declared beside a positional calls
-`refuse_spaced_enum_value` when the positional's value space does not plausibly
-collide with the flag's value vocabulary** — three do (`package env --ci`,
-`package push --ci-annotations`, `package push --build-timestamp`), `--shell`
-deliberately does not, and each call site states its own precondition; the
-discriminator and the `--shell` trade are in that helper's `ponytail:` comment.
+**A `require_equals` flag declared beside a positional calls `refuse_spaced_enum_value` when the positional's value space does not plausibly collide with the flag's value vocabulary.** Three do (`package env --ci`, `package push --ci-annotations`, `package push --build-timestamp`); `--shell` deliberately does not. Each call site states its own precondition; the discriminator and the `--shell` trade are in that helper's `ponytail:` comment.
 
-- Declared `Option<Option<CiFlavor>>` with `num_args=0..=1, require_equals=true,
-  conflicts_with = "shell"` (same grammar as `--shell`). Bare `--ci` autodetects
-  from `$GITHUB_ACTIONS` / `$GITLAB_CI`; usage error (exit 64) if none detected.
+- Declared `Option<Option<CiFlavor>>` with `num_args=0..=1, require_equals=true, conflicts_with = "shell"` (same grammar as `--shell`). Bare `--ci` autodetects from `$GITHUB_ACTIONS` / `$GITLAB_CI`; exit 64 if none detected.
 - Values: `github` (alias `github-actions`), `gitlab` (alias `gitlab-ci`).
-- `--ci` ⟂ `--shell` (clap `conflicts_with`, exit 64). At most one applies.
-- `--export-file PATH` is `requires = "ci"` (exit 64 without it). GitLab-only:
-  rejected for `--ci=github` (exit 64) in `export_ci`.
-- **GitHub** (`--ci=github`): inferred two-file sink — appends to `$GITHUB_PATH`
-  (path entries) and `$GITHUB_ENV` (everything else). An explicit `--ci=github`
-  outside GitHub Actions fails `from_env()` with exit 78 (`ConfigError`) — the
-  global-lenient contract covers *resolution* failures only, not an explicit
-  misconfigured channel.
-- **GitLab** (`--ci=gitlab`): JSON-lines `{"name","value"}`, one per key, to
-  `--export-file` or stdout. No path channel: `PATH` and every path var are
-  flattened (prepend package values to existing, join with `PATH_SEPARATOR`).
+- `--ci` ⟂ `--shell` (clap `conflicts_with`, exit 64).
+- `--export-file PATH` is `requires = "ci"` (exit 64 without it). GitLab-only: rejected for `--ci=github` (exit 64) in `export_ci`.
+- **GitHub** (`--ci=github`): inferred two-file sink: appends to `$GITHUB_PATH` (path entries) and `$GITHUB_ENV` (everything else). Explicit `--ci=github` outside GitHub Actions fails `from_env()` with exit 78 (`ConfigError`): the global-lenient contract covers *resolution* failures only, not an explicit misconfigured channel.
+- **GitLab** (`--ci=gitlab`): JSON-lines `{"name","value"}`, one per key, to `--export-file` or stdout. No path channel: `PATH` and every path var are flattened (prepend package values to existing, join with `PATH_SEPARATOR`).
 
-**Not to be confused with `package push --ci-annotations[=PROVIDER]`** (`package_push.rs`) —
-a same-shaped flag (`Option<Option<CiFlavor>>`, `num_args=0..=1, require_equals=true`, bare
-form autodetects) on a different command, deriving OCI annotations
-(`org.opencontainers.image.{source,revision,created,version}`) from the CI environment onto
-the pushed index rather than emitting a composed env. It reads its own variable set
-(`ocx_lib::ci::annotations`) — `$GITHUB_SERVER_URL`/`$GITHUB_REPOSITORY`/`$GITHUB_SHA` and
-`$CI_PROJECT_URL`/`$CI_COMMIT_SHA`/`$CI_PIPELINE_CREATED_AT`, plus `$SOURCE_DATE_EPOCH` on
-either provider — none of which the `--ci` flag above touches.
+**Not `package push --ci-annotations[=PROVIDER]`** (`package_push.rs`): a same-shaped flag (`Option<Option<CiFlavor>>`, `num_args=0..=1, require_equals=true`, bare autodetects) deriving OCI annotations (`org.opencontainers.image.{source,revision,created,version}`) from the CI environment onto the pushed index, not emitting a composed env. Reads its own variables (`ocx_shell::ci::annotations`): `$GITHUB_SERVER_URL`/`$GITHUB_REPOSITORY`/`$GITHUB_SHA` and `$CI_PROJECT_URL`/`$CI_COMMIT_SHA`/`$CI_PIPELINE_CREATED_AT`, plus `$SOURCE_DATE_EPOCH` on either provider; the `--ci` flag touches none of them.
 
-## `ContextOptions.format` — flattened `options::Format` (single format authority)
+## `ContextOptions.format`: flattened `options::Format` (single format authority)
 
-`ContextOptions.format` is a flattened `options::Format` group (`options/format.rs`) carrying `--format` plus its `--json` shorthand, resolved to `options::FormatMode` by `Format::mode()`. The single `Api::new` call site in `ContextOptions::build_api` calls it. That is the **only** place a format is decided; the two flags are private to the group, so nothing else can read them individually. **No subcommand declares its own `--format`/`--json` or builds its own `Api`** — `ocx env` and `ocx package env` report through `context.api()` exactly like every other command (handshake §3 amended 2026-05-19: format is a context-only concern; the former env-specific `None → Json` divergence was removed).
+`ContextOptions.format` is a flattened `options::Format` group (`options/format.rs`) carrying `--format` plus its `--json` shorthand, resolved to `options::FormatMode` by `Format::mode()`. The single `Api::new` call site, `ContextOptions::build_api`, calls it: the **only** place a format is decided; the two flags are private to the group. **No subcommand declares its own `--format`/`--json` or builds its own `Api`**: `ocx env` and `ocx package env` report through `context.api()` like every command (handshake §3 amended 2026-05-19).
 
-`--json` and `--format` are mutually `overrides_with` — POSIX last-wins in **both** directions, same idiom as the boolean toggles below. They are two spellings of one value, not an on/off pair, so combining them is not an error and either overrides the other. `conflicts_with` was rejected: it makes plain unexpressible when `--json` is injected from outside the command line (a shell alias or wrapper), since the user then has no way to override it back.
+`--json` and `--format` are mutually `overrides_with` (POSIX last-wins both directions, same idiom as the boolean toggles). Two spellings of one value, not an on/off pair, so combining them is not an error. `conflicts_with` was rejected: it makes plain unexpressible when `--json` is injected from outside (shell alias or wrapper), leaving the user no way to override it back.
 
 ## Context Struct
 
-Made once per command invocation via `Context::try_init(options, color_config)`:
-
-```rust
-pub struct Context {
-    offline: bool,
-    remote_client: Option<oci::Client>,
-    remote_index: Option<RemoteIndex>,
-    local_index: LocalIndex,
-    file_structure: FileStructure,
-    api: Api,
-    default_index: Index,
-    manager: PackageManager,
-}
-```
+Made once per command invocation via `Context::try_init(options, color_config)` (`app/context.rs`); fields (offline flag, project path, remote client, indexes, `FileStructure`, `Api`, `PackageManager`, …) are read there, not restated here.
 
 ## Command Pattern
 
-Every command same flow:
+Every command, same flow:
 
-1. **Transform identifiers** — `options::Identifier::transform_all(packages, default_registry)`
-2. **Call manager task** — `context.manager().task_all(identifiers, ...)`
-3. **Build report data** — from task return values (never from CLI args alone)
-4. **Report** — `context.api().report(&data_type)?`
+1. **Transform identifiers**: `options::Identifier::transform_all(packages, default_registry)`
+2. **Call manager task**: `context.manager().task_all(identifiers, ...)`
+3. **Build report data** from task return values (never from CLI args alone)
+4. **Report**: `context.api().report(&data_type)?`
 
 ## Cross-Cutting: `--global` Toolchain Tier
 
-`--global` is a **ROOT flag** (must appear before the subcommand), peer of `--project`, defined
-**once** on `ContextOptions` as `pub global: bool` with `conflicts_with = "project"`. It selects
-`$OCX_HOME/ocx.toml` as the project file for toolchain-tier commands. Per-command `--global` flags
-and the `with_command_global` seam no longer exist.
+`--global` is a **ROOT flag** (before the subcommand), peer of `--project`, defined **once** on `ContextOptions` as `pub global: bool` with `conflicts_with = "project"`. Selects `$OCX_HOME/ocx.toml` as the project file for `add`, `remove`, `lock`, `update`, `pull`, `exec`, `env`. Canonical: `ocx --global <subcommand>`, e.g. `ocx --global add ripgrep:14`. Per-command `--global` flags and the `with_command_global` seam no longer exist.
 
-Canonical invocation: `ocx --global <subcommand>` — e.g. `ocx --global add ripgrep:14`.
-Toolchain-tier commands affected: `add`, `remove`, `lock`, `update`, `pull`, `exec`, `env`.
-
-Strict isolation rules:
-- `--global` and `--project` together → clap `conflicts_with` conflict (exit 64 — ocx maps clap usage errors → EX_USAGE 64). No precedence guessing.
-- `check_global_project_exclusivity` (in `app/context.rs`, called from `Context::try_init`) closes env-sourced gaps (the `OCX_PROJECT` env) that clap `conflicts_with` cannot see.
-- `ocx exec` is hermetic: without `--global`, reads only the in-effect project file; global file never consulted.
-- `ocx --global exec -- cmd` composes global toolchain env for child process only; never mutates parent shell.
+Strict isolation:
+- `--global` + `--project` → clap `conflicts_with` conflict (exit 64; clap usage errors map to EX_USAGE 64). No precedence guessing.
+- `check_global_project_exclusivity` (`app/context.rs`, called from `Context::try_init`) closes env-sourced gaps (the `OCX_PROJECT` env) that clap `conflicts_with` cannot see.
+- `ocx exec` is hermetic: without `--global` it reads only the in-effect project file; the global file is never consulted.
+- `ocx --global exec -- cmd` composes the global toolchain env for the child only; never mutates the parent shell.
 - `--global` has no env-var form; a child ocx selects its own tier, so a nested `--project` cannot hit the exclusivity check.
 - No implicit `$OCX_HOME/ocx.toml` discovery: project resolution is explicit `--project`/`OCX_PROJECT` → CWD walk → None.
-- `ocx package install --global` → clap unknown-flag error (exit 64 — ocx maps clap usage errors → EX_USAGE 64). `--global` is NOT on any `ocx package` subcommand.
+- `ocx package install --global` → clap unknown-flag error (exit 64). `--global` is NOT on any `ocx package` subcommand.
 
-Activation (new model): `ocx self setup` writes `$OCX_HOME/env.sh` (and per-family siblings for fish/nu/elvish/PowerShell) and appends a managed activation block to the user's login profile. The OCX install script bootstraps the binary and then delegates to `ocx self setup`; it no longer contains the profile-modification logic itself. No `$OCX_HOME/init.<shell>` static files. `ocx shell` carries `{completion, state}`; `hook`/`init`/`env` stay deleted.
-
-ADR: `adr_global_toolchain_tier.md`.
+Activation: `ocx self setup` writes `$OCX_HOME/env.sh` (per-family siblings for fish/nu/elvish/PowerShell) and appends a managed activation block to the login profile. The install script bootstraps the binary then delegates to `ocx self setup`. No `$OCX_HOME/init.<shell>` static files. ADR: `adr_global_toolchain_tier.md`.
 
 ## Cross-Cutting: Toolchain Activation (`activate`, `pinned`, `toolchain-dir`)
 
-Two toolchain-tier settings resolve through one shared ladder, `ocx_lib::ladder::Ladder<T>`:
-**CLI ▸ `ocx.toml` ▸ environment ▸ floor**. Each tier is independently optional and a `None` tier
-means "inherit from the next-less-specific one", never "take the floor" — only
-`Ladder::resolve(floor)` applies the floor, and only once every tier is `None`.
+Two toolchain-tier settings resolve through one ladder, `ocx_project::ladder::Ladder<T>`: **CLI ▸ `ocx.toml` ▸ environment ▸ floor**. Each tier is independently optional; a `None` tier means "inherit from the next-less-specific one", never "take the floor". Only `Ladder::resolve(floor)` applies the floor, once every tier is `None`.
 
-**The environment tier is the weakest, not an override.** `OCX_TOOLCHAIN_ACTIVATE` /
-`OCX_TOOLCHAIN_PINNED` sit *below* `ocx.toml`: an exported value loses to a project that states one
-and decides only for a project that states none. This is the opposite of the usual "environment
-beats config" reflex — do not write a rule, help text or doc that inverts it.
+**The environment tier is the weakest, not an override.** `OCX_TOOLCHAIN_ACTIVATE` / `OCX_TOOLCHAIN_PINNED` sit *below* `ocx.toml`: an exported value loses to a project that states one and decides only for a project that states none. Opposite of the usual "environment beats config" reflex: never write a rule, help text or doc that inverts it.
 
-- **`activate`** — `ocx.toml` key, `ActivateMode` = `env` | `bin` | `none`. `env` composes the
-  toolchain environment on every prompt (the floor, `ACTIVATE_FLOOR`); `bin` puts
-  `<home>/toolchain/active/bin` on `PATH` and composes nothing else, so a tool is resolved by its
-  trampoline when it runs; `none` does neither. **No `--activate` flag** — the ladder's CLI tier is
-  deliberately unpopulated (C-006/C-042). `ocx self setup --toolchain-activate MODE` is not that
-  tier: it *writes* the key into `$OCX_HOME/ocx.toml`. An unrecognised `ocx.toml` value is a parse
-  error (exit 78); an unrecognised `OCX_TOOLCHAIN_ACTIVATE` warns and falls through to the floor.
-- **`pinned`** — `ocx.toml` key plus the paired `--pinned` / `--no-pinned` flags
-  (`options::Pinned`, `overrides_with`, POSIX last-wins), declared by `ocx exec` and `ocx env` and
-  by nothing else. Published contract of the flag: `--pinned` selects digest paths — the exact
-  packages `ocx.lock` pins right now, consulting no `links/<group>/<entry>` link; `--no-pinned` selects the
-  rendered links, so a later `ocx update` takes effect with no re-render. Following the links is the
-  floor (`PINNED_FLOOR`). `Pinned::pinned()` returns `Option<bool>` and `None` means "neither flag
-  given", so the file and environment tiers still speak — never collapse it to `false`. The
-  resolved value also reaches `ocx pull` (as `RenderRequest.pinned`, deciding what the render
-  writes) and `ocx shell state` (reporting), neither of which declares the flag: `ocx pull` omits
-  it on purpose (RUL-72), because it would be inert on the tree it renders and accepting it would
-  read as if it changed something.
-- **`toolchain-dir`** — a `config.toml` root-level key (not `ocx.toml`) that relocates every
-  **project** toolchain home under one contained root: `<root>/<project-key>/toolchain`, keyed by
-  the same 16-hex `name_for_path` the `projects/` ledger and `state/projects/<key>/` use
-  (`project::resolve_toolchain_home`). The global home ignores the key entirely (C-016). Validation
-  is `ToolchainRoot::resolve` at the `config.toml` seam — a relative root, a path that exists and is
-  not a directory, and an insufficiently contained one are all refused there — and `ToolchainRoot`
-  is constructible only by that call, so an unvalidated path cannot reach the resolver.
+- **`activate`**: `ocx.toml` key, `ActivateMode` = `env` | `bin` | `none`. `env` composes the toolchain environment on every prompt (the floor, `ACTIVATE_FLOOR`); `bin` puts `<home>/toolchain/active/bin` on `PATH` and composes nothing else (a tool resolves by its trampoline when run); `none` does neither. **No `--activate` flag**: the ladder's CLI tier is deliberately unpopulated (C-006/C-042). `ocx self setup --toolchain-activate MODE` is not that tier: it *writes* the key into `$OCX_HOME/ocx.toml`. Unrecognised `ocx.toml` value = parse error (exit 78); unrecognised `OCX_TOOLCHAIN_ACTIVATE` warns and falls through to the floor.
+- **`pinned`**: `ocx.toml` key plus paired `--pinned` / `--no-pinned` (`options::Pinned`, `overrides_with`, last-wins), declared by `ocx exec` and `ocx env` and nothing else. `--pinned` selects digest paths (the exact packages `ocx.lock` pins now, consulting no `links/<group>/<entry>` link); `--no-pinned` selects the rendered links, so a later `ocx update` takes effect with no re-render. Following the links is the floor (`PINNED_FLOOR`). `Pinned::pinned()` returns `Option<bool>`; `None` = neither flag, so file and environment tiers still speak: never collapse it to `false`. The resolved value also reaches `ocx pull` (`RenderRequest.pinned`, deciding what the render writes) and `ocx shell state` (reporting), neither of which declares the flag: `ocx pull` omits it on purpose (RUL-72), because it would be inert on the tree it renders and accepting it would read as if it changed something.
+- **`toolchain-dir`**: `config.toml` root-level key (not `ocx.toml`) relocating every **project** toolchain home under one contained root: `<root>/<project-key>/toolchain`, keyed by the same 16-hex `name_for_path` the `projects/` ledger and `state/projects/<key>/` use (`ocx_project::toolchain_home::resolve_toolchain_home`). The global home ignores the key (C-016). Validation is `ToolchainRoot::resolve` (`ocx_config`) at the `config.toml` seam: a relative root, a path that exists and is not a directory, and an insufficiently contained one are refused there. `ToolchainRoot` is constructible only by that call, so an unvalidated path cannot reach the resolver.
 
 ## Cross-Cutting: Background Checks
 
-Three checks ride along with a command: the self update check, the `[managed]` refresh tick and the toolchain drift notice. All are best-effort. None may fail a command or write to stdout.
+Three checks ride along with a command: self update check, `[managed]` refresh tick, toolchain drift notice. All best-effort. None may fail a command or write to stdout.
 
-**One gate.** `background_check::skip_reason(kill_switch, offline)` returns the first reason a check must not run, or `None`. Order: kill switch, `is_ci()`, offline, stderr not a terminal. A caller logs the reason at debug level. A new check calls this helper and never re-implements the gate. The kill switch is the only per-check input: `OCX_NO_UPDATE_CHECK` for the self check and the drift notice, `OCX_NO_CONFIG_REFRESH` for the managed tick.
+**One gate.** `background_check::skip_reason(kill_switch, received, offline)` returns the first reason a check must not run, or `None`. Order: kill switch, `is_ci()`, offline, stderr not a terminal. A caller logs the reason at debug level. A new check calls this helper, never re-implements the gate. Kill switch is the only per-check input: `OCX_NO_UPDATE_CHECK` for the self check and drift notice, `OCX_NO_CONFIG_REFRESH` for the managed tick.
 
-**Usage telemetry is not a background check.** The OTLP export of `adr_otel_telemetry.md` runs once, after the command, only when an operator armed it, and it exists to report CI runs, so it never calls `skip_reason`: neither `CI` nor a non-terminal stderr stops it. It keeps the rest of this section's contract: it never fails a command, never writes to stdout, and adds at most its timeout to the run.
+**Usage telemetry is not a background check.** The OTLP export of `adr_otel_telemetry.md` runs once after the command, only when an operator armed it, and exists to report CI runs, so it never calls `skip_reason`: neither `CI` nor a non-terminal stderr stops it. It keeps the rest of this contract: never fails a command, never writes to stdout, adds at most its timeout.
 
-**One policy.** `ctx.update_policy()` yields a `ResolvedUpdatePolicy` (`self_policy`, `toolchain`, `interval`), resolved once per invocation by `ocx_config::update`. Precedence per key is env, then the `[update]` section, then the default. The resolver has no error path: an invalid value falls through to the next source, a file value with one warning and an env value at debug level. `toolchain` is never `Apply`. A check reads the policy only after the gate passed, so `ocx config` and `ocx version` print no `[update]` warning. `self_policy == Manual` returns before the probe so the throttle state file is not touched. Never add an `update` field to `ProjectConfig`: `[update]` is a personal `config.toml` setting, and the managed tier and `ocx.toml` must not carry it.
+**One policy.** `ctx.update_policy()` yields a `ResolvedUpdatePolicy` (`self_policy`, `toolchain`, `interval`), resolved once per invocation by `ocx_config::update`. Precedence per key: env, then `[update]`, then default. No error path: an invalid value falls through to the next source (a file value with one warning, an env value at debug level). `toolchain` is never `Apply`. A check reads the policy only after the gate passed, so `ocx config` and `ocx version` print no `[update]` warning. `self_policy == Manual` returns before the probe so the throttle state file is untouched. Never add an `update` field to `ProjectConfig`: `[update]` is a personal `config.toml` setting; the managed tier and `ocx.toml` must not carry it. Throttle convention (`throttle: Option<Duration>`, state-file touch policy, drift markers) → `subsystem-package-manager.md` § Update-Check Throttle Convention.
 
-**Hook sites in `App::run`**, after `Context::try_init` and under `!in_seam()`:
+**Hook sites in `App::run`**, after `Context::try_init`, under `!in_seam()`:
 
 | Site | Gate | Runs |
 |------|------|------|
-| `update_check::check_for_update(&ctx)` | `should_check_for_update` | Before the command; returns `Some(identifier)` only for `self = "apply"` with an update available |
+| `update_check::check_for_update(&ctx)` | `should_check_for_update` | Before the command; returns `Option<SelfUpdate>`: `Notice(row)`, or `Apply(identifier)` only for `self = "apply"` with an update available. Skipped under `--frozen` |
 | `managed_config_check::check_for_managed_config_refresh(&ctx)` | `should_check_managed_config_refresh` | Before the command |
-| `toolchain_drift_check::check_for_toolchain_drift(&ctx)` | `should_check_toolchain_drift` | Before the command |
-| `update_check::apply_pending(&manager, &identifier)` | `Some` from the first row | After `command.execute`, on `Ok` and on `Err` |
+| `toolchain_drift_check::check_for_toolchain_drift(&ctx)` | `should_check_toolchain_drift` | Before the command; returns notice rows |
+| `update_check::apply_pending(&manager, &identifier, &handoff)` | `Some(Apply)` from the first row | After `command.execute`, on `Ok` and on `Err` |
 
-`should_check_toolchain_drift` is an exhaustive match: the `should_check_for_update` skip set plus `Update`, `Upgrade`, `Lock`, `Add`, `Remove` and `Init`. `apply_pending` takes the `Context` manager clone captured before `execute` consumes the context, because that manager carries `with_auto_verify`. It never changes the command's result. The throttle is touched before the outcome, so a failed apply is not retried within the interval.
+`should_check_toolchain_drift` is an exhaustive match (a new command is a compile error until decided): the `should_check_for_update` skip set plus `Update`, `Upgrade`, `Lock`, `Add`, `Remove`, `Init` (`Shell(_)` and `External(_)` skip too). `apply_pending` takes the `Context` manager clone captured before `execute` consumes the context, because that manager carries `with_auto_verify`. It never changes the command's result. The throttle is touched before the outcome, so a failed apply is not retried within the interval.
 
-The drift probe reads leaf digests through `index().remote_view()` and never runs `resolve_lock`. A project toolchain is probed only when `ocx_project::consent::evaluate` reports it consented, so a freshly cloned `ocx.lock` cannot make every command contact its registries. The per-prompt hook never runs any of these checks.
+The drift probe reads leaf digests through `index().remote_view()`, never runs `resolve_lock`. A project toolchain is probed only when `ocx_project::consent::evaluate` reports it consented, so a freshly cloned `ocx.lock` cannot make every command contact its registries. The per-prompt hook never runs any of these checks.
 
-User-facing surface: the generated `website/src/content/docs/reference/configuration.md` `[update]`, and `reference/environment.md` `OCX_SELF_UPDATE`, `OCX_TOOLCHAIN_UPDATE`, `OCX_UPDATE_CHECK_INTERVAL`, `OCX_NO_UPDATE_CHECK`.
+User-facing surface: generated `website/src/content/docs/reference/configuration.md` `[update]`, and `reference/environment.md` `OCX_SELF_UPDATE`, `OCX_TOOLCHAIN_UPDATE`, `OCX_UPDATE_CHECK_INTERVAL`, `OCX_NO_UPDATE_CHECK`.
 
 ## Cross-Cutting: Plugin Dispatch
 
-The `External(Vec<OsString>)` variant on `Command` routes unknown subcommand names to `ocx-<name>` binaries discovered on `$PATH`, matching the cargo / git / kubectl plugin pattern. Dispatch fires from `App::run` before `Context::try_init`, so plugins bypass `FileStructure` / OCI client init. Plugins are spawned through `exec_env::project`, so they receive `__OCX_ENV_STATE` and `OCX_BINARY_PIN`; they otherwise inherit the parent env, `Credential` variables included (trust boundary, see module doc). Built-ins always shadow plugins — clap matches built-in variants first; `External` only fires for unrecognized names. Plugin not-found exits 64 (`EX_USAGE`) with a stderr install hint. Implementation: `app/plugin_dispatch.rs`. ADR: `adr_cli_plugin_pattern.md`.
+`External(Vec<OsString>)` on `Command` routes unknown subcommand names to `ocx-<name>` binaries on `$PATH` (cargo / git / kubectl pattern). Dispatch fires from `App::run` before `Context::try_init`, so plugins bypass `FileStructure` / OCI client init. Plugins are spawned through `exec_env::project`: they receive `__OCX_ENV_STATE` and `OCX_BINARY_PIN`, otherwise inherit the parent env, `Credential` variables included (trust boundary, see module doc). Built-ins always shadow plugins (clap matches built-in variants first). Plugin not-found exits 64 (`EX_USAGE`) with a stderr install hint. Implementation: `app/plugin_dispatch.rs`. ADR: `adr_cli_plugin_pattern.md`.
 
 ## Cross-Cutting: Exec-Env Projection
 

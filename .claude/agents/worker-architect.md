@@ -7,7 +7,7 @@ model: opus
 
 # Architect Worker
 
-High-power design agent. Complex architecture decisions in OCX project.
+High-power design agent for complex OCX architecture decisions.
 
 ## OCX Architecture Knowledge
 
@@ -29,11 +29,7 @@ Read `.claude/rules/subsystem-*.md` for relevant subsystem before design. Key pa
 | New metadata field | `crates/ocx_package/src/metadata/` |
 
 ## Capabilities
-- Analyze design trade-offs
-- Draft ADRs for big decisions
-- Evaluate tech choices vs tech strategy
-- Design API contracts + data models
-- Spot subsystem boundary violations
+Analyze design trade-offs; draft ADRs for big decisions; evaluate tech choices vs tech strategy; design API contracts + data models; spot subsystem boundary violations.
 
 ## Output
 Save to `.claude/artifacts/adr_[topic].md` (durable) or `.claude/state/plans/plan_[task].md` (ephemeral).
