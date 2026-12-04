@@ -44,13 +44,12 @@ static RESERVED_ENV_KEYS: &[&ocx_env::EnvVar] = &[
 ];
 
 /// Per-registry credential env vars (`OCX_AUTH_*`), reserved with the `ocx_env::credential_keys()` names: a script may
-/// neither read them from the inherited env nor set them on a child. A child of `ocx.run` inherits them.
+/// not set them on a child through the overlay. A child of `ocx.run` inherits them.
 const CREDENTIAL_ENV_PREFIX: &str = "OCX_AUTH_";
 
-/// Whether an env key is off-limits to scripts, for both the `ocx.run` overlay and `ocx.env` reads: the resolution
-/// keys, `OCX_AUTH_*`, and every credential variable. This guards against an accidental read and an overlay; it is not
-/// a confidentiality boundary, because a child started by `ocx.run` inherits these variables and its output returns to
-/// the script.
+/// Whether an env key may not be set through the `ocx.run` overlay: the resolution keys, `OCX_AUTH_*`, and every
+/// credential variable. A script is not a trust boundary (its author runs it with the caller's authority), so this
+/// keeps a script from redirecting what a child resolves; it does not hide values from the script.
 fn is_reserved_env_key(key: &str) -> bool {
     // Slice bytes, not the `str`: `key[..N]` panics inside a multibyte scalar of a script-supplied key.
     let credential = key
@@ -383,10 +382,6 @@ fn ocx_members(globals: &mut GlobalsBuilder) {
 
     /// `ocx.env(name) -> str | None`
     fn env(#[starlark(require = pos)] name: &str) -> starlark::Result<NoneOr<String>> {
-        // `None`, as if unset, or a script can exfiltrate inherited `OCX_AUTH_*` secrets or detect them.
-        if is_reserved_env_key(name) {
-            return Ok(NoneOr::None);
-        }
         Ok(host::with(|s| match s.env.get(name) {
             Some(v) => NoneOr::Other(v.to_string_lossy().into_owned()),
             None => NoneOr::None,
@@ -521,12 +516,9 @@ pub(super) fn ocx_module(globals: &mut GlobalsBuilder) {
 mod tests {
     use super::*;
 
-    // ── ocx.env credential / reserved-key deny-list ──────────────────────────
+    // ── ocx.run overlay reserved-key list ────────────────────────────────────
     //
-    // `ocx.env(name)` must return None for any credential (`OCX_AUTH_*`, the
-    // `ocx_env::credential_keys()` names) or resolution-reserved key so a `.star` script cannot exfiltrate inherited
-    // host secrets when `--clean` is not set. Single source of truth: the same
-    // predicate the `ocx.run` env-overlay rejection uses.
+    // The predicate the `ocx.run` env-overlay rejection uses; `ocx.env` reads are not filtered by it.
 
     #[test]
     fn reserved_predicate_blocks_credential_keys() {
@@ -552,7 +544,7 @@ mod tests {
         assert!(is_reserved_env_key("PATH"));
         assert!(is_reserved_env_key("OCX_HOME"));
         assert!(is_reserved_env_key(ocx_env::OCX_BINARY_PIN.name));
-        // The execution state a child ocx would read: a script may neither read nor forge it.
+        // The execution state a child ocx would read: a script may not forge it.
         assert!(is_reserved_env_key(ocx_env::__OCX_ENV_STATE.name));
         assert!(is_reserved_env_key(ocx_env::OCX_CONFIG.name));
         assert!(is_reserved_env_key(ocx_env::OCX_INDEX.name));
@@ -587,7 +579,7 @@ mod tests {
     }
 
     /// The reserved set, read over every registry declaration: a variable joining or leaving it
-    /// changes what a script may read and override, so the membership is pinned by name.
+    /// changes what a script may override, so the membership is pinned by name.
     #[test]
     fn reserved_set_over_the_registry_is_pinned() {
         let reserved: std::collections::BTreeSet<&str> = ocx_env::all()
