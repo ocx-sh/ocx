@@ -917,6 +917,32 @@ def test_add_twice_is_idempotent_and_leaves_manifest_byte_identical(
     )
 
 
+def test_adding_the_same_package_twice_leaves_a_project_that_locks_and_runs(
+    ocx: OcxRunner, tmp_path: Path
+) -> None:
+    """#741: an identical second ``ocx add`` (default pull) exits 0, writes nothing, and the project still
+    locks and runs the tool."""
+    repo = f"t_{uuid4().hex[:8]}_twice"
+    pkg = make_package(ocx, repo, "1.0.0", tmp_path, cascade=False)
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    _write_ocx_toml(project_dir, "[tools]\n")
+
+    first = _run_cmd(ocx, project_dir, "add", pkg.fq)
+    assert first.returncode == EXIT_SUCCESS, first.stderr
+    files_before = [(project_dir / name).read_bytes() for name in ("ocx.toml", "ocx.lock")]
+
+    second = _run_cmd(ocx, project_dir, "add", pkg.fq)
+    assert second.returncode == EXIT_SUCCESS, second.stderr
+    assert [(project_dir / name).read_bytes() for name in ("ocx.toml", "ocx.lock")] == files_before
+
+    lock = _run_cmd(ocx, project_dir, "lock")
+    assert lock.returncode == EXIT_SUCCESS, lock.stderr
+    run = _run_cmd(ocx, project_dir, "exec", "--", "hello")
+    assert run.returncode == EXIT_SUCCESS, run.stderr
+    assert pkg.marker in run.stdout, run.stdout
+
+
 def test_add_relocks_a_binding_whose_lock_entry_was_removed(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
