@@ -722,12 +722,10 @@ def test_offline_a_snapshot_descriptor_missing_from_the_store_fails_closed(
     assert _patch_state(fresh) == {}, "an offline exec must record no descriptor state and no companion pin"
 
 
-def test_exec_skips_a_pinned_optional_companion_that_is_not_installed(
+def _gone_pinned_optional_companion(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, registry: str
-) -> None:
-    """A compose never pulls an optional companion: one that is pinned but no longer installed
-    is left out of `package exec`, and stays uninstalled.
-    """
+) -> tuple[PackageInfo, PackageInfo, Path]:
+    """A base with a pinned optional companion whose files `ocx clean` removed; returns (base, companion, path)."""
     companion = _make_companion(ocx, _unique_repo("gone"), "1.0.0", tmp_path / "companion", "GONE_OPTIONAL", "pulled")
     base_pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path, cascade=True)
     descriptor_path = tmp_path / "descriptor.json"
@@ -744,13 +742,36 @@ def test_exec_skips_a_pinned_optional_companion_that_is_not_installed(
     assert clean.returncode == 0, f"setup: clean must succeed:\n{clean.stderr}"
     assert not companion_path.exists(), f"setup: clean must collect the unpinned companion: {companion_path}"
     pin_path.write_bytes(pin)
+    return base_pkg, companion, companion_path
+
+
+def test_exec_fetches_a_pinned_optional_companion_that_is_not_installed(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, registry: str
+) -> None:
+    """An optional companion whose pin survives but whose files are gone is fetched again at its pin
+    when the network is allowed, and composes.
+    """
+    base_pkg, _, companion_path = _gone_pinned_optional_companion(ocx, unique_repo, tmp_path, registry)
 
     result = _run_ocx(ocx, "package", "exec", base_pkg.short, "--", "env")
-    assert result.returncode == 0, f"exec must succeed without the optional companion:\n{result.stderr}"
-    assert not any(line.startswith("GONE_OPTIONAL=") for line in result.stdout.splitlines()), (
-        f"an uninstalled optional companion must not compose; env dump:\n{result.stdout}"
+    assert result.returncode == 0, f"exec must succeed:\n{result.stderr}"
+    assert any(line.startswith("GONE_OPTIONAL=") for line in result.stdout.splitlines()), (
+        f"the re-fetched optional companion must compose; env dump:\n{result.stdout}"
     )
-    assert not companion_path.exists(), "a compose must not pull an optional companion"
+    assert companion_path.exists(), "the companion must be installed again"
+
+
+def test_offline_exec_warns_once_naming_a_pinned_optional_companion_that_is_not_installed(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, registry: str
+) -> None:
+    """Offline cannot fetch the companion: the compose goes without it and warns once, naming it."""
+    base_pkg, companion, companion_path = _gone_pinned_optional_companion(ocx, unique_repo, tmp_path, registry)
+
+    result = _run_ocx(ocx, "--offline", "package", "exec", base_pkg.short, "--", "env")
+    assert result.returncode == 0, f"exec must succeed without the optional companion:\n{result.stderr}"
+    assert not any(line.startswith("GONE_OPTIONAL=") for line in result.stdout.splitlines())
+    assert result.stderr.count(companion.repo) == 1, f"one warning naming the companion; stderr:\n{result.stderr}"
+    assert not companion_path.exists()
 
 
 def test_env_no_pull_never_resolves_an_unpinned_required_companion(

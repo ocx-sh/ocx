@@ -993,27 +993,19 @@ async fn discover_from(
                 );
             }
             let companion_id = companion.identifier.clone();
-            // Compose must not reach the network for a companion it may go without; install, pull and sync pin it.
+            // Never resolve an unpinned optional companion; install, pull and sync pin it. A pinned one whose
+            // files are gone is fetched again at its pin by `install_companion_once`.
             // A snapshot leaves an optional companion it omits out, as compose does.
-            if !companion.required && (mode == PatchDiscoveryMode::Lazy || snapshot.is_some()) {
-                let Some(pin) = manager
+            if !companion.required
+                && (mode == PatchDiscoveryMode::Lazy || snapshot.is_some())
+                && manager
                     .companion_pin(&companion_id)
                     .await
                     .map_err(PackageErrorKind::Internal)?
-                else {
-                    log::debug!("patch discovery: optional companion '{companion_id}' is unpinned; skipping");
-                    continue;
-                };
-                if mode == PatchDiscoveryMode::Lazy
-                    && manager
-                        .find_companion_local_at(&companion_id, &pin, platform)
-                        .await
-                        .map_err(PackageErrorKind::Internal)?
-                        .is_none()
-                {
-                    log::debug!("patch discovery: optional companion '{companion_id}' is not installed; skipping");
-                    continue;
-                }
+                    .is_none()
+            {
+                log::debug!("patch discovery: optional companion '{companion_id}' is unpinned; skipping");
+                continue;
             }
             match install_companion_once(manager, &companion_id, platform, mode, installs).await {
                 Ok(info) => {

@@ -1057,13 +1057,13 @@ impl PackageManager {
                 let companion_install_info = match local {
                     Ok((_, Some(info))) => info,
                     Ok((pin, None)) => {
-                        // A required companion is fetched, so a base install-time discovery never saw still composes:
-                        // at its pin, else (no snapshot) resolved live. An optional one waits for install or sync,
-                        // and offline never reaches the network.
-                        let live = if !companion_entry.required || self.is_offline() {
+                        // A pinned companion is fetched when its files are gone (`ocx clean`), so a base install-time
+                        // discovery never saw still composes: at its pin, else (no snapshot, required only) resolved
+                        // live. An unpinned optional one waits for install or sync; offline never reaches the network.
+                        let live = if self.is_offline() || (!companion_entry.required && pin.is_none()) {
                             Err(crate::error::PackageErrorKind::NotFound)
                         } else {
-                            self.fetch_companion(companion_id, pin, platform.clone()).await
+                            self.fetch_companion(companion_id, pin.clone(), platform.clone()).await
                         };
                         match live {
                             Ok(info) => info,
@@ -1077,11 +1077,21 @@ impl PackageManager {
                                         },
                                     ));
                                 }
-                                log::debug!(
-                                    "site-patch-set: optional companion '{}' not installed for '{}': {kind}; skipping",
-                                    companion_id,
-                                    admitted_id
-                                );
+                                // A pinned companion that cannot be had is worth a line, once: the cache above
+                                // holds the outcome for every later base.
+                                if pin.is_some() {
+                                    log::warn!(
+                                        "site-patch-set: optional companion '{}' is pinned but not installed for '{}': {kind}; skipping",
+                                        companion_id,
+                                        admitted_id
+                                    );
+                                } else {
+                                    log::debug!(
+                                        "site-patch-set: optional companion '{}' not installed for '{}': {kind}; skipping",
+                                        companion_id,
+                                        admitted_id
+                                    );
+                                }
                                 continue;
                             }
                         }
