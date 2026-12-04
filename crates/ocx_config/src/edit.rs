@@ -242,6 +242,10 @@ where
         .get()
         .and_then(|value| value.parse().ok())
     {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "test seam holding the lock from a blocking edit"
+        )]
         std::thread::sleep(Duration::from_millis(millis));
     }
 

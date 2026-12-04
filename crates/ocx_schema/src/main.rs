@@ -5,6 +5,10 @@
 
 use ocx_schema::schema_for;
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a build-time generator binary: it exits with its own status, no runtime to unwind"
+)]
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("docs") {

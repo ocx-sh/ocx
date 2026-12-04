@@ -68,6 +68,10 @@ fn open_lock_file_until(path: &Path, deadline: std::time::Instant) -> std::io::R
             if remaining.is_zero() || !matches!(&opened, Err(error) if super::is_transient_windows_error(error)) {
                 break;
             }
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "a blocking retry loop; the caller runs it under spawn_blocking"
+            )]
             std::thread::sleep(super::jittered_backoff(backoff).min(remaining));
             opened = open_lock_file(path);
         }
@@ -546,6 +550,7 @@ mod tests {
     #[cfg(windows)]
     fn release_after(waiter: std::fs::File, delay: Duration) -> std::thread::JoinHandle<()> {
         std::thread::spawn(move || {
+            #[expect(clippy::disallowed_methods, reason = "a test releasing a handle from a plain thread")]
             std::thread::sleep(delay);
             drop(waiter);
         })

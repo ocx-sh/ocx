@@ -185,6 +185,10 @@ fn stand_down_as(dialect: Dialect, shell: Shell, binary: &Path, watch_paths: &Wa
 ///
 /// In [`registration`], not `main`, so a gate aimed at a command that emits no hook cannot fake its red.
 #[cfg(any(test, feature = "__testing"))]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the hook is a synchronous shell process; the fault is a plain delay"
+)]
 fn inject_latency_fault() {
     let Some(raw) = ocx_env::__OCX_TESTING_LATENCY_INJECT_MS.get_os() else {
         return;

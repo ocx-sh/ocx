@@ -3345,6 +3345,7 @@ mod tests {
                     .output();
                 match started {
                     Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < 49 => {
+                        #[expect(clippy::disallowed_methods, reason = "a test retrying a busy exec; no runtime here")]
                         std::thread::sleep(std::time::Duration::from_millis(20));
                         None
                     }
