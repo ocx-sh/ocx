@@ -154,6 +154,8 @@ Darwin content vendored on Linux or Windows stays as published. OCX re-signs a M
 
 Launchers are `.exe` files with a `NAME.launch` record beside them. The launcher looks its command up on the applied `PATH` with `PATHEXT`, as `ocx exec` does. A command that resolves to a `.bat` or `.cmd` file starts through the standard library's batch-argument escaping. An argument it refuses makes the launcher exit 64 and name that argument.
 
+A Windows host has no Unix mode bits. For a Unix platform it writes files without an execute bit, so a file no tool declares as a binary, a helper script for example, must get its bit back where the tree is used. The same package vendored on a Unix host keeps the bits the package carries, so the two trees differ in this one respect.
+
 Every other program starts through `CreateProcessW` with the exit code passed through. Path rules for a `windows/*` platform are stricter than on Unix, listed in the [manifest reference][ref-manifest-paths].
 
 A launcher starts a program whose path is 260 characters or longer. A working directory of that length still fails in Windows itself, and a batch entry point runs through `cmd.exe`, which has the same limit. Keep the directory the tree sits in short, and under [Bazel][bazel] use a short output root.

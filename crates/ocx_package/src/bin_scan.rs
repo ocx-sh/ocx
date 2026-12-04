@@ -1534,4 +1534,14 @@ mod tests {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("chmod fixture");
         }
     }
+    /// A Windows host has no execute bit, so every file reads as not executable. This pins that value: the
+    /// `executable` answer for a file no tool declares depends on the host that asks.
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_host_reads_every_file_as_not_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("tool.sh");
+        std::fs::write(&file, b"#!/bin/sh\nexit 0\n").unwrap();
+        assert!(!unix_is_executable(&std::fs::metadata(&file).unwrap()));
+    }
 }
