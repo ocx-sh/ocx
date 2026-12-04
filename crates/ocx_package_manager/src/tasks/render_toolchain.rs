@@ -1344,7 +1344,7 @@ where
 {
     match tokio::task::spawn_blocking(work).await {
         Ok(result) => result,
-        Err(join_error) => Err(crate::error::file_error(&context, std::io::Error::other(join_error))),
+        Err(join_error) => Err(crate::error::join_error(&context, join_error)),
     }
 }
 
@@ -2423,25 +2423,6 @@ mod tests {
     fn allow_writes(directory: &Path) {
         use std::os::unix::fs::PermissionsExt as _;
         let _ = std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700));
-    }
-
-    /// `mkfifo(2)`, the one filesystem object `std::fs` cannot create.
-    ///
-    /// Copied from `env.rs`'s and `oci/index/file_transport.rs`'s helpers
-    /// rather than shared: three `#[cfg(test)]` modules in different
-    /// subsystems, and the crate has no test-support home for a three-line
-    /// libc call.
-    #[cfg(unix)]
-    #[track_caller]
-    fn mkfifo(path: &Path) {
-        use std::ffi::CString;
-        use std::os::unix::ffi::OsStrExt as _;
-
-        let c_path = CString::new(path.as_os_str().as_bytes()).expect("a tempdir path holds no NUL");
-        // SAFETY: `c_path` is a NUL-terminated C string alive for the whole
-        // call, and `mkfifo` only reads it.
-        let created = unsafe { libc::mkfifo(c_path.as_ptr(), 0o644) };
-        assert_eq!(created, 0, "mkfifo failed: {}", std::io::Error::last_os_error());
     }
 
     /// One filesystem object, identified by everything a "wrote nothing" claim
@@ -7754,7 +7735,7 @@ mod tests {
             if plant == "file" {
                 std::fs::write(tree.home.active(), b"not a link\n").unwrap();
             } else {
-                mkfifo(&tree.home.active());
+                ocx_test_support::fifo::mkfifo(&tree.home.active());
             }
 
             render_a_default_tool(&tree).await;

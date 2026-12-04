@@ -3,7 +3,6 @@
 
 use std::path::Path;
 
-use ocx_console::Cell;
 use ocx_package_manager::managed_config::ManagedConfigPreview;
 use serde::Serialize;
 
@@ -142,12 +141,8 @@ impl Printable for ConfigTestData {
     const ROOT: &'static str = "ConfigTestData";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
-        let mut fields: Vec<Cell> = Vec::new();
-        let mut values: Vec<Cell> = Vec::new();
-        let mut row = |field: Cell, value: String| {
-            fields.push(field);
-            values.push(Cell::from(value));
-        };
+        let mut rows: Vec<(String, String)> = Vec::new();
+        let mut row = |field: String, value: String| rows.push((field, value));
 
         // No `Valid` row: reaching plain output at all IS the verdict (an
         // invalid payload exits 78 with no report). JSON keeps the field for a
@@ -180,7 +175,7 @@ impl Printable for ConfigTestData {
             row("Unknown keys".into(), key.clone());
         }
 
-        printer.print_table(&["Field".into(), "Value".into()], &[fields, values]);
+        printer.print_fields(rows);
     }
 }
 

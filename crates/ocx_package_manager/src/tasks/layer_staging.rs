@@ -47,6 +47,26 @@ pub(super) async fn finalize_layer_dir(
     }
 }
 
+/// Signs, marks and publishes an extracted layer directory into `layers/`.
+pub(super) async fn finish_layer(
+    fs: &file_structure::FileStructure,
+    registry: &str,
+    layer_digest: &ocx_oci::Digest,
+    output_dir: &Path,
+) -> Result<(), PackageErrorKind> {
+    // Signed before anything reads `content/`: nothing may link an unsigned Mach-O out of the layer store.
+    ocx_store::codesign::sign_extracted_content(&output_dir.join("content"))
+        .await
+        .map_err(ocx_oci::client::error::ClientError::internal)?;
+
+    file_structure::write_digest_file(&output_dir.join(file_structure::DIGEST_FILENAME), layer_digest)
+        .await
+        .map_err(|error| PackageErrorKind::Internal(error.into()))?;
+
+    finalize_layer_dir(fs, registry, layer_digest, output_dir).await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

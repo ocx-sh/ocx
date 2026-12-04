@@ -17,7 +17,8 @@ use crate::attest::statement;
 use crate::sign::bundle::BUNDLE_V03_MEDIA_TYPE;
 use crate::sign::format::SignatureFormat;
 use crate::sign::referrers::{
-    ExistingSignature, IdentityProbe, attach_referrer, find_bundle_referrer, map_client_error, referrers_capability,
+    ExistingSignature, IdentityProbe, ReferrerPayload, find_bundle_referrer, map_client_error, push_referrer,
+    referrers_capability,
 };
 use crate::sign::simplesigning_write;
 use crate::sign::state::SigningStatePaths;
@@ -25,11 +26,8 @@ use crate::simplesigning::SimpleSigningClaim;
 use ocx_oci::client::error::ClientError;
 use ocx_oci::client::{Client, OciTransport};
 use ocx_oci::media_type::{SUBJECT_MANIFEST_TYPES, manifest_media_type};
-use ocx_oci::referrer::ReferrerManifest;
 use ocx_oci::referrer::manifest::{bundle_annotations, bundle_created, bundle_now};
-use ocx_oci::referrer::media_types::{
-    BUNDLE_CONTENT_DSSE, EMPTY_CONFIG_DIGEST, EMPTY_CONFIG_PAYLOAD, SIGSTORE_BUNDLE_V03,
-};
+use ocx_oci::referrer::media_types::{BUNDLE_CONTENT_DSSE, SIGSTORE_BUNDLE_V03};
 use ocx_oci::resolve_target::{ResolveTargetError, ResolvedSubject, SignTarget};
 use ocx_oci::ssrf::DialPolicy;
 use ocx_oci::{Descriptor, Digest, PackageRef, Platform, native};
@@ -221,7 +219,7 @@ pub fn sign_target_from_resolution(
 ) -> Result<SignTarget, SignErrorKind> {
     let Some((resolved_digest, manifest)) = resolved else {
         return Err(SignErrorKind::TargetNotFound {
-            platform: platform_label(platform),
+            platform: Platform::display_or_any(platform),
         });
     };
     let target = SignTarget::from_resolved(resolved_digest, manifest, platform).map_err(map_resolve_target_error)?;
@@ -233,11 +231,6 @@ pub fn sign_target_from_resolution(
         });
     }
     Ok(target)
-}
-
-/// `any` when no `--platform` was given, as verify spells it.
-pub(crate) fn platform_label(platform: Option<&Platform>) -> String {
-    platform.map_or_else(|| "any".to_string(), Platform::to_string)
 }
 
 /// Map the shared `--platform` decision's refusals into the sign taxonomy.
@@ -422,51 +415,25 @@ impl SignPipeline {
             .sign_dsse(&statement_bytes, token, ctx.fulcio_url, ctx.rekor_url)
             .await?;
 
-        // Both blobs before the manifest: a spec-strict registry (zot) rejects it with MANIFEST_INVALID otherwise.
-        let no_progress: std::sync::Arc<dyn Fn(u64) + Send + Sync> = std::sync::Arc::new(|_| ());
-        let empty_config_digest =
-            Digest::try_from(EMPTY_CONFIG_DIGEST).map_err(|e| SignErrorKind::Internal(Box::new(e)))?;
-        transport
-            .push_blob(
-                write_image,
-                EMPTY_CONFIG_PAYLOAD.to_vec(),
-                &empty_config_digest,
-                no_progress.clone(),
-            )
-            .await
-            .map_err(map_client_error)?;
-        transport
-            .push_blob(write_image, bundle.bytes.clone(), &bundle.digest, no_progress)
-            .await
-            .map_err(map_client_error)?;
-
-        let bundle_descriptor = Descriptor {
-            media_type: BUNDLE_V03_MEDIA_TYPE.to_string(),
-            digest: bundle.digest.to_string(),
-            size: bundle.bytes.len() as i64,
-            ..Descriptor::default()
-        };
         // Byte-for-byte cosign v3.1.1's annotations (`test/tests/fixtures/golden/keyless_referrer_manifest.json`).
         let annotations = bundle_annotations(
             &bundle_created(bundle_now()),
             BUNDLE_CONTENT_DSSE,
             COSIGN_SIGN_PREDICATE_TYPE,
         );
-        let manifest = ReferrerManifest::build(
-            subject_descriptor,
-            SIGSTORE_BUNDLE_V03,
-            bundle_descriptor,
-            Some(annotations),
-        );
-        let manifest_bytes = manifest
-            .to_canonical_json()
-            .map_err(|error| SignErrorKind::Internal(Box::new(error)))?;
-        // `write_image` must be the canonical host: a signature written to a mirror is never seen by verifiers.
-        let (manifest_digest, _descriptor) = attach_referrer(
+        let payload = ReferrerPayload {
+            digest: bundle.digest.clone(),
+            bytes: bundle.bytes,
+            media_type: BUNDLE_V03_MEDIA_TYPE,
+            artifact_type: SIGSTORE_BUNDLE_V03,
+        };
+        let (manifest_digest, _descriptor) = push_referrer(
             transport,
             write_image,
             subject_digest,
-            &manifest_bytes,
+            subject_descriptor,
+            payload,
+            Some(annotations),
             referrers_support,
         )
         .await?;

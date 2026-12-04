@@ -359,21 +359,17 @@ pub async fn detect_powershell_profile() -> Option<PathBuf> {
     None
 }
 
-/// Run one PowerShell host and parse `$PROFILE.CurrentUserAllHosts` from stdout.
+/// Run one PowerShell host with `script` and return its trimmed stdout.
 ///
-/// Returns `None` on any failure, so detection never fails setup.
+/// Returns `None` when the host is absent or exits non-zero; `label` names what
+/// the script resolves, for the debug line.
 #[expect(
     clippy::disallowed_types,
     reason = "shell detection asks a candidate shell what it is"
 )]
-async fn query_powershell_profile(host: &str) -> Option<PathBuf> {
+async fn run_powershell(host: &str, script: &str, label: &str) -> Option<String> {
     let output = tokio::process::Command::new(host)
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "$PROFILE.CurrentUserAllHosts",
-        ])
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -382,11 +378,18 @@ async fn query_powershell_profile(host: &str) -> Option<PathBuf> {
         .ok()?;
 
     if !output.status.success() {
-        tracing::debug!("{host} exited non-zero while resolving $PROFILE");
+        tracing::debug!("{host} exited non-zero while resolving {label}");
         return None;
     }
 
-    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// Parse `$PROFILE.CurrentUserAllHosts` from one PowerShell host's stdout.
+///
+/// Returns `None` on any failure, so detection never fails setup.
+async fn query_powershell_profile(host: &str) -> Option<PathBuf> {
+    let path = run_powershell(host, "$PROFILE.CurrentUserAllHosts", "$PROFILE").await?;
     if path.is_empty() {
         return None;
     }
@@ -408,31 +411,8 @@ pub async fn execution_policy_is_restricted() -> bool {
 
 /// Run one PowerShell host's `Get-ExecutionPolicy -Scope CurrentUser` and return
 /// the trimmed stdout, or `None` when the host is absent or the probe fails.
-#[expect(
-    clippy::disallowed_types,
-    reason = "shell detection asks a candidate shell what it is"
-)]
 async fn query_execution_policy(host: &str) -> Option<String> {
-    let output = tokio::process::Command::new(host)
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Get-ExecutionPolicy -Scope CurrentUser",
-        ])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .output()
-        .await
-        .ok()?;
-
-    if !output.status.success() {
-        tracing::debug!("{host} exited non-zero while resolving execution policy");
-        return None;
-    }
-
-    Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    run_powershell(host, "Get-ExecutionPolicy -Scope CurrentUser", "execution policy").await
 }
 
 #[cfg(test)]

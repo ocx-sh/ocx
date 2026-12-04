@@ -1985,6 +1985,17 @@ pub async fn fetch_rekor_public_key_pem(rekor_url: &Url) -> Result<String, Verif
     String::from_utf8(raw).map_err(|_| VerifyErrorKind::TransparencyLogResponseInvalid)
 }
 
+/// The descriptor-only refusals before a layer is fetched: a negative or over-`cap` declared size, or an unparseable digest.
+///
+/// The declared size is untrusted, so this is only a pre-fetch reject; the read itself is bounded by
+/// [`pull_blob_capped`].
+pub(super) fn check_layer(layer: &ocx_oci::Descriptor, cap: usize) -> Result<Digest, VerifyErrorKind> {
+    if layer.size < 0 || layer.size as usize > cap {
+        return Err(VerifyErrorKind::BundleParseFailed);
+    }
+    Digest::try_from(layer.digest.as_str()).map_err(|_| VerifyErrorKind::BundleParseFailed)
+}
+
 /// Pull a referrer payload blob, reading at most `cap + 1` bytes (CWE-400).
 ///
 /// `cap` is always the run's, never the candidate's declared size, which is untrusted.
@@ -2037,13 +2048,15 @@ fn is_unsigned_sbom_artifact_type(artifact_type: &str) -> bool {
     sbom_predicate_type_uri(artifact_type).is_some() || artifact_type == COSIGN_SBOM_ARTIFACT_TYPE
 }
 
-/// Fetch the manifest and digest behind the `sha256-<hex>.sbom` sidecar tag, or `None` on a 404.
-async fn pull_sbom_sidecar_manifest(
+/// Fetch the manifest behind a sidecar `tag` beside `image`, with its digest string, or `None` on a 404.
+///
+/// A body over [`MAX_REFERRER_MANIFEST_BYTES`] is refused before it is parsed.
+pub(super) async fn fetch_sidecar_manifest(
     transport: &dyn OciTransport,
     image: &native::Reference,
-    subject_digest: &Digest,
-) -> Result<Option<(Vec<u8>, Digest)>, VerifyErrorKind> {
-    let target = sibling_tag_reference(image, ocx_oci::tag::sbom_sidecar_tag(subject_digest));
+    tag: String,
+) -> Result<Option<(Vec<u8>, String)>, VerifyErrorKind> {
+    let target = sibling_tag_reference(image, tag);
     let (bytes, digest) = match transport.pull_manifest_raw(&target, SIGNABLE_MANIFEST_TYPES).await {
         Ok(answer) => answer,
         Err(ClientError::ManifestNotFound(_)) => return Ok(None),
@@ -2052,6 +2065,20 @@ async fn pull_sbom_sidecar_manifest(
     if bytes.len() as u64 > MAX_REFERRER_MANIFEST_BYTES {
         return Err(VerifyErrorKind::BundleParseFailed);
     }
+    Ok(Some((bytes, digest)))
+}
+
+/// Fetch the manifest and digest behind the `sha256-<hex>.sbom` sidecar tag, or `None` on a 404.
+async fn pull_sbom_sidecar_manifest(
+    transport: &dyn OciTransport,
+    image: &native::Reference,
+    subject_digest: &Digest,
+) -> Result<Option<(Vec<u8>, Digest)>, VerifyErrorKind> {
+    let Some((bytes, digest)) =
+        fetch_sidecar_manifest(transport, image, ocx_oci::tag::sbom_sidecar_tag(subject_digest)).await?
+    else {
+        return Ok(None);
+    };
     let digest = Digest::try_from(digest.as_str()).map_err(|e| VerifyErrorKind::Internal(Box::new(e)))?;
     Ok(Some((bytes, digest)))
 }
@@ -2415,17 +2442,12 @@ pub fn verify_target_from_resolution(
 ) -> Result<(SignTarget, Vec<Digest>), VerifyErrorKind> {
     let Some((resolved_digest, manifest)) = resolved else {
         return Err(VerifyErrorKind::TargetNotFound {
-            platform: platform_label(platform),
+            platform: Platform::display_or_any(platform),
         });
     };
     let members = ocx_oci::resolve_target::index_members(manifest);
     let target = SignTarget::from_resolved(resolved_digest, manifest, platform).map_err(map_resolve_target_error)?;
     Ok((target, members))
-}
-
-/// How a `--platform` request reads in an error message; `any` when none was made.
-fn platform_label(platform: Option<&Platform>) -> String {
-    platform.map_or_else(|| "any".to_string(), Platform::to_string)
 }
 
 /// Map the shared `--platform` decision's refusals into the verify taxonomy.
@@ -7377,18 +7399,7 @@ mod tests {
 
     /// Serve one canned HTTP response to every connection on a loopback port; returns the base URL.
     async fn rekor_key_stub(response: &'static [u8]) -> Url {
-        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-        use tokio::net::TcpListener;
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind the rekor stub");
-        let addr = listener.local_addr().expect("the rekor stub has an address");
-        tokio::spawn(async move {
-            while let Ok((mut socket, _)) = listener.accept().await {
-                let mut scratch = [0_u8; 2048];
-                let _ = socket.read(&mut scratch).await;
-                let _ = socket.write_all(response).await;
-            }
-        });
+        let addr = ocx_test_support::net::serve_canned(response).await;
         Url::parse(&format!("http://{addr}/")).expect("the rekor stub url parses")
     }
 

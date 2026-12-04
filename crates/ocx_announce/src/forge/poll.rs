@@ -5,6 +5,8 @@
 
 use std::time::Duration;
 
+use super::ForgeError;
+
 /// Initial backoff interval before the readiness poll doubles.
 pub const DEFAULT_INITIAL_INTERVAL: Duration = Duration::from_secs(2);
 /// Backoff cap — the interval never doubles past this.
@@ -60,6 +62,28 @@ pub fn backoff_delays(schedule: &PollSchedule) -> Vec<Duration> {
         interval = next_interval(interval, schedule.max_interval);
     }
     delays
+}
+
+/// Probe now, then after each [`backoff_delays`] sleep, until `probe` answers `true`.
+///
+/// A probe error ends the poll at once; exhausting the schedule is [`ForgeError::ForkNotReady`].
+pub async fn poll_until_ready<P, Fut>(schedule: &PollSchedule, probe: P) -> Result<(), ForgeError>
+where
+    P: Fn() -> Fut,
+    Fut: Future<Output = Result<bool, ForgeError>>,
+{
+    if probe().await? {
+        return Ok(());
+    }
+    for delay in backoff_delays(schedule) {
+        tokio::time::sleep(delay).await;
+        if probe().await? {
+            return Ok(());
+        }
+    }
+    Err(ForgeError::ForkNotReady {
+        deadline_secs: schedule.deadline.as_secs(),
+    })
 }
 
 #[cfg(test)]
@@ -125,5 +149,33 @@ mod tests {
             next_interval(Duration::from_secs(30), Duration::from_secs(30)),
             Duration::from_secs(30)
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn poll_until_ready_returns_once_the_probe_answers_true() {
+        let calls = std::cell::Cell::new(0);
+        let result = poll_until_ready(&PollSchedule::default(), || {
+            calls.set(calls.get() + 1);
+            let ready = calls.get() == 3;
+            async move { Ok(ready) }
+        })
+        .await;
+        assert!(result.is_ok());
+        assert_eq!(calls.get(), 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn poll_until_ready_reports_fork_not_ready_at_the_deadline() {
+        let result = poll_until_ready(&PollSchedule::default(), || async { Ok(false) }).await;
+        assert!(matches!(result, Err(ForgeError::ForkNotReady { deadline_secs: 300 })));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn poll_until_ready_stops_on_a_probe_error() {
+        let result = poll_until_ready(&PollSchedule::default(), || async {
+            Err(ForgeError::ForkNotReady { deadline_secs: 0 })
+        })
+        .await;
+        assert!(matches!(result, Err(ForgeError::ForkNotReady { deadline_secs: 0 })));
     }
 }

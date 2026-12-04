@@ -509,18 +509,7 @@ mod tests {
 
     /// Serve one canned HTTP response to every connection on a loopback port; returns a client on it.
     async fn client_on_stub(response: &'static [u8]) -> RekorClient {
-        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-        use tokio::net::TcpListener;
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind the rekor stub");
-        let addr = listener.local_addr().expect("the rekor stub has an address");
-        tokio::spawn(async move {
-            while let Ok((mut socket, _)) = listener.accept().await {
-                let mut scratch = [0_u8; 4096];
-                let _ = socket.read(&mut scratch).await;
-                let _ = socket.write_all(response).await;
-            }
-        });
+        let addr = ocx_test_support::net::serve_canned(response).await;
         RekorClient {
             url: Url::parse(&format!("http://{addr}/")).expect("the rekor stub url parses"),
         }

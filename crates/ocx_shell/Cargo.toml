@@ -25,8 +25,6 @@ ocx_config.workspace = true
 # The storage tier: `$OCX_HOME` layout, the shim path and the reference
 # manager the emitted hook resolves through.
 ocx_store.workspace = true
-# Reference parsing for the toolchain rows an export line names.
-ocx_oci.workspace = true
 # Terminal styling for the CI annotation writers.
 ocx_console.workspace = true
 # The classification vocabulary: error types declare their exit code and `error.detail` slug with `#[derive(Classify)]`.
@@ -61,6 +59,8 @@ thiserror.workspace = true
 # (`scripts/crate_map.toml` `[dev].testing_feature`); resolver v3 keeps the
 # feature out of the normal build.
 ocx_env = { workspace = true, features = ["__testing"] }
+# Fixture helpers: `fs::make_executable` for the fake binaries the hook tests run.
+ocx_test_support.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 

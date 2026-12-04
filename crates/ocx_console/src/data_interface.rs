@@ -178,6 +178,21 @@ impl DataInterface {
         }
     }
 
+    /// Prints a two-column `Field` / `Value` table, one row per `(label, value)` pair.
+    ///
+    /// A continuation row of a multi-valued field passes an empty label.
+    pub fn print_fields<L, V>(&self, fields: impl IntoIterator<Item = (L, V)>)
+    where
+        L: Into<Cow<'static, str>>,
+        V: Into<Cow<'static, str>>,
+    {
+        let (labels, values): (Vec<Cell>, Vec<Cell>) = fields
+            .into_iter()
+            .map(|(label, value)| (Cell::new(label), Cell::new(value)))
+            .unzip();
+        self.print_table(&["Field".into(), "Value".into()], &[labels, values]);
+    }
+
     /// A layout [`Style`] padding to `width`, carrying `color` when present; applied with colour off too.
     fn cell_style(width: usize, alignment: Alignment, color: Option<&Style>) -> Style {
         let base = Style::new().margin(width).alignment(alignment);

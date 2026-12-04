@@ -13,15 +13,13 @@ use async_trait::async_trait;
 use http::header::{CONTENT_ENCODING, CONTENT_TYPE, USER_AGENT};
 use http::{HeaderName, HeaderValue};
 use ocx_oci::ssrf::{DialScheme, GuardedResolver, ProxyChoice, ProxyRules, Route, proxy_rules};
-use ocx_util::tls::ExtraRoots;
+use ocx_util::tls::{ExtraRoots, USER_AGENT as USER_AGENT_VALUE};
 use opentelemetry_http::{Bytes, HttpClient, HttpError, Request, Response};
 use secrecy::{ExposeSecret as _, SecretString};
 use url::Host;
 
 use crate::destination::{Destination, is_refused_address};
 use crate::detached;
-
-const USER_AGENT_VALUE: &str = concat!("ocx/", env!("CARGO_PKG_VERSION"));
 
 /// Why an export failed, as the one word the debug line carries.
 ///

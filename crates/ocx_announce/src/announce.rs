@@ -47,7 +47,7 @@ pub async fn announce(
 ) -> Result<AnnounceOutcome, AnnounceError> {
     let forge = forge.ok_or(AnnounceError::ForgeRequired)?;
     let package = request.package.repository().to_string();
-    let root_path = format!("p/{package}.json");
+    let root_path = crate::claim::root_path(&package);
     let branch = format!("indexbot-announce-{}", package.replace('/', "-"));
     // Seeded here, not in the one arm that probes, or every other run reports no capability rows.
     let mut capability_checks = PushAccess::skipped_all();

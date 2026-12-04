@@ -241,7 +241,7 @@ impl PackageManager {
     /// root packages (`adr_project_gc_symlink_ledger.md`).
     pub async fn clean(&self, dry_run: bool, force: bool) -> crate::Result<CleanResult> {
         let ocx_home = self.file_structure().root().to_path_buf();
-        let host_platform = ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any);
+        let host_platform = ocx_oci::Platform::host_or_any();
 
         // `--force` reads no project lock, so their patch companions lose their roots too.
         let project_roots = if force {
@@ -267,15 +267,7 @@ impl PackageManager {
 
         // Snapshot pins too: compose resolves snapshot-first, so a record-only root set
         // collects what a frozen build still reads.
-        let patch_roots = self
-            .resolve_site_patch_roots(
-                &host_platform,
-                super::resolve::PatchRootScope::RecordedAndSnapshot,
-                &project_roots.patch_bases,
-            )
-            .await?;
-        let garbage_collector =
-            GarbageCollector::build(self.file_structure(), &project_roots.digests, &patch_roots).await?;
+        let garbage_collector = GarbageCollector::for_site(self, &host_platform, &project_roots).await?;
 
         let targets = garbage_collector.unreachable_objects();
         let attribution = garbage_collector.roots_attribution();
@@ -361,7 +353,7 @@ async fn retire_superseded_shells(fs: &FileStructure, dry_run: bool) -> crate::R
     let state = fs.state.clone();
     let homes = tokio::task::spawn_blocking(move || stamped_homes(&state))
         .await
-        .map_err(|e| crate::Error::InternalFile(fs.state.project_state_root(), std::io::Error::other(e)))?;
+        .map_err(|e| crate::error::join_error(fs.state.project_state_root(), e))?;
     let mut retired = Vec::new();
     for stamp in homes {
         let home = ToolchainHome::new(&stamp.home);

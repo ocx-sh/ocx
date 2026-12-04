@@ -28,7 +28,7 @@ Auto-load on every Rust file edit. Stable architectural context: the "why" behin
 | `ocx_index` [ecosystem] | The resolution-index protocol and its local collection | `ocx_store`, `ocx_config`, `ocx_oci`, `ocx_util`, `ocx_exit`, `ocx_env` |
 | `ocx_package` [ecosystem] | Package identity, metadata, versioning, cascade, authoring, publication | `ocx_index`, `ocx_store`, `ocx_config`, `ocx_oci`, `ocx_util`, `ocx_exit`, `ocx_env` |
 | `ocx_python` [ecosystem] | PEP 751 lock → OCX package translation: lock parse, wheel selection/repack, env composition — `ocx` does not link it | `ocx_oci`, `ocx_package` |
-| `ocx_shell` [internal] | Shell/CI export, per-prompt reconciliation, hook emission | `ocx_package`, `ocx_config`, `ocx_store`, `ocx_oci`, `ocx_util`, `ocx_console`, `ocx_exit`, `ocx_env` |
+| `ocx_shell` [internal] | Shell/CI export, per-prompt reconciliation, hook emission | `ocx_package`, `ocx_config`, `ocx_store`, `ocx_util`, `ocx_console`, `ocx_exit`, `ocx_env` |
 | `ocx_project` [internal] | `ocx.toml`/`ocx.lock`, consent, mutation, activation | `ocx_shell`, `ocx_package`, `ocx_index`, `ocx_store`, `ocx_config`, `ocx_trust`, `ocx_oci`, `ocx_util`, `ocx_exit`, `ocx_env` |
 | `ocx_package_manager` [internal] | Resolution, install, env composition, patches, launch, records | `ocx_project`, `ocx_package`, `ocx_index`, `ocx_sign`, `ocx_store`, `ocx_config`, `ocx_oci`, `ocx_util`, `ocx_console`, `ocx_exit`, `ocx_trust`, `ocx_shell`, `ocx_env` |
 | `ocx_announce` [internal] | Announce pipeline, forge drivers, index claim | `ocx_index`, `ocx_package`, `ocx_config`, `ocx_oci`, `ocx_util`, `ocx_exit`, `ocx_env` |

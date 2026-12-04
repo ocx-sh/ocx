@@ -20,17 +20,15 @@ use super::DiscoveryMethod;
 use super::error::VerifyErrorKind;
 use super::identity::{self, matching_policies, oidc_issuer, parse_certificate, subject_identity};
 use super::pipeline::{
-    MAX_REFERRER_MANIFEST_BYTES, MAX_SIGNATURE_CANDIDATES, PolicyDeferredToOcx, RefusedCandidate, RekorKeyMemo,
-    VerifiedSignature, VerifyResult, map_client_error, map_verification_error, pull_blob_capped,
+    MAX_SIGNATURE_CANDIDATES, PolicyDeferredToOcx, RefusedCandidate, RekorKeyMemo, VerifiedSignature, VerifyResult,
+    check_layer, fetch_sidecar_manifest, map_verification_error, pull_blob_capped,
 };
 use super::signing_instant::SigningInstant;
 use super::tlog;
 use super::trust_root::TrustRoot;
 use crate::sign::SignatureFormat;
 use crate::simplesigning::{SIMPLESIGNING_CLAIM_TYPE, SimpleSigningClaim};
-use ocx_oci::client::error::ClientError;
-use ocx_oci::client::{OciTransport, sibling_tag_reference};
-use ocx_oci::media_type::SIGNABLE_MANIFEST_TYPES;
+use ocx_oci::client::OciTransport;
 use ocx_oci::referrer::media_types::{
     ANNOTATION_COSIGN_BUNDLE, ANNOTATION_COSIGN_CERTIFICATE, ANNOTATION_COSIGN_CHAIN, ANNOTATION_COSIGN_SIGNATURE,
     SIMPLESIGNING_MEDIA_TYPE,
@@ -114,15 +112,10 @@ pub async fn read_sidecar_tag(
     verify: &SidecarVerification<'_>,
     via: DiscoveryMethod,
 ) -> Result<Option<SidecarScan>, VerifyErrorKind> {
-    let target = sibling_tag_reference(image, sidecar_tag(subject_digest, kind));
-    let bytes = match transport.pull_manifest_raw(&target, SIGNABLE_MANIFEST_TYPES).await {
-        Ok((bytes, _digest)) => bytes,
-        Err(ClientError::ManifestNotFound(_)) => return Ok(None),
-        Err(other) => return Err(map_client_error(other)),
+    let Some((bytes, _digest)) = fetch_sidecar_manifest(transport, image, sidecar_tag(subject_digest, kind)).await?
+    else {
+        return Ok(None);
     };
-    if bytes.len() as u64 > MAX_REFERRER_MANIFEST_BYTES {
-        return Err(VerifyErrorKind::BundleParseFailed);
-    }
     read_sidecar_manifest(transport, image, &bytes, subject_digest, verify, via)
         .await
         .map(Some)
@@ -186,10 +179,7 @@ async fn pull_payload(
     layer: &Descriptor,
 ) -> Result<Vec<u8>, VerifyErrorKind> {
     // The declared size is untrusted: only a pre-fetch reject; `pull_blob_capped` bounds the read itself (CWE-400).
-    if layer.size < 0 || layer.size as usize > MAX_SIMPLESIGNING_PAYLOAD_BYTES {
-        return Err(VerifyErrorKind::BundleParseFailed);
-    }
-    let digest = Digest::try_from(layer.digest.as_str()).map_err(|_| VerifyErrorKind::BundleParseFailed)?;
+    let digest = check_layer(layer, MAX_SIMPLESIGNING_PAYLOAD_BYTES)?;
     pull_blob_capped(transport, image, &digest, MAX_SIMPLESIGNING_PAYLOAD_BYTES).await
 }
 
@@ -305,7 +295,7 @@ async fn verify_keyless(
     // Under the opt-out the leaf's own `notBefore` stands in; a bare `i64`, so it is never passed as a
     // `SigningInstant`.
     let anchor = logged.as_ref().map_or_else(
-        || i64::try_from(cert.tbs_certificate.validity.not_before.to_unix_duration().as_secs()).unwrap_or(i64::MAX),
+        || tlog::unix_seconds(cert.tbs_certificate.validity.not_before),
         |entry| entry.integrated_time,
     );
     let bundle = sidecar_bundle(&cert, leaf_der, chain_ders, payload, signature, anchor)?;
@@ -444,6 +434,37 @@ struct OfflineBundleAnnotationPayload {
     log_id: String,
 }
 
+/// The certificate chain plus the one synthesized log entry both sidecar bundles hand `CheckedBundle`.
+///
+/// The entry is not evidence: its body is whatever the caller synthesized and `integrated_time` anchors the library's
+/// time checks.
+pub(super) fn synthesized_material(
+    leaf_der: Vec<u8>,
+    chain_ders: impl IntoIterator<Item = Vec<u8>>,
+    integrated_time: i64,
+    canonicalized_body: Vec<u8>,
+) -> VerificationMaterial {
+    let mut certificates = vec![X509Certificate { raw_bytes: leaf_der }];
+    certificates.extend(chain_ders.into_iter().map(|raw_bytes| X509Certificate { raw_bytes }));
+    VerificationMaterial {
+        timestamp_verification_data: None,
+        tlog_entries: vec![TransparencyLogEntry {
+            log_index: 0,
+            log_id: None,
+            kind_version: None,
+            integrated_time,
+            inclusion_promise: Some(InclusionPromise {
+                signed_entry_timestamp: Vec::new(),
+            }),
+            inclusion_proof: None,
+            canonicalized_body,
+        }],
+        content: Some(verification_material::Content::X509CertificateChain(
+            X509CertificateChain { certificates },
+        )),
+    }
+}
+
 /// The Sigstore bundle a sidecar layer's material describes, so [`Verifier`] runs the bundle path's keyless gate.
 ///
 /// Its one log entry is synthesized to satisfy `CheckedBundle` and is not evidence; `integrated_time` anchors the
@@ -482,30 +503,14 @@ fn sidecar_bundle(
     let canonicalized_body =
         serde_json_canonicalizer::to_vec(&body).map_err(|e| VerifyErrorKind::Internal(Box::new(e)))?;
 
-    let mut certificates = vec![X509Certificate {
-        raw_bytes: leaf_der.to_vec(),
-    }];
-    certificates.extend(chain_ders.into_iter().map(|raw_bytes| X509Certificate { raw_bytes }));
-
     Ok(Bundle {
         media_type: SIGSTORE_BUNDLE_V01_MEDIA_TYPE.to_owned(),
-        verification_material: Some(VerificationMaterial {
-            timestamp_verification_data: None,
-            tlog_entries: vec![TransparencyLogEntry {
-                log_index: 0,
-                log_id: None,
-                kind_version: None,
-                integrated_time,
-                inclusion_promise: Some(InclusionPromise {
-                    signed_entry_timestamp: Vec::new(),
-                }),
-                inclusion_proof: None,
-                canonicalized_body,
-            }],
-            content: Some(verification_material::Content::X509CertificateChain(
-                X509CertificateChain { certificates },
-            )),
-        }),
+        verification_material: Some(synthesized_material(
+            leaf_der.to_vec(),
+            chain_ders,
+            integrated_time,
+            canonicalized_body,
+        )),
         content: Some(bundle::Content::MessageSignature(MessageSignature {
             // Absent: `sigstore` never reads it, so a value would be an unchecked claim about what was signed.
             message_digest: None,
@@ -583,6 +588,7 @@ mod tests {
     //! no container.
     use super::*;
     use crate::verify::trust_root::TrustRoot;
+    use ocx_oci::client::sibling_tag_reference;
     use ocx_oci::client::test_transport::{StubTransport, StubTransportData};
     use ocx_trust::{CompiledKeyless, IdentityRule, PolicyBackend};
     use sigstore::rekor::apis::configuration::Configuration as RekorConfiguration;

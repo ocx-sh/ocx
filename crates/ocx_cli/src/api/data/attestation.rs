@@ -3,7 +3,6 @@
 
 //! Report type for `ocx package attest` output.
 
-use ocx_console::Cell;
 use serde::Serialize;
 
 use crate::api::Printable;
@@ -100,12 +99,7 @@ impl AttestationReport {
             ("Identifier", sanitize_for_terminal(&self.identifier.to_string())),
             (
                 "Platform",
-                sanitize_for_terminal(
-                    &self
-                        .platform
-                        .as_ref()
-                        .map_or_else(|| "any".to_string(), ToString::to_string),
-                ),
+                sanitize_for_terminal(&ocx_oci::Platform::display_or_any(self.platform.as_ref())),
             ),
             (
                 "Subject digest",
@@ -160,12 +154,7 @@ impl Printable for AttestationReport {
     const ROOT: &'static str = "AttestationReport";
 
     fn print_plain(&self, data: &ocx_console::DataInterface) {
-        let mut rows: [Vec<Cell>; 2] = [Vec::new(), Vec::new()];
-        for (label, value) in self.plain_fields() {
-            rows[0].push(Cell::from(label.to_string()));
-            rows[1].push(Cell::from(value));
-        }
-        data.print_table(&["Field".into(), "Value".into()], &rows);
+        data.print_fields(self.plain_fields());
     }
 }
 

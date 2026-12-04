@@ -152,7 +152,7 @@ pub(super) async fn sync_patch_descriptors(manager: &ocx_package_manager::Packag
         log::debug!("index refresh: patch descriptor sync skipped under a patch snapshot");
         return;
     }
-    let host = ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any);
+    let host = ocx_oci::Platform::host_or_any();
     match manager.sync_patches(&[host]).await {
         Ok(_report) => log::debug!("index refresh: patch descriptor sync completed"),
         Err(error) => {

@@ -9,7 +9,7 @@ use std::path::Path;
 use ocx_store::file_structure::{FileStructure, LockedScratch};
 use ocx_util::archive::Archive;
 
-use crate::error::{Error, Result, file_error};
+use crate::error::{Result, file_error};
 
 /// Writes `export_dir` as one archive at `target`, replacing a file already there only once it is complete.
 #[expect(
@@ -28,7 +28,7 @@ pub(super) async fn pack(export_dir: &Path, target: &Path) -> Result<()> {
         let beside = parent.clone();
         tokio::task::spawn_blocking(move || tempfile::Builder::new().prefix("._tmp_").tempdir_in(&beside))
             .await
-            .map_err(|join| Error::InternalFile(parent.clone(), std::io::Error::other(join)))?
+            .map_err(|join| crate::error::join_error(&parent, join))?
             .map_err(|error| file_error(&parent, error))?
     };
     let temporary = holder.path().join(target.file_name().unwrap_or_default());

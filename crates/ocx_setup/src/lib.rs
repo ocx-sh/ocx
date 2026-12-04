@@ -3289,13 +3289,11 @@ mod tests {
     /// Source the Windows fence in `shell -eu` with a stand-in `cygpath` and a stand-in `ocx`.
     #[cfg(unix)]
     fn run_windows_fence(shell: &str, case: &FenceCase<'_>) -> Option<FenceRun> {
-        use std::os::unix::fs::PermissionsExt;
-
         let bin_dir = case.store.join("symlinks/ocx.sh/ocx/cli/current/content/bin");
         std::fs::create_dir_all(&bin_dir).unwrap();
         let fake_ocx = bin_dir.join("ocx");
         std::fs::write(&fake_ocx, "#!/bin/sh\necho STORE_FOUND=1\n").unwrap();
-        std::fs::set_permissions(&fake_ocx, std::fs::Permissions::from_mode(0o755)).unwrap();
+        ocx_test_support::fs::make_executable(&fake_ocx);
         shims::write_shims_for(Host::Windows, case.store, false).unwrap();
 
         let tools = tempfile::tempdir().unwrap();
@@ -3307,7 +3305,7 @@ mod tests {
         if let Some(answer) = answer {
             let cygpath = tools.path().join("cygpath");
             std::fs::write(&cygpath, format!("#!/bin/sh\n{answer}\n")).unwrap();
-            std::fs::set_permissions(&cygpath, std::fs::Permissions::from_mode(0o755)).unwrap();
+            ocx_test_support::fs::make_executable(&cygpath);
         }
 
         let sourced = if case.direct {

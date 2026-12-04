@@ -14,7 +14,9 @@ use ocx_store::file_structure::FileStructure;
 use reachability_graph::ReachabilityGraph;
 pub(super) use reachability_graph::current_deferred;
 
-use super::resolve::SitePatchRoots;
+use super::super::PackageManager;
+use super::clean::ProjectRoots;
+use super::resolve::{PatchRootScope, SitePatchRoots};
 
 /// Garbage collector for the object store; only [`delete_objects`] mutates the filesystem.
 pub struct GarbageCollector {
@@ -22,6 +24,22 @@ pub struct GarbageCollector {
 }
 
 impl GarbageCollector {
+    /// Builds a [`GarbageCollector`] rooted at the project locks' digests plus the site's recorded and snapshot patch companions.
+    pub(super) async fn for_site(
+        manager: &PackageManager,
+        host_platform: &ocx_oci::Platform,
+        project_roots: &ProjectRoots,
+    ) -> crate::Result<Self> {
+        let patch_roots = manager
+            .resolve_site_patch_roots(
+                host_platform,
+                PatchRootScope::RecordedAndSnapshot,
+                &project_roots.patch_bases,
+            )
+            .await?;
+        Self::build(manager.file_structure(), &project_roots.digests, &patch_roots).await
+    }
+
     /// Builds a [`GarbageCollector`] from the current filesystem state.
     ///
     /// `patch_roots` stay seeded in `clean` even under `--force`, or required companions are collected.

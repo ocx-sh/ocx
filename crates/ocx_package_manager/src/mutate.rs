@@ -188,7 +188,7 @@ impl PackageManager {
                 groups.push(tool.group.clone());
             }
         }
-        let platform = ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any);
+        let platform = ocx_oci::Platform::host_or_any();
         let render = ToolchainRender {
             scope: &RenderStampScope::Global,
             toolchain_root: None,

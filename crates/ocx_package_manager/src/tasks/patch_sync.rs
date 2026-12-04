@@ -285,7 +285,7 @@ async fn installed_resolve_path(
         packages.resolve_for_content(&probe).ok()
     })
     .await
-    .map_err(|join_error| crate::error::file_error(&candidate, std::io::Error::other(join_error)))
+    .map_err(|join_error| crate::error::join_error(&candidate, join_error))
 }
 
 impl PackageManager {
@@ -501,44 +501,14 @@ pub(crate) mod tests {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    fn make_offline_manager(ocx_home: &Path) -> PackageManager {
-        let fs = FileStructure::with_root(ocx_home.to_path_buf());
-        let local_index = LocalIndex::new(LocalConfig {
-            index_store: ocx_index::IndexStore::machine_local(&fs),
-        });
-        let index = Index::from_chained(local_index, vec![], ChainMode::Offline);
-        PackageManager::new(fs, index, None, "localhost:5000")
-    }
-
-    fn make_online_manager(ocx_home: &Path) -> PackageManager {
-        use ocx_oci::ClientBuilder;
-        let fs = FileStructure::with_root(ocx_home.to_path_buf());
-        let local_index = LocalIndex::new(LocalConfig {
-            index_store: ocx_index::IndexStore::machine_local(&fs),
-        });
-        let index = Index::from_chained(local_index, vec![], ChainMode::Offline);
-        let client = ClientBuilder::new().build();
-        PackageManager::new(fs, index, Some(client), "localhost:5000")
-    }
-
-    pub(crate) fn test_patch_config() -> ResolvedPatchConfig {
-        ResolvedPatchConfig {
-            system_required: false,
-            no_patches: std::collections::BTreeSet::new(),
-            registry: "patches.corp.com".to_string(),
-            path_template: "{registry}/{repository}".to_string(),
-            required: true,
-        }
-    }
-
-    /// The patch registry every test that dials through [`make_online_manager`]
+    /// The patch registry every test that dials through [`crate::test_support::online_manager`]
     /// points at: a loopback port nothing can be listening on.
     ///
     /// Port 1 is privileged, so no unprivileged process can bind it and the
     /// kernel refuses the connect on the first SYN — no DNS lookup, no route,
     /// no wait, the same answer on every machine.
     ///
-    /// These tests used to leave [`test_patch_config`]'s `patches.corp.com` in
+    /// These tests used to leave [`crate::test_support::patch_config`]'s `patches.corp.com` in
     /// place, which made "there is no registry" a property of whatever network
     /// the test ran on. Where the lookup or the route *black-holes* instead of
     /// refusing — a sandbox with no DNS egress is the ordinary case — the
@@ -549,11 +519,11 @@ pub(crate) mod tests {
     /// a refused port witnesses the same property in a millisecond.
     const UNREACHABLE_PATCH_REGISTRY: &str = "127.0.0.1:1";
 
-    /// [`test_patch_config`] aimed at [`UNREACHABLE_PATCH_REGISTRY`].
+    /// [`crate::test_support::patch_config`] aimed at [`UNREACHABLE_PATCH_REGISTRY`].
     fn unreachable_patch_config() -> ResolvedPatchConfig {
         ResolvedPatchConfig {
             registry: UNREACHABLE_PATCH_REGISTRY.to_string(),
-            ..test_patch_config()
+            ..crate::test_support::patch_config("patches.corp.com", true)
         }
     }
 
@@ -569,7 +539,8 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn sync_patches_offline_returns_error() {
         let tmp = TempDir::new().unwrap();
-        let manager = make_offline_manager(tmp.path()).with_patches(Some(test_patch_config()));
+        let manager = crate::test_support::offline_manager(tmp.path(), "localhost:5000")
+            .with_patches(Some(crate::test_support::patch_config("patches.corp.com", true)));
         assert!(manager.is_offline(), "setup: manager must be offline");
 
         let result = manager.sync_patches(&[ocx_oci::Platform::any()]).await;
@@ -591,7 +562,7 @@ pub(crate) mod tests {
     async fn sync_patches_no_patches_config_returns_empty_report() {
         let tmp = TempDir::new().unwrap();
         // Online but no patches config.
-        let manager = make_online_manager(tmp.path()); // patches = None
+        let manager = crate::test_support::online_manager(tmp.path(), "localhost:5000"); // patches = None
         assert!(!manager.is_offline(), "setup: manager must be online");
         assert!(manager.patches().is_none(), "setup: patches must be None");
 
@@ -615,7 +586,8 @@ pub(crate) mod tests {
     async fn enumerate_installed_bases_empty_store_returns_empty() {
         let tmp = TempDir::new().unwrap();
         // No symlink directory created — should return empty, not error.
-        let result = enumerate_installed_bases(&make_offline_manager(tmp.path())).await;
+        let result =
+            enumerate_installed_bases(&crate::test_support::offline_manager(tmp.path(), "localhost:5000")).await;
         let bases = result.expect("enumerate_installed_bases on empty store must not error");
         assert!(
             bases.is_empty(),
@@ -653,7 +625,8 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn sync_mode_offline_short_circuits() {
         let tmp = TempDir::new().unwrap();
-        let manager = make_offline_manager(tmp.path()).with_patches(Some(test_patch_config()));
+        let manager = crate::test_support::offline_manager(tmp.path(), "localhost:5000")
+            .with_patches(Some(crate::test_support::patch_config("patches.corp.com", true)));
         let base_id = ocx_oci::PackageRef::parse("ocx.sh/cmake:3.28").expect("valid identifier");
 
         // In Sync mode, offline still short-circuits to Ok(()) at the
@@ -751,7 +724,8 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn sync_patches_one_installed_base_reports_correct_bases_checked() {
         let tmp = TempDir::new().unwrap();
-        let manager = make_online_manager(tmp.path()).with_patches(Some(unreachable_patch_config()));
+        let manager = crate::test_support::online_manager(tmp.path(), "localhost:5000")
+            .with_patches(Some(unreachable_patch_config()));
         assert!(!manager.is_offline(), "setup: manager must be online");
 
         // Seed one installed base as a candidate symlink:
@@ -802,7 +776,8 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn sync_patches_does_not_modify_base_resolve_json() {
         let tmp = TempDir::new().unwrap();
-        let manager = make_online_manager(tmp.path()).with_patches(Some(unreachable_patch_config()));
+        let manager = crate::test_support::online_manager(tmp.path(), "localhost:5000")
+            .with_patches(Some(unreachable_patch_config()));
 
         // Write a minimal resolve.json in a synthetic package directory.
         let pkg_dir = tmp.path().join("fake_pkg");
@@ -855,7 +830,7 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn sync_patches_descriptors_updated_stays_zero_when_digest_unchanged() {
         let tmp = TempDir::new().unwrap();
-        let patch_config = test_patch_config();
+        let patch_config = crate::test_support::patch_config("patches.corp.com", true);
 
         let fs = ocx_store::file_structure::FileStructure::with_root(tmp.path().to_path_buf());
         let blob_store = &fs.blobs;
@@ -946,7 +921,7 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn sync_fetches_each_distinct_descriptor_once_across_bases_and_platforms() {
         let tmp = TempDir::new().unwrap();
-        let patch_config = test_patch_config();
+        let patch_config = crate::test_support::patch_config("patches.corp.com", true);
         let fs = ocx_store::file_structure::FileStructure::with_root(tmp.path().to_path_buf());
 
         // Two tags of one repository and a second repository: three bases, two package descriptors.
@@ -1096,7 +1071,7 @@ pub(crate) mod tests {
         data: &ocx_oci::client::test_transport::StubTransportData,
         rules: serde_json::Value,
     ) -> (PackageManager, crate::activity::ActivityLog) {
-        let patch_config = test_patch_config();
+        let patch_config = crate::test_support::patch_config("patches.corp.com", true);
         let fs = FileStructure::with_root(tmp.to_path_buf());
         let symlink_store = ocx_store::file_structure::SymlinkStore::new(tmp.join("symlinks"));
         for (repository, tag) in [("cmake", "3.28"), ("cmake", "3.29"), ("ninja", "1.12")] {
@@ -1333,7 +1308,7 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn revalidate_probes_each_source_once_and_refetches_a_drifted_descriptor() {
         let tmp = TempDir::new().unwrap();
-        let patch_config = test_patch_config();
+        let patch_config = crate::test_support::patch_config("patches.corp.com", true);
         let data = ocx_oci::client::test_transport::StubTransportData::new();
         let manager = revalidate_manager(tmp.path(), &data, Some(patch_config.clone())).await;
         record_revalidate_states(
@@ -1384,7 +1359,7 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn revalidate_with_no_bases_still_refreshes_the_global_descriptor() {
         let tmp = TempDir::new().unwrap();
-        let patch_config = test_patch_config();
+        let patch_config = crate::test_support::patch_config("patches.corp.com", true);
         let data = ocx_oci::client::test_transport::StubTransportData::new();
         let fs = FileStructure::with_root(tmp.path().to_path_buf());
         let local_index = LocalIndex::new(LocalConfig {
@@ -1434,7 +1409,7 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn revalidate_probes_an_unchanged_descriptor_without_refetching() {
         let tmp = TempDir::new().unwrap();
-        let patch_config = test_patch_config();
+        let patch_config = crate::test_support::patch_config("patches.corp.com", true);
         let data = ocx_oci::client::test_transport::StubTransportData::new();
         let manager = revalidate_manager(tmp.path(), &data, Some(patch_config.clone())).await;
 
@@ -1474,7 +1449,8 @@ pub(crate) mod tests {
         let platform = ocx_oci::Platform::any();
 
         let tmp = TempDir::new().unwrap();
-        let offline = make_offline_manager(tmp.path()).with_patches(Some(test_patch_config()));
+        let offline = crate::test_support::offline_manager(tmp.path(), "localhost:5000")
+            .with_patches(Some(crate::test_support::patch_config("patches.corp.com", true)));
         assert!(offline.is_offline(), "setup: manager must be offline");
         offline.revalidate_patches(&platform).await.expect("offline is a no-op");
 
@@ -1486,13 +1462,17 @@ pub(crate) mod tests {
 
         let tmp = TempDir::new().unwrap();
         let data = ocx_oci::client::test_transport::StubTransportData::new();
-        let manager = revalidate_manager(tmp.path(), &data, Some(test_patch_config()))
-            .await
-            .with_patch_snapshot(Some(crate::patch::PatchSnapshot {
-                version: crate::patch::snapshot::SnapshotVersion::CURRENT,
-                companions: std::collections::BTreeMap::new(),
-                descriptors: std::collections::BTreeMap::new(),
-            }));
+        let manager = revalidate_manager(
+            tmp.path(),
+            &data,
+            Some(crate::test_support::patch_config("patches.corp.com", true)),
+        )
+        .await
+        .with_patch_snapshot(Some(crate::patch::PatchSnapshot {
+            version: crate::patch::snapshot::SnapshotVersion::CURRENT,
+            companions: std::collections::BTreeMap::new(),
+            descriptors: std::collections::BTreeMap::new(),
+        }));
         manager
             .revalidate_patches(&platform)
             .await
@@ -1566,7 +1546,8 @@ pub(crate) mod tests {
         let patch_config = unreachable_patch_config();
 
         // Offline manager — we use it for the LAZY test.
-        let offline_manager = make_offline_manager(tmp.path()).with_patches(Some(patch_config.clone()));
+        let offline_manager =
+            crate::test_support::offline_manager(tmp.path(), "localhost:5000").with_patches(Some(patch_config.clone()));
         let fs = ocx_store::file_structure::FileStructure::with_root(tmp.path().to_path_buf());
         let tag_store = &fs;
 
@@ -1635,7 +1616,8 @@ pub(crate) mod tests {
         // Sync mode enters the LookedNoDescriptor branch and calls
         // fetch_and_persist_descriptor. This test verifies the plumbing (Sync does
         // not skip the state) — not the network outcome.
-        let online_manager = make_online_manager(tmp.path()).with_patches(Some(patch_config.clone()));
+        let online_manager =
+            crate::test_support::online_manager(tmp.path(), "localhost:5000").with_patches(Some(patch_config.clone()));
         let result_sync = online_manager
             .discover_and_install_patches_with_mode(
                 &base_id,
@@ -1723,7 +1705,8 @@ pub(crate) mod tests {
         let base_id = ocx_oci::PackageRef::parse("ocx.sh/cmake:3.28").expect("valid");
 
         // ── Lazy mode: loads from CAS (offline OK) ──
-        let offline_manager = make_offline_manager(tmp.path()).with_patches(Some(patch_config.clone()));
+        let offline_manager =
+            crate::test_support::offline_manager(tmp.path(), "localhost:5000").with_patches(Some(patch_config.clone()));
         let lazy_result = offline_manager
             .discover_and_install_patches_with_mode(
                 &base_id,
@@ -1739,7 +1722,8 @@ pub(crate) mod tests {
         );
 
         // ── Sync mode: MUST re-fetch from registry (not just load from CAS) ──
-        let online_manager = make_online_manager(tmp.path()).with_patches(Some(patch_config.clone()));
+        let online_manager =
+            crate::test_support::online_manager(tmp.path(), "localhost:5000").with_patches(Some(patch_config.clone()));
         let sync_result = online_manager
             .discover_and_install_patches_with_mode(
                 &base_id,
@@ -1788,7 +1772,7 @@ pub(crate) mod tests {
             tokio::fs::write(&candidate_path, b"").await.unwrap();
         }
 
-        let bases = enumerate_installed_bases(&make_offline_manager(tmp.path()))
+        let bases = enumerate_installed_bases(&crate::test_support::offline_manager(tmp.path(), "localhost:5000"))
             .await
             .expect("enumerate must succeed");
 
@@ -1841,7 +1825,8 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn sync_patches_offline_is_err_not_silent_ok() {
         let tmp = TempDir::new().unwrap();
-        let manager = make_offline_manager(tmp.path()).with_patches(Some(test_patch_config()));
+        let manager = crate::test_support::offline_manager(tmp.path(), "localhost:5000")
+            .with_patches(Some(crate::test_support::patch_config("patches.corp.com", true)));
 
         let result = manager.sync_patches(&[ocx_oci::Platform::any()]).await;
         // The result must be Err — any Ok result violates the offline posture.
@@ -1891,7 +1876,7 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn tdd_d1_descriptors_updated_gt_zero_after_digest_advance() {
         let tmp = TempDir::new().unwrap();
-        let patch_config = test_patch_config();
+        let patch_config = crate::test_support::patch_config("patches.corp.com", true);
 
         let fs = ocx_store::file_structure::FileStructure::with_root(tmp.path().to_path_buf());
         let blob_store = &fs.blobs;
@@ -2049,7 +2034,7 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn tdd_d1_tag_store_updated_to_new_digest_after_sync() {
         let tmp = TempDir::new().unwrap();
-        let patch_config = test_patch_config();
+        let patch_config = crate::test_support::patch_config("patches.corp.com", true);
 
         let fs = ocx_store::file_structure::FileStructure::with_root(tmp.path().to_path_buf());
         let blob_store = &fs.blobs;
@@ -2197,9 +2182,9 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn tdd_t1_required_companion_failure_does_not_advance_descriptor_digest() {
         let tmp = TempDir::new().unwrap();
-        // test_patch_config() has required = true (tier default), so an unmarked
+        // crate::test_support::patch_config("patches.corp.com", true) has required = true (tier default), so an unmarked
         // companion is required; we also mark the rule required to be explicit.
-        let patch_config = test_patch_config();
+        let patch_config = crate::test_support::patch_config("patches.corp.com", true);
 
         let fs = ocx_store::file_structure::FileStructure::with_root(tmp.path().to_path_buf());
         let blob_store = &fs.blobs;
@@ -2422,7 +2407,7 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a3_first_discovery_required_failure_advances_tag_and_compose_fails_closed() {
         let tmp = TempDir::new().unwrap();
-        let patch_config = test_patch_config(); // required = true at tier level.
+        let patch_config = crate::test_support::patch_config("patches.corp.com", true); // required = true at tier level.
         let fs = ocx_store::file_structure::FileStructure::with_root(tmp.path().to_path_buf());
         let tag_store = &fs;
 
@@ -2488,14 +2473,15 @@ pub(crate) mod tests {
         // The eager fetch already persisted the descriptor blob to CAS, so an offline
         // manager over the SAME FileStructure loads it, finds the required companion
         // missing, and fails closed with RequiredCompanionFailed.
-        let offline_manager = make_offline_manager(tmp.path()).with_patches(Some(patch_config));
+        let offline_manager =
+            crate::test_support::offline_manager(tmp.path(), "localhost:5000").with_patches(Some(patch_config));
         let root = seed_root_install_info(&offline_manager, "rootpkg");
         let compose_result = offline_manager
             .resolve_env(
                 &[root],
                 false,
                 crate::tasks::resolve::EnvScope::package_tier(),
-                &ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await;
         assert!(
@@ -2631,7 +2617,7 @@ pub(crate) mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a5_both_scope_resync_required_failure_rolls_back_both_advances() {
         let tmp = TempDir::new().unwrap();
-        let patch_config = test_patch_config(); // required = true at tier level.
+        let patch_config = crate::test_support::patch_config("patches.corp.com", true); // required = true at tier level.
         let fs = ocx_store::file_structure::FileStructure::with_root(tmp.path().to_path_buf());
         let blob_store = &fs.blobs;
         let tag_store = &fs;
@@ -2871,14 +2857,15 @@ pub(crate) mod tests {
         // The eager heal persisted the valid descriptor blobs to CAS, so an offline
         // manager over the SAME FileStructure loads the healed descriptor, finds the
         // required companion missing, and fails closed with RequiredCompanionFailed.
-        let offline_manager = make_offline_manager(tmp.path()).with_patches(Some(patch_config));
+        let offline_manager =
+            crate::test_support::offline_manager(tmp.path(), "localhost:5000").with_patches(Some(patch_config));
         let root = seed_root_install_info(&offline_manager, "rootpkg");
         let compose_result = offline_manager
             .resolve_env(
                 &[root],
                 false,
                 crate::tasks::resolve::EnvScope::package_tier(),
-                &ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await;
         assert!(
@@ -2973,7 +2960,7 @@ repository = "localhost:5000/cmake"
         let home = TempDir::new().unwrap();
         write_current_project(home.path()).await;
 
-        let bases = make_offline_manager(home.path())
+        let bases = crate::test_support::offline_manager(home.path(), "localhost:5000")
             .project_patch_bases(&linux())
             .await
             .unwrap();
@@ -3005,7 +2992,7 @@ repository = "localhost:5000/cmake"
         .unwrap();
 
         for home in [&stale, &no_config] {
-            let bases = make_offline_manager(home.path())
+            let bases = crate::test_support::offline_manager(home.path(), "localhost:5000")
                 .project_patch_bases(&linux())
                 .await
                 .unwrap();
@@ -3021,7 +3008,7 @@ repository = "localhost:5000/cmake"
         let home = TempDir::new().unwrap();
         write_current_project(home.path()).await;
 
-        let bases = make_offline_manager(home.path())
+        let bases = crate::test_support::offline_manager(home.path(), "localhost:5000")
             .project_patch_bases(&"darwin/arm64".parse().unwrap())
             .await
             .unwrap();
@@ -3059,7 +3046,7 @@ repository = "localhost:5000/cmake"
         let project = project_with_unreadable_config(&home).await;
 
         let locks = load_project_locks(
-            make_offline_manager(home.path()).file_structure(),
+            crate::test_support::offline_manager(home.path(), "localhost:5000").file_structure(),
             UnreadableConfig::Fallback,
         )
         .await
@@ -3085,7 +3072,7 @@ repository = "localhost:5000/cmake"
         let home = TempDir::new().unwrap();
         let project = project_with_unreadable_config(&home).await;
 
-        let error = make_offline_manager(home.path())
+        let error = crate::test_support::offline_manager(home.path(), "localhost:5000")
             .project_patch_bases(&linux())
             .await
             .expect_err("an unreadable ocx.toml must fail the freeze");
@@ -3113,7 +3100,7 @@ repository = "localhost:5000/cmake"
         let projects_dir = home.path().join("projects");
         let links_before = std::fs::read_dir(&projects_dir).unwrap().count();
 
-        let bases = make_offline_manager(home.path())
+        let bases = crate::test_support::offline_manager(home.path(), "localhost:5000")
             .project_patch_bases(&linux())
             .await
             .unwrap();

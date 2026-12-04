@@ -46,7 +46,7 @@ impl About {
     pub async fn execute(&self, context: Context) -> anyhow::Result<ExitCode> {
         let version = crate::app::version().to_string();
         let registry = context.default_registry().to_string();
-        let host_platform = ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any);
+        let host_platform = ocx_oci::Platform::host_or_any();
         let current_shell = shell::Shell::from_process().map(|s| format!("{s}"));
         let root = context.file_structure().root();
         let absolute = std::path::absolute(root).map_err(|error| ocx_util::error::FileError::new(root, error))?;

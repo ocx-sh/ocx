@@ -812,6 +812,11 @@ pub fn file_error(path: impl AsRef<std::path::Path>, error: std::io::Error) -> E
     Error::InternalFile(path.as_ref().to_path_buf(), error)
 }
 
+/// A blocking task that panicked or was cancelled, attributed to the path it worked on.
+pub fn join_error(path: impl AsRef<std::path::Path>, error: tokio::task::JoinError) -> Error {
+    file_error(path, std::io::Error::other(error))
+}
+
 /// Flatten the index tier's errors onto this tier's own variants.
 // Never a derived `#[from]`: wrapping hides the inner `ClientError` from `source()`, so retries stop and exit 75 becomes 69 (`flattening_shape`).
 impl From<ocx_index::error::Error> for Error {

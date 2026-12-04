@@ -285,7 +285,7 @@ async fn sync_patches_from_payload(manager: &PackageManager, payload_toml: &str,
         None => return, // no patch tier to converge
     };
 
-    let host = ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any);
+    let host = ocx_oci::Platform::host_or_any();
     match target.sync_patches(&[host]).await {
         Ok(_report) => log::debug!("managed-config patch sync: completed"),
         Err(error) => log::warn!(
@@ -303,7 +303,7 @@ async fn revalidate_patches_from_payload(manager: &PackageManager, payload_toml:
     let Some(resolved) = patches_from_payload(payload_toml) else {
         return;
     };
-    let host = ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any);
+    let host = ocx_oci::Platform::host_or_any();
     let target = manager.clone().with_patches(Some(resolved));
     let timed_out = tokio::time::timeout(deadline, target.revalidate_patches(&host)).await;
     let marker = manager.file_structure.state.managed_config().patch_timeout_marker();

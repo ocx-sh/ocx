@@ -3,7 +3,6 @@
 
 //! Report type for `ocx package verify` output.
 
-use ocx_console::Cell;
 use ocx_sign::sign::SignatureFormat;
 use ocx_sign::verify::DiscoveryMethod;
 use ocx_trust::key_ref::KeyBackendKind;
@@ -140,12 +139,7 @@ impl Printable for VerificationReport {
     const ROOT: &'static str = "VerificationReport";
 
     fn print_plain(&self, data: &ocx_console::DataInterface) {
-        let mut rows: [Vec<Cell>; 2] = [Vec::new(), Vec::new()];
-        for (label, value) in self.plain_fields() {
-            rows[0].push(Cell::from(label.to_string()));
-            rows[1].push(Cell::from(value));
-        }
-        data.print_table(&["Field".into(), "Value".into()], &rows);
+        data.print_fields(self.plain_fields());
     }
 }
 

@@ -167,7 +167,7 @@ async fn export_into_dir(manager: &PackageManager, request: ExportRequest) -> Re
         let dir = output.clone();
         tokio::task::spawn_blocking(move || export_marker::read_marker(&dir))
             .await
-            .map_err(|join| Error::InternalFile(output.clone(), std::io::Error::other(join)))?
+            .map_err(|join| crate::error::join_error(&output, join))?
             .map_err(|error| marker_error(&output, error))?
     };
     let run = Run::new(manager, &request, existing.unwrap_or_default())?;
@@ -211,10 +211,6 @@ fn marker_error(dir: &Path, error: ExportMarkerError) -> Error {
             reason: other.to_string(),
         },
     }
-}
-
-fn join_error(path: &Path, join: tokio::task::JoinError) -> Error {
-    Error::InternalFile(path.to_path_buf(), std::io::Error::other(join))
 }
 
 /// Where a blob no local source holds can be fetched from.
@@ -279,7 +275,7 @@ impl Run {
         let (root, registry, digest) = (self.out_blobs.clone(), registry.to_owned(), digest.clone());
         tokio::task::spawn_blocking(move || BlobWriter::root_for(&root, &registry, &digest))
             .await
-            .map_err(|join| join_error(self.root(), join))?
+            .map_err(|join| crate::error::join_error(self.root(), join))?
             .map_err(|error| self.lookup_error(error))
     }
 
@@ -663,7 +659,7 @@ impl Run {
             None => markers::write_complete(&root, &registry, &subject),
         })
         .await
-        .map_err(|join| join_error(&path, join))?
+        .map_err(|join| crate::error::join_error(&path, join))?
         .map_err(|error| self.lookup_error(error))
     }
 
@@ -793,7 +789,7 @@ impl Run {
         let path = dir.clone();
         tokio::task::spawn_blocking(move || export_marker::write_marker(&dir, &marker))
             .await
-            .map_err(|join| join_error(&path, join))?
+            .map_err(|join| crate::error::join_error(&path, join))?
             .map_err(|error| self.lookup_error(error))
     }
 }

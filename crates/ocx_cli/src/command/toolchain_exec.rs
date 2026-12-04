@@ -119,8 +119,7 @@ impl ToolchainExec {
         crate::app::project_context::ensure_group_segments_nonempty(self.groups.names())?;
 
         // A relative `:path` anchors to the invocation directory, not the project root.
-        let cwd = std::env::current_dir()
-            .map_err(|error| anyhow::Error::from(error).context("failed to read the current directory"))?;
+        let cwd = crate::conventions::current_dir()?;
         let env_overrides = self.env.entries(&cwd)?;
         let with_packages = self.with.packages(context.default_registry())?;
 
@@ -139,7 +138,7 @@ impl ToolchainExec {
 
         // ── Phase D: resolution-free selection ────────────────────────────
         // Resolution-free, so an unnamed sibling (no host leaf, a group collision) cannot abort a narrowly-named run.
-        let host = ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any);
+        let host = ocx_oci::Platform::host_or_any();
         let selected = select_tool_set(&ctx.config, Some(&ctx.lock), &expanded, &[])?;
 
         // ── Phase E: NAME filter, then duplicate validation ───────────────

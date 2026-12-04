@@ -2560,8 +2560,6 @@ mod live_shell_tests {
     }
 
     fn rig(shell: Shell, carrier_assignment: &str) -> Rig {
-        use std::os::unix::fs::PermissionsExt as _;
-
         let home = tempfile::TempDir::new().expect("tempdir");
         let counter = home.path().join("fired");
         std::fs::write(&counter, "").expect("seed the counter");
@@ -2580,7 +2578,7 @@ mod live_shell_tests {
             ),
         )
         .expect("write the fake ocx");
-        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).expect("chmod the fake ocx");
+        ocx_test_support::fs::make_executable(&binary);
 
         // One watch member, written before the registration takes its stamp, so
         // it is always older than the stamp and no `-nt` term can account for a
@@ -2848,8 +2846,6 @@ mod live_shell_tests {
     /// stood-down clause makes the counts `1 2 3` instead of `1 1 1 2`.
     #[test]
     fn a_stood_down_posix_hook_runs_no_injected_code_skips_and_rearms_on_unset() {
-        use std::os::unix::fs::PermissionsExt as _;
-
         let mut exercised = 0;
         for argv in [["bash", "-c"], ["zsh", "-c"]] {
             let shell = Shell::from_live_argv(&argv);
@@ -2875,7 +2871,7 @@ mod live_shell_tests {
                 ),
             )
             .expect("write the fake ocx");
-            std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).expect("chmod the fake ocx");
+            ocx_test_support::fs::make_executable(&binary);
 
             let registration = registration(shell, &binary, &watch).expect("a hook arm");
             let script = format!(
@@ -3024,15 +3020,13 @@ mod live_shell_tests {
     /// Write a fake ocx that prints `stdout_body` on stdout and [`DECOY`] on
     /// its own stderr, and return its path.
     fn fake_reconcile(home: &Path, stdout_body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt as _;
-
         let binary = home.join("ocx");
         std::fs::write(
             &binary,
             format!("#!/bin/sh\necho '{DECOY}' >&2\ncat <<'__OCX_EOF'\n{stdout_body}\n__OCX_EOF\n"),
         )
         .expect("write the fake ocx");
-        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).expect("chmod the fake ocx");
+        ocx_test_support::fs::make_executable(&binary);
         binary
     }
 
@@ -3302,14 +3296,13 @@ mod live_power_shell_wrapper_tests {
     fn argv_echo(dir: &Path) -> PathBuf {
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt as _;
             let path = dir.join("argv-echo");
             std::fs::write(
                 &path,
                 "#!/bin/sh\nfor a in \"$@\"; do printf '[%s]' \"$a\"; done\necho\n",
             )
             .expect("write the argv echo");
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod the argv echo");
+            ocx_test_support::fs::make_executable(&path);
             path
         }
         #[cfg(windows)]

@@ -290,13 +290,7 @@ mod tests {
     use p256::pkcs8::{DecodePublicKey as _, EncodePublicKey as _};
 
     use super::*;
-
-    /// The digest every round-trip test signs over. Local rather than
-    /// reached for across modules: `signer.rs`'s `sha256` is private to it,
-    /// and a test helper is not worth widening a production surface for.
-    fn sha256(bytes: &[u8]) -> Vec<u8> {
-        Sha256::digest(bytes).to_vec()
-    }
+    use crate::sign::signer::sha256;
 
     /// Unset and empty both read as the empty password, and a set value is taken verbatim.
     #[test]

@@ -288,7 +288,7 @@ fn sign_envelope(signing_key: &SigningKey, statement_bytes: &[u8]) -> Result<Dss
     })
 }
 
-fn sha256(bytes: &[u8]) -> Vec<u8> {
+pub(crate) fn sha256(bytes: &[u8]) -> Vec<u8> {
     use sha2::Digest as _;
     sha2::Sha256::digest(bytes).to_vec()
 }

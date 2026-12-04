@@ -118,7 +118,7 @@ impl LauncherExec {
                     toolchain: None,
                 },
                 // The launcher runs on the host its package is materialized on.
-                &ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any),
+                &ocx_oci::Platform::host_or_any(),
             )
             .await?;
         // As in `ocx exec`: without it the launcher folds a silently-chosen separator where `exec` exits

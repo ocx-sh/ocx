@@ -108,7 +108,7 @@ pub async fn ensure_self_installed(
             manager
                 .install_all(
                     vec![identifier],
-                    ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any),
+                    ocx_oci::Platform::host_or_any(),
                     candidate,
                     select,
                     Concurrency::default(),
@@ -180,7 +180,7 @@ async fn ensure_pinned(
     manager
         .install_all(
             vec![install_id],
-            ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any),
+            ocx_oci::Platform::host_or_any(),
             candidate,
             select,
             Concurrency::default(),
@@ -210,10 +210,7 @@ async fn resolve_pinned_digest(
     };
 
     let chain = manager
-        .resolve(
-            &resolve_id,
-            ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any),
-        )
+        .resolve(&resolve_id, ocx_oci::Platform::host_or_any())
         .await
         .map_err(|kind| match kind {
             PackageErrorKind::NotFound => bootstrap_error(PackageErrorKind::NotFound),

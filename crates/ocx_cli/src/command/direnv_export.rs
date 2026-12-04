@@ -82,7 +82,7 @@ impl DirenvExport {
         // An unknown `-g` is an `.envrc` typo and fails (64) rather than silently exporting nothing.
         let expanded = self.groups.effective(&project.config)?;
 
-        let platform = ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any);
+        let platform = ocx_oci::Platform::host_or_any();
 
         // Each tool's `lazy-mode` comes from the same ladder `ocx env`/`ocx exec` apply; a tool with no
         // host leaf is dropped with a note. A stale lock exports untagged, never a new tag on an old digest.

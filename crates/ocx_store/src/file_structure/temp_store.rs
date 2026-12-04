@@ -184,6 +184,18 @@ impl TempStore {
         Self::finish_acquire(path, lock)
     }
 
+    /// [`try_acquire`](Self::try_acquire), then [`acquire_with_timeout`](Self::acquire_with_timeout) when another
+    /// process holds the lock.
+    pub async fn acquire(&self, path: &Path, timeout: std::time::Duration) -> Result<TempAcquireResult> {
+        match self.try_acquire(path)? {
+            Some(acquired) => Ok(acquired),
+            None => {
+                log::debug!("Temp dir locked by another process, waiting: {}", path.display());
+                self.acquire_with_timeout(path, timeout).await
+            }
+        }
+    }
+
     fn finish_acquire(dir_path: &Path, lock: LockedFile) -> Result<TempAcquireResult> {
         std::fs::create_dir_all(dir_path).map_err(|e| ocx_util::error::FileError::new(dir_path, e))?;
         let dir = TempDir {
@@ -394,6 +406,19 @@ mod tests {
         let second = store.try_acquire(&temp_path).unwrap();
         assert!(second.is_none());
         drop(first);
+    }
+
+    #[tokio::test]
+    async fn acquire_takes_a_free_lock_and_times_out_on_a_held_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let temp_path = dir.path().join("test_dir");
+        let store = TempStore::new(dir.path());
+        let timeout = std::time::Duration::from_millis(100);
+
+        let first = store.acquire(&temp_path, timeout).await.unwrap();
+        assert!(store.acquire(&temp_path, timeout).await.is_err());
+        drop(first);
+        assert!(store.acquire(&temp_path, timeout).await.is_ok());
     }
 
     #[test]

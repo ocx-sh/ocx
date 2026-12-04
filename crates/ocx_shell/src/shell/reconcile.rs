@@ -20,9 +20,6 @@ pub use plan::{
     session_writable,
 };
 
-/// The keys no scope may ever declare [`ModifierKind::Constant`] for.
-const NEVER_CONSTANT: [&str; 2] = ["PATH", "PATHEXT"];
-
 /// The comparison rule for a value, **selected by the kind that wrote it**.
 ///
 /// Never wider than the emit arm: an equality the byte-exact emitter does not share suppresses a
@@ -67,12 +64,15 @@ fn element_eq_as(left: &str, right: &str, kind: &ModifierKind, windows: bool) ->
     match kind {
         ModifierKind::List => left == right,
         ModifierKind::Path => ocx_launch::path_element_eq(
-            std::ffi::OsStr::new(unquote(left)),
-            std::ffi::OsStr::new(unquote(right)),
+            std::ffi::OsStr::new(ocx_launch::strip_one_quote_pair(left)),
+            std::ffi::OsStr::new(ocx_launch::strip_one_quote_pair(right)),
             windows,
         ),
         ModifierKind::Constant => {
-            let (left, right) = (unquote(left), unquote(right));
+            let (left, right) = (
+                ocx_launch::strip_one_quote_pair(left),
+                ocx_launch::strip_one_quote_pair(right),
+            );
             if windows {
                 left.eq_ignore_ascii_case(right)
             } else {
@@ -90,9 +90,9 @@ fn element_norm(value: &str, kind: &ModifierKind) -> String {
 fn element_norm_as(value: &str, kind: &ModifierKind, windows: bool) -> String {
     match kind {
         ModifierKind::List => value.to_owned(),
-        ModifierKind::Path => ocx_launch::path_element_norm(unquote(value), windows),
+        ModifierKind::Path => ocx_launch::path_element_norm(ocx_launch::strip_one_quote_pair(value), windows),
         ModifierKind::Constant => {
-            let value = unquote(value);
+            let value = ocx_launch::strip_one_quote_pair(value);
             if windows {
                 value.to_ascii_lowercase()
             } else {
@@ -100,13 +100,6 @@ fn element_norm_as(value: &str, kind: &ModifierKind, windows: bool) -> String {
             }
         }
     }
-}
-
-fn unquote(value: &str) -> &str {
-    value
-        .strip_prefix('"')
-        .and_then(|inner| inner.strip_suffix('"'))
-        .unwrap_or(value)
 }
 
 /// Key equality as `EnvKey` defines it: ASCII-case-insensitive on Windows only.
@@ -124,10 +117,6 @@ fn key_norm(key: &str) -> String {
     } else {
         key.to_owned()
     }
-}
-
-fn is_never_constant(key: &str) -> bool {
-    NEVER_CONSTANT.iter().any(|reserved| key_eq(key, reserved))
 }
 
 fn effective_separator(entry: &Entry) -> String {

@@ -101,7 +101,7 @@ pub fn bundle_now() -> chrono::DateTime<chrono::Utc> {
 /// The instant `SOURCE_DATE_EPOCH` pins, or `None` when unset, blank, or
 /// malformed.
 ///
-/// The single reader of the variable (also `ocx_shell::ci::annotations`), or a
+/// The single reader of the variable (also `ocx_cli::command::package_push::annotations`), or a
 /// malformed value warns on one path and stays silent on the other.
 pub fn pinned_instant() -> Option<chrono::DateTime<chrono::Utc>> {
     let raw = ocx_env::SOURCE_DATE_EPOCH.get_raw()?.into_string().ok()?;

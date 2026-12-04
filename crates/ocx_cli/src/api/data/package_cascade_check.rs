@@ -137,10 +137,7 @@ impl Printable for PackageCascadeCheck {
             if report.index_findings.is_empty() {
                 continue;
             }
-            let package = report.logical.as_ref().map_or_else(
-                || report.identifier.without_digest().to_string(),
-                |logical| logical.without_digest().to_string(),
-            );
+            let package = report.display_name();
             data.print_hint(&stale_index_hint(&package));
             data.print_hint(&format!(
                 "then refresh the local copy - run: ocx index update {package}"

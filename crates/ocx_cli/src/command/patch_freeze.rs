@@ -19,7 +19,7 @@ impl PatchFreezeArgs {
         let snapshot_dir = resolve_snapshot_dir(&context).await?;
         let snapshot_path = snapshot_dir.join(PATCH_SNAPSHOT_FILE);
 
-        let host = ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any);
+        let host = ocx_oci::Platform::host_or_any();
         let project_bases = context
             .manager()
             .project_patch_bases(&host)

@@ -321,6 +321,15 @@ impl CascadeReport {
             || self.aliases.values().any(|state| state != &AliasState::Present)
             || !self.index_findings.is_empty()
     }
+
+    /// The name a person knows the package by: the logical name when one was asked for, else the
+    /// physical repository, without a digest.
+    pub fn display_name(&self) -> String {
+        self.logical.as_ref().map_or_else(
+            || self.identifier.without_digest().to_string(),
+            |logical| logical.without_digest().to_string(),
+        )
+    }
 }
 
 /// One alias index to write, recomputed whole.

@@ -134,7 +134,31 @@ pub fn warn_archive_name_without_flag(ui: &ocx_console::UserInterface, output: &
 
 /// Resolves `--platform`, defaulting to the host platform for every resolution command.
 pub fn platform_or_default(platform: Option<ocx_oci::Platform>) -> ocx_oci::Platform {
-    platform.unwrap_or_else(|| ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any))
+    platform.unwrap_or_else(ocx_oci::Platform::host_or_any)
+}
+
+/// The working directory, through `ocx_env`'s test override seam.
+pub fn current_dir() -> anyhow::Result<std::path::PathBuf> {
+    ocx_env::current_dir().map_err(|error| anyhow::Error::from(error).context("failed to read the current directory"))
+}
+
+/// The materialization `--candidate`/`--current`/`--link` select, or an install when none is given.
+///
+/// A deferred (`always`) package has no install link to compose from, so a link request with that mode is a usage error.
+/// `mode` is resolved by the caller first, so a lazy-mode fault is reported before a link fault.
+pub fn link_materialization(
+    content_path: &crate::options::ContentPath,
+    package_count: usize,
+    mode: LazyMode,
+) -> Result<ocx_package_manager::composer::Materialization, UsageError> {
+    use ocx_package_manager::composer::Materialization;
+    match content_path.link_source(package_count)? {
+        Some(_) if mode == LazyMode::Always => Err(UsageError::new(
+            "--candidate/--current/--link cannot be combined with a lazy-mode of 'always': a deferred package has no install link to compose from",
+        )),
+        Some(source) => Ok(Materialization::Symlink(source)),
+        None => Ok(Materialization::Install),
+    }
 }
 
 /// Resolves the OCI-tier `lazy-mode` ladder; under `--self` it is always [`LazyMode::Never`].
@@ -467,6 +491,73 @@ pub const fn not_eval_safe_advisory(is_json: bool, stdout_is_terminal: bool) -> 
     Some("default output is not eval-safe; use --shell=bash to activate")
 }
 
+/// Emits the composed environment the way `ocx env` and `ocx package env` end: `--ci` export, `--shell` lines, else the report.
+///
+/// `patch_start` and `provenance` label companion-overlay entries (the middle region), shown only under `show_patches`.
+#[allow(clippy::too_many_arguments)]
+pub fn emit_env(
+    context: &crate::app::Context,
+    entries: Vec<Entry>,
+    patch_start: usize,
+    provenance: Vec<ocx_package_manager::PatchProvenance>,
+    attribution: ocx_package_manager::AdmittedClaims,
+    advisories: Vec<ocx_package_manager::LazyAdvisory>,
+    shell: Option<Shell>,
+    ci: Option<CiFlavor>,
+    export_file: Option<std::path::PathBuf>,
+    show_patches: bool,
+) -> anyhow::Result<()> {
+    // `--ci` wins over `--shell`; an explicit `--ci=github` outside GitHub Actions fails here.
+    if let Some(provider) = ci {
+        return export_ci(provider, export_file, &entries);
+    }
+    if let Some(shell) = shell {
+        emit_lines(shell, &entries);
+        return Ok(());
+    }
+
+    // The bound-checked accessor keeps an override from being labelled a companion's.
+    let overlay = ocx_package_manager::PatchOverlay::new(patch_start, &provenance);
+    let all_entries: Vec<ocx_package::report::EnvEntry> = entries
+        .into_iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let source = show_patches.then(|| overlay.provenance_for(i)).flatten().map(|prov| {
+                ocx_package::report::EntrySource::Patch {
+                    rule: prov.rule_match.clone(),
+                    companion: prov.companion.to_string(),
+                }
+            });
+            ocx_package::report::EnvEntry {
+                key: e.key,
+                value: e.value,
+                kind: e.kind,
+                separator: e.separator,
+                package: e.package.map(|package| package.to_string()),
+                source,
+            }
+        })
+        .collect();
+
+    // Only on a non-terminal stdout (the `eval "$(ocx env)"` case).
+    if let Some(advisory) = not_eval_safe_advisory(
+        context.api().is_json(),
+        std::io::IsTerminal::is_terminal(&std::io::stdout()),
+    ) {
+        log::warn!("{advisory}");
+    }
+
+    let binaries = ocx_package_manager::report::binary_attributions(&attribution.binaries);
+    let entrypoints = ocx_package_manager::report::binary_attributions(&attribution.entrypoints);
+    let integrations = crate::api::data::env::integration_attributions(&attribution.integrations);
+
+    context.api().report(
+        &crate::api::data::env::EnvVars::new(all_entries, binaries, entrypoints, integrations)
+            .with_advisories(crate::api::data::env::LazyAdvisoryReport::from_advisories(&advisories)),
+    )?;
+    Ok(())
+}
+
 /// Reports a purge on stderr: what a root kept, or why nothing was tested. Never fails the command.
 pub fn report_purge(
     context: &crate::app::Context,
@@ -496,8 +587,8 @@ pub fn report_purge(
 mod tests {
     use super::{
         append_tags_file, check_tags_file_writable, emit_line, export_ci, infer_metadata_file, infer_receipt_file,
-        is_archive_name, merge_tags_file, not_eval_safe_advisory, parse_tags_file, resolve_ci_arg,
-        resolve_receipt_path, resolve_shell_arg, resolved_lazy_mode,
+        is_archive_name, link_materialization, merge_tags_file, not_eval_safe_advisory, parse_tags_file,
+        resolve_ci_arg, resolve_receipt_path, resolve_shell_arg, resolved_lazy_mode,
     };
     use crate::error::UsageError;
     use ocx_oci::layer_ref::LayerRef;
@@ -548,6 +639,31 @@ mod tests {
     // Both rows are independent of `OCX_LAZY_MODE`: the refusal returns before
     // the ladder is built, and an explicit CLI tier outranks the environment
     // one anyway. So neither asserts against ambient process state.
+
+    /// A link request with an `always` lazy-mode is refused; without a link request the package installs.
+    #[test]
+    fn link_materialization_refuses_a_link_with_lazy_always() {
+        use clap::Parser as _;
+        use ocx_package_manager::composer::Materialization;
+
+        #[derive(clap::Parser)]
+        struct Cli {
+            #[clap(flatten)]
+            content_path: crate::options::ContentPath,
+        }
+        let candidate = Cli::parse_from(["t", "--candidate"]).content_path;
+        let none = Cli::parse_from(["t"]).content_path;
+
+        assert!(link_materialization(&candidate, 1, LazyMode::Always).is_err());
+        assert!(matches!(
+            link_materialization(&candidate, 1, LazyMode::Never),
+            Ok(Materialization::Symlink(_))
+        ));
+        assert!(matches!(
+            link_materialization(&none, 1, LazyMode::Always),
+            Ok(Materialization::Install)
+        ));
+    }
 
     /// F-8: the one combination that is genuinely contradictory.
     #[test]

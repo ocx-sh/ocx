@@ -68,8 +68,7 @@ fn host_platform_for(
     platform: Option<&ocx_oci::Platform>,
 ) -> Option<ocx_oci::Platform> {
     let is_index = matches!(resolved, Some((_, Manifest::ImageIndex(_))));
-    (platform.is_none() && identifier.digest().is_none() && is_index)
-        .then(|| ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any))
+    (platform.is_none() && identifier.digest().is_none() && is_index).then(ocx_oci::Platform::host_or_any)
 }
 
 /// The resolution the verify pipeline takes.

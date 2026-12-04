@@ -99,7 +99,7 @@ impl Remove {
 
         // A render failure never rolls the commit back, so `ocx.lock` can land with a stale trampoline.
         let scope = context.toolchain_render_scope(guard.config_path()).await?;
-        let host = ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any);
+        let host = ocx_oci::Platform::host_or_any();
         let commit = context
             .manager()
             .commit_and_render(

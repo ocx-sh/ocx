@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use clap::Parser;
 use ocx_config::exec_state::{Owner, Selection};
 use ocx_package::launch::LaunchIdentities;
-use ocx_package_manager::composer::{ComposeRequest, Materialization};
+use ocx_package_manager::composer::ComposeRequest;
 use ocx_package_manager::exec_env::{self, ChildEnvInputs, ExecMode};
 use ocx_package_manager::launch::{self, Launch};
 use ocx_package_manager::record::{RecordInputs, Scope};
@@ -107,8 +107,7 @@ impl Exec {
         let platform = platform_or_default(self.platform.platform.clone());
 
         // Before any registry work; a relative `:path` anchors to the invocation directory.
-        let cwd = std::env::current_dir()
-            .map_err(|error| anyhow::Error::from(error).context("failed to read the current directory"))?;
+        let cwd = crate::conventions::current_dir()?;
         let mut env_overrides = self.env.entries(&cwd)?;
 
         // Before any registry work, so a malformed name template fails before installing.
@@ -116,17 +115,7 @@ impl Exec {
 
         let identifiers = options::Identifier::transform_all(self.packages.clone(), context.default_registry())?;
         let mode = resolved_lazy_mode(self.lazy_mode.mode(), self.self_view)?;
-        let materialization = match self.content_path.link_source(identifiers.len())? {
-            // A deferred package has no install link to compose from, so the two requests contradict.
-            Some(_) if mode == ocx_project::lazy::LazyMode::Always => {
-                return Err(crate::error::UsageError::new(
-                    "--candidate/--current/--link cannot be combined with a lazy-mode of 'always': a deferred package has no install link to compose from",
-                )
-                .into());
-            }
-            Some(source) => Materialization::Symlink(source),
-            None => Materialization::Install,
-        };
+        let materialization = link_materialization(&self.content_path, identifiers.len(), mode)?;
         // Cloned: `identifiers` is also the record's requested set.
         let requests: Vec<ComposeRequest> = identifiers
             .iter()

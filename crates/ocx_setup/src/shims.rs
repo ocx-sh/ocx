@@ -1594,10 +1594,7 @@ mod tests {
 
     fn sha256_hex(text: &str) -> String {
         use sha2::{Digest, Sha256};
-        Sha256::digest(text.as_bytes())
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
+        hex::encode(Sha256::digest(text.as_bytes()))
     }
 
     /// The unix texts are pinned, so a host-selection bug cannot rewrite them unseen.
@@ -1739,14 +1736,12 @@ mod tests {
     /// A store holding `env.nu`/`env.elv` and a stand-in `ocx` that prints `plan`.
     #[cfg(unix)]
     fn stub_store(root: &Path, plan: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-
         let store = root.join("store");
         let bin_dir = store.join("symlinks/ocx.sh/ocx/cli/current/content/bin");
         std::fs::create_dir_all(&bin_dir).unwrap();
         let ocx = bin_dir.join("ocx");
         std::fs::write(&ocx, format!("#!/bin/sh\nprintf '%s\\n' '{plan}'\n")).unwrap();
-        std::fs::set_permissions(&ocx, std::fs::Permissions::from_mode(0o755)).unwrap();
+        ocx_test_support::fs::make_executable(&ocx);
         write_shims_for(Host::Unix, &store, false).unwrap();
         store
     }

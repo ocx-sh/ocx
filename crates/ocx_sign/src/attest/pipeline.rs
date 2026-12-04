@@ -8,30 +8,24 @@
 use serde_json::value::RawValue;
 use url::Url;
 
-use std::collections::BTreeMap;
-
 use super::predicate::{self, PredicateType};
 use super::statement;
 use crate::sign::bundle::BUNDLE_V03_MEDIA_TYPE;
 use crate::sign::pipeline::{LegDigests, SubjectResolver};
 use crate::sign::referrers::{
-    IdentityProbe, attach_referrer, find_bundle_referrer, map_client_error, referrers_capability,
+    IdentityProbe, ReferrerPayload, find_bundle_referrer, map_client_error, push_referrer, referrers_capability,
 };
 use crate::sign::simplesigning_write::{self, SidecarLayer};
 use crate::sign::state::SigningStatePaths;
 use crate::sign::{SignError, SignErrorKind, SignatureFormat, Signer, TokenProvider};
+use ocx_oci::client::Client;
 use ocx_oci::client::error::ClientError;
-use ocx_oci::client::{Client, OciTransport};
 use ocx_oci::media_type::{SUBJECT_MANIFEST_TYPES, manifest_media_type};
-use ocx_oci::referrer::ReferrerManifest;
-use ocx_oci::referrer::capability::ReferrersSupport;
 use ocx_oci::referrer::manifest::{bundle_annotations, bundle_created, bundle_now};
-use ocx_oci::referrer::media_types::{
-    BUNDLE_CONTENT_DSSE, EMPTY_CONFIG_DIGEST, EMPTY_CONFIG_PAYLOAD, SIGSTORE_BUNDLE_V03,
-};
+use ocx_oci::referrer::media_types::{BUNDLE_CONTENT_DSSE, SIGSTORE_BUNDLE_V03};
 use ocx_oci::resolve_target::{ResolvedSubject, SignTarget};
 use ocx_oci::ssrf::DialPolicy;
-use ocx_oci::{Algorithm, Descriptor, Digest, PackageRef, Platform, native};
+use ocx_oci::{Algorithm, Descriptor, Digest, PackageRef, Platform};
 
 /// Whether the attach publishes a signed bundle or the raw document.
 ///
@@ -101,17 +95,6 @@ pub struct AttestResult {
     pub public_key_hint: Option<String>,
     /// The Rekor log index; `None` is legal under a key without `--rekor-upload`.
     pub transparency_log_index: Option<u64>,
-}
-
-/// The referrer's single payload layer.
-///
-/// Grouped so the digest cannot drift from its bytes, and `artifact_type` from `media_type`
-/// (a split advertises a signed bundle as an unsigned SBOM).
-struct ReferrerPayload {
-    bytes: Vec<u8>,
-    digest: Digest,
-    media_type: &'static str,
-    artifact_type: &'static str,
 }
 
 /// Attest pipeline entry point.
@@ -319,7 +302,7 @@ impl AttestPipeline {
                             media_type: BUNDLE_V03_MEDIA_TYPE,
                             artifact_type: SIGSTORE_BUNDLE_V03,
                         };
-                        let (referrer_digest, _descriptor) = Self::push_referrer(
+                        let (referrer_digest, _descriptor) = push_referrer(
                             transport,
                             &write_image,
                             &subject_digest,
@@ -384,7 +367,7 @@ impl AttestPipeline {
                 };
                 let payload_digest = payload.digest.clone();
                 // No annotations: the `dev.sigstore.bundle.*` keys would make an unsigned document look signed.
-                let (referrer_digest, _descriptor) = Self::push_referrer(
+                let (referrer_digest, _descriptor) = push_referrer(
                     transport,
                     &write_image,
                     &subject_digest,
@@ -412,49 +395,6 @@ impl AttestPipeline {
                 })
             }
         }
-    }
-
-    /// Push the referrer's blobs, then its manifest, and return the manifest's digest and descriptor.
-    ///
-    /// Both blobs go first: a spec-strict registry (zot) rejects the manifest with `MANIFEST_INVALID` otherwise.
-    async fn push_referrer(
-        transport: &dyn OciTransport,
-        write_image: &native::Reference,
-        subject_digest: &Digest,
-        subject: Descriptor,
-        payload: ReferrerPayload,
-        annotations: Option<BTreeMap<String, String>>,
-        support: ReferrersSupport,
-    ) -> Result<(Digest, Descriptor), SignErrorKind> {
-        let no_progress: std::sync::Arc<dyn Fn(u64) + Send + Sync> = std::sync::Arc::new(|_| ());
-        let empty_config_digest =
-            Digest::try_from(EMPTY_CONFIG_DIGEST).map_err(|e| SignErrorKind::Internal(Box::new(e)))?;
-        transport
-            .push_blob(
-                write_image,
-                EMPTY_CONFIG_PAYLOAD.to_vec(),
-                &empty_config_digest,
-                no_progress.clone(),
-            )
-            .await
-            .map_err(map_client_error)?;
-        let payload_descriptor = Descriptor {
-            media_type: payload.media_type.to_string(),
-            digest: payload.digest.to_string(),
-            size: payload.bytes.len() as i64,
-            ..Descriptor::default()
-        };
-        transport
-            .push_blob(write_image, payload.bytes, &payload.digest, no_progress)
-            .await
-            .map_err(map_client_error)?;
-
-        let manifest = ReferrerManifest::build(subject, payload.artifact_type, payload_descriptor, annotations);
-        let manifest_bytes = manifest
-            .to_canonical_json()
-            .map_err(|error| SignErrorKind::Internal(Box::new(error)))?;
-        // `write_image` must be the canonical host: an attestation written to a mirror is never seen by verifiers.
-        attach_referrer(transport, write_image, subject_digest, &manifest_bytes, support).await
     }
 
     // Share `sign::referrers` (`adr_oci_referrers_signing_v1.md` § Amendment 10): a private copy of
