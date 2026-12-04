@@ -205,8 +205,7 @@ async fn stage_layers(
                 if !ocx_util::fs::path_exists_lossy(&layer_content).await {
                     let layer_path = fs.layers.path(registry, &digest);
                     let temp_extract = layer_path.with_extension("_extract_tmp");
-                    extract_archive_to_temp(path, &temp_extract, &digest).await?;
-                    super::layer_staging::finalize_layer_dir(fs, registry, &digest, &temp_extract).await?;
+                    extract_archive_to_temp(fs, registry, path, &temp_extract, &digest).await?;
                 }
 
                 descriptors.push(layer_descriptor(media_type.to_string(), &digest, size, layout));
@@ -406,11 +405,13 @@ async fn pull_digest_layer_to_temp(
     Ok(blob_size)
 }
 
-/// Extract `src` into `temp_extract/content/` and write its digest file; the caller does the rename.
+/// Extract `src` into `temp_extract/content/`, then sign, mark and publish it into `layers/` like a pulled layer.
 ///
 /// Verbatim (`strip_components: 0`): assemble applies the strip, so stripping here corrupts the shared
 /// layer store on blob reuse and double-strips.
 async fn extract_archive_to_temp(
+    fs: &file_structure::FileStructure,
+    registry: &str,
     src: &std::path::Path,
     temp_extract: &std::path::Path,
     digest: &ocx_oci::Digest,
@@ -428,11 +429,7 @@ async fn extract_archive_to_temp(
         .await
         .map_err(|error| PackageErrorKind::Internal(error.into()))?;
 
-    file_structure::write_digest_file(&temp_extract.join(file_structure::DIGEST_FILENAME), digest)
-        .await
-        .map_err(|error| PackageErrorKind::Internal(error.into()))?;
-
-    Ok(())
+    super::layer_staging::finish_layer(fs, registry, digest, temp_extract).await
 }
 
 /// Write `bytes` into `blobs/{registry}/{digest}/data`, skipping an existing blob and coalescing
@@ -602,18 +599,16 @@ mod tests {
         let archive_path = dir.path().join("bundle.tar.gz");
         std::fs::write(&archive_path, &archive_bytes).unwrap();
 
-        let temp_extract = dir.path().join("temp-extract");
-        std::fs::create_dir_all(&temp_extract).unwrap();
-
-        // The digest is only written to the CAS-recovery marker; any valid
-        // sha256 works — extraction never consults it.
+        let fs = FileStructure::with_root(dir.path().join("home"));
+        let registry = "test.example";
         let digest = ocx_oci::Digest::Sha256("a".repeat(64));
+        let temp_extract = fs.layers.path(registry, &digest).with_extension("_extract_tmp");
 
-        super::extract_archive_to_temp(&archive_path, &temp_extract, &digest)
+        super::extract_archive_to_temp(&fs, registry, &archive_path, &temp_extract, &digest)
             .await
             .expect("extract_archive_to_temp must succeed");
 
-        let content = temp_extract.join("content");
+        let content = fs.layers.content(registry, &digest);
         // Verbatim: the leading directory is preserved (no strip on the local path).
         assert!(
             content.join("topdir/bin/tool").is_file(),
@@ -628,6 +623,77 @@ mod tests {
             std::fs::read(content.join("topdir/bin/tool")).unwrap(),
             b"tool bytes\n",
             "extracted file contents must be intact"
+        );
+    }
+
+    // Regression: a local `--file` layer went into the shared layer store unsigned, so an
+    // unsigned Mach-O in it was killed on Apple Silicon. macOS-only: signing is a no-op elsewhere.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "test-only: builds and inspects a Mach-O fixture with the system toolchain"
+    )]
+    async fn extract_archive_to_temp_codesigns_local_layer() {
+        use std::process::Command;
+
+        let env = ocx_env::overrides::lock();
+        env.remove(&ocx_env::OCX_NO_CODESIGN);
+
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("tool.c");
+        std::fs::write(&src, "int main(void) { return 0; }\n").unwrap();
+        let binary = dir.path().join("tool");
+        assert!(
+            Command::new("cc")
+                .arg(&src)
+                .arg("-o")
+                .arg(&binary)
+                .status()
+                .unwrap()
+                .success()
+        );
+        // `ld` ad-hoc signs on Apple Silicon; strip so signing is observable.
+        assert!(
+            Command::new("codesign")
+                .args(["--remove-signature"])
+                .arg(&binary)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let verifies = |path: &std::path::Path| {
+            Command::new("codesign")
+                .arg("--verify")
+                .arg(path)
+                .status()
+                .unwrap()
+                .success()
+        };
+        assert!(!verifies(&binary), "fixture must start unsigned");
+
+        let archive_path = dir.path().join("bundle.tar.gz");
+        {
+            let encoder = flate2::write::GzEncoder::new(
+                std::fs::File::create(&archive_path).unwrap(),
+                flate2::Compression::default(),
+            );
+            let mut builder = tar::Builder::new(encoder);
+            builder.append_path_with_name(&binary, "bin/tool").unwrap();
+            builder.into_inner().unwrap().finish().unwrap();
+        }
+
+        let fs = FileStructure::with_root(dir.path().join("home"));
+        let registry = "test.example";
+        let digest = ocx_oci::Digest::Sha256("b".repeat(64));
+        let temp_extract = fs.layers.path(registry, &digest).with_extension("_extract_tmp");
+        super::extract_archive_to_temp(&fs, registry, &archive_path, &temp_extract, &digest)
+            .await
+            .unwrap();
+
+        assert!(
+            verifies(&fs.layers.content(registry, &digest).join("bin/tool")),
+            "a local layer's Mach-O must be signed in the layer store"
         );
     }
 

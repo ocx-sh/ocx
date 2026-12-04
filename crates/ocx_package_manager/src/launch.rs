@@ -785,6 +785,10 @@ mod firewall_tests {
         ),
         ("ocx_package/src/bin_scan.rs", "test-only `cc` building ELF fixtures"),
         (
+            "ocx_package_manager/src/tasks/pull_local.rs",
+            "test-only `cc` and `codesign` building a Mach-O fixture",
+        ),
+        (
             "ocx_shim/src/direct.rs",
             "the direct launcher builds the child's environment itself; it has no ocx_env edge (size budget)",
         ),
