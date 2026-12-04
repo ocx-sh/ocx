@@ -772,6 +772,26 @@ mod tests {
         );
     }
 
+    /// A candidate that cannot be inspected for a reason other than "not found" is an error naming it, not a shorter list.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_launcher_dirs_refuse_a_candidate_that_cannot_be_inspected() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let file_structure = ocx_store::file_structure::FileStructure::with_root(home.path().to_path_buf());
+        let bin = file_structure.shims.shim_dir(&pinned()).bin();
+        let shim_dir = bin.parent().expect("bin has a parent");
+        std::fs::create_dir_all(shim_dir.parent().expect("shim dir has a parent")).expect("seed parents");
+        // A file where the shim directory belongs: `metadata(<file>/bin)` fails with "not a directory".
+        std::fs::write(shim_dir, b"x").expect("seed file");
+        let error = existing_launcher_dirs(&file_structure, &pinned())
+            .await
+            .expect_err("an uninspectable candidate must not shorten the list");
+        assert!(
+            format!("{error:#}").contains("inspecting"),
+            "the error names the step: {error:#}"
+        );
+    }
+
     // ── C-006: the four-tier `lazy-report` ladder ────────────────────────────
     //
     // Every row below expects `Progress`, which is never the ladder's floor,

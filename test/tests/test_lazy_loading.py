@@ -1876,6 +1876,9 @@ def test_a_declared_name_the_package_lacks_ends_when_started_through_an_older_tr
     project = _lazy_project(ocx, tmp_path, _toolchain_lazy(pkg, binding="ghost"))
     generation, launcher_dir, identifier = _publish_deferred_tree_named(ocx, project, pkg, "ghost")
     old_bin = _seed_older_release_tree(ocx, generation, launcher_dir, identifier, ["ghost"])
+    # The strip compares `PATH` segments exactly. A spelling that is not canonical (macOS `/var` for `/private/var`)
+    # would leave the segment in place, and the containment check would end the run with the same exit and text.
+    assert old_bin == old_bin.resolve(), f"{old_bin} is not canonical, so this case would not exercise the PATH strip"
 
     result = _run_in_its_own_process_group(
         [str(old_bin / "ghost")],

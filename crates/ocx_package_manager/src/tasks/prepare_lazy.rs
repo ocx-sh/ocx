@@ -482,6 +482,36 @@ mod tests {
         }
     }
 
+    /// A dependency edge links the manifest it names, though no closure node carries that digest: an index dependency
+    /// names the image index, not the platform manifest the node resolved to.
+    #[tokio::test]
+    async fn link_closure_config_blobs_links_the_manifest_a_dependency_edge_names() {
+        let tempdir = tempfile::tempdir().unwrap();
+        let file_structure = FileStructure::with_root(tempdir.path().to_path_buf());
+        let staged = shim_dir_at(tempdir.path().join("staged"));
+
+        let edge_target = pinned("ns/zlib", "9");
+        let mut root = node_with_config_digest(pinned("ns/cmake", "a"), digest_from("1"), true);
+        root.dependencies.push(crate::tasks::common::ClosureEdge {
+            identifier: edge_target.clone(),
+            visibility: ocx_package::metadata::visibility::Visibility::PUBLIC,
+            name: ocx_package::metadata::dependency::DependencyName::try_from("zlib").unwrap(),
+        });
+
+        link_closure_config_blobs(&file_structure, &staged, &[root])
+            .await
+            .expect("config blobs are ref-linked");
+
+        let digest = edge_target.digest();
+        let link = staged
+            .refs_blobs_dir()
+            .join(ocx_store::file_structure::cas_ref_name(&digest));
+        assert_eq!(
+            std::fs::read_link(&link).expect("the edge's manifest is forward-referenced"),
+            file_structure.blobs.data("example.com", &digest),
+        );
+    }
+
     // ── all-or-nothing publication under `deferred/<G>/` ────────────────────────────
 
     fn generation() -> Option<ocx_store::launcher_generation::LauncherGeneration> {

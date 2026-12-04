@@ -177,22 +177,48 @@ _BUILD_WAIT = 1500  # seconds a waiter gives the builder: a cold toolchain insta
 _BUILD_STALE = 1200  # a lock file older than this belongs to a builder that died
 
 
-def _wait_for_exclusive_build(root: Path, exe: Path) -> bool:
-    """Take ``root/build.lock`` (exclusive create); ``False`` when ``exe`` appeared while waiting."""
+def _take_over_stale(lock: Path) -> None:
+    """Remove ``lock`` if it is stale; of several waiters that all saw it stale, only one gets to."""
+    private = lock.with_name(f"{lock.name}.{os.getpid()}.stale")
+    try:
+        os.rename(lock, private)  # one rename of a given file succeeds; the others find it gone
+    except OSError:
+        return
+    if time.time() - private.stat().st_mtime > _BUILD_STALE:
+        private.unlink()
+        return
+    # A fresh lock another waiter created in between: put it back (a link never replaces) and keep waiting.
+    with contextlib.suppress(OSError):
+        os.link(private, lock)
+    private.unlink(missing_ok=True)
+
+
+def _wait_for_exclusive_build(root: Path, exe: Path) -> str | None:
+    """Take ``root/build.lock`` (exclusive create) and return its owner token; ``None`` when ``exe`` appeared while waiting."""
     lock = root / "build.lock"
+    token = f"{os.getpid()}-{time.time_ns()}"
     deadline = time.monotonic() + _BUILD_WAIT
     while not exe.is_file():
         try:
-            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            return True
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(token)
+            return token
         except FileExistsError:
             with contextlib.suppress(OSError):
                 if time.time() - lock.stat().st_mtime > _BUILD_STALE:
-                    lock.unlink()
+                    _take_over_stale(lock)
                     continue
         assert time.monotonic() < deadline, f"another process holds {lock} and never published {exe}"
         time.sleep(0.5)
-    return False
+    return None
+
+
+def _release_build_lock(lock: Path, token: str) -> None:
+    """Remove ``lock`` only if it is still ours: a waiter may have taken over a lock it judged stale."""
+    with contextlib.suppress(OSError):
+        if lock.read_text(encoding="utf-8") == token:
+            lock.unlink()
 
 
 def build_recorder() -> Path:
@@ -214,7 +240,8 @@ def build_recorder() -> Path:
     if exe.is_file():
         return exe
     root.mkdir(parents=True, exist_ok=True)
-    if not _wait_for_exclusive_build(root, exe):
+    token = _wait_for_exclusive_build(root, exe)
+    if token is None:
         return exe
     source = root / f"recorder-{os.getpid()}.rs"
     staged = root / f"recorder-{os.getpid()}.exe.tmp"
@@ -235,7 +262,7 @@ def build_recorder() -> Path:
     finally:
         source.unlink(missing_ok=True)
         staged.unlink(missing_ok=True)
-        (root / "build.lock").unlink(missing_ok=True)
+        _release_build_lock(root / "build.lock", token)
 
 
 def recorder_copy(recorder: Path, directory: Path, name: str = "ocx.exe") -> tuple[Path, Path]:

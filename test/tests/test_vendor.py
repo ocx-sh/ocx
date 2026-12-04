@@ -150,7 +150,9 @@ def _snapshot(root: Path) -> dict[str, bytes | None]:
                 # Windows refuses to open a reparse point whose target is gone; the node's presence is still compared.
                 if sys.platform != "win32":
                     raise
-                nodes[rel] = b"<unreadable>"
+                # Size and mtime keep a changed file from comparing equal to itself while it stays locked.
+                stat = path.lstat()
+                nodes[rel] = f"<unreadable {stat.st_size} {stat.st_mtime_ns}>".encode()
     return nodes
 
 

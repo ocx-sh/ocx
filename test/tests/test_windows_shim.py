@@ -66,9 +66,7 @@ pytestmark = pytest.mark.skipif(
 def _find_shim_binary() -> Path | None:
     """Locate the compiled `ocx-shim` executable.
 
-    Built by `cargo build -p ocx_shim` (Phase 4). Returned `None` (→ skip)
-    until it exists, so this file is green-by-skip pre-implementation and a
-    live gate afterwards.
+    Built by `cargo build -p ocx_shim`; `None` when no build is found.
     """
     repo_root = Path(__file__).resolve().parents[2]
     candidates = [
@@ -156,12 +154,15 @@ def _recorded(pin: Path) -> list[dict]:
 def shim_entrypoint(tmp_path: Path) -> dict:
     """A built, registry-independent shim entrypoint ready to invoke.
 
-    Skips (not fails) until `ocx-shim` is built so the suite is green on a
-    fresh tree and a live gate once Phase 4 lands.
+    Skips on a developer tree without a built `ocx-shim`. Under CI it fails: a
+    leg that never sets `OCX_SHIM_BINARY` would otherwise skip the whole module
+    and stay green.
     """
     shim_bin = _find_shim_binary()
     if shim_bin is None:
-        pytest.skip("ocx-shim binary not built yet (Phase 4 deliverable)")
+        if os.environ.get("CI"):
+            pytest.fail("no ocx-shim binary: set OCX_SHIM_BINARY, or a CI leg skips this whole module green")
+        pytest.skip("ocx-shim binary not built")
     ocx_home = tmp_path / "ocx_home"
     pkg_root = _make_fake_pkg_root(ocx_home)
     ep_dir = pkg_root / "launchers" / "0123456789abcdef"
