@@ -117,7 +117,7 @@ impl PackageManager {
         options: InspectOptions,
     ) -> Result<InspectResult, PackageErrorKind> {
         // Read-only view, or inspect grows the local index, which GC never reclaims; use `mgr`, never `self`.
-        let mgr = self.read_only_view();
+        let mgr = self.read_only_view().with_reported_chain_sizes();
 
         if options.resolve {
             return resolve_with_closure(&mgr, package, platform, options.closure).await;

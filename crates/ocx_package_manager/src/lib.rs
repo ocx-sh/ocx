@@ -556,6 +556,9 @@ pub struct PackageManager {
     activity: Option<activity::ActivityLog>,
     /// Blob directories and cache the CLI attached to the client and the index; empty by default.
     blob_lookup: std::sync::Arc<ocx_oci::blob_lookup::BlobLookup>,
+    /// Whether `resolve` may ask the index for a chain manifest's size when the home holds no blob; only a
+    /// report that prints sizes (`inspect`, vendor) sets it, so an install or exec makes no extra request.
+    reports_chain_sizes: bool,
 }
 
 impl PackageManager {
@@ -584,7 +587,15 @@ impl PackageManager {
             auto_verify: None,
             activity: None,
             blob_lookup: std::sync::Arc::default(),
+            reports_chain_sizes: false,
         }
+    }
+
+    /// Let `resolve` fill a chain size from the index when the home holds no blob, for a report that prints it.
+    #[must_use]
+    pub fn with_reported_chain_sizes(mut self) -> Self {
+        self.reports_chain_sizes = true;
+        self
     }
 
     /// Replace the resolution index, for a run whose chain differs from the context's (a skipped catalog check).
@@ -967,6 +978,7 @@ impl PackageManager {
             auto_verify: self.auto_verify.clone(),
             activity: self.activity.clone(),
             blob_lookup: self.blob_lookup.clone(),
+            reports_chain_sizes: self.reports_chain_sizes,
         }
     }
 
