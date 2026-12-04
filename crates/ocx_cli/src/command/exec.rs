@@ -20,8 +20,9 @@ use ocx_package::metadata::env::apply::reconcile_list_separators;
 /// Each positional accepts an OCI identifier (e.g. `node:20`).
 /// Packages are resolved through the index and auto-installed when missing.
 ///
-/// The command is looked up on the composed `PATH`; a toolchain launcher found there is refused
-/// (exit 65), also under a path that is not UTF-8. On Windows only the extensions of the child's
+/// The command is looked up on the composed `PATH`; one that is found nowhere there exits 65, with no fall-back to
+/// the lookup of the operating system, and a toolchain launcher found there is refused (exit 65), also under a path
+/// that is not UTF-8. On Windows only the extensions of the child's
 /// `PATHEXT` are tried. A name already ending in one is tried as given only. A `PATHEXT` entry
 /// holding `/`, `\`, `:` or `..` is ignored.
 #[derive(Parser)]

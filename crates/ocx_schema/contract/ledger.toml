@@ -383,3 +383,10 @@ subjects = ["SelfSetupData"]
 rule = "B05"
 pointer = "/$defs/SelfSetupStatus/x-ocx-enum/3"
 reason = "the status migrated is gone: setup no longer migrates a profile block written before 0.3.6"
+
+[[break]]
+document = "cli"
+subjects = ["launcher exec"]
+rule = "semantic"
+pointer = "/root/commands/14/commands/0"
+reason = "a command found nowhere on the composed PATH exits 65 (command_not_found) instead of falling back to the operating-system lookup and exiting 1"

@@ -451,7 +451,6 @@ def test_windows_amd64_manifest_equals_golden(
 # Launcher parity helpers: every case runs `l/NAME` and `ocx exec -- NAME`
 # ---------------------------------------------------------------------------
 
-EXIT_FAILURE = 1
 EXIT_DATA = 65
 EXIT_CONFIG = 78
 
@@ -714,15 +713,15 @@ def test_entry_point_naming_a_host_program_finds_it_on_the_caller_path(
     # `sh` is not in the package: removing the caller's `PATH` makes the lookup fail, as under `ocx exec`.
     bare = {"PATH": str(tmp_path)}
     missing_exec, missing_launcher = _both(ocx, project, out, "hostsh", "a", env=bare)
-    # `ocx exec` falls back to the OS lookup and fails to spawn (1); the launcher has no such fallback.
+    # Neither side falls back to the OS lookup: both exit 65.
     assert missing_launcher.returncode == EXIT_DATA, missing_launcher.stderr
-    assert missing_exec.returncode == EXIT_FAILURE, missing_exec.stderr
+    assert missing_exec.returncode == EXIT_DATA, missing_exec.stderr
     # `sh` as its own word: a longer name such as `hostsh` does not satisfy the boundary match.
     assert re.search(r"\bsh\b", missing_launcher.stderr), missing_launcher.stderr
 
 
 @posix_only
-def test_entry_point_command_found_nowhere_exits_65_where_ocx_exec_fails_to_spawn(
+def test_entry_point_command_found_nowhere_exits_65_under_both(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
     pkg = _host_command_package(ocx, unique_repo, tmp_path / "pkg")
@@ -730,7 +729,7 @@ def test_entry_point_command_found_nowhere_exits_65_where_ocx_exec_fails_to_spaw
 
     via_exec, via_launcher = _both(ocx, project, out, "nohost")
 
-    assert via_exec.returncode == EXIT_FAILURE, via_exec.stderr
+    assert via_exec.returncode == EXIT_DATA, via_exec.stderr
     assert via_launcher.returncode == EXIT_DATA, via_launcher.stderr
     assert "ocx-no-such-host-program" in via_launcher.stderr
     assert "ocx-no-such-host-program" in via_exec.stderr

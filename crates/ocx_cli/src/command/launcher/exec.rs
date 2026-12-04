@@ -247,7 +247,7 @@ async fn run_with_env(
     // Resolved once for record and launch, or the record could name the wrong binary. A plain
     // `resolve_command` would let a host copy shadow the package's launcher. No PATHEXT edit: the
     // Windows launcher is a native `<name>.exe`.
-    let executable = process_env.resolve_test_command(command)?;
+    let executable = process_env.resolve_launcher_command(command)?;
 
     // A scratch pkg-root inherits its command's recording exclusion, since no collector can tell this
     // hop from a direct invocation. Placement alone forges the claim, so `required = true` refuses it.

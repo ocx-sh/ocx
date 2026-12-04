@@ -904,6 +904,24 @@ mod tests {
         );
     }
 
+    /// A launcher re-entry never falls back to the operating-system lookup: a bare name no directory provides is
+    /// `NotFound` (exit 65), as the vendored launcher answers it.
+    #[cfg(unix)]
+    #[test]
+    fn resolve_launcher_command_refuses_a_total_miss_instead_of_falling_back() {
+        let package_dir = tempfile::tempdir().unwrap();
+        write_binary(package_dir.path(), "other", 0o755);
+
+        let mut env = Env::clean();
+        env.set("PATH", "");
+        env.apply_entries(&[path_entry("PATH", package_dir.path())]);
+
+        let error = env
+            .resolve_launcher_command("__ocx_absent_tool__")
+            .expect_err("a total miss is an error, never the bare name");
+        assert!(matches!(error, CommandResolutionError::NotFound { .. }), "{error:?}");
+    }
+
     /// C-011 ∧ C-069, Block A: the fall-through is scoped to the **total
     /// miss**, so a trampoline refusal propagates as itself instead of becoming
     /// a bare name.

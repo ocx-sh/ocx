@@ -56,7 +56,7 @@ A launcher is a copy of one fixed binary for the platform. Its record `NAME.laun
 
 The launcher starts a command the way [`ocx exec`][cmd-exec] does. It applies those rows in order on top of the caller's environment, then looks the command up on the resulting `PATH`.
 
-The two differ when the command cannot start. The launcher exits 65, its own code. `ocx exec` falls back to the operating system's lookup and exits 1.
+Both exit 65 (`command_not_found`) when the command cannot be found on that `PATH`. Neither falls back to the lookup of the operating system.
 
 `vendor.launchers` in the manifest is empty for a target platform that has no launcher blob, and no launcher is written. The names stay readable in the report's `closure.surface.interface`.
 

@@ -216,7 +216,7 @@ impl Env {
         pathext_extensions(self.get("PATHEXT").and_then(|v| v.to_str()))
     }
 
-    /// Resolve a command for `ocx * test` / launcher re-entry, package-contributed `PATH` first,
+    /// Resolve a command for `ocx * test`, patch tests and the Starlark host, package-contributed `PATH` first,
     /// or a packaged `tool` lacking the exec bit is tested against the host's `tool` and passes.
     ///
     /// Then [`Self::resolve_command`] with a warning; a total miss falls through to the bare name.
@@ -228,6 +228,32 @@ impl Env {
     /// mapped to the bare name, or `execvp` finds the same trampoline and loops.
     pub fn resolve_test_command(&self, command: impl AsRef<OsStr>) -> Result<PathBuf, CommandResolutionError> {
         let command = command.as_ref();
+        match self.resolve_packaged_first(command) {
+            // This function performs the fallback, so it owns the warning, or the line vanishes.
+            Err(CommandResolutionError::NotFound { .. }) => {
+                log::warn!(
+                    "Could not resolve {:?} via PATH, falling back to OS lookup.",
+                    command.to_string_lossy()
+                );
+                Ok(PathBuf::from(command))
+            }
+            other => other,
+        }
+    }
+
+    /// Resolve the command a launcher re-entry starts: the package-contributed `PATH` first, then
+    /// [`Self::resolve_command`], with no fallback to the operating-system lookup.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::resolve_test_command`], plus [`CommandResolutionError::NotFound`] (exit 65) for a
+    /// bare name no directory provides, as the vendored launcher answers it.
+    pub fn resolve_launcher_command(&self, command: impl AsRef<OsStr>) -> Result<PathBuf, CommandResolutionError> {
+        self.resolve_packaged_first(command.as_ref())
+    }
+
+    /// The package-first lookup both public callers share; a total miss is [`CommandResolutionError::NotFound`].
+    fn resolve_packaged_first(&self, command: &OsStr) -> Result<PathBuf, CommandResolutionError> {
         if command_is_path(command) {
             return self.resolve_command(command);
         }
@@ -290,19 +316,8 @@ impl Env {
 
         // ponytail: warn, not error; strict upgrade swaps the total-miss arm for Err(OutsidePackage).
         // Four production callers need the fall-through (`bare_name_does_not_anchor_on_cwd` panics without it).
-        let found = match self.resolve_command(command) {
-            Ok(found) => found,
-            // This function performs the fallback, so it owns the warning, or the line vanishes.
-            Err(CommandResolutionError::NotFound { .. }) => {
-                log::warn!(
-                    "Could not resolve {:?} via PATH, falling back to OS lookup.",
-                    command.to_string_lossy()
-                );
-                return Ok(PathBuf::from(command));
-            }
-            // Never a blanket fallback: `execvp` would find the same trampoline on the ambient `PATH`.
-            Err(error) => return Err(error),
-        };
+        // Never a blanket fallback: `execvp` would find the same trampoline on the ambient `PATH`.
+        let found = self.resolve_command(command)?;
         // `{:?}`: the values are untrusted, and a raw newline forges a log line (CWE-117).
         let searched: Vec<PathBuf> = std::env::split_paths(&self.package_path)
             .filter(|dir| !dir.as_os_str().is_empty())

@@ -50,7 +50,7 @@ pub const COMMANDS: &[(&str, u32)] = &[
     ("index update", 1),
     ("init", 1),
     ("inspect", 1),
-    ("launcher exec", 1),
+    ("launcher exec", 2),
     ("launcher shim", 1),
     ("lock", 1),
     ("login", 1),
