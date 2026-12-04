@@ -4,7 +4,7 @@
 //! ocx's one boolean vocabulary, and the refusal it raises.
 
 /// Every spelling a refusal offers; `on`/`off` parse but stay unlisted so the user-facing text is unchanged.
-pub const POSSIBLE: &str = "1, y, yes, true, 0, n, no, false";
+const POSSIBLE: &str = "1, y, yes, true, 0, n, no, false";
 
 /// A value that is not one of ocx's boolean spellings.
 #[derive(Debug, Clone, PartialEq, Eq, ocx_exit::Classify)]
