@@ -390,3 +390,17 @@ subjects = ["launcher exec"]
 rule = "semantic"
 pointer = "/root/commands/14/commands/0"
 reason = "a command found nowhere on the composed PATH exits 65 (command_not_found) instead of falling back to the operating-system lookup and exiting 1"
+
+[[break]]
+document = "cli"
+subjects = ["exec"]
+rule = "semantic"
+pointer = "/root/commands/19"
+reason = "a path naming no file exits 65 (command_not_found) instead of being handed to the operating system and exiting 1"
+
+[[break]]
+document = "cli"
+subjects = ["package exec"]
+rule = "semantic"
+pointer = "/root/commands/15/commands/24"
+reason = "a path naming no file exits 65 (command_not_found) instead of being handed to the operating system and exiting 1"

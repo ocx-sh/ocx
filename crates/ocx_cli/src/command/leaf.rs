@@ -209,7 +209,7 @@ impl Leaf {
             Self::DirenvExport => (1, &[ShellStream]),
             Self::DirenvInit => (1, &[Empty]),
             Self::Env => (1, const { &[OutputMode::report::<data::env::EnvVars>(), ShellStream] }),
-            Self::Exec => (1, &[Passthrough]),
+            Self::Exec => (2, &[Passthrough]),
             Self::Export => (1, const { &[OutputMode::report::<data::export::ExportReport>()] }),
             Self::Import => (1, const { &[OutputMode::report::<data::import::ImportReport>()] }),
             Self::Shell => (1, &[Passthrough]),
@@ -299,7 +299,7 @@ impl Leaf {
             Self::PackageDescriptionPush => (1, &[Empty]),
             Self::PackageDeselect => (1, const { &[OutputMode::report::<data::removed::Removed>()] }),
             Self::PackageEnv => (1, const { &[OutputMode::report::<data::env::EnvVars>(), ShellStream] }),
-            Self::PackageExec => (1, &[Passthrough]),
+            Self::PackageExec => (2, &[Passthrough]),
             Self::PackageExport => (1, const { &[OutputMode::report::<data::export::ExportReport>()] }),
             Self::PackageImport => (1, const { &[OutputMode::report::<data::import::ImportReport>()] }),
             Self::PackageInspect => (

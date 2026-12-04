@@ -766,9 +766,11 @@ mod tests {
         env.apply_entries(&[path_entry("PATH", package_dir.path())]);
 
         for name in [shipped.to_str().unwrap(), "./tool", "..", "a/b"] {
+            // A path naming no file is a `resolve_command` miss; the test fall-through hands it back as given.
+            let expected = env.resolve_command(name).unwrap_or_else(|_| PathBuf::from(name));
             assert_eq!(
                 env.resolve_test_command(name).unwrap(),
-                env.resolve_command(name).unwrap(),
+                expected,
                 "path-bearing '{name}' must delegate unchanged"
             );
         }
@@ -920,6 +922,25 @@ mod tests {
             .resolve_launcher_command("__ocx_absent_tool__")
             .expect_err("a total miss is an error, never the bare name");
         assert!(matches!(error, CommandResolutionError::NotFound { .. }), "{error:?}");
+    }
+
+    /// A path-bearing command naming no file is `NotFound` too (exit 65), while an existing file is returned as
+    /// given so the start names an exec-bit failure.
+    #[cfg(unix)]
+    #[test]
+    fn resolve_launcher_command_refuses_a_path_naming_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::clean();
+
+        let missing = dir.path().join("no/such/cmd");
+        let error = env
+            .resolve_launcher_command(&missing)
+            .expect_err("a missing path is an error, never the path back");
+        assert!(matches!(error, CommandResolutionError::NotFound { .. }), "{error:?}");
+
+        let plain = dir.path().join("plain");
+        std::fs::write(&plain, "x").unwrap();
+        assert_eq!(env.resolve_launcher_command(&plain).unwrap(), plain);
     }
 
     /// C-011 ∧ C-069, Block A: the fall-through is scoped to the **total
