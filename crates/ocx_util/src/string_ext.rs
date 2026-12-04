@@ -18,6 +18,24 @@ pub fn is_hex(text: &str, len: usize) -> bool {
     text.len() == len && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// True for a character that can hijack or hide text on an operator's terminal: `Cc` controls plus
+/// the `Cf` characters `char::is_control` misses (bidi controls reorder glyphs, zero-width ones and
+/// the BOM render as nothing, U+2060..U+2064 are invisible joiners/operators).
+///
+/// The one predicate behind every terminal sanitizer; each caller picks its own output form.
+pub fn is_terminal_hazard(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+}
+
 static SLUG_TRANSFORM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-zA-Z0-9]").expect("Invalid slug regex!"));
 
 static RELAXED_SLUG_TRANSFORM: LazyLock<Regex> =
@@ -36,6 +54,18 @@ impl<T: AsRef<str>> StringExt for T {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_hazard_covers_union_and_spares_text() {
+        for c in [
+            '\u{1b}', '\u{061c}', '\u{200b}', '\u{202e}', '\u{2060}', '\u{2064}', '\u{2066}', '\u{feff}',
+        ] {
+            assert!(is_terminal_hazard(c), "{c:?}");
+        }
+        for c in ['a', '/', ':', '\u{e9}', '\u{2065}', '\u{2070}'] {
+            assert!(!is_terminal_hazard(c), "{c:?}");
+        }
+    }
 
     #[test]
     fn hex_helpers_require_exact_length_and_case() {

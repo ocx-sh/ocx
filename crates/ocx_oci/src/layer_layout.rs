@@ -62,7 +62,7 @@ const MAX_ECHOED_ANNOTATION_CHARS: usize = 32;
 /// Strips control characters and truncates, or a third-party manifest injects lines into logs (CWE-117).
 fn sanitize_annotation_value(raw: &str) -> String {
     raw.chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| !ocx_util::string_ext::is_terminal_hazard(*c))
         .take(MAX_ECHOED_ANNOTATION_CHARS)
         .collect()
 }
@@ -193,6 +193,16 @@ mod tests {
             echoed.chars().count() <= MAX_ECHOED_ANNOTATION_CHARS,
             "the echoed value must be truncated, got {echoed:?}"
         );
+    }
+
+    /// The old filter dropped `Cc` only, so a U+202E bidi override survived into the message.
+    #[test]
+    fn resolve_bad_strip_drops_bidi_and_zero_width() {
+        let map = annotations(&[(LAYER_STRIP_COMPONENTS, "a\u{202e}b\u{200b}c\u{2060}")]);
+        let LayerLayoutError::BadStrip(echoed) = resolve_layer_placement(Some(&map), None).unwrap_err() else {
+            panic!("a non-numeric strip annotation must be BadStrip");
+        };
+        assert_eq!(echoed, "abc");
     }
 
     // ── to_annotations (U18, U19) — GREEN (implemented in the stub) ──────────

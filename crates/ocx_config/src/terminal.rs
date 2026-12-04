@@ -11,31 +11,31 @@ use std::borrow::Cow;
 /// sequence in it would be executed by the terminal that shows the warning, or a bidi override would
 /// reorder the text around it.
 pub(crate) fn escape_for_terminal(raw: &str) -> Cow<'_, str> {
-    if !raw.chars().any(needs_escape) {
+    if !raw.chars().any(ocx_util::string_ext::is_terminal_hazard) {
         return Cow::Borrowed(raw);
     }
     Cow::Owned(
         raw.chars()
             .flat_map(|c| {
-                let escaped = needs_escape(c).then(|| c.escape_unicode());
-                escaped.into_iter().flatten().chain((!needs_escape(c)).then_some(c))
+                let escaped = ocx_util::string_ext::is_terminal_hazard(c).then(|| c.escape_unicode());
+                escaped
+                    .into_iter()
+                    .flatten()
+                    .chain((!ocx_util::string_ext::is_terminal_hazard(c)).then_some(c))
             })
             .collect(),
     )
 }
 
-/// `Cc` plus the `Cf` characters that reorder or hide text: bidi controls, zero-width and the BOM.
-fn needs_escape(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
-        )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arabic_letter_mark_is_escaped() {
+        // The old config set skipped U+061C.
+        assert_eq!(escape_for_terminal("a\u{061C}b"), "a\\u{61c}b");
+    }
 
     #[test]
     fn plain_text_is_borrowed_and_controls_are_escaped() {
