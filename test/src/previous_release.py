@@ -34,8 +34,8 @@ class LookupFailure(Exception):
     """The toolchain lookup ran and failed; the message carries why."""
 
 
-def toolchain_binary(name: str = _NAME) -> Path | None:
-    """The executable `name` (default `ocx`) the project toolchain's `test` group composes onto `PATH`, or None.
+def toolchain_binary(name: str = _NAME, group: str = GROUP) -> Path | None:
+    """The executable `name` (default `ocx`) the project toolchain's `group` (default `test`) composes onto `PATH`, or None.
 
     Asked of the ocx under test, as the cosign fixture asks for its pinned tool:
     `ocx env` materialises the locked package on a miss, and a failure to do so
@@ -44,7 +44,7 @@ def toolchain_binary(name: str = _NAME) -> Path | None:
     ocx = os.environ.get("OCX_COMMAND") or str(_PROJECT / "test" / "bin" / "ocx")
     try:
         result = subprocess.run(
-            [ocx, "--format", "json", "--project", str(_PROJECT / "ocx.toml"), "env", "-g", GROUP],
+            [ocx, "--format", "json", "--project", str(_PROJECT / "ocx.toml"), "env", "-g", group],
             capture_output=True,
             text=True,
             stdin=subprocess.DEVNULL,
@@ -52,15 +52,15 @@ def toolchain_binary(name: str = _NAME) -> Path | None:
             check=False,
         )
     except subprocess.TimeoutExpired as exc:
-        raise LookupFailure(f"`ocx env -g {GROUP}` timed out after {_LOOKUP_TIMEOUT_SECONDS}s") from exc
+        raise LookupFailure(f"`ocx env -g {group}` timed out after {_LOOKUP_TIMEOUT_SECONDS}s") from exc
     if result.returncode != 0:
         tail = "\n".join(result.stderr.strip().splitlines()[-_STDERR_TAIL_LINES:])
-        raise LookupFailure(f"`ocx env -g {GROUP}` exited {result.returncode}:\n{tail}")
+        raise LookupFailure(f"`ocx env -g {group}` exited {result.returncode}:\n{tail}")
     try:
         report = json.loads(result.stdout)
     except json.JSONDecodeError as exc:
         head = result.stdout.strip()[:_STDOUT_HEAD_CHARS]
-        raise LookupFailure(f"`ocx env -g {GROUP}` printed output that is not JSON:\n{head}") from exc
+        raise LookupFailure(f"`ocx env -g {group}` printed output that is not JSON:\n{head}") from exc
     for entry in report.get("items") or []:
         if entry.get("kind") == "path":
             candidate = Path(entry["value"]) / name

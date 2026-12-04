@@ -29,6 +29,8 @@ actionlint = "ocx.sh/actionlint/actionlint:1.7.12"
 zot = "ocx.sh/project-zot/zot:2.1.21"
 ocx-previous = "ocx.sh/ocx/cli:0.6.6_20261112175442"
 otelcol = "ocx.sh/open-telemetry/otelcol:0.165.0"
+nu = "ocx.sh/nushell/nushell:0.117.0_20261110"
+pwsh = "ocx.sh/powershell/powershell:7.7.0"
 
 [group.build.tools]
 

@@ -1,9 +1,9 @@
 [metadata]
 lock_version = 3
 declaration_hash_version = 1
-declaration_hash = "sha256:a75f50132df4bdf80e1861cbe0f5ce8d553c84fdd638e241b2852e980024e7e0"
+declaration_hash = "sha256:846fdd7b8424039ad97a69154cf1fc07eed73fd3dadbb40833ad098f4f674055"
 generated_by = "ocx 0.6.5"
-generated_at = "2026-12-02T17:40:49Z"
+generated_at = "2026-12-04T03:38:24Z"
 
 [[tool]]
 name = "actionlint"
@@ -302,6 +302,19 @@ repository = "ocx.sh/git-cliff/git-cliff"
 "windows/arm64" = "sha256:638241beeb14fea7ccf60a8878a2b37b4a2774b609bbefa2b5ad0053e2693a69"
 
 [[tool]]
+name = "nu"
+group = "test"
+repository = "ocx.sh/nushell/nushell"
+
+[tool.platforms]
+"darwin/amd64" = "sha256:fb282f110bf7723d8363754ad723928f2d68e510537ae0184e613932d45d0ae8"
+"darwin/arm64" = "sha256:7d4bd86d86b7fdb647db58a98005852b7e2a3001fdd7d943fe0212a6149ad0c7"
+"linux/amd64" = "sha256:5c018544da336d6a06d96082b0ac2633a2d16ab8b6416b4c2b5e90d3afa786f2"
+"linux/arm64" = "sha256:db07fa13b6fdeb102fcaa16c99424626e16fe86383d857cd9f56256eefa543fc"
+"windows/amd64" = "sha256:e4c12d3a8316e2999124fe997fe35cb3d2a2c47fc08ef017dfbf1b17303b377a"
+"windows/arm64" = "sha256:c593a929d82ba57220487f7930f1acccd9a804bbd317316c9d8147ac7e8a5dd1"
+
+[[tool]]
 name = "ocx-previous"
 group = "test"
 repository = "ocx.sh/ocx/cli"
@@ -326,6 +339,19 @@ repository = "ocx.sh/open-telemetry/otelcol"
 "linux/arm64" = "sha256:63a06d02a882b88494d159ecae949959a950e787c744da34187f2aabd2226b1f"
 "windows/amd64" = "sha256:18a95a3d1fddae6e1688250e638bee0b91070707d6605d0d6e3b242f4f1688c8"
 "windows/arm64" = "sha256:1913929a4099f667a830d5ea072337dd728390bd862fbfbe0879f1e25f8f30f9"
+
+[[tool]]
+name = "pwsh"
+group = "test"
+repository = "ocx.sh/powershell/powershell"
+
+[tool.platforms]
+"darwin/amd64" = "sha256:1b350fab0473dabcaad5ae48c2593552c794fec928273c69c02dd1a4c3ed6f17"
+"darwin/arm64" = "sha256:4b9d61ad2d56c8da8688dea6325769482ccecda08f277b6e8d0722c297eb3f95"
+"linux/amd64+libc.glibc" = "sha256:2c3904c9d013b66932de2f48ae472289ecc366690f4aea84723a05ca7546159b"
+"linux/arm64+libc.glibc" = "sha256:26948f01a87506bb2b9771907c17c639b9c8653b0e15b26bc99e78e0ef9f79cc"
+"windows/amd64" = "sha256:b0b6a70e81819bec79431bae75fb8c725926218df5e35d26c3efe032ca337abf"
+"windows/arm64" = "sha256:f56f38dd7935ab0eaf09393c51156a08201257ac2ffee9191a7fcd161fe7a90f"
 
 [[tool]]
 name = "zot"
