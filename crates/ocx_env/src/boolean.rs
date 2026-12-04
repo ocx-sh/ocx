@@ -4,22 +4,33 @@
 //! ocx's one boolean vocabulary, and the refusal it raises.
 
 /// Every spelling a refusal offers; `on`/`off` parse but stay unlisted so the user-facing text is unchanged.
-pub(crate) const POSSIBLE: &str = "1, y, yes, true, 0, n, no, false";
+pub const POSSIBLE: &str = "1, y, yes, true, 0, n, no, false";
 
 /// A value that is not one of ocx's boolean spellings.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, ocx_exit::Classify)]
+#[derive(Debug, Clone, PartialEq, Eq, ocx_exit::Classify)]
 #[exit(
     DataError,
     slug = "invalid_boolean_string",
     summary = "A value is not one of the accepted boolean spellings"
 )]
-#[error("invalid boolean string '{value}', possible values are: {possible}")]
 pub struct BooleanStringError {
     /// The value that failed to parse, as the user spelled it.
     pub value: String,
     /// The advertised spellings.
     pub possible: String,
 }
+
+impl std::fmt::Display for BooleanStringError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "invalid boolean string '{}', possible values are: {}",
+            self.value, self.possible
+        )
+    }
+}
+
+impl std::error::Error for BooleanStringError {}
 
 #[derive(Debug, Clone, Copy)]
 pub enum BooleanString {

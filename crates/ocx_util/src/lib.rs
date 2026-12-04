@@ -11,7 +11,6 @@
 //! ```
 
 pub mod archive;
-pub mod boolean_string;
 pub mod child_process;
 pub mod compression;
 pub mod error;

@@ -93,7 +93,7 @@ impl clap_builder::ValueEnum for ActivateMode {
 /// only the floor may answer for an unset tier.
 pub fn pinned_from_env() -> Option<bool> {
     let value = ocx_env::OCX_TOOLCHAIN_PINNED.get()?;
-    match ocx_util::boolean_string::BooleanString::try_from(value.as_str()) {
+    match ocx_env::BooleanString::try_from(value.as_str()) {
         Ok(boolean) => Some(boolean.into()),
         Err(error) => {
             log::warn!(
