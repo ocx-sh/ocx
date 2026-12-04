@@ -28,7 +28,7 @@ pub struct Select {
 
 impl Select {
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
-        let identifiers = options::Identifier::transform_all(self.packages.clone(), context.default_registry())?;
+        let identifiers = options::Identifier::transform_all(&self.packages, context.default_registry())?;
 
         let platform = conventions::platform_or_default(self.platform.platform.clone());
 

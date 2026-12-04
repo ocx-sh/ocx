@@ -46,7 +46,7 @@ impl Install {
             Some(path) => Some(options::absolute_link(path)?),
             None => None,
         };
-        let oci_packages = options::Identifier::transform_all(self.packages.clone(), context.default_registry())?;
+        let oci_packages = options::Identifier::transform_all(&self.packages, context.default_registry())?;
         log::info!(
             "Installing packages: {}",
             oci_packages

@@ -38,7 +38,7 @@ pub struct PackageExport {
 
 impl PackageExport {
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
-        let packages = options::Identifier::transform_all(self.packages.clone(), context.default_registry())?;
+        let packages = options::Identifier::transform_all(&self.packages, context.default_registry())?;
         options::Identifier::reject_duplicate_references(&packages)?;
         conventions::warn_archive_name_without_flag(context.ui(), &self.output, self.archive);
         let outcome = context

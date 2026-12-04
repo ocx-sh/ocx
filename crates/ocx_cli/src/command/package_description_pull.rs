@@ -40,7 +40,7 @@ pub struct PackageDescriptionPull {
 
 impl PackageDescriptionPull {
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
-        let identifiers = options::Identifier::transform_all(self.packages.clone(), context.default_registry())?;
+        let identifiers = options::Identifier::transform_all(&self.packages, context.default_registry())?;
         options::Identifier::reject_duplicate_references(&identifiers)?;
 
         // Checked at runtime: the fixed save filenames collide across packages, a rule clap cannot express.

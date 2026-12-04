@@ -60,7 +60,7 @@ impl PackageInspect {
 
         use ocx_package_manager::report::{env_entries, package_inspect};
 
-        let identifiers = options::Identifier::transform_all(self.packages.clone(), context.default_registry())?;
+        let identifiers = options::Identifier::transform_all(&self.packages, context.default_registry())?;
         options::Identifier::reject_duplicate_references(&identifiers)?;
         let platform = conventions::platform_or_default(self.platform.platform.clone());
 

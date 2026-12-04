@@ -31,7 +31,7 @@ impl With {
     ///
     /// Returns an error when an identifier cannot be parsed against the default registry.
     pub fn packages(&self, default_registry: &str) -> anyhow::Result<Vec<PackageRef>> {
-        Identifier::transform_all(self.with.clone(), default_registry)
+        Identifier::transform_all(&self.with, default_registry)
     }
 
     /// Drops the project tools that a `--with` package replaces, matched on registry and repository.

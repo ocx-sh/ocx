@@ -78,7 +78,7 @@ pub async fn audit_all(
     context: &crate::app::Context,
     packages: &[options::Identifier],
 ) -> anyhow::Result<Vec<PackageAudit>> {
-    let identifiers = options::Identifier::transform_all(packages.to_vec(), context.default_registry())?;
+    let identifiers = options::Identifier::transform_all(packages, context.default_registry())?;
     let requested = group_requests(identifiers)?;
 
     let mut audits: Vec<(usize, PackageAudit)> = stream::iter(requested.into_iter().enumerate())

@@ -135,7 +135,7 @@ impl Env {
         let env_overrides = self.env.entries(&cwd)?;
 
         let platform = platform_or_default(self.platform.platform.clone());
-        let identifiers = options::Identifier::transform_all(self.packages.clone(), context.default_registry())?;
+        let identifiers = options::Identifier::transform_all(&self.packages, context.default_registry())?;
 
         let manager = context.manager();
 

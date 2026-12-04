@@ -30,7 +30,7 @@ pub struct PackageImport {
 
 impl PackageImport {
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
-        let packages = options::Identifier::transform_all(self.packages.clone(), context.default_registry())?;
+        let packages = options::Identifier::transform_all(&self.packages, context.default_registry())?;
         options::Identifier::reject_duplicate_references(&packages)?;
         let outcome = context
             .manager()
