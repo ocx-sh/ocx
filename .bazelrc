@@ -195,6 +195,17 @@ build:ci --remote_download_regex=.*\.(clippy|rustdoc)\.diagnostics$
 # measured win.
 
 # ---------------------------------------------------------------------------
+# Download mirrors
+# ---------------------------------------------------------------------------
+
+# Second sources for archives whose rule names one host; the file says which.
+# `common`, because module resolution and `query` fetch too. Measured on 9.2.0:
+# a relative value here resolves against the WORKSPACE ROOT (unlike
+# `--disk_cache` above), and a missing file is a hard error, never a silent
+# fall back to the single host.
+common --downloader_config=bazel/downloader.cfg
+
+# ---------------------------------------------------------------------------
 # What deliberately is NOT in this file
 # ---------------------------------------------------------------------------
 #
