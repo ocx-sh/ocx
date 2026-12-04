@@ -70,8 +70,8 @@ ocx package push --cascade -p linux/amd64+libc.musl -i acme/mytool:1.0.0 mytool-
 
 Both pushes share the tag and the `(os, arch)` pair. They merge into one image index as two entries that differ only in `os_features`, the same result the mirror YAML produces.
 
-:::caution[Generic OCI clients ignore `os.features`]
-Generic OCI clients such as [`docker`][docker], [`podman`][podman], [ORAS][oras] and [`crane`][crane] resolve a multi-platform index through [containerd-style platform matchers][containerd-platforms]. Those key on `os`, `architecture` and `variant`, not on `os.features`, so a dual-libc index is ambiguous to them. Which entry they take is implementation-defined, typically the first match in image index order, and it may be the wrong libc. When third-party tooling pulls these tags directly, pin the exact platform manifest by digest. Or route the pull through OCX so the `os.features` subset match applies.
+:::caution[Docker and containerd reject libc-tagged entries, other clients ignore them]
+The [containerd platform matcher][containerd-platforms], which [`docker`][docker] pulls through, requires every `os.features` value an index entry declares to be among the features the requester advertises. A default Linux host advertises none. Since `containerd/platforms` v1.0.0-rc.3, an entry tagged `libc.glibc` or `libc.musl` therefore never matches a plain pull, and the pull fails with a no-matching-manifest error. [`podman`][podman], [ORAS][oras] and [`crane`][crane] do not use `os.features` to choose an entry. They take the first entry whose `os`, `architecture` and `variant` match, in index order, which may be the wrong libc. When third-party tooling pulls these tags directly, pin the platform manifest by digest. Or pull through OCX, which matches `os.features` against the detected libc.
 :::
 
 ### Static binaries as the universal fallback \{#libc-static\}
