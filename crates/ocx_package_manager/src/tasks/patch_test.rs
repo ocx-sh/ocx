@@ -401,11 +401,6 @@ mod tests {
 
     // ── Seed helpers (DAMP — self-contained per quality-core test guidance) ───────
 
-    /// The host platform — what the CLI resolves when `-p` is absent.
-    fn host_platform() -> ocx_oci::Platform {
-        ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any)
-    }
-
     /// A 64-hex digest seeded from a single fill character.
     fn sha256(fill: char) -> Digest {
         Digest::Sha256(fill.to_string().repeat(64))
@@ -539,7 +534,14 @@ mod tests {
 
         let descriptor_bytes = catch_all_descriptor(&companion_tag_id);
         let composition = manager
-            .seed_and_compose_patch_test(&base, &descriptor_bytes, &patches, false, Vec::new(), &host_platform())
+            .seed_and_compose_patch_test(
+                &base,
+                &descriptor_bytes,
+                &patches,
+                false,
+                Vec::new(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("seed-and-compose must succeed when the required companion is present");
 
@@ -626,7 +628,7 @@ mod tests {
                     &patches,
                     self_view,
                     Vec::new(),
-                    &host_platform(),
+                    &ocx_oci::Platform::host_or_any(),
                 )
                 .await
                 .expect("seed-and-compose must succeed when the required companion is present");
@@ -699,7 +701,14 @@ mod tests {
 
         let descriptor_bytes = catch_all_descriptor(&companion_tag_id);
         let composition = manager
-            .seed_and_compose_patch_test(&base, &descriptor_bytes, &patches, false, Vec::new(), &host_platform())
+            .seed_and_compose_patch_test(
+                &base,
+                &descriptor_bytes,
+                &patches,
+                false,
+                Vec::new(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("seed-and-compose must succeed with a path-prefixed patch registry");
 
@@ -752,7 +761,14 @@ mod tests {
         let companion_tag_id = PackageRef::new_registry("ca-bundle", PATCH_REGISTRY).clone_with_tag("latest");
         let descriptor_bytes = catch_all_descriptor(&companion_tag_id);
         manager
-            .seed_and_compose_patch_test(&base, &descriptor_bytes, &patches, false, Vec::new(), &host_platform())
+            .seed_and_compose_patch_test(
+                &base,
+                &descriptor_bytes,
+                &patches,
+                false,
+                Vec::new(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await
             .expect("an optional companion that is absent must still seed and compose");
 
@@ -806,7 +822,14 @@ mod tests {
         std::fs::write(&poisoned, b"not the manifest these bytes are addressed by").unwrap();
 
         let result = manager
-            .seed_and_compose_patch_test(&base, &descriptor_bytes, &patches, false, Vec::new(), &host_platform())
+            .seed_and_compose_patch_test(
+                &base,
+                &descriptor_bytes,
+                &patches,
+                false,
+                Vec::new(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await;
 
         assert!(
@@ -843,7 +866,14 @@ mod tests {
 
         let descriptor_bytes = catch_all_descriptor(&companion_tag_id);
         let result = manager
-            .seed_and_compose_patch_test(&base, &descriptor_bytes, &patches, false, Vec::new(), &host_platform())
+            .seed_and_compose_patch_test(
+                &base,
+                &descriptor_bytes,
+                &patches,
+                false,
+                Vec::new(),
+                &ocx_oci::Platform::host_or_any(),
+            )
             .await;
 
         assert!(

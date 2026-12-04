@@ -20,10 +20,6 @@ ocx_oci.workspace = true
 ocx_package.workspace = true
 # `PackageManager::check_update` and the install path bootstrap hands off to.
 ocx_package_manager.workspace = true
-# One reach, and it is an intra-doc link too (`shims.rs:204`,
-# `ocx_shell::shell::Shell::export_list`): the shim body documents the export
-# list the reconciler computes. Same `machete` false positive as `ocx_exit`.
-ocx_shell.workspace = true
 # `FileStructure` — every path this tier writes (shims, state, managed dir) is
 # resolved through it rather than composed here.
 ocx_store.workspace = true

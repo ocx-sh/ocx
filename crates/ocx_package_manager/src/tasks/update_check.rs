@@ -330,7 +330,7 @@ impl PackageManager {
         let ocx_id = ocx_oci::ocx_cli_identifier();
         let current_version = query_installed_version(self, &ocx_id).await;
 
-        let platform = ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any);
+        let platform = ocx_oci::Platform::host_or_any();
         let candidate = false;
         // The new binary's setup selects, or `current` swaps before any setup surface is written
         // and a failed setup strands a half-migrated machine.
@@ -423,7 +423,7 @@ async fn compose_env_for(
             &infos,
             false,
             crate::EnvScope::package_tier(),
-            &ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any),
+            &ocx_oci::Platform::host_or_any(),
         )
         .await?;
 

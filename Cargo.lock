@@ -4586,7 +4586,6 @@ dependencies = [
  "ocx_oci",
  "ocx_package",
  "ocx_package_manager",
- "ocx_shell",
  "ocx_store",
  "ocx_test_support",
  "ocx_util",
