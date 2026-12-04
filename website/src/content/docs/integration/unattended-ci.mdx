@@ -65,7 +65,7 @@ To make the next run cheap, cache the three directories under `$OCX_HOME` that m
 
 ## Authenticate without a terminal \{#unattended-auth\}
 
-A runner has no keychain and no TTY. Set `OCX_AUTH_<REGISTRY>_*` variables from the CI system's secret store, or pipe a token to `ocx login --password-stdin`. [Authenticate to GHCR and ECR][p-registry-auth-recipes] give both for GHCR and ECR.
+A runner has no keychain and no TTY. Set `OCX_AUTH_<REGISTRY>_*` variables from the CI system's secret store, or pipe a token to `ocx login --password-stdin`. [Authenticate to GHCR and ECR][p-registry-auth-recipes] shows both for GHCR and ECR.
 
 Signing and attesting also look for a browser by default. Pass `--no-tty` to `ocx package sign` and `ocx package attest` so a missing identity token fails the step instead of waiting for a login. [Publish packages from CI][p-publisher-ci] shows the OIDC wiring.
 
@@ -101,7 +101,7 @@ None is forwarded to child `ocx` processes. The forwarding set carries only `OCX
 
 GitHub Actions exposes no equivalent, so `--ci-annotations=github` uses the wall clock unless `SOURCE_DATE_EPOCH` is set. The annotation flow is described under [Stamping from CI][publishing-ci-annotations].
 
-`ACTIONS_ID_TOKEN_REQUEST_TOKEN` and the other tokens are secrets. OCX treats them as secrets. A tool run under `ocx exec` still inherits the OIDC pair, so that the tool can sign keylessly itself.
+`ACTIONS_ID_TOKEN_REQUEST_TOKEN` and the other tokens are secrets, and OCX never prints them. A tool run under `ocx exec` still inherits the OIDC pair, so the tool can sign keylessly itself.
 
 {/* external */}
 [setup-ocx]: https://github.com/ocx-sh/setup-ocx

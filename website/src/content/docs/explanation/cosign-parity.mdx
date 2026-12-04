@@ -223,7 +223,7 @@ The flag is inert everywhere else. It does not affect the bundle path, where tra
 
 ## Known Gaps \{#gaps\}
 
-Five things do not work, or do not work fully. They are gaps rather than divergences. Each is a gap, not a design decision.
+Five things do not work, or do not work fully. Unlike the divergences above, none of them is a design decision.
 
 - **cosign's fallback-tag write drops annotations.** On a registry without the Referrers API, cosign's own fallback tag loses `dev.sigstore.bundle.content`, `dev.sigstore.bundle.predicateType` and `org.opencontainers.image.created` from the referrer descriptor ([sigstore/cosign#4641][gh-cosign-4641]). `artifactType` survives. OCX reads these artifacts regardless, and OCX's own fallback write preserves all four. The reader is not weakened to match.
 - **Signing is sha256-only.** [`ocx package sign`][cmd-package-sign] and [`ocx package attest`][cmd-package-attest] refuse a subject addressed by sha384 or sha512 with exit 65 (`subject_digest_unsupported`), before anything is published or logged. cosign is sha256-only in the same places. The in-toto Statement binds on `sha256`, and the sidecar tag truncates the digest to 64 characters. The alternative is a signature that publishes and then cannot be verified. Verification is unaffected, so an already-published artifact reads back as written.
@@ -231,7 +231,7 @@ Five things do not work, or do not work fully. They are gaps rather than diverge
 - **KMS key backends are not implemented.** `awskms://`, `gcpkms://`, `azurekms://`, `hashivault://` and `k8s://` are recognised by name and refused with exit 82 (`unsupported_key_backend`). That holds for `--key`, for a `key = "…"` signer in a matched [`[[trust.policy]]`][config-trust], and for a managed-config payload. cosign implements all five. The distinct slug lets a script tell "not built yet" from a malformed config (78) or a missing file (74) without parsing stderr.
 - **Rekor v1 only.** OCX targets Rekor v1 entries. A bundle from a Rekor v2 instance is rejected with exit 65 (`rekor_set_absent_tsa_present`). This bounds interop with any cosign configured against a v2 log. See [Current Limitations][in-depth-signing-limitations].
 
-## What is tested {#evidence}
+## What is tested \{#evidence\}
 
 Interop is tested against cosign 3.1.1, with a live [Fulcio][fulcio], [Rekor][rekor] and registry.
 
@@ -239,7 +239,7 @@ The interop tables above rest on that testing. These claims do not:
 
 - Key-mode attestation across the two tools. The [attestation table](#attestations) is keyless only.
 - Index-level signing verified by tag, the first recipe in [Addressing a Package](#addressing). Every tested case signs one platform manifest and verifies it by digest.
-- `cosign attach sbom` in either direction ([Known Gaps](#gaps)).
+- `cosign attach sbom` in either direction ([Attached SBOMs](#attached-sboms)).
 - The `--resolve` recipe in [Addressing a Package](#addressing). Each half is tested separately, but nothing pipes one into the other.
 - The registry support lists in [Signing][in-depth-signing-registries]. They come from vendor documentation. Only [Zot][zot] and CNCF Distribution were exercised.
 

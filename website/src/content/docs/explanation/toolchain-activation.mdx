@@ -1,5 +1,6 @@
 ---
 title: "Toolchain activation"
+description: "How the activate and pinned keys decide how a toolchain reaches a shell and which paths its environment names, and why the environment variable is the weakest rung."
 ---
 {/* doc_type: explanation */}
 
@@ -7,7 +8,7 @@ import ShellSession from '@ocx-sh/theme/components/ShellSession.astro';
 
 A toolchain reaches a shell in one of three ways, and its environment names package content in one of two ways. Two keys in `ocx.toml`, `activate` and `pinned`, choose among them, and each can also be set from an environment variable. This page explains what the keys decide and why the environment variable is the weakest place to decide it.
 
-The two keys are read by both toolchains: a project's own `ocx.toml` decides for that project, `$OCX_HOME/ocx.toml` for the global toolchain. The `activate` × `pinned` matrix and what each cell puts in the shell is in [Toolchain activation][env-composition-activation].
+The two keys are read by both toolchains: a project's own `ocx.toml` decides for that project, `$OCX_HOME/ocx.toml` for the global toolchain. The `activate` × `pinned` matrix and what each cell puts in the shell is in the reference page [Environment composition: toolchain activation][env-composition-activation].
 
 ## Activate: how a toolchain reaches a shell \{#activate\}
 
@@ -104,7 +105,7 @@ Turning `pinned` on never deletes a tree. The link pass is suppressed and not re
 
 The surprising part of `bin` mode is that a trampoline in `<home>/toolchain/active/bin/` carries no frozen environment. It re-enters `ocx exec` against its own project. The environment is composed at the moment the binary runs, from `ocx.toml` and `ocx.lock`. It includes the project [`[env]`][env-composition-project-env] and sibling packages, not just the one package the binary came from.
 
-:::info[The same two positions mise and rustup take]
+:::note[The same two positions mise and rustup take]
 [mise][mise-shims] ships both shapes and names them the same way round. `mise activate` recomposes the environment on every prompt, and `mise activate --shims` puts one shim directory on `PATH` instead. By contrast, [rustup][rustup-proxies] only ever ships the second, where `~/.cargo/bin/cargo` is a proxy that forwards to whichever toolchain is active. `env` and `bin` are those two positions, chosen per toolchain rather than once per install.
 :::
 
@@ -189,5 +190,5 @@ Both keys are resolve-time policy, not bindings, so both are excluded from `decl
 [ug-update-ocx]: ../guides/update-ocx.mdx#update-ocx
 [env-strict-isolation]: environments.mdx#strict-isolation
 [env-composition-project-env]: ../reference/env-composition.md#project-env
-[config-pinned]: toolchain-activation.mdx#pinned
+[config-pinned]: #pinned
 [env-composition-activation]: ../reference/env-composition.md#toolchain-activation

@@ -143,8 +143,8 @@ kinds apart.
 it has no effect on removals. Push snapshot builds with `--no-keep-tag`, or [prune][cmd-package-prune] frees no storage. The keep
 tag pins the manifest after the tag itself is gone.
 
-Removal follows the registry. Announce reads the canonical registry, never a mirror or a cache. A given tag it reports as
-`MANIFEST_UNKNOWN` is gone.
+Removal follows the registry. Announce reads the canonical registry, never a mirror or a cache. A tag the registry answers
+`MANIFEST_UNKNOWN` for is gone.
 
 | Row in the committed entry | Reached by | Result |
 |---|---|---|

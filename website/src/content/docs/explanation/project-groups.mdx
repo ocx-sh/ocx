@@ -24,11 +24,11 @@ shfmt      = "ocx.sh/shfmt/shfmt:3.7"
 goreleaser = "ocx.sh/goreleaser/goreleaser:2.0"
 ```
 
-The top-level `[tools]` table is the implicit `default` group. Each named `[group.<name>]` holds `tools`, which adds to the default group's bindings, `env` (see [Project and group `[env]`][project-env]) and an optional `lazy-mode` key. A binding declared directly under `[group.<name>]` — outside its `tools` sub-table — is a parse error naming the group. `[group.default]` is reserved and produces a parse error regardless of contents — there is no ambiguity between "implicit default" and "named default."
+The top-level `[tools]` table is the implicit `default` group. Each named `[group.<name>]` holds `tools`, which adds to the default group's bindings, `env` (see [Project and group `[env]`][project-env]) and an optional `lazy-mode` key. A binding declared directly under `[group.<name>]` — outside its `tools` sub-table — is a parse error naming the group. `default` and `all` are reserved group names, ignoring case. `[group.default]` or `[group.all]` is a parse error regardless of contents, so there is no ambiguity between the implicit default group and a named one.
 
 A group name must be non-empty. It starts with an alphanumeric character and continues with alphanumerics, `.`, `_` or `-`, the same grammar as [binding names](../guides/project-toolchain.mdx#project-names).
 
-Pass `--group` (repeatable, comma-separated) to scope a command:
+Pass `--group` (`-g`, repeatable, comma-separated) to scope a command. Without it, a command acts on the default group only. `all` expands to the default group plus every named group:
 
 <ShellSession>
 

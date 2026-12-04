@@ -15,7 +15,7 @@ the table, then copy its recipe. The wider release pipeline (signing, SBOM, prov
 flags, the same credential ladder and the same capability checks. So the posture you pick applies to both, and the recipes below
 run the pair.
 
-Four ways to run them differ in what credential you have, and therefore in how the request gets written.
+The four postures differ in the credential you hold, and therefore in how the request gets written.
 
 | Posture | Environment | `--transport` | Request authored by | Minimum version |
 |---|---|---|---|---|

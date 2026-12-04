@@ -81,7 +81,7 @@ Suppose `acme/webapp:2.0` declares dependencies on `nodejs/node:24` and `oven-sh
 Each declared dependency is identified by digest, so the publisher's recorded graph is the complete truth. Two builds of `acme/webapp:2.0` that pin different `nodejs` digests resolve to *different* dependency closures, even if the surface tag (`nodejs/node:24`) is the same.
 
 :::note[Resolution is publisher-provided, not solved]
-[Nix derivations][nix] take the same approach. Every input is pinned by hash, and the store is content-addressed. There are no version ranges, because the exact input is determined at build time. 
+[Nix derivations][nix] take the same approach. Every input is pinned by hash, and the store is content-addressed. There are no version ranges, because the exact input is determined at build time.
 
 [Go modules][go-modules] use Minimum Version Selection with a `go.sum` integrity file. That is deterministic, but it still has a resolution algorithm. [Homebrew][homebrew] uses floating name-only dependencies with no pinning at all.
 
@@ -124,7 +124,7 @@ OCX dependencies are deliberately simple. They solve a specific problem without 
 
 ### No version ranges \{#dependencies-no-version-ranges\}
 
-A dependency is pinned to an exact digest. There is no "give me any Java >= 21" logic. The publisher chose a specific build, tested against it, and recorded it. 
+A dependency is pinned to an exact digest. There is no "give me any Java >= 21" logic. The publisher chose a specific build, tested against it, and recorded it.
 
 In the published form, the digest is the complete truth and there is nothing to resolve. The tag portion of the identifier is purely informational. It records what the publisher pinned against and enables future update tooling, but it is never used for resolution. You never write the digest by hand, because `create` computes the pin for you.
 
@@ -139,7 +139,7 @@ OCX dependencies work offline with no index at all, because the digest is the pi
 
 </details>
 
-### Automatic security patches \{#dependencies-security-patches\}
+### Security patches \{#dependencies-security-patches\}
 
 OCX does not automatically substitute a different build of a dependency. When a dependency receives a security fix, the publisher must release a new version of their package with the updated digest. Substituting a build automatically would break the reproducibility guarantee. This is a deliberate tradeoff of reproducibility over convenience.
 

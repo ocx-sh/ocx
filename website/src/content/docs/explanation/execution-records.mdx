@@ -16,13 +16,13 @@ A record also states how the child's environment related to the caller's, as `en
 
 ## Switching recording on \{#execution-records-enable\}
 
-Recording is off by default. Without a sink directory at any layer, OCX writes nothing and adds no I/O to the exec path. A sink directory is the only thing that turns recording on. It can come from three places, and the highest wins per field. With none set, nothing is recorded.
+Recording is off by default. Without a sink directory at any layer, OCX writes nothing and adds no I/O to the exec path. A sink directory is the only thing that turns recording on. It can come from three places, listed here from highest to lowest precedence, and the highest wins per field.
 
 - The `--records-dir` and `--records-name` flags on [`ocx exec`][cmd-exec] and [`ocx package exec`][cmd-package-exec].
 - The [`OCX_RECORDS_DIR`][env-ocx-records-dir] and [`OCX_RECORDS_NAME`][env-ocx-records-name] environment variables.
 - The `dir` and `name` keys of the [`[records]`][config-records] config section.
 
-The environment variables exist for CI and container setups where the command line is not under your control. Both affect resolution, and OCX forwards both to every subprocess it spawns. A generated launcher's re-entry takes no flags of its own. It therefore writes to the same sink as the invocation that started it.
+The environment variables exist for CI and container setups where the command line is not under your control. OCX forwards both variables to every subprocess it spawns. A generated launcher's re-entry takes no flags of its own. It therefore writes to the same sink as the invocation that started it.
 
 <ShellSession>
 

@@ -213,7 +213,7 @@ export OCX_PATCHES='{"registry":"registry.corp.example/ocx-patches","path_templa
 
 </ShellSession>
 
-The `no_patches` array in the JSON below is part of that override. The project's [per-package opt-out](#patches-no-patches) does not travel in it. It travels as a mark on the package names in [`__OCX_ENV_STATE`][env-ocx-env-state], and a launcher reads it from there.
+The `no_patches` array in the JSON above is part of that override. The project's [per-package opt-out](#patches-no-patches) does not travel in it. It travels as a mark on the package names in [`__OCX_ENV_STATE`][env-ocx-env-state], and a launcher reads it from there.
 
 A malformed value aborts startup. That means a value that is not valid JSON or lacks the `registry` field. OCX refuses to run silently without the operator-mandated overlay, the same fail-closed posture as a malformed [`OCX_MIRRORS`][env-mirrors].
 

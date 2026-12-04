@@ -21,7 +21,7 @@ The mechanism is the [OCI `os.features` field][oci-image-index]. Mark each manif
 
 ### Publish both builds \{#libc-publishing\}
 
-The `ocx-mirror` YAML config supports an object form for asset entries. It adds `os_features` and an optional `platform` override, and two entries can share the same `(os, arch)` pair when their `os_features` differ.
+The [`ocx-mirror`][ocx-mirror] YAML config supports an object form for asset entries. It adds `os_features` and an optional `platform` override, and two entries can share the same `(os, arch)` pair when their `os_features` differ.
 
 ```yaml
 assets:
@@ -55,7 +55,7 @@ The published image index then carries the `os.features` array in each platform 
 }
 ```
 
-Without `ocx-mirror`, declare the same `os_features` on the `--platform` value of [`ocx package push`][cmd-package-push]. Append `+libc.glibc` or `+libc.musl` to the `os/arch` value on both `create` and `push`, following the [per-platform push pattern][multi-platform-pattern]. `create` checks the declared libc against the binaries in each directory.
+Without [`ocx-mirror`][ocx-mirror], declare the same `os_features` on the `--platform` value of [`ocx package push`][cmd-package-push]. Append `+libc.glibc` or `+libc.musl` to the `os/arch` value on both `create` and `push`, following the [per-platform push pattern][multi-platform-pattern]. `create` checks the declared libc against the binaries in each directory.
 
 <ShellSession>
 
@@ -125,6 +125,7 @@ For machine-readable output use `ocx --format json about`. It includes a `libc` 
 - [Platforms reference][reference-platforms]: the grammar and the compatibility relation
 
 [oci-image-index]: https://github.com/opencontainers/image-spec/blob/main/image-index.md
+[ocx-mirror]: https://github.com/ocx-sh/ocx-mirror
 [glibc]: https://www.gnu.org/software/libc/
 [musl]: https://musl.libc.org/
 [alpine]: https://www.alpinelinux.org/

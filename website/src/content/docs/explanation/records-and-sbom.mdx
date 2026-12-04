@@ -45,10 +45,11 @@ ocx package verify --attestation -p linux/amd64 "registry.example/nodejs/node@sh
 
 </ShellSession>
 
-Both commands need a package that carries an SBOM attestation, which [`ocx package attest`][cmd-package-attest] attaches (see [Attest and SBOM](../publishing/attest-and-sbom.mdx)). With `--summary`, the `sbom` listing gains a detail such as `, CycloneDX 1.5 with 42 component(s) under node`.
+Both commands need a package that carries an SBOM attestation, which [`ocx package attest`][cmd-package-attest] attaches (see [Attest and SBOM][attest-and-sbom]). With `--summary`, the `sbom` listing gains a detail such as `, CycloneDX 1.5 with 42 component(s) under node`.
 
 {/* internal */}
 [records]: execution-records.mdx
+[attest-and-sbom]: ../publishing/attest-and-sbom.mdx
 
 {/* external */}
 [purl-spec]: https://github.com/package-url/purl-spec

@@ -5,6 +5,12 @@ description: "Start here to publish a package to OCX: a first push, then every p
 {/* doc_type: landing */}
 {/* doc_tier: everyday */}
 
+import Terminal from '@ocx-sh/theme/components/Terminal.astro'
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
+import Tree from '@ocx-sh/theme/components/Tree.astro'
+import Node from '@ocx-sh/theme/components/TreeNode.astro'
+import Description from '@ocx-sh/theme/components/TreeDescription.astro'
+
 Build an archive, attach metadata that declares its environment, and push both to any [OCI registry][oci-distribution].
 
 ## The publisher journey \{#journey\}
@@ -41,7 +47,7 @@ This section has a page for each step and for each decision around it. Follow th
 
 ### Wrap tools you do not own \{#journey-wrap\}
 
-- [Repackage an upstream release][authoring-migration]: turn a GitHub Release, Homebrew bottle or vendor archive into an OCX package, by hand or with `ocx-mirror`.
+- [Repackage an upstream release][authoring-migration]: turn a GitHub Release, Homebrew bottle or vendor archive into an OCX package, by hand or with [`ocx-mirror`][ocx-mirror].
 
 ## Which page do I need? \{#decisions\}
 
@@ -52,16 +58,6 @@ Read the questions from the top. Each answer names the page to read next.
 - Who may publish? You, by hand: [Announce a package][authoring-announcing-claim]. A CI job: [Announce from CI][authoring-announcing-postures], or the whole release pipeline in [Publish packages from CI][integration-publisher-ci].
 - How are releases tagged? Rolling tags that follow new releases: [Publish a package][authoring-cascade]. A tested build moved between registries: [Promote packages][authoring-promote]. Nightly or per-change builds: [Snapshot tracks][authoring-snapshots].
 - Must consumers verify what they install? The publisher: [Sign a release][authoring-sign]. The contents: [Attach attestations and SBOMs][authoring-attest]. Neither: you are done.
-
-import Terminal from '@ocx-sh/theme/components/Terminal.astro'
-
-import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
-
-import Tree from '@ocx-sh/theme/components/Tree.astro'
-
-import Node from '@ocx-sh/theme/components/TreeNode.astro'
-
-import Description from '@ocx-sh/theme/components/TreeDescription.astro'
 
 ## Publish your first package \{#tldr\}
 
@@ -137,6 +133,7 @@ A Python script, a JAR or anything else that needs an interpreter should declare
 [oci-image-index]: https://github.com/opencontainers/image-spec/blob/main/image-index.md
 [oci-manifest-config]: https://github.com/opencontainers/image-spec/blob/main/manifest.md#image-manifest
 [gh-releases]: https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases
+[ocx-mirror]: https://github.com/ocx-sh/ocx-mirror
 
 
 [reference-metadata]: ../reference/metadata/index.md

@@ -25,9 +25,7 @@ When it is not active, it says *why*, plus the one line that says what to do abo
 
 A consent stamp is missing, or a stamp is present but the lock outgrew it. The hook is disabled, and the report names the config tier that decided that. Another is a [yield to direnv or mise](#coexistence) naming the live signal it saw. It can also be a state reduced to a marker because it went over the size cap, or an `ocx.lock` that will not parse.
 
-The report can also carry notes. A `received_config_missing` note means a config file in the `OCX_CONFIG` list a parent OCX passed down no longer exists.
-
-The report was built without it. The report carries one note per vanished entry, so two missing files give two notes, and the entries that still exist load in order.
+The report can also carry notes. A `received_config_missing` note means a config file in the `OCX_CONFIG` list a parent OCX passed down no longer exists. The report was built without that file. It carries one note per vanished entry, so two missing files give two notes, and the entries that still exist load in order.
 
 The note appears only when an entry was actually skipped. A `--config` flag or an `OCX_CONFIG` variable set in the current environment, even an empty one, replaces the passed-down list and leaves no note. In `--format json` it is `{"type":"received_config_missing","path":"…"}`. Restore the file or run from a clean shell.
 
@@ -72,7 +70,7 @@ An entry that can never grant *any* project, regardless of directory, earns a di
 
 The row reads:
 
-```
+```text
 note: a paths entry can never match any project
   entry: /w/*/tools
   problem: '*' is a wildcard only as the entry's last component; write '<directory>/*' to grant a subtree
@@ -127,7 +125,7 @@ Exit code `0` covers every reportable state. The only non-zero exit is `74`, and
 
 **A project created where you already stand.** The prompt guard watches a set of files fixed when the hook was last emitted. It adds one live check: an `ocx.toml` in the current directory that was modified after the freshness stamp. So [`ocx init`][cmd-init], or a `git checkout` that brings a project in, reaches the very next prompt, and so does the [`ocx shell allow`][cmd-shell-allow] that consents to it.
 
-Deleting a watched file reverts too. When an `ocx.toml` or `ocx.lock` that existed at the last emission disappears, the next prompt in bash, zsh, fish and PowerShell reconciles and removes what the project applied. Elvish waits for the next `cd` or `ocx` command.
+Deleting a watched file reverts too. When an `ocx.toml` or `ocx.lock` that existed at the last emission disappears, the next prompt in bash, zsh, fish and PowerShell reconciles and removes what the project applied. Elvish waits for the next `cd` or `ocx` command (see [Elvish](#repair)).
 
 A project file that appears in a *parent* directory waits for the next `cd`. A file that [`OCX_PROJECT`][env-ocx-project] names but that does not exist yet is picked up at the next prompt once it appears. Exporting or re-pointing `OCX_PROJECT` in a running shell takes effect at your next `cd`.
 
@@ -183,7 +181,7 @@ Whether a shell has already registered its hook is read off the registered closu
 
 **Size limit.** [`__OCX_ENV_STATE`][env-ocx-env-state] has a fixed size limit. When a write would exceed it, OCX drops records in a fixed order and tells you which rung it reached. The hook prints this notice on stderr:
 
-```
+```text
 ocx: this shell's environment state outgrew its size limit (N bytes) and was truncated: <rung>; values ocx applied earlier may stay when you leave their project
 ocx: this shell's environment state outgrew its size limit and was truncated: <rung>; values ocx applied earlier may stay when you leave their project
 ```
@@ -192,7 +190,7 @@ The first form is printed when this write caused the loss, and it names the size
 
 `ocx exec` prints a sibling warning when the state it exports for a child is truncated:
 
-```
+```text
 ocx: the execution state outgrew its size limit (N bytes) and was truncated: <rung>; a later --isolate cannot fully isolate; use --clean for a pristine environment
 ```
 
@@ -257,8 +255,6 @@ ocx self setup --no-hook                 # write [shell] hook = false
 </ShellSession>
 
 [`ocx self activate`][cmd-self-activate] (the command your env file already calls at shell start) accepts the same `--hook` / `--no-hook` pair for a one-off override. It reads `[shell]` once, at shell start, and never reads configuration again on the per-prompt path. That reserved budget is what keeps an unchanged prompt effectively free.
-
-A shell that does not use the env file can load completions itself:
 
 The activation env file injects completions for you. A shell that does not use the env file can load them with [`ocx shell completion`][cmd-shell-completion]. The `--shell` value is one of `bash`, `zsh`, `fish`, `elvish` or `powershell`, auto-detected from the parent shell when omitted. The other shell names `ocx env --shell` accepts exit 64 because no completion backend serves them. This does not affect `ocx env --shell=nushell` activation, which works independently.
 

@@ -26,7 +26,7 @@ The default `ocx package exec PKG -- cmd` selects the **interface surface** of P
 Generated launchers run `ocx launcher exec`, which selects the private surface itself, so the package's own binary runs with its complete internal environment. You should never need to pass `--self` directly for interactive use.
 
 :::note[CMake vocabulary — a memory aid, not a contract]
-[CMake][cmake-tll] uses the same three-state vocabulary (`PRIVATE`, `PUBLIC`, `INTERFACE`) on both [`target_compile_definitions`][cmake-compile-defs] (what the target publishes per declaration) and [`target_link_libraries`][cmake-tll] (how a dep's properties flow through a link edge). OCX entry visibility shares that vocabulary but governs a different axis. It partitions a publisher's own env entries across two **runtime surfaces** (private = self-only, public = both, interface = consumer-only). CMake's `target_link_libraries` keyword controls compile-time dep reachability for downstream build consumers; OCX's dependency-edge `visibility` controls runtime env propagation through the TC.
+[CMake][cmake-tll] uses the same three-state vocabulary (`PRIVATE`, `PUBLIC`, `INTERFACE`) on both [`target_compile_definitions`][cmake-compile-defs] (what the target publishes per declaration) and [`target_link_libraries`][cmake-tll] (how a dep's properties flow through a link edge). OCX entry visibility shares that vocabulary but governs a different axis. It partitions a publisher's own env entries across two **runtime surfaces** (private = self-only, public = both, interface = consumer-only). CMake's `target_link_libraries` keyword controls compile-time dep reachability for downstream build consumers; OCX's dependency-edge `visibility` controls runtime env propagation through the transitive closure (TC).
 :::
 
 ## Visibility Views \{#visibility-views\}
@@ -108,6 +108,7 @@ The edge visibility (`Visibility` on the `Dependency` entry) controls whether a 
 </details>
 
 A template fault anywhere in a package's `env` can fail the whole composition, because every declared var is resolved before the surface gate runs. [Self-Referencing Values][env-composition-self-referencing] has the resolve-then-gate rule.
+
 ## Last-Wins Scalar Semantics \{#last-wins\}
 
 Three composition types:
@@ -339,7 +340,7 @@ Example: a package that sets `JAVA_HOME` with default (`private`) visibility wil
 [direnv]: https://direnv.net/
 [devbox]: https://www.jetify.com/devbox/
 [devenv]: https://devenv.sh/
-[entry-points]: ./entry-points.mdx
+
 [cmd-package-exec]: ../reference/command-line/package-consuming.md#package-exec
 [cmd-shell]: ../reference/command-line/shell.md#shell
 [cmd-run]: ../reference/command-line/commands.md#exec
@@ -350,6 +351,7 @@ Example: a package that sets `JAVA_HOME` with default (`private`) visibility wil
 [cmd-deps]: ../reference/command-line/package-consuming.md#deps
 [cmd-package-test]: ../reference/command-line/package-publishing.md#package-test
 [cmd-direnv-export]: ../reference/command-line/direnv.md#direnv-export
+
 [metadata-ref]: ../reference/metadata/index.md
 [metadata-entry-visibility]: ../reference/metadata/env.md#env-entry-visibility
 [metadata-dep-visibility]: ../reference/metadata/dependencies.md#dependencies-visibility
@@ -360,13 +362,14 @@ Example: a package that sets `JAVA_HOME` with default (`private`) visibility wil
 [metadata-env-path]: ../reference/metadata/env.md#env-path
 [visibility-through-edge]: ../reference/metadata/dependencies.md#dependencies-through-edge
 [visibility-merge]: ../reference/metadata/dependencies.md#dependencies-merge
+
+[entry-points]: ./entry-points.mdx
 [env-composition-self-referencing]: #self-referencing
 [authoring-env-surface-lists]: ../publishing/env-surface.mdx#lists
 [env-ocx-env-state]: ../reference/environment.md#ocx-env-state
 [ug-conflicts]: ../guides/run-with-dependencies.mdx#conflict-warnings
 [ug-visibility]: ./dependencies.mdx#visibility
 [ug-global-isolation]: ../guides/global-toolchain.mdx#global-toolchain-isolation
-[in-depth-shell-integration]: ./shell-integration.mdx
 [config-project-env]: ../guides/project-toolchain.mdx#project-env
 [launcher-forwarding]: ./launcher-forwarding.md
 [shell-integration-windows]: ./shell-integration.mdx#activation-windows

@@ -31,7 +31,7 @@ Spawns a binary from the composed package env and captures stdout, stderr, exit 
 |---|---|
 | **Returns** | [`RunResult`](#run-result-value) |
 | **`prog`, `*args`** | The first positional argument is the program, the rest are argv; splat a list with `ocx.run(*cmd)`. Zero positional args fails the script. |
-| **`env`** | Dict overlaid on the composed env for this call only. Reserved keys (`PATH`, `OCX_HOME`, the `OCX_*` loader vars, the `OCX_AUTH_*` credential family, `OCX_SIGNING_KEY`, `OCX_KEY_PASSWORD`, `OCX_IDENTITY_TOKEN`, `OCX_TELEMETRY_HEADERS`, `OCX_ANNOUNCE_GIT_TOKEN`) are rejected. A child started by `ocx.run` inherits them from the caller. |
+| **`env`** | Dict overlaid on the composed env for this call only. Reserved keys fail the script, matched without regard to case: `PATH`, `OCX_HOME`, `OCX_BINARY_PIN`, `__OCX_ENV_STATE`, `OCX_CONFIG`, `OCX_PROJECT`, `OCX_INDEX`, `OCX_NO_CONFIG`, `OCX_NO_PROJECT`, `OCX_OFFLINE`, `OCX_REMOTE`, the `OCX_AUTH_*` family and the credential variables `OCX_SIGNING_KEY`, `OCX_KEY_PASSWORD`, `OCX_IDENTITY_TOKEN`, `OCX_TELEMETRY_HEADERS` and `OCX_ANNOUNCE_GIT_TOKEN`. A child started by `ocx.run` inherits them from the caller. |
 | **`cwd`** | Defaults to the scratch root. Validated against the sandbox guard (no symlink escapes). |
 | **`stdin`** | String written to the child's stdin. |
 | **Resolution** | A bare program name resolves against the composed package directories before the host `PATH`. A package-shipped copy that cannot be executed fails the script instead of falling through to the host; a name the package does not ship resolves on the host. |
@@ -46,7 +46,7 @@ Reads one variable from the composed package env, the same surface `ocx package 
 | | |
 |---|---|
 | **Returns** | `str \| None`; `None` when the variable is not set |
-| **Overlay** | The reserved keys listed under [`ocx.run`](#ocx-run) cannot be set through the `ocx.run(env=...)` overlay; an attempt yields a `Failed` outcome. |
+| **Overlay** | An `ocx.run(env=...)` overlay applies to that child only and never changes what `ocx.env` returns. The reserved keys listed under [`ocx.run`](#ocx-run) cannot be set through it. |
 
 ### `ocx.target_platform` {#ocx-target-platform}
 

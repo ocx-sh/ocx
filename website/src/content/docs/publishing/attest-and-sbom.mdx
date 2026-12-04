@@ -23,7 +23,7 @@ The common case is a CycloneDX SBOM generated right after a build. Not every bui
 
 The SBOM still needs to travel with the package for whatever reads it later. That may be a dependency scanner, an auditor or the next pipeline stage. Demanding a stronger floor for that metadata than for the executable beside it would be backwards.
 
-So `attach` has two shapes, and OCX picks one from what it sees in the environment. You do not pass a flag to choose:
+So attaching has two shapes, and OCX picks one from what it sees in the environment. You do not pass a flag to choose:
 
 :::note[Two shapes, one command]
 `ocx package attest` and `ocx package push --sbom` **sign** when a signing identity is visible. That means an override token or a detected CI platform such as GitHub Actions. They **attach the document raw** when nothing is visible. The rule mirrors `ocx package push`: either there is a credential to act on or there is not. The command says which happened instead of degrading silently.
@@ -117,7 +117,7 @@ The mode follows from what you asked for and what your environment already resol
 
 `--no-verify` **does** conflict with the certificate flags. Supplying an identity while refusing to check it is contradictory, so that combination is a usage error in either order. The registry's [`signatures`][config-signatures] setting adjusts the default: `off` ignores declared publishers and gives Permissive, and `required` refuses a package that declares none (exit 81, `publishers_required`). `--verify` with nothing to verify against is also a usage error (`no_identity_provided`, exit 64). It never falls back silently to permissive, because an operator who typed `--verify` must not have it quietly ignored.
 
-:::note[Reading the reader's own polarity]
+:::note[Attach and read mirror each other]
 Attach and read mirror each other on purpose. **Attach** signs when a signing identity is *visible*. **Read** demands verification when an identity *source*, meaning flags, declared publishers or policy, is visible. Neither side downgrades silently when a check that should run then fails. Both fail loudly.
 :::
 

@@ -146,7 +146,7 @@ A concurrent announce may have an open request that references an object a merge
 
 A registry tag can be deleted by mistake, even when someone's `ocx.lock` still pins a digest it once pointed at. Registry-side retention policies key on tags, not on which digests are in use somewhere. A stray delete can leave a manifest orphaned and eligible for garbage collection on the registry side.
 
-[`ocx package push`'s `--keep-tag` and `--no-keep-tag`][cmd-package-push] close this gap on the registry side. [`ocx package copy`][cmd-package-copy] takes the same flags. They are on by default. For every platform manifest pushed **in that invocation**, OCX also pushes a digest-named `__ocx.keep.<algorithm>-<hex>` tag beside the version tag. While that keep tag exists, the registry sees the manifest as referenced, whatever happens to the human-readable tags around it. 
+[`ocx package push`'s `--keep-tag` and `--no-keep-tag`][cmd-package-push] close this gap on the registry side. [`ocx package copy`][cmd-package-copy] takes the same flags. They are on by default. For every platform manifest pushed **in that invocation**, OCX also pushes a digest-named `__ocx.keep.<algorithm>-<hex>` tag beside the version tag. While that keep tag exists, the registry sees the manifest as referenced, whatever happens to the human-readable tags around it.
 
 There is no retroactive tagging. A push does not reach back and keep-tag manifests published by earlier pushes.
 
@@ -231,7 +231,7 @@ Re-resolving the pinned packages of a project therefore does not change what `no
 [public-index]: ./public-index.mdx
 [public-index-caching]: ./public-index.mdx#public-index-caching
 [serve-an-index]: ../guides/serve-an-index.mdx
-[user-indices]: ../guides/work-offline.mdx#offline
+[user-indices]: ../guides/work-offline.mdx#offline-modes
 [authoring-announcing]: ../publishing/announce.mdx
 [in-depth-storage]: ./storage.mdx
 [in-depth-storage-packages]: ./storage.mdx#packages

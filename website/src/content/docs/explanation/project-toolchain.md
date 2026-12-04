@@ -74,7 +74,7 @@ At install and run time, OCX resolves the host against `[tool.platforms]` throug
 :::caution[`ocx.lock` version 1 and 2 are rejected outright]
 A lock written by an older OCX release fails to load with `unsupported ocx.lock version N;
 regenerate with \`ocx lock\`` (exit 78). There is no bridged read and no partial support. Run
-[`ocx lock`](#lock) to regenerate it against the current registry state.
+[`ocx lock`](#lock) to regenerate it against the current registry state. A lock with a version newer than this build reads fails with a message to upgrade OCX instead.
 :::
 
 ### Adding and dropping platforms {#lock-platforms-lifecycle}
