@@ -1,0 +1,468 @@
+{
+ "uid": "tel-library",
+ "title": "Library as seen by its host",
+ "description": "The view of one library inside a host application, to copy into the host's own dashboard. Source: example.client.operation.duration and example.client.operation.retries (the library's own prefix, set with --namespace) and the host's http.client.request.duration, never duplicated by the library.",
+ "tags": [
+  "telemetry",
+  "library"
+ ],
+ "schemaVersion": 41,
+ "version": 1,
+ "editable": false,
+ "time": {
+  "from": "now-24h",
+  "to": "now"
+ },
+ "refresh": "1m",
+ "timezone": "utc",
+ "templating": {
+  "list": [
+   {
+    "type": "datasource",
+    "name": "ds",
+    "label": "Data source",
+    "query": "prometheus",
+    "current": {},
+    "hide": 0
+   },
+   {
+    "type": "query",
+    "name": "env",
+    "label": "Environment",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "${ds}"
+    },
+    "refresh": 2,
+    "includeAll": true,
+    "allValue": ".*",
+    "multi": true,
+    "query": {
+     "query": "label_values(example_client_operation_duration_seconds_count, deployment_environment_name)",
+     "refId": "v"
+    },
+    "current": {
+     "text": "All",
+     "value": "$__all"
+    },
+    "sort": 1
+   },
+   {
+    "type": "query",
+    "name": "host",
+    "label": "Host application",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "${ds}"
+    },
+    "refresh": 2,
+    "includeAll": true,
+    "allValue": ".*",
+    "multi": true,
+    "query": {
+     "query": "label_values(example_client_operation_duration_seconds_count, job)",
+     "refId": "v"
+    },
+    "current": {
+     "text": "All",
+     "value": "$__all"
+    },
+    "sort": 1
+   },
+   {
+    "type": "query",
+    "name": "operation",
+    "label": "Operation",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "${ds}"
+    },
+    "refresh": 2,
+    "includeAll": true,
+    "allValue": ".*",
+    "multi": true,
+    "query": {
+     "query": "label_values(example_client_operation_duration_seconds_count, example_operation)",
+     "refId": "v"
+    },
+    "current": {
+     "text": "All",
+     "value": "$__all"
+    },
+    "sort": 1
+   }
+  ]
+ },
+ "annotations": {
+  "list": []
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "timeseries",
+   "title": "Operations per minute by operation",
+   "description": "Which public operations does the host call, and is use growing?",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${ds}"
+     },
+     "expr": "sum by (example_operation) (rate(example_client_operation_duration_seconds_count{deployment_environment_name=~\"$env\",job=~\"$host\",example_operation=~\"$operation\"}[$__rate_interval])) * 60",
+     "legendFormat": "{{example_operation}}",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "opm",
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "spanNulls": false,
+      "stacking": {
+       "mode": "normal",
+       "group": "A"
+      }
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 2,
+   "type": "timeseries",
+   "title": "Operation error ratio by operation",
+   "description": "Which public operation fails most often?",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${ds}"
+     },
+     "expr": "sum by (example_operation) (rate(example_client_operation_duration_seconds_count{deployment_environment_name=~\"$env\",job=~\"$host\",example_operation=~\"$operation\",error_type!=\"\"}[$__rate_interval])) / sum by (example_operation) (rate(example_client_operation_duration_seconds_count{deployment_environment_name=~\"$env\",job=~\"$host\",example_operation=~\"$operation\"}[$__rate_interval]))",
+     "legendFormat": "{{example_operation}}",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "color": {
+      "mode": "palette-classic"
+     },
+     "min": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "yellow",
+        "value": 0.02
+       },
+       {
+        "color": "red",
+        "value": 0.1
+       }
+      ]
+     },
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 3,
+   "type": "timeseries",
+   "title": "Operation p95 by operation",
+   "description": "How slow is the slowest 5% of calls of each operation?",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${ds}"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le, example_operation) (rate(example_client_operation_duration_seconds_bucket{deployment_environment_name=~\"$env\",job=~\"$host\",example_operation=~\"$operation\"}[$__rate_interval])))",
+     "legendFormat": "p95 {{example_operation}}",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "color": {
+      "mode": "palette-classic"
+     },
+     "min": 0,
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 4,
+   "type": "timeseries",
+   "title": "Retries per operation call",
+   "description": "Do retries hide trouble that the error ratio does not show?",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${ds}"
+     },
+     "expr": "sum by (example_operation) (rate(example_client_operation_retries_total{deployment_environment_name=~\"$env\",job=~\"$host\",example_operation=~\"$operation\"}[$__rate_interval])) / sum by (example_operation) (rate(example_client_operation_duration_seconds_count{deployment_environment_name=~\"$env\",job=~\"$host\",example_operation=~\"$operation\"}[$__rate_interval]))",
+     "legendFormat": "{{example_operation}}",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "color": {
+      "mode": "palette-classic"
+     },
+     "min": 0,
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 5,
+   "type": "timeseries",
+   "title": "HTTP client p95 by server",
+   "description": "Is a remote server the cause of slow operations (the host's own HTTP metric)?",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${ds}"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le, server_address) (rate(http_client_request_duration_seconds_bucket{deployment_environment_name=~\"$env\",job=~\"$host\"}[$__rate_interval])))",
+     "legendFormat": "p95 {{server_address}}",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "color": {
+      "mode": "palette-classic"
+     },
+     "min": 0,
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  },
+  {
+   "id": 6,
+   "type": "timeseries",
+   "title": "HTTP client error ratio by server",
+   "description": "Which server does the library fail to reach (the host's own HTTP metric)?",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${ds}"
+     },
+     "expr": "sum by (server_address) (rate(http_client_request_duration_seconds_count{deployment_environment_name=~\"$env\",job=~\"$host\",error_type!=\"\"}[$__rate_interval])) / sum by (server_address) (rate(http_client_request_duration_seconds_count{deployment_environment_name=~\"$env\",job=~\"$host\"}[$__rate_interval]))",
+     "legendFormat": "{{server_address}}",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "color": {
+      "mode": "palette-classic"
+     },
+     "min": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "yellow",
+        "value": 0.02
+       },
+       {
+        "color": "red",
+        "value": 0.1
+       }
+      ]
+     },
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   }
+  }
+ ]
+}

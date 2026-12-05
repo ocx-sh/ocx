@@ -1,0 +1,59 @@
+# Closing job: emits ONE root span per run attempt when no githubreceiver is deployed
+# (TEL-CI-12, TEL-PIPE-18). Use this or the receiver, never both.
+# Ids follow the receiver's formula (contrib v0.166.0), so in-step spans that derive the
+# same trace id (templates/ci-trace-context.sh) join this trace with no carrier.
+# Copy the job under `jobs:`; list every other job of the workflow in `needs:`.
+# Set the repository variable OTEL_GATEWAY_URL to the Collector (a URL, never a vendor key).
+name: example
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo build
+  otel-close-run:
+    needs: [build]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      actions: read
+    env:
+      OTLP_BASE: ${{ vars.OTEL_GATEWAY_URL }}
+      GH_TOKEN: ${{ github.token }}
+      RUN_RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || contains(needs.*.result, 'cancelled') && 'cancelled' || 'success' }}
+    steps:
+      - name: Post the run span
+        run: |
+          set -eu
+          [ -n "$OTLP_BASE" ] || { echo "::warning::OTEL_GATEWAY_URL is not set, run span skipped"; exit 0; }
+          RUN_STARTED_AT=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --jq .run_started_at) \
+            || { echo "::warning::run_started_at not readable, run span skipped"; exit 0; }
+          hash() { printf '%s' "$1" | sha256sum | cut -c"$2"; }
+          TRACE_ID=$(hash "${GITHUB_RUN_ID}${GITHUB_RUN_ATTEMPT}t" 1-32)
+          SPAN_ID=$(hash "${GITHUB_RUN_ID}${GITHUB_RUN_ATTEMPT}s" 17-32)
+          START_NS=$(( $(date -u -d "$RUN_STARTED_AT" +%s) * 1000000000 ))
+          END_NS=$(( $(date -u +%s) * 1000000000 ))
+          STATUS=1; [ "$RUN_RESULT" = success ] || STATUS=2   # 1 OK, 2 ERROR; cancelled counts as ERROR, decide per team
+          esc() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }   # JSON-escape quotes and backslashes
+          WF=$(esc "$GITHUB_WORKFLOW"); REPO=$(esc "$GITHUB_REPOSITORY")
+          LINKS=''
+          if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then            # link to the previous attempt's trace id, no span id (TEL-CI-01)
+            LINKS=$(printf ',"links":[{"traceId":"%s"}]' "$(hash "${GITHUB_RUN_ID}$((GITHUB_RUN_ATTEMPT - 1))t" 1-32)")
+          fi
+          BODY=$(cat <<JSON
+          {"resourceSpans":[{"resource":{"attributes":[
+           {"key":"service.name","value":{"stringValue":"github-actions"}},
+           {"key":"vcs.repository.name","value":{"stringValue":"$REPO"}}]},
+           "scopeSpans":[{"scope":{"name":"otel-close-run"},"spans":[{
+            "traceId":"$TRACE_ID","spanId":"$SPAN_ID","name":"$WF","kind":2,
+            "startTimeUnixNano":"$START_NS","endTimeUnixNano":"$END_NS","status":{"code":$STATUS}$LINKS,
+            "attributes":[
+             {"key":"cicd.pipeline.name","value":{"stringValue":"$WF"}},
+             {"key":"cicd.pipeline.run.id","value":{"stringValue":"$GITHUB_RUN_ID"}},
+             {"key":"com.example.ci.run.attempt","value":{"intValue":"$GITHUB_RUN_ATTEMPT"}}]}]}]}]}
+          JSON
+          )
+          # Telemetry never fails the workflow: bounded retry, always exit 0.
+          curl -sS --retry 2 --max-time 10 -o /dev/null -w 'otlp http %{http_code}\n' -H 'content-type: application/json' -d "$BODY" "$OTLP_BASE/v1/traces" || echo "::warning::run span not delivered"
+          echo "trace_id=$TRACE_ID span_id=$SPAN_ID"

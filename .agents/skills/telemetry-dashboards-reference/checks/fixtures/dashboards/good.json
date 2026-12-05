@@ -1,0 +1,253 @@
+{
+ "uid": "fixture-good",
+ "title": "fixture-good",
+ "schemaVersion": 41,
+ "templating": {
+  "list": [
+   {
+    "type": "datasource",
+    "name": "ds",
+    "label": "Data source",
+    "query": "prometheus"
+   },
+   {
+    "type": "query",
+    "name": "env",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "${ds}"
+    },
+    "query": {
+     "query": "label_values(x_count, env)"
+    }
+   }
+  ]
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "timeseries",
+   "title": "Latency p95",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${ds}"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le, route) (rate(x_bucket[$__rate_interval])))",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 2,
+   "type": "timeseries",
+   "title": "Latency p50 postfix",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${ds}"
+     },
+     "expr": "histogram_quantile(0.5, sum(rate(x_bucket[$__rate_interval])) by (le))",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 3,
+   "type": "timeseries",
+   "title": "Latency without",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${ds}"
+     },
+     "expr": "histogram_quantile(0.9, sum without (instance) (rate(x_bucket[$__rate_interval])))",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 4,
+   "type": "timeseries",
+   "title": "Error ratio",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${ds}"
+     },
+     "expr": "sum(rate(x_count{e!=\"\"}[$__rate_interval])) / sum(rate(x_count[$__rate_interval]))",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 5,
+   "type": "stat",
+   "title": "Stat exempt",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${ds}"
+     },
+     "expr": "sum(rate(x_count[5m])) * sum(increase(x_count[$__range]))",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 6,
+   "type": "stat",
+   "title": "Range total",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${ds}"
+     },
+     "expr": "sum(increase(x_count[$__range]))",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 7,
+   "type": "timeseries",
+   "title": "Slowest routes p95",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${ds}"
+     },
+     "expr": "topk by (route) (5, max by (route) (histogram_quantile(0.95, (sum by (route, le) (rate(x_bucket[$__rate_interval]))))))",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 8,
+   "type": "timeseries",
+   "title": "Duration mean",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${ds}"
+     },
+     "expr": "sum(rate({__name__=~\"x_duration.*sum\"}[$__rate_interval])) / sum(rate({__name__=~\"x_duration.*count\"}[$__rate_interval]))",
+     "instant": false,
+     "range": true,
+     "legendFormat": "Avg"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  }
+ ]
+}

@@ -1,0 +1,10 @@
+-- duckdb 1.5.6
+job,step,n,p50_s,p95_s,total_min
+test,integration tests,24,141.7,188.9,59.8
+build,compile,31,138.6,174.1,63.1
+test,unit tests,31,68.8,79.7,35.9
+lint,clippy,31,54.6,61.9,28.2
+package,publish,24,25.4,28.5,10.2
+package,example fetch,24,20.4,22.8,8.2
+build,setup,31,11.6,13.6,6.0
+lint,setup,31,11.9,13.5,6.2

@@ -1,0 +1,37 @@
+# Hand-off for analysis: OTLP JSON lines after redaction. Collector contrib v0.166.0,
+# as of 2026-12. Upload the output as the run artifact (TEL-PIPE-14). No append
+# (it cannot combine with rotation) and no compression (otlpjsonfile reads plain JSON).
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 400
+    spike_limit_mib: 100
+  transform/allow:
+    error_mode: ignore
+    trace_statements:
+      - context: resource
+        statements:
+          - keep_matching_keys(attributes, "^(service\\.name|service\\.namespace|cicd\\..*|com\\.example\\..*)$")
+  redaction:
+    allow_all_keys: false
+    allowed_keys: [service.name, service.namespace, cicd.pipeline.run.id, com.example.command.name]
+    blocked_values:
+      - "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
+    summary: silent
+exporters:
+  file/spans:                    # alpha component
+    path: /var/lib/otelcol/out/spans.jsonl
+    rotation:
+      max_megabytes: 64          # the DuckDB otlp reader caps a file at 100 MB
+      max_backups: 5
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/allow, redaction]
+      exporters: [file/spans]

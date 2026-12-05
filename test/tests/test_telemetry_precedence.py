@@ -2,9 +2,10 @@
 # Copyright 2026 The OCX Authors
 """Acceptance tests for telemetry opt-outs, destination precedence and the managed tier.
 
-Specs: system_design_otel_telemetry.md § 3.1 to § 3.3 and the CI behaviour. Every "sends nothing"
-assertion follows a control on the same fixture that must have sent, so a
-capture server that never listened cannot make the negative half pass.
+Specs: system_design_otel_telemetry.md § 3.1 to § 3.3 and the CI behaviour. The "sends nothing"
+rows of the opt-out and switch tests assert on a home no armed run has touched, so the
+control is `test_arming_sends_one_request_and_writes_the_id[env|config]` on a home of its
+own; every other "sends nothing" assertion carries its control in the same test.
 """
 
 from __future__ import annotations
@@ -70,6 +71,33 @@ OPT_OUTS = [
 ]
 
 
+def _telemetry_state(ocx: OcxRunner) -> Path:
+    """Where an armed run with a destination writes its installation id."""
+    return ocx.ocx_home / "state" / "telemetry"
+
+
+def _arm(ocx: OcxRunner, collector: OtlpCollector, arming: str) -> dict[str, str]:
+    return armed(collector) if arming == "env" else _config_armed(ocx, collector)
+
+
+@pytest.mark.parametrize("arming", ["env", "config"])
+def test_arming_sends_one_request_and_writes_the_id(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    otlp_collector: OtlpCollector,
+    arming: str,
+) -> None:
+    """control for the opt-out rows: the same home, armed the same way and not opted out, sends."""
+    env = _arm(ocx, otlp_collector, arming)
+    assert not _telemetry_state(ocx).exists()
+
+    _install(ocx, published_package, env)
+
+    assert len(otlp_collector.requests) == 1
+    assert len(otlp_collector.log_posts) == 1
+    assert _telemetry_state(ocx).is_dir(), "the id the opt-out rows must not leave"
+
+
 @pytest.mark.parametrize("arming", ["env", "config"])
 @pytest.mark.parametrize(("opt_out", "flags"), OPT_OUTS)
 def test_opt_out_beats_arming(
@@ -80,20 +108,273 @@ def test_opt_out_beats_arming(
     opt_out: dict[str, str],
     flags: tuple[str, ...],
 ) -> None:
-    """each opt-out silences a run armed by the switch or by `[telemetry] enabled`."""
-    # Warm the store so the offline row installs the same package.
+    """each opt-out silences a run armed by the switch or by `[telemetry] enabled`, on a home no armed run has touched."""
+    # Warm the store, unarmed, so the offline rows install the same package.
     _install(ocx, published_package, {})
-    env = (
-        armed(otlp_collector) if arming == "env" else _config_armed(ocx, otlp_collector)
-    )
-    assert otlp_collector.requests == []
-
-    _install(ocx, published_package, env)
-    assert len(otlp_collector.log_posts) == 1, "control: the armed run must send"
+    env = _arm(ocx, otlp_collector, arming)
+    assert not _telemetry_state(ocx).exists()
 
     result = _install(ocx, published_package, {**env, **opt_out}, *flags)
+
     assert result.returncode == 0
-    assert len(otlp_collector.requests) == 1, "the opt-out run sent a request"
+    assert len(otlp_collector.requests) == 0, "the opt-out run sent a request"
+    assert not _telemetry_state(ocx).exists(), "the opt-out run wrote telemetry state"
+
+
+@pytest.mark.parametrize("value", ["2", "banana"])
+def test_unrecognised_do_not_track_is_an_opt_out_with_one_warning(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    otlp_collector: OtlpCollector,
+    value: str,
+) -> None:
+    """a `DO_NOT_TRACK` that is not a boolean turns an armed run off, naming the variable and never the value.
+
+    The control is `test_arming_sends_one_request_and_writes_the_id[env]`, on a home of its own.
+    """
+    _install(ocx, published_package, {})
+
+    unarmed = _install(ocx, published_package, {"DO_NOT_TRACK": value})
+    assert _warnings(unarmed) == [], "a run that never asked for telemetry stays silent"
+
+    result = _install(ocx, published_package, {**armed(otlp_collector), "DO_NOT_TRACK": value})
+
+    assert result.returncode == 0
+    assert len(otlp_collector.requests) == 0
+    assert not _telemetry_state(ocx).exists()
+    assert _warnings(result) == [
+        "warning: telemetry is off: DO_NOT_TRACK is set to a value that is not a boolean; it is read as an opt-out"
+    ], result.stderr
+    assert f"DO_NOT_TRACK={value}" not in result.stderr
+
+
+def test_unrecognised_do_not_track_is_silent_under_an_explicit_switch_off(
+    ocx: OcxRunner, published_package: PackageInfo, otlp_collector: OtlpCollector
+) -> None:
+    """`OCX_TELEMETRY=0` decides the run before `DO_NOT_TRACK` is read, so the opt-out is not announced.
+
+    The control is the same file and `DO_NOT_TRACK` without the switch, which warns once
+    (`test_unrecognised_do_not_track_warns_when_the_file_arms`).
+    """
+    _config_armed(ocx, otlp_collector)
+
+    result = _install(
+        ocx, published_package, {"OCX_TELEMETRY": "0", "DO_NOT_TRACK": "banana"}
+    )
+
+    assert result.returncode == 0
+    assert _warnings(result) == [], result.stderr
+    assert otlp_collector.requests == []
+    assert not _telemetry_state(ocx).exists()
+
+
+def test_unrecognised_do_not_track_warns_when_the_file_arms(
+    ocx: OcxRunner, published_package: PackageInfo, otlp_collector: OtlpCollector
+) -> None:
+    """`[telemetry] enabled = true` with no switch asks for export, so an unrecognised `DO_NOT_TRACK` is announced once."""
+    _config_armed(ocx, otlp_collector)
+
+    result = _install(ocx, published_package, {"DO_NOT_TRACK": "banana"})
+
+    assert result.returncode == 0
+    assert otlp_collector.requests == []
+    assert _warnings(result) == [
+        "warning: telemetry is off: DO_NOT_TRACK is set to a value that is not a boolean; it is read as an opt-out"
+    ], result.stderr
+
+
+@pytest.mark.parametrize("value", ["banana", "2"])
+def test_a_non_boolean_otel_sdk_disabled_warns_once_and_only_when_armed(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    otlp_collector: OtlpCollector,
+    value: str,
+) -> None:
+    """`OTEL_SDK_DISABLED` is read as a boolean by the gate alone: unarmed it is silent, armed it warns once and the run still sends.
+
+    The value is never echoed.
+    """
+    _install(ocx, published_package, {})
+
+    unarmed = _install(ocx, published_package, {"OTEL_SDK_DISABLED": value})
+    assert _warnings(unarmed) == [], unarmed.stderr
+    assert otlp_collector.requests == []
+
+    result = _install(
+        ocx, published_package, {**armed(otlp_collector), "OTEL_SDK_DISABLED": value}
+    )
+
+    assert result.returncode == 0
+    assert _warnings(result) == [
+        "warning: telemetry ignores OTEL_SDK_DISABLED: it is not a boolean; set it to true to turn telemetry off, or unset it"
+    ], result.stderr
+    assert len(otlp_collector.log_posts) == 1, "the run still sends"
+    assert "banana" not in result.stderr
+
+
+# --- OCX_TELEMETRY=log -----------------------------------------------
+
+INSTALLATION_ID = "app.installation.id"
+
+
+def _log_env(collector: OtlpCollector, **extra: str) -> dict[str, str]:
+    """`log` with a collector named: the destination is read by nobody, so it must see no request."""
+    return {**armed(collector), "OCX_TELEMETRY": "log", **extra}
+
+
+def _printed(result: subprocess.CompletedProcess[str]) -> dict[str, object]:
+    """The payload line: the last line `ocx` wrote to stderr."""
+    lines = result.stderr.splitlines()
+    assert lines, "nothing on stderr"
+    return json.loads(lines[-1])
+
+
+def test_log_prints_the_payload_and_opens_no_connection(
+    ocx: OcxRunner, published_package: PackageInfo, otlp_collector: OtlpCollector
+) -> None:
+    """`OCX_TELEMETRY=log` prints the one payload line last on stderr, sends nothing and writes no id.
+
+    The control is `test_arming_sends_one_request_and_writes_the_id[env]`: the same environment with
+    `1` reaches the collector.
+    """
+    result = _install(ocx, published_package, _log_env(otlp_collector))
+
+    assert result.returncode == 0, result.stderr
+    assert otlp_collector.requests == [], "log mode opened a connection"
+    document = _printed(result)
+    assert document["records"], document
+    assert INSTALLATION_ID not in document["resource"]
+    assert not _telemetry_state(ocx).exists(), "log mode wrote telemetry state"
+
+
+def test_log_prints_what_the_armed_run_would_send(
+    ocx: OcxRunner, published_package: PackageInfo, otlp_collector: OtlpCollector
+) -> None:
+    """the printed document carries the same records, as the command and package events, a sending run exports."""
+    _install(ocx, published_package, {})
+    printed = _printed(_install(ocx, published_package, _log_env(otlp_collector)))
+
+    _install(ocx, published_package, armed(otlp_collector))
+    (export,) = otlp_collector.exports
+
+    names = [record["event_name"] for record in printed["records"]]
+    assert names == [record["event_name"] for record in export["records"]], names
+    assert COMMAND_EVENT in names
+
+
+def test_log_in_ci_prints_without_an_id(
+    ocx: OcxRunner, published_package: PackageInfo, otlp_collector: OtlpCollector
+) -> None:
+    """CI never stops the print, and a CI run carries no installation id either way."""
+    result = _install(ocx, published_package, _log_env(otlp_collector, CI="true"))
+
+    assert result.returncode == 0, result.stderr
+    assert otlp_collector.requests == []
+    document = _printed(result)
+    assert INSTALLATION_ID not in document["resource"]
+    assert not _telemetry_state(ocx).exists()
+
+
+def test_log_under_exec_prints_nothing(
+    ocx: OcxRunner, published_package: PackageInfo, otlp_collector: OtlpCollector
+) -> None:
+    """`package exec` is a never-send command, so `log` prints nothing for it.
+
+    The control is the install of the same package under the same environment, which prints.
+    """
+    env = _log_env(otlp_collector)
+    control = _install(ocx, published_package, env)
+    assert _printed(control)["records"], "control: an install prints"
+
+    result = ocx.run(
+        "package",
+        "exec",
+        published_package.short,
+        "--",
+        sys.executable,
+        "-c",
+        "pass",
+        format=None,
+        env_overrides=env,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert COMMAND_EVENT not in result.stderr
+    assert _warnings(result) == [], "a never-send command never reaches the gate, so it owes no line"
+    assert otlp_collector.requests == []
+
+
+LOG_OFF_CAUSES = [
+    pytest.param({"DO_NOT_TRACK": "1"}, (), "DO_NOT_TRACK is set", id="do-not-track"),
+    pytest.param(
+        {"OTEL_SDK_DISABLED": "true"}, (), "OTEL_SDK_DISABLED is set", id="otel-sdk-disabled"
+    ),
+    pytest.param(
+        {"OTEL_LOGS_EXPORTER": "none"},
+        (),
+        "OTEL_LOGS_EXPORTER is none",
+        id="otel-logs-exporter-none",
+    ),
+    pytest.param({}, ("--offline",), "the run is offline", id="offline-flag"),
+    pytest.param({"OCX_OFFLINE": "1"}, (), "the run is offline", id="offline-env"),
+]
+
+
+@pytest.mark.parametrize(("opt_out", "flags", "cause"), LOG_OFF_CAUSES)
+def test_an_opt_out_beats_log_and_says_why_nothing_is_printed(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    otlp_collector: OtlpCollector,
+    opt_out: dict[str, str],
+    flags: tuple[str, ...],
+    cause: str,
+) -> None:
+    """every opt-out silences `log` too: no payload is printed, nothing is written, and one warning names the source."""
+    _install(ocx, published_package, {})
+    control = _install(ocx, published_package, _log_env(otlp_collector))
+    assert _printed(control)["records"], "control: the same environment prints"
+
+    result = _install(ocx, published_package, {**_log_env(otlp_collector), **opt_out}, *flags)
+
+    assert result.returncode == 0, result.stderr
+    assert COMMAND_EVENT not in result.stderr
+    assert _warnings(result) == [
+        f"warning: telemetry is off: {cause}, so OCX_TELEMETRY=log prints nothing"
+    ], result.stderr
+    assert otlp_collector.requests == []
+    assert not _telemetry_state(ocx).exists()
+
+
+def test_log_under_an_unrecognised_do_not_track_keeps_its_one_warning(
+    ocx: OcxRunner, published_package: PackageInfo, otlp_collector: OtlpCollector
+) -> None:
+    """the unrecognised-`DO_NOT_TRACK` warning already says why, so `log` adds no second line."""
+    control = _install(ocx, published_package, _log_env(otlp_collector))
+    assert _printed(control)["records"], "control: the same environment prints"
+
+    result = _install(
+        ocx, published_package, _log_env(otlp_collector, DO_NOT_TRACK="banana")
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert COMMAND_EVENT not in result.stderr
+    assert _warnings(result) == [
+        "warning: telemetry is off: DO_NOT_TRACK is set to a value that is not a boolean; it is read as an opt-out"
+    ], result.stderr
+
+
+def test_log_is_not_trimmed(
+    ocx: OcxRunner, published_package: PackageInfo, otlp_collector: OtlpCollector
+) -> None:
+    """` log ` is not a spelling of `log`: off, with the one invalid-switch warning and nothing printed."""
+    result = _install(ocx, published_package, _log_env(otlp_collector, OCX_TELEMETRY=" log "))
+
+    assert result.returncode == 0, result.stderr
+    assert COMMAND_EVENT not in result.stderr
+    assert otlp_collector.requests == []
+    assert _warnings(result) == [
+        "warning: telemetry is off: OCX_TELEMETRY is not a recognised value; set it to true, false or log, or unset it"
+    ], result.stderr
 
 
 @pytest.mark.parametrize("value", ["0", "maybe"])
@@ -103,15 +384,17 @@ def test_switch_off_or_invalid_beats_config_arming(
     otlp_collector: OtlpCollector,
     value: str,
 ) -> None:
-    """`OCX_TELEMETRY=0` and an unrecognized value both silence `[telemetry] enabled = true`."""
+    """`OCX_TELEMETRY=0` and an unrecognized value both silence `[telemetry] enabled = true`.
+
+    The control is `test_arming_sends_one_request_and_writes_the_id[config]`, on a home of its own.
+    """
     _config_armed(ocx, otlp_collector)
-    _install(ocx, published_package, {})
-    assert len(otlp_collector.log_posts) == 1, "control: config alone must send"
 
     result = _install(ocx, published_package, {"OCX_TELEMETRY": value})
 
     assert result.returncode == 0
-    assert len(otlp_collector.requests) == 1
+    assert len(otlp_collector.requests) == 0
+    assert not _telemetry_state(ocx).exists()
     warnings = _warnings(result)
     if value == "maybe":
         assert len(warnings) == 1, result.stderr
@@ -265,6 +548,62 @@ def test_generic_headers_never_reach_a_logs_endpoint(
         assert len(ignored) == 1, result.stderr
         assert "OTEL_EXPORTER_OTLP_LOGS_HEADERS" in ignored[0]
         assert secret not in result.stderr
+
+
+# --- a malformed ambient endpoint ------------------------------------
+
+MALFORMED_ENDPOINTS = [
+    pytest.param("not a url", id="not-a-url"),
+    pytest.param("ftp://collector.example", id="wrong-scheme"),
+    pytest.param("http://user:SECRETPW@127.0.0.1:9", id="userinfo"),
+]
+
+
+@pytest.mark.parametrize("endpoint", MALFORMED_ENDPOINTS)
+def test_a_malformed_ambient_endpoint_is_silent_when_unarmed(
+    ocx: OcxRunner, published_package: PackageInfo, endpoint: str
+) -> None:
+    """`OTEL_EXPORTER_OTLP_ENDPOINT` alone never arms, so a bad value costs no warning and no state."""
+    _install(ocx, published_package, {})
+    baseline = _install(ocx, published_package, {})
+
+    result = _install(ocx, published_package, {"OTEL_EXPORTER_OTLP_ENDPOINT": endpoint})
+
+    assert result.returncode == 0
+    assert result.stdout == baseline.stdout
+    assert _warnings(result) == [], result.stderr
+    assert not _telemetry_state(ocx).exists()
+
+
+@pytest.mark.parametrize("endpoint", MALFORMED_ENDPOINTS)
+def test_a_malformed_ambient_endpoint_warns_by_name_when_armed(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    otlp_collector: OtlpCollector,
+    endpoint: str,
+) -> None:
+    """an armed run with an unusable `OTEL_EXPORTER_OTLP_ENDPOINT` sends nothing and says so once, never echoing the value."""
+    _install(ocx, published_package, {})
+    baseline = _install(ocx, published_package, {})
+
+    result = _install(
+        ocx,
+        published_package,
+        {"OCX_TELEMETRY": "1", "OTEL_EXPORTER_OTLP_ENDPOINT": endpoint},
+    )
+
+    assert result.returncode == 0
+    assert result.stdout == baseline.stdout
+    warnings = _warnings(result)
+    assert len(warnings) == 1, result.stderr
+    assert "OTEL_EXPORTER_OTLP_ENDPOINT" in warnings[0]
+    assert "SECRETPW" not in result.stderr and "collector.example" not in result.stderr
+    assert not _telemetry_state(ocx).exists()
+
+    _install(ocx, published_package, armed(otlp_collector))
+    assert len(otlp_collector.log_posts) == 1, (
+        "control: the same run with a usable endpoint sends"
+    )
 
 
 # --- switch versus file ----------------------------------------------
@@ -628,7 +967,7 @@ def test_nested_ocx_under_toolchain_exec_sends_once_and_shares_the_execution_rec
     assert process["pid"] == proc.pid, "control: the record names the exec'd process"
     assert export["resource"]["process.pid"] == process["pid"]
     assert process["parent"]["pid"] == os.getpid()
-    assert export["resource"]["process.parent.pid"] == process["parent"]["pid"]
+    assert export["resource"]["process.parent_pid"] == process["parent"]["pid"]
 
 
 def test_clean_exec_drops_env_arming_but_not_config_arming(

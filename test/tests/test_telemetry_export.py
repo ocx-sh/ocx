@@ -196,12 +196,12 @@ def test_installation_id_is_created_and_stable(
     assert UUID_V4.match(stored), f"not a lowercase v4 UUID: {stored!r}"
     if sys.platform != "win32":
         assert stat.S_IMODE(id_file.stat().st_mode) == 0o600
-    first = otlp_collector.exports[0]["resource"]["sh.ocx.installation.id"]
+    first = otlp_collector.exports[0]["resource"]["app.installation.id"]
     assert first == stored
 
     _install(ocx, published_package, armed(otlp_collector))
     assert len(otlp_collector.exports) == 2
-    assert otlp_collector.exports[1]["resource"]["sh.ocx.installation.id"] == stored
+    assert otlp_collector.exports[1]["resource"]["app.installation.id"] == stored
     assert id_file.read_text(encoding="utf-8").strip() == stored
 
 
@@ -238,7 +238,7 @@ def test_garbage_installation_id_is_omitted_and_left_untouched(
     result = _install(ocx, published_package, armed(otlp_collector))
     assert result.returncode == 0
     assert len(otlp_collector.exports) == 1
-    assert "sh.ocx.installation.id" not in otlp_collector.exports[0]["resource"]
+    assert "app.installation.id" not in otlp_collector.exports[0]["resource"]
     assert id_file.read_text(encoding="utf-8") == garbage
 
 
@@ -263,4 +263,4 @@ def test_read_only_state_dir_omits_the_id_and_keeps_exit_zero(
         state.chmod(0o755)
     assert result.returncode == 0
     assert len(otlp_collector.exports) == 1
-    assert "sh.ocx.installation.id" not in otlp_collector.exports[0]["resource"]
+    assert "app.installation.id" not in otlp_collector.exports[0]["resource"]

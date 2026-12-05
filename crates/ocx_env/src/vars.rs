@@ -241,13 +241,15 @@ crate::env_vars! {
 
     /// Switch for exporting usage telemetry; unset or empty defers to `[telemetry]` in config.
     ///
-    /// `1`, `y`, `yes`, `on` and `true` (ASCII case-insensitive) turn it on; `0`, `n`, `no`, `off`
-    /// and `false` are an explicit off. Any other value, a non-UTF-8 one included, is an explicit
-    /// off plus one warning per run naming this variable and never the value, so a typo never
-    /// arms export and never defers to a file that could.
+    /// `1`, `y`, `yes`, `on` and `true` turn it on; `0`, `n`, `no`, `off` and `false` are an explicit off.
+    /// Every spelling is ASCII case-insensitive and never trimmed. `log` prints the payload as one JSON
+    /// line on stderr and sends nothing: no connection opens and no installation id is written.
+    /// Every opt-out, `--offline` and a locked `enabled = false` turns a `log` run off too.
     ///
-    /// Forwarded to child OCX, so a nested run agrees with its parent.
-    pub OCX_TELEMETRY: TriBool, Public, propagation = UserInput;
+    /// Any other value, a non-UTF-8 one included, is an explicit off. It adds one warning per run
+    /// that names this variable and never the value. A typo never arms export and never defers to a
+    /// file that could. Forwarded to child OCX, so a nested run agrees with its parent.
+    pub OCX_TELEMETRY: Choice["1", "y", "yes", "on", "true", "0", "n", "no", "off", "false", "log"], Public, propagation = UserInput;
 
     // ── Toolchain ──
 
@@ -459,9 +461,9 @@ crate::env_vars! {
     /// system-locked section sets wins. Sent only to the destination a `[telemetry].endpoint` in a
     /// config file names, never to one the `OTEL_EXPORTER_OTLP_*` variables name. A malformed value
     /// disables the export for the run with one warning that names this variable and never the value.
-    ///
     /// Child processes inherit it; OCX never writes it into its execution state or prints it, and
-    /// `--clean` withholds it. Put a long-lived token in a config file instead.
+    /// `--clean` withholds it, so a nested run under `--clean` exports without it. A token in a
+    /// `[telemetry] headers` config file still reaches that run.
     pub OCX_TELEMETRY_HEADERS: String, Public, secret, propagation = Credential;
     /// The API half of the forge credential pair (a forge access token).
     ///
@@ -649,12 +651,23 @@ crate::env_vars! {
 
     // ── Foreign: telemetry ──
 
-    /// Console-do-not-track convention; a truthy value is honoured as an opt-out and turns
-    /// telemetry export off.
-    pub DO_NOT_TRACK: Bool, Foreign, propagation = UserInput;
+    /// Console-do-not-track convention; turns telemetry export off for any value that is not a false spelling.
+    ///
+    /// The value is trimmed first. Unset or empty means no opinion, and so do `0`, `n`, `no`, `off` and
+    /// `false`. Every other value opts out, a non-boolean one included.
+    ///
+    /// A non-boolean value adds one warning that names this variable and never the value, and only on a
+    /// run that asked for export.
+    // TriBool, not Bool: the generic invalid-boolean notice would print on every run, and the telemetry
+    // gate owns the one warning.
+    pub DO_NOT_TRACK: TriBool, Foreign, propagation = UserInput;
     /// OpenTelemetry SDK kill switch; a truthy value is honoured as an opt-out and turns
     /// telemetry export off.
-    pub OTEL_SDK_DISABLED: Bool, Foreign, propagation = UserInput;
+    ///
+    /// A value that is not a boolean is ignored and adds one warning that names this variable, only on
+    /// a run that exports.
+    // TriBool for the same reason as `DO_NOT_TRACK`: the gate owns the one warning.
+    pub OTEL_SDK_DISABLED: TriBool, Foreign, propagation = UserInput;
     /// OpenTelemetry logs exporter selector; honoured only as an opt-out, where `none` turns
     /// telemetry export off. Every other value is not honoured.
     pub OTEL_LOGS_EXPORTER: String, Foreign, propagation = UserInput;
@@ -674,9 +687,11 @@ crate::env_vars! {
     /// OTLP export timeout for logs, in milliseconds; honoured.
     pub OTEL_EXPORTER_OTLP_LOGS_TIMEOUT: Integer, Foreign, propagation = UserInput;
     /// OTLP transport protocol for every signal; honoured when `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL`
-    /// is unset, default `http/protobuf`.
+    /// is unset, default `http/protobuf`. Any other value turns export off for the run with one
+    /// warning naming the variable.
     pub OTEL_EXPORTER_OTLP_PROTOCOL: String, Foreign, propagation = UserInput;
-    /// OTLP transport protocol for logs; honoured, default `http/protobuf`.
+    /// OTLP transport protocol for logs; honoured, default `http/protobuf`. Any other value turns
+    /// export off for the run with one warning naming the variable.
     pub OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: String, Foreign, propagation = UserInput;
     /// OTLP headers for every signal; honoured only when `OTEL_EXPORTER_OTLP_ENDPOINT` names the
     /// destination and `OTEL_EXPORTER_OTLP_LOGS_HEADERS` is unset. Never sent to a `[telemetry]` endpoint.
@@ -690,8 +705,23 @@ crate::env_vars! {
     pub OTEL_EXPORTER_OTLP_COMPRESSION: String, Foreign, reader = Dependency("opentelemetry-otlp"), propagation = UserInput;
     /// OTLP compression for logs; not honoured, the request is never compressed.
     pub OTEL_EXPORTER_OTLP_LOGS_COMPRESSION: String, Foreign, reader = Dependency("opentelemetry-otlp"), propagation = UserInput;
-    /// Name of the GitHub Actions job; read as a telemetry attribute.
+    /// The job_id of the GitHub Actions job, its key in the workflow and not its display name; read as a
+    /// telemetry attribute.
     pub GITHUB_JOB: String, Foreign, propagation = UserInput;
+    /// Attempt number of the GitHub Actions run, counted from 1; read as a telemetry attribute.
+    pub GITHUB_RUN_ATTEMPT: String, Foreign, propagation = UserInput;
+    /// Number of times GitLab retried the job, counted from 0; read as a telemetry attribute.
+    pub CI_JOB_RETRY_COUNT: String, Foreign, propagation = UserInput;
+    /// `true` inside Buildkite; read as a telemetry attribute.
+    pub BUILDKITE: Bool, Foreign, propagation = UserInput;
+    /// `true` inside CircleCI; read as a telemetry attribute.
+    pub CIRCLECI: Bool, Foreign, propagation = UserInput;
+    /// `True` inside Azure Pipelines; read as a telemetry attribute.
+    pub TF_BUILD: Bool, Foreign, propagation = UserInput;
+    /// URL of the Jenkins controller; with `BUILD_ID` it marks a Jenkins build, read as a telemetry attribute.
+    pub JENKINS_URL: String, Foreign, propagation = UserInput;
+    /// Id of the Jenkins build; with `JENKINS_URL` it marks a Jenkins build, read as a telemetry attribute.
+    pub BUILD_ID: String, Foreign, propagation = UserInput;
     /// Id of the GitLab pipeline; read as a telemetry attribute.
     pub CI_PIPELINE_ID: String, Foreign, propagation = UserInput;
     /// Id of the GitLab job; read as a telemetry attribute.

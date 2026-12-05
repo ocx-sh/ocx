@@ -1,0 +1,9 @@
+groups:
+  - name: neg5
+    rules:
+      # Not named Burn, inline rate() ratios over two windows, sets for:.
+      - alert: ErrorBudgetFast
+        expr: (sum(rate(errs_total[5m]))/sum(rate(reqs_total[5m])) > 14.4*0.001) and (sum(rate(errs_total[1h]))/sum(rate(reqs_total[1h])) > 14.4*0.001)
+        for: 15m
+        labels: {severity: page}
+        annotations: {summary: x, runbook_question: y}

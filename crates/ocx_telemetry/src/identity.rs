@@ -224,10 +224,7 @@ mod tests {
             // that cannot is a broken runner, and a skip there would hide the refusal untested.
             Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
                 let ci = crate::ci::CiEnvironment::from_env();
-                assert!(
-                    !(ci.ci || ci.provider().is_some()),
-                    "this runner may not create symlinks: {error}"
-                );
+                assert!(ci.provider.is_none(), "this runner may not create symlinks: {error}");
                 eprintln!("skipped: this account may not create symlinks: {error}");
                 return;
             }

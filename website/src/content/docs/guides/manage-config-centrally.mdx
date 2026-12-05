@@ -98,7 +98,7 @@ The trust anchor for a config layer is the operator's own registry, the same tru
 
 Every config layer folds with the power of the seed over the keys it sets. An author who extends a base delegates that power to whoever can move the base's tag. [Power of a chain document][in-depth-power] lists the two key classes that a config layer that is not verified cannot set.
 
-A document may carry a [`[telemetry]`][config-telemetry] section with `headers`. Anyone who can pull the artifact can read a token stored there, so [Send usage telemetry][guide-telemetry] recommends a token in a local config file instead.
+A document may carry a [`[telemetry]`][config-telemetry] section with `headers`. Anyone who can pull the artifact can read a token stored there. Keep a token there only when the registry restricts pull access as tightly as the token itself. [Keep tokens safe][guide-telemetry-tokens] covers the alternatives, such as the `OCX_TELEMETRY_HEADERS` credential.
 
 Treat write access to the registry that hosts your config layers the way you treat write access to your `[mirrors]` and `[patches]` registries. A compromise there can redirect mirrors, patches and configuration fleet-wide.
 
@@ -120,7 +120,7 @@ One redirection path is closed by construction. A fetch of a config layer, rule 
 [config-patches]: ../reference/configuration.md#keys-patches
 [config-managed]: ../reference/configuration.md#keys-managed
 [config-telemetry]: ../reference/configuration.md#keys-telemetry
-[guide-telemetry]: ./telemetry.mdx
+[guide-telemetry-tokens]: ./telemetry.mdx#telemetry-tokens
 [guide-facts]: ./configure-ocx.mdx#configuration-facts
 [env-ocx-managed-config]: ../reference/environment.md#ocx-managed-config
 [install-bare-binary]: ../getting-started/install-ocx.mdx#manual

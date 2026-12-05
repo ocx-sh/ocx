@@ -1,0 +1,15 @@
+# Stand-in for the two Sloth series the service-red dashboard reads, built from the
+# http_server_request_duration series gen_otlp.py sends. Load it into the throwaway
+# Prometheus only (TEL-DASH-06); the real series come from `sloth generate`.
+groups:
+  - name: slo-stub
+    interval: 15s
+    rules:
+      - record: slo:sli_error:ratio_rate5m
+        expr: |
+          sum(rate(http_server_request_duration_seconds_count{job="example-api",http_response_status_code=~"5.."}[5m]))
+          / sum(rate(http_server_request_duration_seconds_count{job="example-api"}[5m]))
+        labels: {sloth_service: example-api, sloth_slo: requests-availability}
+      - record: slo:current_burn_rate:ratio
+        expr: slo:sli_error:ratio_rate5m{sloth_service="example-api"} / (1 - 0.999)
+        labels: {sloth_service: example-api, sloth_slo: requests-availability}

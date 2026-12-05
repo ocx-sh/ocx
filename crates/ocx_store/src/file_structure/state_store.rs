@@ -488,7 +488,7 @@ impl StateStore {
         self.root.join("host").join("capabilities.json")
     }
 
-    /// The per-installation random identifier telemetry reports as `service.instance.id`:
+    /// The per-installation random identifier telemetry reports as `app.installation.id`:
     /// `<state>/telemetry/installation-id`.
     pub fn telemetry_installation_id_file(&self) -> PathBuf {
         self.root.join("telemetry").join("installation-id")

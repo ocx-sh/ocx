@@ -1,0 +1,4 @@
+name: example
+dependencies:
+  - name: semconv
+    registry_path: https://github.com/open-telemetry/semantic-conventions/archive/refs/tags/v1.45.0.zip[model]

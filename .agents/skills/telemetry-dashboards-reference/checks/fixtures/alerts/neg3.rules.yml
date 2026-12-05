@@ -1,0 +1,11 @@
+groups:
+  - name: neg3
+    rules:
+      - alert: TypoMetric
+        expr: sum(rate(cicd_pipline_run_duration_seconds_count[5m])) > 1
+        labels: {severity: ticket}
+        annotations: {summary: x, runbook_question: y}
+      - alert: RateOnGauge
+        expr: rate(http_server_active_requests[5m]) > 1
+        labels: {severity: ticket}
+        annotations: {summary: x, runbook_question: y}

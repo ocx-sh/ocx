@@ -1,0 +1,11 @@
+groups:
+  - id: registry.example
+    attributes:
+      - id: process.custom
+        type: string
+      - id: example.pack.count
+        type: int
+      - id: com.example.Offline-Mode
+        type: boolean
+      - id: other.pack.size
+        type: int

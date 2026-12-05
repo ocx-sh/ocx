@@ -1,0 +1,219 @@
+{
+  "uid": "shapes",
+  "title": "shapes",
+  "schemaVersion": 41,
+  "templating": {
+    "list": [
+      {
+        "type": "datasource",
+        "name": "prom_ds",
+        "query": "prometheus"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Table override",
+      "description": "Q?",
+      "gridPos": {
+        "x": 0,
+        "y": 1
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prom_ds}"
+      },
+      "targets": [
+        {
+          "refId": "A0",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${prom_ds}"
+          },
+          "expr": "sum(rate(a_total[$__rate_interval])) / sum(rate(a_total[$__rate_interval]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Error"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "type": "nodeGraph",
+      "title": "Graph no unit",
+      "description": "Q?",
+      "gridPos": {
+        "x": 0,
+        "y": 2
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prom_ds}"
+      },
+      "targets": [
+        {
+          "refId": "A0",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${prom_ds}"
+          },
+          "expr": "sum(rate(a_total[$__rate_interval]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {}
+      }
+    },
+    {
+      "id": 3,
+      "type": "heatmap",
+      "title": "Heatmap unit",
+      "description": "Q?",
+      "gridPos": {
+        "x": 0,
+        "y": 3
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prom_ds}"
+      },
+      "targets": [
+        {
+          "refId": "A0",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${prom_ds}"
+          },
+          "expr": "sum(rate(a_total[$__rate_interval]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {}
+      },
+      "options": {
+        "yAxis": {
+          "unit": "s"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Percent ratio",
+      "description": "Q?",
+      "gridPos": {
+        "x": 0,
+        "y": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prom_ds}"
+      },
+      "targets": [
+        {
+          "refId": "A0",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${prom_ds}"
+          },
+          "expr": "sum(rate(a_total[$__rate_interval])) / sum(rate(a_total[$__rate_interval]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Millis as s",
+      "description": "Q?",
+      "gridPos": {
+        "x": 0,
+        "y": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prom_ds}"
+      },
+      "targets": [
+        {
+          "refId": "A0",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${prom_ds}"
+          },
+          "expr": "sum(rate(x_milliseconds_sum[$__rate_interval]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Dup targets",
+      "description": "Q?",
+      "gridPos": {
+        "x": 0,
+        "y": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "abc"
+      },
+      "targets": [
+        {
+          "refId": "A0",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "abc"
+          },
+          "expr": "sum(rate(a_total[$__rate_interval]))"
+        },
+        {
+          "refId": "A1",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "abc"
+          },
+          "expr": "sum(rate(a_total[$__rate_interval]))"
+        },
+        {
+          "refId": "A2",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "abc"
+          },
+          "expr": "sum(rate(a_total[$__rate_interval]))"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      }
+    }
+  ]
+}

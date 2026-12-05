@@ -102,4 +102,7 @@ dev = [
     "pyyaml>=6.0.3",
     # Decodes the OTLP logs request the telemetry acceptance tests capture.
     "opentelemetry-proto==1.45.2",
+    # Runs the SQL fences of the telemetry guides (tests/test_telemetry_docs.py). The cp312-abi3 wheels cover
+    # CPython 3.14 on linux, macOS and Windows for x86_64 and arm64.
+    "duckdb>=2.0.1",
 ]

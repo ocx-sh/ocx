@@ -1,0 +1,7 @@
+processors:
+  tail_sampling:
+    decision_wait: 60s
+    num_traces: 200000
+    decision_cache:
+      sampled_cache_size: 500000
+    block_on_overflow: true

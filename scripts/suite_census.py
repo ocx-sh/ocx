@@ -140,7 +140,10 @@ SUITE = REPO_ROOT / "test"
 #: -> 3806 / 158 with three more `test_lazy_loading.py` cases (a deferred tool surviving `ocx clean`, the refusal of a
 #: hand-removed manifest, the re-exec loop guard through an older tree): `tests` +3, `skipped` +1 (the last skips on
 #: `win32`).
-PINNED = {"tests": 3806, "skipped": 159, "xfailed": 2, "parametrized": 268}
+#: skipped 159 -> 161: two new telemetry cases skip on `win32` from the start: the trace-context case in
+#: `test_exec_layering.py` reads the child through a POSIX shell helper, and the `ocx package test` case in
+#: `test_telemetry_commands.py` runs the POSIX `true` command as its child.
+PINNED = {"tests": 3806, "skipped": 161, "xfailed": 2, "parametrized": 268}
 
 #: Which way each number may move on its own. DEC-38 pinned all four to
 #: equality for the duration of the crate split, so that a refactor could not

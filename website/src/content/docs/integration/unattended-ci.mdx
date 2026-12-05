@@ -25,6 +25,8 @@ Most CI systems already set `CI`, which turns off the background checks. The oth
 | [`OCX_JOBS`][env-ocx-jobs] | a number | Caps parallel pulls on a small runner. |
 | [`OCX_NO_CONFIG`][env-no-config] | `1` | Skips the user, `$OCX_HOME` and managed config tiers. A system-tier policy in `/etc/ocx/config.toml` still loads, cut to its locked sections. |
 
+OCX can also send one usage record per command to a collector you run. It is off until you arm it. An armed run reads the CI provider's run variables, so see [Send usage telemetry][guide-telemetry] first.
+
 `OCX_NO_CONFIG` is env-only and has no flag. The hermetic pattern is `OCX_NO_CONFIG=1 ocx --config /ci/ocx.toml ...`, which loads the one explicit file plus any system-tier policy.
 
 When OCX cannot install into your profile, as on a pipeline image you build once, pass `--no-modify-path` to `ocx self setup`. The installer then writes no profile block and no session `PATH` entry, and you add the directories yourself. Its [options][install-options] list the rest.
@@ -136,6 +138,7 @@ GitHub Actions exposes no equivalent, so `--ci-annotations=github` uses the wall
 [signing-ci]: ../publishing/sign-a-release.mdx#ci
 [publishing-ci-annotations]: ../publishing/build-and-push.mdx#source-annotation-ci
 [explanation-shell-integration]: ../explanation/shell-integration.mdx
+[guide-telemetry]: ../guides/telemetry.mdx
 
 {/* pages */}
 [p-registry-auth-recipes]: ./registry-auth-recipes.mdx

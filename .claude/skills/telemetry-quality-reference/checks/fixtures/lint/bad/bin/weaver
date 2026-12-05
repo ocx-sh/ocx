@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stand-in for the weaver binary: prints the canned JSON kept in the registry directory given to -r.
+# Called as: weaver registry resolve|diff -r DIR ...
+case $2 in
+  resolve) cat "$4/resolved.json" ;;
+  diff) cat "$4/diff.json" ;;
+esac

@@ -25,6 +25,7 @@ from src.otlp_fixture import (
     REDIRECT_TARGET,
     OtlpCollector,
     closed_port,
+    flatten,
     serve_collector,
 )
 
@@ -83,7 +84,9 @@ def test_post_is_captured_and_decoded_to_the_flattened_shape(
     assert otlp_collector.exports == [
         {
             "resource": {"service.name": "ocx"},
+            "resource_schema_url": "",
             "scope": {"name": "ocx", "version": "1.2.3"},
+            "scope_schema_url": "",
             "resource_logs": 1,
             "scope_logs": 1,
             "records": [
@@ -96,10 +99,38 @@ def test_post_is_captured_and_decoded_to_the_flattened_shape(
                         "sh.ocx.command.duration": 0.5,
                         "sh.ocx.clients": ["claude"],
                     },
+                    "body": None,
+                    "trace_id": "",
+                    "span_id": "",
+                    "severity_number": 0,
+                    "severity_text": "",
                 }
             ],
         }
     ]
+
+
+def test_flatten_decodes_body_ids_severity_and_schema_urls():
+    req = _request()
+    resource = req.resource_logs[0]
+    resource.schema_url = "https://example.test/schema/r"
+    resource.scope_logs[0].schema_url = "https://example.test/schema/s"
+    record = resource.scope_logs[0].log_records[0]
+    record.body.string_value = "a body"
+    record.trace_id = bytes.fromhex("0af7651916cd43dd8448eb211c80319c")
+    record.span_id = bytes.fromhex("b7ad6b7169203331")
+    record.severity_number = logs_pb2.SEVERITY_NUMBER_INFO
+    record.severity_text = "INFO"
+
+    flat = flatten(req)
+
+    assert flat["resource_schema_url"] == "https://example.test/schema/r"
+    assert flat["scope_schema_url"] == "https://example.test/schema/s"
+    (decoded,) = flat["records"]
+    assert decoded["body"] == "a body"
+    assert decoded["trace_id"] == "0af7651916cd43dd8448eb211c80319c"
+    assert decoded["span_id"] == "b7ad6b7169203331"
+    assert (decoded["severity_number"], decoded["severity_text"]) == (9, "INFO")
 
 
 def test_non_log_requests_are_recorded_without_a_decoded_export(

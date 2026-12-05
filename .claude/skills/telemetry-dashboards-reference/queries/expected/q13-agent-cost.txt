@@ -1,0 +1,5 @@
+-- duckdb 1.5.6
+model,input_tokens,output_tokens,cost_usd,cost_per_task_usd
+model-a,200000,50000,1.35,NULL
+model-b,500000,100000,1.0,NULL
+all,700000,150000,2.35,0.235

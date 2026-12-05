@@ -3,9 +3,9 @@ agent = []
 [metadata]
 lock_version = 1
 declaration_hash_version = 1
-declaration_hash = "sha256:c0dc166ac07493f7f0fa4eec633276e411024e8290cec940cffc270798882f8f"
+declaration_hash = "sha256:acffb0b1e587e70d9ff0db95091d878243b99cd68b6b1524414c8563c674897f"
 generated_by = "grim 0.17.0"
-generated_at = "2026-12-02T17:39:04Z"
+generated_at = "2026-12-05T00:15:44Z"
 
 [[skill]]
 name = "bazel-adopt"
@@ -188,6 +188,68 @@ name = "shell-quality-reference"
 pinned = "ghcr.io/ocx-sh/lore/shell-quality-reference:0@sha256:74a9fa32d403772a98785836ba22ab4e53eceb27f55745fa1b738ed06eac82c1"
 
 [[skill]]
+name = "telemetry-analyze"
+pinned = "ghcr.io/ocx-sh/lore/telemetry-analyze:latest@sha256:f3f5a849e56f7a4556ad7dcb6f1796744c235eff04f831aff59d8cda4666b392"
+bundle = "ghcr.io/ocx-sh/lore/telemetry-essentials"
+bundle_tag = "latest"
+
+[[skill.requires]]
+kind = "skill"
+name = "telemetry-dashboards-reference"
+id = "./telemetry-dashboards-reference:0"
+
+[[skill.requires]]
+kind = "skill"
+name = "telemetry-quality-reference"
+id = "./telemetry-quality-reference:0"
+
+[[skill]]
+name = "telemetry-correlate"
+pinned = "ghcr.io/ocx-sh/lore/telemetry-correlate:latest@sha256:a6e820d27e122db55cdc1b8ab35e2d2b9cb184efa9f1b9e8229e1b14d846467a"
+bundle = "ghcr.io/ocx-sh/lore/telemetry-essentials"
+bundle_tag = "latest"
+
+[[skill.requires]]
+kind = "skill"
+name = "telemetry-quality-reference"
+id = "./telemetry-quality-reference:0"
+
+[[skill]]
+name = "telemetry-dashboards-reference"
+pinned = "ghcr.io/ocx-sh/lore/telemetry-dashboards-reference:0@sha256:4cd6cd877737dbd97c0ceeb78d6b7fac787e922e4607b06ec26ac4a146dfd169"
+
+[[skill]]
+name = "telemetry-instrument"
+pinned = "ghcr.io/ocx-sh/lore/telemetry-instrument:latest@sha256:1e2e821f18c2b5cff3090a397f41ade145a54ff6384dc77b36ca33ca2f87d750"
+bundle = "ghcr.io/ocx-sh/lore/telemetry-essentials"
+bundle_tag = "latest"
+
+[[skill.requires]]
+kind = "skill"
+name = "telemetry-quality-reference"
+id = "./telemetry-quality-reference:0"
+
+[[skill]]
+name = "telemetry-quality-reference"
+pinned = "ghcr.io/ocx-sh/lore/telemetry-quality-reference:0@sha256:83f19b05296f1ec44a0d03c3c7159334dc8ad50450a762ca6ee0444d41421702"
+
+[[skill]]
+name = "telemetry-review"
+pinned = "ghcr.io/ocx-sh/lore/telemetry-review:latest@sha256:6af8aa682b0f2fa3ae6572f7f3683e3aa434e46e9eddc7e00cebd95151c60a0b"
+bundle = "ghcr.io/ocx-sh/lore/telemetry-essentials"
+bundle_tag = "latest"
+
+[[skill.requires]]
+kind = "skill"
+name = "telemetry-dashboards-reference"
+id = "./telemetry-dashboards-reference:0"
+
+[[skill.requires]]
+kind = "skill"
+name = "telemetry-quality-reference"
+id = "./telemetry-quality-reference:0"
+
+[[skill]]
 name = "typescript-quality-reference"
 pinned = "ghcr.io/ocx-sh/lore/typescript-quality-reference:0@sha256:0e50a254808aabdb2a50b57f524c280fef73e17b75384eef6df974907c4749f2"
 
@@ -313,6 +375,33 @@ bundle_tag = "latest"
 kind = "skill"
 name = "shell-quality-reference"
 id = "./shell-quality-reference:0"
+
+[[rule]]
+name = "telemetry-dashboards"
+pinned = "ghcr.io/ocx-sh/lore/telemetry-dashboards:latest@sha256:7eaf66c97a77b00578e449bdf7a9392065a252bda4380f1a5d63b6e82c033956"
+bundle = "ghcr.io/ocx-sh/lore/telemetry-essentials"
+bundle_tag = "latest"
+
+[[rule.requires]]
+kind = "skill"
+name = "telemetry-dashboards-reference"
+id = "./telemetry-dashboards-reference:0"
+
+[[rule.requires]]
+kind = "skill"
+name = "telemetry-quality-reference"
+id = "./telemetry-quality-reference:0"
+
+[[rule]]
+name = "telemetry-quality"
+pinned = "ghcr.io/ocx-sh/lore/telemetry-quality:latest@sha256:cdac75bda40cd61363b8afe7f9ee8205a66c5146080e9eced947bfb5d777d98e"
+bundle = "ghcr.io/ocx-sh/lore/telemetry-essentials"
+bundle_tag = "latest"
+
+[[rule.requires]]
+kind = "skill"
+name = "telemetry-quality-reference"
+id = "./telemetry-quality-reference:0"
 
 [[rule]]
 name = "typescript-packaging"
@@ -563,6 +652,42 @@ id = "ghcr.io/ocx-sh/lore/powershell-quality:latest"
 kind = "rule"
 name = "shell-quality"
 id = "ghcr.io/ocx-sh/lore/shell-quality:latest"
+
+[[bundle]]
+name = "telemetry-essentials"
+repo = "ghcr.io/ocx-sh/lore/telemetry-essentials"
+tag = "latest"
+pinned = "ghcr.io/ocx-sh/lore/telemetry-essentials@sha256:e58699b7adad4e3c27529cf7e08f33da17d47220e7ac5297f4f93c6bf3013b00"
+
+[[bundle.member]]
+kind = "skill"
+name = "telemetry-analyze"
+id = "ghcr.io/ocx-sh/lore/telemetry-analyze:latest"
+
+[[bundle.member]]
+kind = "skill"
+name = "telemetry-correlate"
+id = "ghcr.io/ocx-sh/lore/telemetry-correlate:latest"
+
+[[bundle.member]]
+kind = "skill"
+name = "telemetry-instrument"
+id = "ghcr.io/ocx-sh/lore/telemetry-instrument:latest"
+
+[[bundle.member]]
+kind = "skill"
+name = "telemetry-review"
+id = "ghcr.io/ocx-sh/lore/telemetry-review:latest"
+
+[[bundle.member]]
+kind = "rule"
+name = "telemetry-dashboards"
+id = "ghcr.io/ocx-sh/lore/telemetry-dashboards:latest"
+
+[[bundle.member]]
+kind = "rule"
+name = "telemetry-quality"
+id = "ghcr.io/ocx-sh/lore/telemetry-quality:latest"
 
 [[bundle]]
 name = "typescript-essentials"

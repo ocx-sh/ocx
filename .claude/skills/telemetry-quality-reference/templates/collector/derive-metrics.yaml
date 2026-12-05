@@ -1,0 +1,60 @@
+# Metrics derived from short-lived producers. Collector contrib v0.166.0, as of 2026-12.
+# Run ONE instance (TEL-PIPE-12). Per-process identity is dropped in the metrics
+# pipeline after the connectors, and delta_to_cumulative runs after the drop.
+extensions:
+  file_storage/queue:
+    directory: /var/lib/otelcol/queue
+    create_directory: true
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 400
+    spike_limit_mib: 100
+  transform/drop_identity:       # context resource, metrics pipeline only
+    error_mode: ignore
+    metric_statements:
+      - context: resource
+        statements:
+          - delete_key(attributes, "service.instance.id")
+          - delete_key(attributes, "com.example.installation.id")
+  delta_to_cumulative: {}
+connectors:
+  span_metrics:
+    histogram:
+      unit: s                    # the default is ms until the gate flips
+    dimensions:
+      - name: com.example.command.name
+    resource_metrics_key_attributes: [service.name, service.version]
+    aggregation_cardinality_limit: 100
+    metrics_flush_interval: 15s
+  count:
+    spans:
+      com.example.invocations:
+        description: Invocations by command.
+        attributes:
+          - key: com.example.command.name
+            default_value: unknown
+exporters:
+  otlp_http/prometheus:
+    metrics_endpoint: https://prometheus.example.com/api/v1/otlp/v1/metrics
+    sending_queue:
+      enabled: true
+      storage: file_storage/queue
+      sizer: items
+      queue_size: 10000
+service:
+  extensions: [file_storage/queue]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [span_metrics, count]
+    metrics/derived:
+      receivers: [span_metrics, count]
+      processors: [memory_limiter, transform/drop_identity, delta_to_cumulative]
+      exporters: [otlp_http/prometheus]
