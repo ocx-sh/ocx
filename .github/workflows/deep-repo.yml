@@ -304,7 +304,8 @@ jobs:
       - name: Run ocx-mirror's acceptance suite against the candidate ocx
         env:
           OCX_MIRROR_DIR: ${{ github.workspace }}/ocx-mirror
-        run: task satellite:contract --force
+        # The mirror's cargo SBOM tests fail, not skip, in CI without cargo-cyclonedx; here only the `docs` group has it.
+        run: ocx exec -g docs -- task satellite:contract --force
 
   index-conformance-drift:
     name: Index Conformance Drift
