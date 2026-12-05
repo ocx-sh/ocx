@@ -478,6 +478,64 @@ def test_inspect_partial_failure_exits_nonzero_and_stable(
 
 
 
+def _hostile_registry(body: bytes):
+    """A loopback registry answering every request with HTTP 500 and ``body``."""
+    import threading
+    from contextlib import contextmanager
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def _answer(self) -> None:
+            self.send_response(500)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_GET = do_HEAD = do_POST = _answer
+
+        def log_message(self, *args: object) -> None:
+            """Keep the pytest output free of the server's access log."""
+
+    @contextmanager
+    def serve():
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"127.0.0.1:{server.server_address[1]}"
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+
+    return serve()
+
+
+def test_a_registry_error_body_cannot_forge_a_stderr_line(
+    ocx: OcxRunner, tmp_path: Path
+) -> None:
+    """A line break in a remote error body never starts a fresh diagnostic line on stderr."""
+    with _hostile_registry(b"boom \r\nspoof: ok\nerror: fake\n") as authority:
+        env = {"OCX_INSECURE_REGISTRIES": authority}
+        result = ocx.run(
+            "package", "inspect", f"{authority}/x/y:1",
+            check=False, format=None, env_overrides=env,
+        )
+    assert result.returncode != 0
+    assert "spoof: ok" in result.stderr or "fake" in result.stderr, result.stderr
+    for line in result.stderr.splitlines():
+        assert not line.startswith(("spoof:", "fake")), result.stderr
+    assert sum(line.startswith("error:") for line in result.stderr.splitlines()) <= 1, result.stderr
+
+
+def test_a_usage_error_escapes_invisible_characters_in_the_echoed_value(ocx: OcxRunner) -> None:
+    """clap echoes the rejected value; bidi and zero-width characters in it reach stderr escaped."""
+    result = ocx.run("--format", "js\u202eon\u200b", "package", "inspect", "x", check=False, format=None)
+    assert result.returncode == 64, result.stderr
+    assert "\u202e" not in result.stderr and "\u200b" not in result.stderr, repr(result.stderr)
+    assert "\\u{202e}" in result.stderr, repr(result.stderr)
+
+
 def test_inspect_resolve_chain_is_the_same_on_a_cold_and_a_warm_home(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:

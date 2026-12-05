@@ -199,6 +199,8 @@ ocx_sdkgen = ["tests/test_schema.py"]
 "patch.rs" = "escalate"          # freeze / sync / publish / test / why
 "direnv.rs" = "escalate"         # init / export
 "launcher.rs" = "escalate"       # exec / shim
+"config_upgrade.rs" = "escalate" # the successor offer: a config switch with a signature check
+"config_why.rs" = "escalate"     # the layer provenance report every config key reads through
 "contract.rs" = "escalate"       # every verb's output modes, read by the cli.json export
 "leaf.rs" = "escalate"           # every leaf's name and path, the one place a command is spelled
 

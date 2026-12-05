@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use tokio::io::AsyncRead;
 
 use crate::client::error::ClientError;
-use crate::client::{Client, DeleteOutcome, ManifestPresence, NotFoundCode, OciTransport, ProgressFn};
+use crate::client::{CappedManifest, Client, DeleteOutcome, ManifestPresence, NotFoundCode, OciTransport, ProgressFn};
 use crate::{Descriptor, Digest, Manifest, native};
 
 use super::markers::read_markers;
@@ -345,6 +345,27 @@ impl OciTransport for LookupTransport {
         }
         match self.live_inner() {
             Some(inner) => inner.pull_manifest_raw(image, accepted_media_types).await,
+            None => Err(ClientError::ManifestNotFound(image.to_string())),
+        }
+    }
+
+    async fn pull_manifest_raw_capped(
+        &self,
+        image: &native::Reference,
+        accepted_media_types: &[&str],
+        max_bytes: usize,
+    ) -> Result<CappedManifest> {
+        if let Some(digest) = digest_of(image)
+            && let Some(bytes) = self.read_verified(&digest, MAX_MANIFEST_BYTES).await?
+        {
+            return Ok(CappedManifest::from_buffered(bytes, digest.to_string(), max_bytes));
+        }
+        match self.live_inner() {
+            Some(inner) => {
+                inner
+                    .pull_manifest_raw_capped(image, accepted_media_types, max_bytes)
+                    .await
+            }
             None => Err(ClientError::ManifestNotFound(image.to_string())),
         }
     }

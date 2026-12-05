@@ -15,9 +15,9 @@ pub use paths::ManagedConfigPaths;
 pub use crate::managed::ManagedConfigSnapshot;
 pub use pause::{MAX_PAUSE_INTERVAL, ManagedConfigPause, clear_pause, read_pause, write_pause};
 pub use persistence::{
-    FetchedManagedConfig, ManagedConfigFetchError, ManagedConfigPersistError, ManagedConfigUpdateError,
+    FetchedManagedConfig, ManagedConfigFetchError, ManagedConfigPersistError, ManagedConfigUpdateError, SnapshotRead,
     fetch_managed_config, persist_managed_config, probe_managed_config_digest, read_managed_config_snapshot,
-    read_managed_config_snapshot_at,
+    read_managed_config_snapshot_at, read_managed_config_snapshot_checked,
 };
 
 /// Maximum managed-config payload size in bytes, enforced on the declared layer size, the

@@ -1,0 +1,1047 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OCX config document",
+  "description": "A `config.v2` document: the header keys a raw pre-pass reads, then every key of `config.toml`.\n\nUnknown keys are ignored by the reader; the schema is where a typo shows.",
+  "type": "object",
+  "properties": {
+    "requires": {
+      "description": "Requirements the running OCX must meet before it applies any key of this document.\n\nEvery document of a chain must pass. A key other than `ocx` fails the gate.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RequiresTable"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "extends": {
+      "description": "Base documents, in order, as OCI references.\n\nOne entry per repository: naming a repository twice is invalid. Read only in a published `config.v2`\ndocument; a local `config.toml` and a legacy payload ignore it.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 64,
+      "default": []
+    },
+    "successor": {
+      "description": "Successor candidates, in order; each names a `config.v2` document to move to with `ocx config upgrade`.\n\nRead from the host's own root only, and at most eight entries (`ocx config push` refuses more).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Successor"
+      },
+      "maxItems": 8
+    },
+    "registry": {
+      "description": "Global registry-subsystem settings (`[registry]` section).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RegistryDefaults"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "registries": {
+      "description": "Named per-registry configuration tables (`[registries.<name>]`).\n\nEvery key is an identifier prefix, always — `[registry] default`\nnever dereferences through this table. The key is the package name's\ndomain, not the host serving the bytes: an entry keyed on the host\nmatches no package, so its `trusted_hosts` never applies.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "$ref": "#/$defs/RegistryConfig"
+      }
+    },
+    "mirrors": {
+      "description": "Per-traffic-host mirrors (`[mirrors.\"<host>\"]`).\n\nMaps a canonical upstream traffic host (e.g. `\"ghcr.io\"`, `\"index.ocx.sh\"`) to replacement\nendpoint(s), so read traffic goes to a corporate mirror instead of a blocked origin. A bare\nstring rewrites both traffic roles for that host; a `{registry?, index?}` table splits per\nrole — `registry` rewrites OCI distribution traffic only, `index` index-tree traffic only.\n\nReplace semantics: no origin fallback. The canonical identifier and content-addressed digest\nstay unchanged, so an `ocx.lock` produced behind the mirror remains valid with direct egress\nand vice versa.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "$ref": "#/$defs/MirrorConfig"
+      }
+    },
+    "patches": {
+      "description": "Site-tier patch configuration (`[patches]`).\n\nPoints at an operator-controlled patch registry that provides companion\npackages, such as CA bundles, proxy env vars and license-server endpoints.\nThey are layered onto unmodified upstream packages at compose time.\n\nAbsent → no patch tier configured (opt-in, not required).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PatchConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "managed": {
+      "description": "Corporate managed-configuration tier (`[managed]`).\n\nPoints at an operator-controlled OCI artifact that supplies a plain\n`config.toml` payload, such as mirrors, a patches pointer and a default\nregistry. The payload is synced into local state and merged above the\nuser config every invocation.\n\nAbsent → no managed tier configured (opt-in, seeded by\n`ocx self setup --managed-config`).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ManagedConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "update": {
+      "description": "Background update checks (`[update]`): the posture for OCX itself and for the toolchain,\nplus the interval between checks.\n\nA personal setting, read from `config.toml` only: a managed payload's `[update]` is\nignored and an `ocx.toml` refuses it. An unknown value never fails a command.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/UpdateConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "trust": {
+      "description": "Identity-pinned verification policies (`[[trust.policy]]`).\n\nUnlike every other section, trust policies **array-append** across the `config.toml` tiers\nrather than replace — the operator trust set is the union of system, user and `$OCX_HOME`.\nAt verify time this operator set takes precedence over the project `ocx.toml`.\n\nConsumed by `ocx package verify`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TrustConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "sigstore": {
+      "description": "Sigstore instances (`[sigstore.\"<authority>\"]`): the trust material and endpoints of each Fulcio and Rekor\nstack a keyless signer can name.\n\nRead from `config.toml` tiers only: a repository that could name its own Fulcio CA would verify its own\nsignatures. Tables merge per table and per field, last tier wins; a table under `fulcio.sigstore.dev`\noverrides the built-in public instance field by field.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SigstoreInstances"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "shell": {
+      "description": "Shell-integration settings (`[shell]`) — the per-prompt hook and\ncompletions toggles, plus the activation consent whitelist.\n\n**Never read from a project's `ocx.toml`**, only from `config.toml`\ntiers: consent read from a repository's own file would let a clone\nconsent to itself. Consumed by `ocx self activate`, `ocx self setup`\nand `ocx shell state`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ShellConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "records": {
+      "description": "Execution-record sink (`[records]`).\n\nDesignates where OCX writes one JSON resolution record per tool launch —\nthe resolved package closure with digests, plus the resolved executable.\nDeclared in the system tier it clamps: no lower tier can redirect or\ndisable it.\n\nAbsent → no records written (opt-in).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RecordsOptions"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "telemetry": {
+      "description": "OpenTelemetry export settings (`[telemetry]`).\n\nDeclared in the system tier it clamps: no lower tier can redirect or disable export.\n\nAbsent → no telemetry is exported (opt-in).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TelemetryConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "blobs": {
+      "description": "Blob directories and the blob cache (`[blobs]`).\n\nRead from `config.toml` tiers only: a project's `ocx.toml` refuses it and the loader strips\nit from a project tier. Not lockable, so `OCX_NO_CONFIG` drops it.\n\nAbsent → no blob directories and no blob cache.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BlobsConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "toolchain_dir": {
+      "description": "Root directory holding every project's toolchain tree, each at `<root>/<project-key>/toolchain/`.\n\nThe global toolchain tree ignores this key, and the directory need not exist yet.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "extra_ca_certs": {
+      "description": "Path to a PEM file of extra CA certificate(s), trusted for OCI registry, index and forge\ntraffic in addition to the platform trust store.\n\nA relative path resolves against the directory of the `config.toml` that declared it.\n\nOverridden by the `OCX_EXTRA_CA_CERTS` environment variable, which outranks every\n`config.toml` tier unless the pair is declared in the system tier.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "extra_ca_certs_pem": {
+      "description": "The extra CA certificate bundle inlined verbatim (PEM text).\n\nThis is the form a fleet receives; `ocx config push` inlines a path-form `extra_ca_certs` here.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "facts": {
+      "description": "Host facts for `fact:<name>` rule matchers (`[facts]`).\n\nFolded per key: config layers in load order, then the host-local tiers win; a system-tier fact is locked.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Facts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "$defs": {
+    "RequiresTable": {
+      "description": "The `[requires]` table of a config document.",
+      "type": "object",
+      "properties": {
+        "ocx": {
+          "description": "A version requirement the running OCX version must satisfy, in the rule document's version grammar.\n\nA bound denotes its whole line: `>=0.7.0` admits `0.7.0-rc1` and development builds of `0.7.0`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "Successor": {
+      "description": "One `[[successor]]` entry.",
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "The OCI reference of the successor `config.v2` document.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source"
+      ]
+    },
+    "RegistryDefaults": {
+      "description": "Global registry-subsystem settings (`[registry]` section).\n\nUnknown keys are ignored, like in every other `config.toml` table.",
+      "type": "object",
+      "properties": {
+        "default": {
+          "description": "Default registry for bare identifiers (e.g. `nodejs/node:24` expands to\n`<default>/nodejs/node:24`).\n\nOverridden by the `OCX_DEFAULT_REGISTRY` environment variable. Always a\nliteral prefix (e.g. `\"ghcr.io\"`, `\"ocx.sh\"`) — never resolved through\nthe `[registries.<name>]` table.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "ocx.sh"
+        }
+      }
+    },
+    "RegistryConfig": {
+      "description": "Configuration for a single `[registries.<name>]` entry.\n\nUnknown keys are ignored, like in every other `config.toml` table.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "description": "Base URL of the `index.ocx.sh`-protocol index this namespace resolves through, e.g.\n`\"https://index.ocx.sh\"`, or `file:///absolute/path` for a local index read with no server.\n\n**Field presence is the kind marker.** An entry that carries `index` resolves via the\nocx-index protocol; one without it, or no entry at all, resolves as plain OCI, with no\nfallback. A `file://` base is checked at startup: a relative path or a remote authority is refused.\n\n`index = \"\"` resolves the namespace as plain OCI. A `[mirrors]` registry entry for the\nnamespace in a config file you control suppresses the compiled-in index; the managed tier\nand `OCX_MIRRORS` cannot.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trusted_hosts": {
+          "description": "SSRF escape hatch for this namespace's physical registry hosts. Each\nentry is an exact hostname or a CIDR block whose resolved addresses skip\nthe default-on private/loopback/link-local/metadata refusal.\n\nA hostname entry also lets `ocx package prune --forge github` delete through the GitHub\nEnterprise packages API of a `containers.<host>` registry that this namespace's index names.\nOnly an exact hostname vouches for that; a CIDR block does not.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "insecure": {
+          "description": "Contact this registry over plain HTTP instead of HTTPS.\n\nUnioned with `OCX_INSECURE_REGISTRIES`, except that a system-tier entry stating\n`insecure = false` locks that host shut against the env list too.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": false
+        },
+        "signatures": {
+          "description": "Whether packages of this registry must carry publisher identities declared in the index.\n\nOne of `if_declared` (verify when the package declares publishers), `required` (refuse a package without\nthem) or `off` (skip the check). Defaults to `if_declared`. An unknown value is treated as `required`,\nwith one warning per run.\n\nA lock-first install in a fresh home makes no index request, so it installs without the publisher check.\nSet `required` to check those installs too: a package whose committed root declares no publishers is\nthen refused (exit 81, `publishers_required`), and the error names `ocx index update`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SignatureRequirement"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "index_publishers": {
+          "description": "The signers allowed to sign this registry's index, in the shape of an index `publishers` array.\n\nReplaces the built-in list for the registry. Entries are kept raw here and compiled where the index is\nchecked, so a malformed entry fails at that point.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": true,
+          "default": null
+        },
+        "index_signature": {
+          "description": "Whether this registry's index must carry a valid signature: `off`, `warn` or `enforce`.\n\nDefaults to `warn` for `ocx.sh`, which has a built-in signer list, and for any registry that sets\n`index_publishers`; every other registry defaults to `off`. `enforce` needs a signer list.\n\n`enforce` cannot hold for a namespace a local registry-role `[mirrors.\"<namespace>\"]` entry pulls\noff its index: that combination is refused with exit 78. The table key must be spelled as clients\nspell the registry (lowercase, port as typed), or the entry is never applied.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IndexSignatureMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "index_expiry": {
+          "description": "Whether an expired index catalog is refused: `check` or `ignore`. Defaults to `check`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IndexExpiryMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "SignatureRequirement": {
+      "description": "The `signatures` setting of a `[registries.\"<registry>\"]` entry.",
+      "anyOf": [
+        {
+          "description": "Verify against the index-declared publishers when the package declares any (the default).",
+          "type": "string",
+          "const": "if_declared"
+        },
+        {
+          "description": "Refuse a package whose index declares no publishers.",
+          "type": "string",
+          "const": "required"
+        },
+        {
+          "description": "Skip the publisher check.",
+          "type": "string",
+          "const": "off"
+        }
+      ]
+    },
+    "IndexSignatureMode": {
+      "description": "The `index_signature` setting of a `[registries.\"<registry>\"]` entry.",
+      "oneOf": [
+        {
+          "description": "Do not check the index signature.",
+          "type": "string",
+          "const": "off"
+        },
+        {
+          "description": "Check it and log one warning per source on any failure, then continue.",
+          "type": "string",
+          "const": "warn"
+        },
+        {
+          "description": "Check it and refuse on any failure.",
+          "type": "string",
+          "const": "enforce"
+        }
+      ]
+    },
+    "IndexExpiryMode": {
+      "description": "The `index_expiry` setting of a `[registries.\"<registry>\"]` entry.",
+      "oneOf": [
+        {
+          "description": "Refuse a catalog past its `expires`.",
+          "type": "string",
+          "const": "check"
+        },
+        {
+          "description": "Accept a catalog past its `expires`.",
+          "type": "string",
+          "const": "ignore"
+        }
+      ]
+    },
+    "MirrorConfig": {
+      "description": "Normalized `[mirrors.\"<host>\"]` entry: one independent optional endpoint\nper traffic role.",
+      "type": "object",
+      "properties": {
+        "registry": {
+          "description": "Endpoint for OCI distribution traffic (`/v2`) to this host, if a\nregistry role was declared for it (a bare string, `{registry: ...}`,\nor `{registry: ..., index: ...}`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "index": {
+          "description": "Endpoint for index-tree traffic (`/config.json`, `/c`, `/p`) to this\nhost, if an index role was declared for it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "PatchConfig": {
+      "description": "Configuration for the `[patches]` tier.\n\nUnknown keys are ignored, like in every other `config.toml` table.",
+      "type": "object",
+      "properties": {
+        "registry": {
+          "description": "OCI registry hosting patch descriptors, e.g.\n`\"internal.company.com/ocx-patches\"`.\n\nAbsent → no patch tier configured.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Path-template for per-package patch repositories. Default: `\"{registry}/{repository}\"`.\n\nPlaceholders: `{registry}` — the base identifier's registry host, slugified (characters\noutside `[a-zA-Z0-9._-]` become `_`); `{repository}` — the base identifier's repository path.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "{registry}/{repository}"
+        },
+        "required": {
+          "description": "Fail posture when a matched companion is unavailable.\n\n- `true` (default) — fail closed: abort launch if a required companion\n  cannot be resolved.\n- `false` — fail open: skip with a warning (suitable for non-security\n  companions like a license-server URL or metrics endpoint).",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": true
+        },
+        "sources": {
+          "description": "Rule set sources (version 2 world), in order, at most 64 after the fold.\n\nAppend across layers and tiers, one entry per repository: a nearer reference for a repository\nalready listed replaces it at the earlier position. A repository the system tier names is locked.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      }
+    },
+    "ManagedConfig": {
+      "description": "Configuration for the `[managed]` tier.\n\nUnknown keys are tolerated, so a typo'd key silently does nothing;\n`ocx config update --check` surfaces the tier's effective state for diagnosis.",
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "OCI reference for the managed-config artifact, e.g.\n`\"internal.company.com/ocx-config:user\"`.\n\nAbsent → no managed tier configured. The `OCX_MANAGED_CONFIG` environment variable\noverrides it for one invocation.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "description": "Fail posture when the snapshot is required but absent.\n\n- `true` (default) — fail closed: a config error (exit 78) until `ocx config update`\n  (or `self setup --managed-config`) syncs one.\n- `false` — the tier contributes nothing until synced; a throttle-gated\n  stderr hint only.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": true
+        },
+        "refresh": {
+          "description": "Background refresh posture. Defaults to `notify`.\n\n`apply` swaps in a drifted snapshot, `notify` advises `ocx config update`, `manual`\nrefreshes only on `ocx config update`. CI never runs the background check.\n\nAn unknown value is ignored with a warning, so the default applies.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RefreshPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "notify"
+        },
+        "interval": {
+          "description": "Background refresh throttle interval, `\\d+[smhd]?` (bare = seconds).\nDefaults to `\"1d\"`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "1d"
+        }
+      }
+    },
+    "RefreshPolicy": {
+      "description": "What a background check does when it finds drift.",
+      "oneOf": [
+        {
+          "description": "A change is applied without asking, by the background check only, which runs only on an\ninteractive terminal, outside CI, and online.",
+          "type": "string",
+          "const": "apply"
+        },
+        {
+          "description": "A change prints a stderr notice naming the command that applies it; the check probes the registry but applies nothing.",
+          "type": "string",
+          "const": "notify"
+        },
+        {
+          "description": "The background check is skipped entirely; only an explicit command refreshes.",
+          "type": "string",
+          "const": "manual"
+        }
+      ]
+    },
+    "UpdateConfig": {
+      "description": "The `[update]` section of `config.toml`.",
+      "type": "object",
+      "properties": {
+        "self": {
+          "description": "What OCX does when a newer OCX is published: `apply` installs it after the command\nfinishes, `notify` (default) prints a notice, `manual` never checks.\nOverridden by the `OCX_SELF_UPDATE` environment variable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RefreshPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "notify"
+        },
+        "toolchain": {
+          "description": "What OCX does when a locked tool's tag has moved: `notify` (default) prints a notice,\n`manual` never checks. `apply` is treated as `notify`: only `ocx update` moves a pin.\nOverridden by the `OCX_TOOLCHAIN_UPDATE` environment variable.",
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "description": "Read as `notify`: only `ocx update` moves a pin.",
+                  "type": "string",
+                  "const": "apply"
+                },
+                {
+                  "description": "A change prints a stderr notice naming the command that applies it; the check probes the registry but applies nothing.",
+                  "type": "string",
+                  "const": "notify"
+                },
+                {
+                  "description": "The background check is skipped entirely; only an explicit command refreshes.",
+                  "type": "string",
+                  "const": "manual"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "notify"
+        },
+        "interval": {
+          "description": "Minimum time between two checks, `\\d+[smhd]?` (bare digits = seconds); `\"0\"` checks on\nevery command. Defaults to `\"1d\"`. Overridden by the `OCX_UPDATE_CHECK_INTERVAL`\nenvironment variable.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "1d"
+        }
+      }
+    },
+    "TrustConfig": {
+      "description": "Container for the `[trust]` config section (`[[trust.policy]]` entries).",
+      "type": "object",
+      "properties": {
+        "policy": {
+          "description": "The declared policies. Empty when `[trust]` is present but lists none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TrustPolicy"
+          },
+          "default": []
+        }
+      }
+    },
+    "TrustPolicy": {
+      "description": "A single `[[trust.policy]]` entry.\n\nOne `signers` array names everyone this policy accepts, each entry tagged\n`kind = \"keyless\"` or `kind = \"key\"`. Acceptance is ANY-of, so **adding a\nsigner always widens what verifies, never narrows it**.\n\n```toml\n[[trust.policy]]\nscope = \"ghcr.io/acme/*\"\n# or, to carve a subtree back out:\n# scope = { include = [\"ghcr.io/acme/*\"], exclude = [\"ghcr.io/acme/experimental/*\"] }\n\nsigners = [\n  { kind = \"keyless\",\n    identity = \"https://github.com/acme/tool/.github/workflows/release.yml@refs/tags/v1.2.3\",\n    oidc_issuer = \"https://token.actions.githubusercontent.com\" },\n]\n```\n\nA policy left with no usable signer (an absent or empty `signers`, only unknown `kind`s, or a\nmisspelled field that parses as an unknown key) is refused and fails closed, never widening.",
+      "type": "object",
+      "properties": {
+        "scope": {
+          "description": "Which packages this policy applies to: one prefix pattern, or an include/exclude set of them.\n\nA pattern matches on `/`-separated path-segment boundaries, and an absent scope is a catch-all.\n\n```toml\nscope = \"ghcr.io/acme/*\"\nscope = { include = [\"ghcr.io/acme/*\"], exclude = [\"ghcr.io/acme/experimental/*\"] }\n```",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopeSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "builder": {
+          "description": "Expected SLSA provenance builder identity, matched against the\nprovenance predicate during attestation verify.\n\nIgnored in signature mode, without an error.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "signers": {
+          "description": "The signers this policy accepts: an **ANY-of** set, each entry tagged\n`kind = \"keyless\"` or `kind = \"key\"`.\n\n```toml\nsigners = [\n  { kind = \"keyless\", identity = \"release@acme.example\", oidc_issuer = \"https://accounts.google.com\" },\n  { kind = \"key\",     key = \"etc/acme-release.pub\" },\n]\n```\n\n**Every added entry widens what verifies**, and an empty set is a configuration error, not a\ncatch-all.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SignerSpec"
+          },
+          "default": []
+        }
+      }
+    },
+    "ScopeSpec": {
+      "oneOf": [
+        {
+          "description": "One scope pattern. Segment-bounded without a `*`, literal-prefix glob with one; the empty string is a catch-all.",
+          "type": "string"
+        },
+        {
+          "description": "Patterns to cover, minus patterns to carve back out. A target matches when it matches at least one `include` (an empty `include` is a catch-all) and no `exclude`.",
+          "type": "object",
+          "properties": {
+            "include": {
+              "description": "Patterns the policy covers. Empty is a catch-all.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "exclude": {
+              "description": "Patterns carved back out. Beats `include` wherever both match.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "include"
+              ]
+            },
+            {
+              "required": [
+                "exclude"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "SignerSpec": {
+      "description": "One entry of a policy's `signers = [...]` array, tagged on `kind` with the\nsigner's fields flat beside the tag:\n\n```toml\n[[trust.policy]]\nscope = \"ghcr.io/acme/*\"\nsigners = [\n  { kind = \"keyless\", identity = \"release@acme.example\", oidc_issuer = \"https://accounts.google.com\" },\n  { kind = \"key\", key = \"etc/acme-release.pub\" },\n]\n```\n\nAn empty array is a configuration error, never a catch-all.",
+      "oneOf": [
+        {
+          "description": "`{ kind = \"keyless\", identity | identity_regexp, oidc_issuer }`.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "keyless"
+            }
+          },
+          "$ref": "#/$defs/KeylessMatcher",
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "`{ kind = \"key\", key | key_pem }`.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "key"
+            }
+          },
+          "$ref": "#/$defs/KeyMatcher",
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "A `kind` this build does not know — an entry written by a newer OCX.\n\nIt narrows: it accepts nobody, and a sibling `keyless` entry in the same\npolicy keeps working. A policy whose signers are *all* unknown is refused\nwith an error naming it.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "unknown"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "SigstoreAuthority": {
+      "description": "A Sigstore instance name: the lowercase `host[:port]` of its Fulcio, without scheme or path. A `:443` port is dropped.",
+      "type": "string"
+    },
+    "KeylessMatcher": {
+      "description": "A `kind = \"keyless\"` signer: which Sigstore identity may sign.\n\nExactly one of `identity` / `identity_regexp` must be set — both or neither\nis a configuration error — and `oidc_issuer` must be present.",
+      "type": "object",
+      "properties": {
+        "identity": {
+          "description": "Exact expected certificate SAN (byte-equal).\n\nMutually exclusive with `identity_regexp`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "identity_regexp": {
+          "description": "Regex the certificate SAN must match in full (anchored `\\A…\\z`).\n\nMutually exclusive with `identity`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "oidc_issuer": {
+          "description": "Exact expected OIDC issuer URL (byte-equal).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "claims": {
+          "description": "Fulcio certificate claims that must all match, keyed by claim name or raw OID.\n\nEvery listed claim must match, and values compare as exact strings. A key is a known claim name\n(`build_signer_uri`, `source_repository_identifier`, `source_repository_owner_identifier`,\n`build_trigger`, `build_signer_digest`) or a raw OID under `1.3.6.1.4.1.57264.1.`; an unknown\nname matches nobody.\n\nAlone or beside `identity` / `identity_regexp`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "sigstore": {
+          "description": "The Sigstore instance this signer trusts, named by the authority of its Fulcio (`host[:port]`).\n\nAbsent means the public instance, `fulcio.sigstore.dev`. The matching `[sigstore.\"<authority>\"]` table\nsupplies the trust root.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SigstoreAuthority"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "KeyMatcher": {
+      "description": "The `kind = \"key\"` signer: one public key, by reference or inline.\n\nExactly one of `key` / `key_pem` must be set. There is no `key_regexp`: a\npublic key is a fixed value, not a pattern.\n\n`ocx config push` inlines the reference form into `key_pem` at publish time.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "A key reference (`[scheme://]<rest>`), the same spelling `--key` takes on the command line.\n\nMutually exclusive with `key_pem`, and refused in a managed-config payload.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "key_pem": {
+          "description": "Verbatim SPKI PEM.\n\nMutually exclusive with `key`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "SigstoreInstances": {
+      "description": "The configured `[sigstore.\"<authority>\"]` tables, keyed by instance.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/SigstoreInstance"
+      }
+    },
+    "SigstoreInstance": {
+      "description": "One `[sigstore.\"<authority>\"]` table: where verification and signing get their trust material for one\ninstance.\n\nEvery field is optional. No `deny_unknown_fields`: a table written for a newer ocx degrades to its known parts.",
+      "type": "object",
+      "properties": {
+        "trusted_root": {
+          "description": "Path to a Sigstore trusted-root JSON, or a directory holding `trusted_root.json`.\n\nA relative path resolves against the directory of the `config.toml` that declared it.\nMutually exclusive with `trusted_root_json`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "trusted_root_json": {
+          "description": "The trusted-root document inlined verbatim; the form a fleet receives from `ocx config push`.\nMutually exclusive with `trusted_root`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "fulcio_url": {
+          "description": "Fulcio base URL. Its authority must equal the table key; absent, it defaults to `https://<key>`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "rekor_url": {
+          "description": "Rekor base URL, needed only to sign with a Rekor upload.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "rekor_upload": {
+          "description": "Whether a key-mode signature is uploaded to the transparency log when neither `--rekor-upload` nor\n`--no-rekor-upload` is given. Keyless signing always uploads and ignores this field.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "ShellConfig": {
+      "description": "The `[shell]` section.\n\nUnknown keys are ignored, like in every other `config.toml` table — except inside\n`[shell.consent]`, which refuses them.",
+      "type": "object",
+      "properties": {
+        "hook": {
+          "description": "Whether the per-prompt shell hook runs.\n\n`--hook` / `--no-hook` and a truthy `OCX_NO_HOOK` take precedence; absent means it\nfollows session interactivity. A higher tier's value wins in either direction, the managed\ntier over a user's own file included.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "completions": {
+          "description": "Whether shell completions load, with the same precedence as `hook`:\n`--completion` / `--no-completion` and a truthy `OCX_NO_COMPLETION` win.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "modify_path": {
+          "description": "Whether `ocx self setup` may write PATH surfaces — shell profiles and\nthe session-PATH stores alike. Absent means true.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "profiles": {
+          "description": "Which shell profile files receive the managed OCX block.\n\nAbsent means auto-detect fresh on every run; an empty list means write\nno profile blocks at all.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "consent": {
+          "description": "The activation consent whitelist (`[shell.consent]`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShellConsent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ShellConsent": {
+      "description": "The `[shell.consent]` table.\n\nUnknown keys are refused here, unlike every other `config.toml` table: a host that meets a\nfuture narrowing key it does not know **refuses** the payload rather than silently dropping the\nkey and activating on the full namespace.",
+      "type": "object",
+      "properties": {
+        "paths": {
+          "description": "Directories that activate unconditionally, modelled on git's `safe.directory`.\n\nAn entry is one exact directory, or with a trailing `/*` that directory and everything\nbeneath it, matched component-wise. A bare `*` grants nothing.\n\nEntries are compared **literally**, after separator and trailing-slash normalization,\nagainst the canonical project directory; an entry naming a symlinked checkout never matches.\nA **leading** `~` expands textually against the home directory.\n\nA `paths` grant is drift-blind and writes no stamp, so revoking it is immediate.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "namespaces": {
+          "description": "Source namespaces that activate a project whose whole lock is inside them.\n\nOne pattern, or one `{include, exclude}` table where `exclude` beats `include`, so\n\"everything under `ocx.sh/acme/*` except the one compromised namespace\" is spellable.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConsentScopeSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ConsentScopeSpec": {
+      "oneOf": [
+        {
+          "description": "One consent pattern. Segment-bounded without a `*`, literal-prefix glob with one; the empty string drops the `[shell.consent]` table with a warning.",
+          "type": "string"
+        },
+        {
+          "description": "Patterns to cover, minus patterns to carve back out. A source matches when it matches at least one `include` and no `exclude`.",
+          "type": "object",
+          "properties": {
+            "include": {
+              "description": "Patterns the policy covers. Required in the table form; an empty list drops the `[shell.consent]` table with a warning.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "exclude": {
+              "description": "Patterns carved back out. Beats `include` wherever both match.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "include"
+              ]
+            },
+            {
+              "required": [
+                "exclude"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "RecordsOptions": {
+      "description": "Where and how execution records are written.",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "description": "Directory records are written to. Absent → recording is off.\n\nOverridden by the `--records-dir` flag and the `OCX_RECORDS_DIR` environment variable.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Name template for each record file, e.g. `{time}-{host}-{pid}-{rand}.json`.\n\nMust contain a component that varies per record, or two frames sharing a\nsink resolve to one path. Defaults to `{time}-{pid}-{rand}.json`.\nOverridden by the `--records-name` flag and the `OCX_RECORDS_NAME` environment variable.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "{time}-{pid}-{rand}.json"
+        },
+        "required": {
+          "description": "Fail posture when a record cannot be written.\n\n`true` aborts the launch; `false` warns and proceeds. **Config-file only at every tier** —\nnever settable from the environment or a flag.\n\nDefaults `false` unlocked, `true` when SYSTEM-locked.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "TelemetryConfig": {
+      "description": "Where and how OpenTelemetry log records are exported.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Turns export on (`true`) or off (`false`). Absent → export stays off.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "endpoint": {
+          "description": "Base URL of the OTLP/HTTP collector, an absolute `http` or `https` URL with a host and no\nuser information. `/v1/logs` is appended to its path.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headers": {
+          "description": "HTTP headers sent with every export, typically an authorization token.\n\nNames must be HTTP tokens other than `host`, `content-length`, `content-type`,\n`transfer-encoding`, `connection`, `keep-alive`, `proxy-connection`, `te`, `trailer` and\n`upgrade`; values must not contain CR, LF or NUL. Values are secrets. A layer that sets\n`endpoint` discards the headers inherited from earlier layers.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/HeaderValue"
+          }
+        },
+        "timeout": {
+          "description": "Export deadline in milliseconds, `1` to `10000`. Defaults to `500`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "protocol": {
+          "description": "Wire protocol. Only `http/protobuf` is supported, which is also the default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "service_name": {
+          "description": "Replaces the `service.name` resource attribute. Must not be empty.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resource_attributes": {
+          "description": "Extra resource attributes added to every export, keyed by a non-empty attribute name.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "HeaderValue": {
+      "description": "A header value sent with every telemetry export. Always a secret: it never appears in `Debug`\noutput, a log line or an error message.",
+      "type": "string"
+    },
+    "BlobsConfig": {
+      "description": "Where ocx looks for blobs before it contacts a registry, and where it keeps the ones it fetches.",
+      "type": "object",
+      "properties": {
+        "dirs": {
+          "description": "Directories searched, read-only, for blobs before a registry is contacted.\n\nA relative path resolves against the directory of the `config.toml` that declared it, and the\n`[managed]` tier accepts absolute paths only. A later tier replaces this list whole. More\nthan 32 entries are refused (exit 78). Overridden by the `OCX_BLOB_DIR` environment variable and the\n`--blob-dir` flag.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "cache_dir": {
+          "description": "Directory where blobs fetched from a registry are kept for later runs. Absent → no blob cache.\n\nA relative path resolves against the directory of the `config.toml` that declared it.\nOverridden by the `OCX_BLOB_CACHE_DIR` environment variable and the `--blob-cache-dir` flag.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "Facts": {
+      "description": "Name to value. Names are `[a-z][a-z0-9_]{0,63}`, values at most 1 KiB, at most 256 keys.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "$id": "https://ocx.sh/schemas/config-v2/v1.json"
+}

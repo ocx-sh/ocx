@@ -85,9 +85,11 @@ impl PackageManager {
         let coordinator = PullCoordinator::new();
         let layer_descriptors = stage_layers(self, layers, identifier, &registry, &coordinator).await?;
 
-        // Shared with `Publisher::push_package`, or push and test stop agreeing byte-for-byte.
+        // Shared with `Publisher::push_package`, or push and test stop agreeing byte-for-byte: a push of
+        // this tag writes the default annotations, so the local manifest carries them too.
+        let annotations = ocx_package::publisher::default_manifest_annotations(identifier.tag_or_latest());
         let parts = info
-            .manifest_builder()
+            .manifest_builder_annotated(&annotations)
             .and_then(|builder| builder.layers(layer_descriptors).build())
             .map_err(|e| PackageErrorKind::Internal(e.into()))?;
 
@@ -528,6 +530,25 @@ mod tests {
         let Metadata::Bundle(ref mut b) = info.metadata;
         b.entrypoints = Entrypoints::new(std::collections::BTreeMap::from([(name, Entrypoint::default())]));
         (identifier, info)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn local_manifest_carries_the_default_version_annotation_a_push_writes() {
+        let (root_dir, mgr) = setup_offline_manager();
+        let (identifier, info) = fixture_info("annotated");
+        let dest = root_dir.path().join("annotated-dest");
+        std::fs::create_dir_all(&dest).unwrap();
+
+        let install_info = mgr.pull_local(&identifier, info, &[], Some(&dest)).await.unwrap();
+
+        let digest = install_info.identifier().digest();
+        let bytes = std::fs::read(mgr.file_structure().blobs.data("example.com", &digest)).unwrap();
+        let manifest: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            manifest["annotations"][ocx_oci::annotations::VERSION],
+            "1.0.0",
+            "{manifest}"
+        );
     }
 
     // ── dest_override_threads_to_move ─────────────────────────────────────────

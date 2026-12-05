@@ -13,6 +13,7 @@ use ocx_config::tls::resolve_extra_roots;
 use ocx_config::tls::sigstore_extra_roots;
 use ocx_console::{ColorModeConfig, Printer, UserInterface};
 use ocx_package::publisher::Publisher;
+use ocx_package::requires_gate::OcxRequiresGate;
 use ocx_package_manager::exec_env::ProjectionWarning;
 use ocx_package_manager::record::RecordedConfig;
 use ocx_store::file_structure::{self, StateStore};
@@ -74,6 +75,10 @@ pub struct Context {
     /// re-emit the loader's discovery warnings.
     config_base: ocx_config::Config,
     config_overlay: ocx_config::Config,
+    /// The one load itself, for `ocx config why`, which reads each tier's raw table.
+    loaded_config: ocx_config::loader::LoadedConfig,
+    /// What the load read from outside the process's own tiers, to repeat it after a refresh committed a new chain.
+    config_replay: ConfigReplay,
     /// The locally-authored `[mirrors]` table [`is_published_namespace`] needs after init; never
     /// the merged view, or a managed payload could revoke the verified index path.
     local_mirrors: Option<std::collections::HashMap<String, ocx_config::mirror::MirrorConfig>>,
@@ -86,6 +91,10 @@ pub struct Context {
     managed_config_snapshot: Option<ocx_config::managed_config::ManagedConfigSnapshot>,
     /// Digest of the active patch snapshot's file bytes.
     patch_snapshot_digest: Option<ocx_oci::Digest>,
+    /// The host-local view document verification reads; a chain-provided `[sigstore]`, key, CA or mirror never reaches it.
+    trust_inputs: ocx_package_manager::tasks::document_trust::TrustInputs,
+    /// Which patch mechanism this invocation composes with, decided once so every consumer agrees.
+    patch_world: ocx_config::patch::PatchWorldDecision,
     /// The `[records]` config tier, already SYSTEM-clamped by the loader. Held raw because a
     /// resolved policy re-folded with the per-command flags would lose the clamp.
     records_config: ocx_package_manager::record::RecordsOptions,
@@ -114,6 +123,14 @@ pub struct Context {
     binary_pin: Option<std::path::PathBuf>,
 }
 
+/// The inputs of one config load that a later reload must repeat exactly.
+#[derive(Clone)]
+struct ConfigReplay {
+    explicit_path: Option<PathBuf>,
+    received_list: Option<std::ffi::OsString>,
+    tolerate_retired_snapshot: bool,
+}
+
 /// The two `[managed]` gates `Context::try_init` needs, named so the adjacent `bool`s cannot
 /// be transposed.
 pub struct ManagedConfigGate {
@@ -131,6 +148,53 @@ pub struct ManagedConfigGate {
     /// `true` only for `ocx config update`: a managed snapshot still carrying the retired
     /// `[trust.sigstore]` table loads with one warning, or the refresh that replaces it could never run.
     pub tolerate_retired_snapshot: bool,
+    /// `true` only for `ocx patch freeze`, which records what this machine has pinned: an active
+    /// `OCX_PATCH_SNAPSHOT` would make it copy (and overwrite) its own input.
+    pub ignore_patch_snapshot: bool,
+}
+
+/// The `[managed]` required gate over the loader's load decision (ADR 7.8.4).
+///
+/// A required tier with no usable snapshot fails closed. When the cause is a chain that needs a newer
+/// `ocx`, the failure is 82 (`config_requires_newer_ocx`) rather than 78; a host with a matching legacy
+/// snapshot never reaches it, since that snapshot satisfies the gate and the loader warned once.
+fn managed_tier_gate(
+    resolved: Option<ocx_config::managed::ResolvedManagedConfig>,
+    state: ocx_config::managed::ManagedSnapshotState,
+    chain_unusable: Option<&ocx_config::chain_state::ChainUnusable>,
+    enforce_required: bool,
+) -> anyhow::Result<Option<ocx_config::managed::ResolvedManagedConfig>> {
+    use ocx_config::managed::ManagedConfigError;
+
+    let Some(resolved) = resolved else {
+        return Ok(None);
+    };
+    use ocx_config::chain_state::ChainUnusable;
+
+    match ocx_config::managed::enforce_required_snapshot(resolved, state) {
+        Ok(resolved) => Ok(Some(resolved)),
+        Err(_) if !enforce_required => Ok(None),
+        Err(error @ ManagedConfigError::SnapshotRequired { .. }) => match chain_unusable {
+            Some(ChainUnusable::RequiresUnmet { reference, refusal }) => {
+                Err(anyhow::Error::new(ManagedConfigError::RequiresNewerOcx {
+                    reference: reference.clone(),
+                    refusal: refusal.clone(),
+                }))
+            }
+            _ => Err(anyhow::Error::new(error)),
+        },
+        Err(error) => Err(anyhow::Error::new(error)),
+    }
+}
+
+/// The seed the chain host refreshes: the ungated target for a command the required gate does not fence
+/// (`config update` and `config upgrade` run before any snapshot exists), the gated tier otherwise.
+fn chain_host_seed(
+    enforce_required: bool,
+    resolved: Option<ocx_config::managed::ResolvedManagedConfig>,
+    gated: Option<ocx_config::managed::ResolvedManagedConfig>,
+) -> Option<ocx_config::managed::ResolvedManagedConfig> {
+    if enforce_required { gated } else { resolved }
 }
 
 /// Splits a received `OCX_CONFIG` list into the entries to load, rejoined as a list, and the entries
@@ -251,17 +315,30 @@ impl Context {
                 other => other.map(|list| list.as_os_str().to_owned()),
             }
         };
+        let config_replay = ConfigReplay {
+            explicit_path: options.config.clone(),
+            received_list: received_config_list.clone(),
+            tolerate_retired_snapshot: managed_config_gate.tolerate_retired_snapshot,
+        };
+        let requires_gate = OcxRequiresGate::new(super::version());
         let config_inputs = ConfigInputs {
             explicit_path: options.config.as_deref(),
             explicit_project_path: options.project.as_deref(),
             received_config_list: received_config_list.as_deref(),
             cwd: Some(&cwd),
+            requires_gate: &requires_gate,
         };
         let loaded_config = if managed_config_gate.tolerate_retired_snapshot {
             ConfigLoader::load_with_local_view_tolerating_retired_snapshot(config_inputs).await?
         } else {
             ConfigLoader::load_with_local_view(config_inputs).await?
         };
+        // Before the fields move out: the host-local view is the only one document trust may read.
+        let trust_inputs = ocx_package_manager::tasks::document_trust::TrustInputs::host_local(&loaded_config);
+        let chain_unusable = loaded_config.chain_unusable.clone();
+        let loaded_view = loaded_config.clone();
+        let system_rule_sources = system_rule_sources(&loaded_config.base_tier_sources);
+        let loaded_chain = loaded_config.chain;
         let config = loaded_config.merged;
         let local_only_config = loaded_config.local_only;
         let config_base = loaded_config.base;
@@ -437,27 +514,79 @@ impl Context {
 
         // `no_patches` is never grafted onto this tier, or it turns ambient and is re-forwarded over
         // `OCX_PATCHES` into unrelated children.
+        // `OCX_PATCHES` is the farthest statement (ADR § 7.13): a value that does not parse is an
+        // error only when no tier decided the world, as 0.6.x reads it only without a registry.
+        let env_patches = ocx_config::patch::patches_from_env();
+        let tier_decides = ocx_config::patch::patch_world(config.patches.as_ref(), false, None).decided_by != "none";
+        let env_patches = if tier_decides {
+            env_patches.unwrap_or(None)
+        } else {
+            env_patches.map_err(anyhow::Error::new)?
+        };
         let resolved_patches = match ocx_config::patch::resolve_patch_config(&config).map_err(anyhow::Error::new)? {
             Some(resolved) => Some(resolved),
-            None => ocx_config::patch::patches_from_env().map_err(anyhow::Error::new)?,
+            None => env_patches.clone(),
         };
 
         // `OCX_PATCH_SNAPSHOT` is the sole selector, orthogonal to `--frozen`.
         let patch_snapshot_path = match ocx_env::OCX_PATCH_SNAPSHOT.get_raw() {
+            _ if managed_config_gate.ignore_patch_snapshot => None,
             Some(raw) => raw.into_string().ok().map(PathBuf::from),
             None => env_slot.policy.patch_snapshot_path.clone(),
         };
         let loaded_patch_snapshot = if let Some(ref path) = patch_snapshot_path {
-            ocx_package_manager::patch::PatchSnapshot::read(path)
+            // A set variable naming no file fails closed like a malformed one: reading it as "no snapshot"
+            // would let `ocx clean` collect everything the snapshot was meant to keep.
+            let loaded = ocx_package_manager::patch::snapshot::SnapshotDocument::read(path)
                 .await
-                .map_err(anyhow::Error::new)?
+                .map_err(anyhow::Error::new)?;
+            if loaded.is_none() {
+                return Err(anyhow::Error::new(ocx_package_manager::Error::from(
+                    ocx_package_manager::patch::PatchError::SnapshotMalformed {
+                        path: path.display().to_string(),
+                        detail: "no such file; `OCX_PATCH_SNAPSHOT` names it".to_owned(),
+                    },
+                )));
+            }
+            loaded
         } else {
             None
         };
-        let (patch_snapshot, patch_snapshot_digest) = match loaded_patch_snapshot {
-            Some((snapshot, digest)) => (Some(snapshot), Some(digest)),
-            None => (None, None),
+        let snapshot_version = loaded_patch_snapshot
+            .as_ref()
+            .map(|(document, _)| document.version() as u32);
+        // A version 3 snapshot selects the rule-set world; only a version 2 one feeds the descriptor composer.
+        let (patch_snapshot, patch_snapshot_v3, patch_snapshot_digest) = match loaded_patch_snapshot {
+            Some((ocx_package_manager::patch::snapshot::SnapshotDocument::V2(snapshot), digest)) => {
+                (Some(snapshot), None, Some(digest))
+            }
+            Some((ocx_package_manager::patch::snapshot::SnapshotDocument::V3(snapshot), digest)) => {
+                (None, Some(snapshot), Some(digest))
+            }
+            None => (None, None, None),
         };
+        let env_patch_statement = env_patches.is_some();
+        let patch_world =
+            ocx_config::patch::patch_world(config.patches.as_ref(), env_patch_statement, snapshot_version);
+        // Always attached: the world decision is `patch why`'s answer even when nothing composes.
+        let patch_v2 = ocx_package_manager::tasks::patch_discovery::PatchV2::from_host(
+            ocx_package_manager::tasks::patch_discovery::PatchV2Inputs {
+                decision: patch_world.clone(),
+                sources: config
+                    .patches
+                    .as_ref()
+                    .map(|patches| patches.sources.clone())
+                    .unwrap_or_default(),
+                system_sources: system_rule_sources,
+                facts: config.facts.as_ref().map(|facts| facts.0.clone()).unwrap_or_default(),
+                trust: trust_inputs.clone(),
+                host_local: &local_only_config,
+                chain: loaded_chain.as_ref(),
+                snapshot: patch_snapshot_v3,
+                fallback: chain_unusable.as_ref().map(ToString::to_string),
+                default_registry: &default_registry,
+            },
+        )?;
 
         // Captured raw: the per-command flags fold on top later (see the `records_config` field).
         let records_config = config.records.clone().unwrap_or_default();
@@ -486,7 +615,8 @@ impl Context {
                 .is_some_and(|source| !source.is_empty());
         // Onboarding commands need the client with no source yet; `ocx self activate` is not one,
         // since it runs on every shell startup.
-        let needs_managed_config_client = has_managed_source || managed_config_gate.onboarding;
+        // Rule-set admission and sync fetch through the same client.
+        let needs_managed_config_client = has_managed_source || managed_config_gate.onboarding || patch_v2.composes();
         let managed_config_client = if options.offline || !needs_managed_config_client {
             None
         } else {
@@ -516,18 +646,54 @@ impl Context {
 
         // Identity alone is not the gate: a payload that failed to parse contributes nothing, so it
         // must not satisfy a required tier.
-        let managed_config = match resolved_managed_target {
-            None => None,
-            Some(resolved) => match ocx_config::managed::enforce_required_snapshot(resolved, managed_snapshot_state) {
-                Ok(resolved) => Some(resolved),
-                Err(_snapshot_required) if !managed_config_gate.enforce_required => None,
-                Err(source) => return Err(anyhow::Error::new(source)),
-            },
-        };
+        // The chain host needs the seed even when the gate yields no snapshot tier: that absent snapshot
+        // is the state a first `config update` adopts the seed from.
+        let chain_seed = resolved_managed_target.clone();
+        let managed_config = managed_tier_gate(
+            resolved_managed_target,
+            managed_snapshot_state,
+            chain_unusable.as_ref(),
+            managed_config_gate.enforce_required,
+        )?;
 
         // Only the identity-matched snapshot is exposed; an unparseable one still surfaces so
         // `config update --check` can diagnose it.
         let managed_config_snapshot = managed_config_snapshot.filter(|_| snapshot_identity_matches);
+
+        // A chain document is verified under the host-local view alone: its mirrors, CAs and `[sigstore]` tables
+        // would otherwise vouch for themselves.
+        let document_auto_verify = if has_managed_source || patch_v2.composes() {
+            let client = match &managed_config_client {
+                Some(client) => client.clone(),
+                None => build_managed_config_client(
+                    &local_only_config,
+                    seams.mirrors.clone(),
+                    &seams.insecure,
+                    &progress,
+                    &extra_roots_local,
+                )?,
+            };
+            Some(ocx_package_manager::AutoVerify::new(build_auto_verify(
+                local_only_config.trust_policies().to_vec(),
+                local_only_config.clone(),
+                local_only_config.sigstore.clone(),
+                &client,
+                options.offline,
+                file_structure.state.clone(),
+                // A document has no opt-out.
+                false,
+            )?))
+        } else {
+            None
+        };
+        let chain_host =
+            chain_host_seed(managed_config_gate.enforce_required, chain_seed, managed_config.clone()).map(|seed| {
+                ocx_package_manager::tasks::config_chain::ChainHost {
+                    seed,
+                    trust: trust_inputs.clone(),
+                    running_version: super::version().to_owned(),
+                }
+            });
 
         let manager = ocx_package_manager::PackageManager::new(
             file_structure.clone(),
@@ -538,6 +704,9 @@ impl Context {
         .with_progress(progress.clone())
         .with_patches(resolved_patches.clone())
         .with_patch_snapshot(patch_snapshot)
+        .with_patch_v2(Some(patch_v2))
+        .with_chain_host(chain_host)
+        .with_document_auto_verify(document_auto_verify)
         .with_managed_config_client(managed_config_client)
         .with_blob_lookup(blob_lookup.clone())
         // Companion and site-patch lookups must read the same (`--index`-redirected) store.
@@ -635,11 +804,15 @@ impl Context {
             config,
             config_base,
             config_overlay,
+            loaded_config: loaded_view,
+            config_replay,
             local_mirrors: local_only_config.mirrors.clone(),
             managed_config_env_override,
             insecure_hosts,
             managed_config_snapshot,
             patch_snapshot_digest,
+            trust_inputs,
+            patch_world,
             records_config,
             records_env,
             extra_roots_merged,
@@ -1150,6 +1323,47 @@ impl Context {
         &self.config_overlay
     }
 
+    /// The load every tier came from, so a reader of raw tiers never loads again and repeats its warnings.
+    pub fn loaded_config(&self) -> &ocx_config::loader::LoadedConfig {
+        &self.loaded_config
+    }
+
+    /// Loads the configuration again from the same inputs, so a chain a refresh just committed takes effect.
+    ///
+    /// The loader's discovery warnings were printed by the first load, so this one runs with logging off.
+    pub async fn reload_config(&self) -> anyhow::Result<ocx_config::loader::LoadedConfig> {
+        let replay = self.config_replay.clone();
+        let project = self.project_path().map(Path::to_path_buf);
+        let cwd = std::env::current_dir()?;
+        let runtime = tokio::runtime::Handle::current();
+        // The requires gate is a `dyn` without `Sync`, which a future held across an `.await` cannot carry, so
+        // the load runs to completion on a blocking thread.
+        let loaded = tokio::task::spawn_blocking(move || {
+            runtime.block_on(async {
+                let gate = OcxRequiresGate::new(super::version());
+                let inputs = ConfigInputs {
+                    explicit_path: replay.explicit_path.as_deref(),
+                    explicit_project_path: project.as_deref(),
+                    received_config_list: replay.received_list.as_deref(),
+                    cwd: Some(&cwd),
+                    requires_gate: &gate,
+                };
+                let quiet = log::max_level();
+                log::set_max_level(log::LevelFilter::Off);
+                let loaded = if replay.tolerate_retired_snapshot {
+                    ConfigLoader::load_with_local_view_tolerating_retired_snapshot(inputs).await
+                } else {
+                    ConfigLoader::load_with_local_view(inputs).await
+                };
+                log::set_max_level(quiet);
+                loaded
+            })
+        })
+        .await
+        .map_err(|join| anyhow::anyhow!("configuration reload task panicked: {join}"))??;
+        Ok(loaded)
+    }
+
     /// The locally-authored `[mirrors]` table, for re-asking [`is_published_namespace`] after init.
     pub fn local_mirrors(&self) -> Option<&std::collections::HashMap<String, ocx_config::mirror::MirrorConfig>> {
         self.local_mirrors.as_ref()
@@ -1164,6 +1378,16 @@ impl Context {
     /// or any I/O or parse failure.
     pub fn managed_config_snapshot(&self) -> Option<&ocx_config::managed_config::ManagedConfigSnapshot> {
         self.managed_config_snapshot.as_ref()
+    }
+
+    /// The host-local view document verification reads (system, user, `$OCX_HOME` and explicit tiers).
+    pub fn trust_inputs(&self) -> &ocx_package_manager::tasks::document_trust::TrustInputs {
+        &self.trust_inputs
+    }
+
+    /// The patch world this invocation composes with, and the statements of the other world it ignored.
+    pub fn patch_world(&self) -> &ocx_config::patch::PatchWorldDecision {
+        &self.patch_world
     }
 
     /// Digest of the patch snapshot in force; `None` when `OCX_PATCH_SNAPSHOT` named nothing.
@@ -1289,6 +1513,19 @@ fn client_builder(
         .mirrors(mirror_map.clone())
         .progress(progress.clone())
         .extra_roots(extra_roots.clone())
+}
+
+/// The rule-set sources the system tier names, read off its own table: a repository there is locked against a
+/// nearer tier and applies even to a package a project opted out.
+fn system_rule_sources(tiers: &[ocx_config::loader::TierSource]) -> Vec<String> {
+    let system = ocx_config::ConfigTier::System.to_string();
+    tiers
+        .iter()
+        .filter(|tier| tier.from == system)
+        .filter_map(|tier| tier.raw.get("patches")?.get("sources")?.as_array())
+        .flatten()
+        .filter_map(|source| source.as_str().map(str::to_owned))
+        .collect()
 }
 
 /// The auto-verify input, built on every context whether or not an operator `[[trust.policy]]` exists.
@@ -3266,6 +3503,7 @@ mod tests {
                 onboarding: false,
                 tolerate_vanished_received_config,
                 tolerate_retired_snapshot: false,
+                ignore_patch_snapshot: false,
             },
             telemetry,
         )
@@ -3467,6 +3705,11 @@ mod tests {
         let parent_config = config_dir.path().join("parent.toml");
         std::fs::write(&parent_config, "[registry]\ndefault = \"parent-config.example\"\n").unwrap();
         let snapshot = config_dir.path().join("snapshot.json");
+        // A named snapshot file must exist: a missing one fails closed.
+        ocx_package_manager::patch::snapshot::PatchSnapshotV3::new(Default::default(), Vec::new())
+            .write(&snapshot)
+            .await
+            .unwrap();
 
         let env = ocx_env::overrides::lock();
         let context = context_receiving(
@@ -3969,5 +4212,93 @@ mod tests {
             env.set(var, "1");
             assert_eq!(check_hardening_env(), Ok(()), "{} accepts a boolean", var.name);
         }
+    }
+    // ── the managed required gate ──
+
+    fn required_tier() -> Option<ocx_config::managed::ResolvedManagedConfig> {
+        Some(ocx_config::managed::ResolvedManagedConfig {
+            source: ocx_oci::OciIdentifier::parse_target("corp.example.com/ocx-config:user", ocx_oci::DEFAULT_REGISTRY)
+                .unwrap(),
+            required: true,
+            refresh: ocx_config::refresh::RefreshPolicy::Notify,
+            interval: std::time::Duration::from_secs(60),
+            system_required: false,
+        })
+    }
+
+    fn needs_newer_ocx() -> ocx_config::chain_state::ChainUnusable {
+        ocx_config::chain_state::ChainUnusable::RequiresUnmet {
+            reference: "corp.example.com/ocx-config:user".into(),
+            refusal: ocx_config::document::GateRefusal::Unmet {
+                requirement: ">=99".into(),
+                running: "0.7.0".into(),
+            },
+        }
+    }
+
+    #[test]
+    fn an_unfenced_command_hosts_the_seed_the_gate_withheld() {
+        assert!(chain_host_seed(false, required_tier(), None).is_some());
+        assert!(chain_host_seed(true, required_tier(), None).is_none());
+    }
+
+    #[test]
+    fn required_gate_exits_82_when_chain_needs_newer_ocx() {
+        let error = managed_tier_gate(
+            required_tier(),
+            ocx_config::managed::ManagedSnapshotState::Unmatched,
+            Some(&needs_newer_ocx()),
+            true,
+        )
+        .expect_err("a directly seeded host whose chain needs a newer ocx fails closed");
+        assert_eq!(crate::exit::classify_error(&*error), ExitCode::Unsupported);
+    }
+
+    #[test]
+    fn required_gate_without_a_chain_reason_still_exits_78() {
+        let error = managed_tier_gate(
+            required_tier(),
+            ocx_config::managed::ManagedSnapshotState::Unmatched,
+            None,
+            true,
+        )
+        .expect_err("no snapshot, no chain");
+        assert_eq!(crate::exit::classify_error(&*error), ExitCode::ConfigError);
+    }
+
+    #[test]
+    fn a_moved_host_with_a_matching_legacy_snapshot_falls_back_without_an_exit() {
+        let resolved = managed_tier_gate(
+            required_tier(),
+            ocx_config::managed::ManagedSnapshotState::Applied,
+            Some(&needs_newer_ocx()),
+            true,
+        )
+        .expect("the legacy snapshot satisfies the gate");
+        assert!(resolved.is_some());
+    }
+
+    #[test]
+    fn config_commands_stay_exempt_from_required_gate() {
+        let resolved = managed_tier_gate(
+            required_tier(),
+            ocx_config::managed::ManagedSnapshotState::Unmatched,
+            Some(&needs_newer_ocx()),
+            false,
+        )
+        .expect("an exempt command reaches the fix");
+        assert!(resolved.is_none());
+    }
+
+    #[test]
+    fn patch_push_stays_gated() {
+        use clap::Parser as _;
+        let gated = |args: &[&str]| {
+            let cli = crate::app::Cli::try_parse_from(args).expect("parses");
+            crate::app::should_enforce_managed_config_required(&cli.command)
+        };
+        assert!(gated(&["ocx", "patch", "sync"]), "patch commands stay gated");
+        assert!(!gated(&["ocx", "config", "update"]), "config commands stay exempt");
+        assert!(!gated(&["ocx", "clean"]), "clean is a recovery command");
     }
 }

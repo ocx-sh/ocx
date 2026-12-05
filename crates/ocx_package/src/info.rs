@@ -29,6 +29,24 @@ impl Info {
             .artifact_type(MEDIA_TYPE_PACKAGE_V1)
             .config_serialized(MEDIA_TYPE_PACKAGE_METADATA_V1, &self.metadata)
     }
+
+    /// [`manifest_builder`](Self::manifest_builder) with `annotations` on the manifest; an empty
+    /// map writes none, so its bytes match the unannotated builder's.
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError::Serialization`] if the metadata cannot be serialized.
+    pub fn manifest_builder_annotated(
+        &self,
+        annotations: &std::collections::BTreeMap<String, String>,
+    ) -> Result<ManifestBuilder, ClientError> {
+        let builder = self.manifest_builder()?;
+        Ok(if annotations.is_empty() {
+            builder
+        } else {
+            builder.annotations(annotations.clone())
+        })
+    }
 }
 
 #[cfg(test)]
@@ -115,6 +133,35 @@ mod tests {
                 "every layer descriptor on the default path must have annotations: None (BC2)"
             );
         }
+    }
+
+    #[test]
+    fn annotated_builder_writes_annotations_and_empty_map_matches_golden_bytes() {
+        let info = fixture_info();
+        let layer = fixture_layer_descriptor();
+        let plain = info
+            .manifest_builder()
+            .unwrap()
+            .layers(vec![layer.clone()])
+            .build()
+            .unwrap();
+        let empty = info
+            .manifest_builder_annotated(&Default::default())
+            .unwrap()
+            .layers(vec![layer.clone()])
+            .build()
+            .unwrap();
+        assert_eq!(plain.manifest_bytes, empty.manifest_bytes);
+
+        let map = [("org.opencontainers.image.version".to_string(), "1.0.0".to_string())].into();
+        let annotated = info
+            .manifest_builder_annotated(&map)
+            .unwrap()
+            .layers(vec![layer])
+            .build()
+            .unwrap();
+        assert_eq!(annotated.manifest.annotations.as_ref(), Some(&map));
+        assert_ne!(annotated.manifest_digest.to_string(), plain.manifest_digest.to_string());
     }
 
     #[test]

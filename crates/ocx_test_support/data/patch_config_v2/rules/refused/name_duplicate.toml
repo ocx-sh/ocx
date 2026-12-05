@@ -1,0 +1,19 @@
+api = 1
+
+[[rule]]
+name = "same"
+packages = ["registry.corp/ocx/companions/c:1"]
+
+  [[rule.when]]
+  on = "package:identifier"
+  match = "glob"
+  values = "*"
+
+[[rule]]
+name = "same"
+packages = ["registry.corp/ocx/companions/c:1"]
+
+  [[rule.when]]
+  on = "package:identifier"
+  match = "glob"
+  values = "*"

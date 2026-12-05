@@ -23,7 +23,6 @@
   "crates/ocx_package_manager/src/tasks/garbage_collection/project_roots.rs::unreachable_pub": 1,
   "crates/ocx_package_manager/src/tasks/garbage_collection/reachability_graph.rs::unreachable_pub": 8,
   "crates/ocx_package_manager/src/tasks/lazy_advisory.rs::unreachable_pub": 1,
-  "crates/ocx_package_manager/src/tasks/patch_sync.rs::unreachable_pub": 1,
   "crates/ocx_package_manager/src/tasks/pull.rs::unreachable_pub": 5,
   "crates/ocx_package_manager/src/tasks/resolve.rs::unreachable_pub": 2,
   "crates/ocx_package_manager/src/tasks/selection.rs::unreachable_pub": 5,

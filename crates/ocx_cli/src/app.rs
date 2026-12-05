@@ -98,7 +98,11 @@ impl App {
         let started = std::time::Instant::now();
         let styles = ocx_console::clap_styles(color_config.stdout);
         // Through `parse`, so a clap failure exits 64 (`EX_USAGE`) rather than clap's 2.
-        let matches = match parse(Cli::command().color(color_mode.into()).styles(styles.clone()), &argv) {
+        let matches = match parse(
+            Cli::command().color(color_mode.into()).styles(styles.clone()),
+            &argv,
+            color_config.stderr,
+        ) {
             Ok(matches) => matches,
             Err(code) => {
                 if json_requested(&argv) {
@@ -167,6 +171,7 @@ impl App {
                     onboarding: is_managed_config_onboarding_command(&cli.command),
                     tolerate_vanished_received_config: is_shell_state_command(&cli.command),
                     tolerate_retired_snapshot: is_config_update_command(&cli.command),
+                    ignore_patch_snapshot: is_patch_freeze_command(&cli.command),
                 },
                 sends.then_some(&mut telemetry),
             )
@@ -443,9 +448,10 @@ fn should_check_managed_config_refresh(command: &Option<command::Command>) -> bo
 
 /// Gates `[managed] required = true` enforcement: exit 78 with no matching snapshot.
 ///
-/// Exempts the refresh set, which must keep `ocx config update`, the only command that creates the missing snapshot.
+/// Exempts the refresh set, which must keep `ocx config update`, the only command that creates the missing snapshot,
+/// and `clean`, a recovery command that runs with whatever roots it can name (§ 7.12.4).
 fn should_enforce_managed_config_required(command: &Option<command::Command>) -> bool {
-    should_check_managed_config_refresh(command)
+    should_check_managed_config_refresh(command) && !matches!(command, Some(command::Command::Clean(_)))
 }
 
 /// The commands that build the managed-fetch client before any source resolves.
@@ -460,6 +466,13 @@ fn is_shell_state_command(command: &Option<command::Command>) -> bool {
             command: Some(command::shell::Shell::State(_)),
             ..
         }))
+    )
+}
+
+fn is_patch_freeze_command(command: &Option<command::Command>) -> bool {
+    matches!(
+        command,
+        Some(command::Command::Patch(command::patch::PatchGroup::Freeze(_)))
     )
 }
 
@@ -487,12 +500,12 @@ pub async fn run() -> anyhow::Result<ExitCode> {
 
 /// Drive clap over `argv`. Under the seam, help and version render into the
 /// capture instead of exiting the process.
-fn parse(cmd: clap::Command, argv: &[std::ffi::OsString]) -> Result<clap::ArgMatches, ExitCode> {
+fn parse(cmd: clap::Command, argv: &[std::ffi::OsString], color: bool) -> Result<clap::ArgMatches, ExitCode> {
     #[cfg(any(test, feature = "__testing"))]
     if seam::active() {
         return seam::parse(cmd, argv);
     }
-    crate::clap_parse::parse(cmd, argv).map_err(Into::into)
+    crate::clap_parse::parse(cmd, argv, color).map_err(Into::into)
 }
 
 /// Whether this runs inside the in-process seam; always `false` without the testing gate.

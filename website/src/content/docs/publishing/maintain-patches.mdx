@@ -1,23 +1,283 @@
 ---
 title: "Maintain patch companions"
-description: "Write, test, publish and freeze patch descriptors and their companion packages."
+description: "Write, test, publish and freeze patch rule sets and their companion packages."
 ---
 {/* doc_type: how-to */}
-{/* doc_tier: everyday */}
+{/* doc_tier: integration */}
 
 import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
 
-import Terminal from '@ocx-sh/theme/components/Terminal.astro'
+Write, test, publish and freeze a patch rule set and the companion packages it names.<a id="patches-maintainer"></a>
 
-Write, test, publish and freeze a patch descriptor and the companion packages it names.<a id="patches-maintainer"></a>
+An operator is the person who authors and publishes rule sets. The work is a loop of write, test and publish, followed by a freeze and a refresh step for the machines that consume the result. [Patches][patches-how] explains what a companion does once published. Consumers apply it as described in [Patch packages for your infrastructure][patch-packages].
 
-An operator is the person who authors and publishes patch descriptors. The work is a four-step loop, followed by a refresh step for the machines that consume the result. [Patches][patches-how] explains what a companion does once published. Consumers apply it as described in [Patch packages for your infrastructure][patch-packages].
+## Write a rule document \{#patches-maintainer-rules\}
 
-<Terminal src="/casts/user-guide/patches-maintainer.cast" title="Publishing patch descriptors" collapsed />
+Create a TOML file with an `api` key and one or more `[[rule]]` tables. A rule names the companions it applies in `packages`, and the matchers that decide when in `[[rule.when]]` and `[[rule.unless]]`.
 
-## Write a patch descriptor \{#patches-maintainer-descriptor\}
+<ShellSession>
 
-Create a JSON file that follows the patch descriptor schema. The only required fields are `version`, which must be `1`, and `rules`. Add the optional `$schema` key to get autocompletion and validation in any [taplo][taplo]- or VS-Code-style editor. The schema is published at [`https://ocx.sh/schemas/patch/v1.json`][schema-patch].
+\<\<\< @/_scripts/patch-rules/maintain-basic.sh\{toml\}
+
+</ShellSession>
+
+Every `when` matcher must hold, and any `unless` hit removes the package. A `name` is unique inside the document and appears in `ocx patch why`. The `mode` key chooses what happens when a host cannot decide the rule: `strict` fails the command, `mode = "required"` skips with a warning, and `optional` skips silently. [Patches][patches-modes] explains the choice. Use `strict` for CA bundles and proxy settings, where running without the companion is unsafe.
+
+A matcher names a field in `on`, a kind in `match` and the entries in `values`. A list means any of. The fields are `package:identifier`, `package:digest`, `annotation:<key>` and `fact:<name>`. The kinds are `literal`, `glob`, `version`, `present` and `script`.
+
+| Kind | Notes |
+|---|---|
+| `literal` | byte-for-byte equality with any entry |
+| `glob` | `*` spans any run of characters, including `/` and `:`. Not valid on `package:digest`. |
+| `version` | a version line such as `17`, or a range such as `>=21 <25`. A space between comparators means AND. Only `annotation:*` and `fact:*`. |
+| `present` | the key exists. No `values`. Only `annotation:*` and `fact:*`. |
+| `script` | a Starlark file. No `on`, no `values`. |
+
+`package:digest` accepts only `literal`, with entries of the form `<algorithm>:<lowercase hex>`. The [rule reference][ref-rule-document] lists every key, the size caps and the version test vectors.
+
+### Guard `unless` with `present` \{#patches-maintainer-present\}
+
+A package without the annotation answers no to every matcher on it, including one in `unless`. The `unless` never hits, so the companion applies. Add a `present` matcher on the same field to `when` when that is not what you want:
+
+<ShellSession>
+
+\<\<\< @/_scripts/patch-rules/maintain-present.sh\{toml\}
+
+</ShellSession>
+
+`ocx patch push` prints a lint for an `unless` matcher on an annotation or fact with no `present` matcher on the same field. A lint is a warning and never refuses the push.
+
+### Match with a script \{#patches-maintainer-script\}
+
+When no declarative kind states the condition, write a matcher script. Name the file in the rule, beside the document:
+
+<ShellSession>
+
+\<\<\< @/_scripts/patch-rules/maintain-script.sh\{toml\}
+
+</ShellSession>
+
+The script defines `match(ctx)` and returns `yes(...)` or `no(...)`:
+
+<ShellSession>
+
+\<\<\< @/_scripts/patch-rules/maintain-script-body.sh\{python\}
+
+</ShellSession>
+
+The file name is a plain name with no `/`, `\`, `:` or `..`, and it must not be a symlink. A script is at most 16 KiB, and a document holds at most 32 of them. The [script host API][script-matchers] lists the `ctx` fields, the builtins and the limits. Declarative matchers are cheaper and `ocx patch why` explains them better, so reach for a script only when you need to.
+
+## Test the rules without publishing \{#patches-maintainer-test\}
+
+`ocx patch test --rules` evaluates the document against a base package in a scratch environment. It writes nothing to a registry and nothing to the real `$OCX_HOME`. Pass `--fact NAME=VALUE`, repeatable, to stand in for the host's configured facts.
+
+The base, `temurin:21` below, resolves against your default registry. Write the full reference, such as `registry.corp/ocx/temurin:21`, when the base lives elsewhere. A base must be published and pullable.
+
+{/* doc-example: no-run, the commands need a registry, companions and a signing identity, which a docs test has none of */}
+<ShellSession>
+
+```shell
+ocx patch test \
+  --rules ./rules.toml \
+  --fact site=ber \
+  temurin:21 -- printenv SSL_CERT_FILE
+```
+
+</ShellSession>
+
+{/* doc-example: end no-run */}
+
+The command runs in the composed environment of the matched companions, so `printenv` shows what the companion contributes. `printenv` itself comes from the host `PATH`, so the command warns about that once. It prints the same `present` lint as `ocx patch push`.
+
+With `--format json`, the report lists each rule with its `outcome` and `reason`, and lists base packages that carry no version annotation under `unannotated[]`. Run it once with a host fact that should match and once with one that should not. The `--descriptor` flag and `--rules` are mutually exclusive, and one of them is required. The other flags of `ocx patch test` work as they do for descriptors.
+
+If the companion package is not yet published, build it and supply the local archive instead of pulling it from the registry. Build it with `ocx package create -m metadata.json -p any -o temurin-cacerts.tar.xz DIR`, using the `metadata.json` shown in [the publish step](#patches-maintainer-publish):
+
+{/* doc-example: no-run, the commands need a registry, companions and a signing identity, which a docs test has none of */}
+<ShellSession>
+
+```shell
+ocx patch test \
+  --rules ./rules.toml \
+  --companion-archive ./temurin-cacerts.tar.xz \
+  temurin:21 -- printenv SSL_CERT_FILE
+```
+
+</ShellSession>
+
+{/* doc-example: end no-run */}
+
+`--companion-archive` reads the archive's metadata sidecar, `<archive-stem>-metadata.json`. That is the name the `--metadata` flag of [`ocx package test`][cmd-package-test] defaults to. `ocx package create` does not write an `identifier` field. Add one by hand, set to the companion's full reference.
+
+The value must match one of the rule's `packages` entries exactly, in registry, repository and tag. A mismatch fails with exit 64.
+
+## Publish the companion, then the rule set \{#patches-maintainer-publish\}
+
+Build each companion with `ocx package create`, as in the test step above, using a `metadata.json` that declares what it contributes. Set `"visibility": "public"` on a variable the patched package's consumers must read. A variable with no `visibility` is `private`, so `printenv SSL_CERT_FILE` prints nothing for it:
+
+```json
+{
+  "type": "bundle",
+  "version": 1,
+  "env": [
+    { "key": "SSL_CERT_FILE", "type": "path", "required": true,
+      "value": "${installPath}/cacerts.pem", "visibility": "public" }
+  ]
+}
+```
+
+Publish each companion package first. A companion with no native code takes `-p any`, so every platform finds it and `ocx patch sync` does not warn about missing platforms. A rule set only references it by identifier:
+
+{/* doc-example: no-run, the commands need a registry, companions and a signing identity, which a docs test has none of */}
+<ShellSession>
+
+```shell
+ocx package push -p any \
+  --identifier registry.corp/ocx/companions/temurin-cacerts:2 \
+  temurin-cacerts.tar.xz
+```
+
+</ShellSession>
+
+{/* doc-example: end no-run */}
+
+Then push the rule set. `ocx patch push` validates the authored document, compiles every script, sets `api` to the lowest generation the document needs and refuses a declared value below that. It inlines each script into the document, writing `script_source` in place of the file, so the published document is self-contained. The published TOML is therefore not byte-identical to the authored file.
+
+{/* doc-example: no-run, the commands need a registry, companions and a signing identity, which a docs test has none of */}
+<ShellSession>
+
+```shell
+ocx patch push -i registry.corp/ocx/patches/payments:1.2.0 --cascade ./rules.toml
+```
+
+</ShellSession>
+
+{/* doc-example: end no-run */}
+
+The push resolves every companion reference and warns about one that does not resolve. A mistyped companion fails every host whose `strict` or `mode = "required"` rule names it. `--offline` skips that check.
+
+The command refuses a tag that starts with `__ocx.` with exit 64, and a repository that holds another kind of artifact with exit 81. A document that fails validation exits 65, and so does a matcher script that does not compile. `ocx patch test` reports such a script as `cannot_evaluate` instead of refusing it. The `--cascade` flag writes the rolling tags after signing succeeds, as `ocx package push` does.
+
+Two pushes to one tag family race on the rolling tags, as with `ocx package push --cascade`: the last writer wins. Serialize pushes to one tag family. To repair, re-run the newest push. A registry that refuses to overwrite existing tags makes the push exit 81 at the first rolling tag it cannot move, with the written and unwritten tags listed. Move those tags with the registry's own tooling and re-run the same push. A tag that already holds the same document counts as written.
+
+Hosts name the result as a source in `patches.sources`. The document manifest carries the `org.opencontainers.image.version` annotation, taken from the tag you pushed.
+
+### Sign it \{#patches-maintainer-sign\}
+
+Add `--sign` to sign the rule set as part of the push. The signing flags are those of `ocx package push`.
+
+{/* doc-example: no-run, the commands need a registry, companions and a signing identity, which a docs test has none of */}
+<ShellSession>
+
+```shell
+ocx patch push -i registry.corp/ocx/patches/payments:1.2.0 --cascade --sign ./rules.toml
+```
+
+</ShellSession>
+
+{/* doc-example: end no-run */}
+
+Tags are written only after signing succeeds. A host verifies the signature when it admits the rule set, under its own trust policy. See [Pin signer identity][pin-signer-identity] for the policy side.
+
+### Move a rule set to a second registry \{#patches-maintainer-copy\}
+
+`ocx package copy` refuses a rule set with exit 65, because it always writes an image index and would break the single-manifest shape. A rule set is a plain OCI artifact. An OCI tool that copies referrers, such as `oras cp -r`, moves it with its signatures. Alternatively push the same file to the second registry with `--sign`.
+
+### What default annotations change \{#patches-maintainer-annotations\}
+
+`ocx package push` writes `org.opencontainers.image.version` on the platform manifest, as the canonical text of the primary tag without its variant. Rules read it through `annotation:org.opencontainers.image.version`. `--annotation K=V` lands on every platform manifest as well as the index, so a rule can match it.
+
+A push writes a platform manifest anew: it holds the default plus the `--annotation` pairs of that push and nothing from an earlier push. The index merges instead: it keeps what earlier pushes gave it, and a key you pass replaces its value. A rule reads the platform manifest, so repeat every `--annotation` on each push.
+
+A tag that is no OCX version, such as `v1.2.3` or `nightly`, gets no version annotation, and the push says so on stderr. `ocx patch why` lists such packages as unannotated.
+
+Platform manifest digests change for new pushes. Re-pushing a version an earlier release published gives its platform manifest a new digest. Any re-push that changes the annotations or the content moves the tag to a new digest, and the push does not warn when the old digest was signed. Signatures and digest pins made before stay on the old digest. Re-sign, or pass `--no-default-annotations` to keep the old bytes.
+
+## Freeze for reproducible builds \{#patches-maintainer-freeze\}
+
+OCI tags are mutable. The same `temurin-cacerts:2` tag may point to a different digest tomorrow. For production builds that need byte-for-byte reproducibility, write a snapshot from a project directory that holds `ocx.toml` and `ocx.lock`, or with the root flag `--global`, as `ocx --global patch freeze`. Without an `ocx.toml` the command fails with exit 64, and without an `ocx.lock` beside it, with exit 78:
+
+{/* doc-example: no-run, the commands need a registry, companions and a signing identity, which a docs test has none of */}
+<ShellSession>
+
+```shell
+ocx patch freeze
+```
+
+</ShellSession>
+
+{/* doc-example: end no-run */}
+
+This resolves every companion and rule set in use. It writes `patches.snapshot.json` beside `ocx.lock`, or beside `$OCX_HOME/ocx.lock` when run with [`--global`][cmd-global-flag]. Companions are pinned per `repository:tag`, so a rule set that names one repository at two tags freezes both versions independently.
+
+The format version depends on the world. A host with at least one pinned rule set writes version 3, which lists the rule sets in compose order. A descriptor host writes version 2. A rule-set host with no source writes version 2 with both maps empty.
+
+The plain report prints the companion and descriptor counts and the snapshot path. The `--format json` report adds `format_version` and `world`. A named source with no pin fails the freeze with exit 78 and writes nothing. Run `ocx patch sync` first.
+
+The file is derived state, so do not edit it by hand. A version this `ocx` does not read is refused with exit [`65`][exit-codes], and the message says to re-run `ocx patch freeze`. A 0.6.x binary exits 65 on a version 3 file, so only new binaries should read one. Re-freezing is offline and takes no longer than the first run.
+
+`ocx patch freeze` reads what this machine has recorded, never an active snapshot. When a project's `ocx.toml` exists but cannot be read, it fails with exit [`78`][exit-codes]. It does not write a snapshot that lacks that project's companions.
+
+It also records each listed rule set under a digest pin. A later sync that moves a tag pin then leaves the frozen project's rule sets admitted.
+
+Point [`OCX_PATCH_SNAPSHOT`][env-ocx-patch-snapshot] at the file to make commands use only the pinned digests:
+
+<ShellSession>
+
+```sh
+export OCX_PATCH_SNAPSHOT="/workspace/patches.snapshot.json"
+```
+
+</ShellSession>
+
+With the snapshot in place, every command except `ocx patch sync` and `ocx patch freeze` uses only the snapshot's rule sets and pinned digests. None of them looks up a live tag. `ocx package install`, `ocx package pull`, `ocx pull` and `ocx lock` write no companion pin and no rule-set pin.
+
+Each rule set in a version 3 snapshot must be admitted, meaning a pin of its repository names its digest. A rule set that is not admitted is fetched by digest and admitted by an installing command, `ocx patch sync` or `ocx import`. When it is neither admitted nor fetchable, the command fails with exit [`79`][exit-codes]. A source the system tier names that the snapshot omits is refused with exit `78`, and the message says to re-run `ocx patch freeze`. A source from any other tier that the snapshot omits is not applied, and nothing warns.
+
+A companion the snapshot omits stays out, even when this machine has a pin for it. A required one fails with exit `79`. `ocx patch sync` is refused with exit `78` because it advances pins. To return to rolling tags, unset the variable.
+
+Facts and rule outcomes are not part of the snapshot. Each host evaluates the pinned rules against its own facts. Under [`--offline`][arg-offline] nothing is fetched.
+
+`ocx export` carries the snapshot's rule sets as blobs, with their signatures. It reads only an active snapshot. Without `OCX_PATCH_SNAPSHOT`, it exports no rule set or companion and prints a warning. `ocx import` admits each one under the receiving host's trust policy, so a rule set that policy refuses is not pinned.
+
+`ocx clean` roots the companions a snapshot pins only while `OCX_PATCH_SNAPSHOT` is set. Keep the variable exported when you run `ocx clean`, also on a host filled by `ocx import`: it admits rule sets by digest, which only the snapshot roots. `OCX_PATCH_SNAPSHOT` is forwarded to child `ocx` processes, such as generated entry point launchers.
+
+Freezing patches is a deliberate opt-in, independent of [`--frozen`][arg-frozen], which scopes to packages.
+
+:::tip[Float vs freeze]
+Leave `OCX_PATCH_SNAPSHOT` unset during development so companions resolve through
+their live tags. Set it in CI or before a release to lock the rule sets and companion digests
+alongside your project's `ocx.lock`.
+:::
+
+## Refresh rule sets \{#patches-sync\}
+
+After a host names rule sources, keep them up to date with:
+
+{/* doc-example: no-run, the commands need a registry, companions and a signing identity, which a docs test has none of */}
+<ShellSession>
+
+```shell
+ocx patch sync
+```
+
+</ShellSession>
+
+{/* doc-example: end no-run */}
+
+For each source of the folded configuration, `patch sync` fetches the rule set, verifies it and moves the pin when the tag moved. Then it resolves the companions of the matched base packages: all installed packages, the tools locked in every known project's `ocx.lock` and the global slot. For companion selection it evaluates declarative matchers only and counts a `script` matcher as yes. It runs no script, so it fetches more companions and never fewer.
+
+It attempts every source. A source that fails keeps its last pin. The exit code is the first failure's. `75` or `69` means an unreachable registry, `79` an unserved reference, and `81` or `65` a refused rule set.
+
+The `--format json` report gives each source's `status` under `rule_sets[]`. `unsupported_rules[]` lists rules this `ocx` cannot evaluate. That list is the fleet inventory the `required` mode relies on.
+
+Without `--platform`, `patch sync` resolves companions for **every concrete ship platform**, not just the one running the sync, as [`ocx lock`][cmd-lock] does. A teammate on a different OS would otherwise miss a required companion. A companion that ships for some ship platforms but not others is skipped, with a warning, for the platforms it lacks. Pass a single `--platform` to narrow the sync and require the companion for that platform.
+
+Open bash, zsh, fish and PowerShell sessions show the new patch environment at their next prompt. Other commands contact the rule-set registry less often. A compose never looks up a source that has a pin, and a command that may use the network admits one without a pin first.
+
+## Older setups: patch descriptors \{#patches-maintainer-legacy\}
+
+A fleet that still runs 0.6.x binaries reads first-generation descriptors. A descriptor is a JSON file with `version` set to `1` and a `rules` array of `match` globs and `packages`, with an optional `required` flag. The schema is published at [`https://ocx.sh/schemas/patch/v1.json`][schema-patch].
 
 ```json
 {
@@ -33,204 +293,10 @@ Create a JSON file that follows the patch descriptor schema. The only required f
 }
 ```
 
-`required: true` means the companion must be available. If it is not, the exec fails rather than running without the CA bundle. This is the default and the safe choice for security-critical companions like CA bundles.
+Test it with `ocx patch test --descriptor`, and publish it with `ocx patch publish --descriptor`, using `--global` for a descriptor that applies to every package or a base identifier for a per-package one. A host that names `[patches] registry` composes it, and [`ocx patch sync`](#patches-sync) refreshes it. A system tier that names both `registry` and `sources` serves old and new binaries on one machine.
 
-Use `required: false` for non-security companions, such as license servers and metrics endpoints, where running without the companion is acceptable.
+The [move guide][move-to-v2] translates descriptors to rules and covers the mixed-version cases.
 
-The `match` glob selects the packages a rule applies to. [Patches][patches-how] lists the three glob shapes and what each matches.
-
-## Test it locally without publishing \{#patches-maintainer-test\}
-
-`ocx patch test` composes the patch descriptor onto a base package in a scratch environment. It touches neither the live registry nor the real `$OCX_HOME`, so you can verify the patch descriptor before you publish it.
-
-<Terminal src="/casts/user-guide/patches-test.cast" title="Testing a patch descriptor locally" collapsed />
-
-<ShellSession>
-
-```sh
-ocx patch test \
-  --descriptor ./my-descriptor.json \
-  java:21
-```
-
-</ShellSession>
-
-Without a trailing command, `patch test` prints the composed environment so you can inspect which entries the companion contributes. Add `-- java -version`, or any command, to run it in that environment instead. Pass `--script` to assert on the composed environment with a Starlark test, as [Write script tests][authoring-script-tests] shows:
-
-<ShellSession>
-
-```sh
-ocx patch test \
-  --descriptor ./my-descriptor.json \
-  java:21 -- java -version
-```
-
-</ShellSession>
-
-`patch test` composes the surface the base's consumers see. Add `--self` to preview the private surface, the one the base's own launchers see. A companion's `private` variables land there:
-
-<ShellSession>
-
-```sh
-ocx patch test \
-  --descriptor ./my-descriptor.json \
-  --self \
-  java:21
-```
-
-</ShellSession>
-
-If the companion package is not yet published, supply a local archive instead of pulling it from the registry:
-
-<ShellSession>
-
-```sh
-ocx patch test \
-  --descriptor ./my-descriptor.json \
-  --companion-archive ./ca-bundle-1.0.tar.xz \
-  java:21 -- java -version
-```
-
-</ShellSession>
-
-`--companion-archive` reads the archive's metadata sidecar, `<archive-stem>-metadata.json`. That is the name the `--metadata` flag of [`ocx package test`][cmd-package-test] defaults to. The sidecar must carry an `identifier` field, because `patch test` has no `-i` flag to supply one.
-
-The identifier must match one of the patch descriptor's companion entries exactly, in registry, repository and tag. Spell it out in full. A bare identifier with no registry qualifies against your configured default registry, not the `[patches]` registry. So `ca-bundle:1.0` can silently resolve somewhere the patch descriptor never pointed. A mismatch fails loudly with exit 64 and names the nearest patch descriptor entry it found.
-
-The base package has no such shortcut. It must always be published and pullable. `--companion-archive` previews a companion before it exists on the registry, not the package you are patching.
-
-## Publish the companion, then the patch descriptor \{#patches-maintainer-publish\}
-
-Publish the companion package first. The patch descriptor only references it by identifier:
-
-<ShellSession>
-
-```sh
-ocx package push -p linux/amd64 \
-  --identifier registry.corp.example/infra/ca-bundle:1.0 \
-  ca-bundle.tar.xz
-```
-
-</ShellSession>
-
-Then publish the patch descriptor. Use `--global` for a patch descriptor that applies to all packages. Pass a base identifier to create a per-package patch descriptor instead:
-
-<ShellSession>
-
-```sh {"1":1} {"4":4}
-ocx patch publish \
-  --descriptor ./my-descriptor.json \
-  --global
-ocx patch publish \
-  --descriptor ./my-descriptor.json \
-  java:21
-```
-
-</ShellSession>
-
-Line 1 publishes a global patch descriptor, which applies to all packages. Line 4 publishes a per-package patch descriptor, which applies to java only.
-
-:::tip[Bootstrapping a new patch registry]
-You do not need a `[patches]` config block to publish the first patch descriptor. Pass
-`--registry <HOST/PATH>` to target a patch registry ad hoc. It overrides the configured
-`[patches]` section, or stands in when none is configured:
-
-<ShellSession>
-
-```sh
-ocx patch publish \
-  --descriptor ./my-descriptor.json \
-  --registry registry.corp.example/ocx-patches \
-  --global
-```
-
-</ShellSession>
-
-`ocx patch test --registry …` composes against the same ad-hoc registry for a local preview.
-Roll out the `[patches]` config to consumers once the registry is seeded.
-:::
-
-## Freeze for reproducible builds \{#patches-maintainer-freeze\}
-
-OCI tags are mutable. The same `ca-bundle:latest` tag may point to a different digest tomorrow. For production builds that need byte-for-byte reproducibility, write a snapshot:
-
-<ShellSession>
-
-```sh
-ocx patch freeze
-```
-
-</ShellSession>
-
-This resolves every companion and patch descriptor in use. It writes `patches.snapshot.json` beside `ocx.lock`, or beside `$OCX_HOME/ocx.lock` when run with [`--global`][cmd-global-flag]. Companions are pinned per `repository:tag`, so a patch descriptor that names one repository at two tags freezes both versions independently.
-
-The file is derived state, so do not edit it by hand. It records a format version. A version this `ocx` does not read is refused with exit [`65`][exit-codes], and the message says to re-run `ocx patch freeze`. Re-freezing is offline and takes no longer than the first run.
-
-`ocx patch freeze` reads what this machine has recorded, never an active snapshot. When a project's `ocx.toml` exists but cannot be read, it fails with exit [`78`][exit-codes]. It does not write a snapshot that lacks that project's companions.
-
-Point [`OCX_PATCH_SNAPSHOT`][env-ocx-patch-snapshot] at the file to make commands use only the pinned digests:
-
-<ShellSession>
-
-```sh
-export OCX_PATCH_SNAPSHOT="/workspace/patches.snapshot.json"
-```
-
-</ShellSession>
-
-With the snapshot in place, every command except `ocx patch sync` and `ocx patch freeze` uses only the snapshot's patch descriptors and pinned digests. None of them looks up a live tag. `ocx package install`, `ocx package pull`, `ocx pull` and `ocx lock` write no companion pin and no patch descriptor state.
-
-A companion the snapshot omits stays out, even when this machine has a pin for it. A required one fails with exit [`79`][exit-codes]. `ocx patch sync` is refused with exit `78` because it advances pins. To return to floating (live) tags, unset the variable.
-
-A fresh machine may have only the snapshot. There, a pinned patch descriptor or companion missing from the object store is fetched by its frozen digest, never by tag. Nothing is recorded. Under [`--offline`][arg-offline] nothing is fetched. A missing patch descriptor or companion that is required fails with exit `79`.
-
-`ocx clean` roots the companions a snapshot pins only while `OCX_PATCH_SNAPSHOT` is set. Without it, clean keeps only recorded pins. A companion that only the snapshot pins is then collected, and the next run fetches it again by digest or fails offline. Keep the variable exported when you run `ocx clean`. Running `ocx patch sync` first, with the variable unset, protects those companions only while the live tags still name the frozen digests.
-
-`OCX_PATCH_SNAPSHOT` is forwarded to child `ocx` processes, such as generated entry point launchers. They resolve the same frozen companion digests as the parent.
-
-Freezing patches is a deliberate opt-in. It is independent of [`--frozen`][arg-frozen], which scopes to packages. Patches float by design, so a companion resolves live under that flag exactly as it does without it.
-
-:::tip[Float vs freeze]
-Leave `OCX_PATCH_SNAPSHOT` unset during development so companions resolve through
-their live tags. Set it in CI or before a release to lock the companion digests alongside your
-project's `ocx.lock`.
-:::
-
-## Refresh patch descriptors \{#patches-sync\}
-
-After the `[patches]` section is configured, keep patch descriptors and companions up to date with:
-
-<ShellSession>
-
-```sh
-ocx patch sync
-```
-
-</ShellSession>
-
-`patch sync` re-fetches every patch descriptor for these packages:
-
-- All installed packages.
-- The tools locked in every known project's `ocx.lock`.
-- The global patch descriptor.
-
-It installs any newly referenced companion packages and re-checks packages installed before the `[patches]` section was added. It is safe to run often, because it piggybacks on the same index-update mechanism as `ocx index update`.
-
-Open bash, zsh, fish and PowerShell sessions show the new patch environment at their next prompt. Under `refresh = "apply"`, the managed-config background tick also re-checks the patch descriptors of the managed `[patches]` tier.
-
-Other commands contact the patch registry less often. These commands re-check each patch descriptor they have seen before, whether it was found or absent:
-
-`ocx package install`, `ocx package pull`, `ocx pull`, `ocx lock`, `ocx add`, `ocx update` and `ocx package test`.
-
-They fetch a patch descriptor again when it changed. `ocx exec` and `ocx env` use the cached state and fetch only a patch descriptor they have never seen.
-
-A failed re-check falls back to the cache, unless the section is `required`, where it fails the command. Under a `required` section, a patch descriptor that was present and has since been removed is an error (exit 79). The error stays until `ocx patch sync` records it as absent.
-
-Without `--platform`, `patch sync` resolves companions for **every concrete ship platform**, not just the platform running the sync. This is the same default [`ocx lock`][cmd-lock] uses. It is `patch sync`'s one sanctioned multi-platform fan-out: an explicit enumeration over the concrete matrix, not a selection among candidates.
-
-A synced patch descriptor and companion set is a shared artifact. If it covered only the operator's own platform, a teammate on a different OS or architecture would miss a required companion. They would hit a failed or unpatched launch. Pass a single `--platform` to narrow the sync to that platform's companions.
-
-[taplo]: https://taplo.tamasfe.dev/
 [cmd-lock]: ../reference/command-line/commands.md#lock
 [arg-offline]: ../reference/command-line/index.md#arg-offline
 [arg-frozen]: ../reference/command-line/index.md#arg-frozen
@@ -240,5 +306,9 @@ A synced patch descriptor and companion set is a shared artifact. If it covered 
 [cmd-package-test]: ../reference/command-line/package-publishing.md#package-test
 [cmd-global-flag]: ../reference/command-line/index.md#global-flag
 [patches-how]: ../explanation/patches.mdx#patches-how
+[patches-modes]: ../explanation/patches.mdx#patches-modes
 [patch-packages]: ../guides/patch-packages.mdx
-[authoring-script-tests]: ./script-tests.mdx
+[ref-rule-document]: ../reference/rule-document.md
+[script-matchers]: ../reference/script-host-api.md#patch-matcher-scripts
+[pin-signer-identity]: ../guides/pin-signer-identity.mdx
+[move-to-v2]: ../guides/move-to-config-v2.mdx

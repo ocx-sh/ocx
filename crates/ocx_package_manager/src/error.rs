@@ -293,6 +293,26 @@ pub enum Error {
     #[error(transparent)]
     #[exit(delegate = 0)]
     Patch(Box<crate::patch::PatchError>),
+    /// A rule document is invalid.
+    #[error(transparent)]
+    #[exit(delegate = 0)]
+    RuleSet(#[from] crate::patch::rule_set::RuleSetError),
+    /// A config document or rule source is not what the registry should serve.
+    #[error(transparent)]
+    #[exit(delegate = 0)]
+    Document(#[from] crate::tasks::config_chain::DocumentError),
+    /// The config graph names a version conflict, a cycle or exceeds a cap.
+    #[error(transparent)]
+    #[exit(delegate = 0)]
+    ChainRefused(#[from] Box<ocx_config::chain::ChainRefusal>),
+    /// A fetched config document is not valid.
+    #[error(transparent)]
+    #[exit(delegate = 0)]
+    ConfigDocument(#[from] Box<ocx_config::document::ConfigDocumentError>),
+    /// A document was refused by the trust decision.
+    #[error(transparent)]
+    #[exit(delegate = 0)]
+    DocumentTrust(#[from] crate::tasks::document_trust::DocumentTrustError),
 
     /// A symlink walk failed.
     #[error(transparent)]
@@ -383,10 +403,25 @@ pub struct ShimClaim {
 /// The cause of a single-package failure.
 #[derive(Debug, thiserror::Error, ocx_exit::Classify)]
 pub enum PackageErrorKind {
+    /// A document artifact (`config.v2`, `patch.v2`) was named where a package is required.
+    #[error("not a package: artifact type is {actual:?}; documents are managed with `ocx config` and `ocx patch`")]
+    #[exit(
+        DataError,
+        slug = "artifact_not_a_package",
+        summary = "The reference holds a config or rule document, not a package; use `ocx config` or `ocx patch`"
+    )]
+    ArtifactNotAPackage {
+        /// The manifest's artifact type.
+        actual: Option<String>,
+    },
     /// The package was not found in the index or object store.
     #[error("package not found")]
     #[exit(NotFound, slug = "package_not_found", summary = "The package does not exist")]
     NotFound,
+    /// A companion has no build for the requested platform.
+    #[error("no build for {platform}")]
+    #[exit(NotFound, slug = "package_not_found", summary = "The package does not exist")]
+    NoBuildForPlatform { platform: String },
     /// The reference resolves, but its package is not in the object store.
     #[error("resolves to {} but is not installed; run `ocx install {}`", _0.digest, _0.identifier)]
     #[exit(NotFound, slug = "package_not_found", summary = "The package does not exist")]

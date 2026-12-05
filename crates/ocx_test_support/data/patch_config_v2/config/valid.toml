@@ -1,0 +1,26 @@
+requires = { ocx = ">=0.7.0" }
+
+extends = [
+  "registry.corp/ocx/config-v2/org:1",
+  "registry.corp/ocx/config-v2/unit-payments:2",
+]
+
+[[successor]]
+source = "registry.corp/ocx/config-v3/leaf-ber:1"
+
+[facts]
+business_unit = "payments"
+site = "ber"
+
+[patches]
+sources = ["registry.corp/ocx/patches/payments:1"]
+
+[registries."registry.corp"]
+signatures = "required"
+
+[[trust.policy]]
+scope = "registry.corp/ocx/patches"
+signers = [{ kind = "keyless", identity = "patch-ci@corp.example", oidc_issuer = "https://token.corp.example" }]
+
+[mirrors."docker.io"]
+# today's keys, unchanged names and meaning

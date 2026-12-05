@@ -19,6 +19,10 @@ Resolves every companion and descriptor digest in the active patch overlay and w
 
 Works offline: only the local object store is consulted.
 
+When the host names rule-set sources, the snapshot is version 3 and also lists each rule set at the digest it is pinned to. Every named source needs a verified pin from `ocx patch sync`; a source without one exits 78 and writes nothing.
+
+Without rule-set sources the snapshot stays version 2.
+
 Adopting a snapshot is a deliberate opt-in, independent of `--frozen` (which freezes package tags only; companions still resolve live). Companions are pinned per `repository:tag`, so a descriptor naming one repository at two tags freezes both versions independently.
 
 Under `--global` the file is written beside `$OCX_HOME/ocx.lock`; the flag goes before the subcommand.
@@ -51,13 +55,54 @@ ocx patch publish [OPTIONS] --descriptor <DESCRIPTOR> [BASE-ID]
 | `--global` |  | Publish the descriptor as the global descriptor so it applies to every base. Stored at the reserved `global` repository in the patch registry. Mutually exclusive with a base identifier |
 | `--registry` | `HOST/PATH` | Patch registry to publish to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) |
 
+## `ocx patch push` {#patch-push}
+
+Publish a patch rule document to the patch registry.
+
+Validates the authored document, compiles every script it names, prints lints, inlines the scripts, and pushes it as an OCI artifact with no layers. A tag starting with `__ocx.` is refused.
+
+Companion references that do not resolve are warned about, since a mistyped companion fails every host whose rule names it; `--offline` skips that check.
+
+Scripts are read only from plain file names beside the document. With `--cascade`, pushing `1.2.0` also advances `1.2`, `1` and `latest`.
+
+`--sign` signs the document before any tag is written.
+
+Publish a version 1 descriptor with `ocx patch publish` instead.
+
+Details: <https://ocx.sh/docs/reference/command-line/patch/#patch-push>
+
+```text
+ocx patch push [OPTIONS] --identifier <IDENTIFIER> <FILE>
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `--cascade` |  | Update rolling tags derived from the version tag |
+| `--fulcio-url` | `URL` | Fulcio CA endpoint (the keyless certificate issuer) |
+| `--identifier`, `-i` | `IDENTIFIER` | Identifier under which the rule document is published (e.g. `corp/patches/java:1.2.0`) |
+| `--identity-token-file` | `PATH` | Read the OIDC identity token from this file (highest precedence) |
+| `--identity-token-stdin` |  | Read the OIDC identity token from stdin (second precedence) |
+| `--key` | `REF` | Sign or verify with a key pair instead of keyless Sigstore |
+| `--no-rekor-upload` |  | Skip the Rekor entry |
+| `--no-tty` |  | Suppress the interactive browser OAuth fallback (CI / headless) |
+| `--rekor-upload` |  | Record the signature in the Rekor transparency log |
+| `--rekor-url` | `URL` | Rekor transparency-log endpoint |
+| `--sign` |  | Sign the pushed document before any tag is written |
+| `--signature-format` | `bundle\|simplesigning\|both` | Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64) |
+
 ## `ocx patch sync` {#patch-sync}
 
-Refresh patch descriptors and companion packages from the registry.
+Pin patch rule sets from the registry; refresh older descriptors.
 
-Re-fetches every patch descriptor for all installed packages and the global descriptor. Installs any newly-referenced companion packages.
+Pin patch rule sets from the registry and refresh older patch descriptors.
 
 Requires network access.
+
+When the host names rule-set sources, it admits and pins each one and reports `pinned`, `unchanged` or `failed` per source, with the rules this OCX cannot evaluate. Every source is attempted; a source that fails keeps its last pin, and the command exits with the code of the first failure.
+
+A failed row carries a `reason` and a `detail` slug, the `error.detail` an error document gives for the same failure.
+
+Without rule-set sources it re-fetches every patch descriptor for all installed packages and the global descriptor, and installs any newly-referenced companion packages.
 
 This command also picks up patches for packages installed before patch configuration was added. All states are re-checked regardless of what was previously recorded.
 
@@ -81,41 +126,45 @@ ocx patch sync [OPTIONS]
 
 ## `ocx patch test` {#patch-test}
 
-Compose a patch descriptor onto a base locally, without publishing.
+Compose a patch rule document onto a base locally, without publishing.
 
-Reads a descriptor JSON file and composes its matched companions onto the given base identifier in a scratch store. It then runs a test script, runs a trailing command in the composed environment, or prints the composed environment.
+Reads an authored rule document (`--rules`) or an older descriptor JSON file (`--descriptor`) and composes its matched companions onto the given base identifier in a scratch store. It then runs a test script, runs a trailing command in the composed environment, or prints the composed environment.
 
 Composes the surface a consumer of the base sees, or the base's own with `--self`.
 
-Lets a maintainer verify a descriptor before publishing it.
+Lets a maintainer verify a rule document or a descriptor before publishing it. With `--rules`, the JSON report also lists how each rule applied to the base and which bases carry no version annotation; `--fact NAME=VALUE` sets a fact for the evaluation.
 
 Required companion packages must be resolvable (installed locally or pulled from the registry); an unresolvable required companion fails the command. An optional companion that cannot be resolved is warned about and skipped, matching production fail-open.
 
 Nothing is published and `$OCX_HOME` is not modified. With `--script`, a Starlark test script runs against the composed environment.
 
 ```text
-ocx patch test [OPTIONS] --descriptor <DESCRIPTOR> <BASE-ID> [-- <COMMAND>...]
+ocx patch test [OPTIONS] <--descriptor <FILE>|--rules <FILE>> <BASE-ID> [-- <COMMAND>...]
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--clean` |  | Start the child from an empty environment holding only the composed variables (plus `SystemRoot` on Windows) |
 | `--companion-archive` | `PATH` | Path to a local archive for a companion package, read without a registry round-trip; needs a `<archive-stem>-metadata.json` sidecar whose identifier names a companion the descriptor lists. Repeatable |
-| `--descriptor` | `DESCRIPTOR` | Path to the patch descriptor JSON file to compose |
+| `--descriptor` | `FILE` | Path to the version 1 patch descriptor JSON file to compose |
 | `--env` | `NAME\|KEY[:TYPE[:SEP]]=VALUE` | Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64 |
+| `--fact` | `NAME=VALUE` | Fact to evaluate the rules with, as `NAME=VALUE`. Repeatable |
 | `--isolate` |  | Remove every value OCX applied to the calling environment before composing |
 | `--platform`, `-p` | `PLATFORM` | Target platform for composing the environment. Defaults to the host platform |
 | `--registry` | `HOST/PATH` | Patch registry to compose against, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) |
+| `--rules` | `FILE` | Path to the authored rule document (version 2) to evaluate |
 | `--script` | `SCRIPT` | Path to a Starlark test script to run in the composed environment. Mutually exclusive with a trailing command |
 | `--self` |  | Use the base's own surface, the one its launchers see, instead of its consumers' |
 
 ## `ocx patch why` {#patch-why}
 
-Show which companion contributes each patched env var to a base, and by which descriptor rule.
+Show which companion contributes each patched env var to a base, and by which rule.
 
-Resolves the base identifier directly and lists every env var the configured patch registry overlays onto it. Each row names the descriptor rule glob that matched and the companion identifier that produced the var.
+Resolves the base identifier directly and lists every env var the host's rule sets, or the older patch registry, overlay onto it. Each row names the rule that matched and the companion identifier that produced the var.
 
 Traces the surface a consumer of the base sees, or the base's own with `--self`.
+
+The JSON report also names the patch world that answered and the tier that decided it. For rule sets it lists each rule with its outcome (`matched`, `not_matched`, `excluded` or `cannot_evaluate`) and the reason, and the bases that carry no version annotation.
 
 A base with no applicable patch reports an empty result, not an error; a companion that applies but adds no var is named instead.
 

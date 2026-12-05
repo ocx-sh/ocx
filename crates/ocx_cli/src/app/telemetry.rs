@@ -60,6 +60,8 @@ pub fn class(leaf: Option<Leaf>, shell_flag: bool) -> Class {
         | Leaf::ConfigPush
         | Leaf::ConfigSetup
         | Leaf::ConfigUpdate
+        | Leaf::ConfigUpgrade
+        | Leaf::ConfigWhy
         | Leaf::DirenvInit
         | Leaf::Export
         | Leaf::Import
@@ -103,6 +105,7 @@ pub fn class(leaf: Option<Leaf>, shell_flag: bool) -> Class {
         | Leaf::PackageWhich
         | Leaf::PatchFreeze
         | Leaf::PatchPublish
+        | Leaf::PatchPush
         | Leaf::PatchSync
         | Leaf::PatchTest
         | Leaf::PatchWhy

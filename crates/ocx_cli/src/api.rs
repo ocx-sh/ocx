@@ -91,6 +91,8 @@ pub fn visit_report_roots(visitor: &mut impl RootVisitor) {
     visitor.root::<data::config_setup::ConfigSetupData>();
     visitor.root::<data::config_test::ConfigTestData>();
     visitor.root::<data::config_update::ConfigUpdateData>();
+    visitor.root::<data::config_upgrade::ConfigUpgradeReport>();
+    visitor.root::<data::config_why::ConfigWhyReport>();
     visitor.root::<data::deps::Dependencies>();
     visitor.root::<data::deps::DependenciesTrace>();
     visitor.root::<data::deps::FlatDependencies>();
@@ -340,7 +342,7 @@ mod tests {
     #[test]
     fn every_registered_root_has_a_version_of_at_least_one() {
         let versions = report_versions();
-        assert_eq!(versions.len(), 60, "{versions:?}");
+        assert_eq!(versions.len(), 62, "{versions:?}");
         assert!(versions.values().all(|version| *version >= 1), "{versions:?}");
     }
 

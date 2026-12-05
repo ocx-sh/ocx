@@ -5,29 +5,33 @@ description: "Layer company-specific changes onto packages you consume without r
 {/* doc_type: how-to */}
 {/* doc_tier: everyday */}
 
-import Terminal from '@ocx-sh/theme/components/Terminal.astro'
 import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
 
 Layer company-specific changes, such as an internal CA bundle, onto the packages you run, without forking them.<a id="patches"></a>
 
-Say your organization runs a JDK that works fine externally. Inside the corporate network every TLS handshake fails, because Java does not trust the internal CA bundle. The upstream package should not carry that bundle, since the bundle is your organization's concern.
+Say your JDK works outside the corporate network. Inside it every TLS handshake fails, because Java does not trust the internal CA bundle.
 
-The `[patches]` section solves this without a fork. An operator [publishes a companion package][maintain-patches] that carries the bundle, plus a patch descriptor that says "apply this companion to every JDK install". From then on every `ocx exec` or `ocx package exec` of any JDK version picks up the right bundle. This page covers the consumer and administrator side. For how a companion joins its target, see [How patches work][patches-how].
+A patch rule set solves this without a fork. An operator [publishes a companion package][maintain-patches] that carries the bundle. A rule set then says "apply this companion to every Temurin JDK from the 17 version line or versions 21 to 24". You name the rule set as a source in your configuration, and every `ocx exec` of a matching JDK picks up the right bundle. For how a companion joins its target, see [How patches work][patches-how].
+
+:::note[Older setups]
+A host that names `[patches] registry` uses patch descriptors instead of rule sets. That setup keeps working. The [move guide][move-to-v2] shows how to switch.
+:::
 
 ## Run patched packages \{#patches-consumer\}
 
-<Terminal src="/casts/user-guide/patches-consumer.cast" title="Running packages with patch overlays" collapsed />
+Once an operator names a rule source, you need no special commands. Install a base package and run it as usual:
 
-Once an operator configures the `[patches]` section, you need no special commands. Install a base package and run it as usual:
-
+{/* doc-example: no-run, the commands need a registry, rule sources and a host with patches, which a docs test has none of */}
 <ShellSession>
 
-```sh
+```shell
 ocx package install java:21
 ocx package exec java:21 -- java -version
 ```
 
 </ShellSession>
+
+{/* doc-example: end no-run */}
 
 Companion packages install during `ocx patch sync`, or during the next `ocx exec` or `ocx package exec` for a new package. Project commands discover them too. `ocx lock`, `ocx pull` and `ocx exec` install the companions of the tools in `ocx.toml`, with no `ocx package install` first.
 
@@ -41,70 +45,153 @@ Three limits apply to discovery:
 
 Show the composed environment with `--show-patches`:
 
+{/* doc-example: no-run, the commands need a registry, rule sources and a host with patches, which a docs test has none of */}
 <ShellSession>
 
-```sh
+```shell
 ocx package env java:21 --show-patches
 ```
 
 </ShellSession>
 
-Plain output adds a `Source` column for every entry a companion contributed. The column names the companion and the patch descriptor rule glob that admitted it, for example `corp/jdk-trust:1.0 (rule: ocx.sh/java:*)`. JSON output carries the same provenance as `"source": { "type": "patch", "rule": "...", "companion": "..." }`.
+{/* doc-example: end no-run */}
+
+Plain output adds a `Source` column for every entry a companion contributed. The column names the companion and the rule that admitted it. JSON output carries the same provenance as `"source": { "type": "patch", "rule": "...", "companion": "..." }`.
 
 A companion's `integrations` rows need no provenance object. They appear in `ocx env` and `ocx package env` JSON output without `--show-patches`. The row's own `package` field names the companion, as it does for every package. See [Patch companions contribute too][env-composition-integrations-companions] in the environment composition reference.
 
-### Trace one variable \{#patches-consumer-why\}
+### Find out why a rule did or did not apply \{#patches-consumer-why\}
 
-To ask which companion set a variable, without reading the full environment, use [`ocx patch why`][cmd-patch-why]:
+When a companion is missing, or one arrives that you did not expect, ask [`ocx patch why`][cmd-patch-why]:
 
-<ShellSession title="Trace a variable">
+{/* doc-example: no-run, the commands need a registry, rule sources and a host with patches, which a docs test has none of */}
+<ShellSession>
 
-```sh
-ocx patch why java:21
-```
-
-```text
-Variable     Rule          Companion
-JAVA_TRUST   ocx.sh/java:* corp/jdk-trust:1.0
+```shell
+ocx --format json patch why java:21
 ```
 
 </ShellSession>
 
-The output is the `Variable | Rule | Companion` provenance table and nothing else. A base with no applicable patch prints "no patches apply" and exits `0`, which is not an error.
+{/* doc-example: end no-run */}
 
-`patch why` traces the surface the base's consumers see. Add `--self` to trace the private surface instead, the one the base's own launchers see:
+`patch why` pulls the base from the registry when it is not local, and says so with `not found locally, pulling`.
+
+Plain output lists each patched variable with the rule and companion behind it. The JSON report names the patch world in force (`world`) and the tier that decided it (`decided_by`). It lists statements of the other generation under `ignored[]`. For every rule set it lists each rule with a stable `outcome` and a free-text `reason`:
+
+| `outcome` | Meaning |
+|---|---|
+| `matched` | Every `when` matcher held and no `unless` matcher hit. The companions apply. |
+| `not_matched` | A `when` matcher said no. `deciding` names it. |
+| `excluded` | An `unless` matcher hit. |
+| `cannot_evaluate` | This `ocx` could not decide a matcher. `mark` names the cause, for example `unknown_kind` or `subject_incomplete`. |
+
+Base packages published before OCX wrote the version annotation appear under `unannotated[]`. Version matchers answer no for them, as [Match on versions](#patches-versions) explains.
+
+Add `--self` to trace the private surface instead, the one the base's own launchers see. A companion's `private` variables appear there and not on the consumer surface.
+
+## Name a rule source \{#patches-config\}
+
+An administrator names rule sources in a `config.toml` tier, or in a published configuration document. The [configuration guide](./configure-ocx.mdx#configuration-files) lists every path.
 
 <ShellSession>
 
-```sh
-ocx patch why java:21 --self
+\<\<\< @/_scripts/patch-rules/config-sources.sh\{toml\}
+
+</ShellSession>
+
+`sources` is an ordered list of rule-set references. Sources append across tiers and configuration layers, one entry per repository, and a nearer reference to a repository replaces the earlier one. A source named by the system tier is locked: no other tier removes it.
+
+`[facts]` are named values that describe this host. Rules read them as `fact:<name>`, so one rule set can treat Berlin and a lab differently. A fact the system tier sets is locked too. A name matches `[a-z][a-z0-9_]{0,63}` and a value holds at most 1 KiB.
+
+Run `ocx patch sync` once after you add a source. It fetches each rule set, verifies it under your signature policy and records a pin.
+
+{/* doc-example: no-run, the commands need a registry, rule sources and a host with patches, which a docs test has none of */}
+<ShellSession>
+
+```shell
+ocx patch sync
 ```
 
 </ShellSession>
 
-A companion's `private` variables appear in that table and not in the consumer one.
+{/* doc-example: end no-run */}
 
-## Require patches \{#patches-enforcement\}
+Sync attempts every source. A source that cannot be reached keeps its last pin. The exit code is that of the first failure in source order. It is `75` or `69` for an unreachable registry, `79` when the registry does not serve the reference, and `65` for an invalid rule set.
 
-The `required` field controls what happens when a matched companion is unavailable.
+When a source fails, `ocx patch sync` still writes the report to stdout. Each failed row carries a `reason` and the `detail` slug an error document would give, and no separate error document is printed. A failure outside the per-source step, such as a required companion that cannot be installed, prints an error document and no report. See the [machine interface](../reference/machine-interface.md).
 
-| required | Companion unavailable |
-|----------|----------------------|
-| `true` (default) | Execution aborts with an error. Use for CA bundles and proxy config, anything that makes running without the companion unsafe. |
-| `false` | OCX logs a warning and continues. Use for convenience overlays (metrics endpoints, license server hints) where running without the companion is acceptable. |
+The `--format json` report lists each source under `rule_sets[]` with a `status` of `pinned`, `unchanged` or `failed`, and lists rules this `ocx` cannot evaluate under `unsupported_rules[]`. `ocx patch sync` refuses `--offline`.
 
-The same posture governs patch **discovery** at install time. Installing a base package triggers a lazy lookup of the patch descriptors on the registry. If that registry is empty or unreachable, the outcome depends on the `required` setting:
+A companion variable reaches your tools only when its `visibility` is `public` or `interface`. The default is `private`, so ask the operator if a companion's variable does not show up in `ocx env`.
 
-- A non-required section (`required = false`) logs a warning and installs the base without companions.
-- A required section fails the install closed, because OCX cannot confirm that no mandated companion applies.
+## How rules match a package \{#patches-match\}
 
-A registry that carries no patch descriptor yet is not an error under either posture. Discovery records "no patch" and moves on.
+A rule set holds ordered rules. Each rule names the companions to apply, and the matchers that decide when. The operator writes the rules, as [Maintain patch companions][maintain-patches] shows, and you read them through `ocx patch why`. This rule gives every Temurin JDK on the 17 version line, and 21 through 24, a CA bundle, except on lab hosts. The `present` matcher keeps hosts with no `site` fact out:
 
-:::caution[System-required patches]
-A `[patches]` section in the system config (`/etc/ocx/config.toml`) with `required = true` is locked.
-So is one with no `required` line, which defaults to `true`. User-level config files,
-`OCX_PATCHES`, and per-package `no-patches` opt-outs cannot override a locked section. This is the
-fail-closed posture for corporate CA distribution.
+<ShellSession>
+
+\<\<\< @/_scripts/patch-rules/temurin-cacerts.sh\{toml\}
+
+</ShellSession>
+
+Every `when` matcher must hold. Any `unless` hit removes the package from the rule. A matcher reads one field of the package:
+
+| Field | Value |
+|---|---|
+| `package:identifier` | `registry/repository`, with no tag or digest |
+| `package:digest` | digest of the platform manifest that was resolved |
+| `annotation:<key>` | an annotation of that platform manifest |
+| `fact:<name>` | a host fact from your configuration |
+
+The kind decides how the field is compared:
+
+| Kind | Holds when |
+|---|---|
+| `literal` | the value equals one of the entries, byte for byte |
+| `glob` | the value matches one entry. `*` spans any run of characters, including `/` and `:`. |
+| `version` | the value is an OCX version that one entry admits |
+| `present` | the key exists, with any value |
+| `script` | a [matcher script](../reference/script-host-api.md#patch-matcher-scripts) returns `yes` |
+
+A missing value on a readable manifest is an ordinary no, in `unless` as well as `when`. A list of entries means any of them.
+
+### Match on versions \{#patches-versions\}
+
+A `version` entry is either a version line or a range. The line `17` admits `17.0.9` and `17.0.9_9` and also `17.0.0-rc1`, because a version line covers everything beneath it. A range joins comparators with a space, which means AND: `>=21 <25`. The operators are `>=`, `>`, `<=` and `<`. Nothing else is accepted, so `~`, `^` and `!=` are errors.
+
+A bound denotes its whole version line. `>=17` admits `17.0.0-rc1`, and `<17` excludes every `17.x`. A variant, such as `debug-17`, only matches entries that state the same variant.
+
+`ocx package push` writes the version annotation without the variant. A rule that targets a variant matches the identifier or another annotation.
+
+### Guard against missing annotations \{#patches-present\}
+
+A package published before OCX wrote default annotations has no version annotation. An `unless` matcher on a missing value never hits, so the companion would apply to it. Pair the matcher with a `present` guard in `when`:
+
+<ShellSession>
+
+\<\<\< @/_scripts/patch-rules/present-guard.sh\{toml\}
+
+</ShellSession>
+
+`ocx patch push` warns about an `unless` matcher with no `present` guard on the same field.
+
+## Choose what a failing rule does \{#patches-enforcement\}
+
+Each rule carries a `mode`. It decides what happens when this `ocx` cannot decide a rule, for example because it meets a matcher kind it does not know.
+
+| `mode` | Rule cannot be evaluated | Matched companion unavailable |
+|---|---|---|
+| `strict` | The command fails, with `82` for an unknown kind, field or `api`, and `65` for a script or unreadable subject. | The command fails. |
+| `required` (default) | The rule is skipped with one warning per rule set. `ocx patch sync` and `ocx patch why` report it. | The command fails. |
+| `optional` | The rule is skipped silently, and `ocx patch why` shows it. | A warning, and the companion is skipped. |
+
+Only `strict` fails on an unknown kind, because `required` is the default. A rule set that uses a matcher kind an `ocx` does not know would otherwise break that `ocx` on every command. A rule that clearly does not target a package never fails the command, however unreadable its other matchers are. Use `strict` for CA bundles and proxy settings, where running without the companion is unsafe.
+
+When two rules name one companion with different modes, the strictest wins.
+
+:::caution[System-locked sources]
+A rule source named by the system tier is locked. User files, `OCX_PATCHES` and per-package `no-patches` opt-outs cannot remove it. This is the fail-closed posture for corporate CA distribution.
 :::
 
 ## Opt a package out \{#patches-no-patches\}
@@ -116,7 +203,7 @@ A project can opt a base package out of the patches. Add `no-patches = true` to 
 no-patches = true
 ```
 
-A system-required section always applies, whatever `no-patches` says. Enforcement wins over the opt-out.
+Rules from sources the system tier names always apply, whatever `no-patches` says. Enforcement wins over the opt-out.
 
 The opt-out is read from the project's `ocx.toml`, so it applies only where that file is in scope: [`ocx exec`][cmd-run], [`ocx env`][cmd-env-root], and [`ocx direnv export`][cmd-direnv-export]. Each of them composes the environment itself after reading the project config.
 
@@ -135,96 +222,45 @@ them to opt anything out of.
 
 ## Work offline \{#patches-offline\}
 
-Composing the environment resolves companions from what is already installed locally. One case needs the network: a **required** companion with no recorded pin yet, for example on a base installed before its rule existed. `ocx exec`, `ocx package exec` and `ocx env` resolve it live and record the pin.
+Composing the environment reads rule sets from their recorded pins and companions from what is already installed. Matching needs no network, because it reads the manifest annotations OCX saved at install time and your host facts.
 
-An unpinned optional companion is skipped with no network call. These commands pick it up: `ocx package install`, `ocx package pull`, `ocx pull`, `ocx lock`, `ocx add`, `ocx update` and `ocx patch sync`.
+One case needs the network. A rule source with no pin yet is admitted first by a command that may fetch. Offline, or when admission fails, the command fails closed with exit 78 (`patch_source_unsynced`) and names `ocx patch sync` as the remedy. A named source that nobody looked at is an error, not a reason to compose without it.
 
-That live resolve never happens under `--offline` or with a patch snapshot (`OCX_PATCH_SNAPSHOT`). Under `--offline`, an unpinned required companion fails the command with exit 81 (`patch_policy_blocked`). Under a patch snapshot it fails with exit 79, because the freeze omitted it. The [enforcement rule](#patches-enforcement) applies whether or not `--offline` is set.
+A required companion with no recorded pin is resolved live by `ocx exec`, `ocx package exec` and `ocx env`, which record the pin. That never happens under `--offline` or with a patch snapshot (`OCX_PATCH_SNAPSHOT`). Under `--offline`, an unpinned required companion fails the command with exit 81 (`patch_policy_blocked`). Under a patch snapshot it fails with exit 79, because the freeze omitted it.
 
+{/* doc-example: no-run, the commands need a registry, rule sources and a host with patches, which a docs test has none of */}
 <ShellSession>
 
-```sh
+```shell
 export OCX_PATCH_SNAPSHOT="/workspace/patches.snapshot.json"
 ocx --offline exec -- python3 --version
 ```
 
 </ShellSession>
 
-With a patch snapshot in place, OCX resolves the pinned digests from the object store and needs no network. This works for `required` companions only when each pinned patch descriptor and companion is already in the object store. A missing one fails with exit 79 instead of being fetched. An operator writes the patch snapshot with [`ocx patch freeze`][patches-maintainer-freeze].
+{/* doc-example: end no-run */}
+
+With a snapshot in place, OCX resolves the pinned digests from the object store and needs no network. A snapshot written for a host with pinned rule sets is format version 3, and it lists the rule sets in compose order. A rule set missing from the object store fails with exit 79 instead of being fetched. On an air-gapped host, [`ocx import`][cmd-import] a blob directory that carries it. An operator writes the snapshot with [`ocx patch freeze`][patches-maintainer-freeze].
 
 `ocx env --no-pull` never reaches a registry either, patch companions included. It composes from what is installed, and a required companion that is missing fails with exit 79.
 
-Without a patch snapshot, `ocx --offline exec` still applies the companions already installed locally. An optional (`required = false`) companion that is not installed is skipped silently, with a debug log line. A **required** companion that is not installed fails closed and aborts the run, the same as online. `--offline` never turns a required companion into an optional one.
+Run `ocx patch sync` while you still have network access, so every rule set and every required companion is in the object store before you disconnect.
 
-Run `ocx patch sync` while you still have network access, so every required companion is in the object store before you disconnect. The lazy install-time hook of `ocx package install` does the same job.
+## Older setups: patch descriptors \{#patches-legacy\}
 
-## Configure the patches section \{#patches-config\}
+A host that names `[patches] registry` composes first-generation patch descriptors. These are JSON documents with a flat `match` glob and a `required` flag, published to a path computed from the `path` template. Its `[patches]` keys are `registry`, `path` and `required`, and `OCX_PATCHES` overrides them. The [`[patches]` reference][config-patches] lists the keys.
 
-Operators configure the `[patches]` section in a `config.toml` tier: `/etc/ocx/config.toml` for the system tier, `~/.config/ocx/config.toml` for the user tier on Linux, or `$OCX_HOME/config.toml`. The system tier is the only one that can lock `required`, as [Require patches](#patches-enforcement) explains. The [configuration guide](./configure-ocx.mdx#configuration-files) lists every path:
+Exactly one generation applies per invocation. The nearest tier that makes a patch statement decides, and a system-locked statement decides first. `ocx patch why` reports the winner and lists the ignored statements of the other generation under `ignored[]`. A configuration that names both `registry` and `sources` is a rule-set host.
 
-```toml
-[patches]
-registry = "registry.corp.example/ocx-patches"
-path = "{registry}/{repository}"
-required = true
-```
+The [move guide][move-to-v2] covers translating descriptors to rules, the mixed-version cases while a 0.6.x binary remains on a host, and the successor flow.
 
-The [`[patches]` reference][config-patches] lists the keys. The behavior behind each one is below.
-
-:::note[Analogy: patches and mirrors]
-The `[patches]` section is the execution-environment twin of the `[mirrors]` section.
-`[mirrors]` adapts *where bytes come from*, and `[patches]` adapts *what environment a binary
-runs in*. Both are operator-controlled, opt-in, and configured in the same `config.toml`
-file.
-:::
-
-### `registry` \{#patches-config-registry\}
-
-`registry` (string, overridden by [`OCX_PATCHES`][env-ocx-patches]) is the OCI registry root that hosts patch descriptors. Omitting it, or the whole `[patches]` section, leaves patches inactive. Only a present-but-empty `registry = ""` is a hard error at config resolve time, the same footgun guard as an empty `[mirrors]` value.
-
-The global patch descriptor applies to all packages. It lives at `<registry>/global:__ocx.patch`, in the reserved `global` repository. Per-package patch descriptors live at sub-paths computed from the `path` template.
-
-### `path` \{#patches-config-path\}
-
-`path` (string, default `{registry}/{repository}`) is the template for per-package patch repository paths. Two tokens are substituted:
-
-| Token | Expands to |
-|-------|-----------|
-| `{registry}` | Slugified registry host of the base package: `ocx.sh` stays `ocx.sh`, `localhost:5000` becomes `localhost_5000` |
-| `{repository}` | Repository path of the base package verbatim: `java` for `ocx.sh/java:21` |
-
-The default suits most setups. Customise it only if the patch registry lays out sub-paths differently, for example `path = "bases/{repository}"`. The expanded path always produces a non-empty sub-path. The reserved `global` repository name is the fixed location of the global patch descriptor, so do not use it as a per-package path.
-
-### `required` \{#patches-config-required\}
-
-`required` (boolean, default `true`) is the fail posture described under [Require patches](#patches-enforcement). The section merges across tiers field by field, and a higher-precedence tier overrides: `$OCX_HOME` over user over system.
-
-A section declared in the system tier with `required = true`, or with no `required` line, is locked as system-required. An explicit `required = false` in the system config is not locked, so a higher-precedence tier may still override it.
-
-### How OCX forwards the section \{#patches-config-forwarding\}
-
-The resolved section reaches every OCX descendant through [`__OCX_ENV_STATE`][env-ocx-env-state], so generated launchers and nested `ocx exec` calls apply the same companion overlay. You do not set [`OCX_PATCHES`][env-ocx-patches] by hand. Setting it anyway overrides the config-file value, and a child inherits it unchanged under the default and `--isolate` modes.
-
-<ShellSession>
-
-```sh
-export OCX_PATCHES='{"registry":"registry.corp.example/ocx-patches","path_template":"{registry}/{repository}","required":true,"system_required":false,"no_patches":[]}'
-```
-
-</ShellSession>
-
-The `no_patches` array in the JSON above is part of that override. The project's [per-package opt-out](#patches-no-patches) does not travel in it. It travels as a mark on the package names in [`__OCX_ENV_STATE`][env-ocx-env-state], and a launcher reads it from there.
-
-A malformed value aborts startup. That means a value that is not valid JSON or lacks the `registry` field. OCX refuses to run silently without the operator-mandated overlay, the same fail-closed posture as a malformed [`OCX_MIRRORS`][env-mirrors].
-
+[cmd-import]: ../reference/command-line/commands.md#import
 [cmd-run]: ../reference/command-line/commands.md#exec
 [cmd-package-exec]: ../reference/command-line/package-consuming.md#package-exec
 [cmd-env-root]: ../reference/command-line/commands.md#env-root
 [cmd-patch-why]: ../reference/command-line/patch.md#patch-why
 [cmd-direnv-export]: ../reference/command-line/direnv.md#direnv-export
-[env-mirrors]: ../reference/environment.md#ocx-mirrors
 [patches-offline]: #patches-offline
-[env-ocx-patches]: ../reference/environment.md#ocx-patches
 [env-ocx-env-state]: ../reference/environment.md#ocx-env-state
 [env-composition-patch-opt-out]: ../reference/env-composition.md#patch-opt-out-scope
 [env-composition-integrations-companions]: ../reference/env-composition.md#integrations-companions
@@ -233,3 +269,4 @@ A malformed value aborts startup. That means a value that is not valid JSON or l
 [patches-how]: ../explanation/patches.mdx#patches-how
 [maintain-patches]: ../publishing/maintain-patches.mdx
 [patches-maintainer-freeze]: ../publishing/maintain-patches.mdx#patches-maintainer-freeze
+[move-to-v2]: ./move-to-config-v2.mdx

@@ -1672,6 +1672,98 @@ impl Unknowns for CommitInfo {
     }
 }
 
+/// Which condition list decided a rule.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ConditionList {
+    /// The `when` conditions decided the rule.
+    When,
+    /// The `unless` conditions decided the rule.
+    Unless,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl ConditionList {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::When => "when",
+            Self::Unless => "unless",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "when" => Self::When,
+            "unless" => Self::Unless,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for ConditionList {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for ConditionList {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ConditionList {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for ConditionList {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
+    }
+}
+
+/// One document of the resolved chain.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConfigLayerOut {
+    /// The document's repository reference.
+    pub reference: String,
+    /// Digest of the document's manifest.
+    pub manifest_digest: Digest,
+    /// The version annotation, when the document carries one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Signers that verified the document; absent when it is unverified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_by: Option<Vec<String>>,
+    /// The document or rule that pins this layer's version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_by: Option<String>,
+    /// The first path from the seed through `extends` that reaches this layer.
+    pub first_path: Vec<String>,
+    /// Keys this layer sets that no signature covers.
+    pub unverified_keys: Vec<String>,
+}
+
+impl Unknowns for ConfigLayerOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "reference", &self.reference);
+        field(pointer, out, "manifest_digest", &self.manifest_digest);
+        field(pointer, out, "version", &self.version);
+        field(pointer, out, "verified_by", &self.verified_by);
+        field(pointer, out, "pinned_by", &self.pinned_by);
+        field(pointer, out, "first_path", &self.first_path);
+        field(pointer, out, "unverified_keys", &self.unverified_keys);
+    }
+}
+
 /// Report of `ocx config setup`: the outcome of adopting the managed config.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ConfigSetupData {
@@ -1682,6 +1774,73 @@ pub struct ConfigSetupData {
 impl Unknowns for ConfigSetupData {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "managed_config", &self.managed_config);
+    }
+}
+
+/// Where the active configuration comes from.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ConfigSourceKind {
+    /// A legacy managed-config package snapshot.
+    Legacy,
+    /// A `config.v2` document chain.
+    Chain,
+    /// No managed tier.
+    None,
+    /// A chain is recorded but cannot apply (a stored document is missing or torn); `fallback` says
+    /// why.
+    Unusable,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl ConfigSourceKind {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Legacy => "legacy",
+            Self::Chain => "chain",
+            Self::None => "none",
+            Self::Unusable => "unusable",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "legacy" => Self::Legacy,
+            "chain" => Self::Chain,
+            "none" => Self::None,
+            "unusable" => Self::Unusable,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for ConfigSourceKind {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for ConfigSourceKind {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ConfigSourceKind {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for ConfigSourceKind {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
     }
 }
 
@@ -1715,6 +1874,12 @@ pub struct ConfigTestData {
     /// Dotted paths of keys the config schema ignores, sorted. Advisory: the loader ignores unknown
     /// keys by design, so these are equally typos and settings a newer OCX understands.
     pub unknown_keys: Vec<String>,
+    /// The bases a `config.v2` candidate extends, bases first, each at the digest it resolves to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_layers: Option<Vec<ConfigTestLayer>>,
+    /// Keys a `--legacy-package` candidate sets that older hosts ignore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignored_keys: Option<Vec<IgnoredKey>>,
 }
 
 impl Unknowns for ConfigTestData {
@@ -1728,6 +1893,24 @@ impl Unknowns for ConfigTestData {
         field(pointer, out, "patches", &self.patches);
         field(pointer, out, "managed", &self.managed);
         field(pointer, out, "unknown_keys", &self.unknown_keys);
+        field(pointer, out, "config_layers", &self.config_layers);
+        field(pointer, out, "ignored_keys", &self.ignored_keys);
+    }
+}
+
+/// One chain document a `config.v2` candidate resolves to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConfigTestLayer {
+    /// The document's repository reference.
+    pub reference: String,
+    /// Digest of the document's manifest.
+    pub manifest_digest: Digest,
+}
+
+impl Unknowns for ConfigTestLayer {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "reference", &self.reference);
+        field(pointer, out, "manifest_digest", &self.manifest_digest);
     }
 }
 
@@ -1768,6 +1951,29 @@ pub struct ConfigUpdateData {
     /// the pause carries no pin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned: Option<String>,
+    /// The successor a refresh found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub successor: Option<SuccessorOut>,
+    /// One row per chain document after the refresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_layers: Option<Vec<UpdateLayerOut>>,
+    /// `--check` only: whether any document is blocked, so a script needs no walk of
+    /// `config_layers`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<bool>,
+    /// One row per rule source, the `ocx patch sync` shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_sets: Option<Vec<RuleSetOut>>,
+    /// The legacy-package refresh a `config.v2` host still runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_refresh: Option<LegacyRefreshOut>,
+    /// When the chain was last refreshed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_refreshed_at: Option<Timestamp>,
+    /// `--check` only: why the stored chain does not apply (a deleted document, a torn pointer);
+    /// absent when it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain_unusable: Option<String>,
 }
 
 impl Unknowns for ConfigUpdateData {
@@ -1782,6 +1988,13 @@ impl Unknowns for ConfigUpdateData {
         field(pointer, out, "tag", &self.tag);
         field(pointer, out, "pause_ends_at", &self.pause_ends_at);
         field(pointer, out, "pinned", &self.pinned);
+        field(pointer, out, "successor", &self.successor);
+        field(pointer, out, "config_layers", &self.config_layers);
+        field(pointer, out, "blocked", &self.blocked);
+        field(pointer, out, "rule_sets", &self.rule_sets);
+        field(pointer, out, "legacy_refresh", &self.legacy_refresh);
+        field(pointer, out, "last_refreshed_at", &self.last_refreshed_at);
+        field(pointer, out, "chain_unusable", &self.chain_unusable);
     }
 }
 
@@ -1856,6 +2069,167 @@ impl Unknowns for ConfigUpdateStatus {
         if matches!(self, Self::Unknown(_)) {
             out.push(pointer.clone());
         }
+    }
+}
+
+/// `ocx config upgrade \[--check\] \[--revert\]`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConfigUpgradeReport {
+    /// What the run found or did.
+    pub status: ConfigUpgradeStatus,
+    /// The root the host moved from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The successor root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// Signers that verified the successor root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_by: Option<Vec<String>>,
+    /// Why the status is `blocked` or `unreadable`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The chain after the move.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_layers: Option<Vec<ConfigLayerOut>>,
+}
+
+impl Unknowns for ConfigUpgradeReport {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "status", &self.status);
+        field(pointer, out, "from", &self.from);
+        field(pointer, out, "to", &self.to);
+        field(pointer, out, "verified_by", &self.verified_by);
+        field(pointer, out, "reason", &self.reason);
+        field(pointer, out, "config_layers", &self.config_layers);
+    }
+}
+
+/// What `ocx config upgrade` found or did.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ConfigUpgradeStatus {
+    /// The host moved to the successor.
+    Moved,
+    /// `--check`: a successor is offered.
+    Offered,
+    /// No successor is named.
+    None,
+    /// Only candidates the running ocx cannot satisfy exist.
+    Blocked,
+    /// A named successor could not be read.
+    Unreadable,
+    /// `--revert` forgot the recorded move.
+    Reverted,
+    /// `--revert` found no recorded move.
+    NotMoved,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl ConfigUpgradeStatus {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Moved => "moved",
+            Self::Offered => "offered",
+            Self::None => "none",
+            Self::Blocked => "blocked",
+            Self::Unreadable => "unreadable",
+            Self::Reverted => "reverted",
+            Self::NotMoved => "not_moved",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "moved" => Self::Moved,
+            "offered" => Self::Offered,
+            "none" => Self::None,
+            "blocked" => Self::Blocked,
+            "unreadable" => Self::Unreadable,
+            "reverted" => Self::Reverted,
+            "not_moved" => Self::NotMoved,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for ConfigUpgradeStatus {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for ConfigUpgradeStatus {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ConfigUpgradeStatus {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for ConfigUpgradeStatus {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
+    }
+}
+
+/// `ocx config why \[KEY\]`: where the configuration comes from and which layer decided each key.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConfigWhyReport {
+    /// Which managed tier shape supplies the configuration.
+    pub source_kind: ConfigSourceKind,
+    /// The managed seed reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<String>,
+    /// The chain's root document reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
+    /// Whether the host moved to a successor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved: Option<bool>,
+    /// Why the configuration fell back to an earlier tier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
+    /// The resolved chain, root first.
+    pub config_layers: Vec<ConfigLayerOut>,
+    /// Repositories reached by several paths that resolved to one digest.
+    pub deduplicated: Vec<DeduplicatedOut>,
+    /// Version pins that replaced another document's digest.
+    pub pins: Vec<PinOut>,
+    /// Every effective key and the layer that decided it.
+    pub keys: Vec<KeyOut>,
+    /// Every effective fact and its origin.
+    pub facts: Vec<FactOut>,
+    /// The rule sources the configuration names.
+    pub patch_sources: Vec<PatchSourceOut>,
+    /// Trust policies attenuation dropped from unverified layers.
+    pub dropped_policies: Vec<DroppedPolicyOut>,
+}
+
+impl Unknowns for ConfigWhyReport {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "source_kind", &self.source_kind);
+        field(pointer, out, "seed", &self.seed);
+        field(pointer, out, "root", &self.root);
+        field(pointer, out, "moved", &self.moved);
+        field(pointer, out, "fallback", &self.fallback);
+        field(pointer, out, "config_layers", &self.config_layers);
+        field(pointer, out, "deduplicated", &self.deduplicated);
+        field(pointer, out, "pins", &self.pins);
+        field(pointer, out, "keys", &self.keys);
+        field(pointer, out, "facts", &self.facts);
+        field(pointer, out, "patch_sources", &self.patch_sources);
+        field(pointer, out, "dropped_policies", &self.dropped_policies);
     }
 }
 
@@ -2081,6 +2455,41 @@ impl Unknowns for CredentialKind {
         if matches!(self, Self::Unknown(_)) {
             out.push(pointer.clone());
         }
+    }
+}
+
+/// The condition that decided a rule.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DecidingOut {
+    /// The condition list that decided.
+    pub list: ConditionList,
+    /// Zero-based position of the deciding condition in its list.
+    pub index: i64,
+}
+
+impl Unknowns for DecidingOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "list", &self.list);
+        field(pointer, out, "index", &self.index);
+    }
+}
+
+/// A repository reached by several paths that resolved to one digest.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeduplicatedOut {
+    /// `registry/repository` reached by several paths.
+    pub repository: String,
+    /// The one digest every path resolved to.
+    pub digest: Digest,
+    /// Every path from the seed to the repository.
+    pub paths: Vec<Vec<String>>,
+}
+
+impl Unknowns for DeduplicatedOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "repository", &self.repository);
+        field(pointer, out, "digest", &self.digest);
+        field(pointer, out, "paths", &self.paths);
     }
 }
 
@@ -2359,6 +2768,22 @@ impl Unknowns for Disposition {
         if matches!(self, Self::Unknown(_)) {
             out.push(pointer.clone());
         }
+    }
+}
+
+/// A trust policy a chain document declared and attenuation dropped.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DroppedPolicyOut {
+    /// The dropped config key, e.g. `trust.policy`.
+    pub scope: String,
+    /// The layer reference that declared the policy.
+    pub from: String,
+}
+
+impl Unknowns for DroppedPolicyOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "scope", &self.scope);
+        field(pointer, out, "from", &self.from);
     }
 }
 
@@ -2933,6 +3358,9 @@ pub enum ErrorDetail {
     ArchiveUnsupportedFormat,
     /// The zip archive is malformed
     ArchiveZipInvalid,
+    /// The reference holds a config or rule document, not a package; use `ocx config` or `ocx
+    /// patch`
+    ArtifactNotAPackage,
     /// The attestations together exceed the total size limit
     AttestationBudgetExhausted,
     /// No verified attestation matches the requested predicate type
@@ -3017,6 +3445,11 @@ pub enum ErrorDetail {
     CompressionOpen,
     /// The compression algorithm could not be determined
     CompressionUnknownFormat,
+    /// The config chain has a version conflict, a cycle or exceeds a cap; fix the chain so every
+    /// layer is unique and acyclic
+    ConfigChainConflict,
+    /// A config document is not valid TOML or breaks the document rules; fix the document and retry
+    ConfigDocumentInvalid,
     /// Reading or writing the config file being edited failed
     ConfigEditIo,
     /// Another process holds the lock on the config file being edited
@@ -3039,6 +3472,12 @@ pub enum ErrorDetail {
     ConfigParse,
     /// A config path contains the OCX_CONFIG list separator
     ConfigPathContainsSeparator,
+    /// The config carries a notice and --deny-notices is set; remove the notice or the flag
+    ConfigPushNoticeDenied,
+    /// A platform was given for a config document; drop it or push with --legacy-package
+    ConfigPushPlatformRequiresLegacyPackage,
+    /// A config document requires a newer OCX; upgrade OCX
+    ConfigRequiresNewerOcx,
     /// The credential helper failed to supply credentials
     CredentialHelperFailed,
     /// The credential helper answered with invalid JSON
@@ -3094,7 +3533,8 @@ pub enum ErrorDetail {
     DestinationNotEmpty,
     /// A destination path resolves through a symlink
     DestinationThroughSymlink,
-    /// Downloaded content does not hash to its expected digest
+    /// Downloaded content does not hash to its expected digest; retry the download, or check the
+    /// registry content
     DigestMismatch,
     /// The identifier carries no digest after resolution
     DigestMissing,
@@ -3104,6 +3544,22 @@ pub enum ErrorDetail {
     DispatchObjectDigestMismatch,
     /// Reading Docker credentials failed
     DockerCredentialRetrieval,
+    /// A reference does not hold the expected document artifact; check the reference or run `ocx
+    /// config setup`
+    DocumentArtifactUnexpected,
+    /// A config layer or rule source is not in the registry; check the tag or digest
+    DocumentNotFound,
+    /// A document tag starts with the reserved `__ocx.` prefix; pick another tag
+    DocumentPushTagInvalid,
+    /// A document tag already holds another kind of artifact; push to a new tag
+    DocumentPushTagKindConflict,
+    /// The registry refuses to overwrite an existing tag; push a new version, or move the rolling
+    /// tags with the registry's own tooling and re-run the push
+    DocumentPushTagOverwriteRefused,
+    /// A document needs a signature from a signer a policy allows; sign it or add a policy
+    DocumentSignatureRequired,
+    /// A document artifact exceeds its size or annotation cap; use a smaller document
+    DocumentTooLarge,
     /// A binding is defined in more than one selected group
     DuplicateBindingAcrossGroups,
     /// The same owner was supplied twice
@@ -3580,12 +4036,24 @@ pub enum ErrorDetail {
     PatchPolicyBlocked,
     /// The project config patches would freeze into is unreadable
     PatchProjectConfigUnreadable,
+    /// A strict patch rule's script failed; fix the script and run `ocx patch sync`
+    PatchRuleScriptFailed,
+    /// A strict patch rule needs a newer OCX; upgrade OCX
+    PatchRuleUnsupported,
     /// Patch pins cannot advance while OCX_PATCH_SNAPSHOT is set
     PatchSnapshotActive,
-    /// The patch snapshot names a descriptor that is not stored locally
+    /// The patch snapshot names a descriptor that is not stored locally; run again without
+    /// --offline to fetch it
     PatchSnapshotDescriptorMissing,
+    /// The patch snapshot file is truncated or malformed; re-run `ocx patch freeze`
+    PatchSnapshotMalformed,
     /// The patch snapshot has a format version this build does not understand
     PatchSnapshotUnsupportedVersion,
+    /// A patch rule source has no admitted rule set; run `ocx patch sync`
+    PatchSourceUnsynced,
+    /// A strict patch rule needs a package field the package does not carry; fix the package
+    /// metadata or relax the rule
+    PatchSubjectIncomplete,
     /// A patch descriptor manifest carries an unexpected artifact type
     PatchUnexpectedArtifactType,
     /// A patch descriptor layer carries an unexpected media type
@@ -3756,6 +4224,8 @@ pub enum ErrorDetail {
     RootReferencesUnwrittenObject,
     /// A derived root document points at another repository
     RootRepositoryMismatch,
+    /// A rule document is invalid; fix it and push it again
+    RuleSetInvalid,
     /// Probing whether two paths share a filesystem failed
     SameFilesystemCheckFailed,
     /// An unsigned SBOM referrer declares a media type outside the SBOM set
@@ -4007,7 +4477,7 @@ pub enum ErrorDetail {
     /// A symbolic link dangles, escapes its package, loops, forms a cycle or exceeds the copy
     /// limit, or a name or path breaks the manifest's path rules
     VendorPathUnrepresentable,
-    /// A package version does not parse
+    /// A package version does not parse; fix the version string
     VersionInvalid,
     /// A source answered a digest request with different content
     WalkedDigestMismatch,
@@ -4046,6 +4516,7 @@ impl ErrorDetail {
             Self::ArchiveTarInvalid => "archive_tar_invalid",
             Self::ArchiveUnsupportedFormat => "archive_unsupported_format",
             Self::ArchiveZipInvalid => "archive_zip_invalid",
+            Self::ArtifactNotAPackage => "artifact_not_a_package",
             Self::AttestationBudgetExhausted => "attestation_budget_exhausted",
             Self::AttestationNotFound => "attestation_not_found",
             Self::AttestationPayloadTooLarge => "attestation_payload_too_large",
@@ -4088,6 +4559,8 @@ impl ErrorDetail {
             Self::CompressionIo => "compression_io",
             Self::CompressionOpen => "compression_open",
             Self::CompressionUnknownFormat => "compression_unknown_format",
+            Self::ConfigChainConflict => "config_chain_conflict",
+            Self::ConfigDocumentInvalid => "config_document_invalid",
             Self::ConfigEditIo => "config_edit_io",
             Self::ConfigEditLocked => "config_edit_locked",
             Self::ConfigEditMalformed => "config_edit_malformed",
@@ -4099,6 +4572,9 @@ impl ErrorDetail {
             Self::ConfigListTooLong => "config_list_too_long",
             Self::ConfigParse => "config_parse",
             Self::ConfigPathContainsSeparator => "config_path_contains_separator",
+            Self::ConfigPushNoticeDenied => "config_push_notice_denied",
+            Self::ConfigPushPlatformRequiresLegacyPackage => "config_push_platform_requires_legacy_package",
+            Self::ConfigRequiresNewerOcx => "config_requires_newer_ocx",
             Self::CredentialHelperFailed => "credential_helper_failed",
             Self::CredentialHelperInvalidJson => "credential_helper_invalid_json",
             Self::CredentialHelperNotInstalled => "credential_helper_not_installed",
@@ -4131,6 +4607,13 @@ impl ErrorDetail {
             Self::DirectDigestPinInAnyTarget => "direct_digest_pin_in_any_target",
             Self::DispatchObjectDigestMismatch => "dispatch_object_digest_mismatch",
             Self::DockerCredentialRetrieval => "docker_credential_retrieval",
+            Self::DocumentArtifactUnexpected => "document_artifact_unexpected",
+            Self::DocumentNotFound => "document_not_found",
+            Self::DocumentPushTagInvalid => "document_push_tag_invalid",
+            Self::DocumentPushTagKindConflict => "document_push_tag_kind_conflict",
+            Self::DocumentPushTagOverwriteRefused => "document_push_tag_overwrite_refused",
+            Self::DocumentSignatureRequired => "document_signature_required",
+            Self::DocumentTooLarge => "document_too_large",
             Self::DuplicateBindingAcrossGroups => "duplicate_binding_across_groups",
             Self::DuplicateOwner => "duplicate_owner",
             Self::DuplicatePlatformKey => "duplicate_platform_key",
@@ -4368,9 +4851,14 @@ impl ErrorDetail {
             Self::PatchManifestDigestMismatch => "patch_manifest_digest_mismatch",
             Self::PatchPolicyBlocked => "patch_policy_blocked",
             Self::PatchProjectConfigUnreadable => "patch_project_config_unreadable",
+            Self::PatchRuleScriptFailed => "patch_rule_script_failed",
+            Self::PatchRuleUnsupported => "patch_rule_unsupported",
             Self::PatchSnapshotActive => "patch_snapshot_active",
             Self::PatchSnapshotDescriptorMissing => "patch_snapshot_descriptor_missing",
+            Self::PatchSnapshotMalformed => "patch_snapshot_malformed",
             Self::PatchSnapshotUnsupportedVersion => "patch_snapshot_unsupported_version",
+            Self::PatchSourceUnsynced => "patch_source_unsynced",
+            Self::PatchSubjectIncomplete => "patch_subject_incomplete",
             Self::PatchUnexpectedArtifactType => "patch_unexpected_artifact_type",
             Self::PatchUnexpectedLayerMediaType => "patch_unexpected_layer_media_type",
             Self::PatchUnexpectedManifest => "patch_unexpected_manifest",
@@ -4455,6 +4943,7 @@ impl ErrorDetail {
             Self::RootNameMismatch => "root_name_mismatch",
             Self::RootReferencesUnwrittenObject => "root_references_unwritten_object",
             Self::RootRepositoryMismatch => "root_repository_mismatch",
+            Self::RuleSetInvalid => "rule_set_invalid",
             Self::SameFilesystemCheckFailed => "same_filesystem_check_failed",
             Self::SbomMediaTypeUnsupported => "sbom_media_type_unsupported",
             Self::SecretReferenceInvalid => "secret_reference_invalid",
@@ -4612,6 +5101,7 @@ impl ErrorDetail {
             "archive_tar_invalid" => Self::ArchiveTarInvalid,
             "archive_unsupported_format" => Self::ArchiveUnsupportedFormat,
             "archive_zip_invalid" => Self::ArchiveZipInvalid,
+            "artifact_not_a_package" => Self::ArtifactNotAPackage,
             "attestation_budget_exhausted" => Self::AttestationBudgetExhausted,
             "attestation_not_found" => Self::AttestationNotFound,
             "attestation_payload_too_large" => Self::AttestationPayloadTooLarge,
@@ -4654,6 +5144,8 @@ impl ErrorDetail {
             "compression_io" => Self::CompressionIo,
             "compression_open" => Self::CompressionOpen,
             "compression_unknown_format" => Self::CompressionUnknownFormat,
+            "config_chain_conflict" => Self::ConfigChainConflict,
+            "config_document_invalid" => Self::ConfigDocumentInvalid,
             "config_edit_io" => Self::ConfigEditIo,
             "config_edit_locked" => Self::ConfigEditLocked,
             "config_edit_malformed" => Self::ConfigEditMalformed,
@@ -4665,6 +5157,9 @@ impl ErrorDetail {
             "config_list_too_long" => Self::ConfigListTooLong,
             "config_parse" => Self::ConfigParse,
             "config_path_contains_separator" => Self::ConfigPathContainsSeparator,
+            "config_push_notice_denied" => Self::ConfigPushNoticeDenied,
+            "config_push_platform_requires_legacy_package" => Self::ConfigPushPlatformRequiresLegacyPackage,
+            "config_requires_newer_ocx" => Self::ConfigRequiresNewerOcx,
             "credential_helper_failed" => Self::CredentialHelperFailed,
             "credential_helper_invalid_json" => Self::CredentialHelperInvalidJson,
             "credential_helper_not_installed" => Self::CredentialHelperNotInstalled,
@@ -4697,6 +5192,13 @@ impl ErrorDetail {
             "direct_digest_pin_in_any_target" => Self::DirectDigestPinInAnyTarget,
             "dispatch_object_digest_mismatch" => Self::DispatchObjectDigestMismatch,
             "docker_credential_retrieval" => Self::DockerCredentialRetrieval,
+            "document_artifact_unexpected" => Self::DocumentArtifactUnexpected,
+            "document_not_found" => Self::DocumentNotFound,
+            "document_push_tag_invalid" => Self::DocumentPushTagInvalid,
+            "document_push_tag_kind_conflict" => Self::DocumentPushTagKindConflict,
+            "document_push_tag_overwrite_refused" => Self::DocumentPushTagOverwriteRefused,
+            "document_signature_required" => Self::DocumentSignatureRequired,
+            "document_too_large" => Self::DocumentTooLarge,
             "duplicate_binding_across_groups" => Self::DuplicateBindingAcrossGroups,
             "duplicate_owner" => Self::DuplicateOwner,
             "duplicate_platform_key" => Self::DuplicatePlatformKey,
@@ -4934,9 +5436,14 @@ impl ErrorDetail {
             "patch_manifest_digest_mismatch" => Self::PatchManifestDigestMismatch,
             "patch_policy_blocked" => Self::PatchPolicyBlocked,
             "patch_project_config_unreadable" => Self::PatchProjectConfigUnreadable,
+            "patch_rule_script_failed" => Self::PatchRuleScriptFailed,
+            "patch_rule_unsupported" => Self::PatchRuleUnsupported,
             "patch_snapshot_active" => Self::PatchSnapshotActive,
             "patch_snapshot_descriptor_missing" => Self::PatchSnapshotDescriptorMissing,
+            "patch_snapshot_malformed" => Self::PatchSnapshotMalformed,
             "patch_snapshot_unsupported_version" => Self::PatchSnapshotUnsupportedVersion,
+            "patch_source_unsynced" => Self::PatchSourceUnsynced,
+            "patch_subject_incomplete" => Self::PatchSubjectIncomplete,
             "patch_unexpected_artifact_type" => Self::PatchUnexpectedArtifactType,
             "patch_unexpected_layer_media_type" => Self::PatchUnexpectedLayerMediaType,
             "patch_unexpected_manifest" => Self::PatchUnexpectedManifest,
@@ -5021,6 +5528,7 @@ impl ErrorDetail {
             "root_name_mismatch" => Self::RootNameMismatch,
             "root_references_unwritten_object" => Self::RootReferencesUnwrittenObject,
             "root_repository_mismatch" => Self::RootRepositoryMismatch,
+            "rule_set_invalid" => Self::RuleSetInvalid,
             "same_filesystem_check_failed" => Self::SameFilesystemCheckFailed,
             "sbom_media_type_unsupported" => Self::SbomMediaTypeUnsupported,
             "secret_reference_invalid" => Self::SecretReferenceInvalid,
@@ -5529,6 +6037,28 @@ impl Unknowns for ExtraCaCertsStatusKind {
     }
 }
 
+/// One effective fact and its origin.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FactOut {
+    /// The fact name.
+    pub name: String,
+    /// The fact value.
+    pub value: String,
+    /// The layer reference that decided the fact.
+    pub from: String,
+    /// Lower-ranked sources that also set the fact.
+    pub shadowed: Vec<ShadowedOut>,
+}
+
+impl Unknowns for FactOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "name", &self.name);
+        field(pointer, out, "value", &self.value);
+        field(pointer, out, "from", &self.from);
+        field(pointer, out, "shadowed", &self.shadowed);
+    }
+}
+
 /// Flat view of the resolved dependency order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FlatDependencies {
@@ -5886,6 +6416,38 @@ impl Unknowns for IdentitySource {
         if matches!(self, Self::Unknown(_)) {
             out.push(pointer.clone());
         }
+    }
+}
+
+/// A key the candidate sets and the loader ignores, with the reason.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct IgnoredKey {
+    /// The ignored configuration key.
+    pub key: String,
+    /// Why the loader ignores the key.
+    pub reason: String,
+}
+
+impl Unknowns for IgnoredKey {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "key", &self.key);
+        field(pointer, out, "reason", &self.reason);
+    }
+}
+
+/// A statement of the other patch world that this host ignores.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct IgnoredOut {
+    /// The ignored patch key.
+    pub key: String,
+    /// The tier that set the ignored key.
+    pub from: String,
+}
+
+impl Unknowns for IgnoredOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "key", &self.key);
+        field(pointer, out, "from", &self.from);
     }
 }
 
@@ -6328,6 +6890,30 @@ impl Unknowns for KeyBackendKind {
     }
 }
 
+/// One effective configuration key and the layer that decided it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KeyOut {
+    /// The configuration key, dotted.
+    pub key: String,
+    /// TOML inline rendering of the value, so the schema stays inside the `ocx_sdkgen` subset: a
+    /// string value keeps its quotes (`"notify"`), a boolean or number does not. A
+    /// `facts\[\].value` is the raw text.
+    pub value: String,
+    /// A config-layer reference or a tier name.
+    pub from: String,
+    /// Values from lower-ranked layers this key overrode.
+    pub shadowed: Vec<ShadowedOut>,
+}
+
+impl Unknowns for KeyOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "key", &self.key);
+        field(pointer, out, "value", &self.value);
+        field(pointer, out, "from", &self.from);
+        field(pointer, out, "shadowed", &self.shadowed);
+    }
+}
+
 /// A single layer descriptor from the inspected manifest (default mode) or the platform-selected
 /// manifest (`--resolve`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -6365,6 +6951,76 @@ impl Unknowns for LayerCounts {
         field(pointer, out, "mounted", &self.mounted);
         field(pointer, out, "uploaded", &self.uploaded);
         field(pointer, out, "verified", &self.verified);
+    }
+}
+
+/// What a refresh did to one chain document.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum LayerDrift {
+    /// The document resolves to the same digest as before.
+    Unchanged,
+    /// The document's tag now resolves to a different digest.
+    Moved,
+    /// The registry could not be reached for this document.
+    Unreachable,
+    /// The registry answered, and no longer serves this document.
+    NotFound,
+    /// The document was not in the chain before this refresh.
+    New,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl LayerDrift {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Unchanged => "unchanged",
+            Self::Moved => "moved",
+            Self::Unreachable => "unreachable",
+            Self::NotFound => "not_found",
+            Self::New => "new",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "unchanged" => Self::Unchanged,
+            "moved" => Self::Moved,
+            "unreachable" => Self::Unreachable,
+            "not_found" => Self::NotFound,
+            "new" => Self::New,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for LayerDrift {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for LayerDrift {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for LayerDrift {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for LayerDrift {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
     }
 }
 
@@ -6451,6 +7107,97 @@ impl Unknowns for LazyAdvisoryReport {
         field(pointer, out, "kind", &self.kind);
         field(pointer, out, "package", &self.package);
         field(pointer, out, "key", &self.key);
+        field(pointer, out, "message", &self.message);
+    }
+}
+
+/// The legacy refresh and why it failed, when it did.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LegacyRefreshOut {
+    /// Whether the legacy refresh completed.
+    pub status: LegacyRefreshStatus,
+    /// Why the legacy refresh failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl Unknowns for LegacyRefreshOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "status", &self.status);
+        field(pointer, out, "reason", &self.reason);
+    }
+}
+
+/// Outcome of the legacy-package refresh a `config.v2` host still runs.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum LegacyRefreshStatus {
+    /// The legacy refresh completed.
+    Ok,
+    /// The legacy refresh failed; `reason` says why.
+    Failed,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl LegacyRefreshStatus {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Ok => "ok",
+            Self::Failed => "failed",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "ok" => Self::Ok,
+            "failed" => Self::Failed,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for LegacyRefreshStatus {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for LegacyRefreshStatus {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for LegacyRefreshStatus {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for LegacyRefreshStatus {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
+    }
+}
+
+/// One authoring lint of a rule document.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LintOut {
+    /// The lint rule identifier.
+    pub rule: String,
+    /// What the lint found.
+    pub message: String,
+}
+
+impl Unknowns for LintOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "rule", &self.rule);
         field(pointer, out, "message", &self.message);
     }
 }
@@ -7811,6 +8558,12 @@ pub struct PatchFreezeReport {
     pub descriptors: i64,
     /// Absolute path of the written `patches.snapshot.json` file.
     pub path: String,
+    /// The snapshot's `format_version` (2 or 3); omitted until the freeze reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format_version: Option<i64>,
+    /// The patch world the snapshot pins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world: Option<PatchWorld>,
 }
 
 impl Unknowns for PatchFreezeReport {
@@ -7818,6 +8571,8 @@ impl Unknowns for PatchFreezeReport {
         field(pointer, out, "companions", &self.companions);
         field(pointer, out, "descriptors", &self.descriptors);
         field(pointer, out, "path", &self.path);
+        field(pointer, out, "format_version", &self.format_version);
+        field(pointer, out, "world", &self.world);
     }
 }
 
@@ -7840,6 +8595,22 @@ impl Unknowns for PatchPublishReport {
     }
 }
 
+/// A rule source the configuration names.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PatchSourceOut {
+    /// The rule source reference.
+    pub reference: String,
+    /// The layer reference that names the source.
+    pub from: String,
+}
+
+impl Unknowns for PatchSourceOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "reference", &self.reference);
+        field(pointer, out, "from", &self.from);
+    }
+}
+
 /// Report emitted by `ocx \[--global\] patch sync`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PatchSyncReport {
@@ -7849,6 +8620,9 @@ pub struct PatchSyncReport {
     pub descriptors_updated: i64,
     /// Number of companion packages installed or re-installed.
     pub companions_installed: i64,
+    /// One row per configured rule source; omitted when the host names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_sets: Option<Vec<RuleSetOut>>,
 }
 
 impl Unknowns for PatchSyncReport {
@@ -7856,6 +8630,7 @@ impl Unknowns for PatchSyncReport {
         field(pointer, out, "bases_checked", &self.bases_checked);
         field(pointer, out, "descriptors_updated", &self.descriptors_updated);
         field(pointer, out, "companions_installed", &self.companions_installed);
+        field(pointer, out, "rule_sets", &self.rule_sets);
     }
 }
 
@@ -7896,6 +8671,12 @@ pub struct PatchTestReport {
     /// Composed env entries: the base's interface surface (private under `--self`), then the
     /// companion overlay.
     pub items: Vec<PatchTestEntry>,
+    /// How each rule of `--rules` applied to the base; JSON only, omitted under `--descriptor`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<Vec<RuleOut>>,
+    /// Base identities that carry no version annotation; JSON only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unannotated: Option<Vec<String>>,
 }
 
 impl Unknowns for PatchTestReport {
@@ -7903,6 +8684,8 @@ impl Unknowns for PatchTestReport {
         field(pointer, out, "base", &self.base);
         field(pointer, out, "companions", &self.companions);
         field(pointer, out, "items", &self.items);
+        field(pointer, out, "rules", &self.rules);
+        field(pointer, out, "unannotated", &self.unannotated);
     }
 }
 
@@ -7932,11 +8715,93 @@ impl Unknowns for PatchWhyEntry {
 pub struct PatchWhyReport {
     /// One entry per contributed variable; empty when no companion applies or none adds a var here.
     pub items: Vec<PatchWhyEntry>,
+    /// The patch world that answered; JSON only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world: Option<PatchWorld>,
+    /// The tier name, or `snapshot`, that decided; JSON only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_by: Option<String>,
+    /// Statements of the other world this host ignores; JSON only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignored: Option<Vec<IgnoredOut>>,
+    /// Why the configuration fell back to an earlier tier; JSON only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
+    /// Every rule set consulted, with its rules; JSON only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_sets: Option<Vec<RuleSetWhyOut>>,
+    /// Base identities that carry no version annotation; JSON only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unannotated: Option<Vec<String>>,
 }
 
 impl Unknowns for PatchWhyReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "items", &self.items);
+        field(pointer, out, "world", &self.world);
+        field(pointer, out, "decided_by", &self.decided_by);
+        field(pointer, out, "ignored", &self.ignored);
+        field(pointer, out, "fallback", &self.fallback);
+        field(pointer, out, "rule_sets", &self.rule_sets);
+        field(pointer, out, "unannotated", &self.unannotated);
+    }
+}
+
+/// Which patch world answered: the version 1 descriptors or the version 2 rule sets.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum PatchWorld {
+    /// The version 1 patch descriptors answered.
+    V1,
+    /// The version 2 rule sets answered.
+    V2,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl PatchWorld {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::V1 => "v1",
+            Self::V2 => "v2",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "v1" => Self::V1,
+            "v2" => Self::V2,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for PatchWorld {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for PatchWorld {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for PatchWorld {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for PatchWorld {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
     }
 }
 
@@ -8030,6 +8895,29 @@ pub struct Paths {
 impl Unknowns for Paths {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "paths", &self.paths);
+    }
+}
+
+/// A version pin that replaced another document's digest.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PinOut {
+    /// `registry/repository` of the pinned layer.
+    pub repository: String,
+    /// The document or rule that set the pin.
+    pub pinned_by: String,
+    /// Absent when the replaced entry's tag could not be resolved at the last refresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaced_digest: Option<Digest>,
+    /// The document whose entry the pin replaced.
+    pub replaced_in: String,
+}
+
+impl Unknowns for PinOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "repository", &self.repository);
+        field(pointer, out, "pinned_by", &self.pinned_by);
+        field(pointer, out, "replaced_digest", &self.replaced_digest);
+        field(pointer, out, "replaced_in", &self.replaced_in);
     }
 }
 
@@ -8811,6 +9699,68 @@ impl Unknowns for PushCredentialKind {
     }
 }
 
+/// What a push published (an open set).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum PushKind {
+    /// An ordinary package.
+    Package,
+    /// A `config.v2` document.
+    ConfigV2,
+    /// A `patch.v2` rule set.
+    PatchV2,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl PushKind {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Package => "package",
+            Self::ConfigV2 => "config_v2",
+            Self::PatchV2 => "patch_v2",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "package" => Self::Package,
+            "config_v2" => Self::ConfigV2,
+            "patch_v2" => Self::PatchV2,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for PushKind {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for PushKind {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for PushKind {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for PushKind {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
+    }
+}
+
 /// Result of a successful `ocx package push`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PushReport {
@@ -8853,6 +9803,24 @@ pub struct PushReport {
     /// Absent unless `--sbom` was passed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attestation: Option<AttestationOutcome>,
+    /// What was pushed; absent for a package push. JSON only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<PushKind>,
+    /// Every tag this push wrote, the primary tag included; omitted for a package push. JSON only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags_written: Option<Vec<String>>,
+    /// Bases of the chain that name a successor, found while resolving a document push. JSON only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded_bases: Option<Vec<SupersededBase>>,
+    /// The `requires` value this push changed relative to the tag it replaced. JSON only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_changed: Option<RequiresChanged>,
+    /// Authoring lints of a `patch push`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lints: Option<Vec<LintOut>>,
+    /// The signature a `--sign` document push wrote; absent without `--sign`. JSON only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<SignatureReport>,
 }
 
 impl Unknowns for PushReport {
@@ -8868,6 +9836,12 @@ impl Unknowns for PushReport {
         field(pointer, out, "aliases_written", &self.aliases_written);
         field(pointer, out, "signatures", &self.signatures);
         field(pointer, out, "attestation", &self.attestation);
+        field(pointer, out, "kind", &self.kind);
+        field(pointer, out, "tags_written", &self.tags_written);
+        field(pointer, out, "superseded_bases", &self.superseded_bases);
+        field(pointer, out, "requires_changed", &self.requires_changed);
+        field(pointer, out, "lints", &self.lints);
+        field(pointer, out, "signature", &self.signature);
     }
 }
 
@@ -9442,6 +10416,24 @@ impl Unknowns for RepositoryConflictOut {
     }
 }
 
+/// A change of the `requires` header between the replaced tag and this push.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RequiresChanged {
+    /// The `requires` header of the replaced tag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The `requires` header of this push.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+}
+
+impl Unknowns for RequiresChanged {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "from", &self.from);
+        field(pointer, out, "to", &self.to);
+    }
+}
+
 /// The OCI resolution chain for the selected platform. Carries only the walk (`index` →
 /// `manifest` → `config`); the platform-selected manifest's layers are rendered alongside the
 /// metadata, not inside the chain.
@@ -9457,6 +10449,234 @@ impl Unknowns for Resolution {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "pinned", &self.pinned);
         field(pointer, out, "chain", &self.chain);
+    }
+}
+
+/// One rule and how it applied to a base.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RuleOut {
+    /// The rule name.
+    pub name: String,
+    /// The rule's declared `mode` (an open set).
+    pub mode: String,
+    /// How the rule applied to the base.
+    pub outcome: RuleOutcome,
+    /// The condition that decided the rule; absent when none did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deciding: Option<DecidingOut>,
+    /// The stable reason a rule could not be evaluated (an open set).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<String>,
+    /// Free text for people; carries no promise.
+    pub reason: String,
+    /// Companion packages the rule adds.
+    pub packages: Vec<String>,
+}
+
+impl Unknowns for RuleOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "name", &self.name);
+        field(pointer, out, "mode", &self.mode);
+        field(pointer, out, "outcome", &self.outcome);
+        field(pointer, out, "deciding", &self.deciding);
+        field(pointer, out, "mark", &self.mark);
+        field(pointer, out, "reason", &self.reason);
+        field(pointer, out, "packages", &self.packages);
+    }
+}
+
+/// How a rule ended up deciding a base.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RuleOutcome {
+    /// The rule matched the base.
+    Matched,
+    /// The rule did not match the base.
+    NotMatched,
+    /// The rule matched but an exclusion removed the base.
+    Excluded,
+    /// A condition could not be evaluated for the base.
+    CannotEvaluate,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl RuleOutcome {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Matched => "matched",
+            Self::NotMatched => "not_matched",
+            Self::Excluded => "excluded",
+            Self::CannotEvaluate => "cannot_evaluate",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "matched" => Self::Matched,
+            "not_matched" => Self::NotMatched,
+            "excluded" => Self::Excluded,
+            "cannot_evaluate" => Self::CannotEvaluate,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for RuleOutcome {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for RuleOutcome {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for RuleOutcome {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for RuleOutcome {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
+    }
+}
+
+/// One rule source in a `patch sync` or `config update` report.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RuleSetOut {
+    /// The rule source reference.
+    pub source: String,
+    /// Digest of the rule set's manifest, when it was resolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<Digest>,
+    /// The version annotation, when the rule set carries one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// What the sync did with this rule set.
+    pub status: RuleSetStatus,
+    /// Signers that verified the rule set; absent when unverified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_by: Option<Vec<String>>,
+    /// Rules the running ocx cannot evaluate.
+    pub unsupported_rules: Vec<UnsupportedRuleOut>,
+    /// Why the rule set failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Stable machine slug naming why the rule set failed: the `error.detail` an error document
+    /// carries for the same failure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+impl Unknowns for RuleSetOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "source", &self.source);
+        field(pointer, out, "digest", &self.digest);
+        field(pointer, out, "version", &self.version);
+        field(pointer, out, "status", &self.status);
+        field(pointer, out, "verified_by", &self.verified_by);
+        field(pointer, out, "unsupported_rules", &self.unsupported_rules);
+        field(pointer, out, "reason", &self.reason);
+        field(pointer, out, "detail", &self.detail);
+    }
+}
+
+/// What a sync did to one rule source.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RuleSetStatus {
+    /// A new digest was admitted and pinned.
+    Pinned,
+    /// The pinned digest still matches the registry.
+    Unchanged,
+    /// The source could not be admitted.
+    Failed,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl RuleSetStatus {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Pinned => "pinned",
+            Self::Unchanged => "unchanged",
+            Self::Failed => "failed",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "pinned" => Self::Pinned,
+            "unchanged" => Self::Unchanged,
+            "failed" => Self::Failed,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for RuleSetStatus {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for RuleSetStatus {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for RuleSetStatus {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for RuleSetStatus {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
+    }
+}
+
+/// One rule set and the rules it contributed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RuleSetWhyOut {
+    /// The rule source reference.
+    pub source: String,
+    /// Digest of the rule set's manifest.
+    pub digest: Digest,
+    /// The version annotation, when the rule set carries one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Signers that verified the rule set; absent when unverified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_by: Option<Vec<String>>,
+    /// The rules the set contributed.
+    pub rules: Vec<RuleOut>,
+}
+
+impl Unknowns for RuleSetWhyOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "source", &self.source);
+        field(pointer, out, "digest", &self.digest);
+        field(pointer, out, "version", &self.version);
+        field(pointer, out, "verified_by", &self.verified_by);
+        field(pointer, out, "rules", &self.rules);
     }
 }
 
@@ -10289,6 +11509,22 @@ impl Unknowns for SessionPathOutcomeKind {
     }
 }
 
+/// A value a higher layer overrode.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ShadowedOut {
+    /// TOML inline rendering of the shadowed value.
+    pub value: String,
+    /// The layer reference or tier name that set the shadowed value.
+    pub from: String,
+}
+
+impl Unknowns for ShadowedOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "value", &self.value);
+        field(pointer, out, "from", &self.from);
+    }
+}
+
 /// What `ocx shell state` reports: all derived, none of it mutating.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ShellStateReport {
@@ -11083,6 +12319,109 @@ impl Unknowns for StatusReport {
     }
 }
 
+/// The successor a refresh found.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SuccessorOut {
+    /// Whether a successor is offered, blocked, absent or unreadable.
+    pub status: SuccessorStatus,
+    /// The successor root reference, when one is named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Why the successor is blocked or unreadable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl Unknowns for SuccessorOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "status", &self.status);
+        field(pointer, out, "source", &self.source);
+        field(pointer, out, "reason", &self.reason);
+    }
+}
+
+/// Whether a successor is offered to the host.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum SuccessorStatus {
+    /// A successor is available and the host may follow it.
+    Offered,
+    /// A successor exists but policy or trust blocks it.
+    Blocked,
+    /// No successor is named.
+    None,
+    /// The successor could not be read.
+    Unreadable,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl SuccessorStatus {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Offered => "offered",
+            Self::Blocked => "blocked",
+            Self::None => "none",
+            Self::Unreadable => "unreadable",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "offered" => Self::Offered,
+            "blocked" => Self::Blocked,
+            "none" => Self::None,
+            "unreadable" => Self::Unreadable,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for SuccessorStatus {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for SuccessorStatus {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for SuccessorStatus {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for SuccessorStatus {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
+    }
+}
+
+/// A base document and the successor it names.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SupersededBase {
+    /// The base document reference.
+    pub base: String,
+    /// The successor the base names.
+    pub successor: String,
+}
+
+impl Unknowns for SupersededBase {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "base", &self.base);
+        field(pointer, out, "successor", &self.successor);
+    }
+}
+
 /// One projected surface — binaries/entrypoints/env/integrations admitted on a single axis.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SurfaceOut {
@@ -11665,6 +13004,22 @@ impl Unknowns for Unrepairable {
     }
 }
 
+/// A rule the running ocx cannot evaluate, and why.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UnsupportedRuleOut {
+    /// The rule name.
+    pub name: String,
+    /// The stable machine reason (an open set).
+    pub mark: String,
+}
+
+impl Unknowns for UnsupportedRuleOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "name", &self.name);
+        field(pointer, out, "mark", &self.mark);
+    }
+}
+
 /// Result of `ocx self update --check`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UpdateCheckData {
@@ -11683,6 +13038,37 @@ impl Unknowns for UpdateCheckData {
         field(pointer, out, "status", &self.status);
         field(pointer, out, "identifier", &self.identifier);
         field(pointer, out, "skipped_reason", &self.skipped_reason);
+    }
+}
+
+/// One chain document after a refresh.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UpdateLayerOut {
+    /// The document's repository reference.
+    pub reference: String,
+    /// Digest of the document's manifest after the refresh.
+    pub manifest_digest: Digest,
+    /// The version annotation, when the document carries one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// The version annotation before the refresh, when it differs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_version: Option<String>,
+    /// What the refresh did to this document.
+    pub drift: LayerDrift,
+    /// Why the document is blocked, when it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<String>,
+}
+
+impl Unknowns for UpdateLayerOut {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "reference", &self.reference);
+        field(pointer, out, "manifest_digest", &self.manifest_digest);
+        field(pointer, out, "version", &self.version);
+        field(pointer, out, "previous_version", &self.previous_version);
+        field(pointer, out, "drift", &self.drift);
+        field(pointer, out, "blocked", &self.blocked);
     }
 }
 

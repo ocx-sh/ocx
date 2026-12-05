@@ -166,12 +166,12 @@ crate::env_vars! {
     /// Forwarded to child OCX.
     ///
     /// While set, every command but `ocx patch sync` (refused, exit 78) and `ocx patch freeze` uses
-    /// only the snapshot's pinned digests and records no pin. A companion the snapshot omits is
-    /// absent, and a required one fails with exit 79, as does a missing pinned blob under
-    /// `--offline`.
+    /// only the snapshot's pinned digests and records no pin. An omitted companion is absent; a
+    /// required one fails with exit 79, as does a missing pinned blob under `--offline`.
     ///
-    /// A format version this OCX cannot read exits 65. Independent of `--frozen`; `ocx clean` roots
-    /// the snapshot's companions only while this is set.
+    /// Format versions 2 and 3 are read; any other exits 65. Version 3 lists rule sets and applies only
+    /// where each is admitted. Independent of `--frozen`; `ocx clean` roots the snapshot's companions
+    /// and rule sets only while this is set.
     pub OCX_PATCH_SNAPSHOT: Path, Public, propagation = UserInput;
     /// JSON object mapping an upstream host to a mirror string or `{"registry"?, "index"?}`,
     /// the same union `[mirrors."<host>"]` accepts. Forwarded to child OCX.

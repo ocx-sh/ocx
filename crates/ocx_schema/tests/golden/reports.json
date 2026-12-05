@@ -29,6 +29,12 @@
     "ConfigUpdateData": {
       "$ref": "#/$defs/ConfigUpdateDataRoot"
     },
+    "ConfigUpgradeReport": {
+      "$ref": "#/$defs/ConfigUpgradeReportRoot"
+    },
+    "ConfigWhyReport": {
+      "$ref": "#/$defs/ConfigWhyReportRoot"
+    },
     "Dependencies": {
       "$ref": "#/$defs/DependencyTreeRoot"
     },
@@ -1173,6 +1179,20 @@
             "type": "string"
           },
           "description": "Dotted paths of keys the config schema ignores, sorted. Advisory: the\nloader ignores unknown keys by design, so these are equally typos and\nsettings a newer OCX understands.\n\nKeys inside a `[mirrors]` entry are NOT covered: that table is parsed\nvalue-first from a raw TOML value, so nothing there is ever ignored by\nthe schema. A misspelled mirror role is silently dropped and reported\nhere as clean."
+        },
+        "config_layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConfigTestLayer"
+          },
+          "description": "The bases a `config.v2` candidate extends, bases first, each at the digest it resolves to."
+        },
+        "ignored_keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IgnoredKey"
+          },
+          "description": "Keys a `--legacy-package` candidate sets that older hosts ignore."
         }
       },
       "required": [
@@ -1226,6 +1246,42 @@
       ],
       "description": "The machine's own `[managed]` tier posture.\n\nNever the candidate's: a payload carrying a `[managed]` section is rejected\noutright, so this answers \"which tier would adopt this payload\", not\n\"what does the payload declare\"."
     },
+    "ConfigTestLayer": {
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string",
+          "description": "The document's repository reference."
+        },
+        "manifest_digest": {
+          "$ref": "#/$defs/Digest",
+          "description": "Digest of the document's manifest."
+        }
+      },
+      "required": [
+        "reference",
+        "manifest_digest"
+      ],
+      "description": "One chain document a `config.v2` candidate resolves to."
+    },
+    "IgnoredKey": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The ignored configuration key."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the loader ignores the key."
+        }
+      },
+      "required": [
+        "key",
+        "reason"
+      ],
+      "description": "A key the candidate sets and the loader ignores, with the reason."
+    },
     "ConfigUpdateData": {
       "type": "object",
       "properties": {
@@ -1271,6 +1327,40 @@
         "pinned": {
           "type": "string",
           "description": "The version spec pinned alongside an in-force pause\n(`--pause <d> <VERSION>`); absent when the pause carries no pin."
+        },
+        "successor": {
+          "description": "The successor a refresh found.",
+          "$ref": "#/$defs/SuccessorOut"
+        },
+        "config_layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UpdateLayerOut"
+          },
+          "description": "One row per chain document after the refresh."
+        },
+        "blocked": {
+          "type": "boolean",
+          "description": "`--check` only: whether any document is blocked, so a script needs no walk of `config_layers`."
+        },
+        "rule_sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuleSetOut"
+          },
+          "description": "One row per rule source, the `ocx patch sync` shape."
+        },
+        "legacy_refresh": {
+          "description": "The legacy-package refresh a `config.v2` host still runs.",
+          "$ref": "#/$defs/LegacyRefreshOut"
+        },
+        "last_refreshed_at": {
+          "description": "When the chain was last refreshed.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "chain_unusable": {
+          "type": "string",
+          "description": "`--check` only: why the stored chain does not apply (a deleted document, a torn pointer); absent when it does."
         }
       },
       "required": [
@@ -1309,6 +1399,627 @@
       "format": "date-time",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
       "description": "RFC 3339 instant in UTC (`Z`), whole seconds."
+    },
+    "SuccessorOut": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/SuccessorStatus",
+          "description": "Whether a successor is offered, blocked, absent or unreadable."
+        },
+        "source": {
+          "type": "string",
+          "description": "The successor root reference, when one is named."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the successor is blocked or unreadable."
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "description": "The successor a refresh found."
+    },
+    "SuccessorStatus": {
+      "description": "Whether a successor is offered to the host.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "offered",
+          "description": "A successor is available and the host may follow it."
+        },
+        {
+          "value": "blocked",
+          "description": "A successor exists but policy or trust blocks it."
+        },
+        {
+          "value": "none",
+          "description": "No successor is named."
+        },
+        {
+          "value": "unreadable",
+          "description": "The successor could not be read."
+        }
+      ]
+    },
+    "UpdateLayerOut": {
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string",
+          "description": "The document's repository reference."
+        },
+        "manifest_digest": {
+          "$ref": "#/$defs/Digest",
+          "description": "Digest of the document's manifest after the refresh."
+        },
+        "version": {
+          "type": "string",
+          "description": "The version annotation, when the document carries one."
+        },
+        "previous_version": {
+          "type": "string",
+          "description": "The version annotation before the refresh, when it differs."
+        },
+        "drift": {
+          "$ref": "#/$defs/LayerDrift",
+          "description": "What the refresh did to this document."
+        },
+        "blocked": {
+          "type": "string",
+          "description": "Why the document is blocked, when it is."
+        }
+      },
+      "required": [
+        "reference",
+        "manifest_digest",
+        "drift"
+      ],
+      "description": "One chain document after a refresh."
+    },
+    "LayerDrift": {
+      "description": "What a refresh did to one chain document.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "unchanged",
+          "description": "The document resolves to the same digest as before."
+        },
+        {
+          "value": "moved",
+          "description": "The document's tag now resolves to a different digest."
+        },
+        {
+          "value": "unreachable",
+          "description": "The registry could not be reached for this document."
+        },
+        {
+          "value": "not_found",
+          "description": "The registry answered, and no longer serves this document."
+        },
+        {
+          "value": "new",
+          "description": "The document was not in the chain before this refresh."
+        }
+      ]
+    },
+    "RuleSetOut": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "The rule source reference."
+        },
+        "digest": {
+          "description": "Digest of the rule set's manifest, when it was resolved.",
+          "$ref": "#/$defs/Digest"
+        },
+        "version": {
+          "type": "string",
+          "description": "The version annotation, when the rule set carries one."
+        },
+        "status": {
+          "$ref": "#/$defs/RuleSetStatus",
+          "description": "What the sync did with this rule set."
+        },
+        "verified_by": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Signers that verified the rule set; absent when unverified."
+        },
+        "unsupported_rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnsupportedRuleOut"
+          },
+          "description": "Rules the running ocx cannot evaluate."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the rule set failed."
+        },
+        "detail": {
+          "type": "string",
+          "description": "Stable machine slug naming why the rule set failed: the `error.detail` an error document carries for the same failure."
+        }
+      },
+      "required": [
+        "source",
+        "status",
+        "unsupported_rules"
+      ],
+      "description": "One rule source in a `patch sync` or `config update` report."
+    },
+    "RuleSetStatus": {
+      "description": "What a sync did to one rule source.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "pinned",
+          "description": "A new digest was admitted and pinned."
+        },
+        {
+          "value": "unchanged",
+          "description": "The pinned digest still matches the registry."
+        },
+        {
+          "value": "failed",
+          "description": "The source could not be admitted."
+        }
+      ]
+    },
+    "UnsupportedRuleOut": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The rule name."
+        },
+        "mark": {
+          "type": "string",
+          "description": "The stable machine reason (an open set)."
+        }
+      },
+      "required": [
+        "name",
+        "mark"
+      ],
+      "description": "A rule the running ocx cannot evaluate, and why."
+    },
+    "LegacyRefreshOut": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/LegacyRefreshStatus",
+          "description": "Whether the legacy refresh completed."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the legacy refresh failed."
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "description": "The legacy refresh and why it failed, when it did."
+    },
+    "LegacyRefreshStatus": {
+      "description": "Outcome of the legacy-package refresh a `config.v2` host still runs.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "ok",
+          "description": "The legacy refresh completed."
+        },
+        {
+          "value": "failed",
+          "description": "The legacy refresh failed; `reason` says why."
+        }
+      ]
+    },
+    "ConfigUpgradeReport": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/ConfigUpgradeStatus",
+          "description": "What the run found or did."
+        },
+        "from": {
+          "type": "string",
+          "description": "The root the host moved from."
+        },
+        "to": {
+          "type": "string",
+          "description": "The successor root."
+        },
+        "verified_by": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Signers that verified the successor root."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the status is `blocked` or `unreadable`."
+        },
+        "config_layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConfigLayerOut"
+          },
+          "description": "The chain after the move."
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "description": "`ocx config upgrade [--check] [--revert]`.\n\nPlain format: a key/value table; rows with no payload are suppressed. JSON format omits unset\noptionals; `verified_by` is absent when nobody signed the candidate."
+    },
+    "ConfigUpgradeStatus": {
+      "description": "What `ocx config upgrade` found or did.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "moved",
+          "description": "The host moved to the successor."
+        },
+        {
+          "value": "offered",
+          "description": "`--check`: a successor is offered."
+        },
+        {
+          "value": "none",
+          "description": "No successor is named."
+        },
+        {
+          "value": "blocked",
+          "description": "Only candidates the running ocx cannot satisfy exist."
+        },
+        {
+          "value": "unreadable",
+          "description": "A named successor could not be read."
+        },
+        {
+          "value": "reverted",
+          "description": "`--revert` forgot the recorded move."
+        },
+        {
+          "value": "not_moved",
+          "description": "`--revert` found no recorded move."
+        }
+      ]
+    },
+    "ConfigLayerOut": {
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string",
+          "description": "The document's repository reference."
+        },
+        "manifest_digest": {
+          "$ref": "#/$defs/Digest",
+          "description": "Digest of the document's manifest."
+        },
+        "version": {
+          "type": "string",
+          "description": "The version annotation, when the document carries one."
+        },
+        "verified_by": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Signers that verified the document; absent when it is unverified."
+        },
+        "pinned_by": {
+          "type": "string",
+          "description": "The document or rule that pins this layer's version."
+        },
+        "first_path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The first path from the seed through `extends` that reaches this layer."
+        },
+        "unverified_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Keys this layer sets that no signature covers."
+        }
+      },
+      "required": [
+        "reference",
+        "manifest_digest",
+        "first_path",
+        "unverified_keys"
+      ],
+      "description": "One document of the resolved chain."
+    },
+    "ConfigWhyReport": {
+      "type": "object",
+      "properties": {
+        "source_kind": {
+          "$ref": "#/$defs/ConfigSourceKind",
+          "description": "Which managed tier shape supplies the configuration."
+        },
+        "seed": {
+          "type": "string",
+          "description": "The managed seed reference."
+        },
+        "root": {
+          "type": "string",
+          "description": "The chain's root document reference."
+        },
+        "moved": {
+          "type": "boolean",
+          "description": "Whether the host moved to a successor."
+        },
+        "fallback": {
+          "type": "string",
+          "description": "Why the configuration fell back to an earlier tier."
+        },
+        "config_layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConfigLayerOut"
+          },
+          "description": "The resolved chain, root first."
+        },
+        "deduplicated": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeduplicatedOut"
+          },
+          "description": "Repositories reached by several paths that resolved to one digest."
+        },
+        "pins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PinOut"
+          },
+          "description": "Version pins that replaced another document's digest."
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KeyOut"
+          },
+          "description": "Every effective key and the layer that decided it."
+        },
+        "facts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FactOut"
+          },
+          "description": "Every effective fact and its origin."
+        },
+        "patch_sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PatchSourceOut"
+          },
+          "description": "The rule sources the configuration names."
+        },
+        "dropped_policies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DroppedPolicyOut"
+          },
+          "description": "Trust policies attenuation dropped from unverified layers."
+        }
+      },
+      "required": [
+        "source_kind",
+        "config_layers",
+        "deduplicated",
+        "pins",
+        "keys",
+        "facts",
+        "patch_sources",
+        "dropped_policies"
+      ],
+      "description": "`ocx config why [KEY]`: where the configuration comes from and which layer decided each key.\n\nPlain format: the layers, then one `Key | Value | From` row per key. JSON format carries every\nlist, `[]` when empty; `seed`, `root`, `moved` and `fallback` are omitted when unset."
+    },
+    "ConfigSourceKind": {
+      "description": "Where the active configuration comes from.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "legacy",
+          "description": "A legacy managed-config package snapshot."
+        },
+        {
+          "value": "chain",
+          "description": "A `config.v2` document chain."
+        },
+        {
+          "value": "none",
+          "description": "No managed tier."
+        },
+        {
+          "value": "unusable",
+          "description": "A chain is recorded but cannot apply (a stored document is missing or torn); `fallback` says why."
+        }
+      ]
+    },
+    "DeduplicatedOut": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "description": "`registry/repository` reached by several paths."
+        },
+        "digest": {
+          "$ref": "#/$defs/Digest",
+          "description": "The one digest every path resolved to."
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Every path from the seed to the repository."
+        }
+      },
+      "required": [
+        "repository",
+        "digest",
+        "paths"
+      ],
+      "description": "A repository reached by several paths that resolved to one digest."
+    },
+    "PinOut": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "description": "`registry/repository` of the pinned layer."
+        },
+        "pinned_by": {
+          "type": "string",
+          "description": "The document or rule that set the pin."
+        },
+        "replaced_digest": {
+          "description": "Absent when the replaced entry's tag could not be resolved at the last refresh.",
+          "$ref": "#/$defs/Digest"
+        },
+        "replaced_in": {
+          "type": "string",
+          "description": "The document whose entry the pin replaced."
+        }
+      },
+      "required": [
+        "repository",
+        "pinned_by",
+        "replaced_in"
+      ],
+      "description": "A version pin that replaced another document's digest."
+    },
+    "KeyOut": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The configuration key, dotted."
+        },
+        "value": {
+          "type": "string",
+          "description": "TOML inline rendering of the value, so the schema stays inside the `ocx_sdkgen` subset: a string value keeps\nits quotes (`\"notify\"`), a boolean or number does not. A `facts[].value` is the raw text."
+        },
+        "from": {
+          "type": "string",
+          "description": "A config-layer reference or a tier name."
+        },
+        "shadowed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ShadowedOut"
+          },
+          "description": "Values from lower-ranked layers this key overrode."
+        }
+      },
+      "required": [
+        "key",
+        "value",
+        "from",
+        "shadowed"
+      ],
+      "description": "One effective configuration key and the layer that decided it."
+    },
+    "ShadowedOut": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "description": "TOML inline rendering of the shadowed value."
+        },
+        "from": {
+          "type": "string",
+          "description": "The layer reference or tier name that set the shadowed value."
+        }
+      },
+      "required": [
+        "value",
+        "from"
+      ],
+      "description": "A value a higher layer overrode."
+    },
+    "FactOut": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The fact name."
+        },
+        "value": {
+          "type": "string",
+          "description": "The fact value."
+        },
+        "from": {
+          "type": "string",
+          "description": "The layer reference that decided the fact."
+        },
+        "shadowed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ShadowedOut"
+          },
+          "description": "Lower-ranked sources that also set the fact."
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "from",
+        "shadowed"
+      ],
+      "description": "One effective fact and its origin."
+    },
+    "PatchSourceOut": {
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string",
+          "description": "The rule source reference."
+        },
+        "from": {
+          "type": "string",
+          "description": "The layer reference that names the source."
+        }
+      },
+      "required": [
+        "reference",
+        "from"
+      ],
+      "description": "A rule source the configuration names."
+    },
+    "DroppedPolicyOut": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "description": "The dropped config key, e.g. `trust.policy`."
+        },
+        "from": {
+          "type": "string",
+          "description": "The layer reference that declared the policy."
+        }
+      },
+      "required": [
+        "scope",
+        "from"
+      ],
+      "description": "A trust policy a chain document declared and attenuation dropped."
     },
     "DependencyTree": {
       "type": "object",
@@ -4107,6 +4818,16 @@
         "path": {
           "type": "string",
           "description": "Absolute path of the written `patches.snapshot.json` file."
+        },
+        "format_version": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The snapshot's `format_version` (2 or 3); omitted until the freeze reports it."
+        },
+        "world": {
+          "description": "The patch world the snapshot pins.",
+          "$ref": "#/$defs/PatchWorld"
         }
       },
       "required": [
@@ -4115,6 +4836,20 @@
         "path"
       ],
       "description": "Report emitted by `ocx [--global] patch freeze`.\n\nPlain format: two-column table (`Kind | Count`) summarising how many\ncompanions and descriptors were frozen, followed by the snapshot path.\n\nJSON format: `{ \"companions\": N, \"descriptors\": N, \"path\": \"...\" }`."
+    },
+    "PatchWorld": {
+      "description": "Which patch world answered: the version 1 descriptors or the version 2 rule sets.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "v1",
+          "description": "The version 1 patch descriptors answered."
+        },
+        {
+          "value": "v2",
+          "description": "The version 2 rule sets answered."
+        }
+      ]
     },
     "PatchPublishReport": {
       "type": "object",
@@ -4161,6 +4896,13 @@
           "format": "uint",
           "minimum": 0,
           "description": "Number of companion packages installed or re-installed."
+        },
+        "rule_sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuleSetOut"
+          },
+          "description": "One row per configured rule source; omitted when the host names none."
         }
       },
       "required": [
@@ -4190,6 +4932,20 @@
             "$ref": "#/$defs/PatchTestEntry"
           },
           "description": "Composed env entries: the base's interface surface (private under `--self`), then the companion overlay."
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuleOut"
+          },
+          "description": "How each rule of `--rules` applied to the base; JSON only, omitted under `--descriptor`."
+        },
+        "unannotated": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Base identities that carry no version annotation; JSON only."
         }
       },
       "required": [
@@ -4230,6 +4986,106 @@
       ],
       "description": "A single composed environment variable entry shown by `ocx patch test`.\n\nThe `source` object has the same shape `--show-patches` reports."
     },
+    "RuleOut": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The rule name."
+        },
+        "mode": {
+          "type": "string",
+          "description": "The rule's declared `mode` (an open set)."
+        },
+        "outcome": {
+          "$ref": "#/$defs/RuleOutcome",
+          "description": "How the rule applied to the base."
+        },
+        "deciding": {
+          "description": "The condition that decided the rule; absent when none did.",
+          "$ref": "#/$defs/DecidingOut"
+        },
+        "mark": {
+          "type": "string",
+          "description": "The stable reason a rule could not be evaluated (an open set)."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Free text for people; carries no promise."
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Companion packages the rule adds."
+        }
+      },
+      "required": [
+        "name",
+        "mode",
+        "outcome",
+        "reason",
+        "packages"
+      ],
+      "description": "One rule and how it applied to a base.\n\n`outcome` and `mark` are the stable machine contract; `reason` is free text for people and\ncarries no promise."
+    },
+    "RuleOutcome": {
+      "description": "How a rule ended up deciding a base.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "matched",
+          "description": "The rule matched the base."
+        },
+        {
+          "value": "not_matched",
+          "description": "The rule did not match the base."
+        },
+        {
+          "value": "excluded",
+          "description": "The rule matched but an exclusion removed the base."
+        },
+        {
+          "value": "cannot_evaluate",
+          "description": "A condition could not be evaluated for the base."
+        }
+      ]
+    },
+    "DecidingOut": {
+      "type": "object",
+      "properties": {
+        "list": {
+          "$ref": "#/$defs/ConditionList",
+          "description": "The condition list that decided."
+        },
+        "index": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "description": "Zero-based position of the deciding condition in its list."
+        }
+      },
+      "required": [
+        "list",
+        "index"
+      ],
+      "description": "The condition that decided a rule."
+    },
+    "ConditionList": {
+      "description": "Which condition list decided a rule.",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "when",
+          "description": "The `when` conditions decided the rule."
+        },
+        {
+          "value": "unless",
+          "description": "The `unless` conditions decided the rule."
+        }
+      ]
+    },
     "PatchWhyReport": {
       "type": "object",
       "properties": {
@@ -4239,6 +5095,39 @@
             "$ref": "#/$defs/PatchWhyEntry"
           },
           "description": "One entry per contributed variable; empty when no companion applies or none adds a var here."
+        },
+        "world": {
+          "description": "The patch world that answered; JSON only.",
+          "$ref": "#/$defs/PatchWorld"
+        },
+        "decided_by": {
+          "type": "string",
+          "description": "The tier name, or `snapshot`, that decided; JSON only."
+        },
+        "ignored": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IgnoredOut"
+          },
+          "description": "Statements of the other world this host ignores; JSON only."
+        },
+        "fallback": {
+          "type": "string",
+          "description": "Why the configuration fell back to an earlier tier; JSON only."
+        },
+        "rule_sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuleSetWhyOut"
+          },
+          "description": "Every rule set consulted, with its rules; JSON only."
+        },
+        "unannotated": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Base identities that carry no version annotation; JSON only."
         }
       },
       "required": [
@@ -4268,6 +5157,61 @@
         "companion"
       ],
       "description": "A single env var an infrastructure-patch companion contributes to a base.\n\n`variable` is the env var name, `rule` is the descriptor rule `match` glob\nthat admitted the companion for the base, and `companion` is the identifier\nof the companion that produced the var."
+    },
+    "IgnoredOut": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The ignored patch key."
+        },
+        "from": {
+          "type": "string",
+          "description": "The tier that set the ignored key."
+        }
+      },
+      "required": [
+        "key",
+        "from"
+      ],
+      "description": "A statement of the other patch world that this host ignores."
+    },
+    "RuleSetWhyOut": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "The rule source reference."
+        },
+        "digest": {
+          "$ref": "#/$defs/Digest",
+          "description": "Digest of the rule set's manifest."
+        },
+        "version": {
+          "type": "string",
+          "description": "The version annotation, when the rule set carries one."
+        },
+        "verified_by": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Signers that verified the rule set; absent when unverified."
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuleOut"
+          },
+          "description": "The rules the set contributed."
+        }
+      },
+      "required": [
+        "source",
+        "digest",
+        "rules"
+      ],
+      "description": "One rule set and the rules it contributed."
     },
     "LocatedPaths": {
       "type": "object",
@@ -4449,6 +5393,39 @@
         "attestation": {
           "description": "Absent unless `--sbom` was passed.\n\nReported separately from `status`, which reports the push alone. A failed\nattestation emits the error document instead of this report, so a printed\nreport carries `succeeded` today; `failed` stays so the schema covers it.",
           "$ref": "#/$defs/AttestationOutcome"
+        },
+        "kind": {
+          "description": "What was pushed; absent for a package push. JSON only.",
+          "$ref": "#/$defs/PushKind"
+        },
+        "tags_written": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Every tag this push wrote, the primary tag included; omitted for a package push. JSON only."
+        },
+        "superseded_bases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SupersededBase"
+          },
+          "description": "Bases of the chain that name a successor, found while resolving a document push. JSON only."
+        },
+        "requires_changed": {
+          "description": "The `requires` value this push changed relative to the tag it replaced. JSON only.",
+          "$ref": "#/$defs/RequiresChanged"
+        },
+        "lints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LintOut"
+          },
+          "description": "Authoring lints of a `patch push`."
+        },
+        "signature": {
+          "description": "The signature a `--sign` document push wrote; absent without `--sign`. JSON only.",
+          "$ref": "#/$defs/SignatureReport"
         }
       },
       "required": [
@@ -4691,6 +5668,74 @@
           "description": "The attestation was published on the pushed manifest."
         }
       ]
+    },
+    "PushKind": {
+      "description": "What a push published (an open set).",
+      "type": "string",
+      "x-ocx-enum": [
+        {
+          "value": "package",
+          "description": "An ordinary package."
+        },
+        {
+          "value": "config_v2",
+          "description": "A `config.v2` document."
+        },
+        {
+          "value": "patch_v2",
+          "description": "A `patch.v2` rule set."
+        }
+      ]
+    },
+    "SupersededBase": {
+      "type": "object",
+      "properties": {
+        "base": {
+          "type": "string",
+          "description": "The base document reference."
+        },
+        "successor": {
+          "type": "string",
+          "description": "The successor the base names."
+        }
+      },
+      "required": [
+        "base",
+        "successor"
+      ],
+      "description": "A base document and the successor it names."
+    },
+    "RequiresChanged": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "description": "The `requires` header of the replaced tag."
+        },
+        "to": {
+          "type": "string",
+          "description": "The `requires` header of this push."
+        }
+      },
+      "description": "A change of the `requires` header between the replaced tag and this push."
+    },
+    "LintOut": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "type": "string",
+          "description": "The lint rule identifier."
+        },
+        "message": {
+          "type": "string",
+          "description": "What the lint found."
+        }
+      },
+      "required": [
+        "rule",
+        "message"
+      ],
+      "description": "One authoring lint of a rule document."
     },
     "Removed": {
       "type": "object",
@@ -8617,6 +9662,20 @@
             "type": "string"
           },
           "description": "Dotted paths of keys the config schema ignores, sorted. Advisory: the\nloader ignores unknown keys by design, so these are equally typos and\nsettings a newer OCX understands.\n\nKeys inside a `[mirrors]` entry are NOT covered: that table is parsed\nvalue-first from a raw TOML value, so nothing there is ever ignored by\nthe schema. A misspelled mirror role is silently dropped and reported\nhere as clean."
+        },
+        "config_layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConfigTestLayer"
+          },
+          "description": "The bases a `config.v2` candidate extends, bases first, each at the digest it resolves to."
+        },
+        "ignored_keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IgnoredKey"
+          },
+          "description": "Keys a `--legacy-package` candidate sets that older hosts ignore."
         }
       },
       "required": [
@@ -8680,6 +9739,40 @@
         "pinned": {
           "type": "string",
           "description": "The version spec pinned alongside an in-force pause\n(`--pause <d> <VERSION>`); absent when the pause carries no pin."
+        },
+        "successor": {
+          "description": "The successor a refresh found.",
+          "$ref": "#/$defs/SuccessorOut"
+        },
+        "config_layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UpdateLayerOut"
+          },
+          "description": "One row per chain document after the refresh."
+        },
+        "blocked": {
+          "type": "boolean",
+          "description": "`--check` only: whether any document is blocked, so a script needs no walk of `config_layers`."
+        },
+        "rule_sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuleSetOut"
+          },
+          "description": "One row per rule source, the `ocx patch sync` shape."
+        },
+        "legacy_refresh": {
+          "description": "The legacy-package refresh a `config.v2` host still runs.",
+          "$ref": "#/$defs/LegacyRefreshOut"
+        },
+        "last_refreshed_at": {
+          "description": "When the chain was last refreshed.",
+          "$ref": "#/$defs/Timestamp"
+        },
+        "chain_unusable": {
+          "type": "string",
+          "description": "`--check` only: why the stored chain does not apply (a deleted document, a torn pointer); absent when it does."
         }
       },
       "required": [
@@ -8687,6 +9780,142 @@
         "status"
       ],
       "description": "CLI report for `ocx config update` — both the full-update path and the\n`--check` probe-only path (mirrors `ocx self update --check`).\n\nPlain format: key/value table; rows with no payload are suppressed."
+    },
+    "ConfigUpgradeReportRoot": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "description": "The version of this root's shape; a breaking change increments it.",
+          "type": "integer",
+          "const": 1
+        },
+        "status": {
+          "$ref": "#/$defs/ConfigUpgradeStatus",
+          "description": "What the run found or did."
+        },
+        "from": {
+          "type": "string",
+          "description": "The root the host moved from."
+        },
+        "to": {
+          "type": "string",
+          "description": "The successor root."
+        },
+        "verified_by": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Signers that verified the successor root."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the status is `blocked` or `unreadable`."
+        },
+        "config_layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConfigLayerOut"
+          },
+          "description": "The chain after the move."
+        }
+      },
+      "required": [
+        "schema_version",
+        "status"
+      ],
+      "description": "`ocx config upgrade [--check] [--revert]`.\n\nPlain format: a key/value table; rows with no payload are suppressed. JSON format omits unset\noptionals; `verified_by` is absent when nobody signed the candidate."
+    },
+    "ConfigWhyReportRoot": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "description": "The version of this root's shape; a breaking change increments it.",
+          "type": "integer",
+          "const": 1
+        },
+        "source_kind": {
+          "$ref": "#/$defs/ConfigSourceKind",
+          "description": "Which managed tier shape supplies the configuration."
+        },
+        "seed": {
+          "type": "string",
+          "description": "The managed seed reference."
+        },
+        "root": {
+          "type": "string",
+          "description": "The chain's root document reference."
+        },
+        "moved": {
+          "type": "boolean",
+          "description": "Whether the host moved to a successor."
+        },
+        "fallback": {
+          "type": "string",
+          "description": "Why the configuration fell back to an earlier tier."
+        },
+        "config_layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConfigLayerOut"
+          },
+          "description": "The resolved chain, root first."
+        },
+        "deduplicated": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeduplicatedOut"
+          },
+          "description": "Repositories reached by several paths that resolved to one digest."
+        },
+        "pins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PinOut"
+          },
+          "description": "Version pins that replaced another document's digest."
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/KeyOut"
+          },
+          "description": "Every effective key and the layer that decided it."
+        },
+        "facts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FactOut"
+          },
+          "description": "Every effective fact and its origin."
+        },
+        "patch_sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PatchSourceOut"
+          },
+          "description": "The rule sources the configuration names."
+        },
+        "dropped_policies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DroppedPolicyOut"
+          },
+          "description": "Trust policies attenuation dropped from unverified layers."
+        }
+      },
+      "required": [
+        "schema_version",
+        "source_kind",
+        "config_layers",
+        "deduplicated",
+        "pins",
+        "keys",
+        "facts",
+        "patch_sources",
+        "dropped_policies"
+      ],
+      "description": "`ocx config why [KEY]`: where the configuration comes from and which layer decided each key.\n\nPlain format: the layers, then one `Key | Value | From` row per key. JSON format carries every\nlist, `[]` when empty; `seed`, `root`, `moved` and `fallback` are omitted when unset."
     },
     "DependencyTreeRoot": {
       "type": "object",
@@ -9358,6 +10587,16 @@
         "path": {
           "type": "string",
           "description": "Absolute path of the written `patches.snapshot.json` file."
+        },
+        "format_version": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The snapshot's `format_version` (2 or 3); omitted until the freeze reports it."
+        },
+        "world": {
+          "description": "The patch world the snapshot pins.",
+          "$ref": "#/$defs/PatchWorld"
         }
       },
       "required": [
@@ -9424,6 +10663,13 @@
           "format": "uint",
           "minimum": 0,
           "description": "Number of companion packages installed or re-installed."
+        },
+        "rule_sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuleSetOut"
+          },
+          "description": "One row per configured rule source; omitted when the host names none."
         }
       },
       "required": [
@@ -9459,6 +10705,20 @@
             "$ref": "#/$defs/PatchTestEntry"
           },
           "description": "Composed env entries: the base's interface surface (private under `--self`), then the companion overlay."
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuleOut"
+          },
+          "description": "How each rule of `--rules` applied to the base; JSON only, omitted under `--descriptor`."
+        },
+        "unannotated": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Base identities that carry no version annotation; JSON only."
         }
       },
       "required": [
@@ -9483,6 +10743,39 @@
             "$ref": "#/$defs/PatchWhyEntry"
           },
           "description": "One entry per contributed variable; empty when no companion applies or none adds a var here."
+        },
+        "world": {
+          "description": "The patch world that answered; JSON only.",
+          "$ref": "#/$defs/PatchWorld"
+        },
+        "decided_by": {
+          "type": "string",
+          "description": "The tier name, or `snapshot`, that decided; JSON only."
+        },
+        "ignored": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IgnoredOut"
+          },
+          "description": "Statements of the other world this host ignores; JSON only."
+        },
+        "fallback": {
+          "type": "string",
+          "description": "Why the configuration fell back to an earlier tier; JSON only."
+        },
+        "rule_sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuleSetWhyOut"
+          },
+          "description": "Every rule set consulted, with its rules; JSON only."
+        },
+        "unannotated": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Base identities that carry no version annotation; JSON only."
         }
       },
       "required": [
@@ -9626,6 +10919,39 @@
         "attestation": {
           "description": "Absent unless `--sbom` was passed.\n\nReported separately from `status`, which reports the push alone. A failed\nattestation emits the error document instead of this report, so a printed\nreport carries `succeeded` today; `failed` stays so the schema covers it.",
           "$ref": "#/$defs/AttestationOutcome"
+        },
+        "kind": {
+          "description": "What was pushed; absent for a package push. JSON only.",
+          "$ref": "#/$defs/PushKind"
+        },
+        "tags_written": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Every tag this push wrote, the primary tag included; omitted for a package push. JSON only."
+        },
+        "superseded_bases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SupersededBase"
+          },
+          "description": "Bases of the chain that name a successor, found while resolving a document push. JSON only."
+        },
+        "requires_changed": {
+          "description": "The `requires` value this push changed relative to the tag it replaced. JSON only.",
+          "$ref": "#/$defs/RequiresChanged"
+        },
+        "lints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LintOut"
+          },
+          "description": "Authoring lints of a `patch push`."
+        },
+        "signature": {
+          "description": "The signature a `--sign` document push wrote; absent without `--sign`. JSON only.",
+          "$ref": "#/$defs/SignatureReport"
         }
       },
       "required": [

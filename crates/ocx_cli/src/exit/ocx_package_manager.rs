@@ -473,4 +473,108 @@ mod tests {
         let err = DependencyError::SetupFailed(singleflight::Error::Failed(shared));
         assert_eq!(classify(err), ExitCode::DataError);
     }
+
+    // ── ADR § 9.7 rungs (C-031) ──
+
+    fn rung<K>(error: &K, slug: &str, code: ExitCode)
+    where
+        K: ocx_exit::ClassifyErrorKind + std::error::Error,
+    {
+        super::super::ocx_config::assert_rung(error, slug, code);
+    }
+
+    fn patch_fields() -> (String, String) {
+        ("registry.example/rules:1".to_owned(), "detail".to_owned())
+    }
+
+    #[test]
+    fn rule_set_invalid_rung_65() {
+        let error = ocx_package_manager::patch::rule_set::RuleSetError::Invalid { detail: "d".to_owned() };
+        rung(&error, "rule_set_invalid", ExitCode::DataError);
+    }
+
+    #[test]
+    fn document_artifact_unexpected_rung_65() {
+        let error = ocx_package_manager::tasks::config_chain::DocumentError::ArtifactUnexpected {
+            reference: "registry.example/cfg:1".to_owned(),
+            detail: "wrong type".to_owned(),
+        };
+        rung(&error, "document_artifact_unexpected", ExitCode::DataError);
+    }
+
+    #[test]
+    fn artifact_not_a_package_rung_65() {
+        rung(
+            &PackageErrorKind::ArtifactNotAPackage { actual: None },
+            "artifact_not_a_package",
+            ExitCode::DataError,
+        );
+    }
+
+    #[test]
+    fn patch_rule_script_failed_rung_65() {
+        let (source_name, detail) = patch_fields();
+        let error = PatchError::RuleScriptFailed {
+            rule: "r".to_owned(),
+            source_name,
+            detail,
+        };
+        rung(&error, "patch_rule_script_failed", ExitCode::DataError);
+    }
+
+    #[test]
+    fn patch_subject_incomplete_rung_65() {
+        let (source_name, detail) = patch_fields();
+        let error = PatchError::SubjectIncomplete {
+            rule: "r".to_owned(),
+            source_name,
+            detail,
+        };
+        rung(&error, "patch_subject_incomplete", ExitCode::DataError);
+    }
+
+    #[test]
+    fn patch_source_unsynced_rung_78() {
+        let (source_name, detail) = patch_fields();
+        let error = PatchError::SourceUnsynced { source_name, detail };
+        rung(&error, "patch_source_unsynced", ExitCode::ConfigError);
+    }
+
+    #[test]
+    fn document_not_found_rung_79() {
+        let error = ocx_package_manager::tasks::config_chain::DocumentError::NotFound {
+            reference: "registry.example/cfg:1".to_owned(),
+        };
+        rung(&error, "document_not_found", ExitCode::NotFound);
+    }
+
+    #[test]
+    fn patch_snapshot_descriptor_missing_rung_79() {
+        let digest = ocx_oci::Digest::try_from(format!("sha256:{}", "a".repeat(64))).unwrap();
+        let error = PatchError::SnapshotDescriptorMissing {
+            identifier: Box::new(ocx_oci::PackageRef::new_registry("rules", "example.com")),
+            digest,
+        };
+        rung(&error, "patch_snapshot_descriptor_missing", ExitCode::NotFound);
+    }
+
+    #[test]
+    fn document_signature_required_rung_81() {
+        let error = ocx_package_manager::tasks::document_trust::DocumentTrustError::SignatureRequired {
+            target: "registry.example/cfg".to_owned(),
+            detail: "no signature".to_owned(),
+        };
+        rung(&error, "document_signature_required", ExitCode::PolicyBlocked);
+    }
+
+    #[test]
+    fn patch_rule_unsupported_rung_82() {
+        let (source_name, detail) = patch_fields();
+        let error = PatchError::RuleUnsupported {
+            rule: "r".to_owned(),
+            source_name,
+            detail,
+        };
+        rung(&error, "patch_rule_unsupported", ExitCode::Unsupported);
+    }
 }

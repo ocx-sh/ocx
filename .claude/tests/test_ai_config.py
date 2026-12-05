@@ -2124,6 +2124,9 @@ class TestSubsystemCliCommandsTableCoverage:
     # ("package_sign.rs" → "package sign"). The table cell uses the spaced
     # form, so we normalize the stem to match.
     _STEM_REWRITES = {
+        "config_upgrade": "config upgrade",
+        "config_why": "config why",
+        "patch_push": "patch push",
         # OCI-tier package subcommands (file stem -> "package <verb>").
         "install": "package install",
         "uninstall": "package uninstall",

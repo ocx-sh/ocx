@@ -40,6 +40,14 @@ pub fn public_key_hint(spki_der: &[u8]) -> String {
     BASE64.encode(Sha256::digest(spki_der))
 }
 
+/// The [`public_key_hint`] of an SPKI PEM, or `None` when the text is not one.
+///
+/// Names a key the same way on every signature artifact, which a referrer digest does not.
+pub fn public_key_hint_from_pem(pem_text: &[u8]) -> Option<String> {
+    let block = pem::parse(pem_text).ok()?;
+    (block.tag() == "PUBLIC KEY").then(|| public_key_hint(block.contents()))
+}
+
 /// Why a [`KeyBackend`] could not sign.
 #[derive(Debug, thiserror::Error)]
 pub enum KeyBackendError {
@@ -356,6 +364,17 @@ mod tests {
 
         assert_eq!(public_key_hint(der.as_bytes()), published);
         assert_eq!(published, "IPToq8s+AghvzWpOChKmKD7Pi00bHB6zR/NABNmDFtA=");
+    }
+
+    #[test]
+    fn public_key_hint_from_pem_names_a_public_key_and_nothing_else() {
+        assert_eq!(
+            public_key_hint_from_pem(GOLDEN_PUBLIC_KEY_PEM.as_bytes()).as_deref(),
+            Some("IPToq8s+AghvzWpOChKmKD7Pi00bHB6zR/NABNmDFtA=")
+        );
+        assert_eq!(public_key_hint_from_pem(b"not a pem"), None);
+        let private = "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n";
+        assert_eq!(public_key_hint_from_pem(private.as_bytes()), None);
     }
 
     /// The private half of the golden pair, as `cosign generate-key-pair` wrote

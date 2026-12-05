@@ -304,7 +304,8 @@ jobs:
       - name: Run ocx-mirror's acceptance suite against the candidate ocx
         env:
           OCX_MIRROR_DIR: ${{ github.workspace }}/ocx-mirror
-        run: task satellite:contract --force
+        # The mirror's cargo SBOM tests fail, not skip, in CI without cargo-cyclonedx; here only the `docs` group has it.
+        run: ocx exec -g docs -- task satellite:contract --force
 
   index-conformance-drift:
     name: Index Conformance Drift
@@ -324,3 +325,142 @@ jobs:
           # `gh api` against the public ocx-sh/indexbot; read-only, no elevation.
           GH_TOKEN: ${{ github.token }}
         run: task test:index-conformance-drift
+
+  # The Linux CI-runner measurement ADR patch_config_v2 section 13.1 asks for: the shipped `dist` build,
+  # the committed harness (`test/manual/patch-latency/`), the rule-set read rows on `launcher exec` and
+  # on the per-prompt reconcile, failing when the added CPU p95 passes the amended budget.
+  patch-latency:
+    name: Patch Latency
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The workspace patches three dependencies to path submodules; cargo cannot resolve without them.
+          submodules: recursive
+          persist-credentials: false
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - name: Setup Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.14'
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      # Puts `zot` on PATH: the harness starts a throwaway registry from it.
+      - name: Setup OCX
+        uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
+        with:
+          version: '0.6.2'
+          # Default-off: a restored object store is runner-executable content.
+          cache: false
+      - name: Build the dist binary
+        run: cargo build --profile dist -p ocx --bin ocx
+      - name: Measure the rule-set read rows
+        run: |
+          set -euo pipefail
+          # --reference-base: the base CPU p50 of verify-deep.yml run 47491753329, the run in which the limits held
+          # on a hosted runner. A slower runner scales the limits by its own base, see ADR Amendment B.
+          uv run --directory test python manual/patch-latency/run.py \
+            --bin "$GITHUB_WORKSPACE/target/dist/ocx" \
+            --work "$RUNNER_TEMP/patch-latency" \
+            --rows launcher,reconcile \
+            --limit launcher:2x256=5.0 --limit launcher:4x128=5.0 --limit launcher:4x256=8.0 \
+            --limit reconcile:2x256=5.0 --limit reconcile:4x128=5.0 --limit reconcile:4x256=8.0 \
+            --reference-base launcher=6.41 --reference-base reconcile=6.96 \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The compat proof for the patch system v2 and config.v2: released ocx 0.6.x binaries driven against
+  # the candidate on one registry. Each leg pins one release, fetched from its GitHub release asset
+  # (never ocx.sh) and checksum-verified, then runs the compat modules. A node id that matches nothing
+  # is a pytest usage error, so a leg that loses a named case reds. Every leg names the pin-stays-intact
+  # and moved-host cases. The 0.6.0, 0.6.2 and 0.6.3 legs add the cache-only cases (own patch sync and own config
+  # update): those releases compose only from state/patch-descriptors. The 0.6.0 to 0.6.5 legs add the mixed-process-tree case, because
+  # those releases export OCX_PATCHES to a child (0.6.8 does not). The 0.6.5 and 0.6.8 legs add the
+  # companion-pin compose case: it needs a release that fetches an uncached descriptor.
+  previous-releases:
+    name: Previous Release (${{ matrix.leg.name }})
+    needs: cross
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        leg:
+          - { name: '0.6.0', version: '0.6.0', tests: 'tests/test_compat_v06_config.py tests/test_compat_v06_patches.py tests/test_compat_v06_patches.py::test_previous_leaves_companion_pins_intact tests/test_compat_v06_patches.py::test_moved_host_legacy_refresh_writes_descriptors_a_previous_binary_composes tests/test_compat_v06_patches.py::test_previous_cache_only_release_composes_after_its_own_sync[0.6.0] tests/test_compat_v06_patches.py::test_previous_cache_only_release_composes_after_its_own_config_update[0.6.0] tests/test_compat_v06_patches.py::test_new_child_of_previous_parent_decides_its_own_patch_world[0.6.0]' }
+          - { name: '0.6.2', version: '0.6.2', tests: 'tests/test_compat_v06_config.py tests/test_compat_v06_patches.py tests/test_compat_v06_patches.py::test_previous_leaves_companion_pins_intact tests/test_compat_v06_patches.py::test_moved_host_legacy_refresh_writes_descriptors_a_previous_binary_composes tests/test_compat_v06_patches.py::test_previous_cache_only_release_composes_after_its_own_sync[0.6.2] tests/test_compat_v06_patches.py::test_previous_cache_only_release_composes_after_its_own_config_update[0.6.2] tests/test_compat_v06_patches.py::test_new_child_of_previous_parent_decides_its_own_patch_world[0.6.2]' }
+          - { name: '0.6.3', version: '0.6.3', tests: 'tests/test_compat_v06_config.py tests/test_compat_v06_patches.py tests/test_compat_v06_patches.py::test_previous_leaves_companion_pins_intact tests/test_compat_v06_patches.py::test_moved_host_legacy_refresh_writes_descriptors_a_previous_binary_composes tests/test_compat_v06_patches.py::test_previous_cache_only_release_composes_after_its_own_sync[0.6.3] tests/test_compat_v06_patches.py::test_previous_cache_only_release_composes_after_its_own_config_update[0.6.3] tests/test_compat_v06_patches.py::test_new_child_of_previous_parent_decides_its_own_patch_world[0.6.3]' }
+          - { name: '0.6.5', version: '0.6.5', tests: 'tests/test_compat_v06_config.py tests/test_compat_v06_patches.py tests/test_compat_v06_patches.py::test_previous_leaves_companion_pins_intact tests/test_compat_v06_patches.py::test_moved_host_legacy_refresh_writes_descriptors_a_previous_binary_composes tests/test_compat_v06_patches.py::test_new_child_of_previous_parent_decides_its_own_patch_world[0.6.5] tests/test_compat_v06_patches.py::test_previous_reads_companion_pins_written_by_new_binary[0.6.5]' }
+          - { name: '0.6.8', version: '0.6.8', tests: 'tests/test_compat_v06_config.py tests/test_compat_v06_patches.py tests/test_compat_v06_patches.py::test_previous_leaves_companion_pins_intact tests/test_compat_v06_patches.py::test_moved_host_legacy_refresh_writes_descriptors_a_previous_binary_composes tests/test_compat_v06_patches.py::test_previous_reads_companion_pins_written_by_new_binary[0.6.8]' }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.14'
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      # Puts `zot` on PATH: every pytest session starts its own registries from it.
+      - name: Setup OCX
+        uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
+        with:
+          version: '0.6.2'
+          # Default-off: a restored object store is runner-executable content.
+          cache: false
+      - name: Download the candidate binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-bin-x86_64-unknown-linux-gnu
+          path: test/bin
+      - name: Prepare the candidate binaries
+        run: |
+          set -euo pipefail
+          # An artifact round trip drops every executable bit.
+          chmod -R +x test/bin
+          [ -x test/bin/ocx ] || { echo "::error::test/bin/ocx is missing or not executable"; exit 1; }
+          # `tests/test_schema.py` style readers want the schema on disk; same generator as acceptance.yml.
+          mkdir -p website/src/public/schemas/metadata
+          test/bin/schema/ocx_schema metadata > website/src/public/schemas/metadata/v1.json
+      - name: Fetch ocx ${{ matrix.leg.version }} from its GitHub release
+        env:
+          # Read-only: a public release asset download through `gh`.
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ matrix.leg.version }}
+        run: |
+          set -euo pipefail
+          asset=ocx-x86_64-unknown-linux-gnu.tar.gz
+          dir="$RUNNER_TEMP/ocx-$VERSION"
+          mkdir -p "$dir"
+          gh release download "v$VERSION" -R ocx-sh/ocx -p "$asset" -p "$asset.sha256" -D "$dir"
+          # The checksum file is "<hash>  <name>" or a bare hash; compare the first field either way.
+          want="$(awk 'NR==1 {print $1}' "$dir/$asset.sha256")"
+          got="$(sha256sum "$dir/$asset" | awk '{print $1}')"
+          if [ -z "$want" ] || [ "$want" != "$got" ]; then
+            echo "::error::checksum mismatch for $asset v$VERSION: want '$want', got '$got'"
+            exit 1
+          fi
+          tar -xzf "$dir/$asset" -C "$dir"
+          bin="$(find "$dir" -type f -name ocx | head -n1)"
+          [ -n "$bin" ] || { echo "::error::no ocx binary in $asset v$VERSION"; exit 1; }
+          chmod +x "$bin"
+          "$bin" version
+          {
+            echo "OCX_TEST_PREVIOUS_OCX=$bin"
+            echo "OCX_TEST_PREVIOUS_OCX_${VERSION//./_}=$bin"
+          } >> "$GITHUB_ENV"
+      - name: Run the compat cases
+        env:
+          TESTS: ${{ matrix.leg.tests }}
+        run: |
+          set -euo pipefail
+          # TESTS is a space-separated list of pytest node ids.
+          read -ra tests <<< "$TESTS"
+          uv run --directory test pytest "${tests[@]}" -v

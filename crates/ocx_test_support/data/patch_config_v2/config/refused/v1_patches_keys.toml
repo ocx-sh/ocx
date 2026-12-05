@@ -1,0 +1,6 @@
+requires = { ocx = ">=0.7.0" }
+
+[patches]
+registry = "patches.corp.example"
+path = "ocx-patches"
+required = true

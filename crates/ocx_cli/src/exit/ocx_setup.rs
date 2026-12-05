@@ -77,6 +77,9 @@ mod tests {
         assert_detail(&SetupError::from(refusal), "session_path_not_utf8");
         let offline = SetupError::Bootstrap(ocx_package_manager::Error::OfflineMode);
         assert_detail(&offline, "offline_mode");
+        let seed = SetupError::ManagedConfigSeed(ocx_package_manager::Error::OfflineMode);
+        assert_detail(&seed, "offline_mode");
+        assert!(seed.to_string().starts_with("managed-config adoption failed"), "{seed}");
     }
 
     // ── moved from ocx_setup::session_path::linux with the impl ──

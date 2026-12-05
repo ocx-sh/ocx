@@ -1,0 +1,13 @@
+{
+  "/docs/guides/manage-config-centrally/": {
+    "fragments": {
+      "managed-config-conflict": "/docs/guides/roll-out-config-changes/#managed-config-conflict",
+      "managed-config-incompatible": "/docs/guides/roll-out-config-changes/#managed-config-incompatible",
+      "managed-config-legacy": "/docs/guides/roll-out-config-changes/#managed-config-legacy",
+      "managed-config-rollout": "/docs/guides/roll-out-config-changes/#managed-config-rollout",
+      "managed-config-test": "/docs/guides/roll-out-config-changes/#managed-config-test",
+      "managed-config-update": "/docs/guides/roll-out-config-changes/#managed-config-update",
+      "managed-config-why": "/docs/guides/roll-out-config-changes/#managed-config-why"
+    }
+  }
+}

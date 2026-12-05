@@ -1,0 +1,5 @@
+api = 1
+
+[[rule]]
+name = "r"
+packages = ["registry.corp/ocx/companions/c:1"]

@@ -461,6 +461,7 @@ pub async fn persist_managed_config(
         tag: source.tag().map(str::to_string),
         digest: fetched.manifest_digest,
         fetched_at: chrono::Utc::now().to_rfc3339(),
+        payload_digest: Some(ocx_oci::Algorithm::Sha256.hash(config.as_bytes())),
         config,
     };
 
@@ -498,14 +499,50 @@ pub async fn read_managed_config_snapshot(paths: &ManagedConfigPaths) -> Option<
     read_managed_config_snapshot_at(&paths.snapshot_file()).await
 }
 
-/// [`read_managed_config_snapshot`] from the `snapshot.json` path; a missing payload sibling
-/// reads as absent, never as an empty `config`.
-pub async fn read_managed_config_snapshot_at(path: &std::path::Path) -> Option<ManagedConfigSnapshot> {
-    let metadata_bytes = tokio::fs::read(path).await.ok()?;
-    let mut snapshot: ManagedConfigSnapshot = serde_json::from_slice(&metadata_bytes).ok()?;
+/// What the two snapshot files hold.
+pub enum SnapshotRead {
+    /// No `snapshot.json`: nothing was ever fetched here.
+    Absent,
+    /// A `snapshot.json` that does not parse, a missing or unreadable payload, or a payload that does not
+    /// hash to the recorded digest: damage, not absence.
+    Unusable,
+    /// Both files intact.
+    Usable(ManagedConfigSnapshot),
+}
+
+/// Reads the snapshot at the `snapshot.json` path and tells damage from absence.
+pub async fn read_managed_config_snapshot_checked(path: &std::path::Path) -> SnapshotRead {
+    let metadata_bytes = match tokio::fs::read(path).await {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return SnapshotRead::Absent,
+        Err(_) => return SnapshotRead::Unusable,
+    };
+    let Ok(mut snapshot) = serde_json::from_slice::<ManagedConfigSnapshot>(&metadata_bytes) else {
+        return SnapshotRead::Unusable;
+    };
     let payload_path = ManagedConfigPaths::toml_beside_snapshot(path);
-    snapshot.config = tokio::fs::read_to_string(&payload_path).await.ok()?;
-    Some(snapshot)
+    let Ok(payload) = tokio::fs::read(&payload_path).await else {
+        return SnapshotRead::Unusable;
+    };
+    if let Some(recorded) = &snapshot.payload_digest
+        && ocx_oci::Algorithm::Sha256.hash(&payload) != *recorded
+    {
+        return SnapshotRead::Unusable;
+    }
+    let Ok(config) = String::from_utf8(payload) else {
+        return SnapshotRead::Unusable;
+    };
+    snapshot.config = config;
+    SnapshotRead::Usable(snapshot)
+}
+
+/// [`read_managed_config_snapshot`] from the `snapshot.json` path; damage reads as absent here,
+/// never as an empty `config`.
+pub async fn read_managed_config_snapshot_at(path: &std::path::Path) -> Option<ManagedConfigSnapshot> {
+    match read_managed_config_snapshot_checked(path).await {
+        SnapshotRead::Usable(snapshot) => Some(snapshot),
+        SnapshotRead::Absent | SnapshotRead::Unusable => None,
+    }
 }
 
 #[cfg(test)]
@@ -1280,6 +1317,37 @@ mod tests {
             read_managed_config_snapshot_at(&path).await.is_none(),
             "metadata without its payload sibling must read as absent"
         );
+    }
+
+    /// An emptied or rewritten payload no longer hashes to the digest the snapshot recorded: damage, not absence.
+    #[tokio::test]
+    async fn read_snapshot_payload_that_misses_the_recorded_digest_is_unusable() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ManagedConfigPaths::for_ocx_home(dir.path());
+        persist_managed_config(&paths, &identifier(), fetched("[registry]\ndefault = \"x\"\n"))
+            .await
+            .unwrap();
+        let path = paths.snapshot_file();
+        assert!(matches!(
+            read_managed_config_snapshot_checked(&path).await,
+            SnapshotRead::Usable(_)
+        ));
+
+        for damage in ["", "[registry]\ndefault = \"y\"\n"] {
+            std::fs::write(paths.toml_file(), damage).unwrap();
+            assert!(
+                matches!(
+                    read_managed_config_snapshot_checked(&path).await,
+                    SnapshotRead::Unusable
+                ),
+                "payload {damage:?}"
+            );
+        }
+        std::fs::remove_file(&path).unwrap();
+        assert!(matches!(
+            read_managed_config_snapshot_checked(&path).await,
+            SnapshotRead::Absent
+        ));
     }
 
     /// Syntactic-JSON corruption is also treated as absent — pins the existing

@@ -19,20 +19,29 @@ pub fn is_hex(text: &str, len: usize) -> bool {
 }
 
 /// True for a character that can hijack or hide text on an operator's terminal: `Cc` controls plus
-/// the `Cf` characters `char::is_control` misses (bidi controls reorder glyphs, zero-width ones and
-/// the BOM render as nothing, U+2060..U+2064 are invisible joiners/operators).
+/// the `Cf` and separator characters `char::is_control` misses (bidi controls reorder glyphs;
+/// zero-width ones, the soft hyphen, the BOM and tag characters render as nothing; U+2028/2029 break
+/// lines).
 ///
 /// The one predicate behind every terminal sanitizer; each caller picks its own output form.
 pub fn is_terminal_hazard(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
-            '\u{061C}'
+            '\u{00AD}'
+                | '\u{0600}'..='\u{0605}'
+                | '\u{061C}'
+                | '\u{06DD}'
+                | '\u{070F}'
+                | '\u{180E}'
                 | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
+                | '\u{2028}'..='\u{202E}'
                 | '\u{2060}'..='\u{2064}'
-                | '\u{2066}'..='\u{2069}'
+                | '\u{2066}'..='\u{206F}'
                 | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0001}'
+                | '\u{E0020}'..='\u{E007F}'
         )
 }
 

@@ -134,6 +134,7 @@ tasks:
             --page /guides/find-packages/
             --page /guides/lock-and-reproduce/
             --page /guides/manage-config-centrally/
+            --page /guides/roll-out-config-changes/
             --page /guides/run-project-tools/
             --page /guides/run-with-dependencies/
             --page /guides/serve-an-index/

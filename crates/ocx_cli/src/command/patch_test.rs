@@ -26,12 +26,39 @@ use crate::error::UsageError;
 use crate::{conventions, options};
 use ocx_package::metadata::env::apply::reconcile_list_separators;
 
+/// Splits a `NAME=VALUE` fact at the first `=`; the name follows the `[facts]` naming rule.
+fn parse_fact(argument: &str) -> Result<(String, String), String> {
+    match argument.split_once('=') {
+        Some((name, value)) if ocx_config::facts::valid_name(name) => Ok((name.to_string(), value.to_string())),
+        _ => Err(format!(
+            "expected NAME=VALUE with a NAME of lowercase letters, digits and `_` starting with a letter, got '{}'",
+            crate::api::data::sanitize_for_terminal(argument)
+        )),
+    }
+}
+
 /// Arguments for `ocx patch test`.
 #[derive(Args)]
+#[clap(group(clap::ArgGroup::new("patch_input").args(["descriptor", "rules"]).required(true)))]
 pub struct PatchTestArgs {
-    /// Path to the patch descriptor JSON file to compose.
-    #[clap(long = "descriptor", required = true)]
-    descriptor: PathBuf,
+    /// Path to the version 1 patch descriptor JSON file to compose.
+    ///
+    /// Exactly one of `--descriptor` and `--rules` is required.
+    #[clap(long = "descriptor", value_name = "FILE")]
+    descriptor: Option<PathBuf>,
+
+    /// Path to the authored rule document (version 2) to evaluate.
+    ///
+    /// Exactly one of `--descriptor` and `--rules` is required. The report lists how each rule
+    /// applied to the base.
+    #[clap(long = "rules", value_name = "FILE")]
+    rules: Option<PathBuf>,
+
+    /// Fact to evaluate the rules with, as `NAME=VALUE`. Repeatable.
+    ///
+    /// Overrides a fact the configuration declares. Valid with `--rules` only.
+    #[clap(long = "fact", value_name = "NAME=VALUE", value_parser = parse_fact, conflicts_with = "descriptor")]
+    facts: Vec<(String, String)>,
 
     /// Target platform for composing the environment. Defaults to the host
     /// platform.
@@ -65,7 +92,7 @@ pub struct PatchTestArgs {
     /// Overrides the configured `[patches]` tier for this command, so you can
     /// preview a descriptor against a new patch registry without first adding a
     /// `[patches]` config block. Defaults to the configured registry.
-    #[clap(long = "registry", value_name = "HOST/PATH")]
+    #[clap(long = "registry", value_name = "HOST/PATH", conflicts_with = "rules")]
     registry: Option<String>,
 
     /// Path to a Starlark test script to run in the composed environment.
@@ -109,7 +136,7 @@ impl PatchTestArgs {
 fn build_scratch_manager(
     context: &crate::app::Context,
     scratch_root: &std::path::Path,
-    patches: &ocx_config::patch::ResolvedPatchConfig,
+    patches: Option<&ocx_config::patch::ResolvedPatchConfig>,
 ) -> ocx_package_manager::PackageManager {
     use ocx_index::{ChainMode, Index};
 
@@ -135,7 +162,7 @@ fn build_scratch_manager(
     let index = Index::from_chained_with_content_store(local_index, sources, mode, file_structure.blobs.clone());
 
     ocx_package_manager::PackageManager::new(file_structure, index, client, context.default_registry())
-        .with_patches(Some(patches.clone()))
+        .with_patches(patches.cloned())
         // Route the guaranteed-local companion / site-patch lookups
         // (`effective_index_store`) through the SAME index home the reused
         // `local_index` (and thus `pull`) writes to. Without this the manager
@@ -156,8 +183,14 @@ fn build_scratch_manager(
 /// Finally either runs a Starlark script, runs a trailing command, or prints the
 /// composed environment.
 async fn run_patch_test(args: &PatchTestArgs, context: crate::app::Context) -> anyhow::Result<ExitCode> {
-    // ── Step 0: Resolve the effective patch tier (honours --registry). ──
-    let patches = crate::command::patch_common::effective_patches(args.registry.as_deref(), &context)?;
+    // ── Step 0: Resolve the effective patch tier (honours --registry); `--rules` reads no registry tier. ──
+    let patches = match args.rules {
+        Some(_) => None,
+        None => Some(crate::command::patch_common::effective_patches(
+            args.registry.as_deref(),
+            &context,
+        )?),
+    };
 
     let platform = args.platform.clone().unwrap_or_else(ocx_oci::Platform::host_or_any);
     let base_id = args.base.with_domain(context.default_registry())?;
@@ -166,13 +199,26 @@ async fn run_patch_test(args: &PatchTestArgs, context: crate::app::Context) -> a
     let cwd = crate::conventions::current_dir()?;
     let mut env_overrides = args.env.entries(&cwd)?;
 
-    // ── Step 1: Read + validate the descriptor file. ──
-    let descriptor_bytes = tokio::fs::read(&args.descriptor)
-        .await
-        .map_err(|error| ocx_util::error::FileError::new(&args.descriptor, error))
-        .with_context(|| format!("reading descriptor file {}", args.descriptor.display()))?;
-    let descriptor = ocx_package_manager::patch::PatchDescriptor::from_json_bytes(&descriptor_bytes)
-        .with_context(|| format!("validating patch descriptor file {}", args.descriptor.display()))?;
+    // ── Step 1: Read + validate the descriptor file, or the rule document. ──
+    let input = match (&args.descriptor, &args.rules) {
+        (Some(descriptor_path), _) => {
+            let descriptor_bytes = tokio::fs::read(descriptor_path)
+                .await
+                .map_err(|error| ocx_util::error::FileError::new(descriptor_path, error))
+                .with_context(|| format!("reading descriptor file {}", descriptor_path.display()))?;
+            let descriptor = ocx_package_manager::patch::PatchDescriptor::from_json_bytes(&descriptor_bytes)
+                .with_context(|| format!("validating patch descriptor file {}", descriptor_path.display()))?;
+            Input::Descriptor {
+                descriptor,
+                bytes: descriptor_bytes,
+            }
+        }
+        (None, Some(rules_path)) => read_rules(rules_path, &context).await?,
+        // The `patch_input` group makes this unreachable at parse time.
+        (None, None) => {
+            return Err(UsageError::new("exactly one of --descriptor and --rules is required").into());
+        }
+    };
 
     // ── Step 2: Provision a scratch FileStructure (tempdir). ──
     let temp_root = context.file_structure().temp.patch_test_root();
@@ -185,7 +231,11 @@ async fn run_patch_test(args: &PatchTestArgs, context: crate::app::Context) -> a
         .map_err(|e| ocx_util::error::FileError::new(&temp_root, e))?;
     let scratch_root = scratch.path().to_path_buf();
 
-    let manager = build_scratch_manager(&context, &scratch_root, &patches);
+    let mut manager = build_scratch_manager(&context, &scratch_root, patches.as_ref());
+    if matches!(input, Input::Rules { .. }) {
+        // The host's facts and trust view ride along; the rule set itself is preloaded, never read from a pin.
+        manager = manager.with_patch_v2(context.manager().patch_v2().cloned());
+    }
 
     // ── Step 3: Materialize the base into the scratch store. ──
     //
@@ -204,25 +254,52 @@ async fn run_patch_test(args: &PatchTestArgs, context: crate::app::Context) -> a
     // store so the compose step finds them. Companions named for BASE-ID come from
     // a local archive (`--companion-archive`) when supplied, else are pulled from
     // the registry. Required companions fail closed via the compose step. ──
-    let companions = descriptor.collect_companions(&base_id, patches.required);
-    materialize_companions(&context, &manager, &companions, &args.companion_archives, &platform).await?;
+    let companions = match &input {
+        Input::Descriptor { descriptor, .. } => {
+            let required = patches.as_ref().is_some_and(|patches| patches.required);
+            descriptor.collect_companions(&base_id, required)
+        }
+        // Optional for every rule: whether the rule matches is not known yet, and a companion that a
+        // matched rule needs but cannot get fails the compose step, as in production.
+        Input::Rules { rule_set, .. } => ocx_package_manager::patch::rule_set::named_companions(rule_set)
+            .into_iter()
+            .map(|identifier| ocx_package_manager::patch::CompanionEntry {
+                identifier,
+                required: false,
+                rule_match: String::new(),
+            })
+            .collect(),
+    };
+    let rule_set = match &input {
+        Input::Rules { rule_set, .. } => Some(rule_set),
+        Input::Descriptor { .. } => None,
+    };
+    materialize_companions(
+        &context,
+        &manager,
+        &companions,
+        rule_set,
+        &args.companion_archives,
+        &platform,
+    )
+    .await?;
 
     // ── Step 5: Seed the local descriptor and compose the overlay onto the base. ──
     //
     // The overrides are cloned rather than moved: they are ALSO the forwarded
     // slice in step 6, and a handful of entries is cheaper than the machinery to
     // hand them back out of the composition.
-    let mut composition = manager
-        .seed_and_compose_patch_test(
-            &base_arc,
-            &descriptor_bytes,
-            &patches,
-            args.self_view,
-            env_overrides.clone(),
-            &platform,
-        )
-        .await
-        .map_err(|kind| ocx_package_manager::Error::package(base_id.clone(), kind))?;
+    let mut composition = compose(
+        &manager,
+        &input,
+        &base_arc,
+        args,
+        patches.as_ref(),
+        env_overrides.clone(),
+        &platform,
+    )
+    .await
+    .map_err(|kind| ocx_package_manager::Error::package(base_id.clone(), kind))?;
 
     // `composition.entries` and `env_overrides` are disjoint `Vec`s holding
     // independent copies of the `--env` overrides (mirrors exec.rs /
@@ -325,32 +402,149 @@ async fn run_patch_test(args: &PatchTestArgs, context: crate::app::Context) -> a
         // the maintainer can trace every patched var. An `--env` override sits
         // PAST the overlay and is nobody's companion contribution, so the
         // bound-checked accessor reports it unattributed.
-        let companion_strings: Vec<String> = composition.matched_companions.iter().map(ToString::to_string).collect();
-        let overlay = composition.overlay();
         let entries: Vec<crate::api::data::patch_test::PatchTestEntry> = composition
             .entries
             .iter()
-            .enumerate()
-            .map(|(i, entry)| {
-                let source = overlay
-                    .provenance_for(i)
-                    .map(|provenance| ocx_package::report::EntrySource::Patch {
-                        rule: provenance.rule_match.clone(),
-                        companion: provenance.companion.to_string(),
-                    });
-                crate::api::data::patch_test::PatchTestEntry {
-                    key: entry.key.clone(),
-                    value: entry.value.clone(),
-                    kind: entry.kind,
-                    separator: entry.separator.clone(),
-                    source,
-                }
+            .zip(composition.sources)
+            .map(|(entry, source)| crate::api::data::patch_test::PatchTestEntry {
+                key: entry.key.clone(),
+                value: entry.value.clone(),
+                kind: entry.kind,
+                separator: entry.separator.clone(),
+                source,
             })
             .collect();
-        let report =
-            crate::api::data::patch_test::PatchTestReport::new(base_id.to_string(), companion_strings, entries);
+        let mut report = crate::api::data::patch_test::PatchTestReport::new(
+            base_id.to_string(),
+            composition.matched_companions,
+            entries,
+        );
+        report.rules = composition.rules;
+        report.unannotated = composition.unannotated;
         context.api().report(&report)?;
         Ok(ExitCode::SUCCESS)
+    }
+}
+
+/// What `ocx patch test` composes: a version 1 descriptor, or a version 2 rule document.
+enum Input {
+    Descriptor {
+        descriptor: ocx_package_manager::patch::PatchDescriptor,
+        bytes: Vec<u8>,
+    },
+    Rules {
+        /// The document in published form (scripts inlined), as the evaluator reads it.
+        published: Vec<u8>,
+        rule_set: ocx_package_manager::patch::rule_set::RuleSet,
+    },
+}
+
+/// A composition in the shape the three output branches share, whichever input produced it.
+struct Composed {
+    entries: Vec<ocx_package::metadata::env::entry::Entry>,
+    /// Aligned with `entries`: the rule and companion behind an overlay entry, `None` for the rest.
+    sources: Vec<Option<ocx_package::report::EntrySource>>,
+    matched_companions: Vec<String>,
+    rules: Vec<crate::api::data::patch_why::RuleOut>,
+    unannotated: Vec<String>,
+}
+
+/// Reads and validates a rule document; its lints are warned about, never fatal.
+async fn read_rules(path: &std::path::Path, context: &crate::app::Context) -> anyhow::Result<Input> {
+    use ocx_package_manager::patch::rule_set::{SUPPORTED_API, publish, read_published};
+
+    let authored = tokio::fs::read(path)
+        .await
+        .map_err(|error| ocx_util::error::FileError::new(path, error))
+        .with_context(|| format!("reading rule document {}", path.display()))?;
+    // A bare file name has an empty parent; scripts then resolve against the working directory.
+    let base_dir = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let (published, lints) =
+        publish(&authored, &base_dir).with_context(|| format!("validating rule document {}", path.display()))?;
+    for lint in lints {
+        context.ui().warn(lint.message);
+    }
+    let rule_set = read_published(&published, SUPPORTED_API)?;
+    Ok(Input::Rules { published, rule_set })
+}
+
+/// Composes `input` onto `base`: the descriptor is seeded as the global descriptor, the rule document is
+/// evaluated in memory. Neither writes a registry.
+async fn compose(
+    manager: &ocx_package_manager::PackageManager,
+    input: &Input,
+    base: &Arc<ocx_package::install_info::InstallInfo>,
+    args: &PatchTestArgs,
+    patches: Option<&ocx_config::patch::ResolvedPatchConfig>,
+    env_overrides: Vec<ocx_package::metadata::env::entry::Entry>,
+    platform: &ocx_oci::Platform,
+) -> Result<Composed, ocx_package_manager::error::PackageErrorKind> {
+    use ocx_package::report::EntrySource;
+
+    match (input, patches) {
+        (Input::Descriptor { bytes, .. }, Some(patches)) => {
+            let composition = manager
+                .seed_and_compose_patch_test(base, bytes, patches, args.self_view, env_overrides, platform)
+                .await?;
+            let overlay = composition.overlay();
+            let sources = (0..composition.entries.len())
+                .map(|index| {
+                    overlay.provenance_for(index).map(|provenance| EntrySource::Patch {
+                        rule: provenance.rule_match.clone(),
+                        companion: provenance.companion.to_string(),
+                    })
+                })
+                .collect();
+            Ok(Composed {
+                sources,
+                matched_companions: composition.matched_companions.iter().map(ToString::to_string).collect(),
+                entries: composition.entries,
+                rules: Vec::new(),
+                unannotated: Vec::new(),
+            })
+        }
+        (Input::Rules { published, rule_set }, _) => {
+            let facts = args.facts.iter().cloned().collect();
+            let composition = manager
+                .compose_rules_test(base, published, facts, args.self_view, env_overrides, platform)
+                .await?;
+            let sources = (0..composition.entries.len())
+                .map(|index| {
+                    index
+                        .checked_sub(composition.patch_start)
+                        .and_then(|offset| composition.provenance.get(offset))
+                        .map(|provenance| EntrySource::Patch {
+                            rule: provenance.rule_match.clone(),
+                            companion: provenance.companion.to_string(),
+                        })
+                })
+                .collect();
+            let rules = composition
+                .rules
+                .iter()
+                .filter_map(|report| {
+                    let rule = rule_set.rules.iter().find(|rule| rule.name == report.rule)?;
+                    Some(crate::api::data::patch_why::RuleOut::from_evaluation(
+                        &rule.name,
+                        rule.mode,
+                        &rule.packages,
+                        &report.outcome,
+                    ))
+                })
+                .collect();
+            Ok(Composed {
+                sources,
+                matched_companions: composition.matched_companions.iter().map(ToString::to_string).collect(),
+                entries: composition.entries,
+                rules,
+                unannotated: composition.unannotated.iter().map(ToString::to_string).collect(),
+            })
+        }
+        // `--descriptor` always resolves a patch tier in step 0.
+        (Input::Descriptor { .. }, None) => unreachable!("a descriptor input always carries a patch tier"),
     }
 }
 
@@ -373,6 +567,7 @@ async fn materialize_companions(
     context: &crate::app::Context,
     manager: &ocx_package_manager::PackageManager,
     companions: &[ocx_package_manager::patch::CompanionEntry],
+    rule_set: Option<&ocx_package_manager::patch::rule_set::RuleSet>,
     companion_archives: &[PathBuf],
     platform: &ocx_oci::Platform,
 ) -> anyhow::Result<()> {
@@ -407,7 +602,8 @@ async fn materialize_companions(
         // An archive the descriptor does not name — or names under a different
         // tag — can never satisfy a companion, and the skip below would hide
         // that. Refuse before touching the store.
-        cross_check_companion_archive(archive, &identifier, companions)?;
+        let source = if rule_set.is_some() { "rule set" } else { "descriptor" };
+        cross_check_companion_archive(archive, &identifier, companions, source)?;
         let info = ocx_package::info::Info {
             metadata: metadata.into(),
             platform: platform.clone(),
@@ -451,8 +647,20 @@ async fn materialize_companions(
         match pull_result {
             Ok(_) => {}
             Err(error) if !companion.required => {
+                // Whether a rule matches this base is not known yet, so the pull cannot fail here;
+                // the compose step fails if a stricter rule that names it matches.
+                let strict = rule_set.map(|set| strict_rules_naming(set, &companion.identifier));
+                let note = match strict.as_deref() {
+                    Some(names) if !names.is_empty() => {
+                        format!(
+                            "; the test fails if a rule that requires it matches this base: {}",
+                            names.join(", ")
+                        )
+                    }
+                    _ => String::new(),
+                };
                 context.ui().warn(format!(
-                    "skipping optional companion '{}' that could not be resolved: {error:#}",
+                    "skipping companion '{}' that could not be resolved: {error:#}{note}",
                     companion.identifier
                 ));
             }
@@ -464,6 +672,19 @@ async fn materialize_companions(
         }
     }
     Ok(())
+}
+
+/// Names of the rules that name `companion` and demand it (`required` or `strict`), in document order.
+fn strict_rules_naming(
+    set: &ocx_package_manager::patch::rule_set::RuleSet,
+    companion: &ocx_oci::PackageRef,
+) -> Vec<String> {
+    use ocx_package_manager::patch::rule_set::Mode;
+    set.rules
+        .iter()
+        .filter(|rule| rule.mode > Mode::Optional && rule.packages.contains(companion))
+        .map(|rule| rule.name.clone())
+        .collect()
 }
 
 /// Refuse a `--companion-archive` whose sidecar identifier is not exactly one
@@ -479,6 +700,7 @@ fn cross_check_companion_archive(
     archive: &std::path::Path,
     identifier: &ocx_oci::PackageRef,
     companions: &[ocx_package_manager::patch::CompanionEntry],
+    source: &str,
 ) -> anyhow::Result<()> {
     let exact_match = companions.iter().any(|entry| {
         entry.identifier.registry() == identifier.registry()
@@ -489,9 +711,9 @@ fn cross_check_companion_archive(
         return Ok(());
     }
     Err(anyhow::Error::from(UsageError::new(format!(
-        "companion archive {} declares identifier '{identifier}', which is not a companion the descriptor names for this base; {}",
+        "companion archive {} declares identifier '{identifier}', which is not a companion the {source} names for this base; {}",
         archive.display(),
-        nearest_companion_hint(identifier, companions)
+        nearest_companion_hint(identifier, companions, source)
     ))))
 }
 
@@ -500,26 +722,27 @@ fn cross_check_companion_archive(
 fn nearest_companion_hint(
     identifier: &ocx_oci::PackageRef,
     companions: &[ocx_package_manager::patch::CompanionEntry],
+    source: &str,
 ) -> String {
     let same_repository = companions.iter().find(|entry| {
         entry.identifier.registry() == identifier.registry() && entry.identifier.repository() == identifier.repository()
     });
     if let Some(entry) = same_repository {
-        return format!("the descriptor names '{}', differing in tag", entry.identifier);
+        return format!("the {source} names '{}', differing in tag", entry.identifier);
     }
     if let Some(entry) = companions
         .iter()
         .find(|entry| entry.identifier.registry() == identifier.registry())
     {
-        return format!("the descriptor names '{}', differing in repository", entry.identifier);
+        return format!("the {source} names '{}', differing in repository", entry.identifier);
     }
     match companions.first() {
         Some(entry) => format!(
-            "the descriptor names '{}', differing in registry (all entries for this base: {})",
+            "the {source} names '{}', differing in registry (all entries for this base: {})",
             entry.identifier,
             listed_companions(companions)
         ),
-        None => "the descriptor names no companion for this base".to_string(),
+        None => format!("the {source} names no companion for this base"),
     }
 }
 
@@ -586,6 +809,30 @@ fn metadata_identifier_or_error(metadata_path: &std::path::Path, metadata_bytes:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strict_rules_naming_lists_only_demanding_rules_that_name_the_companion() {
+        use ocx_package_manager::patch::rule_set::{Mode, Rule, RuleSet};
+        let companion = ocx_oci::PackageRef::parse("registry.corp/c/a:1").unwrap();
+        let other = ocx_oci::PackageRef::parse("registry.corp/c/b:1").unwrap();
+        let rule = |name: &str, mode, packages: &[&ocx_oci::PackageRef]| Rule {
+            name: name.to_owned(),
+            mode,
+            packages: packages.iter().map(|p| (*p).clone()).collect(),
+            when: Vec::new(),
+            unless: Vec::new(),
+        };
+        let set = RuleSet {
+            api: 1,
+            rules: vec![
+                rule("soft", Mode::Optional, &[&companion]),
+                rule("hard", Mode::Required, &[&companion]),
+                rule("elsewhere", Mode::Strict, &[&other]),
+                rule("strictest", Mode::Strict, &[&companion]),
+            ],
+        };
+        assert_eq!(strict_rules_naming(&set, &companion), vec!["hard", "strictest"]);
+    }
 
     /// A malformed companion metadata file is the operator's typo, not an ocx
     /// bug — so it must never reach the envelope as exit 1 `internal`.
@@ -667,7 +914,7 @@ mod tests {
         let Some(crate::command::Command::Patch(crate::command::patch::PatchGroup::Test(args))) = cli.command else {
             panic!("expected Patch(Test(..)) subcommand");
         };
-        assert_eq!(args.descriptor, PathBuf::from("p.json"));
+        assert_eq!(args.descriptor, Some(PathBuf::from("p.json")));
     }
 
     /// `--registry` overrides the target patch registry and threads through to
@@ -723,5 +970,37 @@ mod tests {
             "cmake:1.0",
         ])
         .expect("--companion-archive must still parse unchanged");
+    }
+
+    /// `--descriptor` (version 1) and `--rules` (version 2) are one required, mutually exclusive group.
+    #[test]
+    fn patch_test_descriptor_and_rules_are_one_required_group() {
+        use clap::Parser as _;
+        let parse = |extra: &[&str]| {
+            let mut words = vec!["ocx", "patch", "test"];
+            words.extend_from_slice(extra);
+            words.push("cmake:1.0");
+            crate::app::Cli::try_parse_from(words)
+        };
+        assert!(parse(&[]).is_err(), "neither flag is a usage error");
+        assert!(
+            parse(&["--descriptor", "d.json", "--rules", "r.toml"]).is_err(),
+            "both flags are a usage error"
+        );
+        assert!(parse(&["--descriptor", "d.json"]).is_ok());
+        assert!(parse(&["--rules", "r.toml"]).is_ok());
+        assert!(
+            parse(&["--descriptor", "d.json", "--fact", "A=b"]).is_err(),
+            "`--fact` belongs to `--rules`"
+        );
+    }
+
+    #[test]
+    fn parse_fact_applies_the_config_fact_name_rule() {
+        assert_eq!(parse_fact("site=lab"), Ok(("site".to_owned(), "lab".to_owned())));
+        for bad in ["BAD NAME=1", "x\x1b[31m=1", "=1", "noequals", "1a=b"] {
+            assert!(parse_fact(bad).is_err(), "{bad:?} must be refused");
+        }
+        assert!(!parse_fact("x\x1b[31m=1").unwrap_err().contains('\x1b'));
     }
 }

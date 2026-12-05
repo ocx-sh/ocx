@@ -1461,6 +1461,129 @@
           {
             "path": [
               "config",
+              "upgrade"
+            ],
+            "version": 1,
+            "summary": "Move this host to the successor its configuration names",
+            "hidden": false,
+            "external_subcommands": false,
+            "output": [
+              {
+                "type": "report",
+                "root": "ConfigUpgradeReport"
+              }
+            ],
+            "args": [
+              {
+                "id": "check",
+                "long": "check",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [],
+                "conflicts": [
+                  "revert"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Report the offered successor without moving"
+              },
+              {
+                "id": "revert",
+                "long": "revert",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [],
+                "conflicts": [
+                  "check"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Forget the recorded move and return to the previous configuration"
+              }
+            ],
+            "groups": [],
+            "commands": []
+          },
+          {
+            "path": [
+              "config",
+              "why"
+            ],
+            "version": 1,
+            "summary": "Explain where the configuration comes from and which layer decided each key",
+            "hidden": false,
+            "external_subcommands": false,
+            "output": [
+              {
+                "type": "report",
+                "root": "ConfigWhyReport"
+              }
+            ],
+            "args": [
+              {
+                "id": "key",
+                "position": 1,
+                "value": {
+                  "type": "string"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Dotted configuration key to explain (e.g. `registry.default`)"
+              }
+            ],
+            "groups": [],
+            "commands": []
+          },
+          {
+            "path": [
+              "config",
               "test"
             ],
             "version": 1,
@@ -1474,6 +1597,33 @@
               }
             ],
             "args": [
+              {
+                "id": "legacy_package",
+                "long": "legacy-package",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Check the file as the older package payload instead of a `config.v2` document"
+              },
               {
                 "id": "config",
                 "position": 1,
@@ -1508,8 +1658,8 @@
               "config",
               "push"
             ],
-            "version": 1,
-            "summary": "Publish a config file as a managed-config package",
+            "version": 2,
+            "summary": "Publish a config file as a `config.v2` document",
             "hidden": false,
             "external_subcommands": false,
             "output": [
@@ -1573,6 +1723,367 @@
                 "help": "Update rolling variant tags derived from the version tag"
               },
               {
+                "id": "legacy_package",
+                "long": "legacy-package",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Publish the older package form instead of a `config.v2` document"
+              },
+              {
+                "id": "deny_notices",
+                "long": "deny-notices",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Fail the push when it would print a notice about the chain"
+              },
+              {
+                "id": "sign",
+                "long": "sign",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Sign the pushed document before any tag is written"
+              },
+              {
+                "id": "fulcio_url",
+                "long": "fulcio-url",
+                "value": {
+                  "type": "string"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [
+                  "key"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Fulcio CA endpoint (the keyless certificate issuer)"
+              },
+              {
+                "id": "rekor_url",
+                "long": "rekor-url",
+                "value": {
+                  "type": "string"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Rekor transparency-log endpoint"
+              },
+              {
+                "id": "identity_token_file",
+                "long": "identity-token-file",
+                "value": {
+                  "type": "path"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [
+                  "identity_token_stdin",
+                  "key"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Read the OIDC identity token from this file (highest precedence)"
+              },
+              {
+                "id": "identity_token_stdin",
+                "long": "identity-token-stdin",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [
+                  "identity_token_file",
+                  "key"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": true,
+                "help": "Read the OIDC identity token from stdin (second precedence)"
+              },
+              {
+                "id": "no_tty",
+                "long": "no-tty",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [
+                  "key"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Suppress the interactive browser OAuth fallback (CI / headless)"
+              },
+              {
+                "id": "signature_format",
+                "long": "signature-format",
+                "value": {
+                  "type": "choice",
+                  "choices": [
+                    {
+                      "value": "bundle",
+                      "hidden": false
+                    },
+                    {
+                      "value": "simplesigning",
+                      "hidden": false
+                    },
+                    {
+                      "value": "both",
+                      "hidden": false
+                    }
+                  ]
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64)"
+              },
+              {
+                "id": "key",
+                "long": "key",
+                "value": {
+                  "type": "string"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [
+                  "fulcio_url",
+                  "identity_token_file",
+                  "identity_token_stdin",
+                  "no_tty"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Sign or verify with a key pair instead of keyless Sigstore"
+              },
+              {
+                "id": "rekor_upload",
+                "long": "rekor-upload",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Record the signature in the Rekor transparency log"
+              },
+              {
+                "id": "no_rekor_upload",
+                "long": "no-rekor-upload",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Skip the Rekor entry"
+              },
+              {
                 "id": "platform",
                 "long": "platform",
                 "short": "p",
@@ -1587,10 +2098,10 @@
                 },
                 "global": false,
                 "hidden": false,
-                "default": [
-                  "any"
+                "default": [],
+                "requires": [
+                  "legacy_package"
                 ],
-                "requires": [],
                 "conflicts": [],
                 "overrides": [],
                 "require_equals": false,
@@ -8383,7 +8894,7 @@
               "package",
               "push"
             ],
-            "version": 2,
+            "version": 3,
             "summary": "Publish a package's layers and metadata to a registry",
             "hidden": false,
             "external_subcommands": false,
@@ -8570,7 +9081,34 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Record an OCI annotation on the published image index. Repeatable"
+                "help": "Record an OCI annotation on the platform manifests and the index. Repeatable"
+              },
+              {
+                "id": "no_default_annotations",
+                "long": "no-default-annotations",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Skip the annotations a push writes on the platform manifest by default"
               },
               {
                 "id": "ci_annotations",
@@ -11904,12 +12442,16 @@
               "sync"
             ],
             "version": 1,
-            "summary": "Refresh patch descriptors and companion packages from the registry",
+            "summary": "Pin patch rule sets from the registry; refresh older descriptors",
             "hidden": false,
             "external_subcommands": false,
             "output": [
               {
                 "type": "report",
+                "root": "PatchSyncReport"
+              },
+              {
+                "type": "report_then_fail",
                 "root": "PatchSyncReport"
               }
             ],
@@ -12075,10 +12617,415 @@
           {
             "path": [
               "patch",
-              "test"
+              "push"
             ],
             "version": 1,
-            "summary": "Compose a patch descriptor onto a base locally, without publishing",
+            "summary": "Publish a patch rule document to the patch registry",
+            "hidden": false,
+            "external_subcommands": false,
+            "output": [
+              {
+                "type": "report",
+                "root": "PushReport"
+              }
+            ],
+            "args": [
+              {
+                "id": "identifier",
+                "long": "identifier",
+                "short": "i",
+                "value": {
+                  "type": "identifier"
+                },
+                "required": true,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Identifier under which the rule document is published (e.g. `corp/patches/java:1.2.0`)"
+              },
+              {
+                "id": "cascade",
+                "long": "cascade",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Update rolling tags derived from the version tag"
+              },
+              {
+                "id": "sign",
+                "long": "sign",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Sign the pushed document before any tag is written"
+              },
+              {
+                "id": "fulcio_url",
+                "long": "fulcio-url",
+                "value": {
+                  "type": "string"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [
+                  "key"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Fulcio CA endpoint (the keyless certificate issuer)"
+              },
+              {
+                "id": "rekor_url",
+                "long": "rekor-url",
+                "value": {
+                  "type": "string"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Rekor transparency-log endpoint"
+              },
+              {
+                "id": "identity_token_file",
+                "long": "identity-token-file",
+                "value": {
+                  "type": "path"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [
+                  "identity_token_stdin",
+                  "key"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Read the OIDC identity token from this file (highest precedence)"
+              },
+              {
+                "id": "identity_token_stdin",
+                "long": "identity-token-stdin",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [
+                  "identity_token_file",
+                  "key"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": true,
+                "help": "Read the OIDC identity token from stdin (second precedence)"
+              },
+              {
+                "id": "no_tty",
+                "long": "no-tty",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [
+                  "key"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Suppress the interactive browser OAuth fallback (CI / headless)"
+              },
+              {
+                "id": "signature_format",
+                "long": "signature-format",
+                "value": {
+                  "type": "choice",
+                  "choices": [
+                    {
+                      "value": "bundle",
+                      "hidden": false
+                    },
+                    {
+                      "value": "simplesigning",
+                      "hidden": false
+                    },
+                    {
+                      "value": "both",
+                      "hidden": false
+                    }
+                  ]
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64)"
+              },
+              {
+                "id": "key",
+                "long": "key",
+                "value": {
+                  "type": "string"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [
+                  "fulcio_url",
+                  "identity_token_file",
+                  "identity_token_stdin",
+                  "no_tty"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Sign or verify with a key pair instead of keyless Sigstore"
+              },
+              {
+                "id": "rekor_upload",
+                "long": "rekor-upload",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Record the signature in the Rekor transparency log"
+              },
+              {
+                "id": "no_rekor_upload",
+                "long": "no-rekor-upload",
+                "value": {
+                  "type": "switch"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 0,
+                  "max": 0
+                },
+                "global": false,
+                "hidden": false,
+                "default": [
+                  "false"
+                ],
+                "requires": [
+                  "sign"
+                ],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Skip the Rekor entry"
+              },
+              {
+                "id": "file",
+                "position": 1,
+                "value": {
+                  "type": "path"
+                },
+                "required": true,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "The authored rule document to publish"
+              }
+            ],
+            "groups": [],
+            "commands": []
+          },
+          {
+            "path": [
+              "patch",
+              "test"
+            ],
+            "version": 2,
+            "summary": "Compose a patch rule document onto a base locally, without publishing",
             "hidden": false,
             "external_subcommands": false,
             "output": [
@@ -12105,8 +13052,10 @@
                 "value": {
                   "type": "path"
                 },
-                "required": true,
-                "required_unless": [],
+                "required": false,
+                "required_unless": [
+                  "rules"
+                ],
                 "num_args": {
                   "min": 1,
                   "max": 1
@@ -12115,14 +13064,75 @@
                 "hidden": false,
                 "default": [],
                 "requires": [],
-                "conflicts": [],
+                "conflicts": [
+                  "facts",
+                  "rules"
+                ],
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": false,
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Path to the patch descriptor JSON file to compose"
+                "help": "Path to the version 1 patch descriptor JSON file to compose"
+              },
+              {
+                "id": "rules",
+                "long": "rules",
+                "value": {
+                  "type": "path"
+                },
+                "required": false,
+                "required_unless": [
+                  "descriptor"
+                ],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [],
+                "conflicts": [
+                  "descriptor",
+                  "registry"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Path to the authored rule document (version 2) to evaluate"
+              },
+              {
+                "id": "facts",
+                "long": "fact",
+                "value": {
+                  "type": "string"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "repeatable": true,
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [],
+                "conflicts": [
+                  "descriptor"
+                ],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Fact to evaluate the rules with, as `NAME=VALUE`. Repeatable"
               },
               {
                 "id": "platform",
@@ -12244,7 +13254,9 @@
                 "hidden": false,
                 "default": [],
                 "requires": [],
-                "conflicts": [],
+                "conflicts": [
+                  "rules"
+                ],
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": false,
@@ -12392,7 +13404,17 @@
                 "help": "Command to run in the composed environment, after `--`. Mutually exclusive with `--script`. When neither is given, the composed environment is printed"
               }
             ],
-            "groups": [],
+            "groups": [
+              {
+                "id": "patch_input",
+                "args": [
+                  "descriptor",
+                  "rules"
+                ],
+                "required": true,
+                "multiple": false
+              }
+            ],
             "commands": []
           },
           {
@@ -12401,7 +13423,7 @@
               "why"
             ],
             "version": 1,
-            "summary": "Show which companion contributes each patched env var to a base, and by which descriptor rule",
+            "summary": "Show which companion contributes each patched env var to a base, and by which rule",
             "hidden": false,
             "external_subcommands": false,
             "output": [

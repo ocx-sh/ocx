@@ -510,7 +510,7 @@ ocx package push [OPTIONS] [LAYERS]...
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--annotation` | `KEY=VALUE` | Record an OCI annotation on the published image index. Repeatable |
+| `--annotation` | `KEY=VALUE` | Record an OCI annotation on the platform manifests and the index. Repeatable |
 | `--build-timestamp` | `datetime\|date\|none` | Append a UTC build-metadata segment to the published tag, which must be `X.Y.Z` (variant or pre-release allowed) with no build metadata yet |
 | `--cascade` |  | Will cascade rolling releases, ie. pushing 1.2.3 will also update 1.2, 1, etc |
 | `--ci-annotations` | `github (github-actions)\|gitlab (gitlab-ci)` | Stamp OCI annotations from the CI environment |
@@ -520,6 +520,7 @@ ocx package push [OPTIONS] [LAYERS]...
 | `--keep-tag` |  | Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default) |
 | `--key` | `REF` | Sign or verify with a key pair instead of keyless Sigstore |
 | `--metadata`, `-m` | `METADATA` | Path to the package metadata JSON file. Defaults to a sibling of the first file layer (e.g. `pkg.tar.gz` -> `pkg-metadata.json`). Required when no file layers are provided |
+| `--no-default-annotations` |  | Skip the annotations a push writes on the platform manifest by default |
 | `--no-keep-tag` |  | Skip the keep tag |
 | `--no-rekor-upload` |  | Skip the Rekor entry |
 | `--platform`, `-p` | `PLATFORM` | Target platform (e.g. `linux/amd64`, or `any` for platform-agnostic content) |

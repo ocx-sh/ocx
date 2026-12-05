@@ -267,7 +267,15 @@ impl PackageManager {
 
         // Snapshot pins too: compose resolves snapshot-first, so a record-only root set
         // collects what a frozen build still reads.
-        let garbage_collector = GarbageCollector::for_site(self, &host_platform, &project_roots).await?;
+        let Some(garbage_collector) = GarbageCollector::for_site(self, &host_platform, &project_roots).await? else {
+            let temp = clean_temp(self.file_structure(), dry_run).await?;
+            return Ok(CleanResult {
+                objects: Vec::new(),
+                temp,
+                consent: Vec::new(),
+                launchers: Vec::new(),
+            });
+        };
 
         let targets = garbage_collector.unreachable_objects();
         let attribution = garbage_collector.roots_attribution();
@@ -804,7 +812,7 @@ mod tests {
     // The `declaration_hash` value is not validated on load — only
     // `declaration_hash_version` is checked. `repository` is the bare
     // registry/repo coordinate; each `[tool.platforms]` entry is a leaf
-    // digest keyed by the canonical grammar `Platform` string (D2).
+    // digest keyed by the canonical grammar `Platform` string.
     //
     // Registry must contain `.` or `:` or be "localhost" to be parsed as an
     // explicit registry (see `ocx_oci::package_ref::has_explicit_registry`).
@@ -1021,7 +1029,7 @@ repository = "localhost:5000/shfmt"
     /// `$OCX_HOME/ocx.lock` as a GC root even when there are no entries in
     /// the `$OCX_HOME/projects/` symlink ledger.
     ///
-    /// Contract from `adr_global_toolchain_tier.md` D5 (amended 2026-05-19):
+    /// Contract from `adr_global_toolchain_tier.md` (amended 2026-05-19):
     /// the global lock is an **implicit** GC root; it must never be reaped
     /// even when no project is registered.
     #[tokio::test]
@@ -2156,5 +2164,169 @@ repository = "localhost:5000/shfmt"
             assert_eq!(cleaned.guarded_directory, rendered.guarded_directory);
             assert_eq!(cleaned.discriminator, rendered.discriminator);
         }
+    }
+}
+
+/// GC roots of the rule-set world (`adr_patch_config_v2.md` § 7.12.4).
+#[cfg(test)]
+mod rule_set_root_tests {
+    use tempfile::TempDir;
+
+    use ocx_oci::PackageRef;
+    use ocx_oci::client::test_transport::StubTransportData;
+
+    use super::super::patch_discovery::v2_fixtures::{
+        companion, companion_pinned, publish_remote, rule, rule_set_repo, stub_manager, v2,
+    };
+    use super::super::patch_sync::SyncRequest;
+
+    struct Synced {
+        _dir: TempDir,
+        manager: crate::PackageManager,
+        blobs: Vec<std::path::PathBuf>,
+        companion_dir: std::path::PathBuf,
+    }
+
+    /// A home whose one rule set (naming one installed companion) was synced, then configured away.
+    async fn synced() -> Synced {
+        let data = StubTransportData::new();
+        let dir = TempDir::new().unwrap();
+        let manager = stub_manager(&dir, &data);
+        let companion_ref = companion(&manager, "ca-bundle", "CA_BUNDLE", "/etc/ca.crt");
+        let source = format!("{}:1", rule_set_repo("org"));
+        let digest = publish_remote(
+            &data,
+            &PackageRef::parse(&source).unwrap(),
+            &format!("api = 1\n{}", rule("ca", &companion_ref, "*/temurin")),
+        );
+        let manager = manager.with_patch_v2(Some(v2(vec![source])));
+        manager.sync(&SyncRequest::default()).await.unwrap();
+        // The cleaning invocation's configuration names nothing: no version 1 registry, no rule source.
+        let manager = manager.with_patch_v2(None);
+
+        let blobs_store = &manager.file_structure().blobs;
+        let registry = rule_set_repo("org").registry().to_owned();
+        let manifest_bytes = blobs_store.read_blob(&registry, &digest).await.unwrap().unwrap();
+        let manifest: ocx_oci::ImageManifest = serde_json::from_slice(&manifest_bytes).unwrap();
+        let config = ocx_oci::Digest::try_from(manifest.config.digest.as_str()).unwrap();
+        // The collector keys objects by canonical path; a symlinked or 8.3-named tempdir spells them otherwise.
+        let blobs = vec![
+            dunce::canonicalize(blobs_store.path(&registry, &digest)).unwrap(),
+            dunce::canonicalize(blobs_store.path(&registry, &config)).unwrap(),
+        ];
+        let companion_dir =
+            dunce::canonicalize(manager.file_structure().packages.path(&companion_pinned("ca-bundle"))).unwrap();
+        Synced {
+            _dir: dir,
+            manager,
+            blobs,
+            companion_dir,
+        }
+    }
+
+    fn listed(result: &super::CleanResult, path: &std::path::Path) -> bool {
+        result.objects.iter().any(|object| object.path == path)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clean_roots_named_companions_without_running_matchers() {
+        let home = synced().await;
+        let kept = home.manager.clean(true, false).await.unwrap();
+        for blob in &home.blobs {
+            assert!(!listed(&kept, blob), "a rooted rule set keeps {}", blob.display());
+        }
+        assert!(
+            !listed(&kept, &home.companion_dir),
+            "a companion a rooted rule set names stays: {:?}",
+            kept.objects.iter().map(|o| &o.path).collect::<Vec<_>>()
+        );
+
+        // Control: the same home with the pin gone collects all three, so the keeps above were the roots.
+        std::fs::remove_dir_all(home.manager.file_structure().patch_rule_set_pins_root()).unwrap();
+        let collected = home.manager.clean(true, false).await.unwrap();
+        for blob in &home.blobs {
+            assert!(
+                listed(&collected, blob),
+                "{} is unrooted without its pin",
+                blob.display()
+            );
+        }
+        assert!(
+            listed(&collected, &home.companion_dir),
+            "the companion is unrooted without the rule set"
+        );
+    }
+
+    /// `purge` shares `clean`'s root set: a companion only a pinned rule set names is held, not deleted.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn purge_keeps_a_companion_only_a_pinned_rule_set_names() {
+        let home = synced().await;
+        let companion = dunce::canonicalize(&home.companion_dir).unwrap();
+        let kept = super::super::purge::purge_unrooted_paths(&home.manager, std::slice::from_ref(&companion))
+            .await
+            .unwrap()
+            .expect("the root set is readable");
+        assert_eq!(kept.held, vec![true], "a rooted rule set holds its companion");
+        assert!(kept.removed.is_empty(), "nothing is purged: {:?}", kept.removed);
+        assert!(companion.exists());
+
+        // Control: without the pin the same purge deletes it, so the hold above was the rule-set root.
+        std::fs::remove_dir_all(home.manager.file_structure().patch_rule_set_pins_root()).unwrap();
+        let purged = super::super::purge::purge_unrooted_paths(&home.manager, std::slice::from_ref(&companion))
+            .await
+            .unwrap()
+            .expect("the root set is readable");
+        assert_eq!(purged.held, vec![false]);
+        assert!(!companion.exists(), "the unrooted companion is purged");
+    }
+
+    /// `ocx patch freeze` in a rule-set world has no descriptors: its companions come from the rule sets.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn freeze_companions_come_from_the_pinned_rule_sets() {
+        let home = synced().await;
+        let companions = home
+            .manager
+            .resolve_rule_set_companions(&ocx_oci::Platform::any())
+            .await
+            .unwrap();
+        assert_eq!(companions.len(), 1, "{companions:?}");
+        assert_eq!(companions[0].digest(), companion_pinned("ca-bundle").digest());
+    }
+
+    /// The rule-set walk is not behind the version 1 early return: this home configures no `[patches]` at all.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clean_v2_roots_need_no_v1_registry() {
+        let home = synced().await;
+        assert!(home.manager.patches().is_none() && home.manager.patch_v2().is_none());
+        let result = home.manager.clean(true, false).await.unwrap();
+        assert!(!listed(&result, &home.blobs[0]));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clean_unreadable_rooted_rule_set_retains_all() {
+        let home = synced().await;
+        // Something collectable that no pin names.
+        let stray = companion(&home.manager, "stray", "STRAY", "x");
+        let stray_dir =
+            dunce::canonicalize(home.manager.file_structure().packages.path(&companion_pinned("stray"))).unwrap();
+        let _ = stray;
+        let collected = home.manager.clean(true, false).await.unwrap();
+        // The companion pin of `stray` roots nothing, and no rule names it: collectable.
+        // (`companion` records its own pin, which only matters to a rule that names it.)
+        assert!(
+            listed(&collected, &stray_dir),
+            "control: an unnamed package is collectable"
+        );
+
+        // Lose the rooted manifest blob, as a 0.6.x `ocx clean` would.
+        std::fs::remove_file(&home.blobs[0])
+            .or_else(|_| std::fs::remove_dir_all(&home.blobs[0]))
+            .unwrap();
+        let retained = home.manager.clean(true, false).await.unwrap();
+        assert!(
+            retained.objects.is_empty(),
+            "an unreadable rooted rule set retains everything: {:?}",
+            retained.objects.iter().map(|o| &o.path).collect::<Vec<_>>()
+        );
     }
 }

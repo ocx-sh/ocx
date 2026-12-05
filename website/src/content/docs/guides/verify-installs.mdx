@@ -101,7 +101,9 @@ Nothing has reached the object store or a symlink yet, so a rejected artifact co
 
 Trust applies per package. A package whose root lists no publishers and that lies outside every `[[trust.policy]]` scope installs unverified. OCX logs an `INFO` line that nothing covered it, and nothing blocks. The same rule applies to transitive dependencies, which are verified only if their own root or a policy covers them.
 
-A registry can demand coverage with `signatures = "required"`, which refuses a package that lists no publishers. See [Registry policy][index-publishers-signatures] for the values. An install from `ocx.lock` in a fresh home makes no index request, so it installs without the publisher check; a CI that wants the check there sets `signatures = "required"`, which refuses the package (exit 81, `publishers_required`) until `ocx index update` has committed a root that lists its publishers. Pin a broad scope such as `ghcr.io/acme/*` to verify a whole dependency closure, and use `exclude` to carve out any subtree that must stay unsigned.
+A registry can demand coverage with `signatures = "required"`, which refuses a package that lists no publishers. See [Registry policy][index-publishers-signatures] for the values. An install from `ocx.lock` in a fresh home makes no index request, so it installs without the publisher check. A CI that wants the check there sets `signatures = "required"`. That refuses the package (exit 81, `publishers_required`) until `ocx index update` has committed a root that lists its publishers.
+
+Pin a broad scope such as `ghcr.io/acme/*` to verify a whole dependency closure, and use `exclude` to carve out any subtree that must stay unsigned.
 
 A scope matches the name you install by or the registry behind it. A package installed by its index name, such as `ocx.sh/acme/tool`, is covered by a scope on `ocx.sh/acme/tool` and equally by one on `ghcr.io/acme/tool` when its index entry points there. When a scope matches under both names, the more specific match decides, and a system-locked scope governs alone under either name.
 
@@ -120,6 +122,21 @@ Every other command honours only the variable. A skipped check leaves the record
 Under [`--offline`][arg-offline], a policy-covered install needs its trust material locally. Put a Sigstore trusted-root JSON at `$OCX_HOME/sigstore/trusted-root.json` or in a [`[sigstore."<host>"]` table][in-depth-self-hosted-sigstore], or rely on the cache a prior online verify wrote to `$OCX_HOME/state/trust_root/`. Offline never reaches the TUF fetch. With neither available, the install fails closed with exit `81` (`PolicyBlocked`, slug `offline_mode`) instead of installing something it could not check. This is the same rule that [verifying without network access](#supply-chain-offline) describes for the standalone command.
 
 An index catalog check that verified also seeds that cache. It writes only after the signature verified, only for the public root fetched over TUF, and only when that root pins one transparency-log key. It never writes offline.
+
+## Verify config layers and rule sets \{#supply-chain-documents\}
+
+Config layers and patch rule sets are signed artifacts too. The checks run when a document enters the host, not on every command. `ocx config update`, `ocx patch sync`, patch discovery at install and `ocx import` verify every layer or rule set they resolve, changed or not. A load or a compose only reads the recorded result.
+
+Your host-local policy decides what is checked, as [Pin signer identity](./pin-signer-identity.mdx#supply-chain-document-policy) describes. A document that passes is recorded with `verified_by`. The `--format json` reports of [`ocx config why`][cmd-config-why], [`ocx patch why`][cmd-patch-why] and `ocx patch sync` list it. A document that no policy covers is accepted and carries no `verified_by`.
+
+| Exit code | Meaning for a document |
+|---|---|
+| `81` | A required signature is missing (`document_signature_required`) |
+| `65` | The signature is invalid, or from a signer the policy does not accept (`signature_invalid`) |
+
+A refused refresh or sync changes nothing: the host keeps its accepted state. Where `signatures = "required"` applies to the registry, a layer or pin that was never verified is not used, so a failed refresh cannot leave it in service. See [Require signatures for documents](./pin-signer-identity.mdx#supply-chain-require-documents).
+
+Document verification reads the host-local tiers only. A project `ocx.toml` never supplies policy for it, and `--no-verify` never skips it on a `required` registry. [Why verification gates what enters][in-depth-documents] explains the design.
 
 :::tip[Learn more]
 [Command-line reference: `package install`][cmd-package-install] and [`package pull`][cmd-package-pull] hold the full auto-verify contract, options table and exit codes.
@@ -146,3 +163,5 @@ An index catalog check that verified also seeds that cache. It writes only after
 [index-publishers]: ./declare-publishers.mdx#supply-chain-publishers
 [index-publishers-signatures]: ./declare-publishers.mdx#supply-chain-publishers-signatures
 [in-depth-self-hosted-sigstore]: ./self-hosted-sigstore.mdx
+[cmd-config-why]: ../reference/command-line/config.md#config-why
+[in-depth-documents]: ../explanation/signing.mdx#document-signing

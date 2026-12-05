@@ -11,7 +11,8 @@ use ocx_env::{EnvValue, EnvVar, Visibility};
 use ocx_exit::ExitCode;
 use serde_json::Value;
 
-use super::{CommandEntry, DocsModel, EnvVarEntry, ExitCodeEntry, FlagEntry, KeyEntry, SlugEntry};
+use super::vectors::VERSION_VECTORS;
+use super::{CommandEntry, DocsModel, EnvVarEntry, ExitCodeEntry, FlagEntry, KeyEntry, SlugEntry, VersionVector};
 
 pub(super) fn model() -> DocsModel {
     let mut root = crate::cli::ocx_command();
@@ -26,7 +27,36 @@ pub(super) fn model() -> DocsModel {
         config_keys: keys("config"),
         project_keys: keys("project"),
         exit_codes: exit_codes(),
+        config_document_keys: config_document_keys(),
+        // `unless` takes the same fields as `when`; the page says so once instead of listing them twice.
+        rule_document_keys: keys("patch-v2")
+            .into_iter()
+            .filter(|entry| !entry.key.starts_with("rule.unless."))
+            .collect(),
+        version_vectors: VERSION_VECTORS
+            .iter()
+            .map(|(entry, candidate, result, note)| VersionVector {
+                entry: (*entry).to_owned(),
+                candidate: (*candidate).to_owned(),
+                result: (*result).to_owned(),
+                note: (*note).to_owned(),
+            })
+            .collect(),
     }
+}
+
+/// The `config.v2` keys `config.toml` lacks: the three header tables, `[facts]` and `patches.sources`.
+///
+/// Every other key of the document is a `config.toml` key and stays on the configuration page.
+fn config_document_keys() -> Vec<KeyEntry> {
+    const OWN: [&str; 4] = ["requires", "extends", "successor", "facts"];
+    keys("config-v2")
+        .into_iter()
+        .filter(|entry| {
+            let root = entry.key.split('.').next().unwrap_or_default();
+            OWN.contains(&root) || entry.key == "patches.sources"
+        })
+        .collect()
 }
 
 /// Visible commands below `cmd`, depth first, in declaration order.

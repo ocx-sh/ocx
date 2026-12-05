@@ -96,6 +96,65 @@ pub struct PushReport {
     // Never fold this into `status`: `ocx-mirror pipeline push` keys its go/no-go off it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attestation: Option<AttestationOutcome>,
+    /// What was pushed; absent for a package push. JSON only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<PushKind>,
+    /// Every tag this push wrote, the primary tag included; omitted for a package push. JSON only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tags_written: Vec<String>,
+    /// Bases of the chain that name a successor, found while resolving a document push. JSON only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub superseded_bases: Vec<SupersededBase>,
+    /// The `requires` value this push changed relative to the tag it replaced. JSON only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requires_changed: Option<RequiresChanged>,
+    /// Authoring lints of a `patch push`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lints: Vec<LintOut>,
+    /// The signature a `--sign` document push wrote; absent without `--sign`. JSON only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signature: Option<SignatureReport>,
+}
+
+/// What a push published (an open set).
+#[derive(Serialize, schemars::JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PushKind {
+    /// An ordinary package.
+    Package,
+    /// A `config.v2` document.
+    ConfigV2,
+    /// A `patch.v2` rule set.
+    PatchV2,
+}
+
+/// A base document and the successor it names.
+#[derive(Serialize, schemars::JsonSchema, Debug, Clone, PartialEq, Eq)]
+pub struct SupersededBase {
+    /// The base document reference.
+    pub base: String,
+    /// The successor the base names.
+    pub successor: String,
+}
+
+/// A change of the `requires` header between the replaced tag and this push.
+#[derive(Serialize, schemars::JsonSchema, Debug, Clone, PartialEq, Eq)]
+pub struct RequiresChanged {
+    /// The `requires` header of the replaced tag.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The `requires` header of this push.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+}
+
+/// One authoring lint of a rule document.
+#[derive(Serialize, schemars::JsonSchema, Debug, Clone, PartialEq, Eq)]
+pub struct LintOut {
+    /// The lint rule identifier.
+    pub rule: String,
+    /// What the lint found.
+    pub message: String,
 }
 
 // Mirrors `sweep::SweptTagReport`, keyed by `platform` since `linux/amd64` names no OCI tag.
@@ -225,6 +284,12 @@ impl PushReport {
             aliases_written: outcome.aliases_written,
             signatures: Vec::new(),
             attestation: None,
+            kind: None,
+            tags_written: Vec::new(),
+            superseded_bases: Vec::new(),
+            requires_changed: None,
+            lints: Vec::new(),
+            signature: None,
         }
     }
 
@@ -275,6 +340,16 @@ impl Printable for PushReport {
                 ))],
             ],
         );
+        // Lints are advice for the author; every other additive field is JSON only.
+        if !self.lints.is_empty() {
+            data.print_table(
+                &["Lint".into(), "Message".into()],
+                &[
+                    self.lints.iter().map(|l| Cell::from(l.rule.clone())).collect(),
+                    self.lints.iter().map(|l| Cell::from(l.message.clone())).collect(),
+                ],
+            );
+        }
     }
 }
 
@@ -533,6 +608,12 @@ mod attestation_tests {
             aliases_written: Vec::new(),
             signatures: Vec::new(),
             attestation: None,
+            kind: None,
+            tags_written: Vec::new(),
+            superseded_bases: Vec::new(),
+            requires_changed: None,
+            lints: Vec::new(),
+            signature: None,
         }
     }
 
@@ -714,6 +795,12 @@ mod signature_row_tests {
             aliases_written: Vec::new(),
             signatures: Vec::new(),
             attestation: None,
+            kind: None,
+            tags_written: Vec::new(),
+            superseded_bases: Vec::new(),
+            requires_changed: None,
+            lints: Vec::new(),
+            signature: None,
         }
     }
 
@@ -741,6 +828,33 @@ mod signature_row_tests {
         assert!(
             json.get("signatures").is_none(),
             "signatures must be omitted, not empty: {json}"
+        );
+    }
+
+    /// A document push carries one `signature`; an unsigned push has no such key.
+    #[test]
+    fn a_document_push_reports_its_signature_only_when_signed() {
+        let json = serde_json::to_value(report()).expect("serialize");
+        assert!(json.get("signature").is_none(), "{json}");
+        let signed = PushReport {
+            signature: Some(signature(digest("d"))),
+            ..report()
+        };
+        let json = serde_json::to_value(signed).expect("serialize");
+        assert_eq!(json["signature"]["subject_digest"], digest("d").to_string());
+    }
+
+    /// A document push reports the signature it wrote; an unsigned one omits the key.
+    #[test]
+    fn a_signed_document_push_reports_its_signature_and_an_unsigned_one_omits_it() {
+        let unsigned = serde_json::to_value(report()).expect("serialize");
+        assert!(unsigned.get("signature").is_none(), "{unsigned}");
+        let mut signed = report();
+        signed.signature = Some(signature(digest("d")));
+        let json = serde_json::to_value(signed).expect("serialize");
+        assert_eq!(
+            json["signature"]["subject_digest"],
+            format!("sha256:{}", "d".repeat(64))
         );
     }
 

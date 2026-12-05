@@ -68,7 +68,7 @@ pub struct AutoVerify {
     /// State store owning the capability + trust-root cache layouts.
     state: StateStore,
     /// Operator `[sigstore."<authority>"]` tables from `config.toml`, captured at construction.
-    sigstore_trust: Option<ocx_trust::SigstoreInstances>,
+    pub(super) sigstore_trust: Option<ocx_trust::SigstoreInstances>,
     /// `$OCX_HOME/sigstore/trusted-root.json` convention path, if `$OCX_HOME` resolved.
     home_trusted_root: Option<PathBuf>,
     /// Resolved `--no-verify` / `OCX_NO_VERIFY` opt-out (flag wins).
@@ -491,7 +491,7 @@ impl PackageManager {
     /// makes no Sigstore request. An entry naming an instance with no local table contributes no root and matches
     /// nobody. When a full root cannot be had and a round also lists a key, the keyless candidates fail alone and
     /// the key candidates still count; a keyless-only round keeps the resolution error.
-    async fn round_trust(
+    pub(super) async fn round_trust(
         &self,
         auto_verify: &AutoVerify,
         resolved: &ocx_oci::PackageRef,
@@ -651,14 +651,14 @@ impl PackageManager {
     ///
     /// One pass per instance root; a pass judges only the entries of its own instance, so the round holds when any
     /// pass does, and a failed round reports the first pass's refusal.
-    async fn verify_round(
+    pub(super) async fn verify_round(
         &self,
         auto_verify: &AutoVerify,
         resolved: &ocx_oci::PackageRef,
         policies: &[CompiledPolicy],
         trust_roots: &[TrustRoot],
         transparency: Transparency,
-    ) -> Result<(), PackageErrorKind> {
+    ) -> Result<Vec<ocx_sign::verify::pipeline::VerifyResult>, PackageErrorKind> {
         let home_blobs = self.file_structure().blobs.root();
         let client = auto_verify.client_for(home_blobs, resolved.registry());
         let mut first_refusal = None;
@@ -688,15 +688,15 @@ impl PackageManager {
                             .accepted
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
-                            .extend(report.signatures.into_iter().map(|signature| {
+                            .extend(report.signatures.iter().map(|signature| {
                                 (
                                     resolved.registry().to_owned(),
-                                    signature.subject_digest,
-                                    signature.referrer_digest,
+                                    signature.subject_digest.clone(),
+                                    signature.referrer_digest.clone(),
                                 )
                             }));
                     }
-                    return Ok(());
+                    return Ok(report.signatures);
                 }
                 Err(error) => {
                     first_refusal.get_or_insert(error);

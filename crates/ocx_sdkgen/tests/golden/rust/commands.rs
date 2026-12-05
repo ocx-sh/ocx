@@ -7,11 +7,12 @@ use std::path::PathBuf;
 
 use super::runtime::{Error, Ocx, Outcome, Raw};
 use super::types::{
-    About, AnnounceReport, Catalog, ClaimReport, Clean, ConfigSetupData, ConfigTestData, ConfigUpdateData, CopyReport,
-    ExportReport, ImportReport, IndexSignReport, InspectReport, Installs, LocatedPaths, LockReport, LoginResult,
-    LogoutResult, PackageCascadeCheck, PackageCascadeRepair, PackageDescriptions, PackageReceipt, PatchFreezeReport,
-    PatchPublishReport, PatchSyncReport, PatchWhyReport, Paths, PruneOutcome, PushReport, RegenerateReport, Removed,
-    SelfSetupData, StatusReport, Tags, VendorReport, VerificationReport,
+    About, AnnounceReport, Catalog, ClaimReport, Clean, ConfigSetupData, ConfigTestData, ConfigUpdateData,
+    ConfigUpgradeReport, ConfigWhyReport, CopyReport, ExportReport, ImportReport, IndexSignReport, InspectReport,
+    Installs, LocatedPaths, LockReport, LoginResult, LogoutResult, PackageCascadeCheck, PackageCascadeRepair,
+    PackageDescriptions, PackageReceipt, PatchFreezeReport, PatchPublishReport, PatchSyncReport, PatchWhyReport, Paths,
+    PruneOutcome, PushReport, RegenerateReport, Removed, SelfSetupData, StatusReport, Tags, VendorReport,
+    VerificationReport,
 };
 use super::wire::{Argv, Hyphen, Presence, Secret};
 
@@ -134,6 +135,31 @@ pub struct ConfigPushArgs {
     pub identifier: String,
     /// Update rolling variant tags derived from the version tag
     pub cascade: bool,
+    /// Publish the older package form instead of a `config.v2` document
+    pub legacy_package: bool,
+    /// Fail the push when it would print a notice about the chain
+    pub deny_notices: bool,
+    /// Sign the pushed document before any tag is written
+    pub sign: bool,
+    /// Fulcio CA endpoint (the keyless certificate issuer)
+    pub fulcio_url: Option<String>,
+    /// Rekor transparency-log endpoint
+    pub rekor_url: Option<String>,
+    /// Read the OIDC identity token from this file (highest precedence)
+    pub identity_token_file: Option<PathBuf>,
+    /// Read the OIDC identity token from stdin (second precedence)
+    pub identity_token_stdin: Option<Secret>,
+    /// Suppress the interactive browser OAuth fallback (CI / headless)
+    pub no_tty: bool,
+    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
+    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    pub signature_format: Option<String>,
+    /// Sign or verify with a key pair instead of keyless Sigstore
+    pub key: Option<String>,
+    /// Record the signature in the Rekor transparency log
+    pub rekor_upload: bool,
+    /// Skip the Rekor entry
+    pub no_rekor_upload: bool,
     /// Platform entry written into the package index. Defaults to `any`
     pub platform: Option<String>,
     /// The config file to publish (its content is staged as `config.toml`)
@@ -145,6 +171,28 @@ impl ConfigPushArgs {
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("identifier", [&self.identifier], Presence::Required, &[]);
         argv.switch("cascade", self.cascade);
+        argv.switch("legacy-package", self.legacy_package);
+        argv.switch("deny-notices", self.deny_notices);
+        argv.switch("sign", self.sign);
+        argv.flag("fulcio-url", &self.fulcio_url, Presence::Optional, &[]);
+        argv.flag("rekor-url", &self.rekor_url, Presence::Optional, &[]);
+        argv.flag(
+            "identity-token-file",
+            &self.identity_token_file,
+            Presence::Optional,
+            &[],
+        );
+        argv.secret("identity-token-stdin", self.identity_token_stdin.as_ref());
+        argv.switch("no-tty", self.no_tty);
+        argv.flag(
+            "signature-format",
+            &self.signature_format,
+            Presence::Optional,
+            &["bundle", "simplesigning", "both"],
+        );
+        argv.flag("key", &self.key, Presence::Optional, &[]);
+        argv.switch("rekor-upload", self.rekor_upload);
+        argv.switch("no-rekor-upload", self.no_rekor_upload);
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.positional("config", [&self.config], Presence::Required, Hyphen::Refuse);
     }
@@ -173,6 +221,8 @@ impl ConfigSetupArgs {
 /// The arguments of `ocx config test`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ConfigTestArgs {
+    /// Check the file as the older package payload instead of a `config.v2` document
+    pub legacy_package: bool,
     /// The config file to check
     pub config: PathBuf,
 }
@@ -180,6 +230,7 @@ pub struct ConfigTestArgs {
 impl ConfigTestArgs {
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
+        argv.switch("legacy-package", self.legacy_package);
         argv.positional("config", [&self.config], Presence::Required, Hyphen::Refuse);
     }
 }
@@ -205,6 +256,37 @@ impl ConfigUpdateArgs {
         argv.switch("check", self.check);
         argv.flag("pause", &self.pause, Presence::Optional, &[]);
         argv.switch("resume", self.resume);
+    }
+}
+
+/// The arguments of `ocx config upgrade`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ConfigUpgradeArgs {
+    /// Report the offered successor without moving
+    pub check: bool,
+    /// Forget the recorded move and return to the previous configuration
+    pub revert: bool,
+}
+
+impl ConfigUpgradeArgs {
+    /// Appends the arguments to `argv`.
+    pub fn push(&self, argv: &mut Argv) {
+        argv.switch("check", self.check);
+        argv.switch("revert", self.revert);
+    }
+}
+
+/// The arguments of `ocx config why`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ConfigWhyArgs {
+    /// Dotted configuration key to explain (e.g. `registry.default`)
+    pub key: Option<String>,
+}
+
+impl ConfigWhyArgs {
+    /// Appends the arguments to `argv`.
+    pub fn push(&self, argv: &mut Argv) {
+        argv.positional("key", &self.key, Presence::Optional, Hyphen::Refuse);
     }
 }
 
@@ -1537,8 +1619,10 @@ pub struct PackagePushArgs {
     /// Path to the package metadata JSON file. Defaults to a sibling of the first file layer (e.g.
     /// `pkg.tar.gz` -> `pkg-metadata.json`). Required when no file layers are provided
     pub metadata: Option<PathBuf>,
-    /// Record an OCI annotation on the published image index. Repeatable
+    /// Record an OCI annotation on the platform manifests and the index. Repeatable
     pub annotation: Vec<String>,
+    /// Skip the annotations a push writes on the platform manifest by default
+    pub no_default_annotations: bool,
     /// Stamp OCI annotations from the CI environment
     pub ci_annotations: Option<String>,
     /// After a successful push, append the pushed tag and any cascade tags to this file, one per
@@ -1585,6 +1669,7 @@ impl PackagePushArgs {
         );
         argv.flag("metadata", &self.metadata, Presence::Optional, &[]);
         argv.flag("annotation", &self.annotation, Presence::Optional, &[]);
+        argv.switch("no-default-annotations", self.no_default_annotations);
         argv.flag(
             "ci-annotations",
             &self.ci_annotations,
@@ -2051,6 +2136,67 @@ impl PatchPublishArgs {
     }
 }
 
+/// The arguments of `ocx patch push`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PatchPushArgs {
+    /// Identifier under which the rule document is published (e.g. `corp/patches/java:1.2.0`)
+    pub identifier: String,
+    /// Update rolling tags derived from the version tag
+    pub cascade: bool,
+    /// Sign the pushed document before any tag is written
+    pub sign: bool,
+    /// Fulcio CA endpoint (the keyless certificate issuer)
+    pub fulcio_url: Option<String>,
+    /// Rekor transparency-log endpoint
+    pub rekor_url: Option<String>,
+    /// Read the OIDC identity token from this file (highest precedence)
+    pub identity_token_file: Option<PathBuf>,
+    /// Read the OIDC identity token from stdin (second precedence)
+    pub identity_token_stdin: Option<Secret>,
+    /// Suppress the interactive browser OAuth fallback (CI / headless)
+    pub no_tty: bool,
+    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
+    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    pub signature_format: Option<String>,
+    /// Sign or verify with a key pair instead of keyless Sigstore
+    pub key: Option<String>,
+    /// Record the signature in the Rekor transparency log
+    pub rekor_upload: bool,
+    /// Skip the Rekor entry
+    pub no_rekor_upload: bool,
+    /// The authored rule document to publish
+    pub file: PathBuf,
+}
+
+impl PatchPushArgs {
+    /// Appends the arguments to `argv`.
+    pub fn push(&self, argv: &mut Argv) {
+        argv.flag("identifier", [&self.identifier], Presence::Required, &[]);
+        argv.switch("cascade", self.cascade);
+        argv.switch("sign", self.sign);
+        argv.flag("fulcio-url", &self.fulcio_url, Presence::Optional, &[]);
+        argv.flag("rekor-url", &self.rekor_url, Presence::Optional, &[]);
+        argv.flag(
+            "identity-token-file",
+            &self.identity_token_file,
+            Presence::Optional,
+            &[],
+        );
+        argv.secret("identity-token-stdin", self.identity_token_stdin.as_ref());
+        argv.switch("no-tty", self.no_tty);
+        argv.flag(
+            "signature-format",
+            &self.signature_format,
+            Presence::Optional,
+            &["bundle", "simplesigning", "both"],
+        );
+        argv.flag("key", &self.key, Presence::Optional, &[]);
+        argv.switch("rekor-upload", self.rekor_upload);
+        argv.switch("no-rekor-upload", self.no_rekor_upload);
+        argv.positional("file", [&self.file], Presence::Required, Hyphen::Refuse);
+    }
+}
+
 /// The arguments of `ocx patch sync`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PatchSyncArgs {
@@ -2068,8 +2214,12 @@ impl PatchSyncArgs {
 /// The arguments of `ocx patch test`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PatchTestArgs {
-    /// Path to the patch descriptor JSON file to compose
-    pub descriptor: PathBuf,
+    /// Path to the version 1 patch descriptor JSON file to compose
+    pub descriptor: Option<PathBuf>,
+    /// Path to the authored rule document (version 2) to evaluate
+    pub rules: Option<PathBuf>,
+    /// Fact to evaluate the rules with, as `NAME=VALUE`. Repeatable
+    pub facts: Vec<String>,
     /// Target platform for composing the environment. Defaults to the host platform
     pub platform: Option<String>,
     /// Use the base's own surface, the one its launchers see, instead of its consumers'
@@ -2101,7 +2251,9 @@ pub struct PatchTestArgs {
 impl PatchTestArgs {
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
-        argv.flag("descriptor", [&self.descriptor], Presence::Required, &[]);
+        argv.flag("descriptor", &self.descriptor, Presence::Optional, &[]);
+        argv.flag("rules", &self.rules, Presence::Optional, &[]);
+        argv.flag("fact", &self.facts, Presence::Optional, &[]);
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.switch("self", self.self_view);
         argv.flag("companion-archive", &self.companion_archives, Presence::Optional, &[]);
@@ -2599,7 +2751,7 @@ impl Ocx {
         self.call("clean", "Clean", argv)
     }
 
-    /// Publish a config file as a managed-config package
+    /// Publish a config file as a `config.v2` document
     ///
     /// Runs `ocx config push`.
     pub fn config_push(&self, args: &ConfigPushArgs) -> Result<PushReport, Error> {
@@ -2633,6 +2785,24 @@ impl Ocx {
         let mut argv = self.argv(&["config", "update"]);
         args.push(&mut argv);
         self.call("config update", "ConfigUpdateData", argv)
+    }
+
+    /// Move this host to the successor its configuration names
+    ///
+    /// Runs `ocx config upgrade`.
+    pub fn config_upgrade(&self, args: &ConfigUpgradeArgs) -> Result<ConfigUpgradeReport, Error> {
+        let mut argv = self.argv(&["config", "upgrade"]);
+        args.push(&mut argv);
+        self.call("config upgrade", "ConfigUpgradeReport", argv)
+    }
+
+    /// Explain where the configuration comes from and which layer decided each key
+    ///
+    /// Runs `ocx config why`.
+    pub fn config_why(&self, args: &ConfigWhyArgs) -> Result<ConfigWhyReport, Error> {
+        let mut argv = self.argv(&["config", "why"]);
+        args.push(&mut argv);
+        self.call("config why", "ConfigWhyReport", argv)
     }
 
     /// Print stateless shell exports for the project toolchain (direnv entry point)
@@ -3100,16 +3270,25 @@ impl Ocx {
         self.call("patch publish", "PatchPublishReport", argv)
     }
 
-    /// Refresh patch descriptors and companion packages from the registry
+    /// Publish a patch rule document to the patch registry
     ///
-    /// Runs `ocx patch sync`.
-    pub fn patch_sync(&self, args: &PatchSyncArgs) -> Result<PatchSyncReport, Error> {
-        let mut argv = self.argv(&["patch", "sync"]);
+    /// Runs `ocx patch push`.
+    pub fn patch_push(&self, args: &PatchPushArgs) -> Result<PushReport, Error> {
+        let mut argv = self.argv(&["patch", "push"]);
         args.push(&mut argv);
-        self.call("patch sync", "PatchSyncReport", argv)
+        self.call("patch push", "PushReport", argv)
     }
 
-    /// Compose a patch descriptor onto a base locally, without publishing
+    /// Pin patch rule sets from the registry; refresh older descriptors
+    ///
+    /// Runs `ocx patch sync`.
+    pub fn patch_sync(&self, args: &PatchSyncArgs) -> Result<Outcome<PatchSyncReport>, Error> {
+        let mut argv = self.argv(&["patch", "sync"]);
+        args.push(&mut argv);
+        self.call_outcome("patch sync", "PatchSyncReport", argv)
+    }
+
+    /// Compose a patch rule document onto a base locally, without publishing
     ///
     /// Runs `ocx patch test`.
     pub fn patch_test(&self, args: &PatchTestArgs) -> Result<Raw, Error> {
@@ -3118,8 +3297,7 @@ impl Ocx {
         self.call_passthrough("patch test", &["PatchTestReport", "ScriptRunReport"], argv)
     }
 
-    /// Show which companion contributes each patched env var to a base, and by which descriptor
-    /// rule
+    /// Show which companion contributes each patched env var to a base, and by which rule
     ///
     /// Runs `ocx patch why`.
     pub fn patch_why(&self, args: &PatchWhyArgs) -> Result<PatchWhyReport, Error> {

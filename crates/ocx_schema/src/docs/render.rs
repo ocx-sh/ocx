@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use super::{
     CommandEntry, DocsError, DocsModel, EnvVarEntry, ExitCodeEntry, FlagEntry, KeyEntry, MAX_ENTRIES_PER_PAGE, Page,
+    VersionVector,
 };
 
 const COMMAND_DIR: &str = "reference/command-line";
@@ -369,6 +370,8 @@ pub(super) fn pages(model: &DocsModel) -> Result<Vec<Page>, DocsError> {
         &model.project_keys,
         Vec::new(),
     ));
+    out.push(config_document_page(&model.config_document_keys));
+    out.push(rule_document_page(&model.rule_document_keys, &model.version_vectors));
     out.push(exit_page(&model.exit_codes));
     out.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(out)
@@ -1079,6 +1082,85 @@ fn values_fact(values: &[(String, String)]) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     format!("- Values:\n{rows}")
+}
+
+/// `reference/config-document.md`: the keys a `config.v2` document adds to `config.toml`.
+fn config_document_page(keys: &[KeyEntry]) -> Page {
+    keys_page(
+        &KeysPage {
+            path: "reference/config-document.md",
+            title: "Config document",
+            intro: "A `config.v2` document is a TOML document published as an OCI artifact. It carries the three header keys `requires`, `extends` and `successor`, the new `[facts]` and `patches.sources` keys, and every key of `config.toml`, which [Configuration](./configuration.md) lists; unknown keys are ignored, so the published JSON schema is where a typo shows.",
+            prefix: "config-document",
+            overrides: &[],
+            see: &[
+                (
+                    "requires",
+                    "Manage configuration for a fleet",
+                    "../guides/manage-config-centrally.mdx",
+                ),
+                (
+                    "extends",
+                    "Manage configuration for a fleet",
+                    "../guides/manage-config-centrally.mdx",
+                ),
+                ("successor", "Move to config.v2", "../guides/move-to-config-v2.mdx"),
+                ("facts", "Configure OCX defaults", "../guides/configure-ocx.mdx"),
+                (
+                    "patches.sources",
+                    "Patch packages for your infrastructure",
+                    "../guides/patch-packages.mdx",
+                ),
+            ],
+            defaults: &[],
+            variables: &[],
+        },
+        keys,
+        Vec::new(),
+    )
+}
+
+/// `reference/rule-document.md`: the fields of a `patch.v2` rule document, the version grammar and its vectors.
+fn rule_document_page(keys: &[KeyEntry], vectors: &[VersionVector]) -> Page {
+    let mut page = keys_page(
+        &KeysPage {
+            path: "reference/rule-document.md",
+            title: "Rule document",
+            intro: "A rule document is the TOML content of a `patch.v2` rule set. Each `[[rule]]` names companion packages and the conditions under which they apply, and a `[[rule.unless]]` entry takes the same fields as `[[rule.when]]`.",
+            prefix: "rule-document",
+            overrides: &[],
+            see: &[(
+                "rule",
+                "Patch packages for your infrastructure",
+                "../guides/patch-packages.mdx",
+            )],
+            defaults: &[],
+            variables: &[],
+        },
+        keys,
+        Vec::new(),
+    );
+    page.body.push('\n');
+    page.body.push_str(&version_grammar_entry(vectors));
+    page
+}
+
+const VERSION_GRAMMAR: &str = "An entry of `values` under `match = \"version\"`, and the `ocx` key of `requires`, is a version line or a range.\n\n```text\nentry      = line | range\nline       = version\nrange      = comparator *( 1*SP comparator )\ncomparator = op version\nop         = \">=\" | \">\" | \"<=\" | \"<\"\nversion    = [variant-]major[.minor[.patch[-prerelease][_build]]]\n```\n\n- A list of entries means any of. A space inside a range means all of.\n- No other operator exists: `~`, `^`, `!=`, `||`, `,`, `*` and `=` are refused.\n- A bound denotes its whole line, so `>=17` admits `17.0.0-rc1` and `<17` excludes every `17.x`.\n- A candidate with a missing minor or patch reads it as `0`.\n- The candidate variant must equal the entry variant, and every comparator of one range states the same variant.\n- Prerelease and build text compare in natural order, so `rc2` sorts before `rc10`.\n- Entries are not trimmed. A refused entry is cannot-evaluate with the reason `invalid_value`.";
+
+/// The grammar and the test vectors, every row of the version-matcher table.
+fn version_grammar_entry(vectors: &[VersionVector]) -> String {
+    let rows = vectors
+        .iter()
+        .map(|row| format!("| {} | {} | {} | {} |", row.entry, row.candidate, row.result, row.note))
+        .collect::<Vec<_>>()
+        .join("\n");
+    entry(vec![
+        "## Version matcher {#rule-document-version-matcher}".to_owned(),
+        VERSION_GRAMMAR.to_owned(),
+        format!(
+            "The test vectors every implementation must reproduce:\n\n| Entry | Candidate | Result | Note |\n| --- | --- | --- | --- |\n{rows}"
+        ),
+    ])
 }
 
 fn exit_page(codes: &[ExitCodeEntry]) -> Page {

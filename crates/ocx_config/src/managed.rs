@@ -89,6 +89,10 @@ pub struct ManagedConfigSnapshot {
     pub digest: ocx_oci::Digest,
     /// ISO-8601 UTC timestamp of the fetch that produced this snapshot.
     pub fetched_at: String,
+    /// Digest of the persisted payload bytes, so a torn or emptied `config.toml` reads as unusable; absent
+    /// in snapshots written before it existed, which are then trusted as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload_digest: Option<ocx_oci::Digest>,
     /// The raw payload TOML, `[managed]` already stripped; persisted as the sibling `config.toml`.
     #[serde(skip)]
     pub config: String,
@@ -174,6 +178,21 @@ pub enum ManagedConfigError {
     SystemLockedOverride {
         /// The locked source the explicit value must match (or be omitted).
         locked: String,
+    },
+
+    /// A config layer needs a newer ocx than the running one: a refresh refuses it, a directly seeded
+    /// host with a required managed tier cannot load it, or `config upgrade` has only blocked candidates.
+    #[error("config layer '{reference}' cannot be applied by this ocx: {refusal}; upgrade ocx")]
+    #[exit(
+        Unsupported,
+        slug = "config_requires_newer_ocx",
+        summary = "A config document requires a newer OCX; upgrade OCX"
+    )]
+    RequiresNewerOcx {
+        /// The layer whose gate refused.
+        reference: String,
+        /// Why the gate refused.
+        refusal: crate::document::GateRefusal,
     },
 }
 
@@ -598,6 +617,7 @@ mod tests {
             tag: None,
             digest: ocx_oci::Digest::Sha256("a".repeat(64)),
             fetched_at: "2026-07-04T00:00:00Z".to_string(),
+            payload_digest: None,
             config: config_toml.to_string(),
         }
     }
@@ -1098,5 +1118,22 @@ mod tests {
             resolved.system_required,
             "system_locked must propagate to system_required"
         );
+    }
+
+    #[test]
+    fn requires_newer_ocx_names_the_refusal_once() {
+        use std::error::Error as _;
+        let error = ManagedConfigError::RequiresNewerOcx {
+            reference: "r/x:1".into(),
+            refusal: crate::document::GateRefusal::Unmet {
+                requirement: ">=99".into(),
+                running: "0.7".into(),
+            },
+        };
+        assert!(
+            error.source().is_none(),
+            "the refusal is in the message; a source prints it twice"
+        );
+        assert_eq!(error.to_string().matches("requires ocx").count(), 1);
     }
 }

@@ -324,6 +324,11 @@
           "exit_code": 65
         },
         {
+          "value": "artifact_not_a_package",
+          "description": "The reference holds a config or rule document, not a package; use `ocx config` or `ocx patch`",
+          "exit_code": 65
+        },
+        {
           "value": "attestation_budget_exhausted",
           "description": "The attestations together exceed the total size limit",
           "exit_code": 65
@@ -534,6 +539,16 @@
           "exit_code": 65
         },
         {
+          "value": "config_chain_conflict",
+          "description": "The config chain has a version conflict, a cycle or exceeds a cap; fix the chain so every layer is unique and acyclic",
+          "exit_code": 65
+        },
+        {
+          "value": "config_document_invalid",
+          "description": "A config document is not valid TOML or breaks the document rules; fix the document and retry",
+          "exit_code": 65
+        },
+        {
           "value": "config_edit_io",
           "description": "Reading or writing the config file being edited failed",
           "exit_code": 74
@@ -587,6 +602,21 @@
           "value": "config_path_contains_separator",
           "description": "A config path contains the OCX_CONFIG list separator",
           "exit_code": 78
+        },
+        {
+          "value": "config_push_notice_denied",
+          "description": "The config carries a notice and --deny-notices is set; remove the notice or the flag",
+          "exit_code": 81
+        },
+        {
+          "value": "config_push_platform_requires_legacy_package",
+          "description": "A platform was given for a config document; drop it or push with --legacy-package",
+          "exit_code": 64
+        },
+        {
+          "value": "config_requires_newer_ocx",
+          "description": "A config document requires a newer OCX; upgrade OCX",
+          "exit_code": 82
         },
         {
           "value": "credential_helper_failed",
@@ -725,7 +755,7 @@
         },
         {
           "value": "digest_mismatch",
-          "description": "Downloaded content does not hash to its expected digest",
+          "description": "Downloaded content does not hash to its expected digest; retry the download, or check the registry content",
           "exit_code": 65
         },
         {
@@ -747,6 +777,41 @@
           "value": "docker_credential_retrieval",
           "description": "Reading Docker credentials failed",
           "exit_code": 80
+        },
+        {
+          "value": "document_artifact_unexpected",
+          "description": "A reference does not hold the expected document artifact; check the reference or run `ocx config setup`",
+          "exit_code": 65
+        },
+        {
+          "value": "document_not_found",
+          "description": "A config layer or rule source is not in the registry; check the tag or digest",
+          "exit_code": 79
+        },
+        {
+          "value": "document_push_tag_invalid",
+          "description": "A document tag starts with the reserved `__ocx.` prefix; pick another tag",
+          "exit_code": 64
+        },
+        {
+          "value": "document_push_tag_kind_conflict",
+          "description": "A document tag already holds another kind of artifact; push to a new tag",
+          "exit_code": 81
+        },
+        {
+          "value": "document_push_tag_overwrite_refused",
+          "description": "The registry refuses to overwrite an existing tag; push a new version, or move the rolling tags with the registry's own tooling and re-run the push",
+          "exit_code": 81
+        },
+        {
+          "value": "document_signature_required",
+          "description": "A document needs a signature from a signer a policy allows; sign it or add a policy",
+          "exit_code": 81
+        },
+        {
+          "value": "document_too_large",
+          "description": "A document artifact exceeds its size or annotation cap; use a smaller document",
+          "exit_code": 65
         },
         {
           "value": "duplicate_binding_across_groups",
@@ -1934,18 +1999,43 @@
           "exit_code": 78
         },
         {
+          "value": "patch_rule_script_failed",
+          "description": "A strict patch rule's script failed; fix the script and run `ocx patch sync`",
+          "exit_code": 65
+        },
+        {
+          "value": "patch_rule_unsupported",
+          "description": "A strict patch rule needs a newer OCX; upgrade OCX",
+          "exit_code": 82
+        },
+        {
           "value": "patch_snapshot_active",
           "description": "Patch pins cannot advance while OCX_PATCH_SNAPSHOT is set",
           "exit_code": 78
         },
         {
           "value": "patch_snapshot_descriptor_missing",
-          "description": "The patch snapshot names a descriptor that is not stored locally",
+          "description": "The patch snapshot names a descriptor that is not stored locally; run again without --offline to fetch it",
           "exit_code": 79
+        },
+        {
+          "value": "patch_snapshot_malformed",
+          "description": "The patch snapshot file is truncated or malformed; re-run `ocx patch freeze`",
+          "exit_code": 65
         },
         {
           "value": "patch_snapshot_unsupported_version",
           "description": "The patch snapshot has a format version this build does not understand",
+          "exit_code": 65
+        },
+        {
+          "value": "patch_source_unsynced",
+          "description": "A patch rule source has no admitted rule set; run `ocx patch sync`",
+          "exit_code": 78
+        },
+        {
+          "value": "patch_subject_incomplete",
+          "description": "A strict patch rule needs a package field the package does not carry; fix the package metadata or relax the rule",
           "exit_code": 65
         },
         {
@@ -2366,6 +2456,11 @@
         {
           "value": "root_repository_mismatch",
           "description": "A derived root document points at another repository",
+          "exit_code": 65
+        },
+        {
+          "value": "rule_set_invalid",
+          "description": "A rule document is invalid; fix it and push it again",
           "exit_code": 65
         },
         {
@@ -2995,7 +3090,7 @@
         },
         {
           "value": "version_invalid",
-          "description": "A package version does not parse",
+          "description": "A package version does not parse; fix the version string",
           "exit_code": 65
         },
         {

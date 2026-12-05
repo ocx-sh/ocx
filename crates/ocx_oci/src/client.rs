@@ -86,6 +86,7 @@ impl std::ops::AddAssign for LayerCounts {
 }
 
 mod builder;
+mod document;
 pub mod error;
 pub(crate) mod hashing_reader;
 pub mod mirror_map;
@@ -149,14 +150,15 @@ pub use builder::ClientBuilder;
 /// `ocx-mirror`'s own `ClientConfig`, which defaults every timeout to `None`)
 /// keeps the same bounds.
 pub use builder::{PUSH_CHUNK_SIZE, REGISTRY_CONNECT_TIMEOUT, REGISTRY_READ_TIMEOUT};
+pub use document::{DocumentLimits, FetchedDocument, TagWriteError};
 pub use mirror_map::MirrorMap;
 /// The buffering body a test double gives `OciTransport::push_blob_from_path`;
 /// the trait has no default so a production transport must stream.
 #[cfg(any(test, feature = "__testing"))]
 pub use transport::push_blob_buffered;
 pub use transport::{
-    DeleteOutcome, ManifestPresence, MountOutcome, NotFoundCode, OciTransport, ProgressFn, ReferrersListing,
-    no_progress,
+    CappedManifest, DeleteOutcome, ManifestPresence, MountOutcome, NotFoundCode, OciTransport, ProgressFn,
+    ReferrersListing, no_progress,
 };
 
 use error::{CappedBlobError, ClientError, client_error_from_lookup};
@@ -765,12 +767,14 @@ impl Client {
         let platform = Some(platform.clone().into());
 
         log::debug!("Merging platform entry into index for {}", ref_);
+        let mut previous_digest = None;
         let mut index = match self
             .transport()
             .pull_manifest_raw(&ref_, &[MEDIA_TYPE_OCI_IMAGE_MANIFEST, MEDIA_TYPE_OCI_IMAGE_INDEX])
             .await
         {
             Ok((blob, digest_str)) => {
+                previous_digest = Some(digest_str.clone());
                 // Validated before mutation, or a cascade launders a malformed document into a new tag.
                 let existing = parse_registry_manifest(&blob)?;
                 match existing {
@@ -814,15 +818,30 @@ impl Client {
             .artifact_type
             .get_or_insert_with(|| MEDIA_TYPE_PACKAGE_V1.to_string());
 
-        index.manifests.retain(|entry| entry.platform != platform);
-        index.manifests.push(crate::ImageIndexEntry {
+        // What the tag stops pointing at: the platform manifest this push replaces.
+        let replaced: Vec<String> = index
+            .manifests
+            .iter()
+            .filter(|entry| entry.platform == platform && entry.digest != manifest_sha256)
+            .map(|entry| entry.digest.clone())
+            .collect();
+        let entry = crate::ImageIndexEntry {
             media_type: MEDIA_TYPE_OCI_IMAGE_MANIFEST.to_string(),
             digest: manifest_sha256.to_string(),
             size: manifest_size,
-            platform,
+            platform: platform.clone(),
             artifact_type: None,
             annotations: None,
-        });
+        };
+        // An entry already holding this digest stays in place, so a re-merge of unchanged content
+        // serialises to the bytes the tag already has.
+        match index.manifests.iter().position(|e| e.platform == platform) {
+            Some(at) if replaced.is_empty() => index.manifests[at] = entry,
+            _ => {
+                index.manifests.retain(|e| e.platform != platform);
+                index.manifests.push(entry);
+            }
+        }
 
         if !annotations.is_empty() {
             index
@@ -833,12 +852,60 @@ impl Client {
 
         let index_data = serde_json::to_vec(&index).map_err(ClientError::Serialization)?;
         let index_digest = Algorithm::Sha256.hash(&index_data);
+        // Only the tag the caller named: a cascade tag moves on every release by design.
+        if target_identifier.tag_or_latest() == source_identifier.tag_or_latest() {
+            let index_moved = previous_digest
+                .clone()
+                .filter(|previous| *previous != index_digest.to_string());
+            for left in index_moved.into_iter().chain(replaced) {
+                if self.warn_if_signed_tag_moves(&ref_, &left).await {
+                    break;
+                }
+            }
+        }
+        // A tag that already holds these bytes is written: a registry with immutable tags refuses
+        // the PUT, and a retry of a cut-short cascade must get past the tags that landed.
+        if previous_digest.as_deref() == Some(index_digest.to_string().as_str()) {
+            log::debug!("Index for {} already holds this content, not re-writing it", ref_);
+            return Ok((index_digest, index));
+        }
         self.transport()
             .push_manifest_raw(&ref_, index_data, MEDIA_TYPE_OCI_IMAGE_INDEX)
             .await?;
         log::debug!("Successfully merged platform entry into index for {}", ref_);
 
         Ok((index_digest, index))
+    }
+
+    /// Warns when the digest a tag is about to leave carries signature referrers: the tag then
+    /// points at a digest nothing has signed. A failed lookup stays silent, since the push must not depend on it.
+    async fn warn_if_signed_tag_moves(&self, ref_: &native::Reference, previous: &str) -> bool {
+        let Ok(previous_digest) = Digest::try_from(previous) else {
+            return false;
+        };
+        let Ok(listing) = self
+            .transport()
+            .list_referrers_with_fallback(ref_, &previous_digest, None)
+            .await
+        else {
+            return false;
+        };
+        // A sigstore bundle is the signature and the attestation alike; either is lost with the digest.
+        let signed = listing.descriptors.iter().any(|descriptor| {
+            matches!(
+                descriptor.artifact_type.as_deref(),
+                Some(
+                    crate::referrer::media_types::SIGSTORE_BUNDLE_V03
+                        | crate::referrer::media_types::COSIGN_SIG_ARTIFACT_TYPE
+                )
+            )
+        });
+        if signed {
+            log::warn!(
+                "{ref_} moves off {previous}, which carries a signature or attestation; the new digest has none until you sign it again"
+            );
+        }
+        signed
     }
 
     /// Pushes `index` whole at `identifier`, returning the digest of the bytes written.
@@ -905,15 +972,27 @@ impl Client {
             .without_tag()
             .clone_with_digest(manifest_digest.clone())
             .canonical_reference();
-        let (manifest_bytes, _digest_str) = self
+        let (manifest_bytes, digest_str) = self
             .transport()
             .pull_manifest_raw(&digest_ref, &[MEDIA_TYPE_OCI_IMAGE_MANIFEST])
             .await?;
 
         let tag_ref = source_identifier.clone_with_tag(tag.clone()).canonical_reference();
-        self.transport()
+        if let Err(refused) = self
+            .transport()
             .push_manifest_raw(&tag_ref, manifest_bytes, MEDIA_TYPE_OCI_IMAGE_MANIFEST)
-            .await?;
+            .await
+        {
+            // A registry with immutable tags refuses the rewrite; a keep tag already on this digest is written.
+            let holds_it = self
+                .transport()
+                .pull_manifest_raw(&tag_ref, &[MEDIA_TYPE_OCI_IMAGE_MANIFEST])
+                .await
+                .is_ok_and(|(_, held)| held == digest_str);
+            if !holds_it {
+                return Err(refused);
+            }
+        }
 
         Ok(Some(tag))
     }
@@ -1398,7 +1477,8 @@ impl Client {
     }
 
     /// Uploads raw manifest bytes to the canonical host exactly as `identifier`
-    /// spells it (a tag reference creates the tag), returning the registry's digest.
+    /// spells it (a tag reference creates the tag), returning the manifest location the
+    /// registry reports (a URL, not a digest).
     /// Authentication is the caller's.
     pub async fn push_manifest_raw(
         &self,
@@ -1593,6 +1673,22 @@ impl Client {
         max_bytes: usize,
         addressing: ReadAddressing,
     ) -> std::result::Result<Option<(Vec<u8>, Digest, crate::Manifest)>, ClientError> {
+        self.fetch_manifest_raw_bytes_with(identifier, max_bytes, addressing, |len, max| {
+            ClientError::InvalidManifest(format!(
+                "manifest body of {identifier} is at least {len} bytes, exceeding the {max}-byte cap"
+            ))
+        })
+        .await
+    }
+
+    /// The capped read, with the over-cap error chosen by the caller; the check runs before the body is parsed.
+    pub(crate) async fn fetch_manifest_raw_bytes_with(
+        &self,
+        identifier: &OciIdentifier,
+        max_bytes: usize,
+        addressing: ReadAddressing,
+        over_cap: impl Fn(usize, usize) -> ClientError + Send,
+    ) -> std::result::Result<Option<(Vec<u8>, Digest, crate::Manifest)>, ClientError> {
         if identifier.tag().is_some_and(|tag| !is_valid_oci_tag(tag)) {
             return Err(ClientError::InvalidTag(identifier.to_string()));
         }
@@ -1602,23 +1698,18 @@ impl Client {
             .await
             .map_err(|e| self.via_mirror(identifier, &image, e))?;
 
+        // The ceiling is enforced while the body is read; refused, never truncated, since truncation breaks
+        // the digest the bytes are stored under.
         let (raw_bytes, digest_str) = match self
             .transport()
-            .pull_manifest_raw(&image, ACCEPTED_MANIFEST_MEDIA_TYPES)
+            .pull_manifest_raw_capped(&image, ACCEPTED_MANIFEST_MEDIA_TYPES, max_bytes)
             .await
         {
-            Ok(pair) => pair,
+            Ok(CappedManifest::Body(bytes, digest)) => (bytes, digest),
+            Ok(CappedManifest::OverCap { observed }) => return Err(over_cap(observed, max_bytes)),
             Err(ClientError::ManifestNotFound(_)) => return Ok(None),
             Err(e) => return Err(self.via_mirror(identifier, &image, e)),
         };
-
-        // Refused, never truncated: truncation breaks the digest the bytes are stored under.
-        if raw_bytes.len() > max_bytes {
-            return Err(ClientError::InvalidManifest(format!(
-                "manifest body is {} bytes, exceeding the {max_bytes}-byte cap",
-                raw_bytes.len()
-            )));
-        }
 
         let manifest = parse_registry_manifest(&raw_bytes).map_err(|e| self.via_mirror(identifier, &image, e))?;
         let digest: Digest =
@@ -3854,6 +3945,15 @@ mod tests {
             _image: &crate::native::Reference,
             _accepted_media_types: &[&str],
         ) -> super::transport::Result<(Vec<u8>, String)> {
+            unimplemented!()
+        }
+
+        async fn pull_manifest_raw_capped(
+            &self,
+            _image: &crate::native::Reference,
+            _accepted_media_types: &[&str],
+            _max_bytes: usize,
+        ) -> std::result::Result<crate::client::CappedManifest, crate::client::error::ClientError> {
             unimplemented!()
         }
 
@@ -6426,6 +6526,16 @@ mod tests {
                 }
             }
 
+            async fn pull_manifest_raw_capped(
+                &self,
+                image: &crate::native::Reference,
+                accepted_media_types: &[&str],
+                max_bytes: usize,
+            ) -> std::result::Result<crate::client::CappedManifest, crate::client::error::ClientError> {
+                let (bytes, digest) = self.pull_manifest_raw(image, accepted_media_types).await?;
+                Ok(crate::client::CappedManifest::from_buffered(bytes, digest, max_bytes))
+            }
+
             async fn pull_blob(
                 &self,
                 image: &crate::native::Reference,
@@ -7003,6 +7113,12 @@ mod tests {
             "ocx_package/src/cascade/equivalence.rs",
             "ocx_package/src/prune/tests.rs",
             "ocx_announce/src/forge/github_packages.rs", // test-only stub manifest key
+            // Test-only stub manifest keys (same shape as the announce stub above).
+            "ocx_package_manager/src/patch/admit.rs",
+            "ocx_package_manager/src/tasks/config_graph.rs",
+            "ocx_package_manager/src/tasks/config_chain.rs",
+            "ocx_package_manager/src/tasks/patch_discovery.rs",
+            "ocx_package_manager/src/managed_config/publish.rs",
         ];
 
         // One walk for both gates, floored on what it READ. They were two

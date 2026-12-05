@@ -185,7 +185,10 @@ def test_config_test_names_the_file_that_declares_the_retired_table(
             ),
             "sigstore_authority_invalid",
         ),
-        ('[sigstore."a b"]\nrekor_url = "https://a.example"\n', "sigstore_authority_invalid"),
+        (
+            '[sigstore."a b"]\nrekor_url = "https://a.example"\n',
+            "sigstore_authority_invalid",
+        ),
     ],
 )
 def test_config_test_names_the_file_for_every_sigstore_table_refusal(
@@ -209,11 +212,17 @@ def test_config_push_names_the_table_declaring_both_trust_root_spellings(
     )
 
     result = ocx.run(
-        "config", "push", "-i", "127.0.0.1:9/never/reached:v1", str(payload), check=False
+        "config",
+        "push",
+        "-i",
+        "127.0.0.1:9/never/reached:v1",
+        str(payload),
+        check=False,
     )
 
     assert_refused(result, 78, "ambiguous_trust_root")
     assert "localhost:5555" in result.stderr, result.stderr
+    assert str(payload) in result.stderr, result.stderr
 
 
 def test_config_push_refuses_a_payload_with_the_retired_table_before_any_network(
@@ -232,6 +241,7 @@ def test_config_push_refuses_a_payload_with_the_retired_table_before_any_network
     )
 
     assert_refused(result, 78, "trust_sigstore_retired")
+    assert str(payload) in result.stderr, result.stderr
 
 
 def test_a_stale_managed_snapshot_with_the_retired_table_fails_commands_but_config_update_refreshes_it(
@@ -251,6 +261,12 @@ def test_a_stale_managed_snapshot_with_the_retired_table_fails_commands_but_conf
     assert snapshots, "the adopted snapshot must exist on disk"
     for snapshot in snapshots:
         snapshot.write_text(snapshot.read_text() + "\n" + RETIRED_FORMS["table"])
+        # A snapshot an older ocx wrote carries no payload digest; a recorded one would
+        # read this edit as damage, which is a different refusal.
+        record = snapshot.with_name("snapshot.json")
+        metadata = json.loads(record.read_text())
+        metadata.pop("payload_digest", None)
+        record.write_text(json.dumps(metadata))
 
     refused = ocx.run(
         "--offline", "index", "list", "ocx.sh/anything", check=False, env_overlay=env
@@ -374,9 +390,7 @@ def test_the_trusted_root_variable_does_not_replace_the_public_instances_root_in
         extra_toml=stack_table(sigstore_stack),
     )
     sign_index(ocx, server.root, stack=sigstore_stack, token=identity_token)
-    configure_index(
-        ocx, server, index_signature="enforce", index_publishers=publishers
-    )
+    configure_index(ocx, server, index_signature="enforce", index_publishers=publishers)
     foreign_root = foreign_trusted_root(tmp_path, sigstore_stack)
 
     def update(variable: Path) -> subprocess.CompletedProcess[str]:
@@ -446,7 +460,13 @@ def verify(
     ocx: OcxRunner, pkg: PackageInfo, env: dict[str, str]
 ) -> subprocess.CompletedProcess[str]:
     return ocx.run(
-        "package", "verify", "-p", current_platform(), pkg.short, check=False, env_overlay=env
+        "package",
+        "verify",
+        "-p",
+        current_platform(),
+        pkg.short,
+        check=False,
+        env_overlay=env,
     )
 
 
@@ -469,7 +489,9 @@ def test_the_trusted_root_variable_never_replaces_a_private_instances_own_root_i
     )
     foreign = {
         **NO_NETWORK,
-        "OCX_SIGSTORE_TRUSTED_ROOT": str(foreign_trusted_root(tmp_path, sigstore_stack)),
+        "OCX_SIGSTORE_TRUSTED_ROOT": str(
+            foreign_trusted_root(tmp_path, sigstore_stack)
+        ),
     }
 
     result = verify(ocx, published_package, foreign)
@@ -515,7 +537,9 @@ def test_a_table_declaring_both_trust_root_spellings_is_refused_at_load(
     assert_refused(result, 78, "ambiguous_trust_root")
 
 
-def test_two_table_keys_spelling_one_authority_are_refused_at_load(ocx: OcxRunner) -> None:
+def test_two_table_keys_spelling_one_authority_are_refused_at_load(
+    ocx: OcxRunner,
+) -> None:
     config_path(ocx).write_text(
         '[sigstore."localhost:5555"]\nrekor_url = "https://a.example"\n'
         '[sigstore."LOCALHOST:5555"]\nrekor_url = "https://b.example"\n'
@@ -699,7 +723,12 @@ def test_an_unpinned_managed_source_cannot_turn_the_transparency_log_upload_off(
         """Adopt `reference`, then run an ordinary command: the guard warns when the snapshot is loaded."""
         env = adopt(ocx, reference)
         return ocx.run(
-            "--offline", "index", "list", "ocx.sh/anything", check=False, env_overlay=env
+            "--offline",
+            "index",
+            "list",
+            "ocx.sh/anything",
+            check=False,
+            env_overlay=env,
         )
 
     floating = probe(f"{ocx.registry}/{unique_repo}_cfg:v1")

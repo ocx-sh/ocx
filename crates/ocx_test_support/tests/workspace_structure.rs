@@ -349,6 +349,7 @@ const ADR_MAP: &[(&str, &[&str])] = &[
             "ocx_exit",
             "ocx_trust",
             "ocx_shell",
+            "ocx_script",
             "ocx_env",
         ],
     ),
@@ -370,6 +371,7 @@ const ADR_MAP: &[(&str, &[&str])] = &[
             "ocx_store",
             "ocx_config",
             "ocx_oci",
+            "ocx_package",
             "ocx_util",
             "ocx_console",
             "ocx_env",
@@ -3274,6 +3276,56 @@ const UNARMED_AT_THE_BOUNDARY: &[(&str, &str, &str)] = &[
         "ocx_setup/src/session_path/windows.rs",
         "SessionPathError",
         "WP-36 revelation: the session-PATH writers hand this up to `setup::run`, which is the only caller, and `SetupError::SessionPath` carries a `#[from]` for it whose `classify` arm delegates straight back to this type's own impl. So the value reaching the CLI is always the armed `SetupError`, and a rung of its own would be a second, closer classification for a value that already has one — DEC-23. Unarmed at `9d34070d`, byte-identical signature: the scan sees it only because WP-36 moved the tree out of the excluded `ocx_lib`",
+    ),
+    // DP-23 (patch/config v2): each type below is consumed and wrapped by its callers before the CLI.
+    (
+        "ocx_config/src/chain_state.rs",
+        "ChainUnusable",
+        "`loader::apply_chain` turns it into a warning and a fall-back to the seed, `config update` \
+         reads a torn pointer as no chain, and the check path reports it as an `Unreadable` offer; no \
+         caller propagates the value, so it carries no exit code",
+    ),
+    (
+        "ocx_config/src/chain_state.rs",
+        "ChainStateError",
+        "`run_blocking` in `config_chain.rs` is the one production caller and maps it onto the armed \
+         `ocx_package_manager::Error::InternalFile`",
+    ),
+    (
+        "ocx_oci/src/client/document.rs",
+        "TagWriteError",
+        "`tag_document` is the one production caller and maps it onto `DocumentPublishError` \
+         (`TagConflict`, or the armed `ClientError` as its source)",
+    ),
+    (
+        "ocx_package_manager/src/patch/admit.rs",
+        "PinError",
+        "`impl From<PinError> for crate::Error` is the one conversion, onto armed file and internal \
+         variants, so the value that reaches the CLI is never this type",
+    ),
+    (
+        "ocx_package_manager/src/patch/admit.rs",
+        "serde_json::Error",
+        "`Pin::from_file_bytes` is called only inside `read_pin` and `all_pins`, which wrap it as \
+         `PinError::Malformed`",
+    ),
+    (
+        "ocx_package_manager/src/tasks/patch_discovery.rs",
+        "String",
+        "`read_rule_set_document` returns a REASON: both callers format it into a warn line or a \
+         `RuleSetReadFailure` / report string and propagate no value that could carry an exit code",
+    ),
+    (
+        "ocx_script/src/matcher.rs",
+        "MatcherCompileError",
+        "callers map it onto `RuleSetError::Invalid` at publish time and onto a rule's unreadable \
+         verdict at evaluation time, both armed or non-fatal",
+    ),
+    (
+        "ocx_package/src/version_spec.rs",
+        "SpecError",
+        "callers format it into `RuleSetError::Invalid` or a `GateRefusal`, or into a no-match \
+         verdict; the value itself never propagates",
     ),
 ];
 

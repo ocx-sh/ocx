@@ -157,6 +157,18 @@
         "null"
       ],
       "default": null
+    },
+    "facts": {
+      "description": "Host facts for `fact:<name>` rule matchers (`[facts]`).\n\nFolded per key: config layers in load order, then the host-local tiers win; a system-tier fact is locked.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Facts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "$defs": {
@@ -348,6 +360,14 @@
             "null"
           ],
           "default": true
+        },
+        "sources": {
+          "description": "Rule set sources (version 2 world), in order, at most 64 after the fold.\n\nAppend across layers and tiers, one entry per repository: a nearer reference for a repository\nalready listed replaces it at the earlier position. A repository the system tier names is locked.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
         }
       }
     },
@@ -958,6 +978,13 @@
             "null"
           ]
         }
+      }
+    },
+    "Facts": {
+      "description": "Name to value. Names are `[a-z][a-z0-9_]{0,63}`, values at most 1 KiB, at most 256 keys.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
       }
     }
   },

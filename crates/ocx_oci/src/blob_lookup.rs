@@ -38,7 +38,7 @@ pub enum LookupError {
     #[exit(
         DataError,
         slug = "digest_mismatch",
-        summary = "Downloaded content does not hash to its expected digest"
+        summary = "Downloaded content does not hash to its expected digest; retry the download, or check the registry content"
     )]
     DigestMismatch {
         path: PathBuf,

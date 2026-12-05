@@ -1,0 +1,28 @@
+requires = { ocx = ">=0.7.0" }
+
+[[successor]]
+source = "registry.corp/ocx/config-v3/leaf-0:1"
+
+[[successor]]
+source = "registry.corp/ocx/config-v3/leaf-1:1"
+
+[[successor]]
+source = "registry.corp/ocx/config-v3/leaf-2:1"
+
+[[successor]]
+source = "registry.corp/ocx/config-v3/leaf-3:1"
+
+[[successor]]
+source = "registry.corp/ocx/config-v3/leaf-4:1"
+
+[[successor]]
+source = "registry.corp/ocx/config-v3/leaf-5:1"
+
+[[successor]]
+source = "registry.corp/ocx/config-v3/leaf-6:1"
+
+[[successor]]
+source = "registry.corp/ocx/config-v3/leaf-7:1"
+
+[[successor]]
+source = "registry.corp/ocx/config-v3/leaf-8:1"

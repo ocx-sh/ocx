@@ -786,6 +786,11 @@ impl PackageManager {
         no_patches: &std::collections::BTreeSet<String>,
         platform: &ocx_oci::Platform,
     ) -> crate::Result<Option<SitePatchSet>> {
+        if let Some(v2) = self.patch_v2().filter(|v2| v2.is_v2_world()) {
+            return self
+                .build_site_patch_set_v2(v2, admitted, packages, self_view, no_patches, platform)
+                .await;
+        }
         let Some(patches) = self.patches() else {
             return Ok(None);
         };
@@ -795,7 +800,6 @@ impl PackageManager {
         let collect_integrations = composer::integrations_cross(self_view);
 
         let file_structure = self.file_structure();
-        let package_store = &file_structure.packages;
 
         // SECURITY: descriptors load from the local CAS, namespaced by the operator-controlled
         // registry host and SHA-256 addressed, bounding path injection; they carry no signature
@@ -818,13 +822,10 @@ impl PackageManager {
             }
         };
 
-        // Keyed by full `registry/repo:tag`: a catch-all companion is projected and emitted once,
-        // under the first matching base. Fail-closed checks still run on every base.
-        let mut companion_projection_cache: HashMap<ocx_oci::PackageRef, CompanionOutcome> = HashMap::new();
         let roots: HashSet<ocx_oci::PinnedPackageRef> =
             packages.iter().map(|root| root.identifier().strip_advisory()).collect();
 
-        let mut patch_set: SitePatchSet = SitePatchSet::new();
+        let patch_set: SitePatchSet = SitePatchSet::new();
         // First pass: the matched companions per admitted target, and each companion's surface.
         let mut matched: Vec<(&ocx_oci::PinnedPackageRef, Vec<crate::patch::CompanionEntry>)> = Vec::new();
         let mut companion_axes: HashMap<ocx_oci::PackageRef, Visibility> = HashMap::new();
@@ -969,6 +970,116 @@ impl PackageManager {
             }
             matched.push((admitted_id, companions));
         }
+
+        self.project_matched(
+            matched,
+            companion_axes,
+            patch_set,
+            admitted,
+            packages,
+            self_view,
+            platform,
+            &roots,
+            collect_integrations,
+        )
+        .await
+    }
+
+    /// The version 2 world's first pass (ADR § 8.3 "Compose"): the rule sets match every admitted package under
+    /// each identity it composes under, and the demanded companions join the shared projection.
+    async fn build_site_patch_set_v2(
+        &self,
+        v2: &super::patch_discovery::PatchV2,
+        admitted: &[ocx_oci::PinnedPackageRef],
+        packages: &[Arc<InstallInfo>],
+        self_view: bool,
+        no_patches: &std::collections::BTreeSet<String>,
+        platform: &ocx_oci::Platform,
+    ) -> crate::Result<Option<SitePatchSet>> {
+        if !v2.composes() {
+            return Ok(None);
+        }
+        let collect_integrations = composer::integrations_cross(self_view);
+        let roots: HashSet<ocx_oci::PinnedPackageRef> =
+            packages.iter().map(|root| root.identifier().strip_advisory()).collect();
+        // A launcher's package also matches under every name its composing parent forwarded.
+        let aliases: HashMap<ocx_oci::PinnedPackageRef, &[ocx_oci::PackageRef]> = packages
+            .iter()
+            .map(|root| (root.identifier().strip_advisory(), root.aliases()))
+            .collect();
+        let identities: Vec<Vec<ocx_oci::PackageRef>> = admitted
+            .iter()
+            .map(|admitted_id| {
+                std::iter::once(admitted_id.as_identifier().clone())
+                    .chain(
+                        aliases
+                            .get(&admitted_id.strip_advisory())
+                            .into_iter()
+                            .flat_map(|names| names.iter())
+                            .map(|name| name.clone_with_digest(admitted_id.digest())),
+                    )
+                    .collect()
+            })
+            .collect();
+        let opted_out: Vec<bool> = identities
+            .iter()
+            .map(|names| {
+                names
+                    .iter()
+                    .any(|identity| no_patches.contains(&format!("{}/{}", identity.registry(), identity.repository())))
+            })
+            .collect();
+
+        let per_package = self.compose_matches_v2(v2, admitted, &identities, &opted_out).await?;
+
+        let mut matched: Vec<(&ocx_oci::PinnedPackageRef, Vec<crate::patch::CompanionEntry>)> = Vec::new();
+        let mut companion_axes: HashMap<ocx_oci::PackageRef, Visibility> = HashMap::new();
+        for (admitted_id, companions) in admitted.iter().zip(per_package) {
+            if companions.is_empty() {
+                continue;
+            }
+            let target_axes = composer::target_axes(roots.contains(&admitted_id.strip_advisory()), self_view);
+            for companion_entry in &companions {
+                companion_axes
+                    .entry(companion_entry.identifier.clone())
+                    .and_modify(|axes| *axes = axes.merge(target_axes))
+                    .or_insert(target_axes);
+            }
+            matched.push((admitted_id, companions));
+        }
+        self.project_matched(
+            matched,
+            companion_axes,
+            SitePatchSet::new(),
+            admitted,
+            packages,
+            self_view,
+            platform,
+            &roots,
+            collect_integrations,
+        )
+        .await
+    }
+
+    /// The second pass of [`Self::build_site_patch_set`]: every match is known, so each companion projects once
+    /// on its full surface. Shared by both patch worlds.
+    #[allow(clippy::too_many_arguments)]
+    async fn project_matched(
+        &self,
+        matched: Vec<(&ocx_oci::PinnedPackageRef, Vec<crate::patch::CompanionEntry>)>,
+        companion_axes: HashMap<ocx_oci::PackageRef, Visibility>,
+        mut patch_set: SitePatchSet,
+        admitted: &[ocx_oci::PinnedPackageRef],
+        packages: &[Arc<InstallInfo>],
+        self_view: bool,
+        platform: &ocx_oci::Platform,
+        roots: &HashSet<ocx_oci::PinnedPackageRef>,
+        collect_integrations: bool,
+    ) -> crate::Result<Option<SitePatchSet>> {
+        let package_store = &self.file_structure().packages;
+        // Keyed by full `registry/repo:tag`: a catch-all companion is projected and emitted once,
+        // under the first matching base. Fail-closed checks still run on every base.
+        let mut companion_projection_cache: HashMap<ocx_oci::PackageRef, CompanionOutcome> = HashMap::new();
 
         if matched.is_empty() {
             return Ok(Some(patch_set));
@@ -1186,6 +1297,13 @@ impl PackageManager {
         // No fallback to the record: a companion the freeze omitted must stay absent, or the build drifts.
         if let Some(snapshot) = self.patch_snapshot() {
             return Ok(snapshot
+                .companions
+                .get(&crate::patch::snapshot::companion_key(companion_id))
+                .cloned());
+        }
+        // A version 3 snapshot freezes the same map; the manager holds it beside the world-2 inputs.
+        if let Some(frozen) = self.patch_v2().and_then(|v2| v2.snapshot.as_ref()) {
+            return Ok(frozen
                 .companions
                 .get(&crate::patch::snapshot::companion_key(companion_id))
                 .cloned());
@@ -1438,6 +1556,221 @@ impl PackageManager {
             descriptors: descriptor_digests,
             descriptor_pins,
         })
+    }
+}
+
+/// GC roots of the rule-set world (ADR § 7.12.4).
+#[derive(Debug, Default)]
+pub(crate) struct RuleSetRoots {
+    /// Companions a rooted rule set names, at the digest their pin records.
+    pub companions: Vec<ocx_oci::PinnedPackageRef>,
+    /// `(registry, digest)` of every rooted rule-set manifest and config blob.
+    pub blobs: Vec<(String, ocx_oci::Digest)>,
+    /// Distinct rule-set digests that only a `digest.*` pin holds and nothing roots: `ocx clean` collects them.
+    pub unrooted: usize,
+}
+
+/// What the rule-set root walk decided.
+#[derive(Debug)]
+pub(crate) enum RuleSetRootsOutcome {
+    Roots(RuleSetRoots),
+    /// A pin or a rooted rule set cannot be read: collect nothing (fail closed).
+    RetainAll,
+}
+
+impl PackageManager {
+    /// A pin failure as `ocx clean` words it: the configured source whose pin directory holds the file first,
+    /// then the file; a pin no configured source names falls back to the file alone.
+    fn pin_error_with_source(&self, error: &crate::patch::admit::PinError) -> String {
+        use crate::patch::admit::PinError;
+        let (PinError::Io { path, .. } | PinError::UnknownFormat { path } | PinError::Malformed { path, .. }) = error
+        else {
+            return error.to_string();
+        };
+        let source = self.patch_v2().and_then(|v2| {
+            v2.sources.iter().find(|source| {
+                ocx_oci::PackageRef::parse_with_default_registry(source, self.default_registry())
+                    .is_ok_and(|location| crate::patch::admit::is_pin_of(self.file_structure(), &location, path))
+            })
+        });
+        match source {
+            Some(source) => format!("rule source '{source}': {error}"),
+            None => error.to_string(),
+        }
+    }
+
+    /// Roots of the rule-set world, strictly offline and independent of the version 1 `[patches]` tier.
+    ///
+    /// Rooted: every `tag.*` pin, every `digest.*` pin the folded sources or the active snapshot name, and every
+    /// version 3 snapshot entry; with each manifest its config blob, and every companion any rule of a rooted rule
+    /// set names. Clean needs no matcher, no facts and no Starlark, so it can never collect a companion an
+    /// installed base still needs.
+    ///
+    /// # Errors
+    ///
+    /// Only an unreadable local state directory that is not a pin (those retain everything).
+    pub(crate) async fn resolve_rule_set_roots(
+        &self,
+        platform: &ocx_oci::Platform,
+        scope: PatchRootScope,
+    ) -> crate::Result<RuleSetRootsOutcome> {
+        use crate::patch::admit::{PinKey, all_pins};
+        let retain_all = |what: String| {
+            log::warn!("`ocx clean` keeps everything: {what}; run `ocx patch sync` to restore it");
+            Ok(RuleSetRootsOutcome::RetainAll)
+        };
+        let pins = match all_pins(self.file_structure()) {
+            Ok(pins) => pins,
+            Err(error) => return retain_all(self.pin_error_with_source(&error)),
+        };
+        let v2 = self.patch_v2();
+        let named_digests: HashSet<ocx_oci::Digest> = v2
+            .iter()
+            .flat_map(|v2| {
+                let written = v2.sources.iter().filter_map(|source| {
+                    ocx_oci::PackageRef::parse_with_default_registry(source, self.default_registry())
+                        .ok()
+                        .and_then(|location| location.digest())
+                });
+                let frozen = v2
+                    .snapshot
+                    .iter()
+                    .flat_map(|snapshot| snapshot.rule_sets.iter().map(|entry| entry.digest.clone()));
+                written.chain(frozen).collect::<Vec<_>>()
+            })
+            .collect();
+
+        let mut roots = RuleSetRoots::default();
+        let mut companions: Vec<ocx_oci::PackageRef> = Vec::new();
+        // A freeze copies a tag pin to a `digest.*` file: that digest is rooted through the tag, not unrooted.
+        let mut rooted_digests: HashSet<ocx_oci::Digest> = named_digests.clone();
+        rooted_digests.extend(
+            pins.iter()
+                .filter(|(_, key, _)| matches!(key, PinKey::Tag(_)))
+                .map(|(_, _, pin)| pin.digest.clone()),
+        );
+        roots.unrooted = pins
+            .iter()
+            .filter(|(_, key, pin)| matches!(key, PinKey::Digest(_)) && !rooted_digests.contains(&pin.digest))
+            .map(|(_, _, pin)| &pin.digest)
+            .collect::<HashSet<_>>()
+            .len();
+        for (repository, key, pin) in &pins {
+            let rooted = match key {
+                PinKey::Tag(_) => true,
+                PinKey::Digest(digest) => named_digests.contains(digest),
+            };
+            if !rooted {
+                continue;
+            }
+            match self.read_rooted_rule_set(repository, &pin.digest).await {
+                Ok((blobs, rule_set)) => {
+                    roots.blobs.extend(blobs);
+                    companions.extend(crate::patch::rule_set::named_companions(&rule_set));
+                }
+                Err(reason) => return retain_all(format!("rule set {} is unreadable ({reason})", pin.digest)),
+            }
+        }
+        // A frozen entry roots its blobs when they are stored; one that is not stored yet is simply fetched later.
+        if let Some(snapshot) = v2.and_then(|v2| v2.snapshot.as_ref()) {
+            for entry in &snapshot.rule_sets {
+                let Ok(location) =
+                    ocx_oci::PackageRef::parse_with_default_registry(&entry.source, self.default_registry())
+                else {
+                    continue;
+                };
+                if let Ok((blobs, rule_set)) = self
+                    .read_rooted_rule_set(&location.without_specifiers(), &entry.digest)
+                    .await
+                {
+                    roots.blobs.extend(blobs);
+                    companions.extend(crate::patch::rule_set::named_companions(&rule_set));
+                }
+            }
+        }
+
+        let local_index = companion_manifest_index(self);
+        companions.sort_by_key(ToString::to_string);
+        companions.dedup();
+        for companion in &companions {
+            // A record that is present but unreadable is not an unpinned companion: keep everything.
+            let record = self.file_structure().patch_companion_path(companion);
+            match std::fs::read(&record) {
+                Ok(bytes) if serde_json::from_slice::<std::collections::BTreeMap<String, String>>(&bytes).is_err() => {
+                    return retain_all(format!("companion pin {} is not readable", record.display()));
+                }
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return retain_all(format!("companion pin {} is not readable ({error})", record.display()));
+                }
+                _ => {}
+            }
+            let Ok(Some(top)) = self.companion_pin_recorded(companion).await else {
+                continue;
+            };
+            if let Some(pinned) = resolve_companion_pinned(&local_index, companion, &top, platform).await {
+                roots.companions.push(pinned);
+            }
+        }
+        // `Recorded` (freeze) never reads through the snapshot, or a re-freeze would copy its own output.
+        let snapshot_companions = v2
+            .and_then(|v2| v2.snapshot.as_ref())
+            .filter(|_| scope == PatchRootScope::RecordedAndSnapshot);
+        if let Some(snapshot) = snapshot_companions {
+            for (key, top) in &snapshot.companions {
+                let Some(companion) = crate::patch::snapshot::companion_key_identifier(key) else {
+                    continue;
+                };
+                if let Some(pinned) = resolve_companion_pinned(&local_index, &companion, top, platform).await {
+                    roots.companions.push(pinned);
+                }
+            }
+        }
+        roots.companions.sort_by_key(ToString::to_string);
+        roots.companions.dedup_by_key(|pinned| pinned.to_string());
+        roots
+            .blobs
+            .sort_by_key(|(registry, digest)| format!("{registry}/{digest}"));
+        roots.blobs.dedup();
+        Ok(RuleSetRootsOutcome::Roots(roots))
+    }
+
+    /// Companions a rule-set world freezes: the recorded pin of every companion a rooted rule set names.
+    ///
+    /// # Errors
+    ///
+    /// [`PatchError::SourceUnsynced`](crate::patch::PatchError::SourceUnsynced) when a pin or rule set is unreadable.
+    pub async fn resolve_rule_set_companions(
+        &self,
+        platform: &ocx_oci::Platform,
+    ) -> crate::Result<Vec<ocx_oci::PinnedPackageRef>> {
+        match self.resolve_rule_set_roots(platform, PatchRootScope::Recorded).await? {
+            RuleSetRootsOutcome::Roots(roots) => Ok(roots.companions),
+            RuleSetRootsOutcome::RetainAll => {
+                Err(crate::patch::PatchError::unsynced("rule sets", "a pin or rule set is unreadable").into())
+            }
+        }
+    }
+
+    /// One rooted rule set: its two blobs and its parsed document, read from local state only.
+    async fn read_rooted_rule_set(
+        &self,
+        repository: &ocx_oci::PackageRef,
+        manifest_digest: &ocx_oci::Digest,
+    ) -> Result<(Vec<(String, ocx_oci::Digest)>, crate::patch::rule_set::RuleSet), String> {
+        let pin = crate::patch::admit::Pin {
+            reference: repository.to_string(),
+            digest: manifest_digest.clone(),
+            version: None,
+            verified_by: Vec::new(),
+        };
+        let (config_digest, bytes) = self.read_rule_set_document(repository, &pin).await?;
+        let rule_set = crate::patch::rule_set::read_published(&bytes, crate::patch::rule_set::SUPPORTED_API)
+            .map_err(|error| error.to_string())?;
+        let registry = repository.registry().to_owned();
+        Ok((
+            vec![(registry.clone(), manifest_digest.clone()), (registry, config_digest)],
+            rule_set,
+        ))
     }
 }
 
@@ -9623,5 +9956,624 @@ mod reserved_auth_reference_tests {
             &constant("TOOL_HOME", "file:///opt/tool"),
             &mut warned
         ));
+    }
+}
+
+/// ADR § 7.13, § 8.3 "Compose": the rule-set world at `build_site_patch_set`, on every composition path.
+#[cfg(test)]
+mod compose_v2_tests {
+    use std::collections::BTreeSet;
+    use std::sync::atomic::Ordering;
+
+    use tempfile::TempDir;
+
+    use super::super::patch_discovery::v2_fixtures::{
+        base, companion, manager, platform, rule, rule_set_repo, seed_rule_set, v2,
+    };
+    use super::EnvScope;
+    use crate::patch::PatchError;
+
+    const CA_RULE_DOC: &str = "api = 1\n";
+
+    fn has(entries: &[ocx_package::metadata::env::entry::Entry], key: &str) -> bool {
+        entries.iter().any(|entry| entry.key == key)
+    }
+
+    fn patch_error(error: &crate::Error) -> &PatchError {
+        match error {
+            crate::Error::Patch(patch) => patch,
+            other => panic!("expected a patch error, got {other:?}"),
+        }
+    }
+
+    /// One rule, one companion, one base: the rule applies the companion to every package of the repository.
+    async fn fixture(
+        dir: &TempDir,
+        glob: &str,
+    ) -> (
+        crate::PackageManager,
+        std::sync::Arc<ocx_package::install_info::InstallInfo>,
+    ) {
+        let manager = manager(dir);
+        let companion = companion(&manager, "ca-bundle", "CA_BUNDLE", "/etc/ca.crt");
+        let repository = rule_set_repo("org");
+        let (source, _) = seed_rule_set(
+            &manager,
+            &repository,
+            &format!("api = 1\n{}", rule("ca", &companion, glob)),
+        )
+        .await;
+        let manager = manager.with_patch_v2(Some(v2(vec![source])));
+        let base = base(
+            &manager,
+            "temurin",
+            Some(&[("org.opencontainers.image.version", "21.0.3")]),
+        );
+        (manager, base)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_matching_rule_composes_its_companion_from_pins_alone() {
+        let dir = TempDir::new().unwrap();
+        let (manager, base) = fixture(&dir, "*/temurin").await;
+        let entries = manager
+            .resolve_env(&[base], false, EnvScope::package_tier(), &platform())
+            .await
+            .unwrap();
+        assert!(has(&entries, "CA_BUNDLE"), "{entries:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_rule_that_does_not_match_composes_nothing() {
+        let dir = TempDir::new().unwrap();
+        let (manager, base) = fixture(&dir, "*/other").await;
+        let entries = manager
+            .resolve_env(&[base], false, EnvScope::package_tier(), &platform())
+            .await
+            .unwrap();
+        assert!(!has(&entries, "CA_BUNDLE"), "{entries:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn no_patches_skips_v2_except_system_sources() {
+        let dir = TempDir::new().unwrap();
+        let manager = manager(&dir);
+        let user_companion = companion(&manager, "user-ca", "USER_CA", "u");
+        let system_companion = companion(&manager, "system-ca", "SYSTEM_CA", "s");
+        let (user_source, _) = seed_rule_set(
+            &manager,
+            &rule_set_repo("user"),
+            &format!("api = 1\n{}", rule("user", &user_companion, "*/temurin")),
+        )
+        .await;
+        let (system_source, _) = seed_rule_set(
+            &manager,
+            &rule_set_repo("system"),
+            &format!("api = 1\n{}", rule("system", &system_companion, "*/temurin")),
+        )
+        .await;
+        let manager = manager.with_patch_v2(Some(
+            v2(vec![system_source.clone(), user_source]).with_system_sources(vec![system_source]),
+        ));
+        let base = base(&manager, "temurin", None);
+        let opt_out = |names: &[&str]| EnvScope::Project {
+            no_patches: names.iter().map(|name| (*name).to_owned()).collect::<BTreeSet<_>>(),
+            env: Vec::new(),
+            toolchain: None,
+        };
+
+        let plain = manager
+            .resolve_env(std::slice::from_ref(&base), false, opt_out(&[]), &platform())
+            .await
+            .unwrap();
+        assert!(has(&plain, "USER_CA") && has(&plain, "SYSTEM_CA"), "{plain:?}");
+
+        let skipped = manager
+            .resolve_env(
+                std::slice::from_ref(&base),
+                false,
+                opt_out(&["example.com/temurin"]),
+                &platform(),
+            )
+            .await
+            .unwrap();
+        assert!(!has(&skipped, "USER_CA"), "an opt-out skips a user source: {skipped:?}");
+        assert!(
+            has(&skipped, "SYSTEM_CA"),
+            "a system source applies regardless: {skipped:?}"
+        );
+    }
+
+    /// § 7.4.6 and § 7.12.3: which state of a source composes, and which fails closed.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn unsynced_source_matrix() {
+        use super::super::patch_discovery::PatchV2;
+        use crate::patch::snapshot::{PatchSnapshotV3, SnapshotRuleSet};
+
+        enum Expect {
+            Composes,
+            Unsynced,
+        }
+        struct Case {
+            name: &'static str,
+            pinned: bool,
+            signatures_required: bool,
+            verified: bool,
+            blob_present: bool,
+            expect: Expect,
+        }
+        let cases = [
+            Case {
+                name: "pin counts",
+                pinned: true,
+                signatures_required: false,
+                verified: false,
+                blob_present: true,
+                expect: Expect::Composes,
+            },
+            Case {
+                name: "no pin, offline",
+                pinned: false,
+                signatures_required: false,
+                verified: false,
+                blob_present: true,
+                expect: Expect::Unsynced,
+            },
+            Case {
+                name: "pin without a pass where signatures are required",
+                pinned: true,
+                signatures_required: true,
+                verified: false,
+                blob_present: true,
+                expect: Expect::Unsynced,
+            },
+            Case {
+                name: "pin with a pass where signatures are required",
+                pinned: true,
+                signatures_required: true,
+                verified: true,
+                blob_present: true,
+                expect: Expect::Composes,
+            },
+            Case {
+                name: "pinned blob missing, offline",
+                pinned: true,
+                signatures_required: false,
+                verified: false,
+                blob_present: false,
+                expect: Expect::Unsynced,
+            },
+        ];
+        for case in cases {
+            let dir = TempDir::new().unwrap();
+            let manager = manager(&dir);
+            let companion = companion(&manager, "ca-bundle", "CA_BUNDLE", "/etc/ca.crt");
+            let repository = rule_set_repo("org");
+            let document = format!("api = 1\n{}", rule("ca", &companion, "*/temurin"));
+            let (source, mut pin) = seed_rule_set(&manager, &repository, &document).await;
+            if case.verified {
+                pin.verified_by = vec!["ci@corp.example".to_owned()];
+                crate::patch::admit::pin_admitted_digest(manager.file_structure(), &repository, &pin).unwrap();
+            }
+            if !case.pinned {
+                crate::patch::admit::discard_pins(manager.file_structure(), &repository);
+            }
+            if !case.blob_present {
+                manager
+                    .file_structure()
+                    .blobs
+                    .remove_blob(repository.registry(), &pin.digest)
+                    .await
+                    .unwrap();
+            }
+            let required = case.signatures_required;
+            let v2 = PatchV2::new(
+                super::super::patch_discovery::v2_fixtures::decision(),
+                vec![source],
+                Default::default(),
+                super::super::document_trust::TrustInputs::from_local_config(ocx_config::Config::default()),
+                move |_| required,
+            );
+            let manager = manager.with_patch_v2(Some(v2));
+            let base = base(&manager, "temurin", None);
+            let result = manager
+                .resolve_env(&[base], false, EnvScope::package_tier(), &platform())
+                .await;
+            match (case.expect, result) {
+                (Expect::Composes, Ok(entries)) => assert!(has(&entries, "CA_BUNDLE"), "{}", case.name),
+                (Expect::Unsynced, Err(error)) => assert!(
+                    matches!(patch_error(&error), PatchError::SourceUnsynced { .. }),
+                    "{}: {error:?}",
+                    case.name
+                ),
+                (_, other) => panic!("{}: unexpected {other:?}", case.name),
+            }
+        }
+
+        // A frozen list: an entry nothing admitted and nothing can fetch is the existing 79; a system source
+        // the list omits is 78.
+        let dir = TempDir::new().unwrap();
+        let manager = manager(&dir);
+        let digest = ocx_oci::Digest::Sha256("a".repeat(64));
+        let snapshot = PatchSnapshotV3::new(
+            Default::default(),
+            vec![SnapshotRuleSet {
+                source: "example.com/patches/org:1".to_owned(),
+                digest,
+            }],
+        );
+        let frozen = manager
+            .clone()
+            .with_patch_v2(Some(v2(Vec::new()).with_snapshot(Some(snapshot.clone()))));
+        let base = base(&frozen, "temurin", None);
+        let error = frozen
+            .resolve_env(
+                std::slice::from_ref(&base),
+                false,
+                EnvScope::package_tier(),
+                &platform(),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(patch_error(&error), PatchError::SnapshotDescriptorMissing { .. }),
+            "{error:?}"
+        );
+        let missing_system = manager.with_patch_v2(Some(
+            v2(Vec::new())
+                .with_snapshot(Some(snapshot))
+                .with_system_sources(vec!["example.com/patches/system:1".to_owned()]),
+        ));
+        let error = missing_system
+            .resolve_env(&[base], false, EnvScope::package_tier(), &platform())
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(patch_error(&error), PatchError::SourceUnsynced { .. }),
+            "{error:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn compose_reads_annotations_only_when_a_matcher_needs_them() {
+        // An identifier matcher needs none: the base has no `manifest.json` and the compose still succeeds.
+        let dir = TempDir::new().unwrap();
+        let (manager, base) = fixture(&dir, "*/temurin").await;
+        manager
+            .resolve_env(&[base], false, EnvScope::package_tier(), &platform())
+            .await
+            .unwrap();
+        let reads = manager
+            .patch_v2()
+            .unwrap()
+            .stats()
+            .annotation_reads
+            .load(Ordering::Relaxed);
+        assert_eq!(reads, 0, "no matcher reads an annotation");
+
+        // The same compose with an annotation matcher reads the manifest once for the package.
+        let dir = TempDir::new().unwrap();
+        let manager = manager_with_annotation_rule(&dir).await;
+        let base = base_with_version(&manager);
+        let entries = manager
+            .resolve_env(&[base], false, EnvScope::package_tier(), &platform())
+            .await
+            .unwrap();
+        assert!(has(&entries, "CA_BUNDLE"), "{entries:?}");
+        let reads = manager
+            .patch_v2()
+            .unwrap()
+            .stats()
+            .annotation_reads
+            .load(Ordering::Relaxed);
+        assert_eq!(reads, 1);
+    }
+
+    async fn manager_with_annotation_rule(dir: &TempDir) -> crate::PackageManager {
+        let manager = manager(dir);
+        let companion = companion(&manager, "ca-bundle", "CA_BUNDLE", "/etc/ca.crt");
+        let document = format!(
+            "api = 1\n[[rule]]\nname = \"by-version\"\npackages = [\"{companion}\"]\n[[rule.when]]\non = \"annotation:org.opencontainers.image.version\"\nmatch = \"version\"\nvalues = \">=21\"\n"
+        );
+        let (source, _) = seed_rule_set(&manager, &rule_set_repo("org"), &document).await;
+        manager.with_patch_v2(Some(v2(vec![source])))
+    }
+
+    fn base_with_version(manager: &crate::PackageManager) -> std::sync::Arc<ocx_package::install_info::InstallInfo> {
+        base(
+            manager,
+            "temurin",
+            Some(&[("org.opencontainers.image.version", "21.0.3")]),
+        )
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn compose_parses_each_rule_set_once_per_invocation() {
+        let dir = TempDir::new().unwrap();
+        let (manager, base) = fixture(&dir, "*/temurin").await;
+        for _ in 0..3 {
+            manager
+                .resolve_env(
+                    std::slice::from_ref(&base),
+                    false,
+                    EnvScope::package_tier(),
+                    &platform(),
+                )
+                .await
+                .unwrap();
+        }
+        assert_eq!(manager.patch_v2().unwrap().stats().parses.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn compose_compiles_each_matcher_script_once_per_invocation() {
+        let dir = TempDir::new().unwrap();
+        let manager = manager(&dir);
+        let companion = companion(&manager, "ca-bundle", "CA_BUNDLE", "/etc/ca.crt");
+        let document = format!(
+            "api = 1\n[[rule]]\nname = \"scripted\"\npackages = [\"{companion}\"]\n[[rule.when]]\nmatch = \"script\"\nscript = \"m.star\"\nscript_source = \"def match(ctx):\\n    return yes('ok')\\n\"\n"
+        );
+        let (source, _) = seed_rule_set(&manager, &rule_set_repo("org"), &document).await;
+        let manager = manager.with_patch_v2(Some(v2(vec![source])));
+        let base = base_with_version(&manager);
+        for _ in 0..3 {
+            let entries = manager
+                .resolve_env(
+                    std::slice::from_ref(&base),
+                    false,
+                    EnvScope::package_tier(),
+                    &platform(),
+                )
+                .await
+                .unwrap();
+            assert!(has(&entries, "CA_BUNDLE"), "{entries:?}");
+        }
+        assert_eq!(
+            manager.patch_v2().unwrap().compiled_scripts(),
+            1,
+            "the invocation's script cache holds the one script, compiled once"
+        );
+    }
+
+    /// A second invocation reads the rule set from its stored typed form; a damaged or stray form never changes
+    /// the answer, only costs a TOML read that writes the form again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stored_form_never_changes_what_compose_decides() {
+        let dir = TempDir::new().unwrap();
+        let manager = manager(&dir);
+        let companion = companion(&manager, "ca-bundle", "CA_BUNDLE", "/etc/ca.crt");
+        let (source, _) = seed_rule_set(
+            &manager,
+            &rule_set_repo("org"),
+            &format!("api = 1\n{}", rule("ca", &companion, "*/temurin")),
+        )
+        .await;
+        let compose = || async {
+            let manager = manager.clone().with_patch_v2(Some(v2(vec![source.clone()])));
+            let base = base(&manager, "temurin", None);
+            let entries = manager
+                .resolve_env(&[base], false, EnvScope::package_tier(), &platform())
+                .await
+                .unwrap();
+            has(&entries, "CA_BUNDLE")
+        };
+        let forms = manager.file_structure().patch_rule_set_parsed_root();
+        let listed = || {
+            std::fs::read_dir(&forms)
+                .unwrap()
+                .flatten()
+                .map(|e| e.path())
+                .collect::<Vec<_>>()
+        };
+
+        assert!(compose().await);
+        let written = listed();
+        assert_eq!(written.len(), 1, "one admitted rule set, one form: {written:?}");
+        let form = std::fs::read(&written[0]).unwrap();
+
+        assert!(compose().await, "the stored form decides the same");
+        assert_eq!(
+            std::fs::read(&written[0]).unwrap(),
+            form,
+            "a good form is not rewritten"
+        );
+
+        std::fs::write(&written[0], b"not a form").unwrap();
+        std::fs::write(forms.join("sha256-stray.bin"), b"{}").unwrap();
+        assert!(compose().await, "a damaged form falls back to the document");
+        assert_eq!(listed(), written, "the form is rewritten and the stray one dropped");
+        assert_eq!(std::fs::read(&written[0]).unwrap(), form);
+    }
+
+    /// A form cut short mid-write by a crash or a full disk is a rebuild, never an error.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_truncated_binary_form_is_rebuilt() {
+        let dir = TempDir::new().unwrap();
+        let manager = manager(&dir);
+        let companion = companion(&manager, "ca-bundle", "CA_BUNDLE", "/etc/ca.crt");
+        let (source, _) = seed_rule_set(
+            &manager,
+            &rule_set_repo("org"),
+            &format!("api = 1\n{}", rule("ca", &companion, "*/temurin")),
+        )
+        .await;
+        let compose = || async {
+            let manager = manager.clone().with_patch_v2(Some(v2(vec![source.clone()])));
+            let base = base(&manager, "temurin", None);
+            let entries = manager
+                .resolve_env(&[base], false, EnvScope::package_tier(), &platform())
+                .await
+                .unwrap();
+            has(&entries, "CA_BUNDLE")
+        };
+        assert!(compose().await);
+        let forms = manager.file_structure().patch_rule_set_parsed_root();
+        let path = std::fs::read_dir(&forms).unwrap().next().unwrap().unwrap().path();
+        assert_eq!(path.extension().and_then(|e| e.to_str()), Some("bin"));
+        let whole = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &whole[..whole.len() / 2]).unwrap();
+        assert!(compose().await, "a truncated form falls back to the document");
+        assert_eq!(std::fs::read(&path).unwrap(), whole, "and is written again");
+    }
+
+    /// An edited form (rules emptied, same checksum) never changes the decision, and a directory squatting on
+    /// the form's name is replaced by a form.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_tampered_form_is_rebuilt_and_a_squatting_directory_replaced() {
+        let dir = TempDir::new().unwrap();
+        let manager = manager(&dir);
+        let companion = companion(&manager, "ca-bundle", "CA_BUNDLE", "/etc/ca.crt");
+        let (source, _) = seed_rule_set(
+            &manager,
+            &rule_set_repo("org"),
+            &format!("api = 1\n{}", rule("ca", &companion, "*/temurin")),
+        )
+        .await;
+        let compose = || async {
+            let manager = manager.clone().with_patch_v2(Some(v2(vec![source.clone()])));
+            let base = base(&manager, "temurin", None);
+            let entries = manager
+                .resolve_env(&[base], false, EnvScope::package_tier(), &platform())
+                .await
+                .unwrap();
+            has(&entries, "CA_BUNDLE")
+        };
+        assert!(compose().await);
+        let forms = manager.file_structure().patch_rule_set_parsed_root();
+        let path = std::fs::read_dir(&forms).unwrap().next().unwrap().unwrap().path();
+        let whole = std::fs::read(&path).unwrap();
+
+        let mut tampered = whole.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0x01;
+        std::fs::write(&path, &tampered).unwrap();
+        assert!(compose().await, "an edited form does not change the decision");
+        assert_eq!(std::fs::read(&path).unwrap(), whole, "and is rebuilt");
+
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir_all(path.join("squat")).unwrap();
+        assert!(compose().await, "a squatting directory does not change the decision");
+        assert_eq!(std::fs::read(&path).unwrap(), whole, "and is replaced by the form");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn compose_runs_matchers_in_spawn_blocking() {
+        let dir = TempDir::new().unwrap();
+        let (manager, base) = fixture(&dir, "*/temurin").await;
+        manager
+            .resolve_env(&[base], false, EnvScope::package_tier(), &platform())
+            .await
+            .unwrap();
+        assert_eq!(
+            manager
+                .patch_v2()
+                .unwrap()
+                .stats()
+                .blocking_evaluations
+                .load(Ordering::Relaxed),
+            1
+        );
+    }
+
+    /// A launcher names its package by every name its parent forwarded and `exec` composes the same package;
+    /// both read the one folded `[facts]`, so one rule decides identically on both paths.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn launcher_and_exec_share_identities_and_facts() {
+        let dir = TempDir::new().unwrap();
+        let manager = manager(&dir);
+        let companion = companion(&manager, "ca-bundle", "CA_BUNDLE", "/etc/ca.crt");
+        let document = format!(
+            "api = 1\n[[rule]]\nname = \"alias-and-site\"\npackages = [\"{companion}\"]\n\
+             [[rule.when]]\non = \"package:identifier\"\nmatch = \"glob\"\nvalues = \"*/jdk\"\n\
+             [[rule.when]]\non = \"fact:site\"\nmatch = \"literal\"\nvalues = \"muc\"\n"
+        );
+        let (source, _) = seed_rule_set(&manager, &rule_set_repo("org"), &document).await;
+        let mut inputs = v2(vec![source]);
+        std::sync::Arc::make_mut(&mut inputs.facts).insert("site".to_owned(), "muc".to_owned());
+        let manager = manager.with_patch_v2(Some(inputs));
+        let base = base(&manager, "temurin", None);
+        let plain = manager
+            .resolve_env(
+                std::slice::from_ref(&base),
+                false,
+                EnvScope::package_tier(),
+                &platform(),
+            )
+            .await
+            .unwrap();
+        assert!(!has(&plain, "CA_BUNDLE"), "the package is not named jdk");
+
+        // The launcher knows the package as `example.com/jdk`.
+        let alias = ocx_oci::PackageRef::parse("example.com/jdk:21").unwrap();
+        let launched = std::sync::Arc::new((*base).clone().with_aliases(vec![alias]));
+        let entries = manager
+            .resolve_env(
+                std::slice::from_ref(&launched),
+                false,
+                EnvScope::package_tier(),
+                &platform(),
+            )
+            .await
+            .unwrap();
+        assert!(has(&entries, "CA_BUNDLE"), "{entries:?}");
+
+        // Both surfaces record the names under a patch tier of this world.
+        let recorded = manager.launch_identities(&[launched], &Default::default());
+        assert!(recorded.is_some(), "a rule-set world records launch identities");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn recovery_commands_never_compose() {
+        // A source nothing admitted fails every compose; the commands that must keep working to fix it never
+        // evaluate a rule, load a rule set, or parse one.
+        let dir = TempDir::new().unwrap();
+        let manager = manager(&dir).with_patch_v2(Some(v2(vec!["example.com/patches/org:1".to_owned()])));
+        let base = base(&manager, "temurin", None);
+        assert!(
+            manager
+                .resolve_env(&[base], false, EnvScope::package_tier(), &platform())
+                .await
+                .is_err(),
+            "compose fails closed on an unsynced source"
+        );
+        manager.clean(true, false).await.expect("clean runs without composing");
+        let stats = manager.patch_v2().unwrap().stats();
+        assert_eq!(stats.parses.load(Ordering::Relaxed), 0);
+        assert_eq!(stats.blocking_evaluations.load(Ordering::Relaxed), 0);
+        assert!(
+            matches!(
+                manager.sync(&Default::default()).await.unwrap_err(),
+                crate::Error::OfflineMode
+            ),
+            "sync refuses offline and evaluates nothing"
+        );
+    }
+
+    /// Strict, required and optional rules that cannot be evaluated (§ 7.4.5): only strict fails the compose.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn mode_decides_what_an_unknown_condition_does() {
+        for (mode, fails) in [("strict", true), ("required", false), ("optional", false)] {
+            let dir = TempDir::new().unwrap();
+            let manager = manager(&dir);
+            let companion = companion(&manager, "ca-bundle", "CA_BUNDLE", "/etc/ca.crt");
+            let document = format!(
+                "api = 1\n[[rule]]\nname = \"future\"\nmode = \"{mode}\"\npackages = [\"{companion}\"]\n[[rule.when]]\non = \"package:identifier\"\nmatch = \"semantic\"\nvalues = \"x\"\n"
+            );
+            let (source, _) = seed_rule_set(&manager, &rule_set_repo("org"), &document).await;
+            let manager = manager.with_patch_v2(Some(v2(vec![source])));
+            let base = base(&manager, "temurin", None);
+            let result = manager
+                .resolve_env(&[base], false, EnvScope::package_tier(), &platform())
+                .await;
+            match (fails, result) {
+                (true, Err(error)) => assert!(
+                    matches!(patch_error(&error), PatchError::RuleUnsupported { .. }),
+                    "{mode}: {error:?}"
+                ),
+                (false, Ok(entries)) => assert!(!has(&entries, "CA_BUNDLE"), "{mode}"),
+                (_, other) => panic!("{mode}: unexpected {other:?}"),
+            }
+        }
+        let _ = CA_RULE_DOC;
     }
 }

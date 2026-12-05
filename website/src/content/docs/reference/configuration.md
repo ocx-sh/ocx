@@ -72,6 +72,14 @@ This is the form a fleet receives; `ocx config push` inlines a path-form `extra_
 - Default: unset
 - See: [Proxy and corporate CA](../integration/proxy-and-ca.mdx)
 
+## `facts.<name>` {#keys-facts}
+
+Host facts for `fact:<name>` rule matchers (`[facts]`).
+
+Folded per key: config layers in load order, then the host-local tiers win; a system-tier fact is locked.
+
+- Type: `string`
+
 ## `managed` {#keys-managed}
 
 Corporate managed-configuration tier (`[managed]`).
@@ -217,6 +225,17 @@ Fail posture when a matched companion is unavailable.
 
 - Type: `boolean`
 - Default: `true`
+- See: [Patch packages for your infrastructure](../guides/patch-packages.mdx)
+
+## `patches.sources` {#keys-patches-sources}
+
+Rule set sources (version 2 world), in order, at most 64 after the fold.
+
+Append across layers and tiers, one entry per repository: a nearer reference for a repository
+already listed replaces it at the earlier position. A repository the system tier names is locked.
+
+- Type: `array`
+- Default: `[]`
 - See: [Patch packages for your infrastructure](../guides/patch-packages.mdx)
 
 ## `records` {#keys-records}

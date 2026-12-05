@@ -14,8 +14,8 @@ vars:
 tasks:
   generate:
     desc: >-
-      Generate every published JSON Schema (metadata, config, project,
-      project-lock, patch, reports, execution-record, vendor-manifest, errors) from the Bazel genrule
+      Generate every published JSON Schema (metadata, config, config-v2, project,
+      project-lock, patch, patch-v2, reports, execution-record, vendor-manifest, errors) from the Bazel genrule
       //crates/ocx_schema:schemas into src/public/schemas/<kind>/.
     # No `sources:` fingerprint: Bazel is the cache, and a cache hit costs one
     # analysis. The repository root, because `ocx exec` resolves `bazel` from
@@ -26,15 +26,17 @@ tasks:
       # Output paths from `cquery --output=files`, never a spelled `bazel-bin/`
       # path (that symlink follows whichever configuration built last). The
       # whole set is checked before any file is written, so a target that
-      # stopped producing exactly the nine schemas publishes nothing. Copy
+      # stopped producing exactly the eleven schemas publishes nothing. Copy
       # beside, reset the mode (Bazel outputs are read-only and executable),
       # then rename.
       - cmd: |
           set -eu
-          expected='config/v1.json
+          expected='config-v2/v1.json
+          config/v1.json
           errors/v1.json
           execution-record/v1.json
           metadata/v1.json
+          patch-v2/v1.json
           patch/v1.json
           project-lock/v4.json
           project/v1.json
@@ -47,15 +49,15 @@ tasks:
             echo "schema:generate: cquery failed; nothing written" >&2; cat "$err" >&2; exit 1; }
           got=$(printf '%s\n' "$files" | sed -n 's|^.*/schemas/||p' | sort)
           count=$(printf '%s\n' "$files" | wc -l)
-          if [ "$got" != "$expected" ] || [ "$count" -ne 9 ]; then
-            echo "schema:generate: {{.SCHEMA_TARGET}} does not report exactly the 9 schemas; nothing written. cquery reported:" >&2
+          if [ "$got" != "$expected" ] || [ "$count" -ne 11 ]; then
+            echo "schema:generate: {{.SCHEMA_TARGET}} does not report exactly the 11 schemas; nothing written. cquery reported:" >&2
             printf '%s\n' "$files" >&2
             exit 1
           fi
           for src in $files; do
             [ -f "$src" ] || { echo "schema:generate: bazel reports $src, which is not a file" >&2; exit 1; }
           done
-          # Stage all nine before renaming any, so a failed copy publishes nothing.
+          # Stage all eleven before renaming any, so a failed copy publishes nothing.
           for src in $files; do
             dst="{{.SCHEMA_DIR}}/${src##*/schemas/}"
             mkdir -p "$(dirname "$dst")"

@@ -10,6 +10,34 @@ use ocx_config::tls::TlsError;
 use ocx_package::metadata::env::apply::ListSeparatorError;
 use ocx_package_manager::managed_config::ManagedConfigPublishError;
 
+/// One ADR § 9.7 rung: the code the chain walk exits with, the `error.detail` slug, and a summary that
+/// names the caller's next action (IC-22).
+///
+/// Reds on: a slug under another code, a slug the registry lacks, a summary that only describes the failure.
+#[cfg(test)]
+pub(super) fn assert_rung<K>(error: &K, slug: &str, code: ocx_exit::ExitCode)
+where
+    K: ocx_exit::ClassifyErrorKind + std::error::Error,
+{
+    const ACTION_VERBS: &[&str] = &[
+        "run ", "fix ", "pick ", "check ", "use ", "upgrade ", "sign ", "push ", "retry ", "remove ", "add ", "pin ",
+        "sync ", "re-",
+    ];
+    assert_eq!(super::classify_error(error), code, "{error:?}: exit code");
+    super::tests::assert_detail(error, slug);
+    let registry = super::detail_registry();
+    let summary = registry
+        .iter()
+        .find(|row| row.slug == slug)
+        .expect("assert_detail found it")
+        .summary;
+    let action = summary.split_once(';').map_or("", |(_, rest)| rest.trim_start());
+    assert!(
+        ACTION_VERBS.iter().any(|verb| action.starts_with(verb)),
+        "`{slug}` summary {summary:?} does not name the caller's next action after a `;`"
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -23,9 +51,9 @@ mod tests {
 
     use std::path::PathBuf;
 
-    // ── moved from ocx_cli::exit::ocx_util with the impl (WP-19) ──
+    // ── moved from ocx_cli::exit::ocx_util with the impl ──
 
-    /// C-010: content refused from a **file** the operator named is data the
+    /// content refused from a **file** the operator named is data the
     /// file holds — 65.
     #[test]
     fn extra_ca_content_errors_from_a_file_classify_as_data_error() {
@@ -55,7 +83,7 @@ mod tests {
         }
     }
 
-    /// C-010: the same content refused from **inline** text — the env value
+    /// the same content refused from **inline** text — the env value
     /// or `extra_ca_certs_pem` — is the configuration itself being wrong — 78.
     #[test]
     fn extra_ca_content_errors_from_inline_text_classify_as_config_error() {
@@ -85,7 +113,7 @@ mod tests {
         }
     }
 
-    /// C-004 / C-010: the chain walker reaches a `TlsError` behind a wrapper —
+    /// the chain walker reaches a `TlsError` behind a wrapper —
     /// the `families!` entry for `TlsError` in `exit.rs`, without which 78
     /// is unreachable from `Context::try_init`.
     #[test]
@@ -109,7 +137,7 @@ mod tests {
         assert_eq!(crate::exit::classify_library_error(&wrapped), ExitCode::DataError);
     }
 
-    /// C-010: `Unreadable` is 74 whatever the read raised — a path the
+    /// `Unreadable` is 74 whatever the read raised — a path the
     /// operator pointed at that this process could not use as given —
     /// including the reader's own `TooLarge` and `NotRegularFile`, which
     /// `read_path` maps to `InvalidInput`, and the OS's own `NotFound` /
@@ -136,11 +164,11 @@ mod tests {
         }
     }
 
-    /// C-010 / DX-9: `TooLarge` splits on the source too — inline text is the
+    /// `TooLarge` splits on the source too — inline text is the
     /// configuration itself being wrong (78); a file origin is the file being
     /// unusable (74), for parity with `Unreadable`'s file row.
     ///
-    /// WP-10 moved this impl out of `ocx_util::tls` and left both `classify()`
+    /// The move of this impl out of `ocx_util::tls` left both `classify()`
     /// assertions behind in the library test, which kept only a message check;
     /// no test asserted either value between that merge and this one. The two
     /// expected codes are read from the pre-split `ocx_lib` impl (commit `7adaea62`),
@@ -313,7 +341,7 @@ mod tests {
     /// A `config.toml` held past the edit lock's timeout is **75**, not 74.
     ///
     /// Recovered from the pin row `crates/ocx_lib/src/config/edit.rs:120`
-    /// (`Self::Locked { .. } => ExitCode::TempFail`). WP-10 took the assertion
+    /// (`Self::Locked { .. } => ExitCode::TempFail`). The move took the assertion
     /// out of `edit.rs::an_editor_held_past_the_timeout_is_locked_and_exit_75`,
     /// whose name still promises the number.
     ///
@@ -395,10 +423,10 @@ mod tests {
         }
     }
 
-    /// C-057 / S-010: a name the composition does not provide is exit **65**.
+    /// a name the composition does not provide is exit **65**.
     ///
     /// Asserted per variant rather than on one sample: the classification is an
-    /// exhaustive match with no wildcard (D-V15(e)), and a blanket answer would
+    /// exhaustive match with no wildcard (a design-review requirement), and a blanket answer would
     /// make a later variant silently 65 with no test able to catch it.
     #[test]
     fn command_resolution_not_found_classifies_as_data_error() {
@@ -418,7 +446,7 @@ mod tests {
         );
     }
 
-    /// C-057 / C-069: the trampoline refusal is exit **65** too.
+    /// the trampoline refusal is exit **65** too.
     ///
     /// Same code as its siblings on purpose — the exit code classifies the
     /// *class* of failure, and the guard identity lives in the variant and the
@@ -447,7 +475,7 @@ mod tests {
     /// Recovered from `7adaea62:crates/ocx_lib/src/managed_config/publish.rs`
     /// and from the committed pin, never read off the arms below them — the
     /// `ExtraCaCertsInvalid | ExtraCaCertsNotUtf8` arm was block-form at the base
-    /// revision, so the pin's extractor discarded it, and WP-10's strip took the
+    /// revision, so the pin's extractor discarded it, and the later strip took the
     /// eleven `classify` assertions the module's own tests carried. Between the
     /// two, this impl survived a mutation with the whole `-p ocx --lib` run
     /// byte-identical.
@@ -493,7 +521,7 @@ mod tests {
             );
         }
 
-        // C-004: content that fails the certificate check is a *data* error,
+        // content that fails the certificate check is a *data* error,
         // deliberately diverging from `TrustedRootInvalid` above.
         let content_faults: Vec<ManagedConfigPublishError> = vec![
             ManagedConfigPublishError::ExtraCaCertsInvalid {
@@ -585,7 +613,7 @@ mod tests {
 
     // ── moved from ocx_config with the impl ──
 
-    /// RUL-7 — **the refusal is reachable as exit 78 from a binary.** The route
+    /// **The refusal is reachable as exit 78 from a binary.** The route
     /// is `ToolchainRootError` → [`ocx_config::error::Error`] →
     /// `crate::exit::classify_error`, which is what `main` runs; the row above stays
     /// green when that route is broken, so this one is what separates
@@ -674,5 +702,33 @@ mod tests {
                 mode: 0o777,
             },
         ]
+    }
+
+    // ── ADR § 9.7 rungs ──
+
+    #[test]
+    fn config_document_invalid_rung_65() {
+        let error = ocx_config::document::ConfigDocumentError::NotUtf8;
+        super::assert_rung(&error, "config_document_invalid", ExitCode::DataError);
+    }
+
+    #[test]
+    fn config_chain_conflict_rung_65() {
+        let error = ocx_config::chain::ChainRefusal::Cycle {
+            path: vec!["a".to_owned(), "b".to_owned(), "a".to_owned()],
+        };
+        super::assert_rung(&error, "config_chain_conflict", ExitCode::DataError);
+    }
+
+    #[test]
+    fn config_requires_newer_ocx_rung_82() {
+        let error = ocx_config::managed::ManagedConfigError::RequiresNewerOcx {
+            reference: "registry.example/config:1".to_owned(),
+            refusal: ocx_config::document::GateRefusal::Unmet {
+                requirement: ">=9".to_owned(),
+                running: "0.6.0".to_owned(),
+            },
+        };
+        super::assert_rung(&error, "config_requires_newer_ocx", ExitCode::Unsupported);
     }
 }

@@ -24,6 +24,17 @@ pub enum Error {
         )
     )]
     Bootstrap(#[from] ocx_package_manager::Error),
+    /// Seeding the configuration chain from a `config.v2` managed-config reference failed.
+    #[error("managed-config adoption failed; no [managed] fence was written")]
+    #[exit(
+        chain,
+        fallback(
+            Failure,
+            slug = "managed_config_update_failed",
+            summary = "Syncing the managed-config snapshot failed with an unclassified cause"
+        )
+    )]
+    ManagedConfigSeed(#[source] ocx_package_manager::Error),
     /// A shim or profile file could not be read or written.
     #[error("I/O error for {path}")]
     #[exit(IoError, slug = "setup_io", summary = "Reading or writing a setup file failed")]

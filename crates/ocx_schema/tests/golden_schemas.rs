@@ -86,9 +86,11 @@ macro_rules! golden_tests {
 golden_tests! {
     metadata_schema_matches_golden => "metadata",
     config_schema_matches_golden => "config",
+    config_v2_schema_matches_golden => "config-v2",
     project_schema_matches_golden => "project",
     project_lock_schema_matches_golden => "project-lock",
     patch_schema_matches_golden => "patch",
+    patch_v2_schema_matches_golden => "patch-v2",
     reports_schema_matches_golden => "reports",
     execution_record_schema_matches_golden => "execution-record",
     errors_schema_matches_golden => "errors",

@@ -7,6 +7,7 @@ use ocx_package_manager::managed_config::ManagedConfigPreview;
 use serde::Serialize;
 
 use crate::api::Printable;
+use crate::api::data::sanitize_for_terminal;
 
 /// The `[patches]` tier as it would resolve after the candidate merges —
 /// defaults applied, so an omitted field is reported as the value that would
@@ -89,6 +90,30 @@ pub struct ConfigTestData {
     /// the schema. A misspelled mirror role is silently dropped and reported
     /// here as clean.
     pub(crate) unknown_keys: Vec<String>,
+    /// The bases a `config.v2` candidate extends, bases first, each at the digest it resolves to.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) config_layers: Vec<ConfigTestLayer>,
+    /// Keys a `--legacy-package` candidate sets that older hosts ignore.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) ignored_keys: Vec<IgnoredKey>,
+}
+
+/// One chain document a `config.v2` candidate resolves to.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct ConfigTestLayer {
+    /// The document's repository reference.
+    pub reference: String,
+    /// Digest of the document's manifest.
+    pub manifest_digest: ocx_oci::Digest,
+}
+
+/// A key the candidate sets and the loader ignores, with the reason.
+#[derive(Serialize, schemars::JsonSchema)]
+pub struct IgnoredKey {
+    /// The ignored configuration key.
+    pub key: String,
+    /// Why the loader ignores the key.
+    pub reason: String,
 }
 
 impl ConfigTestData {
@@ -118,6 +143,8 @@ impl ConfigTestData {
                 required: managed.required,
             }),
             unknown_keys: preview.unknown_keys,
+            config_layers: Vec::new(),
+            ignored_keys: Vec::new(),
         }
     }
 }
@@ -142,7 +169,7 @@ impl Printable for ConfigTestData {
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
         let mut rows: Vec<(String, String)> = Vec::new();
-        let mut row = |field: String, value: String| rows.push((field, value));
+        let mut row = |field: String, value: String| rows.push((field, sanitize_for_terminal(&value)));
 
         // No `Valid` row: reaching plain output at all IS the verdict (an
         // invalid payload exits 78 with no report). JSON keeps the field for a

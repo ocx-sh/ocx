@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! Unified flat glob matcher for patch descriptor `match` patterns.
+//! Flat glob matcher for OCI identifier patterns (patch rule `match` fields).
 //!
-//! Unlike [`glob::Pattern`], `*` spans **any** run including `/`, `:` and `@`, so
+//! Unlike `glob::Pattern`, `*` spans **any** run including `/`, `:` and `@`, so
 //! `ghcr.io/*` matches a whole registry; hence `ocx.sh/*:*` also matches digest
 //! references (the `:` in `sha256:`) and `*:*` a registry port (`localhost:5000/java`).
-//! `?` is one character, `[set]` / `[!set]` a class; case-sensitive, `**` is `*`, the
-//! empty pattern matches only `""`. `PatchDescriptor::collect_companions` picks the
-//! identifier forms a pattern is matched against.
+//! `?` is one Unicode scalar value, `[set]` / `[!set]` a class of them; case-sensitive, `**` is `*`, the
+//! empty pattern matches only `""`. The caller picks the identifier forms a
+//! pattern is matched against.
 
 /// Returns `true` if `text` matches the flat glob `pattern` (`O(n·m)` worst case).
 pub fn glob_match(pattern: &str, text: &str) -> bool {
-    let pattern: &[u8] = pattern.as_bytes();
-    let text: &[u8] = text.as_bytes();
+    glob_match_chars(&pattern.chars().collect::<Vec<char>>(), text)
+}
+
+/// [`glob_match`] for a pattern already split into scalar values, so a caller matching one pattern against many
+/// texts splits it once.
+pub fn glob_match_chars(pattern: &[char], text: &str) -> bool {
+    let text: Vec<char> = text.chars().collect();
 
     // `star_pi`: pattern index after the last `*`; `star_ti`: text index where that star's match began.
     let mut pi = 0usize;
@@ -23,16 +28,16 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
 
     while ti < text.len() {
         match pattern.get(pi) {
-            Some(&b'*') => {
+            Some(&'*') => {
                 star_pi = Some(pi + 1);
                 star_ti = ti;
                 pi += 1;
             }
-            Some(&b'?') => {
+            Some(&'?') => {
                 pi += 1;
                 ti += 1;
             }
-            Some(&b'[') => {
+            Some(&'[') => {
                 let (matched, consumed) = match_bracket(&pattern[pi..], text[ti]);
                 if matched {
                     pi += consumed;
@@ -69,7 +74,7 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
         }
     }
 
-    while pi < pattern.len() && pattern[pi] == b'*' {
+    while pi < pattern.len() && pattern[pi] == '*' {
         pi += 1;
     }
 
@@ -77,19 +82,19 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
 }
 
 /// Parses a `[set]` or `[!set]` bracket expression starting at `pattern[0]`
-/// (which must be `b'['`) and tests whether `ch` is matched.
+/// (which must be `'['`) and tests whether `ch` is matched.
 ///
-/// Returns `(matched, bytes_consumed)`, brackets included; a bracket with no
-/// closing `]` matches a literal `[` and consumes 1 byte.
-fn match_bracket(pattern: &[u8], ch: u8) -> (bool, usize) {
-    debug_assert_eq!(pattern[0], b'[');
-    let negate = pattern.get(1) == Some(&b'!');
+/// Returns `(matched, chars consumed)`, brackets included; a bracket with no
+/// closing `]` matches a literal `[` and consumes 1 character.
+fn match_bracket(pattern: &[char], ch: char) -> (bool, usize) {
+    debug_assert_eq!(pattern[0], '[');
+    let negate = pattern.get(1) == Some(&'!');
     let start = if negate { 2 } else { 1 };
     let mut i = start;
     let mut inner_match = false;
 
-    while i < pattern.len() && pattern[i] != b']' {
-        if i + 2 < pattern.len() && pattern[i + 1] == b'-' && pattern[i + 2] != b']' {
+    while i < pattern.len() && pattern[i] != ']' {
+        if i + 2 < pattern.len() && pattern[i + 1] == '-' && pattern[i + 2] != ']' {
             if ch >= pattern[i] && ch <= pattern[i + 2] {
                 inner_match = true;
             }
@@ -102,7 +107,7 @@ fn match_bracket(pattern: &[u8], ch: u8) -> (bool, usize) {
         }
     }
 
-    if i < pattern.len() && pattern[i] == b']' {
+    if i < pattern.len() && pattern[i] == ']' {
         let consumed = i + 1; // +1 for the closing `]`
         let matched = if negate { !inner_match } else { inner_match };
         (matched, consumed)
@@ -223,17 +228,9 @@ mod tests {
 
     // ── No drift: global == package-specific match semantics ─────────────────
     //
-    // The ADR §"One match semantic — no global/package-specific drift" mandates
-    // that the SAME `match` pattern behaves identically whether it appears in the
-    // root (global) descriptor or a package-specific sub-path descriptor.
-    //
-    // The invariant is structural: `glob_match` is a pure, stateless function
-    // with no "scope" parameter — it cannot drift between global and
-    // package-specific contexts by construction. Asserting `f(x) == f(x)` would
-    // be a tautology and test nothing. Instead, these tests document the
-    // invariant through the actual expected outcomes (which identifiers match and
-    // which do not), covering the same cases regardless of how the pattern is
-    // "scoped" by the caller.
+    // ADR "One match semantic": the same pattern matches identically in a root and a
+    // package-specific descriptor. `glob_match` is pure with no scope parameter, so it
+    // cannot drift; `f(x) == f(x)` would be a tautology, so these pin concrete outcomes.
 
     /// The `*` pattern matches the same identifiers regardless of descriptor scope.
     #[test]
@@ -292,5 +289,56 @@ mod tests {
         let digest_pattern = "*@sha256:*";
         let digest_text = "ghcr.io/cmake:3.28@sha256:abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890";
         assert!(glob_match(digest_pattern, digest_text));
+    }
+
+    /// The identifier forms a pattern meets (bare repository, `registry/repository`,
+    /// with tag, with digest) and the patterns that must keep selecting them.
+    #[test]
+    fn glob_match_pr566_forms_table() {
+        let digest = "sha256:abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890";
+        let tagged_digest = format!("ocx.sh/java:21@{digest}");
+        let bare_digest = format!("ocx.sh/java@{digest}");
+        let cases: &[(&str, &str, bool)] = &[
+            // bare repository
+            ("java", "java", true),
+            ("java", "ocx.sh/java", false),
+            ("*/java", "ocx.sh/java", true),
+            ("*java", "ocx.sh/java", true),
+            // registry/repository
+            ("ocx.sh/java", "ocx.sh/java", true),
+            ("ocx.sh/*", "ocx.sh/java", true),
+            ("ocx.sh/*", "ghcr.io/java", false),
+            // with tag
+            ("ocx.sh/java:21", "ocx.sh/java:21", true),
+            ("ocx.sh/java:*", "ocx.sh/java:21", true),
+            ("ocx.sh/java:*", "ocx.sh/java", false),
+            ("*:21", "ocx.sh/java:21", true),
+            // with digest
+            ("ocx.sh/java@sha256:*", bare_digest.as_str(), true),
+            ("*@sha256:*", tagged_digest.as_str(), true),
+            ("ocx.sh/java:21@*", tagged_digest.as_str(), true),
+            ("ocx.sh/java:21", tagged_digest.as_str(), false),
+            // registry port
+            ("localhost:5000/*", "localhost:5000/java:21", true),
+            ("*:*", "localhost:5000/java", true),
+        ];
+        for (pattern, text, expected) in cases {
+            assert_eq!(
+                glob_match(pattern, text),
+                *expected,
+                "glob_match({pattern:?}, {text:?})"
+            );
+        }
+    }
+
+    #[test]
+    fn question_and_sets_match_characters_not_bytes() {
+        assert!(glob_match("caf?", "café"));
+        assert!(!glob_match("caf??", "café"));
+        assert!(glob_match("caf[é]", "café"));
+        assert!(glob_match("caf[!a]", "café"));
+        assert!(!glob_match("caf[!é]", "café"));
+        assert!(glob_match("[à-ÿ]", "é"));
+        assert!(glob_match("*é*", "café au lait"));
     }
 }

@@ -92,10 +92,12 @@ The command line is invalid: unknown flag, wrong argument count or bad syntax.
 | `binding_ambiguous` | A binding exists in several groups and no group was named |
 | `binding_not_selected` | The named binding is declared in no selected group |
 | `bot_identity` | The acting identity is a bot account |
+| `config_push_platform_requires_legacy_package` | A platform was given for a config document; drop it or push with --legacy-package |
 | `delete_needs_tag` | A tag delete names no single tag, or also names a digest |
 | `destination_not_a_directory` | The destination exists and is not a directory |
 | `destination_not_empty` | The destination directory is not empty |
 | `destination_through_symlink` | A destination path resolves through a symlink |
+| `document_push_tag_invalid` | A document tag starts with the reserved `__ocx.` prefix; pick another tag |
 | `duplicate_binding_across_groups` | A binding is defined in more than one selected group |
 | `duplicate_owner` | The same owner was supplied twice |
 | `empty_group_filter` | A group filter names an empty group |
@@ -165,6 +167,7 @@ Input data is malformed or fails verification.
 | `archive_tar_invalid` | The tar stream is malformed |
 | `archive_unsupported_format` | The archive format is not supported |
 | `archive_zip_invalid` | The zip archive is malformed |
+| `artifact_not_a_package` | The reference holds a config or rule document, not a package; use `ocx config` or `ocx patch` |
 | `attestation_budget_exhausted` | The attestations together exceed the total size limit |
 | `attestation_payload_too_large` | The attestation statement exceeds its size limit |
 | `attestation_too_large` | The attestation envelope exceeds its size limit |
@@ -181,6 +184,8 @@ Input data is malformed or fails verification.
 | `committed_tags_dropped` | The announce would drop tags the index already committed |
 | `compression_decode_only` | The format can be extracted but not written |
 | `compression_unknown_format` | The compression algorithm could not be determined |
+| `config_chain_conflict` | The config chain has a version conflict, a cycle or exceeds a cap; fix the chain so every layer is unique and acyclic |
+| `config_document_invalid` | A config document is not valid TOML or breaks the document rules; fix the document and retry |
 | `credential_helper_invalid_json` | The credential helper answered with invalid JSON |
 | `declared_binary_not_executable` | A declared binary is not executable |
 | `decompression_cap_exceeded` | A layer decompressed past the size cap |
@@ -190,10 +195,12 @@ Input data is malformed or fails verification.
 | `dependency_no_compatible_platform` | A dependency is published for no platform compatible with the target |
 | `dependency_pinned_to_index` | A dependency is pinned to an image index rather than a platform manifest |
 | `desc_disappeared` | The package description vanished between two reads |
-| `digest_mismatch` | Downloaded content does not hash to its expected digest |
+| `digest_mismatch` | Downloaded content does not hash to its expected digest; retry the download, or check the registry content |
 | `digest_missing` | The identifier carries no digest after resolution |
 | `direct_digest_pin_in_any_target` | An `any` package pins a dependency by a platform-specific digest |
 | `dispatch_object_digest_mismatch` | A stored dispatch object does not hash to its claimed digest |
+| `document_artifact_unexpected` | A reference does not hold the expected document artifact; check the reference or run `ocx config setup` |
+| `document_too_large` | A document artifact exceeds its size or annotation cap; use a smaller document |
 | `duplicate_platform_key` | ocx.lock lists the same platform twice for one binding |
 | `empty_push_set` | A push names no target platform |
 | `entrypoint_collision` | Two packages declare the same entry point name |
@@ -264,7 +271,10 @@ Input data is malformed or fails verification.
 | `patch_layer_digest_mismatch` | A patch descriptor layer does not hash to its declared digest |
 | `patch_layer_size_exceeded` | A patch descriptor layer declares a size above the allowed maximum |
 | `patch_manifest_digest_mismatch` | A patch descriptor manifest does not hash to its declared digest |
+| `patch_rule_script_failed` | A strict patch rule's script failed; fix the script and run `ocx patch sync` |
+| `patch_snapshot_malformed` | The patch snapshot file is truncated or malformed; re-run `ocx patch freeze` |
 | `patch_snapshot_unsupported_version` | The patch snapshot has a format version this build does not understand |
+| `patch_subject_incomplete` | A strict patch rule needs a package field the package does not carry; fix the package metadata or relax the rule |
 | `patch_unexpected_artifact_type` | A patch descriptor manifest carries an unexpected artifact type |
 | `patch_unexpected_layer_media_type` | A patch descriptor layer carries an unexpected media type |
 | `patch_unexpected_manifest` | A patch descriptor manifest has an unexpected shape |
@@ -289,6 +299,7 @@ Input data is malformed or fails verification.
 | `root_name_mismatch` | The committed root document names a different package |
 | `root_references_unwritten_object` | The announce would commit a root that references an object it does not carry |
 | `root_repository_mismatch` | A derived root document points at another repository |
+| `rule_set_invalid` | A rule document is invalid; fix it and push it again |
 | `sbom_media_type_unsupported` | An unsigned SBOM referrer declares a media type outside the SBOM set |
 | `secret_reference_malformed` | A file referenced by an OCX secret variable is too large or not UTF-8 |
 | `selection_ambiguous` | The selection matches more than one package |
@@ -339,7 +350,7 @@ Input data is malformed or fails verification.
 | `unsupported_media_type` | A manifest carries an unsupported media type |
 | `unsupported_tlog_entry_kind` | The transparency log entry kind is not accepted |
 | `vendor_path_unrepresentable` | A symbolic link dangles, escapes its package, loops, forms a cycle or exceeds the copy limit, or a name or path breaks the manifest's path rules |
-| `version_invalid` | A package version does not parse |
+| `version_invalid` | A package version does not parse; fix the version string |
 | `walked_digest_mismatch` | A source answered a digest request with different content |
 | `wrong_layer_count` | An artifact carries other than exactly one layer |
 | `yanked_refused` | The resolved version is yanked |
@@ -520,6 +531,7 @@ Configuration is invalid or incomplete.
 | `patch_config_invalid` | A patch-tier setting is invalid |
 | `patch_project_config_unreadable` | The project config patches would freeze into is unreadable |
 | `patch_snapshot_active` | Patch pins cannot advance while OCX_PATCH_SNAPSHOT is set |
+| `patch_source_unsynced` | A patch rule source has no admitted rule set; run `ocx patch sync` |
 | `plain_http_index_not_allowed` | An index URL uses plain HTTP for a host not allowed to |
 | `project_env_invalid_key` | ocx.toml sets an invalid environment variable name |
 | `project_env_invalid_separator` | An ocx.toml environment entry has an unusable list separator |
@@ -598,6 +610,7 @@ A named package, tag, file or resource does not exist.
 | `config_file_not_found` | An explicitly named config or project file does not exist |
 | `dependency_manifest_not_found` | A pinned dependency manifest is not in the registry |
 | `dependency_not_found` | A dependency is not in the selected index |
+| `document_not_found` | A config layer or rule source is not in the registry; check the tag or digest |
 | `export_not_found` | The export directory lacks something that was asked for |
 | `index_manifest_not_found` | The registry has no manifest for a tag the index update walked |
 | `index_package_not_in_catalog` | The signed catalog lists no entry for the package |
@@ -613,7 +626,7 @@ A named package, tag, file or resource does not exist.
 | `owner_unknown` | The forge has no account with this login |
 | `package_not_found` | The package does not exist |
 | `patch_descriptor_vanished` | A pinned patch descriptor is no longer in the registry |
-| `patch_snapshot_descriptor_missing` | The patch snapshot names a descriptor that is not stored locally |
+| `patch_snapshot_descriptor_missing` | The patch snapshot names a descriptor that is not stored locally; run again without --offline to fetch it |
 | `repository_not_found` | The registry has no such repository |
 | `required_path_missing` | A required path does not exist |
 | `symlink_not_found` | The package has no candidate or current symlink to resolve |
@@ -649,7 +662,11 @@ A local policy or safeguard refused the operation; loosen the flag or pass --for
 
 | Slug | Meaning |
 | --- | --- |
+| `config_push_notice_denied` | The config carries a notice and --deny-notices is set; remove the notice or the flag |
 | `credential_helper_not_installed` | The credential helper is not installed, and an OCX started by a credential helper never downloads |
+| `document_push_tag_kind_conflict` | A document tag already holds another kind of artifact; push to a new tag |
+| `document_push_tag_overwrite_refused` | The registry refuses to overwrite an existing tag; push a new version, or move the rolling tags with the registry's own tooling and re-run the push |
+| `document_signature_required` | A document needs a signature from a signer a policy allows; sign it or add a policy |
 | `frozen_refused` | The verb discovers new digests, which frozen mode forbids |
 | `index_catalog_expired` | The index catalog's validity window has ended |
 | `index_resolution_blocked` | A local policy refused resolving through the index |
@@ -673,8 +690,10 @@ The operation as requested is not supported or not enabled by this registry, for
 
 | Slug | Meaning |
 | --- | --- |
+| `config_requires_newer_ocx` | A config document requires a newer OCX; upgrade OCX |
 | `forge_capability_unavailable` | The forge or project lacks a capability the transport needs |
 | `index_publishers_unrecognized` | No index publisher entry is of a kind this build understands |
+| `patch_rule_unsupported` | A strict patch rule needs a newer OCX; upgrade OCX |
 | `publishers_unrecognized` | The index lists publishers only a newer OCX understands |
 | `referrers_unsupported` | The registry supports neither the OCI Referrers API nor a referrers fallback tag |
 | `registry_delete_unsupported` | The registry API cannot delete tags; on ghcr.io, `ocx package prune --forge github` deletes them |

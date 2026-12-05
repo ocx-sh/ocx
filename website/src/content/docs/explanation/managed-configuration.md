@@ -4,11 +4,13 @@ description: "Where the managed tier sits in the configuration chain, why refres
 ---
 <!-- doc_type: explanation -->
 
-This page explains how the `[managed]` configuration tier behaves once a host has adopted it. It covers the tier's place in the chain, the refresh and offline rules, system locks and what a fleet operator may put in a payload. The [Configuration page][config-page] introduces the tier and the chain around it.
+This page explains how the `[managed]` configuration tier behaves once a host has adopted it. The tier delivers a chain of config layers. Each config layer is a `config.v2` document that can extend other documents. The page covers how the chain resolves, what each config layer may set, how a host refreshes and when it refuses a chain. The [Configuration page][config-page] introduces the tier and the precedence around it.
 
-## Where it sits in the chain {#managed-position}
+A host can also be on a flat-package setup, where the tier delivers one flat `config.toml` package. The sections marked "flat-package setups" describe it. [Move to config.v2][guide-move] covers the way from one to the other.
 
-The seed pointer is part of the ordinary `$OCX_HOME/config.toml` file, the [OCX home tier][tier-ocx-home]. The package it resolves to is a **synthetic fifth tier**. It is a locally cached payload, folded in after the three static-file tiers and below [`OCX_CONFIG`][env-config] and [`--config`][arg-config]. The [full precedence table][config-precedence] shows where it sits among every other source.
+## Where it sits in the chain (flat-package setups) {#managed-position}
+
+This section describes the flat package line. The seed pointer is part of the ordinary `$OCX_HOME/config.toml` file, the [OCX home tier][tier-ocx-home]. The package it resolves to is a **synthetic fifth tier**. It is a locally cached payload, folded in after the three static-file tiers and below [`OCX_CONFIG`][env-config] and [`--config`][arg-config]. The [full precedence table][config-precedence] shows where it sits among every other source.
 
 The cached payload lives at `$OCX_HOME/state/managed-config/snapshot.json`. Only [`ocx config update`][cmd-config-update], [`ocx config setup`][cmd-config-setup], `ocx self setup --managed-config` and the background tick under `refresh = "apply"` write it. It records:
 
@@ -33,6 +35,72 @@ The identity gate defends against the wrong content being merged, most often a s
 
 The tier's digest pins bind what was fetched from the registry at sync time. They are not a tamper-evidence check against what sits on disk afterward.
 :::
+
+## How a chain of config layers resolves {#managed-chain}
+
+A `config.v2` document names its bases in `extends`. The host that adopts the leaf resolves the whole tree on the machine, with no help from the registry beyond serving each document. The result is a list of config layers in load order.
+
+The rules are few:
+
+- Each document loads once, and its bases load before it. The order follows `extends` order, depth first.
+- Two tags that resolve to one digest are one source. A diamond, where two units extend one base, loads the base once.
+- A repository must appear at one digest. Two paths that reach different digests of one repository are a version conflict, and OCX refuses the chain.
+- A repository on the current path, the document's own included, is a cycle. A line extends other repositories, never an older version of itself.
+- One `extends` list names a repository once.
+
+A conflict has a fix site: the nearest document where the two paths meet. If that document names the repository in its own `extends`, it pins the repository for its whole subtree. When several ancestors pin one repository, the outermost pin wins. The entry that acts as a pin may carry a different digest than the entries below it, and the pinned version brings its own bases.
+
+| Case | Result |
+|---|---|
+| A leaf extends two units, and both reach one base at one digest | The base loads once, before both units |
+| Two units reach the base at different digests | Refused, with both paths and the fix site |
+| The leaf names the base in its own `extends` | The leaf's entry wins everywhere below it |
+| A pin that reaches only one of two conflicting paths | Still refused |
+| `org:2` extends `org:1` | Refused as a cycle: same repository |
+
+The resolver is a pure function over fetched documents, and its output depends only on document contents. A refresh that overlaps a cascade push of one repository can see two tags at different digests. It then refuses with a version conflict, the previous chain stays, and the next refresh succeeds.
+
+The documents fold with the ordinary merge rules at the slot of the managed tier, in load order. A later config layer wins a scalar, tables merge by key and `[[trust.policy]]` entries append. [Facts and rule sources][config-merge-new] follow their own rules.
+
+## What a config layer may set {#managed-power}
+
+Every config layer folds at the managed-tier slot. Each therefore carries the power of the seed over the keys it sets, such as mirrors, registries, CA settings, rule sources and the default registry. An author who extends a base hands that power to whoever can move the base's tag. Signing a base and declaring a policy for it narrows that, as [Signing][signing-page] explains.
+
+Two classes of keys are restricted further, for a config layer that is not the root and is not verified:
+
+| Key class | Root, or a verified layer | An unverified non-root layer |
+|---|---|---|
+| `[[trust.policy]]` | Folds as usual | Dropped, with one warning per refresh |
+| `signatures` and `index_signature` under `[registries.*]` | Folds as usual | Honored only when the value raises the effective setting |
+| Settings that need a digest-pinned source | Need a pinned path | Need a pinned path |
+| `[mirrors]`, CA settings, `trusted_hosts`, `insecure` | Fold as usual | Fold as usual |
+
+The reason for the first two rows: a trust policy for a scope replaces a more general one. An added policy can therefore widen what a host accepts. A pinned path is one where the seed names a digest and every edge to the config layer names one too. [`ocx config why`][cmd-config-why] marks each key that an unverified layer set.
+
+Every document passes the same guards as a flat payload. OCX strips `[managed]` with a warning and `[update]` without one. It refuses `patches.registry`, `patches.path` and `patches.required` in a `config.v2` document, because such a document names no legacy descriptors.
+
+## Where the resolved chain lives {#managed-chain-state}
+
+The host stores the chain under `$OCX_HOME/state/config-chain/`. Each document is an immutable file named by its digest. One pointer file, called the resolved chain file (`current.toml`), says which documents are live.
+
+A refresh writes the new documents first, then replaces the pointer in one atomic step. That step is the only one that changes what is live. A crash before it leaves the old chain live, and a crash after it leaves the new one. No state is a mix of two chains. One lock serializes refreshes, and a command that loads the chain takes none.
+
+A failed refresh never rewrites the pointer, so the previous chain stays whole. The exit code names the next step. 75 means an unreachable source and 69 a certificate refusal. 79 means a tag the registry does not serve, and 82 an unmet `requires`. 65 or 81 means a refused document.
+
+## When a host refuses a chain {#managed-gate}
+
+Each document may state `requires = { ocx = "<range>" }`. Every document of a chain must pass it. A chain is usable when its pointer parses and every document is present and hashes to its name. Every `requires` must pass. Every config layer that needs a signature must carry a recorded signer.
+
+| Chain at load | Host that moved from a flat-package setup | Host seeded with a `config.v2` document |
+|---|---|---|
+| Usable | Applies the chain | Applies the chain |
+| Not usable | Applies the flat-package copy, and warns once | Applies no managed tier. With `required = true` the command exits 82 when `requires` is the reason |
+
+The fallback is never silent. OCX warns once per invocation with the reason and the remedy. A moved host also refreshes the flat-package copy at each refresh, so the way back stays current.
+
+## One file, many OCX versions in a chain {#managed-chain-compat}
+
+A key that a binary does not know is ignored, as [One file, many OCX versions](#managed-forward-compat) describes. Use `requires` for a change that a 0.6.x binary must not apply, as [Roll out configuration changes][user-guide-managed-config-incompatible] shows.
 
 ## Why refresh never blocks a command {#managed-refresh}
 
@@ -185,7 +253,7 @@ interval = "1d"
 The client that fetches the snapshot trusts only the local tiers: system, user, `$OCX_HOME`, `OCX_CONFIG` and `--config`. It also trusts [`OCX_EXTRA_CA_CERTS`][env-ocx-extra-ca-certs], and never a CA carried by the payload it is about to fetch. The refresh channel cannot be secured by material it delivers.
 
 :::tip[Learn more]
-[Managed-configuration walkthrough][user-guide-managed-config]: corporate onboarding, CI recipe, publisher recipe, staged rollout.
+[Managed-configuration walkthrough][user-guide-managed-config]: config layers, onboarding, CI recipe, staged rollout.
 [`[managed]` reference][config-managed]: every field, type, default and error condition.
 [`ocx config test` reference][cmd-config-test]: local validation and merge preview before publishing.
 [`ocx config update` reference][cmd-config-update]: exit codes, JSON shape and `--check`.
@@ -229,4 +297,8 @@ The client that fetches the snapshot trusts only the local tiers: system, user, 
 
 <!-- guides -->
 [user-guide-managed-config]: ../guides/manage-config-centrally.mdx#managed-config
-[user-guide-managed-config-incompatible]: ../guides/manage-config-centrally.mdx#managed-config-incompatible
+[guide-move]: ../guides/move-to-config-v2.mdx
+[signing-page]: ./signing.mdx
+[cmd-config-why]: ../reference/command-line/config.md#config-why
+[config-merge-new]: configuration.mdx#merge-rules-new
+[user-guide-managed-config-incompatible]: ../guides/roll-out-config-changes.mdx#managed-config-incompatible

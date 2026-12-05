@@ -191,6 +191,23 @@ fn summarize_claims(singular: &str, plural: &str, names: &[&str]) -> Option<Stri
     Some(format!("{} {label} ({preview})", names.len()))
 }
 
+/// The plain Source cell: the rule and companion are registry-controlled text, so escaped for the terminal.
+fn source_cell(entry: &EnvEntry) -> String {
+    entry
+        .source
+        .as_ref()
+        .map(|s| ocx_config::terminal::escape_for_terminal(&s.to_string()).into_owned())
+        .unwrap_or_default()
+}
+
+/// The plain Key and Value cells: a package's env values come from published metadata, so escaped for the terminal.
+fn key_value_cells(entry: &EnvEntry) -> (String, String) {
+    (
+        super::sanitize_for_terminal(&entry.key),
+        super::sanitize_for_terminal(&entry.value),
+    )
+}
+
 /// Whether any entry carries a companion patch origin, which adds the plain Source column.
 fn has_patch_entry(entries: &[EnvEntry]) -> bool {
     entries
@@ -215,10 +232,11 @@ impl Printable for EnvVars {
         if has_patch_entry(&self.items) {
             let mut rows: [Vec<String>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
             for entry in &self.items {
-                rows[0].push(entry.key.clone());
+                let (key, value) = key_value_cells(entry);
+                rows[0].push(key);
                 rows[1].push(entry.kind.to_string());
-                rows[2].push(entry.value.clone());
-                rows[3].push(entry.source.as_ref().map(|s| s.to_string()).unwrap_or_default());
+                rows[2].push(value);
+                rows[3].push(source_cell(entry));
             }
             printer.print_table(
                 &["Key".into(), "Type".into(), "Value".into(), "Source".into()],
@@ -227,9 +245,10 @@ impl Printable for EnvVars {
         } else {
             let mut rows: [Vec<String>; 3] = [Vec::new(), Vec::new(), Vec::new()];
             for entry in &self.items {
-                rows[0].push(entry.key.clone());
+                let (key, value) = key_value_cells(entry);
+                rows[0].push(key);
                 rows[1].push(entry.kind.to_string());
-                rows[2].push(entry.value.clone());
+                rows[2].push(value);
             }
             printer.print_table(
                 &["Key".into(), "Type".into(), "Value".into()],
@@ -362,6 +381,26 @@ mod tests {
     fn plain_table_shows_source_column_when_any_entry_is_patch() {
         let entries = vec![entry("A", None), entry("B", Some(patch_source("*", "corp/ca:1")))];
         assert!(has_patch_entry(&entries));
+    }
+
+    #[test]
+    fn plain_source_cell_escapes_terminal_control_in_the_rule_name() {
+        let hostile = entry(
+            "A",
+            Some(patch_source("evil\u{1b}[2J\r\u{202e}\u{200b}\u{85}", "corp/ca:1")),
+        );
+        let cell = source_cell(&hostile);
+        assert_eq!(cell, "corp/ca:1 (rule: evil\\u{1b}[2J\\u{d}\\u{202e}\\u{200b}\\u{85})");
+        assert_eq!(source_cell(&entry("B", None)), "");
+    }
+
+    #[test]
+    fn plain_key_and_value_cells_escape_terminal_control() {
+        let mut hostile = entry("K\u{1b}[2J", None);
+        hostile.value = "v\u{1b}]0;pwn\u{7}\r\u{202e}".to_owned();
+        let (key, value) = key_value_cells(&hostile);
+        assert_eq!(key, "K\\u{1b}[2J");
+        assert_eq!(value, "v\\u{1b}]0;pwn\\u{7}\\u{d}\\u{202e}");
     }
 
     #[test]

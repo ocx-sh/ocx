@@ -49,12 +49,14 @@ async fn probe_managed_config_refresh(ctx: &Context) {
         ManagedConfigRefreshOutcome::UpToDate => {
             log::debug!("managed-config refresh: up to date");
         }
-        ManagedConfigRefreshOutcome::DriftDetected => {
-            eprintln!(
+        ManagedConfigRefreshOutcome::DriftDetected => match offered_successor(ctx).await {
+            // `notify` reports a successor offer as drift; the offer has its own sentence.
+            Some(notice) => eprintln!("{notice}"),
+            None => eprintln!(
                 "The managed configuration for {} has changed. Run `ocx config update` to sync it.",
                 resolved.source
-            );
-        }
+            ),
+        },
         ManagedConfigRefreshOutcome::Applied { digest } => {
             log::debug!("managed-config refresh: applied new snapshot {digest}");
         }
@@ -65,4 +67,19 @@ async fn probe_managed_config_refresh(ctx: &Context) {
             log::debug!("managed-config refresh: paused via `ocx config update --pause`");
         }
     }
+}
+
+/// How long the tick waits to read the offer it already saw; a slow registry costs the notice, never the command.
+const OFFER_DEADLINE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The successor notice, when the root still offers one and this binary may follow it.
+async fn offered_successor(ctx: &Context) -> Option<String> {
+    let check = tokio::time::timeout(OFFER_DEADLINE, ctx.manager().check_chain())
+        .await
+        .ok()?
+        .ok()?;
+    check
+        .successor
+        .as_ref()
+        .and_then(crate::api::data::config_update::successor_notice)
 }

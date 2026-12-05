@@ -4,13 +4,19 @@
 use std::process::ExitCode;
 
 use clap::Parser;
+use ocx_config::document::{DocumentOrigin, parse_config_document};
+use ocx_package_manager::managed_config::publish::check_candidate_chain;
 use ocx_package_manager::managed_config::{ManagedConfigPublishError, preview_managed_config, read_candidate_payload};
 
-use crate::api::data::config_test::ConfigTestData;
+use crate::api::data::config_test::{ConfigTestData, ConfigTestLayer, IgnoredKey};
 
 /// Arguments for `ocx config test`.
 #[derive(Parser)]
 pub struct ConfigTestArgs {
+    /// Check the file as the older package payload instead of a `config.v2` document
+    #[clap(long = "legacy-package")]
+    legacy_package: bool,
+
     /// The config file to check.
     config: std::path::PathBuf,
 }
@@ -21,33 +27,17 @@ impl ConfigTestArgs {
         // as the candidate is refused before the open, an oversize file at
         // the size gate rather than after being read whole.
         let bytes = read_candidate_payload(&self.config).await?;
+        // The checks `config push` makes of the same shape, so a file that tests clean also pushes.
+        let header = super::config_push::check_shape(&bytes, self.legacy_package)
+            .map_err(|error| name_the_candidate(error, &self.config))?;
 
         // The candidate takes the managed tier's place in this machine's own
         // fold: base tiers, then the candidate, then the explicit overlay.
         // Same order adoption produces, so the report is the configuration the
         // machine would really resolve — overlay included.
         // The loader's refusal names the file; the payload-level one has no path to name.
-        let preview = preview_managed_config(&bytes, context.config_base().clone(), context.config_overlay()).map_err(
-            |error| match error {
-                ManagedConfigPublishError::TrustSigstoreRetired => {
-                    anyhow::Error::new(ocx_config::error::Error::TrustSigstoreRetired {
-                        path: self.config.clone(),
-                    })
-                }
-                ManagedConfigPublishError::AmbiguousTrustRoot { authority } => {
-                    anyhow::Error::new(ocx_config::error::Error::AmbiguousTrustRoot {
-                        path: self.config.clone(),
-                        authority,
-                    })
-                }
-                // Same exit and slug through the context: the chain walk reaches the refusal.
-                other @ (ManagedConfigPublishError::SigstoreAuthorityInvalid { .. }
-                | ManagedConfigPublishError::SigstoreAuthorityDuplicate { .. }) => {
-                    anyhow::Error::new(other).context(format!("{} is not a valid config", self.config.display()))
-                }
-                other => other.into(),
-            },
-        )?;
+        let preview = preview_managed_config(&bytes, context.config_base().clone(), context.config_overlay())
+            .map_err(|error| name_the_candidate(error, &self.config))?;
 
         // The gates every ocx invocation applies to its own config, run against
         // the effective merge — a payload that parses can still be one no
@@ -75,16 +65,81 @@ impl ConfigTestArgs {
         let managed =
             ocx_config::managed::resolve_managed_target(context.config(), context.managed_config_env_override())?;
 
-        context.api().report(&ConfigTestData::new(
-            &self.config,
-            preview,
-            patches,
-            managed.as_ref(),
-            insecure_hosts,
-        ))?;
+        let mut report = ConfigTestData::new(&self.config, preview, patches, managed.as_ref(), insecure_hosts);
+        // The header keys are the document's own, not typos; a legacy payload keeps `[[successor]]` for hosts that read it.
+        report
+            .unknown_keys
+            .retain(|key| !matches!(key.split('.').next(), Some("extends" | "requires" | "successor")));
+        if self.legacy_package && has_successor(&bytes) {
+            report.ignored_keys.push(IgnoredKey {
+                key: "successor".to_owned(),
+                reason: "read by hosts on the config.v2 line only; older hosts ignore it".to_owned(),
+            });
+        }
+        if let Some(header) = header {
+            report.config_layers = resolve_layers(&context, &header.extends).await?;
+            // The resolution `config push` runs over the whole graph: a version conflict between two bases is refused here too.
+            if !header.extends.is_empty() {
+                let manager = super::config_push::document_manager(&context)?;
+                check_candidate_chain(&manager, &bytes, &header.extends).await?;
+            }
+        }
+        context.api().report(&report)?;
 
         Ok(ExitCode::SUCCESS)
     }
+}
+
+/// A refusal of the candidate's own content, naming the file it came from: the payload-level error has no path to name.
+pub(crate) fn name_the_candidate(error: ManagedConfigPublishError, candidate: &std::path::Path) -> anyhow::Error {
+    match error {
+        ManagedConfigPublishError::TrustSigstoreRetired => {
+            anyhow::Error::new(ocx_config::error::Error::TrustSigstoreRetired {
+                path: candidate.to_owned(),
+            })
+        }
+        ManagedConfigPublishError::AmbiguousTrustRoot { authority } => {
+            anyhow::Error::new(ocx_config::error::Error::AmbiguousTrustRoot {
+                path: candidate.to_owned(),
+                authority,
+            })
+        }
+        // Same exit and slug through the context: the chain walk reaches the refusal.
+        other @ (ManagedConfigPublishError::SigstoreAuthorityInvalid { .. }
+        | ManagedConfigPublishError::SigstoreAuthorityDuplicate { .. }) => {
+            anyhow::Error::new(other).context(format!("{} is not a valid config", candidate.display()))
+        }
+        other => other.into(),
+    }
+}
+
+fn has_successor(bytes: &[u8]) -> bool {
+    std::str::from_utf8(bytes)
+        .ok()
+        .and_then(|text| parse_config_document(text.as_bytes(), DocumentOrigin::Chain).ok())
+        .is_some_and(|document| !document.header.successors.is_empty())
+}
+
+/// The documents the candidate extends, bases first, each at the digest it resolves to. A candidate that
+/// extends nothing resolves nothing and needs no registry.
+async fn resolve_layers(context: &crate::app::Context, extends: &[String]) -> anyhow::Result<Vec<ConfigTestLayer>> {
+    if extends.is_empty() {
+        return Ok(Vec::new());
+    }
+    let manager = super::config_push::document_manager(context)?;
+    let mut layers: Vec<ConfigTestLayer> = Vec::new();
+    for entry in extends {
+        for layer in manager.fetch_graph(entry, None).await?.resolution.layers {
+            let manifest_digest = layer.digest.clone();
+            if !layers.iter().any(|known| known.manifest_digest == manifest_digest) {
+                layers.push(ConfigTestLayer {
+                    reference: layer.reference,
+                    manifest_digest,
+                });
+            }
+        }
+    }
+    Ok(layers)
 }
 
 /// `ocx config test` driven in-process through the seam.
@@ -167,7 +222,19 @@ tD+gerlwfxS92f+5NXGZz7kM/FSrXpr8Up4=
             path
         }
 
+        /// The flat payloads these tests write are the older package form; `config.v2` has its own tests below.
         async fn config_test(&self, json: bool, candidate: &Path, vars: &[(&str, &str)]) -> Outcome {
+            self.config_test_with(json, &["--legacy-package"], candidate, vars)
+                .await
+        }
+
+        async fn config_test_with(
+            &self,
+            json: bool,
+            extra: &[&str],
+            candidate: &Path,
+            vars: &[(&str, &str)],
+        ) -> Outcome {
             let mut env: BTreeMap<OsString, OsString> =
                 [(OsString::from("OCX_HOME"), self.home.clone().into_os_string())].into();
             for (key, value) in vars {
@@ -181,7 +248,9 @@ tD+gerlwfxS92f+5NXGZz7kM/FSrXpr8Up4=
             if json {
                 argv.extend(["--format".into(), "json".into()]);
             }
-            argv.extend(["config".into(), "test".into(), candidate.as_os_str().to_owned()]);
+            argv.extend(["config".into(), "test".into()]);
+            argv.extend(extra.iter().map(OsString::from));
+            argv.push(candidate.as_os_str().to_owned());
             let (mut out, mut err) = (Vec::new(), Vec::new());
             // The debug-build frames of the clap command tree and the config loader add up past
             // libtest's 2 MiB thread stack (the production main thread has 8 MiB, and release frames
@@ -673,5 +742,61 @@ tD+gerlwfxS92f+5NXGZz7kM/FSrXpr8Up4=
             strings(&report["unknown_keys"]).contains(&"registry.timeuot"),
             "the same key the loader ignores must be surfaced here: {report}"
         );
+    }
+
+    // ── config.v2 candidates and `--legacy-package` ───────────────────────
+
+    #[tokio::test]
+    async fn legacy_mode_refuses_the_document_header_keys_65() {
+        let fixture = Fixture::new();
+        for key_text in [
+            "extends = [\"corp/org:1\"]\n",
+            "requires = { ocx = \">=0.7.0\" }\n",
+            "[facts]\nsite = \"lab\"\n",
+        ] {
+            let candidate = fixture.candidate(key_text);
+            let result = fixture.config_test(false, &candidate, &[]).await;
+            assert_eq!(result.code, ExitCode::from(65), "{key_text}: {}", result.err);
+        }
+    }
+
+    #[tokio::test]
+    async fn legacy_mode_lists_a_successor_as_ignored_by_older_hosts() {
+        let fixture = Fixture::new();
+        let candidate = fixture.candidate("[[successor]]\nsource = \"corp/cfg:2\"\n");
+
+        let report = fixture.report(&candidate, &[]).await;
+
+        assert_eq!(report["ignored_keys"][0]["key"], "successor");
+        assert!(!strings(&report["unknown_keys"]).contains(&"successor"), "{report}");
+    }
+
+    #[tokio::test]
+    async fn a_document_candidate_takes_its_header_keys_and_reports_no_ignored_key() {
+        let fixture = Fixture::new();
+        let candidate = fixture.candidate(
+            "requires = { ocx = \">=0.1.0\" }\n[[successor]]\nsource = \"corp/cfg:2\"\n[registry]\ndefault = \"corp.example.com\"\n",
+        );
+
+        let report = fixture.config_test_with(true, &[], &candidate, &[]).await.json();
+
+        assert_eq!(report["registry_default"], "corp.example.com");
+        assert!(
+            report.get("ignored_keys").is_none() && report.get("config_layers").is_none(),
+            "{report}"
+        );
+        for header in ["requires", "successor"] {
+            assert!(!strings(&report["unknown_keys"]).contains(&header), "{report}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_document_candidate_refuses_the_version_1_patch_keys_65() {
+        let fixture = Fixture::new();
+        let candidate = fixture.candidate("[patches]\nregistry = \"corp.example.com/patches\"\n");
+
+        let result = fixture.config_test_with(false, &[], &candidate, &[]).await;
+
+        assert_eq!(result.code, ExitCode::from(65), "{}", result.err);
     }
 }

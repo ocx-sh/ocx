@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
+#![recursion_limit = "512"]
+
 //! Self-install: bootstrap, env shim files, managed RC blocks, profile detection.
 //!
 //! The install scripts and `ocx self update` (via [`SetupOptions::handoff`]) both hand off
@@ -335,7 +337,13 @@ pub async fn run(
         manager,
         file_structure,
     )
-    .await?;
+    .await
+    .inspect_err(|_| {
+        log::warn!(
+            "ocx is installed in the home, but managed-config adoption failed; no shims or [managed] fence were \
+             written; fix the source and run `ocx self setup` again"
+        );
+    })?;
 
     // ── Phase 1.6: refresh the global toolchain home ──────────────────────────
     // After phase 1 (the commit point): a failure here warns and never fails setup. Runs with and without
@@ -567,6 +575,8 @@ pub async fn apply_managed_config(
     // The only licence for the best-effort refresh below; `None` keeps first adopt and self-heal
     // hard-failing, or a `required = true` fence could be written with no snapshot behind it.
     let mut adopted: Option<ocx_config::managed::ManagedConfigSnapshot> = None;
+    // A `config.v2` seed leaves no legacy snapshot: the stored chain is its proof of adoption.
+    let mut chain_adopted: Option<ocx_oci::Digest> = None;
     if state == rc_block::BlockState::Current {
         // A `Current` fence alone is not proof: the snapshot may be gone or another source's.
         let snapshot =
@@ -576,25 +586,24 @@ pub async fn apply_managed_config(
                 adopted = Some(snapshot);
             }
             _ => {
-                log::info!("managed-config fence is current but the snapshot is absent or mismatched; re-syncing");
+                chain_adopted = manager.adopted_chain_digest(&identifier.to_string()).await;
+                if chain_adopted.is_none() {
+                    log::info!("managed-config fence is current but the snapshot is absent or mismatched; re-syncing");
+                }
             }
         }
     }
 
-    if let Some(snapshot) = &adopted {
+    if let Some(digest) = adopted.as_ref().map(|s| &s.digest).or(chain_adopted.as_ref()) {
         let paused = ocx_config::managed_config::read_pause(&file_structure.state.managed_config())
             .await
             .is_some();
         if let Some(reason) = refresh_skip_reason(&identifier, manager.can_fetch_managed_config(), paused) {
             log::debug!("managed-config refresh skipped ({reason})");
-            return Ok(ManagedConfigSetupOutcome::AlreadyAdopted {
-                digest: snapshot.digest.clone(),
-            });
+            return Ok(ManagedConfigSetupOutcome::AlreadyAdopted { digest: digest.clone() });
         }
         if dry_run {
-            return Ok(ManagedConfigSetupOutcome::WouldRefresh {
-                digest: snapshot.digest.clone(),
-            });
+            return Ok(ManagedConfigSetupOutcome::WouldRefresh { digest: digest.clone() });
         }
     }
 
@@ -611,6 +620,29 @@ pub async fn apply_managed_config(
             .expect("DEFAULT_INTERVAL is always a valid interval"),
         system_required: false,
     };
+    // A `config.v2` reference seeds the chain (a leaf, § 7.8); only a package reference takes the legacy fetch.
+    // The host's own trust view when it has one: the fallback is the merged config, which holds no chain yet on first adopt.
+    let (trust, running_version) = match manager.chain_host() {
+        Some(host) => (host.trust.clone(), host.running_version.clone()),
+        None => (
+            ocx_package_manager::tasks::document_trust::TrustInputs::from_local_config(config.clone()),
+            option_env!("__OCX_BUILD_VERSION")
+                .unwrap_or(env!("CARGO_PKG_VERSION"))
+                .to_owned(),
+        ),
+    };
+    if let Some(digest) = manager
+        .adopt_document_seed(resolved.clone(), trust, running_version)
+        .await
+        .map_err(error::Error::ManagedConfigSeed)?
+    {
+        write_managed_fence(&file_structure.locks, &config_path, &body, force).await?;
+        return Ok(match chain_adopted {
+            Some(from) if from == digest => ManagedConfigSetupOutcome::AlreadyAdopted { digest },
+            Some(from) => ManagedConfigSetupOutcome::Refreshed { from, to: digest },
+            None => ManagedConfigSetupOutcome::Adopted { digest },
+        });
+    }
     let result = match manager.update_managed_config(&resolved, None).await {
         Ok(result) => result,
         Err(error) => {
@@ -642,13 +674,7 @@ pub async fn apply_managed_config(
         }
     };
 
-    // Under the edit lock, never across the fetch, so a `[shell]` or extra-CA edit landing meanwhile is kept.
-    ocx_config::edit::edit_text(&file_structure.locks, &config_path, false, move |current| {
-        let rewritten = rc_block::apply(current, &body, force, rc_block::MANAGED_LABEL)
-            .map_err(|_| "the [managed] fence could not be rewritten")?;
-        Ok(rewritten.unwrap_or_else(|| current.to_owned()))
-    })
-    .await?;
+    write_managed_fence(&file_structure.locks, &config_path, &body, force).await?;
 
     Ok(match (adopted, result) {
         (Some(previous), ManagedConfigUpdateResult::Updated { digest }) => ManagedConfigSetupOutcome::Refreshed {
@@ -663,6 +689,20 @@ pub async fn apply_managed_config(
             ManagedConfigUpdateResult::Updated { digest } | ManagedConfigUpdateResult::AlreadyCurrent { digest },
         ) => ManagedConfigSetupOutcome::Adopted { digest },
     })
+}
+
+/// Writes the `[managed]` fence under the edit lock, never across a fetch, so a `[shell]` or extra-CA edit landing
+/// meanwhile is kept.
+async fn write_managed_fence(locks: &Path, config_path: &Path, body: &str, force: bool) -> Result<(), error::Error> {
+    use crate::rc_block;
+    let body = body.to_owned();
+    ocx_config::edit::edit_text(locks, config_path, false, move |current| {
+        let rewritten = rc_block::apply(current, &body, force, rc_block::MANAGED_LABEL)
+            .map_err(|_| "the [managed] fence could not be rewritten")?;
+        Ok(rewritten.unwrap_or_else(|| current.to_owned()))
+    })
+    .await?;
+    Ok(())
 }
 
 /// Why a refresh of an **already-adopted** managed-config seed is skipped, or `None` if it must run.

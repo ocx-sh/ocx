@@ -48,6 +48,47 @@ pub enum ManagedConfigRefreshOutcome {
 }
 
 impl PackageManager {
+    /// The chain half of one tick: `apply` refreshes a chain that is not usable, `notify` only reports an offer.
+    async fn tick_chain(&self, resolved: &ResolvedManagedConfig) -> ManagedConfigRefreshOutcome {
+        use super::config_chain::{ChainRoot, NoRuleSourceSync, RefreshRequest, SuccessorOffer};
+        let deadline = std::time::Instant::now() + PATCH_REVALIDATION_DEADLINE;
+        match resolved.refresh {
+            RefreshPolicy::Apply if !self.chain_usable().await => {
+                let request = RefreshRequest {
+                    version: None,
+                    deadline: Some(deadline),
+                };
+                match self.refresh_chain(request, &NoRuleSourceSync).await {
+                    Ok(outcome) if outcome.committed => ManagedConfigRefreshOutcome::Applied {
+                        digest: resolved
+                            .source
+                            .digest()
+                            .unwrap_or_else(|| ocx_oci::Algorithm::Sha256.hash([])),
+                    },
+                    Ok(_) => ManagedConfigRefreshOutcome::UpToDate,
+                    Err(error) => {
+                        log::debug!(
+                            "config chain refresh failed: {chain}",
+                            chain = ocx_util::error::render_chain(&error)
+                        );
+                        ManagedConfigRefreshOutcome::Unreachable
+                    }
+                }
+            }
+            RefreshPolicy::Notify => {
+                let root = ChainRoot {
+                    reference: resolved.source.to_string(),
+                    moved: false,
+                };
+                match self.evaluate_successor(&root, Some(deadline)).await {
+                    Ok(SuccessorOffer::Offered { .. }) => ManagedConfigRefreshOutcome::DriftDetected,
+                    _ => ManagedConfigRefreshOutcome::UpToDate,
+                }
+            }
+            _ => ManagedConfigRefreshOutcome::UpToDate,
+        }
+    }
+
     /// Runs a full managed-config update: fetch, persist, and report what changed.
     ///
     /// `expected_digest` pins a `tag@digest` request; `resolved.source` must then be the tag-only
@@ -166,6 +207,17 @@ impl PackageManager {
         .unwrap_or(false);
         if throttled {
             return ManagedConfigRefreshOutcome::UpToDate;
+        }
+
+        // A seed that is a `config.v2` document is refreshed as a chain, not probed as a legacy package.
+        if self.chain_host().is_some() {
+            let outcome = self.tick_chain(resolved).await;
+            if !matches!(outcome, ManagedConfigRefreshOutcome::Unreachable) {
+                ocx_store::file_structure::StateStore::touch(marker.clone()).await;
+            }
+            if !matches!(outcome, ManagedConfigRefreshOutcome::UpToDate) || self.chain_usable().await {
+                return outcome;
+            }
         }
 
         let Some(client) = self.managed_config_client.as_ref() else {

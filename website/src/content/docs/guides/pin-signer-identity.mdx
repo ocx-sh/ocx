@@ -25,13 +25,14 @@ signers = [
 ]
 ```
 
-Declare it in a [`config.toml` tier](./configure-ocx.mdx#configuration-files) (system, user or `$OCX_HOME`) or in the project's `ocx.toml`. Then `ocx package verify` resolves the identity for any package under `ghcr.io/acme/`. You pass no identity flags. Install and pull verify only from a `config.toml` tier, or when the package's root document [lists publishers][declare-publishers]. An `ocx.toml` policy gates `ocx package verify` alone, as [Verify installs](./verify-installs.mdx#supply-chain-auto-verify) explains. The trust-root requirement from [Verify a package](./verify-installs.mdx#supply-chain-verification) still applies:
+Declare it in a [`config.toml` tier](./configure-ocx.mdx#configuration-files) (system, user or `$OCX_HOME`) or in the project's `ocx.toml`. Then `ocx package verify` resolves the identity for any package under `ghcr.io/acme/`. You pass no identity flags.
+
+Install and pull verify only from a `config.toml` tier, or when the package's root document [lists publishers][declare-publishers]. An `ocx.toml` policy gates `ocx package verify` alone, as [Verify installs](./verify-installs.mdx#supply-chain-auto-verify) explains. 
+The trust-root requirement from [Verify a package](./verify-installs.mdx#supply-chain-verification) still applies:
 
 <ShellSession>
 
-```shell
-ocx package verify -p linux/amd64 --sigstore-trusted-root /etc/ocx/trusted_root.json ghcr.io/acme/tool:1.0
-```
+\<\<\< @/_scripts/user-guide/policy-verify.sh\{sh\}
 
 </ShellSession>
 
@@ -86,6 +87,88 @@ signers = [
                       oidc_issuer = "https://token.actions.githubusercontent.com" },
 ]
 ```
+
+## Sign a config layer or a rule set \{#supply-chain-sign-documents\}
+
+A config layer and a rule set are artifacts in a registry, and anyone who can move their tag changes what every host adopts. Add `--sign` to the push to sign the document's manifest digest. Signing uses the same pipeline and flags as `package push --sign`. The push is keyless by default.
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/document-sign-keyless.sh\{sh\}
+
+</ShellSession>
+
+A runner with no OIDC identity signs with a key pair instead. Add `--key` to name the private key, and set its password in [`OCX_KEY_PASSWORD`][env-ocx-key-password]. The modifiers `--key`, `--rekor-upload`, `--fulcio-url`, `--rekor-url` and `--signature-format` are usage errors without `--sign`. The push writes every tag after the signature, so a push that fails to sign writes no tag.
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/document-sign-key.sh\{sh\}
+
+</ShellSession>
+
+A signature does nothing on its own. A host checks it only when a policy covers the document, and the next section shows where that policy comes from. [Generating a key pair](#supply-chain-trust-policy-signers) covers the key. The layers themselves are in [Publish an organization, a unit and an environment][managed-config-publish], and the rule sets are in [Patch packages][patches-guide].
+
+## Choose who vouches for a document \{#supply-chain-document-policy\}
+
+A document never vouches for itself. If a base could name the signer that verifies it, whoever moved the base's tag would also pick its signer. Policy for documents therefore comes from the host, from your own `config.toml` tiers (system, user, `$OCX_HOME`, `OCX_CONFIG` and `--config`). The chain and the project `ocx.toml` never supply it.
+
+The same `[[trust.policy]]` entry that governs packages governs documents. Scope it to the document's repository:
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/document-trust-policy.sh\{toml\}
+
+</ShellSession>
+
+A document whose reference matches the scope must carry a valid signature from that signer. Refresh and `ocx patch sync` check every layer and rule set they resolve, whether it changed or not. A document that passes is recorded as verified. The `--format json` reports of [`ocx config why`][cmd-config-why], [`ocx patch why`][cmd-patch-why] and [`ocx patch sync`][cmd-patch-sync] list it under `verified_by`, as the signer that matched.
+
+A document with no covering policy is still accepted. It is shown as unverified. With no policy declared, nothing is required.
+
+## Delegate trust to a verified layer \{#supply-chain-delegate\}
+
+A config layer may carry its own `[[trust.policy]]` entries. They apply only to the documents that layer names directly, through `extends`, `patches.sources` or `[[successor]]`, and only when the scope matches that name. They are added to your host-local policy, so every applicable policy must pass.
+
+A delegated policy counts as coverage only when its layer is verified or is an anchor. An anchor is a document your host accepted without a signature: the seed, and on a host that moved, the successor root. An unverified layer's policy still adds a requirement, so a missing or wrong signature is refused. It never makes anything verified, however many layers down.
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/document-delegated-policy.sh\{toml\}
+
+</ShellSession>
+
+Verification runs top-down, so a verified `org` makes its units verifiable. Package trust policy a layer declares folds into package verification only from the root and from verified layers. A layer that is not verified cannot add package policy or lower a verification setting. See [Power of a chain document][in-depth-power].
+
+## Require signatures for documents \{#supply-chain-require-documents\}
+
+Set `signatures = "required"` on the registry that hosts your documents to refuse any document that has no covering policy and a valid signature. Host the documents in a registry of their own. On a registry that also hosts packages, the setting applies to every package there too, and each `ocx package install` exits 81 unless the package [lists publishers][declare-publishers]:
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/document-required.sh\{toml\}
+
+</ShellSession>
+
+Set it in a host-local tier. A layer can also raise the requirement for the names it references, but never lower yours. Under `required`, a layer or rule-set pin without a recorded verification is not used, even one accepted before you set the requirement. A refresh or sync that cannot verify it exits 81 (`document_signature_required`), or 65 for a wrong signer. The refresh keeps the stored chain, but a stored layer that is not verified is not used. A moved host then falls back to its legacy configuration, or to none, and prints one warning per command. A host seeded directly with `config.v2` has no legacy configuration to fall back to: with `required = true` it exits 78 with "managed config snapshot required … but absent", and with `required = false` it runs without a managed tier. Strict patch rules of the chain are off until you fix it: sign the layer or narrow the requirement, then run `ocx config update`.
+
+`--no-verify` and `OCX_NO_VERIFY` relax package checks only. They never apply to documents, on any registry.
+
+Keep the requirement in a host-local tier, never in a config layer. A chain that required signatures on its own registry would refuse its own root.
+
+## Require the next config line to be signed \{#supply-chain-successor-policy\}
+
+A managed config line can offer a successor with `[[successor]]`. To make the next line arrive signed, add a policy scoped to the successor's repository to the old line's payload, which is the seed. Every refresh applies it to the root, and a root that fails it is refused while the last accepted chain stays.
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/successor-policy.sh\{toml\}
+
+</ShellSession>
+
+A flat payload is read by every 0.6.x host too, and [Move a fleet to config.v2][guide-move-successor] covers the offer. Two rules keep the entry valid there. Every signer needs a `kind`, or the whole payload fails with exit 65 on those hosts. Key material must be inline (`key_pem`), because a key named by a path is neutralised in a managed payload. The entry is scoped to the successor's repository, so it changes nothing a 0.6.x host verifies.
+
+## Drop accepted state \{#supply-chain-drop-state\}
+
+Editing a policy does not re-judge what a host already accepted. The next `ocx config update` verifies every layer again, and `ocx patch sync` does the same for rule sets. A policy the accepted state cannot satisfy shows as a failing refresh or sync, never as silently dropped configuration. To drop accepted state, run `ocx config upgrade --revert` on a host that moved, or remove a rule set's source. [How signing treats documents][in-depth-documents] explains why.
 
 ## Policy fields \{#supply-chain-trust-policy-fields\}
 
@@ -155,7 +238,7 @@ The `key_unreadable` outcome is byte-identical to the one `ocx package sign` rep
 OCX does not implement key generation. Run [`cosign generate-key-pair`][cosign] from an activated environment (cosign ships in the OCX index) to produce a `cosign.key` and `cosign.pub`. OCX reads an encrypted private key's password from [`OCX_KEY_PASSWORD`][env-ocx-key-password], never a flag. Unset means the empty password, which cosign permits.
 :::
 
-A `key` path means nothing on a consumer's disk. So [`ocx config push`][cmd-config-push] refuses a managed payload that declares a `kind = "key"` signer by path (exit 78) and names `key_pem` as the fix. An older payload that carries one has the field dropped at load time. Local tiers leave `key` unrestricted.
+A `key` path means nothing on a consumer's disk. So [`ocx config push`][cmd-config-push] refuses a managed payload that declares a `kind = "key"` signer by path (exit 78) and names `key_pem` as the fix. A payload that already carries one has the field dropped at load time. Local tiers leave `key` unrestricted.
 
 A KMS reference travels with the payload. OCX refuses a backend it has not implemented as exit 82 (`unsupported_key_backend`).
 
@@ -189,3 +272,11 @@ A package can also declare its own signers in its root document. [List publisher
 [in-depth-signing-regex]: ../explanation/signing.mdx#identity-matching-regex
 [env-ocx-key-password]: ../reference/environment.md#ocx-key-password
 [declare-publishers]: ./declare-publishers.mdx
+[managed-config-publish]: ./manage-config-centrally.mdx#managed-config-publish
+[patches-guide]: ./patch-packages.mdx
+[cmd-config-why]: ../reference/command-line/config.md#config-why
+[cmd-patch-why]: ../reference/command-line/patch.md#patch-why
+[cmd-patch-sync]: ../reference/command-line/patch.md#patch-sync
+[guide-move-successor]: ./move-to-config-v2.mdx#move-successor-policy
+[in-depth-power]: ../explanation/managed-configuration.md#managed-power
+[in-depth-documents]: ../explanation/signing.mdx#document-signing

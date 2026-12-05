@@ -51,8 +51,8 @@ mod tests {
     /// Every arm of `DependencyPinningError::classify`, per variant.
     ///
     /// Recovered from `7adaea62:crates/ocx_lib/src/package/dependency_pinning.rs:254`
-    /// and the pin rows at `:257`/`:260`/`:263` — not from the arms below. WP-10
-    /// left the four `expect_err`/`matches!` tests in `ocx_lib` and took their
+    /// and the pin rows at `:257`/`:260`/`:263` — not from the arms below.
+    /// The move left the four `expect_err`/`matches!` tests in `ocx_lib` and took their
     /// `classify_error` lines with it, so at HEAD only the delegating `Index`
     /// arm was still asserted anywhere.
     #[test]
@@ -210,7 +210,7 @@ mod tests {
     /// Recovered from `7adaea62:crates/ocx_lib/src/publisher/publish_gate.rs`,
     /// not read off the arm it guards — the two `DataError` variants were the
     /// pair the pre-split baseline pin dropped (block-form right-hand
-    /// side), so between the pin's blind spot and WP-10's strip of
+    /// side), so between the pin's blind spot and the strip of
     /// `index_pinned_dependency_rejected` /
     /// `any_target_rejects_pin_not_advertised_as_any`, this impl survived every
     /// mutation with nothing red.
@@ -338,7 +338,7 @@ mod tests {
     /// A JSON string value whose compact serialization is exactly `target`
     /// bytes (an ASCII payload — one byte per char plus the two quote bytes).
     ///
-    /// `assert_eq!`, not `debug_assert_eq!`: the whole C-006 boundary pair rests
+    /// `assert_eq!`, not `debug_assert_eq!`: the whole boundary pair rests
     /// on this helper being byte-exact, and `task rust:test` runs nextest in
     /// `--release`, where a `debug_assert` never executes at all.
     fn string_value_of_exact_bytes(target: usize) -> serde_json::Value {
@@ -702,5 +702,48 @@ mod tests {
 
         let forbidden = unreadable(prune_ssrf_error());
         assert_eq!(forbidden.classify(), Some(ExitCode::ConfigError));
+    }
+
+    // ── ADR § 9.7 rungs ──
+
+    #[test]
+    fn document_push_tag_invalid_rung_64() {
+        let error = ocx_package::publisher::document::DocumentPublishError::TagInvalid {
+            tag: "__ocx.x".to_owned(),
+        };
+        super::super::ocx_config::assert_rung(&error, "document_push_tag_invalid", ExitCode::UsageError);
+    }
+
+    #[test]
+    fn document_push_tag_overwrite_refused_rung_81() {
+        let error = ocx_package::error::Error::TagConflict {
+            tag: "1.0".to_owned(),
+            tags_written: vec!["1.0.1".to_owned()],
+            tags_not_written: vec!["1.0".to_owned()],
+            primary: false,
+        };
+        super::super::ocx_config::assert_rung(&error, "document_push_tag_overwrite_refused", ExitCode::PolicyBlocked);
+    }
+
+    #[test]
+    fn document_push_tag_kind_conflict_rung_81() {
+        let error = ocx_package::publisher::document::DocumentPublishError::TagKindConflict {
+            tag: "1".to_owned(),
+            existing: "package".to_owned(),
+            requested: "config".to_owned(),
+        };
+        super::super::ocx_config::assert_rung(&error, "document_push_tag_kind_conflict", ExitCode::PolicyBlocked);
+    }
+
+    #[test]
+    fn config_push_notice_denied_rung_81() {
+        let error = ocx_package::publisher::document::DocumentPublishError::NoticeDenied { notice: String::new() };
+        super::super::ocx_config::assert_rung(&error, "config_push_notice_denied", ExitCode::PolicyBlocked);
+    }
+
+    #[test]
+    fn version_invalid_rung_65() {
+        let error = PackageError::VersionInvalid("x".to_owned());
+        super::super::ocx_config::assert_rung(&error, "version_invalid", ExitCode::DataError);
     }
 }

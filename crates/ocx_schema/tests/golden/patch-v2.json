@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OCX patch rule document",
+  "description": "A `patch.v2` rule document: the form an author writes and `ocx patch push` stores.",
+  "type": "object",
+  "properties": {
+    "api": {
+      "description": "The matcher-interface generation the document needs; this release supports `1`.\n\n`ocx patch push` sets the lowest generation that covers what the document uses.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 1
+    },
+    "rule": {
+      "description": "The rules, in order. At least 1 and at most 256.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RuleEntry"
+      },
+      "minItems": 1,
+      "maxItems": 256
+    }
+  },
+  "required": [
+    "api",
+    "rule"
+  ],
+  "$defs": {
+    "RuleEntry": {
+      "description": "One `[[rule]]` of a rule document.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The rule's name, unique within the document and shown in reasons and by `ocx patch why`.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+        },
+        "mode": {
+          "description": "What a matched rule demands of its companions. Defaults to `required`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuleMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "packages": {
+          "description": "The companion packages the rule applies when it matches, as literal OCI references. 1 to 64 entries.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "when": {
+          "description": "Conditions that must all hold. Required, 1 to 32 entries; `ocx patch push` refuses a rule without `when`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Condition"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "unless": {
+          "description": "Conditions of which any one removes the package. At most 32, with the same fields as `when`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Condition"
+          },
+          "maxItems": 32
+        }
+      },
+      "required": [
+        "name",
+        "packages",
+        "when"
+      ]
+    },
+    "RuleMode": {
+      "description": "How a rule that matched demands its companions.",
+      "oneOf": [
+        {
+          "description": "A companion that cannot be applied is skipped.",
+          "type": "string",
+          "const": "optional"
+        },
+        {
+          "description": "A companion that cannot be applied fails the command.",
+          "type": "string",
+          "const": "required"
+        },
+        {
+          "description": "A rule that cannot be evaluated fails the command.",
+          "type": "string",
+          "const": "strict"
+        }
+      ]
+    },
+    "Condition": {
+      "description": "One condition of a rule: a field, a kind and values, or a script.",
+      "type": "object",
+      "properties": {
+        "on": {
+          "description": "The field the condition reads: `package:identifier`, `package:digest`, `annotation:<key>` or `fact:<name>`.\n\nRequired for every kind except `script`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(package:identifier|package:digest|annotation:.{1,256}|fact:[a-z][a-z0-9_]{0,63})$",
+          "default": null
+        },
+        "match": {
+          "description": "How the field is compared with `values`.",
+          "$ref": "#/$defs/ConditionKind"
+        },
+        "values": {
+          "description": "The values to compare with; a list means any of. At most 256 entries of at most 512 bytes each.\n\nRequired for `literal`, `glob` and `version`; forbidden for `present` and `script`.\n\nOn `package:digest` only `literal` is allowed, with `sha256`, `sha384` or `sha512` and the full-length\nlowercase hex: `sha256:` plus 64 digits, `sha384:` plus 96, `sha512:` plus 128. In a `glob`, `?`\nmatches one character and `[set]` matches one character of the set.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConditionValues"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "script": {
+          "description": "The file name of the script beside the authored document, which `ocx patch push` inlines.\n\nA plain file name: no separator, no `:`, no `..`, not a symlink. The published form keeps it as a display name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "script_source": {
+          "description": "The script text, as the published form stores it.\n\n`ocx patch push` inlines the script file's bytes unchanged, so line endings are published as authored and are not normalised.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 16384,
+          "default": null
+        }
+      },
+      "required": [
+        "match"
+      ]
+    },
+    "ConditionKind": {
+      "description": "The kind of a condition.",
+      "oneOf": [
+        {
+          "description": "The field equals one of the values byte for byte.",
+          "type": "string",
+          "const": "literal"
+        },
+        {
+          "description": "The field matches one of the glob patterns.",
+          "type": "string",
+          "const": "glob"
+        },
+        {
+          "description": "The field, read as an OCX version, is admitted by one of the version lines or ranges.",
+          "type": "string",
+          "const": "version"
+        },
+        {
+          "description": "The field exists, whatever its value.",
+          "type": "string",
+          "const": "present"
+        },
+        {
+          "description": "A Starlark `match(ctx)` function decides.",
+          "type": "string",
+          "const": "script"
+        }
+      ]
+    },
+    "ConditionValues": {
+      "description": "A string, or a list of strings of which any one suffices.",
+      "anyOf": [
+        {
+          "description": "One value.",
+          "type": "string"
+        },
+        {
+          "description": "Any of these values.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  },
+  "$id": "https://ocx.sh/schemas/patch-v2/v1.json"
+}

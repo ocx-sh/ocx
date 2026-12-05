@@ -337,6 +337,36 @@ async fn a_sig_sidecar_tag_lists_with_sidecar_tag_discovery() {
     );
 }
 
+/// A sidecar manifest past the referrer ceiling is refused, not listed: the ceiling reaches the transport,
+/// which counts the stream, so the body is never held whole. One byte under it still lists.
+#[tokio::test]
+async fn an_oversize_sig_sidecar_is_refused_by_a_capped_read() {
+    let cap = usize::try_from(super::MAX_REFERRER_MANIFEST_BYTES).expect("cap fits usize");
+
+    let data = StubTransportData::new();
+    seed_tag(
+        &data,
+        sidecar_tag(&subject(), SidecarKind::Signature),
+        &vec![b' '; cap + 1],
+    );
+    let error = candidates(&data)
+        .await
+        .expect_err("an oversize sidecar must be refused");
+    assert!(matches!(error, ClientError::InvalidManifest(_)), "got: {error:?}");
+    assert_eq!(
+        data.read().manifest_caps,
+        vec![cap],
+        "the ceiling must reach the transport"
+    );
+
+    let data = StubTransportData::new();
+    seed_tag(&data, sidecar_tag(&subject(), SidecarKind::Signature), &vec![b' '; cap]);
+    assert_eq!(
+        only(candidates(&data).await.expect("a body at the cap lists")).discovery,
+        DiscoveryMethod::SidecarTag
+    );
+}
+
 // ── OCX-C-2: what is NOT a signature ───────────────────────────────────
 
 /// **OCX-C-2, the 2026-09-02 narrowing.** `.att` and `.sbom` sidecars, and

@@ -187,7 +187,85 @@ Each assertion exits the script with the documented exit code on failure. The fa
 | `expect.fail(msg)` | Unconditional failure. |
 | `fail(msg)` | The builtin Starlark form: same exit code, `kind` `fail`. |
 
+## Patch matcher scripts {#patch-matcher-scripts}
+
+A `script` matcher in a patch rule set runs a Starlark predicate against one package. It is a separate script kind from `ocx package test --script`: it has no `ocx.*` module and no `expect.*` assertions.
+
+### `match(ctx)` {#matcher-entry}
+
+The script must define `def match(ctx)` with one parameter. It may define helper functions and constants beside it.
+
+The publish step and the compile step both check the signature of `match`.
+
+| | |
+|---|---|
+| **Returns** | A `MatchOutcome` from `yes(reason="")`, `no(reason="")` or a `match_*` builtin. Any other return value is cannot-evaluate with the mark `script_return`. |
+| **Shipping** | Inline as `script_source` in the rule document. No `load`, no remote fetch. |
+| **Evaluation** | The module is frozen once per script per invocation. `match` runs per package in a fresh evaluator. |
+| **Determinism** | The same script and subject give the same outcome, whatever else the invocation composes. |
+
+### `ctx` {#matcher-ctx}
+
+The context struct cannot be reassigned, and each call gets a fresh copy. Its dicts iterate in sorted key order.
+
+A script that edits a dict in `ctx` changes it for that call only.
+
+Reading an unknown attribute is an error that makes the matcher cannot-evaluate, never an empty value.
+
+| Field | Type | Description |
+|---|---|---|
+| `ctx.package.identifier` | `str` | `registry/repository`, with no tag or digest |
+| `ctx.package.digest` | `str` | digest of the resolved platform manifest |
+| `ctx.package.annotations` | `dict[str, str]` | annotations of that manifest |
+| `ctx.facts` | `dict[str, str]` | the host's folded `[facts]` |
+
+The context carries no OCX version, time, host or environment data. A manifest with more than 256 annotation keys, or a referenced value over 4 KiB, makes the matcher cannot-evaluate with the mark `subject_incomplete`.
+
+This shape is `api = 1`, and it only grows.
+
+### Builtins {#matcher-builtins}
+
+All builtins are pure. The three `match_*` builtins call the same Rust function as the declarative kind and return the same outcome and reason.
+
+| Builtin | Description |
+|---|---|
+| `yes(reason="")`, `no(reason="")` | Build a `MatchOutcome`. The reason is at most 256 bytes after escaping. |
+| `match_literal(value, values)` | The `literal` kind. `value` may be `None`, which answers no with "value absent". |
+| `match_glob(value, values)` | The `glob` kind, with the same dialect. |
+| `match_version(value, values)` | The `version` kind, with the same grammar and comparison. |
+| `parse_version(text)` | Returns a `Version` with `variant`, `major`, `minor`, `patch`, `prerelease` and `build`, each `None` when absent, or `None` when `text` is not an OCX version. |
+
+A `MatchOutcome` has the attributes `matched` (`bool`) and `reason` (`str`).
+
+The globals are the Starlark standard set with `Map`, `Filter` and `StructType`, plus these builtins. `print`, `json` and `breakpoint` are not available.
+
+### Limits {#matcher-limits}
+
+Each call of `match` runs on a fresh evaluator under the per-call limits below. No budget spans calls, so one package's outcome never depends on how many others the invocation composes.
+
+| Limit | Value |
+|---|---|
+| Ticks per call | 100 000 (a tick is one function call or loop back edge) |
+| Call stack depth | 16 |
+| Heap | 8 MiB, checked between ticks |
+| Script source | 16 KiB |
+| Script matchers per document | 32 |
+
+A failure (`fail()`, a runtime error, or an exhausted limit) makes the matcher cannot-evaluate with the mark `script_error` or `script_budget`. It is never a match, and the rule's `mode` decides what the command does.
+
+A `script_error` reason carries the engine's message and the script line, escaped and capped at 256 bytes.
+
+The heap cap is checked between ticks, so a single builtin allocation such as `"a" * 200000000` is not bounded. A source's author can therefore slow every command that composes the source, which is the same trust you give a companion.
+
+To recover, fix the source and run `ocx patch sync`. Recovery commands never compose, so they still run.
+
+Outcomes are memoized in-process per invocation.
+
+See [Maintain patch companions][maintain-patch-script] for how to write and publish one.
+
 ## Exit codes {#exit-codes}
+
+These are the exit codes of `ocx package test --script`. A patch matcher script reports through its rule outcome instead, as the section above describes.
 
 | Code | Meaning |
 |---|---|
@@ -210,4 +288,5 @@ Each assertion exits the script with the documented exit code on failure. The fa
 [cmd-package-test]: ./command-line/package-publishing.md#package-test
 
 <!-- authoring -->
+[maintain-patch-script]: ../publishing/maintain-patches.mdx#patches-maintainer-script
 [authoring-testing]: ../publishing/script-tests.mdx#scripted-tests

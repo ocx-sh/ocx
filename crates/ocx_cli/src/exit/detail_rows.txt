@@ -19,6 +19,7 @@ archive_symlink_escape	DataError	An archive symlink points outside the extractio
 archive_tar_invalid	DataError	The tar stream is malformed
 archive_unsupported_format	DataError	The archive format is not supported
 archive_zip_invalid	DataError	The zip archive is malformed
+artifact_not_a_package	DataError	The reference holds a config or rule document, not a package; use `ocx config` or `ocx patch`
 attestation_budget_exhausted	DataError	The attestations together exceed the total size limit
 attestation_not_found	NotFound	No verified attestation matches the requested predicate type
 attestation_payload_too_large	DataError	The attestation statement exceeds its size limit
@@ -62,6 +63,9 @@ compression_engine_init	Failure	The compression engine failed to initialize
 compression_io	IoError	A compression stream failed to read or write
 compression_open	IoError	Opening a file for decompression failed
 compression_unknown_format	DataError	The compression algorithm could not be determined
+config_chain_conflict	DataError	The config chain has a version conflict, a cycle or exceeds a cap; fix the chain so every layer is unique and acyclic
+config_document_invalid	DataError	A config document is not valid TOML or breaks the document rules; fix the document and retry
+config_document_invalid	DataError	A config document is not valid TOML or breaks the document rules; fix the document and retry
 config_edit_io	IoError	Reading or writing the config file being edited failed
 config_edit_locked	TempFail	Another process holds the lock on the config file being edited
 config_edit_malformed	IoError	The config file being edited has a shape the edit cannot apply to
@@ -73,6 +77,9 @@ config_io	IoError	Reading a config file failed
 config_list_too_long	ConfigError	A path list holds more entries than the limit
 config_parse	ConfigError	A config file does not parse
 config_path_contains_separator	ConfigError	A config path contains the OCX_CONFIG list separator
+config_push_notice_denied	PolicyBlocked	The config carries a notice and --deny-notices is set; remove the notice or the flag
+config_push_platform_requires_legacy_package	UsageError	A platform was given for a config document; drop it or push with --legacy-package
+config_requires_newer_ocx	Unsupported	A config document requires a newer OCX; upgrade OCX
 credential_helper_failed	AuthError	The credential helper failed to supply credentials
 credential_helper_invalid_json	DataError	The credential helper answered with invalid JSON
 credential_helper_not_installed	PolicyBlocked	The credential helper is not installed, and an OCX started by a credential helper never downloads
@@ -100,12 +107,19 @@ destination_check_io	IoError	Inspecting the destination directory failed
 destination_not_a_directory	UsageError	The destination exists and is not a directory
 destination_not_empty	UsageError	The destination directory is not empty
 destination_through_symlink	UsageError	A destination path resolves through a symlink
-digest_mismatch	DataError	Downloaded content does not hash to its expected digest
-digest_mismatch	DataError	Downloaded content does not hash to its expected digest
+digest_mismatch	DataError	Downloaded content does not hash to its expected digest; retry the download, or check the registry content
+digest_mismatch	DataError	Downloaded content does not hash to its expected digest; retry the download, or check the registry content
 digest_missing	DataError	The identifier carries no digest after resolution
 direct_digest_pin_in_any_target	DataError	An `any` package pins a dependency by a platform-specific digest
 dispatch_object_digest_mismatch	DataError	A stored dispatch object does not hash to its claimed digest
 docker_credential_retrieval	AuthError	Reading Docker credentials failed
+document_artifact_unexpected	DataError	A reference does not hold the expected document artifact; check the reference or run `ocx config setup`
+document_not_found	NotFound	A config layer or rule source is not in the registry; check the tag or digest
+document_push_tag_invalid	UsageError	A document tag starts with the reserved `__ocx.` prefix; pick another tag
+document_push_tag_kind_conflict	PolicyBlocked	A document tag already holds another kind of artifact; push to a new tag
+document_push_tag_overwrite_refused	PolicyBlocked	The registry refuses to overwrite an existing tag; push a new version, or move the rolling tags with the registry's own tooling and re-run the push
+document_signature_required	PolicyBlocked	A document needs a signature from a signer a policy allows; sign it or add a policy
+document_too_large	DataError	A document artifact exceeds its size or annotation cap; use a smaller document
 duplicate_binding_across_groups	UsageError	A binding is defined in more than one selected group
 duplicate_owner	UsageError	The same owner was supplied twice
 duplicate_platform_key	DataError	ocx.lock lists the same platform twice for one binding
@@ -364,9 +378,14 @@ patch_layer_size_exceeded	DataError	A patch descriptor layer declares a size abo
 patch_manifest_digest_mismatch	DataError	A patch descriptor manifest does not hash to its declared digest
 patch_policy_blocked	PolicyBlocked	A local policy refused fetching a patch descriptor
 patch_project_config_unreadable	ConfigError	The project config patches would freeze into is unreadable
+patch_rule_script_failed	DataError	A strict patch rule's script failed; fix the script and run `ocx patch sync`
+patch_rule_unsupported	Unsupported	A strict patch rule needs a newer OCX; upgrade OCX
 patch_snapshot_active	ConfigError	Patch pins cannot advance while OCX_PATCH_SNAPSHOT is set
-patch_snapshot_descriptor_missing	NotFound	The patch snapshot names a descriptor that is not stored locally
+patch_snapshot_descriptor_missing	NotFound	The patch snapshot names a descriptor that is not stored locally; run again without --offline to fetch it
+patch_snapshot_malformed	DataError	The patch snapshot file is truncated or malformed; re-run `ocx patch freeze`
 patch_snapshot_unsupported_version	DataError	The patch snapshot has a format version this build does not understand
+patch_source_unsynced	ConfigError	A patch rule source has no admitted rule set; run `ocx patch sync`
+patch_subject_incomplete	DataError	A strict patch rule needs a package field the package does not carry; fix the package metadata or relax the rule
 patch_unexpected_artifact_type	DataError	A patch descriptor manifest carries an unexpected artifact type
 patch_unexpected_layer_media_type	DataError	A patch descriptor layer carries an unexpected media type
 patch_unexpected_manifest	DataError	A patch descriptor manifest has an unexpected shape
@@ -456,6 +475,7 @@ root_name_mismatch	DataError	The committed root document names a different packa
 root_name_mismatch	DataError	The committed root document names a different package
 root_references_unwritten_object	DataError	The announce would commit a root that references an object it does not carry
 root_repository_mismatch	DataError	A derived root document points at another repository
+rule_set_invalid	DataError	A rule document is invalid; fix it and push it again
 same_filesystem_check_failed	IoError	Probing whether two paths share a filesystem failed
 sbom_media_type_unsupported	DataError	An unsigned SBOM referrer declares a media type outside the SBOM set
 secret_reference_invalid	ConfigError	An OCX secret variable holds a file:// or env:// reference the grammar refuses
@@ -590,7 +610,7 @@ usage	UsageError	The command was invoked with arguments it cannot act on
 users_api_unavailable	UsageError	The forge offers no users API to resolve owners through
 vendor_output_not_empty	UsageError	The vendor output directory exists and is not an empty directory
 vendor_path_unrepresentable	DataError	A symbolic link dangles, escapes its package, loops, forms a cycle or exceeds the copy limit, or a name or path breaks the manifest's path rules
-version_invalid	DataError	A package version does not parse
+version_invalid	DataError	A package version does not parse; fix the version string
 walked_digest_mismatch	DataError	A source answered a digest request with different content
 wrong_layer_count	DataError	An artifact carries other than exactly one layer
 yank_tag_not_curated	Failure	A tag to yank is not a curated tag

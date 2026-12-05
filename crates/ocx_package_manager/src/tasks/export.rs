@@ -24,6 +24,7 @@ use super::export_archive;
 use super::resolve::{PatchRootScope, ResolvedChain, snapshot_companion_roots};
 use crate::PackageManager;
 use crate::error::{Error, PackageErrorKind, Result, file_error};
+use crate::patch::snapshot::{SnapshotRuleSet, parse_source};
 
 /// How long a second export into the same directory waits for the first.
 const EXPORT_LOCK_TIMEOUT: Duration = Duration::from_secs(120);
@@ -321,16 +322,20 @@ impl Run {
     /// The companions and descriptors an active patch snapshot pins, which a machine without the patch
     /// registry needs to compose the same environment.
     async fn export_snapshot(&self, manager: &PackageManager, platforms: &[Platform]) -> Result<Vec<ExportedPackage>> {
-        let Some(snapshot) = manager.patch_snapshot() else {
-            return Ok(Vec::new());
-        };
+        for entry in manager.snapshot_rule_sets() {
+            self.export_rule_set(manager, entry).await?;
+        }
+        let snapshot = manager.patch_snapshot();
         // A snapshot-driven read writes nothing under `index/`.
         let read_only = PackageManager {
             index: manager.index.read_only_view(),
             ..manager.clone()
         };
         let mut exported = Vec::new();
-        for (identifier, digest) in snapshot_companion_roots(manager, PatchRootScope::RecordedAndSnapshot) {
+        let companions = snapshot_companion_roots(manager, PatchRootScope::RecordedAndSnapshot)
+            .into_iter()
+            .chain(manager.snapshot_v3_companions());
+        for (identifier, digest) in companions {
             let pinned = identifier.clone_with_digest(digest.clone());
             let targets = match resolve_targets(&read_only, &pinned, platforms).await {
                 Ok(targets) => targets,
@@ -351,7 +356,7 @@ impl Run {
                     .await?,
             );
         }
-        for (key, digest) in &snapshot.descriptors {
+        for (key, digest) in snapshot.iter().flat_map(|snapshot| &snapshot.descriptors) {
             let Some((registry, repository)) = key.split_once('/') else {
                 continue;
             };
@@ -366,6 +371,37 @@ impl Run {
         registry: &str,
         repository: &str,
         digest: &Digest,
+    ) -> Result<()> {
+        self.export_manifest_blobs(manager, registry, repository, digest, false)
+            .await
+    }
+
+    /// A version 3 snapshot entry: the rule set's manifest and config blob, then its signature referrers, so the
+    /// receiving host can admit it under its own policy without a registry (§ 7.12.6).
+    async fn export_rule_set(&self, manager: &PackageManager, entry: &SnapshotRuleSet) -> Result<()> {
+        let source = parse_source(&entry.source, manager.default_registry())?;
+        let (registry, repository) = (source.registry(), source.repository());
+        self.export_manifest_blobs(manager, registry, repository, &entry.digest, true)
+            .await?;
+        if self.referrers {
+            let named = source.without_specifiers().clone_with_digest(entry.digest.clone());
+            let transport = OciIdentifier::passthrough(&named);
+            let mut seen = BTreeSet::new();
+            self.export_referrers(manager, registry, &entry.digest, Some(&transport), 0, &mut seen)
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// A manifest read as named by digest, with its layers, or with its config blob when `config` (a rule set's
+    /// document is its config blob; its layer, if any, is the never-fetched empty descriptor).
+    async fn export_manifest_blobs(
+        &self,
+        manager: &PackageManager,
+        registry: &str,
+        repository: &str,
+        digest: &Digest,
+        config: bool,
     ) -> Result<()> {
         let named = PackageRef::new_registry(repository, registry).clone_with_digest(digest.clone());
         // Dialled as named, never index-routed: a descriptor is not a package and no index serves one.
@@ -386,15 +422,20 @@ impl Run {
             .await?
             .ok_or_else(|| missing_blob(manager, &named))?;
         let manifest: ocx_oci::ImageManifest = serde_json::from_slice(&bytes).map_err(Error::SerializationFailure)?;
-        for layer in &manifest.layers {
-            let layer_digest = Digest::try_from(layer.digest.as_str())?;
+        let blobs: Vec<&ocx_oci::Descriptor> = if config {
+            vec![&manifest.config]
+        } else {
+            manifest.layers.iter().collect()
+        };
+        for blob in blobs {
+            let blob_digest = Digest::try_from(blob.digest.as_str())?;
             self.copy_blob(
                 manager,
                 registry,
-                &layer_digest,
+                &blob_digest,
                 Ok(Fetch::Blob {
-                    identifier: location.pinned_at(layer_digest.clone()),
-                    descriptor: layer.clone(),
+                    identifier: location.pinned_at(blob_digest.clone()),
+                    descriptor: blob.clone(),
                 }),
                 missing(),
             )
@@ -1452,5 +1493,116 @@ mod tests {
         let outcome = copy_stream(source, writer).await.unwrap();
 
         assert_eq!(outcome, WriteOutcome::AlreadyPresent);
+    }
+
+    // ── Version 3 rule sets (§ 7.12.6) ────────────────────────────────────────
+
+    const RULE_SET_SOURCE: &str = "example.com/patches/org:1";
+
+    /// A rule set's manifest and config blob in `blobs`; returns their digests.
+    async fn rule_set_in(blobs: &ocx_store::file_structure::BlobStore, registry: &str) -> (Digest, Digest) {
+        use ocx_oci::media_type::{DocumentKind, MEDIA_TYPE_OCI_IMAGE_MANIFEST};
+        let body = b"api = 1\n".to_vec();
+        let config = ocx_oci::Algorithm::Sha256.hash(&body);
+        let manifest = ocx_oci::ImageManifest {
+            media_type: Some(MEDIA_TYPE_OCI_IMAGE_MANIFEST.to_string()),
+            artifact_type: Some(DocumentKind::Patch.artifact_type().to_string()),
+            config: ocx_oci::Descriptor {
+                media_type: DocumentKind::Patch.document_media_type().to_string(),
+                digest: config.to_string(),
+                size: body.len() as i64,
+                urls: None,
+                artifact_type: None,
+                annotations: None,
+            },
+            layers: vec![],
+            ..Default::default()
+        };
+        let bytes = serde_json::to_vec(&ocx_oci::Manifest::Image(manifest)).unwrap();
+        let digest = ocx_oci::Algorithm::Sha256.hash(&bytes);
+        blobs.write_blob(registry, &config, &body).await.unwrap();
+        blobs.write_blob(registry, &digest, &bytes).await.unwrap();
+        (digest, config)
+    }
+
+    /// A cosign-typed signature referrer of `subject` in `blobs`, with the listing markers; returns its digests.
+    async fn signature_referrer_in(
+        blobs: &ocx_store::file_structure::BlobStore,
+        registry: &str,
+        subject: &Digest,
+    ) -> (Digest, Digest) {
+        let config_bytes = b"{}".to_vec();
+        let config = ocx_oci::Algorithm::Sha256.hash(&config_bytes);
+        let manifest = format!(
+            r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","artifactType":"{}","config":{{"mediaType":"application/vnd.oci.empty.v1+json","digest":"{config}","size":2}},"layers":[],"subject":{{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"{subject}","size":1}}}}"#,
+            ocx_oci::referrer::media_types::COSIGN_SIG_ARTIFACT_TYPE
+        )
+        .into_bytes();
+        let referrer = ocx_oci::Algorithm::Sha256.hash(&manifest);
+        blobs.write_blob(registry, &config, &config_bytes).await.unwrap();
+        blobs.write_blob(registry, &referrer, &manifest).await.unwrap();
+        ocx_oci::blob_lookup::markers::write_marker(blobs.root(), registry, subject, &referrer).unwrap();
+        ocx_oci::blob_lookup::markers::write_complete(blobs.root(), registry, subject).unwrap();
+        // The export walks a referrer's own referrers; an empty complete listing ends it offline.
+        ocx_oci::blob_lookup::markers::write_complete(blobs.root(), registry, &referrer).unwrap();
+        (referrer, config)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn export_carries_pinned_rule_sets_and_referrers() {
+        use ocx_oci::blob_lookup::{blob_dir_path, markers};
+
+        let home = TempDir::new().unwrap();
+        let out = TempDir::new().unwrap();
+        let manager = offline_manager(home.path());
+        let home_blobs = &manager.file_structure().blobs;
+        let (manifest, config) = rule_set_in(home_blobs, "example.com").await;
+        let (referrer, referrer_config) = signature_referrer_in(home_blobs, "example.com", &manifest).await;
+        let mut export = request(out.path(), Vec::new());
+        export.referrers = true;
+        let run = Run::new(&manager, &export, ExportMarker::default()).unwrap();
+
+        run.export_rule_set(
+            &manager,
+            &SnapshotRuleSet {
+                source: RULE_SET_SOURCE.to_string(),
+                digest: manifest.clone(),
+            },
+        )
+        .await
+        .expect("a rule set held locally exports");
+
+        let blobs = out.path().join("blobs");
+        for digest in [&manifest, &config, &referrer, &referrer_config] {
+            assert!(
+                blob_dir_path(&blobs, "example.com", digest).exists(),
+                "{digest} must travel with the rule set"
+            );
+        }
+        let listed = markers::read_markers(&blobs, "example.com", &manifest, 4096).unwrap();
+        assert_eq!(
+            listed.digests,
+            vec![referrer],
+            "the signature referrer is listed for the subject"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn export_of_a_rule_set_absent_everywhere_offline_is_refused() {
+        let home = TempDir::new().unwrap();
+        let out = TempDir::new().unwrap();
+        let manager = offline_manager(home.path());
+        let run = Run::new(&manager, &request(out.path(), Vec::new()), ExportMarker::default()).unwrap();
+        let error = run
+            .export_rule_set(
+                &manager,
+                &SnapshotRuleSet {
+                    source: RULE_SET_SOURCE.to_string(),
+                    digest: Digest::Sha256("d".repeat(64)),
+                },
+            )
+            .await
+            .expect_err("nothing local holds the manifest");
+        assert!(exit_of(&error).is_some(), "{error}");
     }
 }

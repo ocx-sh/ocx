@@ -78,8 +78,8 @@
       "managed-config",
       "managed-configuration"
     ],
-    "definition": "Corporate settings published as an ordinary OCX package. Each host keeps a synced copy and layers it over its config files.",
-    "learnMore": "explanation/configuration/#managed",
+    "definition": "The corporate settings a host follows: a chain of config layers in a registry, or the older single package. Each host keeps a synced copy.",
+    "learnMore": "explanation/managed-configuration/",
     "category": "config"
   },
   {
@@ -616,7 +616,11 @@
       "names a descriptor"
     ],
     "excludePages": [
-      "reference/command-line/patch/"
+      "reference/command-line/patch/",
+      "guides/move-to-config-v2/",
+      "publishing/maintain-patches/",
+      "explanation/patches/",
+      "guides/patch-packages/"
     ]
   },
   {
@@ -689,7 +693,7 @@
       "layer",
       "layers"
     ],
-    "definition": "One archive of files in a manifest, addressed by its digest; OCX extracts each layer once and shares it between packages.",
+    "definition": "One OCI layer: an archive of files in a manifest, addressed by digest. A config layer is a different thing.",
     "learnMore": "explanation/storage/#layers",
     "category": "oci",
     "except": [
@@ -1002,7 +1006,7 @@
       "companion",
       "companions"
     ],
-    "definition": "A package that a patch descriptor names, whose environment entries OCX layers onto every matching target package.",
+    "definition": "A package that a patch descriptor or a rule set names, whose environment entries OCX layers onto every matching target package.",
     "learnMore": "explanation/patches/#patches-how",
     "category": "ocx",
     "except": [
@@ -1335,7 +1339,7 @@
       "patch",
       "patches"
     ],
-    "definition": "An operator-published overlay that changes the environment a package runs in, without changing the package itself.",
+    "definition": "An operator-published overlay that changes the environment a package runs in, not the package itself. Published as a rule set or a patch descriptor.",
     "learnMore": "explanation/patches/#patches-how",
     "category": "ocx",
     "except": [
@@ -1356,8 +1360,8 @@
       "patch descriptor",
       "patch descriptors"
     ],
-    "definition": "A small JSON document in a registry that names which companion packages apply to which target packages.",
-    "learnMore": "explanation/patches/#patches-how",
+    "definition": "The 0.6.x-compatible patch format: a small JSON document in a registry that names which companion packages apply to which target packages.",
+    "learnMore": "explanation/patches/#patches-legacy",
     "category": "ocx"
   },
   {
@@ -1366,7 +1370,7 @@
     "variants": [
       "patch snapshot"
     ],
-    "definition": "The file `ocx patch freeze` writes, pinning every patch to an exact digest for reproducible builds.",
+    "definition": "The file `ocx patch freeze` writes, pinning every patch to an exact digest for reproducible builds. Version 3 also records rule-set pins.",
     "learnMore": "publishing/maintain-patches/#patches-maintainer-freeze",
     "category": "ocx"
   },
@@ -1379,7 +1383,7 @@
       "pinned",
       "pinning"
     ],
-    "definition": "Fix a reference to one exact value, such as a tag to a digest or a trust policy to one signer identity.",
+    "definition": "Fix a reference to one exact value, such as a tag to a digest. Prefix it for the other senses: recorded pin, extends pin.",
     "learnMore": "explanation/dependencies/#manifest-pins",
     "category": "ocx",
     "except": [
@@ -2615,5 +2619,280 @@
     "definition": "The Update Framework, the protocol Sigstore uses to distribute and rotate its trust root.",
     "learnMore": "explanation/signing/#trust-root",
     "category": "signing"
+  },
+  {
+    "id": "config-layer",
+    "term": "config layer",
+    "variants": [
+      "config layer",
+      "config layers"
+    ],
+    "definition": "One `config.v2` document in a host's resolved configuration chain.",
+    "learnMore": "explanation/managed-configuration/#managed-chain",
+    "category": "config"
+  },
+  {
+    "id": "fact",
+    "term": "fact",
+    "variants": [
+      "fact",
+      "facts"
+    ],
+    "definition": "A named value describing a host, which a patch rule can match (`fact:<name>`).",
+    "learnMore": "explanation/patches/#patches-matchers",
+    "category": "config",
+    "except": [
+      "in fact",
+      "the fact that"
+    ]
+  },
+  {
+    "id": "matcher",
+    "term": "matcher",
+    "variants": [
+      "matcher",
+      "matchers"
+    ],
+    "definition": "One entry of a patch rule's `when` or `unless` list: a field, a kind and values, or a script.",
+    "learnMore": "explanation/patches/#patches-matchers",
+    "category": "ocx"
+  },
+  {
+    "id": "rule-set",
+    "term": "rule set",
+    "variants": [
+      "rule set",
+      "rule sets"
+    ],
+    "definition": "A published `patch.v2` artifact; its content is one document of patch rules.",
+    "learnMore": "explanation/patches/",
+    "category": "ocx"
+  },
+  {
+    "id": "successor",
+    "term": "successor",
+    "variants": [
+      "successor",
+      "successors"
+    ],
+    "definition": "The configuration a managed config line offers as its replacement, moved to with `ocx config upgrade`.",
+    "learnMore": "guides/move-to-config-v2/#move-successor",
+    "category": "config"
+  },
+  {
+    "id": "config-chain",
+    "term": "config chain",
+    "variants": [
+      "config chain",
+      "config chains"
+    ],
+    "definition": "The config layers a host resolves from the chain's root through each `extends` base, loaded bases first.",
+    "learnMore": "explanation/managed-configuration/#managed-chain",
+    "category": "config"
+  },
+  {
+    "id": "seed",
+    "term": "seed",
+    "variants": [
+      "seed"
+    ],
+    "definition": "The `[managed]` pointer in a host's `config.toml` that names the document where its config chain starts.",
+    "learnMore": "explanation/managed-configuration/",
+    "category": "config"
+  },
+  {
+    "id": "environment-layer",
+    "term": "environment layer",
+    "variants": [
+      "environment layer",
+      "environment layers"
+    ],
+    "definition": "The last config layer of a chain, one per environment, that extends a unit or organization layer.",
+    "learnMore": "guides/manage-config-centrally/#managed-config-publish",
+    "category": "config"
+  },
+  {
+    "id": "chain-root",
+    "term": "chain root",
+    "variants": [
+      "chain root",
+      "chain roots"
+    ],
+    "definition": "The config document where chain resolution starts: the one the seed names, or its accepted successor. `ocx config why` reports it as `root`.",
+    "learnMore": "explanation/managed-configuration/",
+    "category": "config"
+  },
+  {
+    "id": "rule-mode",
+    "term": "rule mode",
+    "variants": [
+      "rule mode",
+      "rule modes"
+    ],
+    "definition": "A patch rule's `mode` key: `strict`, `required` or `optional`. It decides what happens when a host cannot decide the rule.",
+    "learnMore": "explanation/patches/#patches-modes",
+    "category": "ocx"
+  },
+  {
+    "id": "patch-world",
+    "term": "patch world",
+    "variants": [
+      "patch world"
+    ],
+    "definition": "The patch generation a host applies in one invocation: first-generation descriptors or `patch.v2` rule sets, never both.",
+    "learnMore": "explanation/patches/#patches-world",
+    "category": "config"
+  },
+  {
+    "id": "admission",
+    "term": "admission",
+    "variants": [
+      "admission",
+      "admitted"
+    ],
+    "definition": "A rule set is admitted once OCX has fetched and verified it and a pin names its manifest digest.",
+    "learnMore": "explanation/patches/#patches-pins",
+    "category": "ocx"
+  },
+  {
+    "id": "background-tick",
+    "term": "background tick",
+    "variants": [
+      "background tick"
+    ],
+    "definition": "The periodic refresh a host runs under `refresh = \"apply\"`, which fetches the managed chain when it drifts.",
+    "learnMore": "explanation/managed-configuration/",
+    "category": "config"
+  },
+  {
+    "id": "rule-document",
+    "term": "rule document",
+    "variants": [
+      "rule document",
+      "rule documents"
+    ],
+    "definition": "The TOML file of patch rules an operator authors and publishes with `ocx patch push` as a rule set.",
+    "learnMore": "reference/rule-document/",
+    "category": "ocx"
+  },
+  {
+    "id": "config-document",
+    "term": "config document",
+    "variants": [
+      "config document",
+      "config documents"
+    ],
+    "definition": "One `config.v2` TOML file, published with `ocx config push` and read by a host as a config layer.",
+    "learnMore": "explanation/managed-configuration/#managed-chain",
+    "category": "config"
+  },
+  {
+    "id": "rule-source",
+    "term": "rule source",
+    "variants": [
+      "rule source",
+      "rule sources"
+    ],
+    "definition": "A rule set that a host's configuration names under `patches.sources`.",
+    "learnMore": "explanation/patches/",
+    "category": "ocx"
+  },
+  {
+    "id": "version-line",
+    "term": "version line",
+    "variants": [
+      "version line",
+      "version lines"
+    ],
+    "definition": "A version prefix such as `17` in a version matcher. It covers every version beneath it.",
+    "learnMore": "explanation/patches/#patches-versions",
+    "category": "ocx"
+  },
+  {
+    "id": "config-snapshot",
+    "term": "config snapshot",
+    "variants": [
+      "config snapshot",
+      "config snapshots"
+    ],
+    "definition": "The synced copy of a host's managed config chain, written by `ocx config update`.",
+    "learnMore": "explanation/managed-configuration/",
+    "category": "config"
+  },
+  {
+    "id": "recorded-pin",
+    "term": "recorded pin",
+    "variants": [
+      "recorded pin",
+      "recorded pins"
+    ],
+    "definition": "The digest a host's pin file stores for a tag. Only `ocx patch sync` advances it.",
+    "learnMore": "explanation/patches/#patches-pins",
+    "category": "ocx"
+  },
+  {
+    "id": "extends-pin",
+    "term": "extends pin",
+    "variants": [
+      "extends pin",
+      "extends pins"
+    ],
+    "definition": "A base named in `extends` at one version, which settles a version conflict for the layers beneath it.",
+    "learnMore": "guides/roll-out-config-changes/#managed-config-conflict",
+    "category": "config"
+  },
+  {
+    "id": "anchor",
+    "term": "anchor",
+    "variants": [
+      "anchor",
+      "anchors"
+    ],
+    "definition": "A config document a host accepted without a signature, such as the seed document. Later layers are judged against it.",
+    "learnMore": "explanation/signing/#document-signing-anchors",
+    "category": "config"
+  },
+  {
+    "id": "accepted-state",
+    "term": "accepted state",
+    "variants": [
+      "accepted state"
+    ],
+    "definition": "What a host has fetched, verified and stored from its config chain and rule sets. A refused refresh leaves it unchanged.",
+    "learnMore": "explanation/signing/#document-signing-gate",
+    "category": "config"
+  },
+  {
+    "id": "unit-layer",
+    "term": "unit layer",
+    "variants": [
+      "unit layer",
+      "unit layers"
+    ],
+    "definition": "A config layer between the organization layer and the environment layers. It adds settings for one team or unit.",
+    "learnMore": "guides/manage-config-centrally/#managed-config-publish",
+    "category": "config"
+  },
+  {
+    "id": "organization-layer",
+    "term": "organization layer",
+    "variants": [
+      "organization layer",
+      "organization layers"
+    ],
+    "definition": "The first config layer of a chain, shared by every host of an organization.",
+    "learnMore": "guides/manage-config-centrally/#managed-config-publish",
+    "category": "config"
+  },
+  {
+    "id": "config-line",
+    "term": "config line",
+    "variants": [
+      "config line",
+      "config lines"
+    ],
+    "definition": "A published repository of config documents that hosts follow by a rolling tag. The legacy config line holds packages; the `config.v2` line holds documents.",
+    "learnMore": "guides/move-to-config-v2/#move-publish",
+    "category": "config"
   }
 ]

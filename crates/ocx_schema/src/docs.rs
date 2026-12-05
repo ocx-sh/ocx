@@ -9,6 +9,7 @@
 
 mod read;
 mod render;
+mod vectors;
 
 use std::path::{Path, PathBuf};
 
@@ -37,6 +38,25 @@ pub struct DocsModel {
     pub project_keys: Vec<KeyEntry>,
     /// Every exit code, in declaration order.
     pub exit_codes: Vec<ExitCodeEntry>,
+    /// Keys a `config.v2` document adds to `config.toml`: the header keys, `[facts]` and `patches.sources`.
+    pub config_document_keys: Vec<KeyEntry>,
+    /// Keys of a `patch.v2` rule document.
+    pub rule_document_keys: Vec<KeyEntry>,
+    /// The version-matcher test vectors, in reference order.
+    pub version_vectors: Vec<VersionVector>,
+}
+
+/// One row of the version-matcher test vectors.
+#[derive(Debug, Clone, Default)]
+pub struct VersionVector {
+    /// The entry under test, as a Markdown table cell.
+    pub entry: String,
+    /// The candidate version, as a Markdown table cell.
+    pub candidate: String,
+    /// `yes`, `no` or a cannot-evaluate verdict.
+    pub result: String,
+    /// Why the row exists; empty when the row speaks for itself.
+    pub note: String,
 }
 
 /// One command; its page is the one for `path[0]`.
@@ -187,7 +207,8 @@ pub fn read_model() -> DocsModel {
 /// Lay the model out as pages, sorted by path.
 ///
 /// Pages: `reference/command-line/index.md` plus one page per command group, `reference/environment.md`,
-/// `reference/configuration.md`, `reference/project-file.md` and `reference/exit-codes.md`.
+/// `reference/configuration.md`, `reference/project-file.md`, `reference/config-document.md`,
+/// `reference/rule-document.md` and `reference/exit-codes.md`.
 pub fn render(model: &DocsModel) -> Result<Vec<Page>, DocsError> {
     render::pages(model)
 }

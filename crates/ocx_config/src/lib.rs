@@ -5,10 +5,14 @@
 //! managed tier, env-var vocabulary and validation.
 
 pub mod blobs;
+pub mod chain;
+pub mod chain_state;
+pub mod document;
 pub mod edit;
 pub mod env;
 pub mod error;
 pub mod exec_state;
+pub mod facts;
 pub mod home;
 pub mod index;
 pub mod insecure;
@@ -22,12 +26,16 @@ pub mod refresh;
 pub mod registry;
 pub mod shell;
 pub mod telemetry;
-mod terminal;
+pub mod terminal;
 pub mod tls;
+pub mod trust_filter;
 pub mod update;
+pub mod why;
 
 #[cfg(test)]
 mod ecosystem_api_pin;
+#[cfg(test)]
+mod patch_config_v2_fixtures;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -225,6 +233,12 @@ pub struct Config {
     #[serde(skip)]
     #[schemars(skip)]
     pub extra_ca_certs_system_locked: bool,
+
+    /// Host facts for `fact:<name>` rule matchers (`[facts]`).
+    ///
+    /// Folded per key: config layers in load order, then the host-local tiers win; a system-tier fact is locked.
+    #[serde(default)]
+    pub facts: Option<facts::Facts>,
 }
 
 /// Global registry-subsystem settings (`[registry]` section).
@@ -386,6 +400,9 @@ impl Config {
                 Some(self_blobs) => self_blobs.merge(other_blobs),
                 None => self.blobs = Some(other_blobs),
             }
+        }
+        if let Some(other_facts) = other.facts {
+            facts::merge(&mut self.facts, other_facts);
         }
         // Empty is absent, or `toolchain_dir = ""` in a higher tier erases a lower tier's real value.
         if other

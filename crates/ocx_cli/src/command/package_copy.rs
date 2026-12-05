@@ -5,11 +5,37 @@ use std::collections::BTreeMap;
 use std::process::ExitCode;
 
 use clap::Parser;
+use ocx_oci::media_type::ArtifactKind;
 use ocx_package::publisher::{CopyRequest, Publisher};
+
+use ocx_package_manager::error::{PackageError, PackageErrorKind};
 
 use crate::api::data::package_copy::{CopyReport, DescriptionOutcome};
 use crate::error::UsageError;
 use crate::options;
+
+/// a `config.v2` / `patch.v2` document is managed with `ocx config` and `ocx patch`, never copied as a package.
+fn refuse_document(
+    source: &ocx_oci::PackageRef,
+    manifest: &ocx_oci::Manifest,
+) -> Result<(), ocx_package_manager::error::Error> {
+    if !matches!(ocx_oci::media_type::artifact_kind(manifest), ArtifactKind::Document(_)) {
+        return Ok(());
+    }
+    let actual = match manifest {
+        ocx_oci::Manifest::Image(image) => Some(
+            image
+                .artifact_type
+                .clone()
+                .unwrap_or_else(|| image.config.media_type.clone()),
+        ),
+        ocx_oci::Manifest::ImageIndex(_) => None,
+    };
+    // Wrapped like every per-package failure, or the chain walk finds no code for it.
+    Err(ocx_package_manager::error::Error::ResolveFailed(vec![
+        PackageError::new(source.clone(), PackageErrorKind::ArtifactNotAPackage { actual }),
+    ]))
+}
 
 #[derive(Parser)]
 pub struct PackageCopy {
@@ -61,8 +87,8 @@ pub struct PackageCopy {
 
     /// Record an OCI annotation on the target's image index. Repeatable.
     ///
-    /// Merged into whatever the index already carries; a repeated key keeps the
-    /// last value. Platform manifests are never touched - annotating one would
+    /// Merged into whatever the target index already carries; a repeated key keeps the
+    /// last value. The source index's own annotations are not copied. Platform manifests are never touched - annotating one would
     /// change its digest, which is the one thing a copy must not do.
     #[clap(long = "annotation", value_name = "KEY=VALUE", value_parser = super::package_push::parse_annotation)]
     annotation: Vec<(String, String)>,
@@ -106,6 +132,28 @@ impl PackageCopy {
         }
 
         let annotations: BTreeMap<String, String> = self.annotation.iter().cloned().collect();
+        // Before the target is contacted: a document is not a package, and the copier would otherwise
+        // mirror it as one.
+        let source_location = context.default_index().route_for_dial(&source).await?;
+        // Resolved as the copier does: an index-served or imported source answers from the index, so a
+        // registry that is down does not fail the copy before it starts.
+        match context
+            .default_index()
+            .resolve_version(&source, &source_location)
+            .await?
+        {
+            ocx_index::ResolvedVersion::Indexed { manifest, .. } => refuse_document(&source, &manifest)?,
+            ocx_index::ResolvedVersion::Absent => {}
+            ocx_index::ResolvedVersion::Registry => {
+                if let Some((_, _, manifest)) = context
+                    .remote_client()?
+                    .fetch_manifest_raw_bytes(&source_location)
+                    .await?
+                {
+                    refuse_document(&source, &manifest)?;
+                }
+            }
+        }
         // No pre-emptive `ensure_auth` on the target, or it is contacted before `Publisher::copy` raises
         // its exit-64 source-form refusals.
         let publisher = Publisher::new(context.remote_client()?.clone());
@@ -184,5 +232,53 @@ impl PackageCopy {
             Some(tag) => target.clone_with_tag(tag),
             None => target,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ocx_oci::media_type::{
+        MEDIA_TYPE_CONFIG_V2, MEDIA_TYPE_CONFIG_V2_DOCUMENT, MEDIA_TYPE_PACKAGE_METADATA_V1, MEDIA_TYPE_PATCH_V2,
+    };
+
+    use super::*;
+
+    fn image(artifact_type: Option<&str>, config_media_type: &str) -> ocx_oci::Manifest {
+        ocx_oci::Manifest::Image(ocx_oci::ImageManifest {
+            artifact_type: artifact_type.map(str::to_string),
+            config: ocx_oci::Descriptor {
+                media_type: config_media_type.to_string(),
+                digest: format!("sha256:{}", "0".repeat(64)),
+                size: 2,
+                urls: None,
+                artifact_type: None,
+                annotations: None,
+            },
+            ..Default::default()
+        })
+    }
+
+    fn source() -> ocx_oci::PackageRef {
+        "registry.example/pkg:1.0".parse().expect("valid reference")
+    }
+
+    #[test]
+    fn package_copy_refuses_document_before_copier() {
+        for manifest in [
+            image(Some(MEDIA_TYPE_CONFIG_V2), MEDIA_TYPE_CONFIG_V2_DOCUMENT),
+            image(
+                Some(MEDIA_TYPE_PATCH_V2),
+                "application/vnd.sh.ocx.patch.v2.document+json",
+            ),
+        ] {
+            let error = refuse_document(&source(), &manifest).expect_err("a document is refused");
+            assert_eq!(crate::exit::classify_error(&error), ocx_exit::ExitCode::DataError);
+        }
+    }
+
+    #[test]
+    fn package_copy_lets_a_package_through() {
+        let manifest = image(None, MEDIA_TYPE_PACKAGE_METADATA_V1);
+        assert!(refuse_document(&source(), &manifest).is_ok());
     }
 }

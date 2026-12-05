@@ -208,6 +208,26 @@ fn registry_declined(source: &(dyn std::error::Error + 'static)) -> bool {
     }
 }
 
+/// What a manifest read under a byte ceiling found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CappedManifest {
+    /// The body fit the ceiling: its bytes and the digest string the registry served it under.
+    Body(Vec<u8>, String),
+    /// The body passed the ceiling; `observed` is a lower bound on its size, not the registry's declared one.
+    OverCap { observed: usize },
+}
+
+impl CappedManifest {
+    /// The verdict for a body a transport already holds in memory.
+    pub fn from_buffered(bytes: Vec<u8>, digest: String, max_bytes: usize) -> Self {
+        if bytes.len() > max_bytes {
+            Self::OverCap { observed: bytes.len() }
+        } else {
+            Self::Body(bytes, digest)
+        }
+    }
+}
+
 /// Outcome of deleting one tag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeleteOutcome {
@@ -286,6 +306,18 @@ pub trait OciTransport: crate::sealed::Sealed + Send + Sync {
         image: &crate::native::Reference,
         accepted_media_types: &[&str],
     ) -> Result<(Vec<u8>, String)>;
+
+    /// [`Self::pull_manifest_raw`] refusing a body past `max_bytes`.
+    ///
+    /// No default body: a transport that reads from a registry must count the stream so a hostile peer cannot
+    /// grow the buffer past `max_bytes` (CWE-400), and one that holds the bytes already answers through
+    /// [`CappedManifest::from_buffered`].
+    async fn pull_manifest_raw_capped(
+        &self,
+        image: &crate::native::Reference,
+        accepted_media_types: &[&str],
+        max_bytes: usize,
+    ) -> Result<CappedManifest>;
 
     /// Pulls a small blob (config, metadata) into memory.
     async fn pull_blob(&self, image: &crate::native::Reference, digest: &crate::Digest) -> Result<Vec<u8>>;
@@ -642,6 +674,15 @@ mod tests {
             _accepted_media_types: &[&str],
         ) -> Result<(Vec<u8>, String)> {
             unimplemented!("not needed for pull_blob_streaming default-impl test")
+        }
+
+        async fn pull_manifest_raw_capped(
+            &self,
+            _image: &crate::native::Reference,
+            _accepted_media_types: &[&str],
+            _max_bytes: usize,
+        ) -> std::result::Result<crate::client::CappedManifest, crate::client::error::ClientError> {
+            unimplemented!()
         }
 
         async fn pull_blob(&self, _image: &crate::native::Reference, _digest: &crate::Digest) -> Result<Vec<u8>> {
@@ -1009,6 +1050,16 @@ mod tests {
             };
             Self::leave(&gate);
             answer
+        }
+
+        async fn pull_manifest_raw_capped(
+            &self,
+            image: &crate::native::Reference,
+            accepted_media_types: &[&str],
+            max_bytes: usize,
+        ) -> std::result::Result<crate::client::CappedManifest, crate::client::error::ClientError> {
+            let (bytes, digest) = self.pull_manifest_raw(image, accepted_media_types).await?;
+            Ok(crate::client::CappedManifest::from_buffered(bytes, digest, max_bytes))
         }
 
         async fn pull_blob(&self, _image: &crate::native::Reference, _digest: &crate::Digest) -> Result<Vec<u8>> {

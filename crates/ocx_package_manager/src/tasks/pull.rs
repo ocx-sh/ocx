@@ -554,6 +554,8 @@ async fn assemble_vendored(
     provided_metadata: Option<metadata::Metadata>,
 ) -> Result<(InstallInfo, std::sync::Arc<file_structure::HardlinkIndex>), PackageErrorKind> {
     let manifest = resolved.final_manifest.clone();
+    // A document's config blob is not package metadata: classify it before loading, or the media-type check wins.
+    refuse_document_artifact(&manifest)?;
     let metadata = load_package_metadata(mgr, pinned, &manifest, provided_metadata).await?;
     check_package_artifact_type(&manifest)?;
 
@@ -717,6 +719,8 @@ async fn setup_owned_impl(
     }
 
     let manifest = resolved.final_manifest.clone();
+    // A document's config blob is not package metadata: classify it before loading, or the media-type check wins.
+    refuse_document_artifact(&manifest)?;
     let metadata = load_package_metadata(mgr, pinned, &manifest, provided_metadata).await?;
     check_package_artifact_type(&manifest)?;
 
@@ -870,7 +874,21 @@ async fn load_package_metadata(
 }
 
 /// Zero layers is valid: a config-only package with an empty `content/`.
+fn refuse_document_artifact(manifest: &ocx_oci::ImageManifest) -> Result<(), PackageErrorKind> {
+    // A document names its own commands, so say so instead of reporting a foreign type.
+    if matches!(
+        ocx_oci::media_type::artifact_kind(&ocx_oci::Manifest::Image(manifest.clone())),
+        ocx_oci::media_type::ArtifactKind::Document(_)
+    ) {
+        return Err(PackageErrorKind::ArtifactNotAPackage {
+            actual: manifest.artifact_type.clone(),
+        });
+    }
+    Ok(())
+}
+
 fn check_package_artifact_type(manifest: &ocx_oci::ImageManifest) -> Result<(), PackageErrorKind> {
+    refuse_document_artifact(manifest)?;
     if manifest.artifact_type.as_deref() != Some(MEDIA_TYPE_PACKAGE_V1) {
         return Err(PackageErrorKind::from(
             ocx_oci::client::error::ClientError::UnexpectedArtifactType {
@@ -1573,6 +1591,19 @@ mod tests {
     /// Both must exit 65. Covering only the `Some(..)` shape certifies a fix
     /// on a path the real install never walks.
     async fn refuse_foreign_leaf_artifact(provided_metadata: Option<Metadata>) -> PackageErrorKind {
+        refuse_leaf(
+            provided_metadata,
+            "application/vnd.example.other.v1",
+            "application/vnd.example.other.config.v1+json",
+        )
+        .await
+    }
+
+    async fn refuse_leaf(
+        provided_metadata: Option<Metadata>,
+        artifact_type: &str,
+        config_media_type: &str,
+    ) -> PackageErrorKind {
         let dir = tempfile::tempdir().unwrap();
         let file_structure = FileStructure::with_root(dir.path().to_path_buf());
         let index = Index::from_chained(
@@ -1603,9 +1634,9 @@ mod tests {
         // A leaf manifest that is a perfectly valid OCI artifact — just not an
         // OCX package.
         let final_manifest = ocx_oci::ImageManifest {
-            artifact_type: Some("application/vnd.example.other.v1".to_string()),
+            artifact_type: Some(artifact_type.to_string()),
             config: ocx_oci::Descriptor {
-                media_type: "application/vnd.example.other.config.v1+json".to_string(),
+                media_type: config_media_type.to_string(),
                 digest: digest.to_string(),
                 size: 2,
                 urls: None,
@@ -1888,6 +1919,22 @@ mod tests {
         assert!(
             message.contains("application/vnd.example.other.config.v1+json"),
             "the error must name the offending config media type: {message}"
+        );
+    }
+
+    /// `ocx install` of a `config.v2` document reaches the config-blob load with no provided metadata;
+    /// the document must be named before the blob's media type is judged (ADR § 9.7).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn document_leaf_is_classified_before_its_config_media_type() {
+        let error = refuse_leaf(
+            None,
+            ocx_oci::media_type::MEDIA_TYPE_CONFIG_V2,
+            ocx_oci::media_type::MEDIA_TYPE_CONFIG_V2_DOCUMENT,
+        )
+        .await;
+        assert!(
+            matches!(error, PackageErrorKind::ArtifactNotAPackage { .. }),
+            "{error:?}"
         );
     }
 
@@ -3728,5 +3775,41 @@ mod tests {
             "expected the bad-copy verdict, got {error:?}"
         );
         assert!(!layer_is_extracted(&manager, &layer));
+    }
+}
+
+#[cfg(test)]
+mod document_gate_tests {
+    use ocx_exit::{ClassifyExitCode, ExitCode};
+    use ocx_oci::media_type::DocumentKind;
+
+    use super::check_package_artifact_type;
+    use crate::error::PackageErrorKind;
+
+    fn manifest(artifact_type: &str) -> ocx_oci::ImageManifest {
+        ocx_oci::ImageManifest {
+            artifact_type: Some(artifact_type.to_owned()),
+            ..Default::default()
+        }
+    }
+
+    /// Install, pull and `package copy` of a document say so (ADR § 9.7), for both document kinds.
+    #[test]
+    fn check_package_artifact_type_names_document_artifact_not_a_package() {
+        for kind in [DocumentKind::Config, DocumentKind::Patch] {
+            let error = check_package_artifact_type(&manifest(kind.artifact_type())).unwrap_err();
+            assert!(
+                matches!(&error, PackageErrorKind::ArtifactNotAPackage { actual } if actual.as_deref() == Some(kind.artifact_type())),
+                "{error:?}"
+            );
+            assert_eq!(error.classify(), Some(ExitCode::DataError));
+        }
+        // A foreign artifact keeps the existing refusal; a package passes.
+        let foreign = check_package_artifact_type(&manifest("application/vnd.example.other.v1")).unwrap_err();
+        assert!(
+            !matches!(foreign, PackageErrorKind::ArtifactNotAPackage { .. }),
+            "{foreign:?}"
+        );
+        assert!(check_package_artifact_type(&manifest(super::MEDIA_TYPE_PACKAGE_V1)).is_ok());
     }
 }

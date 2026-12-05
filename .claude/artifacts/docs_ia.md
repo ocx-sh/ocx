@@ -879,6 +879,8 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | — | guides/export-and-import.mdx | how-to | everyday | everyday | settings |
 | user-guide.mdx | guides/corporate-mirror.mdx | how-to | everyday | everyday | settings |
 | user-guide.mdx | guides/manage-config-centrally.mdx | how-to | everyday | everyday | settings |
+| — | guides/move-to-config-v2.mdx | how-to | everyday | everyday | settings |
+| — | guides/roll-out-config-changes.mdx | how-to | everyday | everyday | settings |
 | user-guide.mdx | guides/verify-installs.mdx | how-to | everyday | everyday | settings |
 | user-guide.mdx | guides/pin-signer-identity.mdx | how-to | everyday | everyday | settings |
 | (split from guides/pin-signer-identity.mdx) | guides/declare-publishers.mdx | how-to | everyday | everyday | settings |
@@ -971,6 +973,8 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | reference/command-line.md | reference/command-line/shell.md | reference | — | generated | reference |
 | reference/environment.md | reference/environment.md | reference | — | generated | reference |
 | reference/configuration.md | reference/configuration.md | reference | — | generated | reference |
+| — | reference/config-document.md | reference | — | generated | reference |
+| — | reference/rule-document.md | reference | — | generated | reference |
 | reference/configuration.md | reference/project-file.md | reference | — | generated | reference |
 | reference/command-line.md | reference/exit-codes.md | reference | — | generated | reference |
 | generated (SBOM task) | reference/dependencies.md | reference | — | generated | reference |
@@ -978,7 +982,7 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | roadmap.md | roadmap.md | explanation | — | misc | project |
 | changelog.md | changelog.md | changelog | — | misc | project |
 
-Total: 104 new pages. Per cluster: first-steps 4, everyday 24, publishing 14, explanation 21, integration 12, misc 14, generated 15.
+Total: 107 new pages. Per cluster: first-steps 4, everyday 25, publishing 14, explanation 21, integration 12, misc 14, generated 17.
 
 Pages created before P12 (P9 writes them at their new path because they are the only home an overflow section has): `reference/metadata/{index,env,dependencies,entry-points,integrations}.md` (P9 splits `reference/metadata.md` and deletes it), `explanation/integrations.md`, `explanation/toolchain-activation.mdx`, `explanation/execution-records.mdx`, `integration/proxy-and-ca.mdx`. Every other split sibling is created by the owning P13 pipeline.
 
@@ -1321,7 +1325,7 @@ Order inside each group is the order in the lists below (the inventory table is 
 
 **Projects** (`projects`): `guides/project-toolchain.md`, `guides/run-project-tools.md`, `guides/lock-and-reproduce.md`, `guides/update-tools.md`, `guides/global-toolchain.md`.
 
-**Settings and trust** (`settings`): `guides/configure-ocx.md`, `guides/authenticate.md`, `guides/work-offline.md`, `guides/corporate-mirror.md`, `guides/manage-config-centrally.md`, `guides/verify-installs.md`, `guides/pin-signer-identity.md`, `guides/declare-publishers.md`, `guides/self-hosted-sigstore.md`.
+**Settings and trust** (`settings`): `guides/configure-ocx.md`, `guides/authenticate.md`, `guides/work-offline.md`, `guides/corporate-mirror.md`, `guides/manage-config-centrally.md`, `guides/roll-out-config-changes.md`, `guides/verify-installs.md`, `guides/pin-signer-identity.md`, `guides/declare-publishers.md`, `guides/self-hosted-sigstore.md`.
 
 **Troubleshooting** (`troubleshooting`): `troubleshooting/shell.md`, `troubleshooting/platforms.md`.
 

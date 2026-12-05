@@ -10,6 +10,8 @@ mod engine;
 mod expect_module;
 mod guard;
 mod host;
+pub mod matcher;
+pub mod matching;
 mod ocx_module;
 mod os_value;
 mod platform_value;

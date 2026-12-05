@@ -46,7 +46,19 @@ where
             let style = style.force_styling(writer.has_ansi_escapes());
             write!(writer, "{} ", style.apply_to(label))?;
         }
-        ctx.field_format().format_fields(writer.by_ref(), event)?;
+        // Log text carries registry and config-file content; neutralize it here, once, for every `warn!`.
+        let mut message = String::new();
+        ctx.field_format().format_fields(Writer::new(&mut message), event)?;
+        for c in message.trim_end_matches('\n').chars() {
+            if c == '\n' {
+                // Indented, so remote text after a line break can never open a fresh `error:` line.
+                writer.write_str("\n    ")?;
+            } else if !ocx_util::string_ext::is_terminal_hazard(c) {
+                writer.write_char(c)?;
+            } else {
+                write!(writer, "{}", c.escape_unicode())?;
+            }
+        }
         writeln!(writer)
     }
 }
@@ -95,6 +107,23 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         String::from_utf8(bytes).expect("utf-8 log output")
+    }
+
+    #[test]
+    fn a_warning_escapes_control_and_format_characters_and_indents_line_breaks() {
+        let out = render(LevelFilter::INFO, false, || {
+            tracing::warn!("body \u{1b}[2J\r\u{202e}\u{200b}\u{85}x\ny");
+        });
+        assert_eq!(out, "warning: body \\x1b[2J\\u{d}\\u{202e}\\u{200b}\\u{85}x\n    y\n");
+    }
+
+    #[test]
+    fn a_line_break_in_a_message_cannot_forge_a_diagnostic_line() {
+        let out = render(LevelFilter::INFO, false, || {
+            tracing::warn!("boom \r\nspoof: ok\nerror: fake");
+        });
+        assert_eq!(out, "warning: boom \\u{d}\n    spoof: ok\n    error: fake\n");
+        assert!(out.lines().skip(1).all(|line| line.starts_with(' ')));
     }
 
     #[test]

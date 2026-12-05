@@ -436,6 +436,29 @@ impl OciTransport for NativeTransport {
         Ok((data.to_vec(), digest))
     }
 
+    async fn pull_manifest_raw_capped(
+        &self,
+        image: &crate::native::Reference,
+        accepted_media_types: &[&str],
+        max_bytes: usize,
+    ) -> Result<super::CappedManifest> {
+        let auth = self.auth_for(image).await?;
+        match self
+            .client
+            .pull_manifest_raw_capped(image, &auth, accepted_media_types, max_bytes as u64)
+            .await
+        {
+            Ok((data, digest)) => Ok(super::CappedManifest::Body(data.to_vec(), digest)),
+            // The fork counts the stream and does not report the registry's declared size.
+            Err(oci_client::errors::OciDistributionError::ResponseTooLargeError { .. }) => {
+                Ok(super::CappedManifest::OverCap {
+                    observed: max_bytes.saturating_add(1),
+                })
+            }
+            Err(e) => Err(manifest_not_found_or_registry_error(e, image)),
+        }
+    }
+
     async fn pull_blob(&self, image: &crate::native::Reference, digest: &crate::Digest) -> Result<Vec<u8>> {
         self.authenticate(image, crate::RegistryOperation::Pull).await?;
         let digest_str = digest.to_string();
@@ -2125,5 +2148,136 @@ mod tests {
             size: blob.len() as u64,
         };
         assert_eq!(body.read_all().await.expect("read back"), Bytes::from(blob));
+    }
+
+    /// Serves `body` once per connection with an honest `Content-Length`, from a loopback listener.
+    async fn serve_body(body: Vec<u8>) -> (String, tokio::task::JoinHandle<()>) {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let address = listener.local_addr().expect("addr").to_string();
+        let server = tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let body = body.clone();
+                tokio::spawn(async move {
+                    let mut request = Vec::new();
+                    let mut chunk = [0_u8; 512];
+                    while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                        match socket.read(&mut chunk).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(read) => request.extend_from_slice(&chunk[..read]),
+                        }
+                    }
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.oci.image.manifest.v1+json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = socket.write_all(head.as_bytes()).await;
+                    let _ = socket.write_all(&body).await;
+                });
+            }
+        });
+        (address, server)
+    }
+
+    /// The cap is `>`, not `>=`: a body of exactly the cap and one under it are read whole, one over is refused.
+    #[tokio::test]
+    async fn a_manifest_body_at_or_under_the_cap_is_returned_and_one_over_is_refused() {
+        const CAP: usize = 1024;
+        for (len, over) in [(CAP - 1, false), (CAP, false), (CAP + 1, true)] {
+            let (address, server) = serve_body(vec![b' '; len]).await;
+            let mut config = super::super::builder::ClientBuilder::new().config();
+            config.protocol = crate::native::ClientProtocol::HttpsExcept(vec![address.clone()]);
+            let transport = NativeTransport::new(crate::native::Client::new(config), auth::Auth::default());
+            let image: crate::native::Reference = format!("{address}/test/doc:latest").parse().expect("reference");
+
+            let outcome = OciTransport::pull_manifest_raw_capped(&transport, &image, &[], CAP).await;
+            server.abort();
+
+            match (outcome, over) {
+                (Ok(crate::client::CappedManifest::Body(bytes, _)), false) => assert_eq!(bytes.len(), len),
+                (Ok(crate::client::CappedManifest::OverCap { observed }), true) => assert_eq!(observed, CAP + 1),
+                (other, _) => panic!("len {len}: got {other:?}"),
+            }
+        }
+    }
+
+    /// A registry that streams a manifest past the cap is cut off at the cap: the declared length is refused
+    /// before a read and an undeclared (chunked) body is counted, so neither buffers more than `cap + 1`.
+    #[tokio::test]
+    async fn a_hostile_manifest_body_is_refused_without_buffering_past_the_cap() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        for chunked in [false, true] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+            let address = listener.local_addr().expect("addr").to_string();
+            let written = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let served = written.clone();
+            let server = tokio::spawn(async move {
+                while let Ok((mut socket, _)) = listener.accept().await {
+                    let served = served.clone();
+                    tokio::spawn(async move {
+                        let mut request = Vec::new();
+                        let mut chunk = [0_u8; 512];
+                        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                            match socket.read(&mut chunk).await {
+                                Ok(0) | Err(_) => return,
+                                Ok(read) => request.extend_from_slice(&chunk[..read]),
+                            }
+                        }
+                        let framing = if chunked {
+                            "Transfer-Encoding: chunked".to_string()
+                        } else {
+                            format!("Content-Length: {}", 64_u64 * 1024 * 1024 * 1024)
+                        };
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.oci.image.manifest.v1+json\r\n{framing}\r\n\r\n"
+                        );
+                        if socket.write_all(head.as_bytes()).await.is_err() {
+                            return;
+                        }
+                        let block = vec![b'a'; 4096];
+                        let framed = if chunked {
+                            let mut piece = format!("{:x}\r\n", block.len()).into_bytes();
+                            piece.extend_from_slice(&block);
+                            piece.extend_from_slice(b"\r\n");
+                            piece
+                        } else {
+                            block
+                        };
+                        // Unbounded unless the client hangs up; the kernel buffers bound what is written first.
+                        while served.load(std::sync::atomic::Ordering::Relaxed) < 1 << 28 {
+                            if socket.write_all(&framed).await.is_err() {
+                                return;
+                            }
+                            served.fetch_add(framed.len() as u64, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    });
+                }
+            });
+
+            let mut config = super::super::builder::ClientBuilder::new().config();
+            config.protocol = crate::native::ClientProtocol::HttpsExcept(vec![address.clone()]);
+            let transport = NativeTransport::new(crate::native::Client::new(config), auth::Auth::default());
+            let image: crate::native::Reference = format!("{address}/test/doc:latest").parse().expect("reference");
+
+            let outcome = tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                OciTransport::pull_manifest_raw_capped(&transport, &image, &[], 1024),
+            )
+            .await
+            .expect("the capped read must stop, not drain the stream");
+            server.abort();
+
+            assert!(
+                matches!(outcome, Ok(crate::client::CappedManifest::OverCap { .. })),
+                "chunked={chunked}: got {outcome:?}"
+            );
+            let sent = written.load(std::sync::atomic::Ordering::Relaxed);
+            assert!(
+                sent < 16 * 1024 * 1024,
+                "chunked={chunked}: the server was allowed to write {sent} bytes"
+            );
+        }
     }
 }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
+#![recursion_limit = "512"]
+
 use std::process::ExitCode;
 
 use ocx::app;

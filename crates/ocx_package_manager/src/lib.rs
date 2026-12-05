@@ -513,6 +513,8 @@ pub struct PackageManager {
     /// companion digests over live tag lookups.  `None` = live lookups only.
     /// Set via `OCX_PATCH_SNAPSHOT` / `ocx patch freeze`.
     patch_snapshot: Option<PatchSnapshot>,
+    /// Inputs of the rule-set (version 2) patch world; `None` composes no rule sets.
+    patch_v2: Option<tasks::patch_discovery::PatchV2>,
     /// Dedicated OCI client for fetching the managed-config artifact itself.
     ///
     /// Built from the **local-only** mirror view (system/user/home/
@@ -543,6 +545,12 @@ pub struct PackageManager {
     activity: Option<activity::ActivityLog>,
     /// Blob directories and cache the CLI attached to the client and the index; empty by default.
     blob_lookup: std::sync::Arc<ocx_oci::blob_lookup::BlobLookup>,
+    /// The seed, host-local trust view and running version the config-chain refresh runs against; `None` = no
+    /// managed seed.
+    chain_host: Option<std::sync::Arc<tasks::config_chain::ChainHost>>,
+    /// Auto-verify built from the host-local config only; verifying a config or rule-set document reads it, never
+    /// the merged view, so a chain-provided sigstore table, key, CA or mirror cannot vouch for a chain document.
+    document_auto_verify: Option<AutoVerify>,
     /// Whether `resolve` may ask the index for a chain manifest's size when the home holds no blob; only a
     /// report that prints sizes (`inspect`, vendor) sets it, so an install or exec makes no extra request.
     reports_chain_sizes: bool,
@@ -569,13 +577,29 @@ impl PackageManager {
             progress: ocx_console::progress::ProgressManager::disabled(),
             patches: None,
             patch_snapshot: None,
+            patch_v2: None,
             managed_config_client: None,
             index_store: None,
             auto_verify: None,
             activity: None,
             blob_lookup: std::sync::Arc::default(),
+            chain_host: None,
+            document_auto_verify: None,
             reports_chain_sizes: false,
         }
+    }
+
+    /// Attach what the config-chain refresh needs beyond the registry: the effective seed, the host-local trust
+    /// view and the running version. Built by the CLI context.
+    #[must_use]
+    pub fn with_chain_host(mut self, host: Option<tasks::config_chain::ChainHost>) -> Self {
+        self.chain_host = host.map(std::sync::Arc::new);
+        self
+    }
+
+    /// The attached chain host, if the invocation has a managed seed.
+    pub fn chain_host(&self) -> Option<&tasks::config_chain::ChainHost> {
+        self.chain_host.as_deref()
     }
 
     /// Let `resolve` fill a chain size from the index when the home holds no blob, for a report that prints it.
@@ -649,6 +673,20 @@ impl PackageManager {
         self
     }
 
+    /// Attach the host-local auto-verify that document verification uses. Built by the CLI context from the
+    /// host-local config view.
+    #[must_use]
+    pub fn with_document_auto_verify(mut self, auto_verify: Option<AutoVerify>) -> Self {
+        self.document_auto_verify = auto_verify;
+        self
+    }
+
+    /// The auto-verify a document is verified with: the host-local one, falling back to [`Self::auto_verify`]
+    /// only where none was attached (unit tests).
+    pub fn document_auto_verify(&self) -> Option<&AutoVerify> {
+        self.document_auto_verify.as_ref().or(self.auto_verify.as_ref())
+    }
+
     /// The injected auto-verify configuration, if any.
     pub fn auto_verify(&self) -> Option<&AutoVerify> {
         self.auto_verify.as_ref()
@@ -707,6 +745,27 @@ impl PackageManager {
     /// Returns the active patch snapshot, if any.
     pub fn patch_snapshot(&self) -> Option<&PatchSnapshot> {
         self.patch_snapshot.as_ref()
+    }
+
+    /// Inject the rule-set world's inputs (ADR § 7.13); called from `Context::try_init`.
+    #[must_use]
+    pub fn with_patch_v2(mut self, patch_v2: Option<tasks::patch_discovery::PatchV2>) -> Self {
+        self.patch_v2 = patch_v2;
+        self
+    }
+
+    /// The rule-set world's inputs, set whatever world the decision selected.
+    pub fn patch_v2(&self) -> Option<&tasks::patch_discovery::PatchV2> {
+        self.patch_v2.as_ref()
+    }
+
+    /// Whether any patch tier applies: a version 1 registry or a rule-set world with something to compose.
+    fn patch_tier_active(&self) -> bool {
+        self.patches.is_some()
+            || self
+                .patch_v2
+                .as_ref()
+                .is_some_and(tasks::patch_discovery::PatchV2::composes)
     }
 
     /// Sets the shared span-free progress manager. The CLI injects its
@@ -779,7 +838,7 @@ impl PackageManager {
         infos: &[std::sync::Arc<ocx_package::install_info::InstallInfo>],
         no_patches: &std::collections::BTreeSet<String>,
     ) -> Option<ocx_package::launch::LaunchIdentities> {
-        self.patches.as_ref()?;
+        self.patch_tier_active().then_some(())?;
         Some(ocx_package::launch::LaunchIdentities::from_infos(infos).with_opt_out(no_patches))
     }
 
@@ -802,7 +861,7 @@ impl PackageManager {
     ) -> Option<ocx_package::metadata::env::entry::Entry> {
         use ocx_config::exec_state::{ExecState, Inherited, Owner, Replay, encode};
 
-        self.patches.as_ref()?;
+        self.patch_tier_active().then_some(())?;
         if destination == ExportDestination::RunningShell && matches!(inherited, Inherited::Readable(_)) {
             return None;
         }
@@ -945,6 +1004,8 @@ impl PackageManager {
             // global toolchain) still resolve frozen companion digests when a
             // snapshot is active.
             patch_snapshot: self.patch_snapshot.clone(),
+            // The rule-set world composes offline from its pins just the same.
+            patch_v2: self.patch_v2.clone(),
             // An offline view has no network route at all — the managed-config
             // fetch client is dropped along with the main client.
             managed_config_client: None,
@@ -957,6 +1018,8 @@ impl PackageManager {
             auto_verify: self.auto_verify.clone(),
             activity: self.activity.clone(),
             blob_lookup: self.blob_lookup.clone(),
+            chain_host: self.chain_host.clone(),
+            document_auto_verify: self.document_auto_verify.clone(),
             reports_chain_sizes: self.reports_chain_sizes,
         }
     }

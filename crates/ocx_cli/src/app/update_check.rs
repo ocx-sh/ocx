@@ -240,7 +240,7 @@ mod tests {
         assert_eq!(apply_line(&latest(), &Ok(SelfUpdateResult::AlreadyUpToDate)), None);
     }
 
-    /// Registry-controlled text reaches the operator's terminal: ESC and bidi controls are dropped.
+    /// Registry-controlled text reaches the operator's terminal: ESC and bidi controls print as visible escapes.
     #[test]
     fn a_failed_apply_neutralizes_terminal_controls_in_the_reason() {
         let outcome = Err(ocx_package_manager::Error::UnsupportedMediaType(
@@ -250,7 +250,7 @@ mod tests {
         let line = apply_line(&latest(), &outcome).expect("a failure prints a line");
         assert!(!line.contains('\u{1b}') && !line.contains('\u{202e}'), "{line:?}");
         assert!(line.starts_with("Automatic ocx update to 0.0.2 failed: "), "{line:?}");
-        assert!(line.contains("evil[2Jtype"), "{line:?}");
+        assert!(line.contains(r"evil\u{1b}[2J\u{202e}type"), "{line:?}");
         assert!(line.ends_with(". Run `ocx self update` to retry."), "{line:?}");
     }
 

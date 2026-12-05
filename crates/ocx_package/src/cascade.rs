@@ -157,6 +157,21 @@ pub fn cascade(version: &Version, others: impl IntoIterator<Item = Version>) -> 
     (versions, is_latest)
 }
 
+/// The tags a document push writes, primary first: `primary`, the parent chain the cascade reaches, then
+/// `latest` (the variant name for a variant) when `version` is the newest release.
+///
+/// `others` are the blockers; a registry's listed versions for a document cascade, none for a guard that must
+/// see every tag the cascade could write.
+pub fn document_tags(primary: &str, version: &Version, others: impl IntoIterator<Item = Version>) -> Vec<String> {
+    let (versions, is_latest) = cascade(version, others);
+    let mut tags = vec![primary.to_string()];
+    tags.extend(versions.iter().skip(1).map(ToString::to_string));
+    if is_latest {
+        tags.push(version.variant().map_or_else(|| "latest".to_string(), str::to_string));
+    }
+    tags
+}
+
 // ── Platform-aware orchestration ────────────────────────────────
 
 /// Resolves the cascade tags (excluding the primary tag) and whether the version
@@ -252,9 +267,14 @@ pub async fn stage_manifest(
     target: &ocx_oci::OciIdentifier,
     package_info: &crate::info::Info,
     layers: &[ocx_oci::layer_ref::LayerRef],
+    manifest_annotations: &BTreeMap<String, String>,
 ) -> Result<StagedManifest> {
     let (manifest, data, sha256, layer_counts) = client
-        .push_multi_layer_manifest(target, layers, package_info.manifest_builder()?)
+        .push_multi_layer_manifest(
+            target,
+            layers,
+            package_info.manifest_builder_annotated(manifest_annotations)?,
+        )
         .await?;
     let size = i64::try_from(data.len()).map_err(|_| {
         ocx_oci::client::error::ClientError::InvalidManifest(format!("manifest size {} exceeds i64::MAX", data.len()))
@@ -279,21 +299,35 @@ pub(crate) async fn merge_staged(
     annotations: &BTreeMap<String, String>,
 ) -> Result<(ocx_oci::Digest, ocx_oci::ImageIndex)> {
     let sha256 = staged.digest.to_string();
+    let primary_tag = target.tag_or_latest().to_string();
+    let planned: Vec<String> = std::iter::once(primary_tag.clone())
+        .chain(extra_tags.iter().cloned())
+        .collect();
+    let mut written: Vec<String> = Vec::new();
+    // A registry with immutable tags answers 409; report what landed, like a document push does.
+    let refused = |tag: &String, written: &[String], error: ocx_oci::client::error::ClientError| -> PackageError {
+        if !error.is_tag_conflict() {
+            return error.into();
+        }
+        PackageError::TagConflict {
+            primary: *tag == primary_tag,
+            tag: tag.clone(),
+            tags_written: written.to_vec(),
+            tags_not_written: planned.iter().filter(|t| !written.contains(t)).cloned().collect(),
+        }
+    };
     let primary = client
-        .merge_platform_into_index(
-            target,
-            target.tag_or_latest().to_string(),
-            platform,
-            &sha256,
-            staged.size,
-            annotations,
-        )
-        .await?;
+        .merge_platform_into_index(target, primary_tag.clone(), platform, &sha256, staged.size, annotations)
+        .await
+        .map_err(|e| refused(&primary_tag, &written, e))?;
+    written.push(primary_tag.clone());
     for tag in extra_tags {
         log::debug!("Cascading to {tag}");
         client
             .merge_platform_into_index(target, tag.clone(), platform, &sha256, staged.size, annotations)
-            .await?;
+            .await
+            .map_err(|e| refused(tag, &written, e))?;
+        written.push(tag.clone());
     }
     Ok(primary)
 }
@@ -313,8 +347,10 @@ pub async fn push_with_cascade(
     keep_tag: bool,
     default: bool,
     annotations: &BTreeMap<String, String>,
+    options: &crate::publisher::PublishOptions,
 ) -> Result<CascadePushOutcome> {
-    let staged = stage_manifest(client, target, &package_info, layers).await?;
+    let manifest_annotations = options.platform_manifest_annotations(target.tag_or_latest());
+    let staged = stage_manifest(client, target, &package_info, layers, &manifest_annotations).await?;
     publish_with_cascade(
         client,
         target,
@@ -1088,6 +1124,52 @@ mod tests {
             assert!(!result.unwrap());
         }
 
+        /// A tag-immutable registry answers 409 on a cascade tag: the error lists what landed.
+        #[tokio::test]
+        async fn a_refused_cascade_tag_lists_written_and_unwritten_tags() {
+            let data = StubTransportData::new();
+            let conflict = ocx_oci::native::oci_client::errors::OciDistributionError::ServerError {
+                code: 409,
+                url: "http://registry.test/v2/test/manifests/3.28".to_string(),
+                message: String::new(),
+            };
+            data.write().push_results = vec![
+                Ok("sha256:ok".to_string()),
+                Err(ocx_oci::client::error::ClientError::Registry(Box::new(conflict))),
+            ];
+            let client = test_client(&data);
+            let staged = StagedManifest {
+                digest: ocx_oci::Algorithm::Sha256.hash(b"m"),
+                size: 1,
+                layer_counts: Default::default(),
+                manifest: Default::default(),
+            };
+            let tags = vec!["3.28".to_string(), "3".to_string()];
+            let error = merge_staged(
+                &client,
+                &test_identifier().clone_with_tag("3.28.1"),
+                &platform("linux/amd64"),
+                &staged,
+                &tags,
+                &BTreeMap::new(),
+            )
+            .await
+            .unwrap_err();
+            let PackageError::TagConflict {
+                tag,
+                tags_written,
+                tags_not_written,
+                primary,
+            } = &error
+            else {
+                panic!("expected TagConflict, got {error:?}");
+            };
+            assert_eq!(tag, "3.28");
+            assert!(!primary);
+            assert_eq!(tags_written, &["3.28.1".to_string()]);
+            assert_eq!(tags_not_written, &tags);
+        }
+
         // ── resolve_cascade_tags ────────────────────────────────
 
         #[tokio::test]
@@ -1334,6 +1416,7 @@ mod tests {
                 true,
                 false,
                 &BTreeMap::new(),
+                &crate::publisher::PublishOptions::default(),
             )
             .await
             .expect("cascade push succeeds");
@@ -1376,6 +1459,7 @@ mod tests {
                 false,
                 false,
                 &BTreeMap::new(),
+                &crate::publisher::PublishOptions::default(),
             )
             .await
             .expect("cascade push succeeds");
@@ -1438,6 +1522,7 @@ mod tests {
                 false,
                 true,
                 &BTreeMap::new(),
+                &crate::publisher::PublishOptions::default(),
             )
             .await
             .expect("cascade push succeeds");
@@ -1498,6 +1583,7 @@ mod tests {
                 false,
                 true,
                 &BTreeMap::new(),
+                &crate::publisher::PublishOptions::default(),
             )
             .await
             .expect("cascade push succeeds");
@@ -1546,6 +1632,7 @@ mod tests {
                 false,
                 false,
                 &BTreeMap::new(),
+                &crate::publisher::PublishOptions::default(),
             )
             .await
             .expect("cascade push succeeds");
@@ -1577,6 +1664,7 @@ mod tests {
                 false,
                 false,
                 &BTreeMap::new(),
+                &crate::publisher::PublishOptions::default(),
             )
             .await
             .expect("cascade push succeeds");
@@ -1605,6 +1693,7 @@ mod tests {
                 false,
                 true,
                 &BTreeMap::new(),
+                &crate::publisher::PublishOptions::default(),
             )
             .await
             .expect("cascade push succeeds");
@@ -1638,6 +1727,7 @@ mod tests {
                 false,
                 true,
                 &BTreeMap::new(),
+                &crate::publisher::PublishOptions::default(),
             )
             .await
             .expect("cascade push succeeds");
