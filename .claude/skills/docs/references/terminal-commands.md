@@ -22,12 +22,12 @@ nodejs/node:22  ocx.sh/nodejs/node:22  ~/.ocx/symlinks/ocx.sh/nodejs/node/candid
 
 ## Structure
 
-- Every shell fence is inside a session or carries `title="<file name>"` (file content: script, rc snippet, config); `website/tests/shell-session.test.mjs` enforces it, includes too.
+- Only what a reader types is framed. File content (script, rc snippet, config, `toml`, `python`), an include too, stays outside any session with `title="<file name>"`; every fence has a language. In a session the 1st, 3rd, ... child is a shell or `text` fence or include. `website/tests/shell-session.test.mjs` enforces it.
 - Blank line after the opening tag and before the closing tag; fences at column 0 (inside `<TabItem>` too).
 - A session holds only code fences and escaped includes: no prose, no other component.
 - Two command fences in a row render the second as output: merge them into one fence or use two sessions.
 - A line after a trailing `\` continues the command and gets no `$`. Remove a literal `$ ` or `> ` when wrapping an old fence.
-- An include is `\<\<\< @/_scripts/<slug>.sh\{sh\}` in `.mdx`; a marker goes inside the braces after the language.
+- An include is `\<\<\< @/_scripts/<slug>.sh\{sh\}` in `.mdx`; a marker goes inside the braces after the language. A file-content include adds the title there: `\{toml title="org.toml"\}`.
 - `title`: optional, a 2-4 word noun phrase, only where it tells sessions apart. A fence `title="..."` moves to the session.
 - `play` is not used. No tabs added for the frame; a fence inside a `<TabItem>` is wrapped inside that tab.
 - Up to two short prose lines between a command and its output may move below the session if the sentence still reads; otherwise leave the output outside.

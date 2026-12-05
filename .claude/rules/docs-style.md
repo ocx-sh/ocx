@@ -94,10 +94,12 @@ One term per concept: approved vocabulary is the decisions table in
 A command a reader types sits in a `<ShellSession>` frame, which draws the prompt and keeps a command with its output.
 Mechanics (output fold, badges, imports, budget pages) → `.claude/skills/docs/references/terminal-commands.md`.
 
-- **Framed:** every command fence a reader types, comment lines, blank lines and multi-line commands included, and every doc-script include, on every page. A shell fence outside a session fails `website/tests/shell-session.test.mjs`.
-- **Plain fence:** file content only (script, rc snippet, CI YAML, config), with `title="<file name>"`: the title is how that test tells a file from a command.
+- **Framed:** what a reader types at a prompt: every command fence, comment lines, blank lines and multi-line commands included, and every doc-script include whose language is a shell. Test: "Would the reader type it at a prompt? If not, no frame."
+- **File content** (script, rc snippet, CI YAML, config, `toml`, `python`) stands outside any session, a doc-script include too: `\<\<\< @/_scripts/<slug>.sh\{toml title="org.toml"\}`.
+- **Every fence has a language; anything but `text` outside a session carries `title=`:** the file name, a path when the location is the point, or the document's name when it is not a file. Never a first-line comment standing in for a title.
+- `website/tests/shell-session.test.mjs` enforces all of it: untagged fence, shell fence or include outside a session, non-shell fence or include without `title=`, and a non-shell, non-`text` child in command position inside a session.
 - Fences alternate command, output by position; a command-only session is **one** fence. Never write the `$` yourself.
-- A tested doc-script include is a command block, never replaced by an inline fence. `text`-tagged `ocx` fences exist on pages with includes because NC1 (`test/lint/test_doc_binding.py`) scans only `sh` and `bash`.
+- A tested doc-script include that is a command stays an include, never replaced by an inline fence. `text`-tagged `ocx` fences exist on pages with includes because NC1 (`test/lint/test_doc_binding.py`) scans only `sh` and `bash`.
 - Never invent output (DOC-EX-12): a command without shown output stays a command-only fence.
 - A `#` comment or blank line inside a command fence draws no prompt and may stay. One that explains a command may become a numbered badge plus a prose legend; never a marker without a legend.
 
