@@ -17,6 +17,7 @@ import pytest
 from src.otelcol import run_collector
 from src.otlp_fixture import flatten
 from src.runner import OcxRunner, PackageInfo
+from src.telemetry_helpers import DELIVERY_TIMEOUT_MS
 
 pytestmark = pytest.mark.command("install")
 
@@ -36,6 +37,7 @@ def test_real_collector_receives_the_command_record(
             env_overrides={
                 "OCX_TELEMETRY": "1",
                 "OTEL_EXPORTER_OTLP_ENDPOINT": collector.endpoint,
+                "OTEL_EXPORTER_OTLP_TIMEOUT": str(DELIVERY_TIMEOUT_MS),
             },
         )
         exports = [flatten(request) for request in collector.read_exports()]

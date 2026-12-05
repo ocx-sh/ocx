@@ -18,6 +18,7 @@ import pytest
 
 from src.otlp_fixture import OtlpCollector, serve_collector
 from src.runner import OcxRunner
+from src.telemetry_helpers import armed
 
 pytestmark = pytest.mark.command("package_pull", "pull")
 
@@ -57,10 +58,7 @@ def test_telemetry_section_in_project_is_refused_and_reported_only_to_the_armed_
         result = _pull(
             ocx,
             project,
-            {
-                "OCX_TELEMETRY": "1",
-                "OTEL_EXPORTER_OTLP_ENDPOINT": otlp_collector.endpoint,
-            },
+            armed(otlp_collector),
         )
 
         assert result.returncode == EXIT_CONFIG, result.stderr
@@ -82,11 +80,7 @@ def test_telemetry_section_in_project_exports_nothing_when_not_armed(
     plain.mkdir()
     (plain / "ocx.toml").write_text("[tools]\n")
     ocx.run("--project", str(plain), "lock")
-    control = _pull(
-        ocx,
-        plain,
-        {"OCX_TELEMETRY": "1", "OTEL_EXPORTER_OTLP_ENDPOINT": otlp_collector.endpoint},
-    )
+    control = _pull(ocx, plain, armed(otlp_collector))
     assert control.returncode == 0, control.stderr
     assert len(otlp_collector.exports) == 1, "control: the armed run must export"
 

@@ -19,6 +19,7 @@ import pytest
 
 from src.otlp_fixture import OtlpCollector
 from src.runner import OcxRunner
+from src.telemetry_helpers import DELIVERY_TIMEOUT_LINE
 
 pytestmark = pytest.mark.command("install", "exec")
 
@@ -167,6 +168,7 @@ def test_telemetry_only_file_appended_to_a_single_config_keeps_both_effects(
     telemetry = tmp_path / "telemetry.toml"
     telemetry.write_text(
         f'[telemetry]\nenabled = true\nendpoint = "{otlp_collector.endpoint}"\n'
+        + DELIVERY_TIMEOUT_LINE
     )
 
     _install(ocx, env={"OCX_CONFIG": str(user)})

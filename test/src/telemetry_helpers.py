@@ -11,12 +11,20 @@ from src.otlp_fixture import OtlpCollector
 from src.registry import fetch_platform_manifest_digest
 from src.runner import OcxRunner, PackageInfo
 
+# An export runs under one total deadline, 500 ms by default. A loaded runner misses it
+# and the export is dropped silently, so a test that asserts an export arrives takes the
+# largest deadline ocx accepts. The env spelling serves a destination named by
+# OTEL_EXPORTER_OTLP_*; the config line serves one named by a `[telemetry]` table.
+DELIVERY_TIMEOUT_MS = 10_000
+DELIVERY_TIMEOUT_LINE = f"timeout = {DELIVERY_TIMEOUT_MS}\n"
+
 
 def armed(collector: OtlpCollector, **extra: str) -> dict[str, str]:
     """Environment that arms telemetry and aims it at ``collector``."""
     return {
         "OCX_TELEMETRY": "1",
         "OTEL_EXPORTER_OTLP_ENDPOINT": collector.endpoint,
+        "OTEL_EXPORTER_OTLP_TIMEOUT": str(DELIVERY_TIMEOUT_MS),
         **extra,
     }
 

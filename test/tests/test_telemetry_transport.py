@@ -25,7 +25,11 @@ import pytest
 from src.forward_proxy import ForwardProxy
 from src.otlp_fixture import LOGS_PATH, REDIRECT_TARGET, OtlpCollector, closed_port
 from src.runner import OcxRunner, PackageInfo
-from src.telemetry_helpers import write_config
+from src.telemetry_helpers import (
+    DELIVERY_TIMEOUT_LINE,
+    DELIVERY_TIMEOUT_MS,
+    write_config,
+)
 from src.tls_index import mint_ca_and_leaf
 
 pytestmark = pytest.mark.command("install", "package_pull")
@@ -266,7 +270,10 @@ def test_redirect_is_not_followed(
         "package",
         "install",
         published_package.short,
-        env_overrides=_armed(otlp_collector.endpoint),
+        env_overrides=_armed(
+            otlp_collector.endpoint,
+            OTEL_EXPORTER_OTLP_TIMEOUT=str(DELIVERY_TIMEOUT_MS),
+        ),
     )
     assert len(otlp_collector.requests_to(LOGS_PATH)) == 1, (
         "control: the original POST must arrive"
@@ -278,7 +285,8 @@ def test_redirect_is_not_followed(
 
 _SECRET_CONFIG = (
     "[telemetry]\nenabled = true\nendpoint = {endpoint!r}\n"
-    '[telemetry.headers]\nauthorization = "Bearer s3cr3t"\n'
+    + DELIVERY_TIMEOUT_LINE
+    + '[telemetry.headers]\nauthorization = "Bearer s3cr3t"\n'
 )
 _SECRET_ENV = {
     "OCX_TELEMETRY_HEADERS": "x-token=t0k3n",
@@ -357,7 +365,8 @@ def test_malformed_headers_variable_turns_export_off_with_one_warning(
     """a malformed `OCX_TELEMETRY_HEADERS` on an armed run: exit unchanged, one warning, value not echoed."""
     write_config(
         ocx,
-        f'[telemetry]\nenabled = true\nendpoint = "{otlp_collector.endpoint}"\n',
+        f'[telemetry]\nenabled = true\nendpoint = "{otlp_collector.endpoint}"\n'
+        + DELIVERY_TIMEOUT_LINE,
     )
     baseline = ocx.run("package", "install", published_package.short)
     assert len(otlp_collector.log_posts) == 1, "control: the unbroken run must send"
@@ -429,7 +438,8 @@ def test_ambient_otel_headers_never_reach_an_ocx_destination(
     write_config(
         ocx,
         f'[telemetry]\nenabled = true\nendpoint = "{otlp_collector.endpoint}"\n'
-        '[telemetry.headers]\nx-cfg = "c1"\n',
+        + DELIVERY_TIMEOUT_LINE
+        + '[telemetry.headers]\nx-cfg = "c1"\n',
     )
     ocx.run(
         "package",
@@ -456,6 +466,7 @@ def test_logs_endpoint_never_gets_generic_headers(
     logs_endpoint = {
         "OCX_TELEMETRY": "1",
         "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": otlp_collector.url(LOGS_PATH),
+        "OTEL_EXPORTER_OTLP_TIMEOUT": str(DELIVERY_TIMEOUT_MS),
     }
 
     ocx.run(
@@ -481,6 +492,7 @@ def test_logs_endpoint_never_gets_generic_headers(
         env_overrides={
             "OCX_TELEMETRY": "1",
             "OTEL_EXPORTER_OTLP_ENDPOINT": otlp_collector.endpoint,
+            "OTEL_EXPORTER_OTLP_TIMEOUT": str(DELIVERY_TIMEOUT_MS),
             **generic,
         },
     )
@@ -531,7 +543,8 @@ def test_content_type_cannot_be_overridden(
     write_config(
         ocx,
         f'[telemetry]\nenabled = true\nendpoint = "{otlp_collector.endpoint}"\n'
-        '[telemetry.headers]\nx-ok = "1"\n',
+        + DELIVERY_TIMEOUT_LINE
+        + '[telemetry.headers]\nx-ok = "1"\n',
     )
     ocx.run("package", "install", published_package.short)
     (post,) = otlp_collector.log_posts
@@ -551,6 +564,7 @@ def test_ambient_compression_leaves_the_request_uncompressed(
             otlp_collector.endpoint,
             OTEL_EXPORTER_OTLP_COMPRESSION="gzip",
             OTEL_EXPORTER_OTLP_LOGS_COMPRESSION="gzip",
+            OTEL_EXPORTER_OTLP_TIMEOUT=str(DELIVERY_TIMEOUT_MS),
         ),
     )
     (post,) = (
@@ -598,6 +612,10 @@ def test_collector_behind_extra_ca(
         "package",
         "install",
         published_package.short,
-        env_overrides=_armed(endpoint, OCX_EXTRA_CA_CERTS=str(ca_path)),
+        env_overrides=_armed(
+            endpoint,
+            OCX_EXTRA_CA_CERTS=str(ca_path),
+            OTEL_EXPORTER_OTLP_TIMEOUT=str(DELIVERY_TIMEOUT_MS),
+        ),
     )
     assert len(otlp_collector.log_posts) == 1

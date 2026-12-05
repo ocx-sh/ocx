@@ -21,7 +21,7 @@ import pytest
 from src.helpers import make_package
 from src.otlp_fixture import LOGS_PATH, OtlpCollector
 from src.runner import OcxRunner, PackageInfo
-from src.telemetry_helpers import armed
+from src.telemetry_helpers import DELIVERY_TIMEOUT_LINE, DELIVERY_TIMEOUT_MS, armed
 
 pytestmark = pytest.mark.command("install", "package_pull", "uninstall")
 
@@ -69,7 +69,7 @@ def test_unarmed_sends_nothing_with_ambient_otel(
     assert "telemetry payload" not in unarmed.stderr
 
     # Control: the same fixture, now armed, must reach the capture server.
-    _install(ocx, published_package, {**ambient, "OCX_TELEMETRY": "1"})
+    _install(ocx, published_package, {**ambient, **armed(otlp_collector)})
     assert len(otlp_collector.requests) == 1, (
         "armed control saw no request: the capture server is not wired"
     )
@@ -96,7 +96,15 @@ def test_otel_endpoint_alone_never_arms(
     _install(ocx, published_package, env)
     assert otlp_collector.requests == []
 
-    _install(ocx, published_package, {**env, "OCX_TELEMETRY": "1"})
+    _install(
+        ocx,
+        published_package,
+        {
+            **env,
+            "OCX_TELEMETRY": "1",
+            "OTEL_EXPORTER_OTLP_TIMEOUT": str(DELIVERY_TIMEOUT_MS),
+        },
+    )
     assert len(otlp_collector.log_posts) == 1, "control: switch plus endpoint must send"
 
 
@@ -112,7 +120,7 @@ def test_switch_without_endpoint_sends_nothing(
     control = _install(
         ocx,
         published_package,
-        {"OCX_TELEMETRY": "1", "OTEL_EXPORTER_OTLP_ENDPOINT": otlp_collector.endpoint},
+        armed(otlp_collector),
         log_level="debug",
     )
     assert len(otlp_collector.log_posts) == 1, "control: adding the endpoint must send"
@@ -124,7 +132,8 @@ def test_config_arms_alone(
 ) -> None:
     """`[telemetry] enabled = true` plus an endpoint in the user config sends with no env switch."""
     (ocx.ocx_home / "config.toml").write_text(
-        f'[telemetry]\nenabled = true\nendpoint = "{otlp_collector.endpoint}"\n',
+        f'[telemetry]\nenabled = true\nendpoint = "{otlp_collector.endpoint}"\n'
+        + DELIVERY_TIMEOUT_LINE,
         encoding="utf-8",
     )
     _install(ocx, published_package, {})
@@ -136,7 +145,7 @@ def test_one_post_per_armed_command(
     ocx: OcxRunner, published_package: PackageInfo, otlp_collector: OtlpCollector
 ) -> None:
     """three send-set commands produce three POSTs, one matching command record each."""
-    env = {"OCX_TELEMETRY": "1", "OTEL_EXPORTER_OTLP_ENDPOINT": otlp_collector.endpoint}
+    env = armed(otlp_collector)
     pkg = published_package
     ocx.run("package", "install", pkg.short, env_overrides=env)
     ocx.run("package", "pull", pkg.short, env_overrides=env)
@@ -161,7 +170,7 @@ def test_one_post_carries_command_and_package_records(
     """installing two packages sends one request with one command and 2+ package records."""
     first = make_package(ocx, f"{unique_repo}_a", "1.0.0", tmp_path)
     second = make_package(ocx, f"{unique_repo}_b", "1.0.0", tmp_path)
-    env = {"OCX_TELEMETRY": "1", "OTEL_EXPORTER_OTLP_ENDPOINT": otlp_collector.endpoint}
+    env = armed(otlp_collector)
 
     ocx.run("package", "install", first.short, second.short, env_overrides=env)
 

@@ -21,7 +21,12 @@ import pytest
 from src.helpers import push_managed_config
 from src.otlp_fixture import LOGS_PATH, OtlpCollector, serve_collector
 from src.runner import OcxRunner, PackageInfo
-from src.telemetry_helpers import armed, write_config
+from src.telemetry_helpers import (
+    DELIVERY_TIMEOUT_LINE,
+    DELIVERY_TIMEOUT_MS,
+    armed,
+    write_config,
+)
 
 pytestmark = pytest.mark.command("install", "package_pull")
 
@@ -38,7 +43,8 @@ def collector_b() -> Iterator[OtlpCollector]:
 def _config_armed(ocx: OcxRunner, collector: OtlpCollector) -> dict[str, str]:
     write_config(
         ocx,
-        f'[telemetry]\nenabled = true\nendpoint = "{collector.endpoint}"\n',
+        f'[telemetry]\nenabled = true\nendpoint = "{collector.endpoint}"\n'
+        + DELIVERY_TIMEOUT_LINE,
     )
     return {}
 
@@ -131,7 +137,7 @@ def test_a_later_endpoint_layer_drops_headers_of_earlier_layers(
     # Control: headers and endpoint from one layer reach the wire.
     write_config(
         ocx,
-        headers + f'endpoint = "{otlp_collector.endpoint}"\n',
+        headers + f'endpoint = "{otlp_collector.endpoint}"\n' + DELIVERY_TIMEOUT_LINE,
     )
     overlay.write_text("[telemetry]\nenabled = true\n", encoding="utf-8")
     _install(ocx, published_package, {"OCX_CONFIG": str(overlay)})
@@ -139,7 +145,8 @@ def test_a_later_endpoint_layer_drops_headers_of_earlier_layers(
 
     write_config(ocx, headers)
     overlay.write_text(
-        f'[telemetry]\nenabled = true\nendpoint = "{otlp_collector.endpoint}"\n',
+        f'[telemetry]\nenabled = true\nendpoint = "{otlp_collector.endpoint}"\n'
+        + DELIVERY_TIMEOUT_LINE,
         encoding="utf-8",
     )
     _install(ocx, published_package, {"OCX_CONFIG": str(overlay)})
@@ -155,7 +162,10 @@ def test_config_endpoint_beats_otel_endpoint(
     collector_b: OtlpCollector,
 ) -> None:
     """`[telemetry].endpoint` wins over `OTEL_EXPORTER_OTLP_ENDPOINT`, which serves alone otherwise."""
-    otel_b = {"OTEL_EXPORTER_OTLP_ENDPOINT": collector_b.endpoint}
+    otel_b = {
+        "OTEL_EXPORTER_OTLP_ENDPOINT": collector_b.endpoint,
+        "OTEL_EXPORTER_OTLP_TIMEOUT": str(DELIVERY_TIMEOUT_MS),
+    }
     _config_armed(ocx, otlp_collector)
 
     _install(ocx, published_package, otel_b)
@@ -178,6 +188,7 @@ def test_ambient_otel_headers_do_not_follow_a_config_endpoint(
     otel = {
         "OTEL_EXPORTER_OTLP_ENDPOINT": collector_b.endpoint,
         "OTEL_EXPORTER_OTLP_HEADERS": "x-otel=1",
+        "OTEL_EXPORTER_OTLP_TIMEOUT": str(DELIVERY_TIMEOUT_MS),
     }
     _config_armed(ocx, otlp_collector)
     _install(ocx, published_package, otel)
@@ -204,6 +215,7 @@ def test_ocx_headers_are_not_sent_to_an_otel_destination(
         published_package,
         {
             "OTEL_EXPORTER_OTLP_ENDPOINT": collector_b.endpoint,
+            "OTEL_EXPORTER_OTLP_TIMEOUT": str(DELIVERY_TIMEOUT_MS),
             "OCX_TELEMETRY_HEADERS": "x-ocx=1",
         },
     )
@@ -233,6 +245,7 @@ def test_generic_headers_never_reach_a_logs_endpoint(
         "OCX_TELEMETRY": "1",
         "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": collector_b.url(LOGS_PATH),
         "OTEL_EXPORTER_OTLP_HEADERS": f"x-generic={secret}",
+        "OTEL_EXPORTER_OTLP_TIMEOUT": str(DELIVERY_TIMEOUT_MS),
     }
     results = [
         _install(ocx, published_package, env),
@@ -263,7 +276,8 @@ def test_switch_on_beats_enabled_false(
     """`OCX_TELEMETRY=1` arms a file that says `enabled = false`; without it the file stays off."""
     write_config(
         ocx,
-        f'[telemetry]\nenabled = false\nendpoint = "{otlp_collector.endpoint}"\n',
+        f'[telemetry]\nenabled = false\nendpoint = "{otlp_collector.endpoint}"\n'
+        + DELIVERY_TIMEOUT_LINE,
     )
     _install(ocx, published_package, {})
     assert otlp_collector.requests == []
@@ -289,7 +303,8 @@ def test_managed_payload_arms_and_carries_headers(
         managed_repo,
         "v1",
         f'[telemetry]\nenabled = true\nendpoint = "{otlp_collector.endpoint}"\n'
-        'headers = { authorization = "Bearer t" }\n',
+        + DELIVERY_TIMEOUT_LINE
+        + 'headers = { authorization = "Bearer t" }\n',
         tmp_path,
     )
     ref = f"{ocx.registry}/{managed_repo}:v1"
@@ -389,7 +404,7 @@ def test_unusable_section_turns_telemetry_off_with_one_warning_when_export_was_a
     assert key in warnings[0]
     assert "fast" not in result.stderr and "yes" not in result.stderr
 
-    write_config(ocx, f"[telemetry]\nenabled = true\n{endpoint}")
+    write_config(ocx, f"[telemetry]\nenabled = true\n{endpoint}{DELIVERY_TIMEOUT_LINE}")
     _install(ocx, published_package, env)
     assert len(otlp_collector.log_posts) == 1, (
         "control: the same file without the bad value sends"
@@ -420,7 +435,7 @@ def test_unusable_section_is_silent_when_export_was_not_asked(
     assert otlp_collector.requests == []
 
     # Control: with the value fixed and the switch on, the export arrives.
-    write_config(ocx, f"[telemetry]\n{endpoint}")
+    write_config(ocx, f"[telemetry]\n{endpoint}{DELIVERY_TIMEOUT_LINE}")
     _install(ocx, published_package, {"OCX_TELEMETRY": "1"})
     assert len(otlp_collector.log_posts) == 1
 
@@ -486,7 +501,9 @@ def _env_armed_config_destination(
     ocx: OcxRunner, collector: OtlpCollector
 ) -> dict[str, str]:
     """`OCX_TELEMETRY=1` arms; the `[telemetry].endpoint` destination is the one that honours headers."""
-    write_config(ocx, f'[telemetry]\nendpoint = "{collector.endpoint}"\n')
+    write_config(
+        ocx, f'[telemetry]\nendpoint = "{collector.endpoint}"\n' + DELIVERY_TIMEOUT_LINE
+    )
     return {"OCX_TELEMETRY": "1"}
 
 

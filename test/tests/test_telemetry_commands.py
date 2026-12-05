@@ -21,6 +21,7 @@ import pytest
 from src.helpers import make_package
 from src.otlp_fixture import OtlpCollector
 from src.runner import OcxRunner, PackageInfo
+from src.telemetry_helpers import armed
 
 pytestmark = pytest.mark.command("install", "exec", "status")
 
@@ -105,18 +106,15 @@ def test_never_send_commands_send_nothing(
     expected: int,
 ) -> None:
     """an armed run of a never-send command sends nothing and writes no telemetry state."""
-    armed = {
-        "OCX_TELEMETRY": "1",
-        "OTEL_EXPORTER_OTLP_ENDPOINT": otlp_collector.endpoint,
-    }
+    env = armed(otlp_collector)
 
-    result = _in(ocx, world.project, armed, *build(world))
+    result = _in(ocx, world.project, env, *build(world))
 
     assert result.returncode == expected, result.stderr
     assert otlp_collector.requests == []
     assert not (ocx.ocx_home / "state" / "telemetry").exists()
 
-    control = _in(ocx, world.project, armed, "package", "install", world.pkg.short)
+    control = _in(ocx, world.project, env, "package", "install", world.pkg.short)
     assert control.returncode == 0, control.stderr
     assert len(otlp_collector.log_posts) == 1, (
         "control: an install on the same fixture must send"
@@ -128,12 +126,7 @@ def test_a_failure_after_arming_still_exports_the_failed_command(
     ocx: OcxRunner, world: World, otlp_collector: OtlpCollector
 ) -> None:
     """`OCX_FROZEN` with `OCX_REMOTE` is refused late in start-up, after the export is armed."""
-    env = {
-        "OCX_TELEMETRY": "1",
-        "OTEL_EXPORTER_OTLP_ENDPOINT": otlp_collector.endpoint,
-        "OCX_FROZEN": "1",
-        "OCX_REMOTE": "1",
-    }
+    env = armed(otlp_collector, OCX_FROZEN="1", OCX_REMOTE="1")
 
     result = _in(
         ocx, world.project, env, "--format", "json", "package", "install", world.pkg.short
