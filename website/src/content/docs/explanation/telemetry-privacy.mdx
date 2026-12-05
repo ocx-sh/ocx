@@ -1,0 +1,115 @@
+---
+title: "Usage telemetry privacy"
+description: "What OCX usage telemetry is for, who receives it, what it never collects and which other network calls OCX makes."
+---
+{/* doc_type: explanation */}
+
+Page version 1. Schema version 1, the value of `sh.ocx.schema.version`. Updated 2026-12-05. Contact: [contact@michael-herwig.de][contact].
+
+Usage telemetry is off by default. OCX sends nothing and writes no identifier until an operator arms it and names a collector, and OCX never sends crash reports. This page states what the feature is for, who receives the data and what it never collects.
+
+## What it is for \{#privacy-purpose\}
+
+An operator who runs OCX across a team or a CI fleet asks four questions. Which commands are used, which packages are installed, what failed and how long a command took. A usage record answers them and nothing else.
+
+OCX does not use the records for advertising or profiling. The [fields reference][telemetry-fields] states the purpose of every key.
+
+## Who receives the data \{#privacy-recipient\}
+
+Only the collector the operator names receives a record. OCX has no default endpoint, and the OCX maintainers run no collector. The OCX project receives no telemetry.
+
+An operator picks the destination with an [`OTEL_EXPORTER_OTLP_ENDPOINT`][env-otlp-endpoint] variable or the `endpoint` key of the [`[telemetry]`][config-telemetry] section. The [settings reference][telemetry-destination] lists every way a destination is chosen.
+
+## Source IP address \{#privacy-ip\}
+
+A record carries no IP address. The collector and any proxy or load balancer in front of it still see the client address as connection metadata.
+
+The operator should drop that address before storage, at the load balancer or in the collector's access log. The [collector guide][collector-ip] shows where.
+
+## Retention and controller \{#privacy-retention\}
+
+The operator of the collector is the controller of the data. The operator decides the retention period and is responsible for the stored records. OCX holds no copy and sets no retention.
+
+## What is never collected \{#privacy-never\}
+
+These exclusions cover what OCX itself adds. OCX adds no argv, working directory, file path, credential or user name to a record. The only values OCX takes from the environment are the CI identifiers in the [fields table][telemetry-fields]. The [never collected list][telemetry-never-collected] holds the full set.
+
+Values an operator sets in `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_SERVICE_NAME` or `[telemetry].resource_attributes` are sent as given. That includes values another tool put in `OTEL_RESOURCE_ATTRIBUTES`, and an `app.installation.id` the operator sets, also in CI and in a preview.
+
+Two values OCX adds travel in plain text by design. The registry host and repository path appear in the package identity, private ones included, and the host name appears on the resource.
+
+## Identifiers \{#privacy-identifiers\}
+
+The installation id is pseudonymous, not anonymous. It is a random UUID in `$OCX_HOME/state/telemetry/installation-id`, and the same file gives the same id on every run.
+
+To reset it, delete the file. OCX sends no installation id in CI and creates no file there. The one exception is an `app.installation.id` an operator sets, which is sent as given.
+
+Each command also carries an invocation id, `service.instance.id`. It is a new random UUID per process and is never derived from the installation id, the host or a process id. The [settings reference][telemetry-installation-id] has the full rules.
+
+## Crash reports and other network calls \{#privacy-other\}
+
+OCX sends no crash reports. No crash reporter is in its dependencies.
+
+The background update check is a separate network call. It asks a registry whether a later OCX exists, and whether a locked tool's tag has moved. The `[update]` section and [`OCX_NO_UPDATE_CHECK`][env-no-update-check] switch it off, and it does not run in CI. [Update or uninstall OCX][update-checks] describes it.
+
+Installing OCX sends no usage record, because only an `ocx` command can send one. Package traffic goes to the registries you configure and is not telemetry.
+
+## Switches \{#privacy-switches\}
+
+Each of these stops export for a run. The [guide][telemetry-off] shows how to set them, and the [settings reference][telemetry-opt-out] lists the exact grammar.
+
+| Switch | Effect |
+|---|---|
+| [`DO_NOT_TRACK`][env-do-not-track] | Off unless unset, empty or a false spelling |
+| `OTEL_SDK_DISABLED` | Off when truthy |
+| `OTEL_LOGS_EXPORTER=none` | Off |
+| `--offline` or [`OCX_OFFLINE`][env-ocx-offline] | Off |
+| [`OCX_TELEMETRY=0`][env-ocx-telemetry] | Off |
+| A system-tier `enabled = false` | Off, and no lower tier can change it |
+
+## Schema versions \{#privacy-changes\}
+
+Every request carries `sh.ocx.schema.version` on its resource. The number rises when a key is removed or renamed. It also rises when a type, unit or meaning changes, or when the purpose, recipient or retention changes.
+
+A new optional key that serves a listed purpose does not raise it. The changelog announces each change. The [schema section][telemetry-schema] has the full bump rule.
+
+## Not sold, not shared \{#privacy-sold\}
+
+The OCX project has no endpoint of its own and receives no records. The data is not sold and not shared by the project.
+
+An operator who runs a collector decides what happens to the records it stores.
+
+## Legal basis \{#privacy-legal\}
+
+The OCX project receives no usage data, so it holds none and states no legal basis for it. The operator of a collector is the controller and decides the legal basis, the jurisdiction and the retention of what it stores.
+
+This page is not legal advice. It was last reviewed on 2026-12-05.
+
+## Contact \{#privacy-contact\}
+
+Write to [contact@michael-herwig.de][contact] with a question about this page. Report a vulnerability as the [security page][security] describes.
+
+{/* external */}
+[contact]: mailto:contact@michael-herwig.de
+
+{/* environment */}
+[env-otlp-endpoint]: ../reference/environment.md#external-otel-exporter-otlp-endpoint
+[env-no-update-check]: ../reference/environment.md#ocx-no-update-check
+[env-do-not-track]: ../reference/environment.md#external-do-not-track
+[env-ocx-offline]: ../reference/environment.md#ocx-offline
+[env-ocx-telemetry]: ../reference/environment.md#ocx-telemetry
+
+{/* configuration */}
+[config-telemetry]: ../reference/configuration.md#keys-telemetry
+
+{/* internal */}
+[telemetry-fields]: ../reference/telemetry.md#fields
+[telemetry-never-collected]: ../reference/telemetry.md#never-collected
+[telemetry-schema]: ../reference/telemetry.md#schema
+[telemetry-destination]: ../reference/telemetry-settings.md#destination
+[telemetry-installation-id]: ../reference/telemetry-settings.md#installation-id
+[telemetry-opt-out]: ../reference/telemetry-settings.md#variables-opt-out
+[collector-ip]: ../guides/telemetry-collector.mdx#collector-ip
+[telemetry-off]: ../guides/telemetry.mdx#telemetry-off
+[update-checks]: ../guides/update-ocx.mdx#update-checks
+[security]: ../security.md

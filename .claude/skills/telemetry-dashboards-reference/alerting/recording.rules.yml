@@ -1,0 +1,31 @@
+groups:
+  - name: telemetry-recording
+    interval: 1m
+    rules:
+      # Age of the last successful batch run. last_over_time survives the 5 min staleness lookback of a pushed gauge (TEL-DASH-10).
+      - record: job:last_success_age:seconds
+        expr: time() - max by (job) (last_over_time(example_job_last_success_timestamp_seconds[7d]))
+      - record: ci:pipeline_runs:increase1h
+        expr: sum by (cicd_pipeline_name) (increase(cicd_pipeline_run_duration_seconds_count[1h]))
+      - record: ci:pipeline_failure:ratio_rate30m
+        expr: |
+          sum by (cicd_pipeline_name) (rate(cicd_pipeline_run_duration_seconds_count{cicd_pipeline_result!="success"}[30m]))
+          / sum by (cicd_pipeline_name) (rate(cicd_pipeline_run_duration_seconds_count[30m]))
+      - record: ci:pipeline_failure:ratio_rate6h
+        expr: |
+          sum by (cicd_pipeline_name) (rate(cicd_pipeline_run_duration_seconds_count{cicd_pipeline_result!="success"}[6h]))
+          / sum by (cicd_pipeline_name) (rate(cicd_pipeline_run_duration_seconds_count[6h]))
+      - record: ci:pipeline_runs:increase6h
+        expr: sum by (cicd_pipeline_name) (increase(cicd_pipeline_run_duration_seconds_count[6h]))
+      - record: cli:command_error:ratio_rate1h
+        expr: |
+          sum by (service_version) (rate(example_command_duration_seconds_count{error_type!=""}[1h]))
+          / sum by (service_version) (rate(example_command_duration_seconds_count[1h]))
+      - record: cli:commands:increase1h
+        expr: sum by (service_version) (increase(example_command_duration_seconds_count[1h]))
+      - record: build:cache_hit:ratio_rate1h
+        expr: |
+          sum by (example_build_tool) (rate(example_build_cache_requests_total{example_build_cache_result="hit"}[1h]))
+          / sum by (example_build_tool) (rate(example_build_cache_requests_total[1h]))
+      - record: build:cache_requests:increase1h
+        expr: sum by (example_build_tool) (increase(example_build_cache_requests_total[1h]))

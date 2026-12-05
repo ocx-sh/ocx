@@ -1,0 +1,6 @@
+-- duckdb 1.5.6
+job,job_runs,job_p50_s,avg_cmd_s_per_run,avg_calls,cmd_pct_of_job
+package,24,61.4,4.6,3.7,7.4
+build,31,166.6,3.3,1.9,2.7
+lint,31,73.4,1.9,1.0,2.5
+test,31,220.0,4.8,2.8,2.2

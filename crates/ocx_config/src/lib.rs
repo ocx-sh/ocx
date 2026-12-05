@@ -183,7 +183,9 @@ pub struct Config {
 
     /// OpenTelemetry export settings (`[telemetry]`).
     ///
-    /// Declared in the system tier it clamps: no lower tier can redirect or disable export.
+    /// In the system tier the section is locked: no lower config tier can change it. The
+    /// environment opt-outs still turn export off, and a locked section without `endpoint` leaves
+    /// the destination to `OTEL_EXPORTER_OTLP_*`; lock `endpoint` too.
     ///
     /// Absent → no telemetry is exported (opt-in).
     pub telemetry: Option<telemetry::TelemetryConfig>,

@@ -740,15 +740,16 @@ Install-time verification and the index catalog check take each instance's root 
 
 Switch for exporting usage telemetry; unset or empty defers to `[telemetry]` in config.
 
-`1`, `y`, `yes`, `on` and `true` (ASCII case-insensitive) turn it on; `0`, `n`, `no`, `off`
-and `false` are an explicit off. Any other value, a non-UTF-8 one included, is an explicit
-off plus one warning per run naming this variable and never the value, so a typo never
-arms export and never defers to a file that could.
+`1`, `y`, `yes`, `on` and `true` turn it on; `0`, `n`, `no`, `off` and `false` are an explicit off. Every spelling is ASCII case-insensitive and never trimmed.
 
-Forwarded to child OCX, so a nested run agrees with its parent.
+`log` prints the payload as one JSON line on stderr and sends nothing: no connection opens and no installation id is written. Every opt-out, `--offline` and a locked `enabled = false` turns a `log` run off too.
+
+Any other value, a non-UTF-8 one included, is an explicit off. It adds one warning per run that names this variable and never the value.
+
+A typo never arms export and never defers to a file that could. Forwarded to child OCX, so a nested run agrees with its parent.
 
 - Audience: public
-- Value: `tri_bool`
+- Value: `choice: 1, y, yes, on, true, 0, n, no, off, false, log`
 
 ## `OCX_TELEMETRY_HEADERS` {#ocx-telemetry-headers}
 
@@ -756,10 +757,9 @@ Headers sent with every telemetry export, `name=value[,name=value...]`; values a
 
 Merges over `[telemetry] headers` per name, case-insensitively, except that a name a system-locked section sets wins. Sent only to the destination a `[telemetry].endpoint` in a config file names, never to one the `OTEL_EXPORTER_OTLP_*` variables name.
 
-A malformed value disables the export for the run with one warning that names this variable and never the value.
+A malformed value disables the export for the run with one warning that names this variable and never the value. Child processes inherit it; OCX never writes it into its execution state or prints it, and `--clean` withholds it, so a nested run under `--clean` exports without it.
 
-Child processes inherit it; OCX never writes it into its execution state or prints it, and
-`--clean` withholds it. Put a long-lived token in a config file instead.
+A token in a `[telemetry] headers` config file still reaches that run.
 
 - Audience: public
 - Value: `string`
@@ -915,6 +915,20 @@ Proxy URL for every scheme.
 - Value: `string`
 - See: [Proxy and corporate CA](../integration/proxy-and-ca.mdx)
 
+## `BUILDKITE` {#external-buildkite}
+
+`true` inside Buildkite; read as a telemetry attribute.
+
+- Audience: foreign
+- Value: `bool`
+
+## `BUILD_ID` {#external-build-id}
+
+Id of the Jenkins build; with `JENKINS_URL` it marks a Jenkins build, read as a telemetry attribute.
+
+- Audience: foreign
+- Value: `string`
+
 ## `CI` {#external-ci}
 
 Set by most CI providers. When truthy, the background update check and the managed-config refresh are skipped; see `OCX_NO_UPDATE_CHECK` and `OCX_NO_CONFIG_REFRESH`.
@@ -922,6 +936,13 @@ Set by most CI providers. When truthy, the background update check and the manag
 - Audience: foreign
 - Value: `bool`
 - See: [Run OCX unattended in a pipeline](../integration/unattended-ci.mdx)
+
+## `CIRCLECI` {#external-circleci}
+
+`true` inside CircleCI; read as a telemetry attribute.
+
+- Audience: foreign
+- Value: `bool`
 
 ## `CIRCLE_OIDC_TOKEN_V2` {#external-circle-oidc-token-v2}
 
@@ -947,6 +968,13 @@ Id of the GitLab job; read as a telemetry attribute.
 ## `CI_JOB_NAME` {#external-ci-job-name}
 
 Name of the GitLab job; read as a telemetry attribute.
+
+- Audience: foreign
+- Value: `string`
+
+## `CI_JOB_RETRY_COUNT` {#external-ci-job-retry-count}
+
+Number of times GitLab retried the job, counted from 0; read as a telemetry attribute.
 
 - Audience: foreign
 - Value: `string`
@@ -1031,10 +1059,17 @@ Docker credential-store directory, read by the credential helper.
 
 ## `DO_NOT_TRACK` {#external-do-not-track}
 
-Console-do-not-track convention; a truthy value is honoured as an opt-out and turns telemetry export off.
+Console-do-not-track convention; turns telemetry export off for any value that is not a false spelling.
+
+The value is trimmed first. Unset or empty means no opinion, and so do `0`, `n`, `no`, `off` and `false`.
+
+Every other value opts out, a non-boolean one included.
+
+A non-boolean value adds one warning that names this variable and never the value, and only on a
+run that asked for export.
 
 - Audience: foreign
-- Value: `bool`
+- Value: `tri_bool`
 
 ## `GITHUB_ACTIONS` {#external-github-actions}
 
@@ -1066,7 +1101,7 @@ File GitHub Actions reads exported variables from.
 
 ## `GITHUB_JOB` {#external-github-job}
 
-Name of the GitHub Actions job; read as a telemetry attribute.
+The job_id of the GitHub Actions job, its key in the workflow and not its display name; read as a telemetry attribute.
 
 - Audience: foreign
 - Value: `string`
@@ -1081,6 +1116,13 @@ File GitHub Actions reads `PATH` additions from.
 ## `GITHUB_REPOSITORY` {#external-github-repository}
 
 `owner/repo` of the workflow.
+
+- Audience: foreign
+- Value: `string`
+
+## `GITHUB_RUN_ATTEMPT` {#external-github-run-attempt}
+
+Attempt number of the GitHub Actions run, counted from 1; read as a telemetry attribute.
 
 - Audience: foreign
 - Value: `string`
@@ -1178,6 +1220,13 @@ HTTP proxy URL.
 - Value: `string`
 - See: [Proxy and corporate CA](../integration/proxy-and-ca.mdx)
 
+## `JENKINS_URL` {#external-jenkins-url}
+
+URL of the Jenkins controller; with `BUILD_ID` it marks a Jenkins build, read as a telemetry attribute.
+
+- Audience: foreign
+- Value: `string`
+
 ## `MISE_SHELL` {#external-mise-shell}
 
 Set by mise's shell activation.
@@ -1244,7 +1293,7 @@ OTLP headers for logs; honoured when an `OTEL_EXPORTER_OTLP_*` endpoint names th
 
 ## `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL` {#external-otel-exporter-otlp-logs-protocol}
 
-OTLP transport protocol for logs; honoured, default `http/protobuf`.
+OTLP transport protocol for logs; honoured, default `http/protobuf`. Any other value turns export off for the run with one warning naming the variable.
 
 - Audience: foreign
 - Value: `string`
@@ -1258,7 +1307,7 @@ OTLP export timeout for logs, in milliseconds; honoured.
 
 ## `OTEL_EXPORTER_OTLP_PROTOCOL` {#external-otel-exporter-otlp-protocol}
 
-OTLP transport protocol for every signal; honoured when `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL` is unset, default `http/protobuf`.
+OTLP transport protocol for every signal; honoured when `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL` is unset, default `http/protobuf`. Any other value turns export off for the run with one warning naming the variable.
 
 - Audience: foreign
 - Value: `string`
@@ -1288,8 +1337,11 @@ OpenTelemetry resource attributes, percent-decoded `key=value` pairs; honoured, 
 
 OpenTelemetry SDK kill switch; a truthy value is honoured as an opt-out and turns telemetry export off.
 
+A value that is not a boolean is ignored and adds one warning that names this variable, only on
+a run that exports.
+
 - Audience: foreign
-- Value: `bool`
+- Value: `tri_bool`
 
 ## `OTEL_SERVICE_NAME` {#external-otel-service-name}
 
@@ -1350,6 +1402,13 @@ Temporary directory on Windows.
 
 - Audience: foreign
 - Value: `path`
+
+## `TF_BUILD` {#external-tf-build}
+
+`True` inside Azure Pipelines; read as a telemetry attribute.
+
+- Audience: foreign
+- Value: `bool`
 
 ## `TMP` {#external-tmp}
 

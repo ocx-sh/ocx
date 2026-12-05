@@ -1370,6 +1370,8 @@ HAND_DECLARED_READS: dict[str, frozenset[str]] = {
     "test_compat_v06_patches.py": frozenset({"//:ocx.toml"}),
     # Reviewed: `scripts/setup.sh` is a file the test writes under `tmp_path`.
     "test_config_push.py": frozenset(),
+    # Reads the one doc script the collector page displays, by its full path.
+    "test_telemetry_docs.py": frozenset({"//test/doc_scripts:doc_script_sources"}),
 }
 """Reads `named_paths_by_module` cannot derive, kept by hand, one module each.
 

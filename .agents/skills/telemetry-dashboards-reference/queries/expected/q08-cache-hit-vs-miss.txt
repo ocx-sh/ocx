@@ -1,0 +1,6 @@
+-- duckdb 1.5.6
+source,cache_hit,n,p50_s,p95_s
+build target,false,65,4.364,14.661
+build target,true,79,0.035,0.056
+example package command,false,97,6.02,8.54
+example package command,true,154,1.61,3.84

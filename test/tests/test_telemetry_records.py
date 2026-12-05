@@ -25,7 +25,12 @@ import pytest
 from src.helpers import make_package
 from src.otlp_fixture import OtlpCollector
 from src.runner import OcxRunner, PackageInfo
-from src.telemetry_helpers import armed, package_with_dependency, write_config
+from src.telemetry_helpers import (
+    armed,
+    package_with_dependency,
+    unsigned_package_under_signing_policy,
+    write_config,
+)
 
 pytestmark = pytest.mark.command(
     "install", "package_pull", "uninstall", "pull", "env", "update", "about", "exec"
@@ -74,7 +79,7 @@ def command_record(export: dict[str, Any]) -> dict[str, Any]:
 
 
 def by_role(records: list[dict[str, Any]], role: str) -> dict[str, Any]:
-    (record,) = [r for r in records if r["sh.ocx.role"] == role]
+    (record,) = [r for r in records if r["sh.ocx.package.role"] == role]
     return record
 
 
@@ -104,7 +109,7 @@ def test_install_reports_root_and_dependency_records(
         assert top[f"sh.ocx.package.{key}.duration"] >= 0, key
     leaf = by_role(records, "dependency")
     assert leaf["sh.ocx.package.action"] == "pulled"
-    assert top["sh.ocx.package"] != leaf["sh.ocx.package"]
+    assert top["artifact.purl"] != leaf["artifact.purl"]
 
 
 def test_install_reports_a_patch_companion_with_the_companion_role(
@@ -142,10 +147,12 @@ def test_install_reports_a_patch_companion_with_the_companion_role(
     _, export = run_armed(ocx, otlp_collector, "package", "install", base.short)
 
     records = package_records(export)
-    assert sorted(r["sh.ocx.role"] for r in records) == ["companion", "root"], records
-    assert base.repo in by_role(records, "root")["sh.ocx.package"]
+    assert sorted(r["sh.ocx.package.role"] for r in records) == ["companion", "root"], (
+        records
+    )
+    assert base.repo in by_role(records, "root")["artifact.purl"]
     patch = by_role(records, "companion")
-    assert companion.repo in patch["sh.ocx.package"]
+    assert companion.repo in patch["artifact.purl"]
     assert patch["sh.ocx.package.action"] == "pulled"
     assert patch["sh.ocx.package.store_hit"] is False
 
@@ -179,7 +186,7 @@ def test_package_pull_reports_pulled(
 
     (record,) = package_records(export)
     assert record["sh.ocx.package.action"] == "pulled"
-    assert record["sh.ocx.role"] == "root"
+    assert record["sh.ocx.package.role"] == "root"
     assert record["sh.ocx.package.store_hit"] is False
 
 
@@ -191,7 +198,7 @@ def test_uninstall_reports_one_removed_record_matching_the_install_purl(
     )
     (install_record,) = package_records(installed)
     assert (
-        "arch=" in install_record["sh.ocx.package"]
+        "arch=" in install_record["artifact.purl"]
     )  # control: the install purl carries a platform
 
     _, removed = run_armed(
@@ -200,10 +207,10 @@ def test_uninstall_reports_one_removed_record_matching_the_install_purl(
 
     (record,) = package_records(removed)
     assert record["sh.ocx.package.action"] == "removed"
-    assert record["sh.ocx.role"] == "root"
-    assert "arch=" not in record["sh.ocx.package"]  # a removal carries no platform
-    assert without_arch(record["sh.ocx.package"]) == without_arch(
-        install_record["sh.ocx.package"]
+    assert record["sh.ocx.package.role"] == "root"
+    assert "arch=" not in record["artifact.purl"]  # a removal carries no platform
+    assert without_arch(record["artifact.purl"]) == without_arch(
+        install_record["artifact.purl"]
     )
     for absent in (
         "sh.ocx.package.store_hit",
@@ -235,7 +242,7 @@ def test_project_pull_reports_one_pulled_record_per_lock_entry(
     records = package_records(export)
     assert len(records) == 2, records
     assert {r["sh.ocx.package.action"] for r in records} == {"pulled"}
-    assert len({r["sh.ocx.package"] for r in records}) == 2
+    assert len({r["artifact.purl"] for r in records}) == 2
 
 
 def test_cached_project_env_reports_no_package_records(
@@ -274,19 +281,68 @@ def test_resource_carries_the_spawned_pid_and_the_parent_pid(
     resource = export["resource"]
     assert resource["process.pid"] == proc.pid
     if sys.platform == "win32":
-        assert "process.parent.pid" not in resource
+        assert "process.parent_pid" not in resource
     else:
-        assert resource["process.parent.pid"] == os.getpid()
+        assert resource["process.parent_pid"] == os.getpid()
 
 
 @pytest.mark.parametrize(
-    ("ci_env", "provider", "run_id", "task_name", "task_run_id"),
+    ("ci_env", "provider", "run_id", "task_name", "task_run_id", "attempts"),
     [
-        (GITHUB_ENV, "github", "11", "build", None),
-        (GITLAB_ENV, "gitlab", "21", "test", "22"),
-        ({"CI": "true"}, "other", None, None, None),
+        (GITHUB_ENV, "github", "11", "build", None, {}),
+        (GITLAB_ENV, "gitlab", "21", "test", "22", {}),
+        (
+            {**GITHUB_ENV, "GITHUB_RUN_ATTEMPT": "3"},
+            "github",
+            "11",
+            "build",
+            None,
+            {"sh.ocx.ci.run.attempt": 3},
+        ),
+        (
+            {**GITHUB_ENV, "GITHUB_RUN_ATTEMPT": "0"},
+            "github",
+            "11",
+            "build",
+            None,
+            {},
+        ),
+        (
+            {**GITLAB_ENV, "CI_JOB_RETRY_COUNT": "1"},
+            "gitlab",
+            "21",
+            "test",
+            "22",
+            {"sh.ocx.ci.job.attempt": 2},
+        ),
+        ({"BUILDKITE": "true"}, "buildkite", None, None, None, {}),
+        ({"CIRCLECI": "true"}, "circleci", None, None, None, {}),
+        ({"TF_BUILD": "True"}, "azure", None, None, None, {}),
+        (
+            {"JENKINS_URL": "https://ci.example/", "BUILD_ID": "7"},
+            "jenkins",
+            None,
+            None,
+            None,
+            {},
+        ),
+        # GitHub is first in the detection order, whatever else the environment carries.
+        ({**GITHUB_ENV, "BUILDKITE": "true"}, "github", "11", "build", None, {}),
+        ({"CI": "true"}, "other", None, None, None, {}),
     ],
-    ids=["github", "gitlab", "ci-only"],
+    ids=[
+        "github",
+        "gitlab",
+        "github-attempt",
+        "github-attempt-zero",
+        "gitlab-retry",
+        "buildkite",
+        "circleci",
+        "azure",
+        "jenkins",
+        "github-beats-buildkite",
+        "ci-only",
+    ],
 )
 def test_ci_provider_and_ids_follow_the_environment(
     ocx: OcxRunner,
@@ -296,6 +352,7 @@ def test_ci_provider_and_ids_follow_the_environment(
     run_id: str | None,
     task_name: str | None,
     task_run_id: str | None,
+    attempts: dict[str, int],
 ) -> None:
     _, export = run_armed(ocx, otlp_collector, "about", env=ci_env)
 
@@ -304,6 +361,10 @@ def test_ci_provider_and_ids_follow_the_environment(
     assert resource.get("cicd.pipeline.run.id") == run_id
     assert resource.get("cicd.pipeline.task.name") == task_name
     assert resource.get("cicd.pipeline.task.run.id") == task_run_id
+    # An attempt is a wire int, never its decimal text.
+    got = {k: v for k, v in resource.items() if k.endswith(".attempt")}
+    assert got == attempts
+    assert all(type(v) is int for v in got.values())
 
 
 def test_no_ci_environment_means_no_ci_keys(
@@ -313,7 +374,11 @@ def test_no_ci_environment_means_no_ci_keys(
 
     keys = set(export["resource"])
     assert "service.name" in keys  # control: a real resource was read
-    assert not {k for k in keys if k == "sh.ocx.ci.provider" or k.startswith("cicd.")}
+    assert not {
+        k
+        for k in keys
+        if k == "sh.ocx.ci.provider" or k.startswith(("cicd.", "sh.ocx.ci."))
+    }
 
 
 def test_arming_adds_no_variable_to_a_child_environment(
@@ -421,6 +486,50 @@ def test_failed_command_records_exit_code_and_error_type(
     assert record["error.type"] == detail
 
 
+def test_a_failure_after_resolve_records_the_package_with_the_failure_type(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, otlp_collector: OtlpCollector
+) -> None:
+    package = unsigned_package_under_signing_policy(ocx, unique_repo, tmp_path)
+
+    proc, export = run_armed(
+        ocx, otlp_collector, "package", "install", package.short, check=False
+    )
+
+    assert proc.returncode != 0, proc.stderr
+    detail = json.loads(proc.stdout)["error"]["detail"]
+    (record,) = package_records(export)
+    assert record["sh.ocx.package.outcome"] == "failure"
+    assert record["sh.ocx.package.action"] == "pulled"
+    assert record["sh.ocx.package.role"] == "root"
+    assert record["error.type"] == detail
+    assert record["sh.ocx.package.repository_url"] == f"{ocx.registry}/{package.repo}"
+    assert "arch=" not in record["artifact.purl"], record["artifact.purl"]
+    assert re.search(r"@sha256:[0-9a-f]{64}", record["artifact.purl"]), record
+    assert command_record(export)["error.type"] == detail
+    for absent in (
+        "sh.ocx.package.store_hit",
+        "sh.ocx.package.download.size",
+        "sh.ocx.package.resolve.duration",
+        "sh.ocx.package.download.duration",
+        "sh.ocx.package.extract.duration",
+    ):
+        assert absent not in record, absent
+
+
+def test_a_missing_tag_leaves_no_package_record(
+    ocx: OcxRunner, published_package: PackageInfo, otlp_collector: OtlpCollector
+) -> None:
+    missing = f"{ocx.registry}/{published_package.repo}:9.9.9"
+
+    proc, export = run_armed(
+        ocx, otlp_collector, "package", "install", missing, check=False
+    )
+
+    assert proc.returncode == EXIT_NOT_FOUND, proc.stderr
+    assert package_records(export) == []
+    assert command_record(export)["error.type"] == json.loads(proc.stdout)["error"]["detail"]
+
+
 def test_non_zero_ok_result_records_exit_code_without_error_type(
     ocx: OcxRunner, tmp_path: Path, otlp_collector: OtlpCollector
 ) -> None:
@@ -444,3 +553,65 @@ def test_non_zero_ok_result_records_exit_code_without_error_type(
     record = command_record(export)
     assert record["process.exit.code"] == EXIT_DATA
     assert "error.type" not in record
+
+
+# --------------------------------------------------------------------------- #
+# installation id
+# --------------------------------------------------------------------------- #
+
+INSTALLATION_ID = "app.installation.id"
+
+
+@pytest.mark.parametrize(
+    ("ci_env", "expected"),
+    [
+        ({"CI": "true"}, False),
+        ({"GITHUB_ACTIONS": "true"}, False),
+        ({}, True),
+    ],
+    ids=["ci", "github-actions", "no-ci"],
+)
+def test_installation_id_is_sent_and_created_only_outside_ci(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    otlp_collector: OtlpCollector,
+    ci_env: dict[str, str],
+    expected: bool,
+) -> None:
+    id_file = ocx.ocx_home / "state" / "telemetry" / "installation-id"
+
+    _, export = run_armed(
+        ocx, otlp_collector, "package", "install", published_package.short, env=ci_env
+    )
+
+    assert (INSTALLATION_ID in export["resource"]) is expected
+    assert id_file.is_file() is expected
+
+
+@pytest.mark.parametrize(
+    "ci_env",
+    [{"CI": "true"}, {"GITHUB_ACTIONS": "true"}],
+    ids=["ci", "github-actions"],
+)
+def test_a_ci_run_neither_sends_nor_touches_an_existing_installation_id(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    otlp_collector: OtlpCollector,
+    ci_env: dict[str, str],
+) -> None:
+    """a home that already holds an id (a laptop or an image run with `CI=true`) still sends none."""
+    id_file = ocx.ocx_home / "state" / "telemetry" / "installation-id"
+    id_file.parent.mkdir(parents=True)
+    stored = f"{uuid4()}\n"
+    id_file.write_text(stored, encoding="utf-8")
+
+    _, export = run_armed(
+        ocx, otlp_collector, "package", "install", published_package.short, env=ci_env
+    )
+    assert INSTALLATION_ID not in export["resource"]
+    assert id_file.read_text(encoding="utf-8") == stored
+
+    _, outside_ci = run_armed(ocx, otlp_collector, "about")
+    assert outside_ci["resource"][INSTALLATION_ID] == stored.strip(), (
+        "control: the same file is sent outside CI"
+    )

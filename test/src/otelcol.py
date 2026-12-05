@@ -158,8 +158,15 @@ class Collector:
 
 
 @contextlib.contextmanager
-def run_collector(tmp_path: Path, binary: Path | None = None) -> Iterator[Collector]:
-    """Start a collector on a free loopback port, with its output file under `tmp_path`; stop it on exit."""
+def run_collector(
+    tmp_path: Path,
+    binary: Path | None = None,
+    build_config: Callable[[int, Path], str] | None = None,
+) -> Iterator[Collector]:
+    """Start a collector on a free loopback port, with its output file under `tmp_path`; stop it on exit.
+
+    `build_config` builds the YAML from the chosen port and output path, so a test can run a page's recipe.
+    """
     exe = binary or resolve()
     root = tmp_path / "otelcol"
     root.mkdir(parents=True, exist_ok=False)
@@ -169,7 +176,7 @@ def run_collector(tmp_path: Path, binary: Path | None = None) -> Iterator[Collec
         root / "otelcol.log",
         root / "config.yaml",
     )
-    config.write_text(_config(port, output), encoding="utf-8")
+    config.write_text((build_config or _config)(port, output), encoding="utf-8")
     argv = [str(exe), "--config", str(config)]
     # Off Windows the zot guard's watchdog kills the process group if pytest dies; on Windows zot's job-object
     # guard would re-assign the controller per test, so the collector is only stopped in the `finally`.

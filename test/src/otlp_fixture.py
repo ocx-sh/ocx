@@ -63,22 +63,35 @@ def flatten(req: logs_service_pb2.ExportLogsServiceRequest) -> dict[str, Any]:
 
     ``resource`` is the first ResourceLogs' attributes, ``scope`` its first
     scope's ``{name, version}``, ``records`` every log record in wire order as
-    ``{event_name, attributes}``. ``resource_logs`` / ``scope_logs`` count the
+    ``{event_name, attributes, body, trace_id, span_id, severity_number,
+    severity_text}`` (ids as lowercase hex, empty when unset, ``body`` ``None``
+    when unset). ``resource_schema_url`` / ``scope_schema_url`` are the first
+    messages' schema URLs. ``resource_logs`` / ``scope_logs`` count the
     messages, for asserting the one-resource, one-scope shape.
     """
     resources = list(req.resource_logs)
     scopes = [s for r in resources for s in r.scope_logs]
     return {
         "resource": attributes(resources[0].resource.attributes) if resources else {},
+        "resource_schema_url": resources[0].schema_url if resources else "",
         "scope": (
             {"name": scopes[0].scope.name, "version": scopes[0].scope.version}
             if scopes
             else {}
         ),
+        "scope_schema_url": scopes[0].schema_url if scopes else "",
         "resource_logs": len(resources),
         "scope_logs": len(scopes),
         "records": [
-            {"event_name": rec.event_name, "attributes": attributes(rec.attributes)}
+            {
+                "event_name": rec.event_name,
+                "attributes": attributes(rec.attributes),
+                "body": any_value(rec.body),
+                "trace_id": rec.trace_id.hex(),
+                "span_id": rec.span_id.hex(),
+                "severity_number": rec.severity_number,
+                "severity_text": rec.severity_text,
+            }
             for s in scopes
             for rec in s.log_records
         ],

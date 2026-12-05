@@ -1,0 +1,38 @@
+version: "prometheus/v1"
+service: "example-api"
+labels:
+  owner: "platform"
+slos:
+  - name: "requests-availability"
+    objective: 99.9
+    description: "Non-5xx share of HTTP requests served by example-api."
+    sli:
+      events:
+        error_query: sum(rate(http_server_request_duration_seconds_count{job="example-api",http_response_status_code=~"5.."}[{{.window}}]))
+        total_query: sum(rate(http_server_request_duration_seconds_count{job="example-api"}[{{.window}}]))
+    alerting:
+      name: ExampleApiAvailabilityBurn
+      labels: {category: "availability"}
+      annotations:
+        summary: "example-api is burning its 99.9% availability error budget"
+        runbook_question: "Which route returns 5xx, and did a deploy precede it?"
+      page_alert:   {labels: {severity: "page"}}
+      ticket_alert: {labels: {severity: "ticket"}}
+  - name: "requests-latency"
+    objective: 99
+    description: "Share of HTTP requests faster than 500 ms."
+    sli:
+      events:
+        error_query: |
+          sum(rate(http_server_request_duration_seconds_count{job="example-api"}[{{.window}}]))
+          -
+          sum(rate(http_server_request_duration_seconds_bucket{job="example-api",le="0.5"}[{{.window}}]))
+        total_query: sum(rate(http_server_request_duration_seconds_count{job="example-api"}[{{.window}}]))
+    alerting:
+      name: ExampleApiLatencyBurn
+      labels: {category: "latency"}
+      annotations:
+        summary: "example-api is burning its 99% under-500ms error budget"
+        runbook_question: "Which route is slow, and is a dependency saturated?"
+      page_alert:   {labels: {severity: "page"}}
+      ticket_alert: {labels: {severity: "ticket"}}

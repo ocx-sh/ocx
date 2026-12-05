@@ -3,7 +3,7 @@
 
 //! Blocking work on a thread that is never joined.
 
-use crate::client::Failure;
+use crate::failure::Failure;
 
 /// Runs `work` on a plain thread named `name` and waits for its result.
 ///
@@ -23,6 +23,26 @@ where
         std::thread::Builder::new().name(name.to_owned()).spawn(job).map(drop)
     })
     .await
+}
+
+/// [`run`] under a deadline: a thread still working when `deadline` passes is abandoned and the
+/// result is [`Failure::Timeout`].
+///
+/// # Errors
+///
+/// [`Failure::Timeout`] at the deadline, otherwise as [`run`].
+pub(crate) async fn run_within<Work, Output>(
+    name: &'static str,
+    deadline: std::time::Duration,
+    work: Work,
+) -> Result<Output, Failure>
+where
+    Work: FnOnce() -> Output + Send + 'static,
+    Output: Send + 'static,
+{
+    tokio::time::timeout(deadline, run(name, work))
+        .await
+        .unwrap_or(Err(Failure::Timeout))
 }
 
 /// [`run`] with the thread start supplied, so a start that fails can be tested.
@@ -67,6 +87,20 @@ mod tests {
         assert_eq!(panicked, Err(Failure::Panic));
 
         assert_eq!(run_with("ocx-test", || 7, real_thread).await, Ok(7));
+    }
+
+    #[tokio::test]
+    async fn a_thread_still_working_at_the_deadline_is_a_timeout() {
+        let (release, hold) = std::sync::mpsc::channel::<()>();
+        let stuck = run_within("ocx-test-stuck", std::time::Duration::from_millis(50), move || {
+            let _ = hold.recv();
+        })
+        .await;
+        assert_eq!(stuck, Err(Failure::Timeout));
+        drop(release);
+
+        let quick = run_within("ocx-test-quick", std::time::Duration::from_secs(5), || 3).await;
+        assert_eq!(quick, Ok(3));
     }
 
     #[tokio::test]

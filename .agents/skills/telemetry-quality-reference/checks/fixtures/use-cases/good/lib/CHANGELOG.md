@@ -1,0 +1,3 @@
+# Changes
+
+- honours OTEL_SEMCONV_STABILITY_OPT_IN

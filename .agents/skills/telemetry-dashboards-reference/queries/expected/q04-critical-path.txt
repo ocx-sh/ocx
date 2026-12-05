@@ -1,0 +1,5 @@
+-- duckdb 1.5.6
+trace_id,hop_from_end,job,job_s,wait_before_s,slowest_step,pipeline_s
+4588fc1bb23848498fe069b6eedaa802,3,build,175.2,4.9,compile (146.8 s),531.2
+4588fc1bb23848498fe069b6eedaa802,2,test,283.9,2.8,integration tests (187.0 s),531.2
+4588fc1bb23848498fe069b6eedaa802,1,package,61.7,2.8,publish (26.7 s),531.2

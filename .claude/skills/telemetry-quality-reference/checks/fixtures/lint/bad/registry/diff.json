@@ -1,0 +1,1 @@
+{"baseline": {"semconv_version": "1.1.0"}, "head": {"semconv_version": "1.1.0"}, "changes": {"registry_attributes": [{"type": "removed", "name": "com.example.cmd"}]}}

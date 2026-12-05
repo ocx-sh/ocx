@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use ocx_oci::{PinnedPackageRef, Platform};
+use ocx_util::singleflight::SharedError;
 
 /// What happened to a package.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +22,16 @@ pub enum Action {
     Pulled,
     /// Removed.
     Removed,
+}
+
+/// How the operation ended.
+#[derive(Debug, Clone)]
+pub enum ActivityOutcome {
+    /// The operation completed.
+    Success,
+    /// A singleflight leader's setup failed after the package resolved. Carries the leader's error,
+    /// whose `source()` is the typed error the exit-code classifier knows.
+    Failure(SharedError),
 }
 
 /// A package's part in the command.
@@ -54,6 +65,8 @@ pub struct PackageActivity {
     pub platform: Option<Platform>,
     /// What happened.
     pub action: Action,
+    /// Whether it worked. The fields below are meaningful for [`ActivityOutcome::Success`] only.
+    pub outcome: ActivityOutcome,
     /// Root, dependency or companion.
     pub role: Role,
     /// The package was already in the store.
@@ -96,36 +109,57 @@ impl ActivityLog {
         self.lock().entries.push(entry);
     }
 
-    /// Records the packages an `_all` entry point was asked for, apart from the setup entries, so
-    /// a root that lost the singleflight race to its own dependency path is still a root.
+    /// Appends the failure of a setup whose package had already resolved, so it has a verified identity.
+    ///
+    /// Call from the singleflight leader only. A failure before resolve has no pinned digest and is
+    /// never recorded, since the registry never confirmed the name.
+    pub fn record_failure(&self, pinned: &PinnedPackageRef, role: Role, action: Action, error: SharedError) {
+        self.record(PackageActivity {
+            pinned: pinned.clone(),
+            platform: None,
+            action,
+            outcome: ActivityOutcome::Failure(error),
+            role,
+            store_hit: false,
+            download_size: 0,
+            resolve: None,
+            download: None,
+            extract: None,
+        });
+    }
+
+    /// Registers a root's pinned identity as soon as it resolves, apart from the setup entries, so a
+    /// root that waits on its own dependency path or fails still drains with role `Root`.
     pub fn record_roots(&self, roots: impl IntoIterator<Item = PinnedPackageRef>) {
         self.lock().roots.extend(roots);
     }
 
     /// Takes every entry and empties the log, one record per `registry/repository@digest`.
     ///
-    /// The role is `Root` when the digest is in the union of the recorded root sets, else the
-    /// strongest its entries say (`Root`, then `Dependency`, then `Companion`); `Installed` wins
-    /// over `Pulled`; the performance fields come from the entry that fetched (the first with
-    /// `store_hit` false, else the first recorded), so an entry that only marks an action must carry
-    /// `store_hit: true`. A `Removed` entry is its own record: an install and a removal of one digest
-    /// in one run stay two records. The result is ordered by identifier string, removals after the
-    /// other record of the same digest, because arrival order is a race between concurrent setups.
+    /// The role is `Root` when the digest is among the recorded roots, else the
+    /// strongest its entries say (`Root`, `Dependency`, `Companion`); `Installed` wins over `Pulled`.
+    /// The performance fields come from the entry that fetched (the first with `store_hit` false, else
+    /// the first recorded), so an entry that only marks an action must carry `store_hit: true`.
+    /// The tag qualifier is the root entry's, else the smallest. A `Removed` entry and a failure are
+    /// each their own record, so an install and a removal, or a failure and a success, of one digest
+    /// stay two records; of several failures the smallest error message wins. The result is ordered by
+    /// identifier string, removals after the other record of the same digest: arrival order is a race.
     pub fn drain(&self) -> Vec<PackageActivity> {
         let State { entries, roots } = std::mem::take(&mut *self.lock());
         let roots: HashSet<PinnedPackageRef> = roots.iter().map(PinnedPackageRef::strip_advisory).collect();
 
-        let mut groups: HashMap<(PinnedPackageRef, bool), Vec<PackageActivity>> = HashMap::new();
+        let mut groups: HashMap<(PinnedPackageRef, bool, bool), Vec<PackageActivity>> = HashMap::new();
         for entry in entries {
-            let key = (entry.pinned.strip_advisory(), entry.action == Action::Removed);
+            let failed = matches!(entry.outcome, ActivityOutcome::Failure(_));
+            let key = (entry.pinned.strip_advisory(), entry.action == Action::Removed, failed);
             groups.entry(key).or_default().push(entry);
         }
 
-        let mut merged: Vec<((String, bool), PackageActivity)> = groups
+        let mut merged: Vec<((String, bool, bool), PackageActivity)> = groups
             .into_iter()
-            .filter_map(|((identity, removed), group)| {
+            .filter_map(|((identity, removed, failed), group)| {
                 let named_as_root = roots.contains(&identity);
-                Some(((identity.to_string(), removed), merge(&group, named_as_root)?))
+                Some(((identity.to_string(), removed, failed), merge(&group, named_as_root)?))
             })
             .collect();
         merged.sort_by(|a, b| a.0.cmp(&b.0));
@@ -139,7 +173,24 @@ impl ActivityLog {
 
 /// One record from every entry for one package; `None` only for an empty group.
 fn merge(group: &[PackageActivity], named_as_root: bool) -> Option<PackageActivity> {
-    let mut record = group.iter().find(|e| !e.store_hit).or(group.first())?.clone();
+    let mut record = group
+        .iter()
+        .min_by_key(|e| match &e.outcome {
+            // Arrival order is a race: pick the same failure whichever leader finished first.
+            ActivityOutcome::Failure(error) => (e.store_hit, error.to_string()),
+            ActivityOutcome::Success => (e.store_hit, String::new()),
+        })?
+        .clone();
+    // The advisory tag is arrival-order noise: pin it to the root entry's, else the smallest.
+    let tagged = |root_only: bool| {
+        group
+            .iter()
+            .filter(|e| e.pinned.tag().is_some() && (!root_only || e.role == Role::Root))
+            .min_by(|a, b| a.pinned.tag().cmp(&b.pinned.tag()))
+    };
+    if let Some(chosen) = tagged(true).or_else(|| tagged(false)) {
+        record.pinned = chosen.pinned.clone();
+    }
     if group.iter().any(|e| e.action == Action::Installed) {
         record.action = Action::Installed;
     }
@@ -185,12 +236,41 @@ mod tests {
             pinned,
             platform: None,
             action,
+            outcome: ActivityOutcome::Success,
             role,
             store_hit,
             download_size: 0,
             resolve: None,
             download: None,
             extract: None,
+        }
+    }
+
+    /// One digest seen under two tags reports the root entry's tag, else the smallest, whatever
+    /// the arrival order.
+    #[test]
+    fn the_reported_tag_does_not_depend_on_arrival_order() {
+        let dependency = pinned("acme/tool", Some("3"), "a");
+        let root = pinned("acme/tool", Some("3.28"), "a");
+        let tags = |first: &PinnedPackageRef, second: &PinnedPackageRef, roles: (Role, Role)| {
+            let log = ActivityLog::new();
+            log.record(entry(first.clone(), Action::Pulled, roles.0, true));
+            log.record(entry(second.clone(), Action::Pulled, roles.1, true));
+            log.drain()[0].pinned.tag().map(str::to_owned)
+        };
+
+        for (a, b, roles) in [
+            (&root, &dependency, (Role::Root, Role::Dependency)),
+            (&dependency, &root, (Role::Dependency, Role::Root)),
+        ] {
+            assert_eq!(tags(a, b, roles).as_deref(), Some("3.28"), "root entry wins");
+        }
+        for (a, b) in [(&root, &dependency), (&dependency, &root)] {
+            assert_eq!(
+                tags(a, b, (Role::Dependency, Role::Dependency)).as_deref(),
+                Some("3"),
+                "smallest tag without a root entry"
+            );
         }
     }
 
@@ -331,5 +411,70 @@ mod tests {
         ));
 
         assert_eq!(log.drain().len(), 1);
+    }
+
+    fn failure(error: &str) -> SharedError {
+        SharedError::for_test(std::io::Error::other(error.to_owned()))
+    }
+
+    /// A failure and a success of one digest stay two records, the success first.
+    #[test]
+    fn a_failure_is_its_own_record() {
+        let log = ActivityLog::new();
+        let tool = pinned("acme/tool", Some("1.0"), "a");
+        log.record_failure(&tool, Role::Root, Action::Pulled, failure("boom"));
+        log.record(entry(tool.clone(), Action::Pulled, Role::Dependency, false));
+
+        let drained = log.drain();
+
+        assert_eq!(drained.len(), 2);
+        assert!(matches!(drained[0].outcome, ActivityOutcome::Success));
+        assert!(matches!(drained[1].outcome, ActivityOutcome::Failure(_)));
+    }
+
+    /// A post-resolve failure is one root/pulled record at the pinned identity, with no platform.
+    #[test]
+    fn a_failure_keeps_the_pinned_identity_and_the_role() {
+        let log = ActivityLog::new();
+        let tool = pinned("acme/tool", Some("1.0"), "a");
+        log.record_failure(&tool, Role::Root, Action::Pulled, failure("boom"));
+
+        let drained = log.drain();
+
+        assert_eq!(drained.len(), 1);
+        let ActivityOutcome::Failure(error) = &drained[0].outcome else {
+            panic!("expected a failure, got {:?}", drained[0].outcome);
+        };
+        assert_eq!(error.to_string(), "boom");
+        assert_eq!(drained[0].action, Action::Pulled);
+        assert_eq!(drained[0].role, Role::Root);
+        assert_eq!(drained[0].pinned, tool);
+        assert!(drained[0].platform.is_none());
+        assert!(!drained[0].store_hit);
+    }
+
+    /// Two leaders failing one digest give one record, the same one whichever finished first, with
+    /// the strongest role.
+    #[test]
+    fn failures_of_one_digest_merge_deterministically() {
+        let tool = pinned("acme/tool", None, "a");
+        let message = |first: (Role, &str), second: (Role, &str)| {
+            let log = ActivityLog::new();
+            log.record_failure(&tool, first.0, Action::Pulled, failure(first.1));
+            log.record_failure(&tool, second.0, Action::Pulled, failure(second.1));
+            let drained = log.drain();
+            assert_eq!(drained.len(), 1);
+            assert_eq!(drained[0].role, Role::Root);
+            let ActivityOutcome::Failure(error) = &drained[0].outcome else {
+                panic!("expected a failure");
+            };
+            error.to_string()
+        };
+
+        let one = message((Role::Dependency, "b"), (Role::Root, "a"));
+        let other = message((Role::Root, "a"), (Role::Dependency, "b"));
+
+        assert_eq!(one, "a");
+        assert_eq!(other, "a");
     }
 }

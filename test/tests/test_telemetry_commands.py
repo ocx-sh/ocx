@@ -12,15 +12,16 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
-from src.helpers import make_package
+from src.helpers import make_package, resolved_metadata_path
 from src.otlp_fixture import OtlpCollector
-from src.runner import OcxRunner, PackageInfo
+from src.runner import OcxRunner, PackageInfo, current_platform
 from src.telemetry_helpers import armed
 
 pytestmark = pytest.mark.command("install", "exec", "status")
@@ -142,3 +143,35 @@ def test_a_failure_after_arming_still_exports_the_failed_command(
     ]
     assert record["process.exit.code"] == EXIT_USAGE
     assert record["error.type"] == slug
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the child is the POSIX `true` command")
+@pytest.mark.parametrize("keep", [True, False], ids=["keep", "bare"])
+def test_package_test_sends_unless_it_execs_the_child(
+    ocx: OcxRunner,
+    unique_repo: str,
+    tmp_path: Path,
+    otlp_collector: OtlpCollector,
+    keep: bool,
+) -> None:
+    """`--keep` execs the child, so no record can follow it; the bare run returns and sends one."""
+    plat = current_platform()
+    content = tmp_path / "content"
+    (content / "bin").mkdir(parents=True)
+    metadata = tmp_path / "metadata.json"
+    metadata.write_text(json.dumps({"type": "bundle", "version": 1, "env": []}))
+    bundle = tmp_path / "bundle.tar.xz"
+    ocx.plain("package", "create", "-m", str(metadata), "-o", str(bundle), "-p", plat, str(content))
+    env = armed(otlp_collector)
+
+    result = _in(
+        ocx,
+        tmp_path,
+        env,
+        "package", "test", "-p", plat, "-m", str(resolved_metadata_path(bundle)),
+        "-i", f"{unique_repo}:1.0.0", *(["--keep"] if keep else []),
+        str(bundle), "--", "true",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert len(otlp_collector.log_posts) == (0 if keep else 1), otlp_collector.requests

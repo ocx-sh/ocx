@@ -1,0 +1,9 @@
+receivers:
+  otlp: {}
+processors:
+  attributes:
+    actions:
+      - key: gen_ai.input.messages
+        action: delete
+exporters:
+  debug: {}

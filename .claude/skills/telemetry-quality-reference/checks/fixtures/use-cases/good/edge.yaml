@@ -1,0 +1,3 @@
+exporters:
+  loadbalancing:
+    routing_key: traceID

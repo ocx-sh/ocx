@@ -1,0 +1,18 @@
+# The Collector that writes the files the recipes read (TEL-QRY-02, TEL-QRY-04). gen.py writes the same
+# shape directly, so the golden run needs no Collector. Loopback only; ports above 30000 avoid a sibling Collector.
+receivers:
+  otlp:
+    protocols:
+      http: {endpoint: 127.0.0.1:38318}
+      grpc: {endpoint: 127.0.0.1:38317}
+exporters:
+  # One JSON line per batch. rotation.max_megabytes stays at 64 or below wherever the DuckDB otlp
+  # extension reads (it refuses files above 100 MB). The exporter is Alpha as of 2026-12: re-run the recipes on every upgrade.
+  file/traces: {path: /data/traces.jsonl, rotation: {max_megabytes: 64}}
+  file/logs: {path: /data/logs.jsonl, rotation: {max_megabytes: 64}}
+  file/metrics: {path: /data/metrics.jsonl, rotation: {max_megabytes: 64}}
+service:
+  pipelines:
+    traces: {receivers: [otlp], exporters: [file/traces]}
+    logs: {receivers: [otlp], exporters: [file/logs]}
+    metrics: {receivers: [otlp], exporters: [file/metrics]}

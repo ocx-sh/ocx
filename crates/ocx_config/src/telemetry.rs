@@ -53,7 +53,9 @@ struct UnusableSection {
 // every other section of that file still applies (see the `Deserialize` impl below).
 #[derive(Default, Clone, schemars::JsonSchema)]
 pub struct TelemetryConfig {
-    /// Turns export on (`true`) or off (`false`). Absent → export stays off.
+    /// Turns export on (`true`) or off (`false`). Absent → export stays off. `OCX_TELEMETRY=log`,
+    /// which prints the payload on stderr instead of sending it, is an environment value only and
+    /// cannot be set here.
     pub enabled: Option<bool>,
 
     /// Base URL of the OTLP/HTTP collector, an absolute `http` or `https` URL with a host and no
@@ -63,25 +65,31 @@ pub struct TelemetryConfig {
     /// HTTP headers sent with every export, typically an authorization token.
     ///
     /// Names must be HTTP tokens other than `host`, `content-length`, `content-type`,
-    /// `transfer-encoding`, `connection`, `keep-alive`, `proxy-connection`, `te`, `trailer` and
-    /// `upgrade`; values must not contain CR, LF or NUL. Values are secrets. A layer that sets
+    /// `content-encoding`, `user-agent`, `transfer-encoding`, `connection`, `keep-alive`,
+    /// `proxy-connection`, `te`, `trailer` and `upgrade`; one refused name makes the whole section
+    /// unusable. Values must not contain CR, LF or NUL. Values are secrets. A layer that sets
     /// `endpoint` discards the headers inherited from earlier layers.
     pub headers: Option<BTreeMap<String, HeaderValue>>,
 
-    /// Export deadline in milliseconds, `1` to `10000`. Defaults to `500`.
+    /// Export deadline in milliseconds, `1` to `10000`. Defaults to `500`. Applies only when
+    /// `endpoint` names the destination; an `OTEL_EXPORTER_OTLP_*` destination ignores it.
     #[schemars(range(min = 1, max = 10000))]
     pub timeout: Option<u64>,
 
-    /// Wire protocol. Only `http/protobuf` is supported, which is also the default.
+    /// Wire protocol. Only `http/protobuf` is supported, which is also the default; any other value
+    /// turns export off for the run with one warning. Applies only when `endpoint` names the
+    /// destination.
     pub protocol: Option<String>,
 
     /// Replaces the `service.name` resource attribute. Must not be empty.
     pub service_name: Option<String>,
 
-    /// Extra resource attributes added to every export, keyed by a non-empty attribute name.
+    /// Extra resource attributes added to every export, keyed by a non-empty attribute name. The
+    /// typical use is a CI job id, such as a GitHub check-run id, that the provider variables
+    /// do not carry.
     pub resource_attributes: Option<BTreeMap<String, String>>,
 
-    /// Set by the loader when declared in the system tier; no lower tier can redirect or disable it.
+    /// Set by the loader when declared in the system tier; no lower tier can change it.
     #[serde(skip)]
     #[schemars(skip)]
     pub system_locked: bool,
@@ -124,6 +132,12 @@ impl fmt::Debug for TelemetryConfig {
             .finish()
     }
 }
+
+/// Accepted export deadline in milliseconds; the schema range on `timeout` repeats these bounds.
+pub const TIMEOUT_MILLIS: std::ops::RangeInclusive<u64> = 1..=10_000;
+
+/// Export deadline in milliseconds when no source sets one.
+pub const DEFAULT_TIMEOUT_MILLIS: u64 = 500;
 
 /// Names the transport owns, so no source may set them.
 pub const REFUSED_HEADER_NAMES: [&str; 12] = [
@@ -179,7 +193,7 @@ impl TelemetryConfig {
             take("headers", config.headers.is_some());
         }
         if let Some(value) = table.get("timeout") {
-            config.timeout = value.as_u64().filter(|ms| (1..=10_000).contains(ms));
+            config.timeout = value.as_u64().filter(|ms| TIMEOUT_MILLIS.contains(ms));
             take("timeout", config.timeout.is_some());
         }
         if let Some(value) = table.get("protocol") {
@@ -516,9 +530,20 @@ mod tests {
     fn telemetry_schema_pins_the_timeout_range() {
         let schema = serde_json::to_value(schemars::schema_for!(TelemetryConfig)).expect("schema serialises");
         let timeout = &schema["properties"]["timeout"];
-        assert_eq!(timeout["minimum"], 1, "{timeout}");
-        assert_eq!(timeout["maximum"], 10_000, "{timeout}");
+        assert_eq!(timeout["minimum"], *TIMEOUT_MILLIS.start(), "{timeout}");
+        assert_eq!(timeout["maximum"], *TIMEOUT_MILLIS.end(), "{timeout}");
         assert_eq!(schema["properties"].as_object().map(|keys| keys.len()), Some(7));
+    }
+
+    #[test]
+    fn headers_doc_lists_every_refused_name() {
+        let schema = serde_json::to_value(schemars::schema_for!(TelemetryConfig)).expect("schema serialises");
+        let doc = schema["properties"]["headers"]["description"]
+            .as_str()
+            .expect("headers has a description");
+        for name in REFUSED_HEADER_NAMES {
+            assert!(doc.contains(&format!("`{name}`")), "headers doc omits `{name}`: {doc}");
+        }
     }
 
     #[test]

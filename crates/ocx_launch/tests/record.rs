@@ -18,7 +18,7 @@ fn cmake_example() -> String {
             r#"{{"kind":"direct","schema_version":1,"#,
             r#""platform":{{"architecture":"amd64","os":"linux","os.features":["libc.glibc"]}},"#,
             r#""self":"l/cmake","command":"cmake","args":[],"#,
-            r#""unset":["OCX_ANNOUNCE_GIT_TOKEN","OCX_BINARY_PIN","OCX_IDENTITY_TOKEN","OCX_KEY_PASSWORD","OCX_SIGNING_KEY","OCX_TELEMETRY_HEADERS","__OCX_ENV_STATE"],"#,
+            r#""unset":["__OCX_ENV_PWD","__OCX_ENV_STATE","__OCX_ENV_STOOD_DOWN"],"#,
             r#""packages":[{{"identifier":"{id}","content_dir":"p/1f2e3d4c5b6a7988/c","dependencies":[]}}],"#,
             r#""env":[{{"key":"PATH","kind":"path","package":"{id}","value":"${{installPath}}/bin"}},"#,
             r#"{{"key":"CMAKE_ROOT","kind":"constant","package":"{id}","value":"${{installPath}}/share/cmake-3.31"}}],"#,

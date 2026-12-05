@@ -1,0 +1,8 @@
+groups:
+  - name: neg
+    rules:
+      - alert: NaiveStale
+        expr: time() - example_job_last_success_timestamp_seconds > 26*3600
+        for: 5m
+      - record: bad_name
+        expr: rate(cicd_pipeline_run_duration_seconds_count[1m]) > 1

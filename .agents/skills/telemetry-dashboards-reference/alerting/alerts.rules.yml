@@ -1,0 +1,64 @@
+groups:
+  - name: telemetry-ci-batch
+    rules:
+      - alert: BatchJobStale
+        expr: job:last_success_age:seconds{job="nightly-export"} > 26 * 3600
+        labels: {severity: ticket, use_case: batch}
+        annotations:
+          summary: "{{ $labels.job }} has not succeeded for {{ $value | humanizeDuration }}"
+          runbook_question: "Did the job run at all (scheduler), run and fail (logs), or run and not report (telemetry)?"
+      - alert: BatchJobStaleFrequent
+        expr: job:last_success_age:seconds{job="hourly-refresh"} > 2 * 3600
+        labels: {severity: ticket, use_case: batch}
+        annotations:
+          summary: "{{ $labels.job }} has not succeeded for {{ $value | humanizeDuration }}"
+          runbook_question: "Did the job run at all (scheduler), run and fail (logs), or run and not report (telemetry)?"
+      - alert: CiPipelineSilent
+        expr: absent_over_time(cicd_pipeline_run_duration_seconds_count{cicd_pipeline_name="build"}[24h])
+        labels: {severity: ticket, use_case: ci}
+        annotations:
+          summary: "No run of pipeline build reported in 24 h"
+          runbook_question: "Is CI idle (no commits), broken (runner down), or is the exporter silent?"
+      # Burn rate of a 95% success objective with a minimum-volume guard, so one failed run at low traffic cannot fire it.
+      - alert: CiPipelineFailureBurnFast
+        expr: |
+          ci:pipeline_failure:ratio_rate30m > 6 * 0.05
+          and ci:pipeline_failure:ratio_rate6h > 6 * 0.05
+          and ci:pipeline_runs:increase6h >= 20
+        labels: {severity: ticket, use_case: ci}
+        annotations:
+          summary: "Pipeline {{ $labels.cicd_pipeline_name }} fails more than 30% of runs (6x budget burn)"
+          runbook_question: "Which change or runner started the failures, and is it one error.type?"
+      - alert: CiPipelineDurationRegression
+        expr: |
+          histogram_quantile(0.9, sum by (le, cicd_pipeline_name) (rate(cicd_pipeline_run_duration_seconds_bucket{cicd_pipeline_result="success"}[6h])))
+          > 1.5 *
+          histogram_quantile(0.9, sum by (le, cicd_pipeline_name) (rate(cicd_pipeline_run_duration_seconds_bucket{cicd_pipeline_result="success"}[7d])))
+        labels: {severity: ticket, use_case: ci}
+        annotations:
+          summary: "Pipeline {{ $labels.cicd_pipeline_name }} p90 duration is 1.5x its 7-day p90"
+          runbook_question: "Which step grew, and did the cache hit ratio drop?"
+  - name: telemetry-cli-build
+    rules:
+      - alert: CliErrorRatioHigh
+        expr: cli:command_error:ratio_rate1h > 0.15 and cli:commands:increase1h >= 50
+        labels: {severity: ticket, use_case: cli}
+        annotations:
+          summary: "CLI version {{ $labels.service_version }} errors on {{ $value | humanizePercentage }} of runs"
+          runbook_question: "Which command fails, and did a release precede it?"
+      - alert: BuildCacheHitRatioLow
+        expr: build:cache_hit:ratio_rate1h < 0.5 and build:cache_requests:increase1h >= 500
+        labels: {severity: ticket, use_case: build}
+        annotations:
+          summary: "{{ $labels.example_build_tool }} cache hit ratio is {{ $value | humanizePercentage }}"
+          runbook_question: "Did the cache key change, the remote cache fill, or the toolchain bump?"
+  - name: telemetry-agent
+    rules:
+      - alert: AgentTokenSpendSpike
+        expr: |
+          sum(increase(gen_ai_client_inference_usage_output_tokens_total[1h]))
+          > 3 * sum(increase(gen_ai_client_inference_usage_output_tokens_total[1h] offset 1d))
+        labels: {severity: ticket, use_case: agent}
+        annotations:
+          summary: "Output tokens in the last hour are 3x the same hour yesterday"
+          runbook_question: "Which agent or tool loop is consuming tokens, and is it making progress?"

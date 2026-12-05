@@ -1,0 +1,212 @@
+{
+ "uid": "fixture-good",
+ "title": "fixture-neg-signal",
+ "schemaVersion": 41,
+ "templating": {
+  "list": [
+   {
+    "type": "datasource",
+    "name": "ds",
+    "label": "Data source",
+    "query": "prometheus"
+   },
+   {
+    "type": "query",
+    "name": "env",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "${ds}"
+    },
+    "query": {
+     "query": "label_values(x_count, env)"
+    }
+   }
+  ]
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "timeseries",
+   "title": "Span Ingest Rate",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(rate(otelcol_receiver_refused_spans_total[$__rate_interval])) or vector(0)",
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 2,
+   "type": "timeseries",
+   "title": "Span Export Rate",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(rate(otelcol_exporter_send_failed_spans_total[$__rate_interval])) or vector(0)",
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 3,
+   "type": "timeseries",
+   "title": "Failed spans",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(rate(otelcol_receiver_accepted_spans_total[$__rate_interval]))",
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 4,
+   "type": "timeseries",
+   "title": "Spans ingested",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(rate(otelcol_receiver_accepted_spans_total[$__rate_interval]))",
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 5,
+   "type": "timeseries",
+   "title": "Spans refused",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(rate(otelcol_receiver_refused_spans_total[$__rate_interval]))",
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 6,
+   "type": "timeseries",
+   "title": "Ingest failure ratio",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(rate(otelcol_receiver_refused_spans_total[$__rate_interval])) / sum(rate(otelcol_receiver_accepted_spans_total[$__rate_interval]))",
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 7,
+   "type": "timeseries",
+   "title": "Ingest and refusals",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(rate(otelcol_receiver_refused_spans_total[$__rate_interval]))",
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 8,
+   "type": "timeseries",
+   "title": "Export rate",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(rate(x_total{outcome=\"failed\"}[$__rate_interval]))",
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  }
+ ]
+}

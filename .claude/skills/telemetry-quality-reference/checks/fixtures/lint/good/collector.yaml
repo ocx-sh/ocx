@@ -1,0 +1,29 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+processors:
+  schema:
+    targets:
+      - https://opentelemetry.io/schemas/1.40.0
+    migration: true
+connectors:
+  spanmetrics:
+    histogram:
+      unit: s
+    aggregation_cardinality_limit: 500
+    resource_metrics_key_attributes:
+      - service.name
+    dimensions:
+      - name: outcome
+  count:
+    spans:
+      example.span.count:
+        attributes:
+          - key: outcome
+            default_value: unknown
+exporters:
+  otlp/weaver:
+    endpoint: weaver:4317
+    compression: none

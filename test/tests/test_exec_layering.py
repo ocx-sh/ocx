@@ -21,6 +21,7 @@ import pytest
 
 from src.helpers import make_package, make_package_with_entrypoints
 from src.runner import OcxRunner
+from src.telemetry_helpers import armed
 
 pytestmark = pytest.mark.command("exec")
 
@@ -462,6 +463,44 @@ def test_clean_child_receives_none_of_the_callers_credential_variables(
         "control: the dump ran and saw the child's variables"
     )
     assert [name for name in credentials if name in seen] == []
+
+
+_TRACE_CONTEXT = {
+    "TRACEPARENT": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+    "TRACESTATE": "vendor=opaque",
+    "BAGGAGE": "userId=alice,tier=gold",
+    "OTEL_RESOURCE_ATTRIBUTES": "deployment.environment=ci,team=infra",
+}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason=_POSIX_ONLY)
+@pytest.mark.parametrize("arm", [False, True], ids=["unarmed", "armed"])
+@pytest.mark.parametrize("mode", ["layer", "isolate", "clean"])
+def test_trace_context_reaches_the_child_and_stops_at_clean(
+    ocx: OcxRunner, tmp_path: Path, otlp_collector, mode: str, arm: bool
+) -> None:
+    """A traced CI pipeline stays one trace through ``ocx exec``; ``--clean`` is the hermetic cut."""
+    project = _project(ocx, tmp_path / "a", "[tools]\n")
+    env = {**ocx.env, **_TRACE_CONTEXT}
+    if arm:
+        env.update(armed(otlp_collector))
+    flags = [] if mode == "layer" else [f"--{mode}"]
+
+    result = _run(ocx, project, "exec", *flags, "--", _env_tool(), env=env)
+
+    assert result.returncode == 0, result.stderr
+    seen = _dump(result.stdout)
+    assert seen.get("OCX_BINARY_PIN") or mode != "clean", "control: the dump ran"
+    got = {key: seen.get(key) for key in _TRACE_CONTEXT}
+    want = {
+        key: None if mode == "clean" else value for key, value in _TRACE_CONTEXT.items()
+    }
+    assert got == want
+    if arm and mode != "clean":
+        injected = {*_TRACE_CONTEXT, *armed(otlp_collector)}
+        assert not [k for k in seen if k.startswith("OTEL_") and k not in injected], (
+            "arming adds no variable of its own"
+        )
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason=_POSIX_ONLY)
