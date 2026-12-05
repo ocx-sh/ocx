@@ -93,7 +93,7 @@ The realistic first consumer of a record is a policy check over raw JSON, not an
 
 Install Conftest from its site first. The `approved` set below is a placeholder: you supply your own approved digests, for example from a lock file or a release manifest.
 
-```rego
+```rego title="approved.rego"
 package ocx.records
 
 # Fail the invocation record if any package is not on the approved list.

@@ -104,7 +104,7 @@ OCX resolves the trust root through [six rungs](../explanation/signing.mdx#trust
 
 This is the one that scales. OCX reads `[sigstore.*]` tables from the operator `config.toml` tiers, and the [`[managed]`][config-managed] tier makes one published `config.toml` the fleet's configuration. Put the trusted root in the payload:
 
-```toml
+```toml title="config.toml"
 # the config.toml you publish
 [sigstore."fulcio.corp.example"]
 trusted_root = "trusted_root.json"   # path, relative to THIS file
@@ -140,8 +140,7 @@ Rotation from there is [`ocx config update`][cmd-config-update] against a new di
 
 If you already own the machine image or run a configuration-management tool, the system-tier config is the shortest path. It is also the **strongest** one. A `[sigstore."<host>"]` table declared in the system tier is locked, and no user, home, or managed tier can replace it.
 
-```toml
-# /etc/ocx/config.toml
+```toml title="/etc/ocx/config.toml"
 [sigstore."fulcio.corp.example"]
 trusted_root = "sigstore/trusted-root.json"   # relative to /etc/ocx/
 ```
@@ -202,7 +201,7 @@ Each issuer is one entry in Fulcio's `config.yaml`. The `type` selects how Fulci
 
 <TabItem label={"GitHub.com Actions"}>
 
-```yaml
+```yaml title="config.yaml"
 # GitHub.com Actions
 oidc-issuers:
   https://token.actions.githubusercontent.com:
@@ -215,7 +214,7 @@ oidc-issuers:
 
 <TabItem label={"GitHub Enterprise Server"}>
 
-```yaml
+```yaml title="config.yaml"
 # GitHub Enterprise Server: read the exact issuer URL off a real token (below)
 oidc-issuers:
   https://ghe.corp.example/_services/token:
@@ -228,7 +227,7 @@ oidc-issuers:
 
 <TabItem label={"GitLab self-managed"}>
 
-```yaml
+```yaml title="config.yaml"
 # GitLab self-managed
 oidc-issuers:
   https://gitlab.corp.example:
@@ -268,8 +267,8 @@ ocx package sign -p linux/amd64 \
 
 **GitHub Actions** (either github.com or GHES, where only the host differs). The identity is the workflow file at a ref, not a person:
 
-```toml
-# $OCX_HOME/config.toml, or the config.toml you publish to the fleet
+```toml title="$OCX_HOME/config.toml"
+# or the config.toml you publish to the fleet
 [[trust.policy]]
 scope = "registry.corp.example/acme"
 
@@ -281,7 +280,7 @@ signers = [
 
 Pinning an exact tag ref means every release needs a policy edit. The usual shape is a regexp over the ref, with the workflow path fixed:
 
-```toml
+```toml title="config.toml"
 [[trust.policy]]
 scope = "registry.corp.example/acme"
 
@@ -297,7 +296,7 @@ signers = [
 
 **GitLab self-managed.** The identity is the CI config file at a ref. Note GitLab's doubled slash between project path and config path:
 
-```toml
+```toml title="config.toml"
 [[trust.policy]]
 scope = "registry.corp.example/acme"
 
@@ -313,7 +312,7 @@ signers = [
 
 **Generic OIDC.** A human or a service account, identified by email:
 
-```toml
+```toml title="config.toml"
 [[trust.policy]]
 scope = "registry.corp.example/acme"
 
@@ -337,7 +336,7 @@ Once a policy covers a package, or its root document lists publishers, OCX also 
 
 A regexp that matches more than you meant is not a slightly loose config. It is a grant.
 
-```toml
+```toml title="config.toml"
 # Every project on the instance. Anyone who can create one can sign your packages.
 { kind = "keyless", sigstore = "fulcio.corp.example", identity_regexp = "https://gitlab\\.corp\\.example/.*", oidc_issuer = "..." }
 ```

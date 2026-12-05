@@ -19,7 +19,7 @@ Compared with running the commands by hand, the pipeline batches `--cascade` res
 
 A minimal spec that wraps one upstream project:
 
-```yaml
+```yaml title="mirror.yml"
 name: mytool
 target:
   registry: ocx.sh
@@ -61,7 +61,7 @@ ocx-mirror package sync mirror.yml --latest
 
 `cascade` defaults to `true`. Set `cascade: false` only for repositories that must not advance rolling tags. This excerpt of the [`astral-sh/uv` mirror spec][uv-mirror] adds a multi-platform asset matrix, version-range filtering and per-platform metadata overrides:
 
-```yaml
+```yaml title="mirror.yml"
 name: uv
 target:
   registry: ghcr.io
@@ -113,7 +113,7 @@ The `github_release` source type reads the release feed, downloads the assets th
 
 The platform regex matrix is the part publishers re-derive most often. This excerpt of the [uv mirror spec][uv-mirror] gives the glibc build and the static musl build of one release their own platform keys:
 
-```yaml
+```yaml title="mirror.yml"
 "linux/amd64+libc.glibc":
   - "^uv-x86_64-unknown-linux-gnu\\.tar\\.gz$"
 linux/amd64:

@@ -56,7 +56,7 @@ There is deliberately no `--modify-path` flag. The opt-out fails safe toward tou
 
 The key gates the managed block in your profiles and the session `PATH` registration. It does not gate the env files (`$OCX_HOME/env.*`), which are written regardless. It merges scalar-wins-if-set across tiers: the nearest tier that sets it wins, in either direction. A [managed][config-managed] tier therefore overrides your own `$OCX_HOME/config.toml`.
 
-```toml
+```toml title="config.toml"
 [shell]
 modify_path = false
 ```
@@ -77,7 +77,7 @@ Absence and an empty list are different answers. An unset key re-detects the pro
 
 Passing either flag writes the key, so the choice applies to every later `ocx self setup` run, not only the one that typed the flag. `--no-profile` does not suppress the env files or the session `PATH` registration. Only `modify_path = false` (or `--no-modify-path`) does that. Tiers merge list-wins-if-set: the nearest tier that sets `profiles` replaces the whole list, a managed tier included. A tier that leaves the key unset never clears a list a lower tier set.
 
-```toml
+```toml title="config.toml"
 [shell]
 profiles = ["/home/alice/.bashrc", "/home/alice/.zshrc"]
 ```

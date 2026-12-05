@@ -97,8 +97,7 @@ See [Serve an index][serve-an-index-servable] for why it matters whether this fi
 
 A **derived** source is any plain OCI registry, such as `ghcr.io`, `docker.io` or a private one. It has no site to copy, so OCX writes the root document itself, in the same grammar:
 
-```json
-// $OCX_HOME/index/ghcr.io/p/ocx-contrib/nodejs/node.json
+```json title="$OCX_HOME/index/ghcr.io/p/ocx-contrib/nodejs/node.json"
 {
   "repository": "oci://ghcr.io/ocx-contrib/nodejs/node",
   "tags": {

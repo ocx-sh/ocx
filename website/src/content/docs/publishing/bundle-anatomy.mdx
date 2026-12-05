@@ -123,7 +123,7 @@ The pattern is `<name>-<tag>-<os>-<arch>.tar.xz`, where `<name>` is the last seg
 
 When you repackage an upstream archive, [`strip_components`][strip-components] mirrors [`tar --strip-components`][gnu-tar-strip]. Declare it in `metadata.json` and OCX removes that many leading path segments while extracting each layer. A value of `1` collapses `node-v24.21.0-linux-x64/bin/node` to `bin/node`. The default is `0`. The [metadata reference][strip-components] lists every constraint.
 
-```json
+```json title="metadata.json"
 {
   "type": "bundle",
   "version": 1,

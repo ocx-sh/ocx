@@ -17,27 +17,15 @@ A published configuration is a `config.v2` document that can name other document
 
 The operator publishes with [`ocx config push`][cmd-config-push]. This needs push access to the registry that hosts the documents. Start with the organization layer, which holds what every host shares:
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/config-v2-org.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/config-v2-org.sh\{toml title="org.toml"\}
 
 A unit layer names the organization layer in `extends` and adds its own settings. Here it adds a rule source, which [Patch packages](./patch-packages.mdx) explains. Publish the rule set it names before a host refreshes. `ocx config update` only warns about a missing rule set, so the refresh succeeds. Patching from it starts once the rule set exists and `ocx patch sync` has run. [Maintain patch companions](../publishing/maintain-patches.mdx) shows how to publish it:
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/config-v2-unit.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/config-v2-unit.sh\{toml title="unit-payments.toml"\}
 
 The environment layer is the one a host adopts. It names the unit layer and describes the machines below it with [facts][guide-facts]:
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/config-v2-leaf.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/config-v2-leaf.sh\{toml title="leaf-ber.toml"\}
 
 Push each file with `--cascade`, bases first. The tag in `-i` must be a version:
 

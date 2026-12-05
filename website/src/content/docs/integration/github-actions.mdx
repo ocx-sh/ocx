@@ -38,7 +38,7 @@ The turnkey path is the [`ocx-sh/setup-ocx`][setup-ocx] action. In project mode 
 
 The example needs `ocx.toml` and `ocx.lock` committed to the repository, with `nodejs/node` and `shellcheck` declared as tools. The [Pin a toolchain][guide-first-project] walkthrough creates both files.
 
-```yaml
+```yaml title=".github/workflows/ci.yml"
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -65,7 +65,7 @@ git ls-remote https://github.com/ocx-sh/setup-ocx 'refs/tags/v1*'
 
 The line below pins `v1.4.0`, the release current when this page was written.
 
-```yaml
+```yaml title=".github/workflows/ci.yml"
       - uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
 ```
 
@@ -76,7 +76,7 @@ To avoid the [`setup-ocx`][setup-ocx] action, install OCX with the [POSIX instal
 
 For a reproducible runner, install a pinned version. The [version-pinned installer URL][p-l-ocxx-install-bare-binary-pin] and [`ocx self setup <tag>`][p-ted-install-ocxx-manual-pinned] both give every run the same build.
 
-```yaml
+```yaml title=".github/workflows/ci.yml"
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -101,7 +101,7 @@ jobs:
 
 Individual OCI packages have no `ocx.lock` to pull. Install OCX with the action (install only) or the [POSIX installer][setup-ocx-sh], then resolve each package with `ocx package env`:
 
-```yaml
+```yaml title=".github/workflows/ci.yml"
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -178,7 +178,7 @@ A step's environment does not survive to the next step. Exporting `PATH` in one 
 
 [`ocx env --ci=github`](#ci-github-actions) solves this. When you want only the launcher directory on `PATH`, append it to `$GITHUB_PATH` yourself. This recipe needs `jq` on the runner, and `ocx` on `PATH` from an earlier install or [`setup-ocx`][setup-ocx] step. Render first, then append:
 
-```yaml
+```yaml title=".github/workflows/ci.yml"
 - run: ocx pull
 - run: ocx --format json shell state | jq -r .toolchain_bin >> "$GITHUB_PATH"
 - run: node --version        # a later step: the toolchain is on PATH

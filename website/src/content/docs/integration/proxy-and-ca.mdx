@@ -80,7 +80,7 @@ The guard skips the DNS pre-flight, because there is nothing local to resolve. I
 
 Set one of the two keys at the root of a `config.toml`, outside every section, beside `toolchain_dir`:
 
-```toml
+```toml title="config.toml"
 extra_ca_certs = "corp-ca.pem"    # path, relative to THIS config file
 ```
 
@@ -206,7 +206,7 @@ The PowerShell installer has no equivalent option. [Install OCX][install-ocx] de
 
 Both files below are `config.toml`. Only their lifecycle differs, the same split `toolchain_dir` uses. The payload is what the operator publishes with [`ocx config push`][cmd-config-push]:
 
-```toml
+```toml title="config.toml"
 extra_ca_certs = "corp-ca.pem"
 
 [mirrors]
@@ -215,7 +215,7 @@ extra_ca_certs = "corp-ca.pem"
 
 The seed on each host, in `$OCX_HOME/config.toml`, points at it through the [`[managed]`][config-managed] tier:
 
-```toml
+```toml title="$OCX_HOME/config.toml"
 [managed]
 source   = "internal.company.com/ocx-config:user"
 required = true

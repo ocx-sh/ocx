@@ -94,11 +94,7 @@ Add `--self` to trace the private surface instead, the one the base's own launch
 
 An administrator names rule sources in a `config.toml` tier, or in a published configuration document. The [configuration guide](./configure-ocx.mdx#configuration-files) lists every path.
 
-<ShellSession>
-
-\<\<\< @/_scripts/patch-rules/config-sources.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/patch-rules/config-sources.sh\{toml title="config.toml"\}
 
 `sources` is an ordered list of rule-set references. Sources append across tiers and configuration layers, one entry per repository, and a nearer reference to a repository replaces the earlier one. A source named by the system tier is locked: no other tier removes it.
 
@@ -129,11 +125,7 @@ A companion variable reaches your tools only when its `visibility` is `public` o
 
 A rule set holds ordered rules. Each rule names the companions to apply, and the matchers that decide when. The operator writes the rules, as [Maintain patch companions][maintain-patches] shows, and you read them through `ocx patch why`. This rule gives every Temurin JDK on the 17 version line, and 21 through 24, a CA bundle, except on lab hosts. The `present` matcher keeps hosts with no `site` fact out:
 
-<ShellSession>
-
-\<\<\< @/_scripts/patch-rules/temurin-cacerts.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/patch-rules/temurin-cacerts.sh\{toml title="rules.toml"\}
 
 Every `when` matcher must hold. Any `unless` hit removes the package from the rule. A matcher reads one field of the package:
 
@@ -168,11 +160,7 @@ A bound denotes its whole version line. `>=17` admits `17.0.0-rc1`, and `<17` ex
 
 A package published before OCX wrote default annotations has no version annotation. An `unless` matcher on a missing value never hits, so the companion would apply to it. Pair the matcher with a `present` guard in `when`:
 
-<ShellSession>
-
-\<\<\< @/_scripts/patch-rules/present-guard.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/patch-rules/present-guard.sh\{toml title="rules.toml"\}
 
 `ocx patch push` warns about an `unless` matcher with no `present` guard on the same field.
 
@@ -198,7 +186,7 @@ A rule source named by the system tier is locked. User files, `OCX_PATCHES` and 
 
 A project can opt a base package out of the patches. Add `no-patches = true` to the package's entry in the project's `ocx.toml`:
 
-```toml
+```toml title="ocx.toml"
 [package."ocx.sh/astral-sh/python-build-standalone:3.14"]
 no-patches = true
 ```

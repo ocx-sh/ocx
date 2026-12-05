@@ -26,7 +26,7 @@ See [Entry points][in-depth-entry-points] for how launchers are generated, reach
 | `command` | string | No | Dispatch target resolved on the composed `PATH` when it differs from the invocable name. Same slug rule and 64-byte limit as the key. Not interpolated, so it must be a plain slug and not a path. |
 | `args` | array of strings | No | Fixed leading arguments prepended before user-supplied arguments at dispatch. Each element is one argv token with no shell word-splitting. `${self.installPath}` and its alias `${installPath}` (with the `:native` / `:posix` modifier) are interpolated per element; `${deps.*}` and `${self.env.*}` are rejected at publish time with `DisallowedToken`. Omitted and `[]` are wire-identical. |
 
-```json
+```json title="metadata.json"
 {
   "entrypoints": {
     "acme-tool": {},
@@ -51,7 +51,7 @@ The optional `binaries` array lists bare executable names the package exposes on
 - Launchers: a generated entry-point launcher name never appears in it
 - Same name in both: `binaries` and `entrypoints` may both name `acme-tool`, because the launcher directory is prepended ahead of `bin/` on the composed `PATH`. The launcher, not the raw binary, resolves
 
-```json
+```json title="metadata.json"
 {
   "$schema": "https://ocx.sh/schemas/metadata/v1.json",
   "type": "bundle",
@@ -83,7 +83,7 @@ A name is eligible only if it is reachable through a `${self.installPath}`- or `
 
 The two wire states carry different meaning, so a consumer reading `metadata.json` directly can tell "nobody declared this yet" from "the publisher asserts zero executables".
 
-```json
+```json title="metadata.json"
 { "type": "bundle", "version": 1, "binaries": [] }
 ```
 

@@ -14,7 +14,7 @@ The two keys are read by both toolchains: a project's own `ocx.toml` decides for
 
 A shell that recomposes a whole toolchain environment on every prompt is doing work you may not want it to do. Reasons include a large toolchain, a slow filesystem, or a preference for a `PATH` that does not change under you. `activate` decides how a rendered toolchain reaches a shell at all.
 
-```toml
+```toml title="ocx.toml"
 activate = "bin"
 ```
 
@@ -66,7 +66,7 @@ Under `bin` and `none` it does not, and the trampoline directory it always prepe
 
 A rendered toolchain carries `links/<group>/<entry>` links pointing at package roots, and a composed environment can name either those links or the digest paths directly. `pinned` chooses.
 
-```toml
+```toml title="ocx.toml"
 pinned = true
 ```
 
@@ -154,8 +154,7 @@ For both, an empty value reads as unset, and an unparseable one warns and falls 
 
 The ladder is resolved per toolchain, over that toolchain's own file: a global `activate = "bin"` never reaches a project, and a project's never reaches the global toolchain.
 
-```toml
-# <project>/ocx.toml
+```toml title="ocx.toml"
 pinned = true
 
 [tools]

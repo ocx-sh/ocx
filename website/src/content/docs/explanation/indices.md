@@ -90,7 +90,7 @@ This produces a two-level pin on *version choice*, not on `ocx.lock`. A devconta
 Users get the updated binary with no config changes.
 
 :::tip[GitHub Action with a shipped copy]
-```yaml
+```yaml title=".github/workflows/ci.yml"
 - uses: acme/setup-node@v2.1.0   # pins action → pins index → pins binary
   with:
     version: "24"                         # human-readable tag, no platform conditions

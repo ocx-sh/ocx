@@ -11,7 +11,7 @@ The `integrations` field of [`metadata.json`](./index.md#format) carries vendor-
 
 - Propagation: the whole map is carried through the dependency graph without interpreting, validating or merging it
 
-```json
+```json title="metadata.json"
 {
   "$schema": "https://ocx.sh/schemas/metadata/v1.json",
   "type": "bundle",
@@ -71,7 +71,7 @@ A payload gets the same interpolation engine as [`env`](./env.md#env) values, re
 - Read-only paths ([`pull`][cmd-package-pull], [`install`][cmd-package-install], [`inspect`][cmd-package-inspect]) echo an unrecognised token verbatim instead of refusing it.
 - Resolved for a package at `/home/u/.ocx/packages/.../content`: `toolPath` becomes `/home/u/.ocx/packages/.../content/bin/tool`, `literalToken` becomes `${self.installPath}`, and `editorVariable` becomes `${workspaceFolder}/config`. A bare `"${workspaceFolder}/config"` is refused at exit 65.
 
-```json
+```json title="metadata.json"
 {
   "integrations": {
     "com.example": {

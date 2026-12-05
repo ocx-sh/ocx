@@ -46,7 +46,7 @@ ocx lock --check  # exit 0 when current, 65 when stale, 78 when the lock is miss
 :::caution[Commit your `ocx.lock`]
 Without it, every contributor and CI runner re-resolves advisory tags against whatever the registry surfaces on the day. To keep merge conflicts manageable on busy projects, add a [`.gitattributes`][gitattributes] entry that lets `git` union sibling lock entries:
 
-```text
+```text title=".gitattributes"
 ocx.lock merge=union
 ```
 :::

@@ -11,7 +11,7 @@ A committed [`ocx.toml`][project-toml] plus its sibling [`ocx.lock`][project-loc
 
 `ocx.toml` lives at the root of a repository (or anywhere up the directory tree from `cwd`). It is a [TOML][toml] file with a single `[tools]` table mapping local binding names to fully-qualified [OCI identifiers][oci-identifier]:
 
-```toml
+```toml title="ocx.toml"
 [tools]
 node     = "ocx.sh/nodejs/node:24"
 ripgrep  = "ocx.sh/ripgrep/ripgrep:14"
@@ -44,7 +44,7 @@ The lock carries a `declaration_hash` over the canonicalized `ocx.toml` ([RFC 87
 
 `lock_version = 4` is the format this build writes — see [Platforms][reference-platforms] for the canonical grammar its keys use. A `[metadata]` header carries the format version, a `declaration_hash` over the canonicalized `ocx.toml`, and provenance (`generated_by`, `generated_at`). Each `[[tool]]` entry records the bare registry/repository coordinates (no tag, no digest) and `declared`, the full `ocx.toml` spelling it was resolved from. A `[tool.platforms]` table maps each platform the publisher ships to its platform manifest digest:
 
-```toml
+```toml title="ocx.lock"
 [metadata]
 lock_version = 4
 declaration_hash_version = 1
@@ -90,7 +90,7 @@ Tooling that reads `ocx.lock` should validate against the published schema at [`
 :::tip[Commit `ocx.lock` and tame merge conflicts]
 `ocx.lock` is what makes the project reproducible — without it, every contributor and CI runner re-resolves advisory tags against whatever the registry surfaces today. Commit it alongside `ocx.toml`. To keep merge conflicts manageable on busy projects, add a [`.gitattributes`][gitattributes] entry that lets `git` union sibling lock entries instead of choking on overlapping diff hunks:
 
-```text
+```text title=".gitattributes"
 ocx.lock merge=union
 ```
 
@@ -158,7 +158,7 @@ The rule above governs package-composed env — stage 2 of a longer pipeline. [P
 
 Worked example, continuing the `[tools]` / `[group.ci]` declaration from [Project groups][project-groups]:
 
-```toml
+```toml title="ocx.toml"
 [env]
 SOURCE_DATE_EPOCH = "0"
 

@@ -37,7 +37,7 @@ Set both and `--config` sits at the highest file-tier precedence. Every specifie
 
 Put the setting in a file of one of the tiers above, for example `$OCX_HOME/config.toml` (you create the file). This content makes `ghcr.io` the registry for bare package names, from the next command on:
 
-```toml
+```toml title="$OCX_HOME/config.toml"
 [registry]
 default = "ghcr.io"
 ```
@@ -56,11 +56,7 @@ Every key, its type and its default are in the [configuration reference][config-
 
 A fact is a named value that describes this machine, such as its site or business unit. A patch rule can match on a fact, so one rule set serves hosts that differ. [Patch packages](./patch-packages.mdx) shows the rule side.
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/configure-facts.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/configure-facts.sh\{toml title="config.toml"\}
 
 A name matches `[a-z][a-z0-9_]{0,63}`. A value is a string of at most 1 KiB, and a host holds at most 256 facts. OCX drops an invalid entry with a warning.
 
@@ -70,11 +66,7 @@ Facts merge per key. A config layer that a fleet publishes can set a default, an
 
 `patches.sources` lists the rule sets a host applies, in order. Each entry is an OCI reference:
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/configure-sources.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/configure-sources.sh\{toml title="config.toml"\}
 
 The list appends across config layers and tiers, so a unit that adds its own source does not drop the organization's. One entry per repository counts, and the nearer reference replaces the farther one at the earlier position. A host holds at most 64 sources after the fold. A source leaves the list only when no layer names it. To switch off a rule's effect for some packages, write `unless` in the rule instead.
 
@@ -84,11 +76,7 @@ A `[patches] registry` line selects the version 1 descriptor format. [Which patc
 
 A fact or a rule source in `/etc/ocx/config.toml` is locked. No file above the system tier, and no config layer from a fleet, can remove or replace it. Use the system tier for what a machine admin guarantees, such as the site of a build host:
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/configure-system-lock.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/configure-system-lock.sh\{toml title="/etc/ocx/config.toml"\}
 
 [System locks][in-depth-locks] lists every section the system tier locks.
 

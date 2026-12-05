@@ -23,7 +23,7 @@ The mechanism is the [OCI `os.features` field][oci-image-index]. Mark each manif
 
 The [`ocx-mirror`][ocx-mirror] YAML config supports an object form for asset entries. It adds `os_features` and an optional `platform` override, and two entries can share the same `(os, arch)` pair when their `os_features` differ.
 
-```yaml
+```yaml title="mirror.yml"
 assets:
   # string form, no libc tag: matches every Linux host (static build)
   "darwin/arm64": mytool-.*-aarch64-apple-darwin\.tar\.zst
@@ -45,7 +45,7 @@ The YAML key (`linux/amd64-glibc`) is a free-form identifier. When it differs fr
 
 The published image index then carries the `os.features` array in each platform descriptor:
 
-```json
+```json title="platform descriptor"
 {
   "platform": {
     "architecture": "amd64",
@@ -78,7 +78,7 @@ The [containerd platform matcher][containerd-platforms], which [`docker`][docker
 
 Publish a statically linked binary with **no** `os_features` declaration. A musl-static build with no runtime libc dependency is the usual case.
 
-```yaml
+```yaml title="mirror.yml"
 "linux/amd64":
   pattern: mytool-{version}-x86_64-unknown-linux-musl-static.tar.zst
   # no os_features: matches every Linux host regardless of detected libc

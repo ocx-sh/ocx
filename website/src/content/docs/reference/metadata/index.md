@@ -26,7 +26,7 @@ The metadata file is a JSON object with a `type` discriminator. Only the `bundle
 
 A package with no environment variables and no extraction options.
 
-```json
+```json title="metadata.json"
 {
   "$schema": "https://ocx.sh/schemas/metadata/v1.json",
   "type": "bundle",
@@ -38,7 +38,7 @@ A package with no environment variables and no extraction options.
 
 A package, here `acme/mytool`, with environment variables, archive stripping, a dependency, declared executables and named entry points.
 
-```json
+```json title="metadata.json"
 {
   "$schema": "https://ocx.sh/schemas/metadata/v1.json",
   "type": "bundle",
@@ -120,7 +120,7 @@ OCX encodes the libc family requirement of a Linux binary in the `os.features` a
 | `libc.glibc` | Binary links [GNU libc (glibc)][glibc]. Requires glibc on the installing host. |
 | `libc.musl` | Binary links [musl libc][musl]. Requires musl on the installing host. |
 
-```json
+```json title="platform descriptor"
 {
   "platform": {
     "architecture": "amd64",

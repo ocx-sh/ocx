@@ -27,7 +27,7 @@ Every published dependency is pinned by [OCI digest][oci-digest], never a versio
 
 You do not write the digest by hand. In the sidecar you author, an identifier needs only an explicit registry:
 
-```json
+```json title="metadata.json"
 {
   "dependencies": [
     { "identifier": "ocx.sh/nodejs/node:24", "visibility": "public" }
@@ -47,7 +47,7 @@ ocx package create build -m metadata.json -o mytool-1.0.0.tar.xz -p linux/amd64 
 
 The rewritten sidecar then reads:
 
-```json
+```json title="mytool-1.0.0-metadata.json"
 {
   "dependencies": [
     { "identifier": "ocx.sh/nodejs/node:24@sha256:a1b2c3d4e5f6...", "visibility": "public" }
@@ -71,7 +71,7 @@ A package built with [`ocx package create --platform any`][cmd-package-create] c
 
 The placeholder `${deps.NAME.installPath}` takes `NAME` from the last path segment of the repository. Both `ocx.sh/nodejs/node` and `ghcr.io/myorg/node` become `node`, which collides when two dependencies share a final segment. The optional `name` field overrides the lookup key:
 
-```json
+```json title="metadata.json"
 {
   "dependencies": [
     { "identifier": "ghcr.io/myorg/node@sha256:...",   "name": "myorg_node" },

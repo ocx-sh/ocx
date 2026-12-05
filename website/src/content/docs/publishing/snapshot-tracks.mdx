@@ -191,7 +191,7 @@ Retry exit 75. Never retry exit 69 or 82.
 
 The container registry on gitlab.com did not accept an OCX package in a measured copy, so this recipe runs the pipeline on GitLab CI, keeps the index on GitLab, and pushes the packages to [GHCR][ghcr]. Any registry that takes OCX packages works the same way. See [issue 480][issue-480] for the GitLab registry.
 
-```yaml
+```yaml title=".gitlab-ci.yml"
 variables:
   PKG: ocx.acme.example/acme/tool
   REG: ghcr.io/acme/tool
@@ -255,7 +255,7 @@ The `environment` block ties the teardown to [GitLab's `on_stop`][gitlab-environ
 
 ### GitHub Actions \{#snapshot-tracks-ci-github\}
 
-```yaml
+```yaml title=".github/workflows/release.yml"
 on:
   pull_request: { types: [opened, synchronize, reopened, closed] }
   schedule: [{ cron: "17 3 * * *" }]

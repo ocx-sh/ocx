@@ -23,7 +23,7 @@ See [Dependencies][in-depth-dependencies] for the pin rules and [Declare depende
 | `name` | string | No | Short name used to reference this dependency in `${deps.NAME.installPath}` templates, instead of the repository basename. Must match `^[a-z0-9][a-z0-9_-]*$` and be at most 64 characters. |
 | `visibility` | string | No | Controls how the dependency's environment variables propagate. Default: `sealed`. See [Visibility](#dependencies-visibility). |
 
-```json
+```json title="metadata.json"
 {
   "$schema": "https://ocx.sh/schemas/metadata/v1.json",
   "type": "bundle",

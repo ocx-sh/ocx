@@ -16,7 +16,7 @@ Entry points close that gap. A publisher declares named launchers in [`metadata.
 
 Entry points live as a sibling object on the bundle metadata, keyed by the command name users will invoke. This is the `entrypoints` object of the [`pypa/pipx`][pipx] package:
 
-```json
+```json title="metadata.json"
 {
   "entrypoints": {
     "pipx": {
@@ -73,7 +73,7 @@ Short, common names (`ls`, `gcc`, `tar`) create more cross-package collisions th
 
 A launcher is a copy of one native program, so it behaves the same on every platform. It reads its record `<name>.launch`, a JSON object whose `kind` key is `package`:
 
-```json
+```json title="pipx.launch"
 {"kind":"package","schema_version":1,"package_root":"/home/alice/.ocx/packages/ocx.sh/sha256/ab/c123…"}
 ```
 
@@ -210,7 +210,7 @@ Installation flows that put OCX itself on `$PATH` must be in place *before* any 
 
 The metadata of the [`pypa/pipx`][pipx] package, which ships two launchers, `pipx` and `python`, is the publisher side. The published document also sets `PYTHONPATH`; it is cut here to the parts this page discusses, and it spells the install path with the alias `${installPath}`:
 
-```json
+```json title="metadata.json"
 {
   "type": "bundle",
   "version": 1,

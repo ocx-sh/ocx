@@ -16,8 +16,7 @@ A repository's contributors and CI runners need the same package versions, such 
 
 A committed `ocx.toml` plus its sibling `ocx.lock` does. The pair makes the packages a project needs a piece of source code. It is reviewable, mergeable, reproducible across machines and resolvable offline once the lock is fetched.
 
-```toml
-# ocx.toml
+```toml title="ocx.toml"
 [tools]
 node       = "ocx.sh/nodejs/node:24"
 shellcheck = "ocx.sh/shellcheck/shellcheck:0.11"
@@ -80,7 +79,7 @@ ocx add --group ci shfmt/shfmt:3.13   # also legal: coexists in [group.ci]
 
 A group binding written `{ from = "default" }` takes the `[tools]` entry of the same name, so the pin lives in one place:
 
-```toml
+```toml title="ocx.toml"
 [tools]
 uv = "ocx.sh/astral-sh/uv:0.12.5"
 
@@ -170,8 +169,8 @@ By default, `ocx pull` renders directly into the project. `<project>/.ocx/toolch
 
 [`toolchain_dir`][config-toolchain_dir] relocates every project's rendered tree under one root you choose, so nothing lands under the checkout at all:
 
-```toml
-# $OCX_HOME/config.toml, not ocx.toml: the project file rejects this key (exit 78)
+```toml title="$OCX_HOME/config.toml"
+# not ocx.toml: the project file rejects this key (exit 78)
 toolchain_dir = "~/.cache/ocx/toolchains"
 ```
 
@@ -187,7 +186,7 @@ Because it lives in `config.toml`, it also travels through the [`[managed]`][con
 
 On Windows, `'%LOCALAPPDATA%\ocx\toolchain'` therefore names a relative path whose first component is the literal text `%LOCALAPPDATA%`. It is refused. Spell the path out in a [TOML][toml] literal string, where single quotes keep the backslashes:
 
-```toml
+```toml title="ocx.toml"
 toolchain_dir = '~\AppData\Local\ocx\toolchains'
 ```
 
@@ -210,7 +209,7 @@ A refused value in a managed payload is still exit 78 and still reported as `con
 
 CI needs `shellcheck` and `shfmt`, a release pipeline needs `goreleaser`, and daily development needs neither. Named groups scope subsets so workstations do not download release tooling on first checkout:
 
-```toml
+```toml title="config.toml"
 [tools]
 node = "ocx.sh/nodejs/node:24"
 
@@ -231,7 +230,7 @@ The same binding name may appear in `[tools]` and any `[group.*.tools]` table, b
 
 Each named group is a table with exactly two optional sub-tables. `tools` is the same binding-name-to-identifier map as the top-level `[tools]`, and `env` is covered in [Environment variables][env-section]. A group with neither is a valid, empty group. A binding declared directly under `[group.<name>]` and not inside `tools` is a parse error (exit 78) that names the group and points at the fix. An unrecognized sub-table such as `[group.ci.tolos]` is rejected the same way:
 
-```
+```text
 error: group `ci` declares bindings directly
   --> ocx.toml
    |
@@ -252,7 +251,7 @@ Group names and binding names both become **path components** of the rendered [t
 
 Every `[group.<name>]` name, `[tools]` key and `[group.<name>.tools]` key must match `^[A-Za-z0-9][A-Za-z0-9._-]*$` and be at most 64 bytes. That is wider than an OCX slug by uppercase and `.`, because these names read like the binaries they bind, such as `MSBuild` or `python3.13`. A name that breaks either half is refused at parse (exit 78), and the message says which half:
 
-```
+```text
 error: [tools] name 'my tool' must match ^[A-Za-z0-9][A-Za-z0-9._-]*$ and be at most 64 bytes (the character set is wrong)
 ```
 
@@ -262,7 +261,7 @@ Two names are reserved, as **group names only**. `default` names the implicit to
 
 `[package."<id>"]` holds resolve-time settings for one package, keyed by the canonical `registry/repository[:tag]` string. Every field matches by canonical `registry/repository` with tag and digest stripped. An entry therefore follows every tag of that package, not just the one in the key.
 
-```toml
+```toml title="ocx.toml"
 [package."ocx.sh/nodejs/node:24"]
 no-patches  = true
 lazy-mode   = "always"
@@ -289,7 +288,7 @@ The ambient shell cannot carry them for a Windows caller or for any caller that 
 
 `[env]` declares project-wide constants, and `[group.<name>.env]` scopes them to a group the same way `[group.<name>.tools]` scopes bindings:
 
-```toml
+```toml title="ocx.toml"
 [env]
 SOURCE_DATE_EPOCH = "0"
 
@@ -307,7 +306,7 @@ Each entry is either a bare string or a table with an explicit `type`. A bare st
 | `path` | Prepends to the key (typically `PATH`). A relative `value` resolves against the project root, and an absolute one passes through unchanged |
 | `list` | Appends to the key, joined by `separator`, removing any earlier occurrence of the same contribution first |
 
-```toml
+```toml title="ocx.toml"
 [env]
 CI = "1"                                            # string, same as a constant
 JAVA_OPTS = { type = "constant", value = "-Xmx2g" }

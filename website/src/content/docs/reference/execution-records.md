@@ -9,7 +9,7 @@ The record OCX writes immediately before it starts a binary, and the `[records]`
 
 A record describes what OCX was about to run and not what happened, so it has no exit code and no duration. It is written on the code path that resolves the environment and finds the target executable, immediately before the child process starts.
 
-```json
+```json title="execution record"
 {
   "schemaVersion": "1",
   "kind": "sh.ocx.execution-record",
@@ -99,7 +99,7 @@ A record describes what OCX was about to run and not what happened, so it has no
 
 `resolution` records how the package closure was resolved. Optional fields follow one rule: state a fact, never assert its absence.
 
-```json
+```json title="execution record"
 {
   "resolution": {
     "mirrors": {
@@ -126,7 +126,7 @@ A record describes what OCX was about to run and not what happened, so it has no
 
 `scope.tier` is `package` for an `ocx package` command, `project` for a project `ocx exec` and `launcher` for a launcher re-entry, which carries no other scope field. A project record also carries `lock` and the `ocx.toml` binding and group each package was selected under.
 
-```json
+```json title="execution record"
 {
   "envMode": "layer",
   "scope": {
@@ -150,7 +150,7 @@ A record describes what OCX was about to run and not what happened, so it has no
 
 `packages[]` is field-for-field an [in-toto][in-toto-attestation] `ResourceDescriptor` (`name`, `uri`, `digest`, `annotations`), so it drops into an [SLSA][slsa] `resolvedDependencies` list without reshaping.
 
-```json
+```json title="execution record"
 {
   "name": "pipx",
   "uri": "pkg:oci/pipx@sha256:f9e5166e5429e3b5f41b1f7f19a349dcca2cd7e8529fafd61b8040db49873458?arch=amd64&repository_url=ocx.sh%2Fpypa%2Fpipx",
@@ -221,7 +221,7 @@ A package composed with `lazy-mode = always` puts a generated shim on `PATH`, an
 
 A [patch companion][patches-how] appears in `packages[]` as an ordinary entry with `sh.ocx.role: "companion"`, beside `"root"` and `"dependency"`. `resolution.patchSnapshot` names the patch snapshot pinned for the invocation when one is in force.
 
-```json
+```json title="execution record"
 {
   "resolution": {
     "patchSnapshot": { "sha256": "e2f4a6b8c0d1e3f5a7b9c1d3e5f7092c4d6e8f0a2b4c6d8e0f2a4c6e8f0a2c4e" }
@@ -269,7 +269,7 @@ The default filename is `<utc-basic-ms>-<pid>-<8 hex random>.json`, which sorts 
 
 Recording is off by default: absent a sink directory at every layer, OCX writes nothing and adds no I/O to the exec path.
 
-```toml
+```toml title="config.toml"
 [records]
 dir      = "/var/log/ocx/records"
 name     = "{time}-{host}-{pid}.json"

@@ -21,7 +21,7 @@ Some variables are a flat, ordered list of flags that a runtime reads at once. E
 
 The `list` type **appends** your contribution, joined by a `separator` you choose. It first removes any earlier occurrence of the same contribution. Two packages that contribute `-Xmx1g` and `-ea` to `JDK_JAVA_OPTIONS` both survive. If one package re-declares a flag, the value does not grow.
 
-```json
+```json title="metadata.json"
 {
   "key": "JDK_JAVA_OPTIONS",
   "type": "list",
@@ -59,7 +59,7 @@ A `value` cannot hardcode an install path, because content-addressed storage put
 
 A wrapper that points at its dependency's binary uses `${deps.node.installPath}` to keep the path stable across registry layouts:
 
-```json
+```json title="metadata.json"
 {
   "env": [
     { "key": "MYTOOL_HELPER", "type": "constant", "value": "${deps.node.installPath}/bin/node", "visibility": "public" }

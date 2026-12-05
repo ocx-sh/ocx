@@ -6,8 +6,8 @@
 set -euo pipefail
 cd "$SCENARIO_TMP"
 cat >system-config.toml <<'TOML'
-# region cast
 # /etc/ocx/config.toml
+# region cast
 [patches]
 sources = ["registry.corp/ocx/patches/payments:1"]
 # endregion cast

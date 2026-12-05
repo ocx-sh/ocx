@@ -51,7 +51,7 @@ When a build must resolve the same bytes forever, use the date-stamped tag (`0.9
 
 The lightest way to use the images is not to base your image on them at all. Copy the binary out instead, the way [uv documents][uv-docker] for its images:
 
-```dockerfile
+```dockerfile title="Dockerfile"
 COPY --from=ghcr.io/ocx-sh/ocx:0.9.2-alpine /usr/local/bin/ocx /usr/local/bin/ocx
 ```
 
@@ -61,7 +61,7 @@ The `-alpine` image is the right source for this: its binary is fully statically
 
 A project that pins its packages in [`ocx.toml` and `ocx.lock`][project-indepth] wants those exact packages inside its image. The wrong way is to resolve them when the container starts. Every cold start then depends on registry availability, needs credentials at runtime, and can drift from what was tested. The right way is to pull at build time and run offline afterwards.
 
-```dockerfile
+```dockerfile title="Dockerfile"
 FROM ghcr.io/ocx-sh/ocx:0.9.2
 
 WORKDIR /app
@@ -94,7 +94,7 @@ Resolving a bare tag like `nodejs/node:24` deterministically *without* a lock fi
 
 `ocx pull` against a private registry needs credentials during `docker build`. Never bake them in with `ENV` or `ARG`, because both persist in image history. Use [BuildKit secrets][buildkit-secrets], which mount for a single `RUN` and leave no layer behind:
 
-```dockerfile
+```dockerfile title="Dockerfile"
 ENV OCX_AUTH_registry_example_com_TYPE=bearer
 RUN --mount=type=secret,id=ocx_token,env=OCX_AUTH_registry_example_com_TOKEN \
     ocx pull
@@ -114,8 +114,7 @@ The variable name encodes the registry host: every character that is not an ASCI
 
 To bootstrap a few packages in a Dockerfile without an application project, the same pattern shrinks to a minimal project. It takes two files declaring the packages, and the pull happens at build time with the identical caching behavior.
 
-```toml
-# ocx.toml
+```toml title="ocx.toml"
 [tools]
 shellcheck = "ocx.sh/shellcheck/shellcheck:0.10"
 shfmt = "ocx.sh/shfmt/shfmt:3"

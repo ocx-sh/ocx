@@ -58,7 +58,7 @@ The recommended pattern is one `metadata.json` that covers every platform. Env e
 
 When platforms genuinely diverge, a different metadata file per platform is possible. Windows might need different env keys, or a platform might use different entry-point names. Hand-driven publishers pass `--metadata <path>` per push. The [`ocx-mirror`][in-tree-mirror-spec] spec accepts a per-platform override, where the `metadata` block names the default plus the overrides:
 
-```yaml
+```yaml title="mirror.yml"
 metadata:
   default: metadata.json
   platforms:
@@ -120,13 +120,13 @@ A package built once with `--platform any` can still depend on a package that sh
 
 An `any`-targeted package performs no platform-specific resolution, so it can only depend on packages that themselves offer an `any` manifest. This follows from the [compatibility relation][reference-platforms-compatibility]: an `any` requirement is satisfied only by an `any` offer.
 
-```json
+```json title="metadata.json"
 { "dependencies": [{ "identifier": "ocx.sh/acme/mytool:1.0" }] }
 ```
 
 `ocx package create --platform any` resolves this to a single manifest digest, bare on the identifier:
 
-```json
+```json title="mytool-1.0.0-metadata.json"
 {
   "dependencies": [
     { "identifier": "ocx.sh/acme/mytool:1.0@sha256:aaaa..." }

@@ -83,8 +83,8 @@ Set [`OCX_ANNOUNCE_GIT_TOKEN`][env-ocx-announce-git-token] and the push uses it 
 
 ### GitHub, from a workflow {#announcing-github}
 
-```yaml
-# .github/workflows/claim.yml (run once, by hand)
+```yaml title=".github/workflows/release.yml"
+# run once, by hand
 name: Claim the package
 on: workflow_dispatch
 
@@ -102,8 +102,8 @@ jobs:
             acme/widget
 ```
 
-```yaml
-# .github/workflows/release.yml (the push and announce steps, every release)
+```yaml title=".github/workflows/release.yml"
+# the push and announce steps, every release
       - uses: ocx-sh/setup-ocx@v1
       - run: |
           ocx package push --cascade --tags-file tags.txt \
@@ -125,8 +125,7 @@ naming the repository and the missing permission.
 
 ### GitLab, with an access token {#announcing-gitlab-token}
 
-```yaml
-# .gitlab-ci.yml
+```yaml title=".gitlab-ci.yml"
 .install-ocx:
   before_script:
     - apk add --no-cache curl
@@ -167,8 +166,7 @@ The hidden `.install-ocx` job puts OCX on the bare `alpine:3` image. The recipes
 
 ### GitLab, from a CI job {#announcing-gitlab-job-token}
 
-```yaml
-# .gitlab-ci.yml
+```yaml title=".gitlab-ci.yml"
 .install-ocx:
   before_script:
     - apk add --no-cache curl git
@@ -221,8 +219,7 @@ specific message this posture cannot.
 
 ### GitLab, with a split credential pair {#announcing-split}
 
-```yaml
-# .gitlab-ci.yml
+```yaml title=".gitlab-ci.yml"
 .install-ocx:
   before_script:
     - apk add --no-cache curl git

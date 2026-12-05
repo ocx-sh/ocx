@@ -37,7 +37,7 @@ Line 1 reads the script from a file. Line 2 reads the script source from stdin (
 
 A typical smoke test runs the binary, checks its output and checks the env the package exports. Save this as `smoke.star`, the file the run command above passes:
 
-```python
+```python title="smoke.star"
 r = ocx.run("shfmt", "--version")
 expect.ok(r)
 expect.contains(r.stdout, "v3")
@@ -52,7 +52,7 @@ if ocx.target_platform.os == ocx.os.Linux:
 
 Read paths are relative. They resolve against the scratch root first, then the bundle's `content_root`, so a file the package ships at `bin/javac` is read as `bin/javac`:
 
-```python
+```python title="smoke.star"
 if ocx.exists("bin/javac"):
     expect.ok(ocx.run("javac", "-version"))
 ```
@@ -91,7 +91,7 @@ ocx package test -p linux/amd64 -i shfmt/shfmt:3.8.0 shfmt.tar.xz \
 
 The envelope has three top-level keys, all part of the stable v1 contract:
 
-```json
+```json title="test envelope"
 {
   "status": "passed|failed|usage|script_error|io|timeout",
   "assertion": { "kind": "ok|eq|ne|true|false|contains|matches|fail|other|unknown", "message": "…",
@@ -143,7 +143,7 @@ The report is written whenever the scripted run is reached, including a red run 
 
 An existing file is **truncated**, never merged: OCX writes the one testcase it just produced and nothing else. Give every matrix leg its own path. Pointing every leg at one path keeps only the last leg's result.
 
-```yaml
+```yaml title=".gitlab-ci.yml"
 test:
   parallel:
     matrix:

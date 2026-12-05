@@ -29,7 +29,7 @@ GHCR takes your GitHub username as the user and a token as the password. In GitH
 
 Set the variables on the **job**, not on one step. The [`setup-ocx`][setup-ocx] action pulls the toolchain before your own steps run, and it needs the credential to do so.
 
-```yaml
+```yaml title=".github/workflows/ci.yml"
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -90,7 +90,7 @@ aws ecr get-login-password --region eu-west-1 \
 
 On a runner that stays up, the [Amazon ECR credential helper][ecr-helper] mints tokens on demand. Name it for the registry in `~/.docker/config.json`, and OCX delegates to it:
 
-```json
+```json title="~/.docker/config.json"
 { "credHelpers": { "123456789012.dkr.ecr.eu-west-1.amazonaws.com": "ecr-login" } }
 ```
 

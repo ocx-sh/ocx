@@ -19,7 +19,7 @@ Every document `--format json` writes has one shape at the top level.
 | Keys and enum values are `snake_case` | No other casing appears in a root |
 | Stdout holds one document | Exactly one pretty-printed JSON document per invocation, including after a usage error. [`--quiet`][cmd-quiet] suppresses success reports only |
 
-```json
+```json title="report"
 {
   "schema_version": 1,
   "items": []
@@ -74,7 +74,7 @@ Every invocation ends in one of three outcomes. The exit code decides which one,
 
 A command that fails without writing a report prints one error document on stdout. A refused command line (exit 64) and an invalid `OCX_*` variable or unreadable config file (exit 78) each print one before any command runs.
 
-```json
+```json title="error document"
 {
   "schema_version": 1,
   "command": "package sign",

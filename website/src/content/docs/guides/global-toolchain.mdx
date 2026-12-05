@@ -95,8 +95,7 @@ A trampoline does not carry the `ocx.toml`'s own `[env]` block. Those variables 
 
 The key lives in an `ocx.toml`, and each file decides for its own toolchain. A project's file decides for that project:
 
-```toml
-# <project>/ocx.toml
+```toml title="ocx.toml"
 activate = "bin"
 
 [tools]
@@ -127,7 +126,7 @@ That gate is not bureaucracy. The directory lives inside the repository's own tr
 
 Until then the prompt withholds the directory and prints the line that names the fix:
 
-```
+```text
 ocx: /work/acme/api: its toolchain has not been rendered for this lock; run `ocx pull` here
 ```
 

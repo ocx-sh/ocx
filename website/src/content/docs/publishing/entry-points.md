@@ -46,7 +46,7 @@ Each key of `entrypoints` is a command name, and the value is `{}` in the common
 
 To wrap a single bundled binary, put `bin/` on the PATH and declare the name:
 
-```json
+```json title="metadata.json"
 {
   "env": [
     { "key": "PATH", "type": "path", "value": "${self.installPath}/bin", "visibility": "private" }
@@ -59,7 +59,7 @@ To wrap a single bundled binary, put `bin/` on the PATH and declare the name:
 
 To expose a binary from a dependency without re-bundling it, put the dependency's `bin/` on the composed PATH:
 
-```json
+```json title="metadata.json"
 {
   "dependencies": [
     { "identifier": "ocx.sh/nodejs/node:24@sha256:abc...", "name": "node", "visibility": "public" }
@@ -81,7 +81,7 @@ A typo such as `nod` for `node` installs cleanly and fails only when the launche
 
 Use `args` to put fixed arguments in front of the ones the user types. The launcher prepends them on every call. Use `command` when the dispatched binary has another name than the launcher:
 
-```json
+```json title="metadata.json"
 {
   "entrypoints": {
     "mytool": { "command": "python", "args": ["${self.installPath}/app/main.py"] }
@@ -100,7 +100,7 @@ Running `mytool a b` runs `python <content>/app/main.py a b`.
 
 Take `mytool`, a [Python][python] CLI whose only file is `bin/mytool`:
 
-```python
+```python title="bin/mytool"
 #!/usr/bin/env python3
 import sys
 print("mytool", "running on", sys.version)
@@ -108,7 +108,7 @@ print("mytool", "running on", sys.version)
 
 The shebang resolves `python3` from PATH at exec time. With `bin/` exposed as `public`, that is whichever Python the consumer's shell finds first. A system Python, a [`mise`][mise]-managed one or another OCX package's Python can all win. Declare CPython as a private dependency, declare the script as an entry point, and demote `bin/` to private:
 
-```json
+```json title="metadata.json"
 {
   "type": "bundle",
   "version": 1,
@@ -140,7 +140,7 @@ The consumer never sees `python3` on their shell PATH. Keep the dependency edge 
 
 Tools such as CI matrices and [Bazel][bazel] toolchain rules want to know whether `node` resolves on PATH without installing the package. The optional `binaries` array answers that with bare names. List the names that an interface-visible [`path`][reference-env-path] variable puts on PATH:
 
-```json
+```json title="metadata.json"
 {
   "env": [
     { "key": "PATH", "type": "path", "value": "${self.installPath}/bin", "visibility": "public" }

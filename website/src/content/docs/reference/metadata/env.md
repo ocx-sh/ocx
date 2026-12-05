@@ -23,7 +23,7 @@ The `env` array feeds [`ocx package exec`][cmd-exec] and [`ocx env`][cmd-env-roo
 | `${self.env.KEY}` | The resolved value of this package's own `KEY` var, declared earlier in the same `env` array. Env values only, not legal in entry-point `args`; see [`self.env`](#env-interpolation-self-env). |
 | `${deps.NAME.installPath}` | A declared dependency's `content/` directory, where `NAME` is the dependency's repository basename or its explicit `name` field. |
 
-```json
+```json title="metadata.json"
 {
   "key": "PATH",
   "type": "path",
@@ -44,7 +44,7 @@ The three install-path bodies accept a `:native` or `:posix` suffix, for example
 - Render where the value is built and the reference inherits it, as in the example.
 - Interface-visible `PATH` value: a modifier takes the token out of [binaries-scan scope](./entry-points.md#executables-scope). On Linux and `any` the `ocx package create` [libc lint][cmd-package-create-libc-check] refuses it with exit 65, naming the variable. On darwin and Windows the same exclusion is silent.
 
-```json
+```json title="metadata.json"
 [
   { "key": "SDK_ROOT", "type": "constant", "value": "${self.installPath:posix}/sdk" },
   { "key": "SDK_TOOL", "type": "constant", "value": "${self.env.SDK_ROOT}/bin/tool" }
@@ -99,7 +99,7 @@ Path variables are prepended to any existing value of the environment variable, 
 | `value` | string | Yes | Value template; see [Interpolation Tokens](#env-interpolation). |
 | `visibility` | string | No | Entry visibility; see [Entry Visibility](#env-entry-visibility). Default: `"private"`. |
 
-```json
+```json title="metadata.json"
 {
   "key": "PATH",
   "type": "path",
@@ -119,7 +119,7 @@ Constant variables replace any existing value of the environment variable.
 | `value` | string | Yes | Value template; see [Interpolation Tokens](#env-interpolation). |
 | `visibility` | string | No | Entry visibility; see [Entry Visibility](#env-entry-visibility). Default: `"private"`. |
 
-```json
+```json title="metadata.json"
 {
   "key": "JAVA_HOME",
   "type": "constant",
@@ -139,7 +139,7 @@ List variables are appended to any existing value of the environment variable, j
 | `value` | string | Yes | Value template; see [Interpolation Tokens](#env-interpolation). Must not start or end with `separator`. |
 | `visibility` | string | No | Entry visibility; see [Entry Visibility](#env-entry-visibility). Default: `"private"`. |
 
-```json
+```json title="metadata.json"
 {
   "key": "GODEBUG",
   "type": "list",

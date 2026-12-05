@@ -33,7 +33,7 @@ OCX looks for config files in three tiers. None has to exist, and OCX silently s
 
 `/etc/ocx/config.toml` holds machine-wide defaults set by sysadmins, Dockerfiles or provisioning tools. On Windows the file is `%ProgramFiles%\ocx\config.toml`. It is the only tier the OS treats as privileged, and production environments lock it down with file permissions. The most common use is baking a private default registry into a base image:
 
-```dockerfile
+```dockerfile title="Dockerfile"
 RUN mkdir -p /etc/ocx
 COPY config.toml /etc/ocx/config.toml
 ```
@@ -227,8 +227,7 @@ The one exception is the example above. When the invocation also carries an expl
 
 Teams hosting packages on an internal registry can set it as the default, so bare identifiers resolve there:
 
-```toml
-# ~/.ocx/config.toml
+```toml title="~/.ocx/config.toml"
 [registry]
 default = "registry.company.com"
 ```
@@ -239,13 +238,13 @@ Any package without an explicit registry prefix resolves to `registry.company.co
 
 Provision the default registry in a Dockerfile, so all users on the image share it:
 
-```dockerfile
+```dockerfile title="Dockerfile"
 RUN mkdir -p /etc/ocx
 COPY config.toml /etc/ocx/config.toml
 ```
 
-```toml
-# config.toml (mounted to /etc/ocx/config.toml)
+```toml title="config.toml"
+# mounted to /etc/ocx/config.toml
 [registry]
 default = "registry.company.com"
 ```
@@ -260,7 +259,7 @@ In CI, pair `OCX_CONFIG` with `OCX_NO_CONFIG=1` for a hermetic run. The ambient 
 
 <TabItem label={"GitHub Actions"}>
 
-```yaml
+```yaml title=".github/workflows/ci.yml"
 env:
   OCX_NO_CONFIG: "1"
   OCX_CONFIG: ${{ github.workspace }}/.ocx-ci.toml
@@ -271,7 +270,7 @@ env:
 
 <TabItem label={".ocx-ci.toml"}>
 
-```toml
+```toml title=".ocx-ci.toml"
 [registry]
 default = "ghcr.io"
 ```
@@ -283,7 +282,7 @@ default = "ghcr.io"
 
 Alternatively, skip the file and rely on env vars:
 
-```yaml
+```yaml title=".github/workflows/ci.yml"
 env:
   OCX_NO_CONFIG: "1"
   OCX_DEFAULT_REGISTRY: "ghcr.io"

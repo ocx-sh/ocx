@@ -31,7 +31,7 @@ On a host without patches, a consumer whose policy assumes "degraded means no OC
 
 Every degraded frame states the limitation in-band, so a consumer reading one record in isolation still learns why the name is missing. The frame carries `frame.identityNote`. The package descriptor carries `sh.ocx.identity: "synthetic"` and no `uri` at all, since a purl cannot be built without a repository.
 
-```json
+```json title="execution record"
 {
   "frame": {
     "command": "launcher exec",

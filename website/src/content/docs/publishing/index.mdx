@@ -84,7 +84,7 @@ First, lay out the working directory. The bundle contents live under `build/`, a
 
 Second, write `metadata.json` with one [public env entry][authoring-env-visibility] that prepends the package's `bin/` to `PATH`:
 
-```json
+```json title="metadata.json"
 {
   "$schema": "https://ocx.sh/schemas/metadata/v1.json",
   "type": "bundle",

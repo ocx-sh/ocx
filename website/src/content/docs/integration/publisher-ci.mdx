@@ -15,7 +15,7 @@ Every step runs unattended, so read [Run OCX unattended in a pipeline][p-unatten
 
 The job below runs on [GitHub Actions][github-actions-docs]. It builds the archive, pushes one platform, signs the manifest and attests the build. `id-token: write` is what provisions the OIDC identity that OCX detects, so there is no signing key to store.
 
-```yaml
+```yaml title=".github/workflows/release.yml"
 permissions:
   contents: read
   packages: write

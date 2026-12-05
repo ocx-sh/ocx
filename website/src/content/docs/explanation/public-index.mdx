@@ -28,7 +28,7 @@ This wiring ships in the binary. `ocx.sh` names `https://index.ocx.sh` in the [c
 
 ### Resolution pipeline \{#public-index-pipeline\}
 
-```
+```text
 logical id (ocx.sh/<ns>/<pkg>[:tag])
   → index resolve   : GET p/<ns>/<pkg>.json (root) → tags[tag].content (image-index digest)
                       → GET p/<ns>/<pkg>/o/<algo>/<hex>.json (verify sha256 of bytes)
@@ -46,7 +46,7 @@ Locally, OCX keys everything on the *logical* identifier. That covers the local 
 
 `config.json` carries the wire-format version, and nothing the client reads decides scope:
 
-```json
+```json title="config.json"
 { "format_version": 1 }
 ```
 
@@ -54,7 +54,7 @@ A registry may name an index in [`[registries.<name>]`][config-registries]. Then
 
 The refusal names the index that was consulted. A package that has not been announced yet therefore reads as exactly that:
 
-```
+```text
 'ocx.sh/go-task:3.44' is not in the index at https://index.ocx.sh, which is authoritative
 for every name in registry 'ocx.sh'; announce it there with `ocx package announce`, or take
 the namespace off the index with `[registries."ocx.sh"] index = ""`

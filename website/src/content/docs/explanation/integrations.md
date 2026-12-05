@@ -50,7 +50,7 @@ The caps are raise-only. `metadata.json` is a read-path format, so an already-pu
 
 OCX places no schema-versioning requirement on a payload's contents. If a key's own format needs to evolve, the recommended convention is a top-level `"schemaVersion"` key inside that key's payload. OCX never enforces it:
 
-```json
+```json title="metadata.json"
 {
   "integrations": {
     "com.example": { "schemaVersion": 2, "setting": "value" }

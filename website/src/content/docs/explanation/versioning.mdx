@@ -20,7 +20,7 @@ Rolling tags are a widespread pattern in container ecosystems. Docker [official 
 
 OCX follows a semver-inspired hierarchy where specificity signals intent:
 
-```
+```text
 {major}[.{minor}[.{patch}[-{prerelease}][_{build}]]]
 ```
 
@@ -94,7 +94,7 @@ Aliasing onto the bare track is opt-in, not automatic. [`ocx package push --defa
 
 Publishers are expected to maintain the full tag hierarchy. When a build such as `astral-sh/python-build-standalone:3.14.10_<build>` is released, all rolling ancestors are re-pointed. This happens only if the release is genuinely the highest version at each specificity level:
 
-```
+```text
 python-build-standalone:latest                 ← rolling — updated
        ↓
 python-build-standalone:3                      ← rolling — updated

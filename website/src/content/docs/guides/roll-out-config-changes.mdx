@@ -71,11 +71,7 @@ A fleet is never on one OCX version. Most changes are safe for hosts on any rele
 
 Some changes are not safe: a key that needs a feature that only some releases have. State that need in the config layer with `requires`:
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/config-v2-requires.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/config-v2-requires.sh\{toml title="org.toml"\}
 
 Every document of a chain must pass its `requires`. A host whose OCX does not meet it keeps its current configuration. The refresh exits 82 `config_requires_newer_ocx` and `ocx config update --check` marks the config layer with a `blocked` field that holds the reason. A host that the new binary reaches later converges then. No host is handed a document it cannot read correctly.
 
@@ -91,19 +87,11 @@ Adding a key: publish to the existing tag. A key that needs a minimum OCX versio
 
 Two units can extend the same base at different versions. The push and every refresh refuse that chain. The error is `config_chain_conflict` (exit 65), it names both paths, and it names the config layer where you fix it. The previous chain stays live on hosts.
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/config-v2-conflict.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/config-v2-conflict.sh\{toml title="leaf-ber.toml"\}
 
 The fix is to name the base in the config layer where the two paths meet. The nearer entry wins everywhere below it:
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/config-v2-pin.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/config-v2-pin.sh\{toml title="leaf-ber.toml"\}
 
 A name in `extends` only settles a conflict for the config layers beneath it. If a pin reaches only one of the two conflicting paths, the chain is still refused. [`ocx config why`](#managed-config-why) lists the entries that acted as pins in `pins[]`. `pins[]` and `deduplicated[]` belong to `config why`, not to `config update`.
 

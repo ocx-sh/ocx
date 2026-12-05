@@ -48,11 +48,7 @@ That guard protects only new publishers. A 0.6.x publisher, or a `package push -
 
 Push one more version of each legacy config line with `[[successor]]` naming that environment's leaf. Everything else in the payload stays as it was. Use `--legacy-package` to write the flat format, and `--cascade` so the rolling tag that hosts follow, such as `:1`, moves to the new version. Without it, hosts never see the `[[successor]]` entry:
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/move-legacy-successor.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/move-legacy-successor.sh\{toml title="legacy-ber.toml"\}
 
 <ShellSession>
 
@@ -68,11 +64,7 @@ A push without `--legacy-package` to a legacy config line exits 81, and the erro
 
 To make hosts verify the config.v2 line, add a `[[trust.policy]]` to the same legacy payload. Scope it to the successor's repository, and give every signer a `kind`.
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/move-legacy-policy.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/move-legacy-policy.sh\{toml title="legacy-ber.toml"\}
 
 A 0.6.x host applies this policy to package verification, so keep the scope as narrow as the successor's repository. The policy covers only the documents the payload names directly. A base the successor extends shows as unverified. A signer without `kind` fails the whole payload on a 0.6.x host with exit 65. The push validates with the same parser and refuses it with exit 78.
 
@@ -266,11 +258,7 @@ A job that sets `OCX_MANAGED_CONFIG` should set it to the `config.v2` leaf. That
 
 A machine admin who locks a version 1 patch registry in the system tier keeps those hosts on descriptors after the move. To move such a host, name the rule sources in the system tier too:
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/move-system-sources.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/move-system-sources.sh\{toml title="/etc/ocx/config.toml"\}
 
 A system tier that names both a registry and sources serves 0.6.x binaries from the registry and new ones from the sources. A source named in the system tier is locked the same way. `ocx config upgrade` prints a notice while a locked registry is still in force.
 

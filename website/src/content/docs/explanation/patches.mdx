@@ -4,8 +4,6 @@ description: "How a patch rule set selects companions and how a companion become
 ---
 {/* doc_type: explanation */}
 
-import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
-
 A patch changes the environment a package runs in, without changing the package. An operator publishes a rule set and one or more companion packages to a registry they control. OCX composes the companions into the environment of every matching package at execution time. The base package on disk stays exactly as its publisher shipped it.
 
 This page explains how rules select packages, how a companion joins its target, which world applies, and where the pins live. To apply patches, read [Patch packages for your infrastructure][guide-patches]. To author them, read [Maintain patch companions][maintain-patches].
@@ -20,11 +18,7 @@ The rules that match select companions. OCX then composes their environment entr
 
 A companion's `integrations` block, if it declares one, contributes the same way any package's does. The rows are attributed to the companion's own identifier. They are never merged into anything the base or another companion declared. The environment composition reference gives the row shape and ordering rules in [Patch companions contribute too][env-composition-integrations-companions].
 
-<ShellSession>
-
-\<\<\< @/_scripts/patch-rules/explain-basic.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/patch-rules/explain-basic.sh\{toml title="rules.toml"\}
 
 The [rule reference][ref-rule-document] lists every key. The sections below explain the behavior behind them.
 
@@ -130,7 +124,7 @@ For example, `plantuml` has a private dependency on a JRE, and its entry point r
 `java -jar ${self.installPath}/plantuml.jar`. A companion matched to plantuml declares
 `JDK_JAVA_OPTIONS` as `private`:
 
-```json
+```json title="metadata.json"
 {
   "env": [
     {
@@ -224,7 +218,7 @@ space, and it would prepend instead of append. The `jdk-truststore` companion ab
 variable as [`list`][reference-env-list], so its trust-store flag appends after anything already
 contributed:
 
-```json
+```json title="metadata.json"
 {
   "env": [
     {

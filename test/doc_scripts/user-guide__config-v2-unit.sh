@@ -26,8 +26,8 @@ default = "registry.corp"
 TOML
 ocx config push -i registry.corp/ocx/config-v2/org:1.0.0 --cascade org.toml >/dev/null
 cat >unit-payments.toml <<'TOML'
-# region cast
 # unit-payments.toml
+# region cast
 extends = ["registry.corp/ocx/config-v2/org:1"]
 
 [patches]

@@ -22,8 +22,8 @@ Package-root paths are content-addressed and change on every upgrade, so never e
 
 All three symlink modes target the [package root][in-depth-storage-packages] directly. Consumers traverse one level in: `…/content/` for files, `…/launchers/<generation>/` for launchers, or `…/metadata.json` to read the metadata. The `current` symlink exists only after you run `ocx package install --select nodejs/node:22` once, and `--current` fails until then.
 
-```jsonc
-// .vscode/settings.json: path survives every upgrade
+```jsonc title=".vscode/settings.json"
+// path survives every upgrade
 { "eslint.runtime": "~/.ocx/symlinks/ocx.sh/nodejs/node/current/content/bin/node" }
 ```
 

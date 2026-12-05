@@ -6,8 +6,8 @@
 set -euo pipefail
 cd "$SCENARIO_TMP"
 cat >org.toml <<'TOML'
-# region cast
 # org.toml
+# region cast
 requires = { ocx = ">=0.7.0" }
 
 [registry]

@@ -15,8 +15,7 @@ This page shows how to provision a [Bazel][bazel] workspace's tools through OCX 
 
 Start from a Bazel workspace with bzlmod enabled and an `ocx.lock` that [`ocx lock`][cmd-lock] wrote next to your `ocx.toml`. Add the module, point it at both files, and list the repository it creates:
 
-```starlark
-# MODULE.bazel
+```starlark title="MODULE.bazel"
 bazel_dep(name = "rules_ocx", version = "0.5.0")
 
 ocx = use_extension("@rules_ocx//ocx:extensions.bzl", "ocx")
@@ -34,8 +33,7 @@ Every executable that the toolchain's packages declare as their public surface b
 
 A test target consumes one through `data` and finds its path with `$(location ...)`:
 
-```starlark
-# BUILD.bazel
+```starlark title="BUILD.bazel"
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 sh_test(

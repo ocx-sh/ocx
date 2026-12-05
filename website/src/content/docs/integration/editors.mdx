@@ -42,7 +42,7 @@ ocx --format json shell state | jq -r .toolchain_bin
 
 `toolchain_bin` is the directory that holds a launcher for every tool of the project in effect. Paste it into the editor's setting. In VS Code that is `terminal.integrated.env.<platform>` in `.vscode/settings.json`. Put the printed directory in front of the inherited `PATH`:
 
-```jsonc
+```jsonc title=".vscode/settings.json"
 {
   "terminal.integrated.env.linux": {
     "PATH": "/home/dev/.ocx/toolchain/active/bin:${env:PATH}"

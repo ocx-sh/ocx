@@ -34,8 +34,8 @@ sources = ["registry.corp/ocx/patches/payments:1"]
 TOML
 ocx config push -i registry.corp/ocx/config-v2/unit-payments:2.0.0 --cascade unit-payments.toml >/dev/null
 cat >leaf-ber.toml <<'TOML'
-# region cast
 # leaf-ber.toml
+# region cast
 extends = ["registry.corp/ocx/config-v2/unit-payments:2"]
 
 [facts]

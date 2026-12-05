@@ -9,7 +9,7 @@ title: "Script host API"
 
 A script runs a binary from the package environment, asserts on the result and branches on the typed target platform.
 
-```python
+```python title="smoke.star"
 r = ocx.run("shfmt", "--version")
 expect.ok(r)
 expect.contains(r.stdout, "v3")
@@ -70,7 +70,7 @@ Path constants for the bundle's files, its package directory and the writable sc
 | **`package_root`** | The package directory holding the bundle, read-only. Its layout is storage structure, not a script contract; use it only to build an absolute path for [`ocx.run`](#ocx-run). |
 | **`scratch_root`** | The writable scratch directory. |
 
-```python
+```python title="smoke.star"
 ocx.run(ocx.content_root + "/bin/java", "-version")
 ```
 
@@ -84,7 +84,7 @@ Reads a UTF-8 file within `{scratch_root, content_root}`.
 | **`path`** | Relative; resolved against the scratch root first, then [`content_root`](#ocx-roots). An absolute path is rejected before anything else, including one built from `ocx.content_root`. |
 | **Rejected** | Symlink escapes and non-UTF-8 content |
 
-```python
+```python title="smoke.star"
 ocx.read_file("release")            # the bundle's own `release` file
 ocx.read_file(ocx.content_root + "/release")   # rejected: path escapes the sandbox
 ```

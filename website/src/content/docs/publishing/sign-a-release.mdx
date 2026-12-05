@@ -65,7 +65,7 @@ The identity is issued to the pipeline, not chosen by it. Run the step once and 
 
 The job needs the `id-token: write` permission. That permission is what provisions the token OCX detects.
 
-```yaml
+```yaml title=".github/workflows/release.yml"
 permissions:
   contents: read
   id-token: write
@@ -89,7 +89,7 @@ OCX detects GitHub Actions through `ACTIONS_ID_TOKEN_REQUEST_URL` and `ACTIONS_I
 
 Declare an `id_tokens` entry named `SIGSTORE_ID_TOKEN`. The name matters, because that is the variable OCX reads.
 
-```yaml
+```yaml title=".gitlab-ci.yml"
 publish:
   id_tokens:
     SIGSTORE_ID_TOKEN:

@@ -51,7 +51,7 @@ One `config.toml` table per instance holds its trust material and endpoints: `[s
 
 A keyless signer entry takes a `sigstore` field naming the table its certificates chain to. With no field, the entry means the public instance. The field is valid on index `publishers`, on `index_publishers` and on `[[trust.policy]]` signers, and not on a `key` entry. An entry naming a host with no local table matches nobody.
 
-```toml
+```toml title="config.toml"
 [sigstore."fulcio.corp.example"]
 trusted_root = "corp-trusted-root.json"
 
@@ -165,7 +165,7 @@ ocx index sign --registry registry.corp.example ./site
 
 Run the signing step on every change, and on a schedule shorter than the expiry window, so the catalog never expires while unchanged. Then publish the signer through `index_publishers` in each client's `config.toml`:
 
-```toml
+```toml title="config.toml"
 [registries."registry.corp.example"]
 index_signature = "enforce"
 index_publishers = [
@@ -333,7 +333,7 @@ The policy schema and scope matching are in [Trust signers with a policy][guide-
 
 A concrete GitHub Actions identity looks like this:
 
-```
+```text
 --certificate-identity https://github.com/<org>/<repo>/.github/workflows/<file>.yml@refs/heads/main
 --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -346,7 +346,7 @@ When more than one policy's scope matches a target, the policy with the **longes
 
 Among policies tied at the **same** winning specificity, evaluation is ANY-of. The signature passes if it satisfies any one of them. That is what makes signer rotation possible without a downtime window. Declare the old and the new identity at the same scope, and either one verifies until the old entry is removed:
 
-```toml
+```toml title="config.toml"
 [[trust.policy]]                          # both scopes tie at "ghcr.io/acme/" (13 chars)
 scope = "ghcr.io/acme/*"
 
@@ -372,7 +372,7 @@ A policy whose scope is an `{ include, exclude }` table ranks by the longest lit
 
 A regex is useful when the SAN embeds a variable component. A [GitHub Actions][github-actions-docs] workflow SAN carries the git ref it ran on (`.../release.yml@refs/heads/main`). Pinning one exact ref with `identity` locks out every other branch or tag the same workflow signs from.
 
-```toml
+```toml title="config.toml"
 [[trust.policy]]
 scope = "ghcr.io/acme/*"
 

@@ -21,7 +21,7 @@ A lock records the exact digest it pinned and never reads the index back to conf
 
 **Pin a shipped copy.** This is the most ergonomic option for authors of Actions, Bazel rules and other consumers. A local index subtree holds only metadata, which is small JSON files and no binaries. You can ship it inside a [GitHub Action][github-actions-docs], a [Bazel rule][bazel-rules] or a [DevContainer feature][devcontainer-features]. Pinning the action version pins the shipped copy, which pins the binary:
 
-```yaml
+```yaml title=".github/workflows/ci.yml"
 - uses: acme/setup-node@v2.1.0   # pins action → pins index → pins binary
   with:
     version: "24"

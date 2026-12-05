@@ -214,7 +214,7 @@ The payload is an ordinary `config.toml`, and most keys travel as written, `tool
 
 Three kinds of value need care. A value that names something on the operator's machine, or that could widen trust, must not arrive over the channel it governs.
 
-```toml
+```toml title="config.toml"
 # Payload published with ocx config push
 toolchain_dir = "~/.cache/ocx/toolchains"
 
@@ -222,8 +222,8 @@ toolchain_dir = "~/.cache/ocx/toolchains"
 "ghcr.io" = "https://artifactory.corp/ghcr-remote"
 ```
 
-```toml
-# $OCX_HOME/config.toml, the seed on each host
+```toml title="$OCX_HOME/config.toml"
+# the seed on each host
 [managed]
 source   = "internal.company.com/ocx-config:user"
 required = true

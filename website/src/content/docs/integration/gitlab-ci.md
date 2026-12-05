@@ -15,7 +15,7 @@ Pick the route by the runner your job uses. The two do not mix: `ocx env --ci=gi
 
 GitLab runs `before_script` and `script` of one job in a single shell session. Environment exported on one line is visible on the next. That makes [`ocx env --shell`][cmd-env-root] the right tool, and it needs no CI-specific flag.
 
-```yaml
+```yaml title=".gitlab-ci.yml"
 build:
   image: ubuntu:24.04
   script:
@@ -29,7 +29,7 @@ build:
 
 [`ocx pull`][cmd-pull] reads `ocx.toml` and `ocx.lock` from the repository, so the job needs the project files and nothing else. It downloads the default group; use `ocx pull -g all` or `-g <group>` for group tools. The `eval` line puts the composed environment on the rest of the job. For a single command, [`ocx exec`][cmd-exec] runs it inside the composed environment without touching the shell:
 
-```yaml
+```yaml title=".gitlab-ci.yml"
 build:
   script:
     - ocx exec -- node --version
@@ -41,7 +41,7 @@ The environment stops at the end of the job. A later job repeats the install and
 
 A job that downloads every package on each run is slow and depends on the registry. Point `OCX_HOME` inside the project directory, because GitLab caches only paths under it. Key the cache on `ocx.lock`, so the cache changes exactly when the toolchain does.
 
-```yaml
+```yaml title=".gitlab-ci.yml"
 variables:
   OCX_HOME: $CI_PROJECT_DIR/.ocx-home
 
@@ -63,7 +63,7 @@ cache:
 
 The step runner persists variables across steps within a job using an export file at `${{ export_file }}`. Each entry in that file is a JSON object on its own line:
 
-```json
+```json title="export file"
 {"name":"KEY","value":"VALUE"}
 ```
 
@@ -85,7 +85,7 @@ The example needs `ocx.toml` and `ocx.lock` committed to the repository, with `n
 
 Install OCX and set up the toolchain in two steps of the same job. A third step of the same job then uses the binaries:
 
-```yaml
+```yaml title=".gitlab-ci.yml"
 build:
   run:
     - name: Install OCX
@@ -108,7 +108,7 @@ The JSON line freezes the `PATH` of that moment, ambient entries included. A lat
 
 When `--export-file` is omitted, output goes to stdout. Redirect it to the file the step runner expects:
 
-```yaml
+```yaml title=".gitlab-ci.yml"
 - name: Set up toolchain
   script: ocx env --ci=gitlab >> "${{ export_file }}"
 ```
@@ -119,7 +119,7 @@ The `>>` append is only needed without `--export-file`. With the option, OCX ope
 
 For individual packages with the `ocx package` commands, rather than a project toolchain:
 
-```yaml
+```yaml title=".gitlab-ci.yml"
 test:
   run:
     - name: Install OCX

@@ -171,7 +171,7 @@ See [What composition does][explanation-integrations-composition].
 
 `integrations` is a fourth top-level array of the `--format json` envelope, beside `items`, `binaries` and `entrypoints`, and never nested inside `items`. The array is present, with attribution, even when composing a single package.
 
-```json
+```text
 {
   "items": [ … ],
   "binaries": [ … ],

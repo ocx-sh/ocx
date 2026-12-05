@@ -12,8 +12,8 @@ Path and namespace grants share the same `[shell.consent]` table wherever OCX re
 
 **`ocx.toml` cannot carry `[shell.consent]`.** The project's own config file rejects an unknown `[shell]` section outright. That is a hard parse error, not a silent skip, because a project-writable consent grant would let a clone consent to itself.
 
-```toml
-# config.toml (system, user, or home tier — never ocx.toml)
+```toml title="config.toml"
+# system, user, or home tier — never ocx.toml
 [shell]
 hook        = true
 completions = true

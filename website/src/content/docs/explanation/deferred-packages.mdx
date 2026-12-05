@@ -55,7 +55,7 @@ All three are excluded from `declaration_hash`, like `no-patches`. They change *
 
 [`OCX_LAZY_MODE`][env-ocx-lazy-mode] sits last before the floor (`never`) and is not forwarded to child processes. Its values are parsed case-insensitively (`Always`, `ALWAYS` and `always` are equivalent). The `--lazy-mode` flag and the `ocx.toml` key are lowercase only. An unrecognized value is ignored with a warning, the same as an unset variable, and resolution continues to the floor.
 
-```toml
+```toml title="ocx.toml"
 lazy-mode   = "always"
 lazy-report = "silent"
 

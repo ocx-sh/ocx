@@ -15,8 +15,8 @@ Many corporate and air-gapped networks firewall-block external registries such a
 
 The `[mirrors]` config table maps each host to its mirror endpoint. OCX appends the upstream repository path after the mirror's repo-key prefix and contacts only the mirror. There is no origin fallback: in a firewall-controlled network, falling through to the internet is the opposite of intent.
 
-```toml
-# ~/.ocx/config.toml  (or $XDG_CONFIG_HOME/ocx/config.toml)
+```toml title="~/.ocx/config.toml"
+# or $XDG_CONFIG_HOME/ocx/config.toml
 [mirrors]
 "ghcr.io" = "https://artifactory.example.com/ghcr-remote"
 "docker.io" = "https://artifactory.example.com/dockerhub-remote"
@@ -41,7 +41,7 @@ Two limits keep the suppression from firing where it was not meant to:
 
 To keep the verified index path *and* pin the physical registry, name the index explicitly. A written `index` outranks the compiled-in one and is never suppressed. Redirect the index endpoint itself with the `index` role on its own host:
 
-```toml
+```toml title="config.toml"
 [registries."ocx.sh"]
 index = "https://index.ocx.sh"                     # explicit: survives the mirror entry
 
@@ -113,7 +113,7 @@ A malformed value is a hard startup error, never an empty mirror map. Falling ba
 
 A `[mirrors]` value is a string, which redirects both roles for the host, or an object with optional `registry` and `index` string fields. A role left out of the object means no redirect for that role, with no fallthrough to the other form. Each role's value is `scheme://host[/repo-key-prefix]`, and OCX builds the registry pull path as `<mirror-host>/<prefix>/<upstream-repo>`:
 
-```toml
+```toml title="config.toml"
 # Artifactory path-based routing (repository-path method):
 # ghcr.io/owner/tool:1.2  →  artifactory.example.com/ghcr-remote/owner/tool:1.2
 [mirrors]
@@ -171,7 +171,7 @@ A [derived index's][in-depth-indices-dispatch] local root document records the p
 
 **`trusted_hosts`** (array of hostnames or CIDR blocks) is the SSRF escape hatch for the registry name's physical hosts ([reference][config-registries-trusted-hosts]). Before OCX follows a root document's `oci://<host>/<repository>` pointer, it refuses any host that resolves to a private, loopback, link-local or cloud-metadata address. The pointer is remote-controlled data, so the guard is default-on and needs no configuration for public registries. Listing a private registry's host or network here restores access for exactly this registry name.
 
-```toml
+```toml title="config.toml"
 [registries."ocx.corp.example"]                 # the domain in the package name
 index = "https://ocx.corp.example"
 trusted_hosts = ["gitlab.corp.example"]          # where the roots point; no port
@@ -181,7 +181,7 @@ Hostnames match without a port, so `"registry.corp:5000"` never matches. Write `
 
 **`insecure`** (boolean, default `false`) contacts the registry over plain HTTP. It is the per-registry spelling of `OCX_INSECURE_REGISTRIES`, and the two are a **union**: a host named in either is plaintext-eligible.
 
-```toml
+```toml title="config.toml"
 [registries."registry.corp:5000"]
 insecure = true
 ```

@@ -12,7 +12,7 @@ This page explains how named groups split one `ocx.toml` into subsets of tools, 
 
 Not every contributor needs every package. CI needs `shellcheck` and `shfmt`; the release pipeline needs `goreleaser`; daily development needs neither. Named groups let `ocx.toml` describe these subsets without forcing every workstation to download release tooling on first checkout:
 
-```toml
+```toml title="ocx.toml"
 [tools]
 node = "ocx.sh/nodejs/node:24"
 
@@ -46,7 +46,7 @@ ocx lock                          # workstation — every group written to the l
 
 The same binding name may appear in the default `[tools]` table and in any named `[group.*.tools]` table simultaneously — the identity of a binding is `(group, name)`, not `name` alone. This lets a project pin one version of a package for daily workstation use and a different version in `ci` without conflict:
 
-```toml
+```toml title="ocx.toml"
 [tools]
 shfmt = "ocx.sh/shfmt/shfmt:3.7"       # workstation default
 

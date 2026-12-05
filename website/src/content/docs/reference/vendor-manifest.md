@@ -103,7 +103,7 @@ Exit codes shared with every command are in [Exit codes][exit-codes].
 
 The `vendor` object and the top-level fields of `ocx vendor -o out -p linux/amd64 jq`, with a made-up digest and made-up links. The report rows under `packages` are shortened here, and the [inspect report][cmd-inspect] defines them.
 
-```json
+```json title="vendor manifest"
 {
   "schema_version": 1,
   "platform": {"architecture": "amd64", "os": "linux"},

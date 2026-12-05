@@ -15,7 +15,7 @@ Passing `--certificate-identity` and `--certificate-oidc-issuer` on every call w
 
 A [`[[trust.policy]]`][config-trust] entry declares the accepted signer once, for every package under a scope:
 
-```toml
+```toml title="config.toml"
 [[trust.policy]]
 scope = "ghcr.io/acme/*"
 
@@ -46,7 +46,7 @@ A policy's `signers` array can hold several entries, keyless or key-mode. Any on
 
 A scope can name several patterns and carve some back out. Use this when one namespace under a governed registry is deliberately unsigned:
 
-```toml
+```toml title="config.toml"
 # Everything under ghcr.io/acme/ must be signed by CI, except the
 # experimental namespace, which stays ungoverned.
 [[trust.policy]]
@@ -70,7 +70,7 @@ The signing workflow may move through a renamed workflow file, a new repository 
 
 Rotation by addition works only within one tier. An old entry in `config.toml` and a new entry in `ocx.toml` do not combine.
 
-```toml
+```toml title="config.toml"
 [[trust.policy]]
 scope = "ghcr.io/acme/*"
 
@@ -114,11 +114,7 @@ A document never vouches for itself. If a base could name the signer that verifi
 
 The same `[[trust.policy]]` entry that governs packages governs documents. Scope it to the document's repository:
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/document-trust-policy.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/document-trust-policy.sh\{toml title="config.toml"\}
 
 A document whose reference matches the scope must carry a valid signature from that signer. Refresh and `ocx patch sync` check every layer and rule set they resolve, whether it changed or not. A document that passes is recorded as verified. The `--format json` reports of [`ocx config why`][cmd-config-why], [`ocx patch why`][cmd-patch-why] and [`ocx patch sync`][cmd-patch-sync] list it under `verified_by`, as the signer that matched.
 
@@ -130,11 +126,7 @@ A config layer may carry its own `[[trust.policy]]` entries. They apply only to 
 
 A delegated policy counts as coverage only when its layer is verified or is an anchor. An anchor is a document your host accepted without a signature: the seed, and on a host that moved, the successor root. An unverified layer's policy still adds a requirement, so a missing or wrong signature is refused. It never makes anything verified, however many layers down.
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/document-delegated-policy.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/document-delegated-policy.sh\{toml title="org.toml"\}
 
 Verification runs top-down, so a verified `org` makes its units verifiable. Package trust policy a layer declares folds into package verification only from the root and from verified layers. A layer that is not verified cannot add package policy or lower a verification setting. See [Power of a chain document][in-depth-power].
 
@@ -142,11 +134,7 @@ Verification runs top-down, so a verified `org` makes its units verifiable. Pack
 
 Set `signatures = "required"` on the registry that hosts your documents to refuse any document that has no covering policy and a valid signature. Host the documents in a registry of their own. On a registry that also hosts packages, the setting applies to every package there too, and each `ocx package install` exits 81 unless the package [lists publishers][declare-publishers]:
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/document-required.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/document-required.sh\{toml title="config.toml"\}
 
 Set it in a host-local tier. A layer can also raise the requirement for the names it references, but never lower yours. Under `required`, a layer or rule-set pin without a recorded verification is not used, even one accepted before you set the requirement. A refresh or sync that cannot verify it exits 81 (`document_signature_required`), or 65 for a wrong signer. The refresh keeps the stored chain, but a stored layer that is not verified is not used. A moved host then falls back to its legacy configuration, or to none, and prints one warning per command. A host seeded directly with `config.v2` has no legacy configuration to fall back to: with `required = true` it exits 78 with "managed config snapshot required … but absent", and with `required = false` it runs without a managed tier. Strict patch rules of the chain are off until you fix it: sign the layer or narrow the requirement, then run `ocx config update`.
 
@@ -158,11 +146,7 @@ Keep the requirement in a host-local tier, never in a config layer. A chain that
 
 A managed config line can offer a successor with `[[successor]]`. To make the next line arrive signed, add a policy scoped to the successor's repository to the old line's payload, which is the seed. Every refresh applies it to the root, and a root that fails it is refused while the last accepted chain stays.
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/successor-policy.sh\{toml\}
-
-</ShellSession>
+\<\<\< @/_scripts/user-guide/successor-policy.sh\{toml title="config.toml"\}
 
 A flat payload is read by every 0.6.x host too, and [Move a fleet to config.v2][guide-move-successor] covers the offer. Two rules keep the entry valid there. Every signer needs a `kind`, or the whole payload fails with exit 65 on those hosts. Key material must be inline (`key_pem`), because a key named by a path is neutralised in a managed payload. The entry is scoped to the successor's repository, so it changes nothing a 0.6.x host verifies.
 
@@ -202,7 +186,7 @@ Set exactly one of `identity` and `identity_regexp`. Both or neither is a config
 
 Set exactly one of `key` and `key_pem`. There is no `key_regexp`, because a public key is a fixed value.
 
-```toml
+```toml title="config.toml"
 [[trust.policy]]
 scope   = "ghcr.io/acme/*"
 signers = [
@@ -214,7 +198,7 @@ signers = [
 
 A keyless signer can match Fulcio certificate claims instead of, or beside, the identity. The `claims` table names each claim, and every listed claim must match:
 
-```toml
+```toml title="config.toml"
 [[trust.policy]]
 scope   = "ghcr.io/acme/*"
 signers = [

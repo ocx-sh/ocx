@@ -123,7 +123,7 @@ Three composition types:
 
 Every fold, `path` or `list`, is a render and not accumulated state. The composer recomputes a variable's value from the ambient value plus every applicable contribution, in application order:
 
-```
+```text
 [prepend-zone: vector reversed] [ambient value] [append-zone: vector order]
 ```
 
@@ -147,7 +147,7 @@ This is a text-export limitation only. The in-process environment that `ocx exec
 
 A package's `env` values can reference each other, not just `${self.installPath}`. `${self.env.KEY}` resolves to the resolved value of this package's own earlier-declared `KEY` var. A computed path or value is named once and reused, instead of repeated in every `value` template that needs it.
 
-```json
+```json title="metadata.json"
 {
   "env": [
     { "key": "TOOL_HOME", "type": "constant", "value": "${self.installPath}/sdk" },
@@ -243,7 +243,7 @@ Three packages: `R` (root), `A` (public dep of R), `B` (interface dep of A).
 
 At install time, `R`'s `resolve.json` contains the TC:
 
-```json
+```json title="resolve.json"
 {
   "dependencies": [
     { "identifier": "ocx.sh/b:1@sha256:bbb...", "visibility": "public" },
@@ -262,7 +262,7 @@ When you run `ocx package exec R -- my-cmd` (default, interface surface):
 
 Final PATH (shown left-to-right in prepend order, last-prepended wins):
 
-```
+```text
 ~/.ocx/.../R/content/bin : ~/.ocx/.../A/content/bin : ~/.ocx/.../B/content/bin : $original_PATH
 ```
 
