@@ -386,6 +386,76 @@ reason = "the status migrated is gone: setup no longer migrates a profile block 
 
 [[break]]
 document = "cli"
+subjects = ["patch test"]
+rule = "G10"
+pointer = "/root/commands/15/commands/3/args/0"
+reason = "`--descriptor` now conflicts with the new `--rules`; the two select the descriptor or the rule-set document under test, and every old invocation still parses"
+
+[[break]]
+document = "cli"
+subjects = ["patch test"]
+rule = "G10"
+pointer = "/root/commands/16/commands/4/groups/0"
+reason = "`--descriptor` and `--rules` form one required argument group; an invocation that named `--descriptor` is unaffected"
+
+[[break]]
+document = "cli"
+subjects = ["config push"]
+rule = "G09"
+pointer = "/root/commands/3/commands/3/args/3"
+reason = "`--platform` no longer defaults to `any`: a `config.v2` document has no platform, so the flag now needs `--legacy-package`"
+
+[[break]]
+document = "cli"
+subjects = ["config push"]
+rule = "G10"
+pointer = "/root/commands/3/commands/3/args/3"
+reason = "`--platform` now requires `--legacy-package`; without it the command exits 64"
+
+[[break]]
+document = "cli"
+subjects = ["config push"]
+rule = "semantic"
+pointer = "/root/commands/3/commands/3/args/3"
+reason = "the default artifact is a `config.v2` document instead of the legacy package; `-p/--platform` needs `--legacy-package`, which publishes the old line"
+
+[[break]]
+document = "cli"
+subjects = ["package push"]
+rule = "semantic"
+pointer = "/root/commands/15/commands/15/args/5"
+reason = "`--annotation` is now also written on every platform manifest of the push, so a patch rule can match it; before, it reached the index only"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "doc"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/94"
+reason = "the error summary now names the caller's next action after a semicolon; the slug and exit code are unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "doc"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/320"
+reason = "the error summary now names the caller's next action after a semicolon; the slug and exit code are unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "doc"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/519"
+reason = "the error summary now names the caller's next action after a semicolon; the slug and exit code are unchanged"
+
+[[break]]
+document = "cli"
+subjects = ["patch test"]
+rule = "G10"
+pointer = "/root/commands/15/commands/3/args/5"
+reason = "`patch test` now refuses an argument combination that two flags used to accept together; the two selectors name one rule source each"
+
+[[break]]
+document = "cli"
 subjects = ["launcher exec"]
 rule = "semantic"
 pointer = "/root/commands/14/commands/0"

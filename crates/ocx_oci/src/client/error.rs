@@ -21,7 +21,7 @@ pub enum ClientError {
     #[exit(
         DataError,
         slug = "digest_mismatch",
-        summary = "Downloaded content does not hash to its expected digest"
+        summary = "Downloaded content does not hash to its expected digest; retry the download, or check the registry content"
     )]
     DigestMismatch { expected: String, actual: String },
     /// The transport delivered fewer bytes than the manifest-declared blob size.
@@ -104,6 +104,22 @@ pub enum ClientError {
         summary = "A layer declares a size above the allowed maximum"
     )]
     LayerSizeExceeded { declared: i64, maximum: u64 },
+    /// A document manifest, its config blob or its annotation count exceeded the caller's cap.
+    #[error("{part} of {subject} exceeds the maximum allowed {maximum} (at least {actual})")]
+    #[exit(
+        DataError,
+        slug = "document_too_large",
+        summary = "A document artifact exceeds its size or annotation cap; use a smaller document"
+    )]
+    DocumentTooLarge {
+        /// What overran: `manifest`, `document` or `annotations`.
+        part: &'static str,
+        /// The reference the document was read from.
+        subject: String,
+        /// What was seen when the read stopped: a lower bound, never the registry's declared size.
+        actual: u64,
+        maximum: u64,
+    },
     /// A registry-supplied graph exceeded a traversal limit.
     ///
     /// Refused, never truncated: a copy that dropped a signature past the limit would report success for an
@@ -297,6 +313,41 @@ impl std::fmt::Display for TraversalLimit {
 }
 
 impl ClientError {
+    /// Whether the registry refused to overwrite an existing tag, which no retry clears.
+    ///
+    /// 409 is the distribution-spec answer; others refuse another way: ECR and Quay answer `TAG_INVALID` (400),
+    /// Harbor immutable-tag rules 412, and a 400/403 naming immutability in its body. Tags are validated before
+    /// the write, so `TAG_INVALID` here is an overwrite refusal.
+    pub fn is_tag_conflict(&self) -> bool {
+        use oci_client::errors::OciDistributionError::{RegistryError, ServerError};
+        use oci_client::errors::OciErrorCode;
+        // A 403 is classified as an authentication failure before it reaches here, so its body decides.
+        let (Self::Registry(source) | Self::Authentication(source)) = self else {
+            return false;
+        };
+        let names_overwrite = |text: &str| {
+            let text = text.to_ascii_lowercase();
+            ["immutable", "overwrit", "already exists"]
+                .iter()
+                .any(|hint| text.contains(hint))
+        };
+        match source.downcast_ref::<oci_client::errors::OciDistributionError>() {
+            Some(RegistryError { status, envelope, .. }) => {
+                matches!(status, 409 | 412)
+                    || envelope.errors.iter().any(|error| {
+                        error.code == OciErrorCode::TagInvalid
+                            || (matches!(status, 400 | 403)
+                                && matches!(error.code, OciErrorCode::ManifestInvalid | OciErrorCode::Denied)
+                                && names_overwrite(&error.message))
+                    })
+            }
+            Some(ServerError { code, message, .. }) => {
+                matches!(code, 409 | 412) || (matches!(code, 400 | 403) && names_overwrite(message))
+            }
+            _ => false,
+        }
+    }
+
     /// Wrap any error as a [`ClientError::Internal`].
     pub fn internal(error: impl std::error::Error + Send + Sync + 'static) -> Self {
         Self::Internal(Box::new(error))
@@ -434,5 +485,83 @@ mod tests {
             rendered.contains("ghcr-remote/owner/tool:1.0"),
             "must name the physical reference, got: {rendered}"
         );
+    }
+
+    fn registry(status: u16, code: oci_client::errors::OciErrorCode, message: &str) -> ClientError {
+        ClientError::Registry(Box::new(oci_client::errors::OciDistributionError::RegistryError {
+            status,
+            envelope: oci_client::errors::OciEnvelope {
+                errors: vec![oci_client::errors::OciError {
+                    code,
+                    message: message.to_string(),
+                    detail: serde_json::Value::Null,
+                }],
+            },
+            url: "https://registry.example/v2/x/manifests/1".to_string(),
+        }))
+    }
+
+    fn server(code: u16, message: &str) -> ClientError {
+        ClientError::Registry(Box::new(oci_client::errors::OciDistributionError::ServerError {
+            code,
+            url: "https://registry.example/v2/x/manifests/1".to_string(),
+            message: message.to_string(),
+        }))
+    }
+
+    #[test]
+    fn a_tag_overwrite_refusal_is_a_conflict_in_each_known_registry_shape() {
+        use oci_client::errors::OciErrorCode::{Denied, ManifestInvalid, TagInvalid, Unsupported};
+        let conflicts = [
+            ("spec 409", server(409, "")),
+            ("spec 409 envelope", registry(409, Unsupported, "")),
+            ("harbor immutable 412", server(412, "configured as immutable")),
+            (
+                "ecr/quay TAG_INVALID 400",
+                registry(400, TagInvalid, "tag already exists"),
+            ),
+            (
+                "manifest invalid naming immutability",
+                registry(400, ManifestInvalid, "tag is Immutable"),
+            ),
+            ("server 403 naming overwrite", server(403, "tag cannot be overwritten")),
+        ];
+        for (name, error) in conflicts {
+            assert!(error.is_tag_conflict(), "{name} must be a tag conflict");
+        }
+        let denied = ClientError::Authentication(Box::new(oci_client::errors::OciDistributionError::RegistryError {
+            status: 403,
+            envelope: oci_client::errors::OciEnvelope {
+                errors: vec![oci_client::errors::OciError {
+                    code: Denied,
+                    message: "immutable tag".to_string(),
+                    detail: serde_json::Value::Null,
+                }],
+            },
+            url: String::new(),
+        }));
+        assert!(
+            denied.is_tag_conflict(),
+            "a 403 DENIED naming immutability must be a tag conflict"
+        );
+    }
+
+    #[test]
+    fn other_refusals_are_not_tag_conflicts() {
+        use oci_client::errors::OciErrorCode::{Denied, ManifestInvalid, NameUnknown};
+        let others = [
+            ("plain 400", server(400, "bad request")),
+            ("plain 500", server(500, "boom")),
+            (
+                "manifest invalid without hint",
+                registry(400, ManifestInvalid, "layer missing"),
+            ),
+            ("name unknown 404", registry(404, NameUnknown, "no such repo")),
+            ("plain 403 denied", registry(403, Denied, "insufficient scope")),
+            ("not a registry error", ClientError::InvalidTag("x".to_string())),
+        ];
+        for (name, error) in others {
+            assert!(!error.is_tag_conflict(), "{name} must not be a tag conflict");
+        }
     }
 }

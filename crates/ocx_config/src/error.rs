@@ -219,6 +219,16 @@ pub enum Error {
     #[exit(delegate)]
     Toolchain(Box<crate::ToolchainRootError>),
 
+    /// A stored or fetched `config.v2` document was refused.
+    #[error(transparent)]
+    #[exit(delegate)]
+    ConfigDocument(#[from] crate::document::ConfigDocumentError),
+
+    /// The folded `[patches]` tier broke a limit, such as the 64-source cap.
+    #[error(transparent)]
+    #[exit(delegate)]
+    PatchConfig(#[from] crate::patch::PatchConfigError),
+
     /// A single config file declares both `extra_ca_certs` and `extra_ca_certs_pem`.
     ///
     /// Checked per file at load time only: the XOR merge hides it afterwards, so no later check can.

@@ -80,7 +80,7 @@ def test_config_push_produces_ordinary_package_manifest(
     The report surfaces the index digest (operator TOFU signal)."""
     payload = _write_payload(tmp_path, '[registry]\ndefault = "corp.example.com"\n')
 
-    report = ocx.json("config", "push", "-i", f"{unique_repo}:1.0.0", str(payload))
+    report = ocx.json("config", "push", "-i", f"{unique_repo}:1.0.0", "--legacy-package", str(payload))
     assert report["status"] == "pushed"
     assert report["manifest_digest"].startswith("sha256:")
     assert report["cascade_tags_written"] == []
@@ -120,7 +120,7 @@ def test_config_push_rejects_managed_section_exit_78(
 
 def test_config_push_rejects_invalid_toml_exit_78(ocx: OcxRunner, unique_repo: str, tmp_path: Path) -> None:
     payload = _write_payload(tmp_path, "not = [valid\n")
-    result = ocx.run("config", "push", "-i", f"{unique_repo}:1.0.0", str(payload), check=False)
+    result = ocx.run("config", "push", "--legacy-package", "-i", f"{unique_repo}:1.0.0", str(payload), check=False)
     assert result.returncode == 78, result.stderr
 
 
@@ -130,6 +130,28 @@ def test_config_push_rejects_oversize_payload_exit_78(
     payload = _write_payload(tmp_path, "# padding\n" * 7_000)  # ~70 KiB > 64 KiB cap
     result = ocx.run("config", "push", "-i", f"{unique_repo}:1.0.0", str(payload), check=False)
     assert result.returncode == 78, result.stderr
+
+
+_NINE_SUCCESSORS = "".join(f'[[successor]]\nsource = "registry.corp/ocx/config-v{n}/leaf:1"\n' for n in range(9))
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(_NINE_SUCCESSORS, id="nine_successors"),
+        pytest.param('[[successor]]\nsource = "a b:1"\n', id="source_with_space"),
+    ],
+)
+def test_legacy_package_payload_with_a_malformed_successor_is_refused_65(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, content: str
+) -> None:
+    """A malformed `[[successor]]` is a usage defect for both `config push --legacy-package` and
+    `config test --legacy-package`, never a silent push."""
+    payload = _write_payload(tmp_path, content)
+    pushed = ocx.run("config", "push", "-i", f"{unique_repo}:1.0.0", "--legacy-package", str(payload), check=False)
+    assert pushed.returncode == 65, pushed.stderr
+    tested = ocx.run("config", "test", "--legacy-package", str(payload), check=False)
+    assert tested.returncode == 65, tested.stderr
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs are POSIX")
@@ -351,3 +373,30 @@ def test_config_update_ignores_extra_archive_entries(
     # Only config.toml is consumed from the layer; it lands in the payload sibling.
     config_payload = (Path(ocx.env["OCX_HOME"]) / "state" / "managed-config" / "config.toml").read_text()
     assert "extras-ignored.example" in config_payload
+
+
+@pytest.mark.parametrize("torn", ["snapshot.json", "config.toml"])
+def test_torn_legacy_snapshot_is_reported_and_update_repairs_it(
+    ocx: OcxRunner, unique_repo: str, registry: str, tmp_path: Path, torn: str
+) -> None:
+    """An emptied snapshot file warns on every reader and `config update` refetches; the remedy stays quiet about itself."""
+    ref = f"{registry}/{unique_repo}:user"
+    push_managed_config(
+        ocx, unique_repo, "user", '[registry]\ndefault = "torn.example"\n', tmp_path
+    )
+    env = {"OCX_MANAGED_CONFIG": ref}
+    ocx.json("config", "update", env_overrides=env)
+    state_dir = Path(ocx.env["OCX_HOME"]) / "state" / "managed-config"
+    (state_dir / torn).write_text("")
+
+    why = ocx.run("config", "why", env_overrides=env, check=False)
+    assert "not usable" in why.stderr and "ocx config update" in why.stderr, why.stderr
+    check = ocx.run("config", "update", "--check", env_overrides=env, check=False)
+    assert "already_current" not in check.stdout, check.stdout
+
+    update = ocx.run("config", "update", env_overrides=env, check=False)
+    assert update.returncode == 0, update.stderr
+    assert "not usable" not in update.stderr, update.stderr
+    assert "torn.example" in (state_dir / "config.toml").read_text()
+    again = ocx.run("config", "why", env_overrides=env, check=False)
+    assert "not usable" not in again.stderr, again.stderr

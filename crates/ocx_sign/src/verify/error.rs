@@ -150,7 +150,7 @@ pub enum VerifyErrorKind {
     CertChainInvalid,
 
     /// Signature does not verify over subject digest. Exit 65 (`DataError`).
-    #[error("signature does not verify over subject digest")]
+    #[error("signature is not valid for the subject digest, or was made by a signer no policy allows")]
     #[exit(
         DataError,
         slug = "signature_invalid",

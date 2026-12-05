@@ -16,7 +16,7 @@ pub(super) use reachability_graph::current_deferred;
 
 use super::super::PackageManager;
 use super::clean::ProjectRoots;
-use super::resolve::{PatchRootScope, SitePatchRoots};
+use super::resolve::{PatchRootScope, RuleSetRootsOutcome, SitePatchRoots};
 
 /// Garbage collector for the object store; only [`delete_objects`] mutates the filesystem.
 pub struct GarbageCollector {
@@ -24,20 +24,44 @@ pub struct GarbageCollector {
 }
 
 impl GarbageCollector {
-    /// Builds a [`GarbageCollector`] rooted at the project locks' digests plus the site's recorded and snapshot patch companions.
+    /// Builds a [`GarbageCollector`] rooted at the project locks' digests plus the site's recorded and snapshot patch
+    /// companions and rule sets; `None` when a rule-set pin cannot be read, so the caller must retain everything.
     pub(super) async fn for_site(
         manager: &PackageManager,
         host_platform: &ocx_oci::Platform,
         project_roots: &ProjectRoots,
-    ) -> crate::Result<Self> {
-        let patch_roots = manager
+    ) -> crate::Result<Option<Self>> {
+        let mut patch_roots = manager
             .resolve_site_patch_roots(
                 host_platform,
                 PatchRootScope::RecordedAndSnapshot,
                 &project_roots.patch_bases,
             )
             .await?;
-        Self::build(manager.file_structure(), &project_roots.digests, &patch_roots).await
+        // Not behind the version 1 early return of `resolve_site_patch_roots`: a host with no registry has pins.
+        match manager
+            .resolve_rule_set_roots(host_platform, PatchRootScope::RecordedAndSnapshot)
+            .await?
+        {
+            RuleSetRootsOutcome::Roots(roots) => {
+                // By design clean collects what no snapshot names; an imported air-gapped host must hear it first.
+                match roots.unrooted {
+                    0 => {}
+                    1 => log::warn!(
+                        "1 digest-pinned rule set is not rooted: set OCX_PATCH_SNAPSHOT to keep it; `ocx clean` removes it"
+                    ),
+                    count => log::warn!(
+                        "{count} digest-pinned rule sets are not rooted: set OCX_PATCH_SNAPSHOT to keep them; `ocx clean` removes them"
+                    ),
+                }
+                patch_roots.companions.extend(roots.companions);
+                patch_roots.descriptors.extend(roots.blobs);
+            }
+            RuleSetRootsOutcome::RetainAll => return Ok(None),
+        }
+        Self::build(manager.file_structure(), &project_roots.digests, &patch_roots)
+            .await
+            .map(Some)
     }
 
     /// Builds a [`GarbageCollector`] from the current filesystem state.

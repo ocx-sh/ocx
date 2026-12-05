@@ -54,6 +54,7 @@ macro_rules! vendor_manifest_version {
 
 pub mod cli;
 pub mod docs;
+pub mod document;
 pub mod errors;
 pub mod reports;
 
@@ -75,7 +76,7 @@ const EXECUTION_RECORD_COMMENT: &str =
 
 /// Generate the JSON Schema for `kind`, or `None` for an unknown kind.
 ///
-/// Kinds: `metadata`, `config`, `project`, `project-lock`, `patch`, `reports`, `execution-record`, `vendor-manifest`, `errors`,
+/// Kinds: `metadata`, `config`, `config-v2`, `project`, `patch-v2`, `project-lock`, `patch`, `reports`, `execution-record`, `vendor-manifest`, `errors`,
 /// `cli` (the grammar document itself) and `cli-schema` (the JSON Schema of `cli`).
 /// `$id` is `https://ocx.sh/schemas/<kind>/<version>.json`: `v1`, except `project-lock` at `v4`; `cli` has none.
 pub fn schema_for(kind: &str) -> Option<String> {
@@ -100,6 +101,16 @@ pub fn schema_for(kind: &str) -> Option<String> {
         "project-lock" => Some(generate_schema::<ProjectLock>(
             PROJECT_LOCK_ID,
             Some(PROJECT_LOCK_COMMENT),
+            Shape::Deserialized,
+        )),
+        "config-v2" => Some(generate_schema::<document::ConfigDocumentV2>(
+            "https://ocx.sh/schemas/config-v2/v1.json",
+            None,
+            Shape::Deserialized,
+        )),
+        "patch-v2" => Some(generate_schema::<document::RuleDocumentV2>(
+            "https://ocx.sh/schemas/patch-v2/v1.json",
+            None,
             Shape::Deserialized,
         )),
         "patch" => Some(generate_schema::<PatchDescriptor>(
@@ -199,6 +210,72 @@ mod tests {
         );
         assert_eq!(errors_version!(), ocx::error_document::ERRORS_SCHEMA_VERSION);
         assert_eq!(vendor_manifest_version!(), ocx_package::vendor::SCHEMA_VERSION);
+    }
+
+    fn schema_value(kind: &str) -> serde_json::Value {
+        serde_json::from_str(&schema_for(kind).unwrap_or_else(|| panic!("{kind} schema exists")))
+            .expect("schema parses")
+    }
+
+    fn property_names(node: &serde_json::Value) -> BTreeSet<String> {
+        node.get("properties")
+            .and_then(|properties| properties.as_object())
+            .map(|properties| properties.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// `config.v2` is the header keys plus every key of `config.toml`, so a key added to `Config` reaches both.
+    #[test]
+    fn config_v2_schema_matches_document_types() {
+        let document = schema_value("config-v2");
+        assert_eq!(
+            document.get("$id").and_then(|id| id.as_str()),
+            Some("https://ocx.sh/schemas/config-v2/v1.json")
+        );
+        let names = property_names(&document);
+        let mut expected = property_names(&schema_value("config"));
+        expected.extend(["requires", "extends", "successor"].map(str::to_owned));
+        assert!(expected.contains("facts"), "Config lost `[facts]`");
+        assert_eq!(names, expected);
+        let requires = document.pointer("/$defs/RequiresTable").expect("requires table def");
+        assert_eq!(property_names(requires), BTreeSet::from(["ocx".to_owned()]));
+        let successor = document.pointer("/$defs/Successor").expect("successor def");
+        assert_eq!(property_names(successor), BTreeSet::from(["source".to_owned()]));
+    }
+
+    /// The rule document's `mode` values are the reader's `Mode` variants, spelled as an author writes them.
+    #[test]
+    fn patch_v2_schema_matches_rule_set_types() {
+        use ocx_package_manager::patch::rule_set::Mode;
+
+        let document = schema_value("patch-v2");
+        assert_eq!(
+            document.get("$id").and_then(|id| id.as_str()),
+            Some("https://ocx.sh/schemas/patch-v2/v1.json")
+        );
+        assert_eq!(
+            property_names(&document),
+            BTreeSet::from(["api".to_owned(), "rule".to_owned()])
+        );
+        let rule = document.pointer("/$defs/RuleEntry").expect("rule def");
+        let want = ["name", "mode", "packages", "when", "unless"].map(str::to_owned);
+        assert_eq!(property_names(rule), BTreeSet::from(want));
+        let condition = document.pointer("/$defs/Condition").expect("condition def");
+        let want = ["on", "match", "values", "script", "script_source"].map(str::to_owned);
+        assert_eq!(property_names(condition), BTreeSet::from(want));
+
+        let mode = document.pointer("/$defs/RuleMode/oneOf").expect("mode values");
+        let schema_modes: BTreeSet<String> = mode
+            .as_array()
+            .expect("mode is a union")
+            .iter()
+            .filter_map(|branch| branch.get("const").and_then(|value| value.as_str()).map(str::to_owned))
+            .collect();
+        let reader_modes: BTreeSet<String> = [Mode::Optional, Mode::Required, Mode::Strict]
+            .iter()
+            .map(|mode| format!("{mode:?}").to_lowercase())
+            .collect();
+        assert_eq!(schema_modes, reader_modes);
     }
 
     /// The published `schema_version` const is the manifest's own number, so a consumer can pin it.

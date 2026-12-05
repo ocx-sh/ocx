@@ -5,13 +5,14 @@
 //! blob store so they survive offline and stay auditable
 //! (`adr_infrastructure_patches.md` §"Settled open questions" #2).
 
-use ocx_oci::{Algorithm, Digest, PackageRef, tag::InternalTag};
+use ocx_oci::{
+    Algorithm, Digest, PackageRef,
+    media_type::{PATCH_DESCRIPTOR_LAYER_MEDIA_TYPE, PATCH_MANIFEST_ARTIFACT_TYPE},
+    tag::InternalTag,
+};
 use ocx_store::file_structure::BlobStore;
 
-use super::{
-    descriptor::{PATCH_DESCRIPTOR_LAYER_MEDIA_TYPE, PATCH_MANIFEST_ARTIFACT_TYPE, PatchDescriptor},
-    error::PatchError,
-};
+use super::{descriptor::PatchDescriptor, error::PatchError};
 
 // ── Size cap ─────────────────────────────────────────────────────────────────
 

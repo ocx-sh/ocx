@@ -4,9 +4,12 @@
 //! Remote registry publishing facade, the registry-side counterpart to `PackageManager`.
 
 pub mod copy;
+pub mod document;
+pub mod options;
 pub mod publish_gate;
 
 pub use copy::{CopiedPlatform, CopyError, CopyErrorKind, CopyOutcome, CopyRequest, Disposition};
+pub use options::{ManifestAnnotations, PublishOptions, default_manifest_annotations};
 pub use publish_gate::{PublishGateError, verify_dependency_pins};
 
 use ocx_oci::layer_ref::LayerRef;
@@ -127,7 +130,9 @@ impl Publisher {
         layers: &[LayerRef],
         annotations: &BTreeMap<String, String>,
     ) -> Result<(ocx_oci::Digest, ocx_oci::Manifest, ocx_oci::LayerCounts)> {
-        let staged = crate::cascade::stage_manifest(&self.client, target, info, layers).await?;
+        // No options here: the library path always gets the default annotations.
+        let manifest_annotations = PublishOptions::default().platform_manifest_annotations(target.tag_or_latest());
+        let staged = crate::cascade::stage_manifest(&self.client, target, info, layers, &manifest_annotations).await?;
         let (index_digest, index) =
             crate::cascade::merge_staged(&self.client, target, &info.platform, &staged, &[], annotations).await?;
         Ok((
@@ -148,15 +153,18 @@ impl Publisher {
         infos: Vec<Info>,
         layers: &[LayerRef],
         build_meta: Option<&str>,
+        options: &PublishOptions,
     ) -> Result<StagedPush> {
         let identifier = apply_build_meta(target, build_meta)?;
+        let manifest_annotations = options.platform_manifest_annotations(identifier.tag_or_latest());
         if infos.is_empty() {
             return Err(crate::error::Error::EmptyPushSet);
         }
         let mut platforms = Vec::with_capacity(infos.len());
         for info in infos {
             log::info!("staging package {} (platform {})", identifier, info.platform);
-            let staged = crate::cascade::stage_manifest(&self.client, &identifier, &info, layers).await?;
+            let staged =
+                crate::cascade::stage_manifest(&self.client, &identifier, &info, layers, &manifest_annotations).await?;
             platforms.push((info.platform, staged));
         }
         Ok(StagedPush { identifier, platforms })
@@ -181,8 +189,9 @@ impl Publisher {
         keep_tag: bool,
         default: bool,
         annotations: &BTreeMap<String, String>,
+        options: &PublishOptions,
     ) -> Result<PushOutcome> {
-        let staged = self.stage(target, infos, layers, build_meta).await?;
+        let staged = self.stage(target, infos, layers, build_meta, options).await?;
         self.publish(&staged, keep_tag, default, annotations).await
     }
 
@@ -266,11 +275,12 @@ impl Publisher {
         keep_tag: bool,
         default: bool,
         annotations: &BTreeMap<String, String>,
+        options: &PublishOptions,
     ) -> Result<PushOutcome> {
         // Before any upload: a tag that is no version cascades nowhere.
         let identifier = apply_build_meta(target, build_meta)?;
         Self::cascade_version(&identifier)?;
-        let staged = self.stage(target, infos, layers, build_meta).await?;
+        let staged = self.stage(target, infos, layers, build_meta, options).await?;
         self.publish_cascade(&staged, existing_versions, keep_tag, default, annotations)
             .await
     }
@@ -522,6 +532,7 @@ mod tests {
                 false,
                 false,
                 &BTreeMap::new(),
+                &PublishOptions::default(),
             )
             .await
             .expect("fan-out push succeeds");
@@ -555,6 +566,7 @@ mod tests {
                 false,
                 false,
                 &BTreeMap::new(),
+                &PublishOptions::default(),
             )
             .await
             .expect_err("empty set");
@@ -582,6 +594,7 @@ mod tests {
                 false,
                 false,
                 &BTreeMap::new(),
+                &PublishOptions::default(),
             )
             .await
             .expect("fan-out push succeeds");
@@ -636,6 +649,7 @@ mod tests {
                 true,
                 false,
                 &BTreeMap::new(),
+                &PublishOptions::default(),
             )
             .await
             .expect("push succeeds");
@@ -689,6 +703,7 @@ mod tests {
                 true,
                 false,
                 &BTreeMap::new(),
+                &PublishOptions::default(),
             )
             .await
             .expect("fan-out push succeeds");
@@ -739,6 +754,7 @@ mod tests {
                 true,
                 false,
                 &BTreeMap::new(),
+                &PublishOptions::default(),
             )
             .await
             .expect("fan-out push succeeds");
@@ -777,6 +793,7 @@ mod tests {
                 true,
                 false,
                 &BTreeMap::new(),
+                &PublishOptions::default(),
             )
             .await
             .expect("cascade fan-out push succeeds");
@@ -799,6 +816,174 @@ mod tests {
         );
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn package_cascade_unchanged_with_default_annotations() {
+        use ocx_oci::client::test_transport::{StubTransport, StubTransportData};
+
+        // Default annotations change the platform manifest's digest, never which rolling tags a cascade writes.
+        async fn cascade(options: PublishOptions) -> (Vec<String>, usize) {
+            let data = StubTransportData::new();
+            data.write().capture_pushes = true;
+            let publisher = Publisher::new(ocx_oci::Client::with_transport(Box::new(StubTransport::new(data))));
+            let outcome = publisher
+                .push_cascade(
+                    &test_target("1.0.0"),
+                    vec![test_info()],
+                    &[],
+                    BTreeSet::new(),
+                    None,
+                    true,
+                    false,
+                    &BTreeMap::new(),
+                    &options,
+                )
+                .await
+                .expect("cascade push succeeds");
+            let mut tags: Vec<String> = outcome.cascade_tags.iter().map(ToString::to_string).collect();
+            tags.sort();
+            (tags, outcome.keep_tags.len())
+        }
+
+        let with_defaults = cascade(PublishOptions::default()).await;
+        let without = cascade(PublishOptions {
+            manifest_annotations: ManifestAnnotations::Off,
+            ..Default::default()
+        })
+        .await;
+        assert!(!with_defaults.0.is_empty(), "a 1.0.0 cascade push writes rolling tags");
+        assert_eq!(with_defaults, without);
+    }
+
+    /// Pushed platform manifests (those with layers), parsed, from a capturing stub.
+    fn pushed_platform_manifests(data: &ocx_oci::client::test_transport::StubTransportData) -> Vec<serde_json::Value> {
+        data.read()
+            .manifests
+            .iter()
+            .filter(|(key, _)| key.contains('@'))
+            .filter_map(|(_, (bytes, _))| serde_json::from_slice::<serde_json::Value>(bytes).ok())
+            .filter(|manifest| manifest.get("layers").is_some())
+            .collect()
+    }
+
+    async fn push_with(tag: &str, options: &PublishOptions) -> Vec<serde_json::Value> {
+        use ocx_oci::client::test_transport::{StubTransport, StubTransportData};
+        let data = StubTransportData::new();
+        data.write().capture_pushes = true;
+        let publisher = Publisher::new(ocx_oci::Client::with_transport(Box::new(StubTransport::new(
+            data.clone(),
+        ))));
+        publisher
+            .push(
+                &test_target(tag),
+                vec![test_info()],
+                &[],
+                None,
+                false,
+                false,
+                &BTreeMap::new(),
+                options,
+            )
+            .await
+            .expect("push succeeds");
+        pushed_platform_manifests(&data)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn publisher_library_path_writes_default_annotation() {
+        use ocx_oci::client::test_transport::{StubTransport, StubTransportData};
+        let data = StubTransportData::new();
+        data.write().capture_pushes = true;
+        let publisher = Publisher::new(ocx_oci::Client::with_transport(Box::new(StubTransport::new(
+            data.clone(),
+        ))));
+        // The mirror's path: push_package takes no options.
+        publisher
+            .push_package(&test_target("debug-1.2.3"), &test_info(), &[], &BTreeMap::new())
+            .await
+            .expect("push_package succeeds");
+        let manifests = pushed_platform_manifests(&data);
+        assert_eq!(manifests.len(), 1);
+        assert_eq!(manifests[0]["annotations"]["org.opencontainers.image.version"], "1.2.3");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn no_default_annotations_writes_none() {
+        let options = PublishOptions {
+            manifest_annotations: ManifestAnnotations::Off,
+            ..Default::default()
+        };
+        let manifests = push_with("1.2.3", &options).await;
+        assert_eq!(manifests.len(), 1);
+        assert!(manifests[0].get("annotations").is_none(), "{:?}", manifests[0]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn non_version_tag_writes_no_version_annotation() {
+        let manifests = push_with("nightly", &PublishOptions::default()).await;
+        assert!(manifests[0].get("annotations").is_none(), "{:?}", manifests[0]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn annotation_flag_reaches_platform_manifest_and_index() {
+        use ocx_oci::client::test_transport::{StubTransport, StubTransportData};
+        let data = StubTransportData::new();
+        data.write().capture_pushes = true;
+        let publisher = Publisher::new(ocx_oci::Client::with_transport(Box::new(StubTransport::new(
+            data.clone(),
+        ))));
+        let mut options = PublishOptions::default();
+        options
+            .extra_manifest_annotations
+            .insert("com.example.k".into(), "v".into());
+        // The CLI hands the same pairs to the index through `annotations`.
+        let index_annotations = options.extra_manifest_annotations.clone();
+        publisher
+            .push(
+                &test_target("1.2.3"),
+                vec![test_info()],
+                &[],
+                None,
+                false,
+                false,
+                &index_annotations,
+                &options,
+            )
+            .await
+            .expect("push succeeds");
+        let manifests = pushed_platform_manifests(&data);
+        assert_eq!(manifests[0]["annotations"]["com.example.k"], "v");
+        assert_eq!(manifests[0]["annotations"]["org.opencontainers.image.version"], "1.2.3");
+        let inner = data.read();
+        let (index_bytes, _) = inner.manifests.get("ocx.sh/ocx:1.2.3").expect("index written");
+        let index: serde_json::Value = serde_json::from_slice(index_bytes).expect("index parses");
+        assert_eq!(index["annotations"]["com.example.k"], "v");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn build_meta_reaches_version_annotation() {
+        use ocx_oci::client::test_transport::{StubTransport, StubTransportData};
+        let data = StubTransportData::new();
+        data.write().capture_pushes = true;
+        let publisher = Publisher::new(ocx_oci::Client::with_transport(Box::new(StubTransport::new(
+            data.clone(),
+        ))));
+        publisher
+            .stage(
+                &test_target("1.2.3"),
+                vec![test_info()],
+                &[],
+                Some("20260514120000"),
+                &PublishOptions::default(),
+            )
+            .await
+            .expect("stage succeeds");
+        let manifests = pushed_platform_manifests(&data);
+        assert_eq!(
+            manifests[0]["annotations"]["org.opencontainers.image.version"],
+            "1.2.3_20260514120000"
+        );
+    }
+
     /// A staged push has written no tag, so a signature can land first; `publish_cascade` then
     /// writes the primary, rolling and keep tags.
     #[tokio::test(flavor = "multi_thread")]
@@ -812,7 +997,13 @@ mod tests {
         ))));
 
         let staged = publisher
-            .stage(&test_target("1.0.0"), vec![test_info()], &[], None)
+            .stage(
+                &test_target("1.0.0"),
+                vec![test_info()],
+                &[],
+                None,
+                &PublishOptions::default(),
+            )
             .await
             .expect("stage succeeds");
         let digests = staged.platform_digests();
@@ -857,6 +1048,7 @@ mod tests {
                 false,
                 false,
                 &BTreeMap::new(),
+                &PublishOptions::default(),
             )
             .await
             .expect("push succeeds");
@@ -899,6 +1091,7 @@ mod tests {
                 false,
                 true,
                 &BTreeMap::new(),
+                &PublishOptions::default(),
             )
             .await
             .expect("push succeeds");
@@ -949,6 +1142,7 @@ mod tests {
                 false,
                 true,
                 &BTreeMap::new(),
+                &PublishOptions::default(),
             )
             .await
             .expect("fan-out push succeeds");
@@ -986,6 +1180,7 @@ mod tests {
                 false,
                 true,
                 &BTreeMap::new(),
+                &PublishOptions::default(),
             )
             .await
             .expect("cascade fan-out push succeeds");

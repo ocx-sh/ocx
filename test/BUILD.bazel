@@ -135,6 +135,9 @@ filegroup(
         # the tag guard requires.
         ":suite_anchor",
         "docker-compose.yml",
+        # `conftest.py` imports `src/previous_release.py`, which reads the root toolchain.
+        "//:ocx.lock",
+        "//:ocx.toml",
         "ocx.lock",
         "ocx.toml",
         "pyproject.toml",
@@ -301,6 +304,9 @@ acceptance_suite(
         # `src/previous_release.py` asks `ocx --project <root>/ocx.toml env -g test`
         # for the pinned previous-release binary, which reads the lock beside it.
         "tests/test_hardening_nesting.py": _PROJECT_TOOLCHAIN,
+        # Both compat modules drive the pinned previous release the same way.
+        "tests/test_compat_v06_config.py": _PROJECT_TOOLCHAIN,
+        "tests/test_compat_v06_patches.py": _PROJECT_TOOLCHAIN,
         # Imports `attest` helpers from a sibling; `fixtures/cosign.py` mints the
         # per-test keys through `ocx --project <root>/ocx.toml env`.
         "tests/test_publisher_trust.py": ["tests/test_attest.py"] + _PROJECT_TOOLCHAIN,

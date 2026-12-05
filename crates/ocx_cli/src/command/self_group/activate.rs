@@ -15,6 +15,7 @@ use ocx_config::shell::ShellConfig;
 use ocx_console::{ColorModeConfig, Theme};
 use ocx_package::metadata::env::entry::Entry;
 use ocx_package::metadata::env::modifier::ModifierKind;
+use ocx_package::requires_gate::OcxRequiresGate;
 use ocx_package_manager::activation::{
     self, Claim, Outcome, ProjectIdentity, SessionError, SessionInput, ShellProcess, StateWrite,
 };
@@ -419,6 +420,7 @@ impl SelfActivate {
                 onboarding: false,
                 tolerate_vanished_received_config: false,
                 tolerate_retired_snapshot: false,
+                ignore_patch_snapshot: false,
             },
             None,
         )
@@ -999,11 +1001,13 @@ async fn resolve_walk(options: &ContextOptions, recorded_dir: Option<PathBuf>) -
 /// here or `--reconcile` loses that consent channel; a malformed config degrades to the auto rung.
 pub(crate) async fn load_shell_config(options: &ContextOptions) -> (Option<ShellConfig>, Vec<PathBuf>) {
     let cwd = ocx_env::current_dir().ok();
+    let requires_gate = OcxRequiresGate::new(crate::app::version());
     let loaded = ConfigLoader::load_with_local_view(ConfigInputs {
         explicit_path: options.config.as_deref(),
         explicit_project_path: options.project.as_deref(),
         received_config_list: None,
         cwd: cwd.as_deref(),
+        requires_gate: &requires_gate,
     })
     .await;
     match loaded {
@@ -4394,6 +4398,7 @@ mod global_activate_tests {
                 onboarding: false,
                 tolerate_vanished_received_config: false,
                 tolerate_retired_snapshot: false,
+                ignore_patch_snapshot: false,
             },
             None,
         )

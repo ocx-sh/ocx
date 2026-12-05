@@ -46,8 +46,22 @@ pub enum PatchError {
         path: String,
         /// The `version` value found in the file.
         found: u64,
-        /// The only version this OCX reads and writes.
-        expected: u64,
+        /// The versions the reading call accepts, as text (`2`, or `2 or 3`).
+        expected: &'static str,
+    },
+
+    /// The `patches.snapshot.json` on disk is not a snapshot (torn or hand-edited).
+    #[error("patch snapshot '{path}' is malformed ({detail}); re-run `ocx patch freeze`")]
+    #[exit(
+        DataError,
+        slug = "patch_snapshot_malformed",
+        summary = "The patch snapshot file is truncated or malformed; re-run `ocx patch freeze`"
+    )]
+    SnapshotMalformed {
+        /// The snapshot file that could not be parsed.
+        path: String,
+        /// The parser's complaint.
+        detail: String,
     },
 
     /// A network fetch of the `__ocx.patch` manifest or layer blob failed.
@@ -222,15 +236,15 @@ pub enum PatchError {
     )]
     SnapshotActive,
 
-    /// A descriptor the active patch snapshot pins is not in the local store, and `--offline`
-    /// forbids fetching it by its frozen digest.
+    /// A rule set or descriptor the active patch snapshot pins is not admitted or stored locally, and this
+    /// command may not fetch it by its frozen digest.
     #[error(
-        "patch descriptor '{identifier}' pinned by the patch snapshot at {digest} is not in the local store; run without --offline to fetch it"
+        "'{identifier}' pinned by the patch snapshot at {digest} is not admitted or stored locally; run without --offline to fetch it, or run `ocx import` on a blob directory that carries it"
     )]
     #[exit(
         NotFound,
         slug = "patch_snapshot_descriptor_missing",
-        summary = "The patch snapshot names a descriptor that is not stored locally"
+        summary = "The patch snapshot names a descriptor that is not stored locally; run again without --offline to fetch it"
     )]
     SnapshotDescriptorMissing {
         /// The descriptor source the snapshot pins.
@@ -254,4 +268,176 @@ pub enum PatchError {
         #[source]
         source: Box<ocx_project::Error>,
     },
+
+    /// A `strict` rule whose script failed or exceeded its limits, so the rule cannot be evaluated.
+    #[error("strict patch rule '{rule}' of '{source_name}' cannot be evaluated: its script failed ({detail})")]
+    #[exit(
+        DataError,
+        slug = "patch_rule_script_failed",
+        summary = "A strict patch rule's script failed; fix the script and run `ocx patch sync`"
+    )]
+    RuleScriptFailed {
+        /// The rule's name.
+        rule: String,
+        /// The rule source the rule belongs to.
+        source_name: String,
+        /// Escaped, truncated reason (ADR 12.6).
+        detail: String,
+    },
+
+    /// A `strict` rule cannot be evaluated because the subject lacks a field the rule reads.
+    #[error("strict patch rule '{rule}' of '{source_name}' cannot be evaluated: {detail}")]
+    #[exit(
+        DataError,
+        slug = "patch_subject_incomplete",
+        summary = "A strict patch rule needs a package field the package does not carry; fix the package metadata or relax the rule"
+    )]
+    SubjectIncomplete {
+        /// The rule's name.
+        rule: String,
+        /// The rule source the rule belongs to.
+        source_name: String,
+        /// What the rule could not read from the package.
+        detail: String,
+    },
+
+    /// A rule source that has no pin that counts and cannot be admitted now, or a frozen set that lacks one.
+    #[error("patch rule source '{source_name}' is not synced: {detail}")]
+    #[exit(
+        ConfigError,
+        slug = "patch_source_unsynced",
+        summary = "A patch rule source has no admitted rule set; run `ocx patch sync`"
+    )]
+    SourceUnsynced {
+        /// The source as written in the configuration.
+        source_name: String,
+        /// Why no pin counts.
+        detail: String,
+    },
+
+    /// A `strict` rule uses an `unknown_*` condition or an API this OCX does not support.
+    #[error("strict patch rule '{rule}' of '{source_name}' is not supported by this ocx: {detail}")]
+    #[exit(
+        Unsupported,
+        slug = "patch_rule_unsupported",
+        summary = "A strict patch rule needs a newer OCX; upgrade OCX"
+    )]
+    RuleUnsupported {
+        /// The rule's name.
+        rule: String,
+        /// The rule source the rule belongs to.
+        source_name: String,
+        /// The mark and the unsupported construct.
+        detail: String,
+    },
+}
+
+impl PatchError {
+    /// A source with no pin that counts, remedied by `ocx patch sync`; callers that know a different remedy
+    /// (an import, going online) build [`PatchError::SourceUnsynced`] with it in `detail`.
+    pub(crate) fn unsynced(source_name: impl Into<String>, detail: impl std::fmt::Display) -> Self {
+        Self::SourceUnsynced {
+            source_name: source_name.into(),
+            detail: format!("{detail}; run `ocx patch sync`"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ocx_exit::{ClassifyErrorKind, ClassifyExitCode, Detail, ExitCode};
+
+    use crate::error::PackageErrorKind;
+    use crate::patch::PatchError;
+    use crate::patch::rule_set::RuleSetError;
+    use crate::tasks::config_chain::DocumentError;
+    use crate::tasks::document_trust::DocumentTrustError;
+
+    fn slug_and_code<E: ClassifyErrorKind + ClassifyExitCode>(error: &E) -> (&'static str, ExitCode) {
+        let Detail::Fixed(entry) = error.kind_detail() else {
+            panic!("a variant of this table names its own slug");
+        };
+        assert_eq!(
+            error.classify(),
+            Some(entry.exit_code),
+            "{}: code and slug must agree",
+            entry.slug
+        );
+        (entry.slug, entry.exit_code)
+    }
+
+    /// ADR § 9.7, the rows CW-PM owns: slug and exit code of each new variant.
+    #[test]
+    fn contract_wave_pm_slug_and_code_table() {
+        let rule = || "r".to_string();
+        let source = || "registry.corp/p:1".to_string();
+        let detail = || "d".to_string();
+
+        let rows = [
+            (
+                slug_and_code(&PatchError::RuleScriptFailed {
+                    rule: rule(),
+                    source_name: source(),
+                    detail: detail(),
+                }),
+                ("patch_rule_script_failed", ExitCode::DataError),
+            ),
+            (
+                slug_and_code(&PatchError::SubjectIncomplete {
+                    rule: rule(),
+                    source_name: source(),
+                    detail: detail(),
+                }),
+                ("patch_subject_incomplete", ExitCode::DataError),
+            ),
+            (
+                slug_and_code(&PatchError::SourceUnsynced {
+                    source_name: source(),
+                    detail: detail(),
+                }),
+                ("patch_source_unsynced", ExitCode::ConfigError),
+            ),
+            (
+                slug_and_code(&PatchError::RuleUnsupported {
+                    rule: rule(),
+                    source_name: source(),
+                    detail: detail(),
+                }),
+                ("patch_rule_unsupported", ExitCode::Unsupported),
+            ),
+            (
+                slug_and_code(&RuleSetError::Invalid { detail: detail() }),
+                ("rule_set_invalid", ExitCode::DataError),
+            ),
+            (
+                slug_and_code(&RuleSetError::Malformed { detail: detail() }),
+                ("rule_set_invalid", ExitCode::DataError),
+            ),
+            (
+                slug_and_code(&DocumentError::ArtifactUnexpected {
+                    reference: source(),
+                    detail: detail(),
+                }),
+                ("document_artifact_unexpected", ExitCode::DataError),
+            ),
+            (
+                slug_and_code(&DocumentError::NotFound { reference: source() }),
+                ("document_not_found", ExitCode::NotFound),
+            ),
+            (
+                slug_and_code(&DocumentTrustError::SignatureRequired {
+                    target: source(),
+                    detail: detail(),
+                }),
+                ("document_signature_required", ExitCode::PolicyBlocked),
+            ),
+            (
+                slug_and_code(&PackageErrorKind::ArtifactNotAPackage { actual: None }),
+                ("artifact_not_a_package", ExitCode::DataError),
+            ),
+        ];
+        for (actual, expected) in rows {
+            assert_eq!(actual, expected);
+        }
+    }
 }

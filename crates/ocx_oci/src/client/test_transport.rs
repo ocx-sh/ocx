@@ -61,6 +61,8 @@ pub struct StubTransportInner {
     pub manifest_reads: Vec<String>,
     /// The `Accept` media types of every `pull_manifest_raw` call, in call order.
     pub accepted_media_types: Vec<Vec<String>>,
+    /// The ceiling every `pull_manifest_raw_capped` call was handed, in call order.
+    pub manifest_caps: Vec<usize>,
     /// When true, `push_manifest_raw` stores pushed data back into `manifests`
     /// so subsequent reads see the updated content.
     pub capture_pushes: bool,
@@ -315,6 +317,19 @@ impl OciTransport for StubTransport {
         } else {
             Err(ClientError::ManifestNotFound(key))
         }
+    }
+
+    async fn pull_manifest_raw_capped(
+        &self,
+        image: &crate::native::Reference,
+        accepted_media_types: &[&str],
+        max_bytes: usize,
+    ) -> Result<super::transport::CappedManifest> {
+        self.data.write().manifest_caps.push(max_bytes);
+        let (bytes, digest) = self.pull_manifest_raw(image, accepted_media_types).await?;
+        Ok(super::transport::CappedManifest::from_buffered(
+            bytes, digest, max_bytes,
+        ))
     }
 
     async fn head_blob(&self, image: &crate::native::Reference, digest: &crate::Digest) -> Result<u64> {

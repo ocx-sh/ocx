@@ -4,11 +4,19 @@
 use std::process::ExitCode;
 
 use clap::Parser;
+use ocx_config::document::{DocumentOrigin, parse_config_document};
+use ocx_config::terminal::escape_for_terminal;
 use ocx_package::publisher::Publisher;
-use ocx_package_manager::managed_config::{
-    ManagedConfigPublishOptions, publish_managed_config, read_candidate_payload, validate_managed_config_payload,
+use ocx_package_manager::managed_config::publish::{
+    ConfigPushArtifact, ConfigPushKind, ConfigPushNotices, ConfigPushOutcome, ConfigPushRequest, push_config,
 };
+use ocx_package_manager::managed_config::publish::{
+    ManagedConfigPublishError, refuse_document_defects, refuse_document_header_keys, refuse_document_syntax,
+};
+use ocx_package_manager::managed_config::{read_candidate_payload, validate_managed_config_payload};
 
+use super::package_sign_common;
+use crate::api::data::push::{PushKind, PushReport, PushStatus, RequiresChanged, SupersededBase};
 use crate::options;
 
 /// Arguments for `ocx config push`.
@@ -25,12 +33,27 @@ pub struct ConfigPushArgs {
     #[clap(long = "cascade")]
     cascade: bool,
 
+    /// Publish the older package form instead of a `config.v2` document
+    ///
+    /// Read by hosts still on the previous configuration system. Refuses `extends`, `requires`,
+    /// `[facts]` and `patches.sources`.
+    #[clap(long = "legacy-package")]
+    legacy_package: bool,
+
+    /// Fail the push when it would print a notice about the chain
+    #[clap(long = "deny-notices")]
+    deny_notices: bool,
+
+    #[clap(flatten)]
+    signing: super::patch_push::DocumentSigningArgs,
+
     /// Platform entry written into the package index. Defaults to `any`.
     ///
-    /// `ocx config update` only consumes the platform-independent `any`
-    /// entry; keep the default unless you know the consumer differs.
-    #[clap(short, long, default_value = "any")]
-    platform: ocx_oci::Platform,
+    /// Valid only with `--legacy-package`: a document has no platform. `ocx config update` only
+    /// consumes the platform-independent `any` entry; keep the default unless you know the
+    /// consumer differs.
+    #[clap(short, long, requires = "legacy_package")]
+    platform: Option<ocx_oci::Platform>,
 
     /// The config file to publish (its content is staged as `config.toml`).
     config: std::path::PathBuf,
@@ -39,32 +62,170 @@ pub struct ConfigPushArgs {
 impl ConfigPushArgs {
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
         let identifier = self.identifier.as_target(context.default_registry())?;
+        let artifact = ConfigPushArtifact::from_flags(self.legacy_package, self.platform.clone())?;
 
         // A payload the fleet would refuse (the retired `[trust.sigstore]` table, say) must fail before any registry contact.
-        validate_managed_config_payload(&read_candidate_payload(&self.config).await?)?;
+        check_shape(&read_candidate_payload(&self.config).await?, self.legacy_package)
+            .map_err(|error| super::config_test::name_the_candidate(error, &self.config))?;
+
+        // Resolved before the push so no fallible step runs once the publish has landed.
+        let named = self.identifier.with_domain(context.default_registry())?;
+        let signing = self.signing.resolve(&context, &named).await?;
 
         let publisher = Publisher::new(context.remote_client()?.clone());
         publisher.ensure_auth(&identifier).await?;
 
-        // Resolved before the push so no fallible step runs once the publish has landed.
-        let named = self.identifier.with_domain(context.default_registry())?;
-
-        let outcome = publish_managed_config(
+        let manager = document_manager(&context)?;
+        let outcome = push_config(
+            &manager,
             &publisher,
-            &identifier,
-            &self.config,
-            ManagedConfigPublishOptions {
+            &ConfigPushRequest {
+                identifier: &identifier,
+                file: &self.config,
                 cascade: self.cascade,
-                platform: self.platform.clone(),
+                deny_notices: self.deny_notices,
+                artifact,
+                sign: signing.as_ref(),
             },
         )
         .await?;
 
+        for notice in notices_text(&outcome.notices) {
+            context.ui().warn(notice);
+        }
         // The reported digest is the operator's TOFU signal for a digest-pinned seed.
-        context
-            .api()
-            .report(&crate::api::data::push::PushReport::from_outcome(named, outcome))?;
+        context.api().report(&push_report(named, outcome))?;
 
         Ok(ExitCode::SUCCESS)
+    }
+}
+
+/// The shape check of `config push` for the candidate's artifact; the header of a document candidate.
+pub(crate) fn check_shape(
+    bytes: &[u8],
+    legacy_package: bool,
+) -> Result<Option<ocx_config::document::DocumentHeader>, ManagedConfigPublishError> {
+    if !legacy_package {
+        refuse_document_syntax(bytes)?;
+    }
+    let text = validate_managed_config_payload(bytes)?;
+    if legacy_package {
+        refuse_document_header_keys(text)?;
+        return Ok(None);
+    }
+    refuse_document_defects(text)?;
+    let parsed = parse_config_document(text.as_bytes(), DocumentOrigin::Chain).map_err(|source| {
+        ManagedConfigPublishError::Document {
+            source: Box::new(source),
+        }
+    })?;
+    Ok(Some(parsed.header))
+}
+
+/// The manager a document push or preview resolves bases with: a host without a managed tier has no
+/// document client, so the registry client the push itself uses stands in.
+pub(crate) fn document_manager(context: &crate::app::Context) -> anyhow::Result<ocx_package_manager::PackageManager> {
+    let manager = context.manager().clone();
+    if manager.can_fetch_managed_config() {
+        return Ok(manager);
+    }
+    Ok(manager.with_managed_config_client(Some(context.remote_client()?.clone())))
+}
+
+/// One line per notice (ADR § 7.8.5); the JSON report carries them as fields.
+fn notices_text(notices: &ConfigPushNotices) -> Vec<String> {
+    let mut lines: Vec<String> = notices
+        .superseded_bases
+        .iter()
+        .map(|superseded| {
+            format!(
+                "base '{}' names a successor: {}",
+                escape_for_terminal(&superseded.base),
+                escape_for_terminal(&superseded.successor)
+            )
+        })
+        .collect();
+    if let Some(changed) = &notices.requires_changed {
+        let describe = |value: &Option<String>| {
+            value
+                .as_deref()
+                .map_or_else(|| "none".to_owned(), |v| escape_for_terminal(v).into_owned())
+        };
+        lines.push(format!(
+            "requires.ocx changed from {} to {}: hosts whose ocx does not meet the new requirement keep their current configuration, and for a base that is every host whose chain includes this document",
+            describe(&changed.from),
+            describe(&changed.to),
+        ));
+    }
+    lines
+}
+
+fn push_report(named: ocx_oci::PackageRef, outcome: ConfigPushOutcome) -> PushReport {
+    let signature = outcome
+        .signature
+        .map(|signed| package_sign_common::signature_report(&named, None, signed.result));
+    match outcome.kind {
+        ConfigPushKind::LegacyPackage(pushed) => PushReport {
+            signature,
+            ..PushReport::from_outcome(named, pushed)
+        },
+        ConfigPushKind::Document { manifest_digest } => PushReport {
+            identifier: named,
+            status: PushStatus::Pushed,
+            manifest_digest,
+            cascade_tags_written: outcome.tags_written.iter().skip(1).cloned().collect(),
+            keep_tags_written: Vec::new(),
+            layers: ocx_oci::LayerCounts::default(),
+            platform_digests: Default::default(),
+            annotations_written: Default::default(),
+            aliases_written: Vec::new(),
+            signatures: Vec::new(),
+            attestation: None,
+            kind: Some(PushKind::ConfigV2),
+            tags_written: outcome.tags_written,
+            superseded_bases: outcome
+                .notices
+                .superseded_bases
+                .into_iter()
+                .map(|superseded| SupersededBase {
+                    base: superseded.base,
+                    successor: superseded.successor,
+                })
+                .collect(),
+            requires_changed: outcome.notices.requires_changed.map(|changed| RequiresChanged {
+                from: changed.from,
+                to: changed.to,
+            }),
+            lints: Vec::new(),
+            signature,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_notice_escapes_control_and_format_characters_in_a_base_and_successor() {
+        let notices = ConfigPushNotices {
+            superseded_bases: vec![ocx_package_manager::managed_config::publish::SupersededBase {
+                base: "corp/base\r\u{1b}[2J".to_owned(),
+                successor: "corp/next\u{202e}\u{200b}\u{85}".to_owned(),
+            }],
+            requires_changed: Some(ocx_package_manager::managed_config::publish::RequiresChanged {
+                from: Some(">=1\u{7}".to_owned()),
+                to: None,
+            }),
+        };
+        let text = notices_text(&notices).join("\n");
+        assert!(
+            !text
+                .chars()
+                .any(|c| ocx_util::string_ext::is_terminal_hazard(c) && c != '\n'),
+            "{text:?}"
+        );
+        assert!(text.contains(r"corp/base\u{d}\u{1b}[2J"), "{text}");
+        assert!(text.contains(r"corp/next\u{202e}\u{200b}\u{85}"), "{text}");
     }
 }

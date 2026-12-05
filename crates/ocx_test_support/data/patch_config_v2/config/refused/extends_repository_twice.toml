@@ -1,0 +1,4 @@
+extends = [
+  "registry.corp/ocx/config-v2/org:1",
+  "registry.corp/ocx/config-v2/org:2",
+]

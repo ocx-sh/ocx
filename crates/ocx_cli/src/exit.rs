@@ -48,6 +48,7 @@ ocx_exit::families!(
     ::ocx_package::publisher::CopyError,
     ::ocx_oci::layer_ref::LayerRefParseError,
     ::ocx_package::publisher::PublishGateError,
+    ::ocx_package::publisher::document::DocumentPublishError,
     ::ocx_package::bin_scan::BinScanError,
     ::ocx_package::dependency_pinning::DependencyPinningError,
     ::ocx_package::error::Error,
@@ -87,6 +88,8 @@ ocx_exit::families!(
     ::ocx_config::managed::ManagedConfigError,
     ::ocx_config::mirror::MirrorConfigError,
     ::ocx_config::patch::PatchConfigError,
+    ::ocx_config::document::ConfigDocumentError,
+    ::ocx_config::chain::ChainRefusal,
     ::ocx_config::tls::TlsError,
     // ocx_env
     ::ocx_env::BooleanStringError,
@@ -114,6 +117,10 @@ ocx_exit::families!(
     // ocx_package_manager
     ::ocx_package_manager::launch::LaunchError,
     ::ocx_package_manager::patch::PatchError,
+    ::ocx_package_manager::patch::rule_set::RuleSetError,
+    ::ocx_package_manager::tasks::patch_publish::RuleSetPushError,
+    ::ocx_package_manager::tasks::document_trust::DocumentTrustError,
+    ::ocx_package_manager::tasks::config_chain::DocumentError,
     ::ocx_package_manager::error::Error,
     ::ocx_package_manager::error::PackageErrorKind,
     ::ocx_package_manager::error::DependencyError,

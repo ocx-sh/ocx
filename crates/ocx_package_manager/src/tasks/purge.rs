@@ -14,7 +14,7 @@ use super::garbage_collection::GarbageCollector;
 pub enum RootSet {
     /// Every root was readable; a retained seed is genuinely held.
     Determinate,
-    /// A live project's lock was unreadable, so nothing was tested or removed.
+    /// A live project's lock or a rule-set pin was unreadable, so nothing was tested or removed.
     Indeterminate,
 }
 
@@ -105,7 +105,7 @@ pub(crate) struct UnrootedPaths {
 
 /// The lock-aware core of [`PackageManager::purge_unrooted`], over package directories.
 ///
-/// `None` when a live project's lock was unreadable: nothing was tested or removed.
+/// `None` when a live project's lock or a rule-set pin was unreadable: nothing was tested or removed.
 pub(crate) async fn purge_unrooted_paths(
     manager: &PackageManager,
     paths: &[PathBuf],
@@ -119,7 +119,9 @@ pub(crate) async fn purge_unrooted_paths(
 
     // `RecordedAndSnapshot`, as in `clean`, or a freeze's companion pins are purged once
     // `ocx patch sync` advances the record.
-    let gc = GarbageCollector::for_site(manager, &host_platform, &project_roots).await?;
+    let Some(gc) = GarbageCollector::for_site(manager, &host_platform, &project_roots).await? else {
+        return Ok(None);
+    };
     let reachable = gc.reachable();
 
     let mut seeds: Vec<PathBuf> = Vec::new();

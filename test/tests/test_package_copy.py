@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from src import static_index
+from src import documents, static_index
 from src.helpers import make_package
 from src.registry import (
     IMAGE_MANIFEST_MEDIA_TYPE,
@@ -1050,6 +1050,33 @@ def test_copy_reads_an_index_served_source_at_its_physical_registry(
         ocx.registry, physical.repo, physical.tag
     )
     assert _target_has_tag(target_registry, target_repo, "__ocx.desc")
+
+
+def test_copy_judges_an_index_served_source_by_the_index_not_by_the_physical_tag(
+    ocx: OcxRunner,
+    target_registry: str,
+    unique_repo: str,
+    tmp_path: Path,
+    index_server: static_index.StaticIndexServer,
+) -> None:
+    """The index's committed manifest decides what the name is. A physical tag
+    that has since been overwritten with a document must neither refuse the
+    copy nor change what lands at the target."""
+    logical, physical, index_host = _serve_through_index(ocx, unique_repo, tmp_path, index_server, "# Routed\n")
+    committed = fetch_platform_manifest_digest(ocx.registry, physical.repo, physical.tag)
+    documents.push_raw_document(ocx.registry, physical.repo, 'key = "value"\n', tag=physical.tag)
+
+    result = ocx.run(
+        "package",
+        "copy",
+        "--to",
+        target_registry,
+        f"{logical}:1.0.0",
+        env_overlay={"OCX_INSECURE_REGISTRIES": f"{ocx.registry},{target_registry},{index_host}"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert fetch_platform_manifest_digest(target_registry, f"{unique_repo}/tool", "1.0.0") == committed
 
 
 def test_description_pull_reads_an_index_served_package_at_its_physical_registry(

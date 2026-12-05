@@ -240,7 +240,7 @@ pub(super) fn parse(cmd: clap::Command, argv: &[OsString]) -> Result<clap::ArgMa
         } else {
             Stream::Stdout
         };
-        capture::write(stream, error.render().to_string().as_bytes());
+        capture::write(stream, crate::clap_parse::render_usage_error(&error, false).as_bytes());
         match error.kind() {
             ErrorKind::DisplayHelp
             | ErrorKind::DisplayVersion
@@ -803,6 +803,7 @@ mod tests {
                 onboarding: false,
                 tolerate_vanished_received_config: false,
                 tolerate_retired_snapshot: false,
+                ignore_patch_snapshot: false,
             },
             Some(&mut slot),
         )

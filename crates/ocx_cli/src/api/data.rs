@@ -10,6 +10,8 @@ pub mod clean;
 pub mod config_setup;
 pub mod config_test;
 pub mod config_update;
+pub mod config_upgrade;
+pub mod config_why;
 pub mod deps;
 pub mod env;
 pub mod export;
@@ -97,16 +99,14 @@ pub(crate) fn sanitize_error_chain(error: &dyn std::error::Error) -> String {
 }
 
 /// Neutralizes terminal-control characters (CWE-150) in an untrusted name bound for an operator's
-/// screen; an ordinary `<ns>/<pkg>` passes byte-for-byte. Display only, not a containment check.
+/// screen, as visible `\u{..}` escapes so two different names never print alike; an ordinary
+/// `<ns>/<pkg>` passes byte-for-byte. Display only, not a containment check.
 ///
-/// Apply at the print site: `tracing-subscriber` escapes too little and a bare `eprintln!` bypasses
-/// the `main.rs` boundary. Routed sites: `adr_servable_index_snapshot.md` § Rationale from code: ocx_cli.
+/// Apply at the print site: a bare `eprintln!` bypasses the `main.rs` boundary. The one escaper is
+/// [`ocx_config::terminal::escape_for_terminal`]. Routed sites: `adr_servable_index_snapshot.md` §
+/// Rationale from code: ocx_cli.
 pub fn sanitize_for_terminal(raw: &str) -> String {
-    // `is_control` covers `Cc` only: the shared predicate adds the `Cf` set, or a bidi override
-    // reorders a name or a zero-width char makes it pixel-identical to one a reader approved.
-    raw.chars()
-        .filter(|c| !ocx_util::string_ext::is_terminal_hazard(*c))
-        .collect()
+    ocx_config::terminal::escape_for_terminal(raw).into_owned()
 }
 
 /// The `Bidi_Control=Yes` codepoints, which [`char::is_control`] misses (`Cf`); each re-orders
@@ -117,13 +117,6 @@ pub(crate) fn is_bidi_control(c: char) -> bool {
         c,
         '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
     )
-}
-
-/// The zero-width space, non-joiner and joiner, plus the BOM: `Cf`, so [`char::is_control`]
-/// misses them, and they render as nothing. Stripping U+200D breaks emoji ZWJ sequences on purpose.
-#[cfg(test)]
-pub(crate) fn is_zero_width(c: char) -> bool {
-    matches!(c, '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}')
 }
 
 #[cfg(test)]
@@ -137,7 +130,7 @@ mod tests {
     #[test]
     fn sanitize_strips_word_joiner_family() {
         // The old CLI set ended at U+200D/U+FEFF and let U+2060..U+2064 through.
-        assert_eq!(sanitize_for_terminal("a\u{2060}b\u{2064}c"), "abc");
+        assert_eq!(sanitize_for_terminal("a\u{2060}b\u{2064}c"), "a\\u{2060}b\\u{2064}c");
     }
 
     #[test]
@@ -200,40 +193,27 @@ mod tests {
         }
     }
 
-    /// One row per stripped codepoint — a corpus that shares a single row per
-    /// *class* cannot tell "all four are stripped" from "the first one is".
-    /// The positive control is what stops a sanitizer that strips everything
-    /// from passing this table.
+    /// One row per codepoint — a corpus that shares a row per *class* cannot tell "all are
+    /// escaped" from "the first one is". The positive control stops an escaper that escapes everything.
     #[test]
-    fn every_zero_width_codepoint_is_stripped_and_ordinary_text_survives() {
+    fn every_invisible_codepoint_is_escaped_and_ordinary_text_survives() {
         let identity = "you@example.com";
-        for (name, injected) in [
-            ("ZWSP U+200B", "you@exam\u{200b}ple.com"),
-            ("ZWNJ U+200C", "you@exam\u{200c}ple.com"),
-            ("ZWJ U+200D", "you@exam\u{200d}ple.com"),
-            ("BOM U+FEFF", "you@exam\u{feff}ple.com"),
+        for (name, injected, escaped) in [
+            ("ZWSP U+200B", "you@exam\u{200b}ple.com", "you@exam\\u{200b}ple.com"),
+            ("ZWNJ U+200C", "you@exam\u{200c}ple.com", "you@exam\\u{200c}ple.com"),
+            ("ZWJ U+200D", "you@exam\u{200d}ple.com", "you@exam\\u{200d}ple.com"),
+            ("BOM U+FEFF", "you@exam\u{feff}ple.com", "you@exam\\u{feff}ple.com"),
+            ("CR", "you@exam\rple.com", "you@exam\\u{d}ple.com"),
+            ("C1 NEL", "you@exam\u{85}ple.com", "you@exam\\u{85}ple.com"),
+            ("RLO U+202E", "you@exam\u{202e}ple.com", "you@exam\\u{202e}ple.com"),
         ] {
-            let cleaned = sanitize_for_terminal(injected);
-            assert_eq!(
-                cleaned, identity,
-                "{name} must not survive: a reader cannot see it, so it must not reach the terminal",
-            );
+            assert_eq!(sanitize_for_terminal(injected), escaped, "{name}");
+            assert!(is_bidi_control('\u{202e}'));
         }
-
-        // Positive control: the sanitizer is a filter, not a redactor.
         assert_eq!(
             sanitize_for_terminal(identity),
             identity,
-            "ordinary text passes through untouched",
+            "ordinary text passes untouched"
         );
-    }
-
-    /// The three predicates defend three disjoint sets; a test that only ever
-    /// feeds one class cannot notice a filter being dropped.
-    #[test]
-    fn each_predicate_covers_a_class_the_others_miss() {
-        assert!('\u{0007}'.is_control() && !is_bidi_control('\u{0007}') && !is_zero_width('\u{0007}'));
-        assert!(!'\u{202e}'.is_control() && is_bidi_control('\u{202e}') && !is_zero_width('\u{202e}'));
-        assert!(!'\u{200b}'.is_control() && !is_bidi_control('\u{200b}') && is_zero_width('\u{200b}'));
     }
 }

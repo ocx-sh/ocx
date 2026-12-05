@@ -23,7 +23,7 @@ Config files are in [TOML][toml] format and come from three tiers:
 | User (Windows) | `%APPDATA%\ocx\config.toml` |
 | OCX home | [`$OCX_HOME`][env-ocx-home]`/config.toml` (default: `~/.ocx/config.toml`) |
 
-OCX loads the files from lowest to highest and merges them. It skips missing files silently, and no config file is required.
+OCX loads the files from lowest to highest and merges them. A fleet can add config layers between the `$OCX_HOME` file and the explicit files. It skips missing files silently, and no config file is required.
 
 ## Add a file or skip the discovered ones \{#configuration-explicit\}
 
@@ -42,24 +42,67 @@ Put the setting in a file of one of the tiers above, for example `$OCX_HOME/conf
 default = "ghcr.io"
 ```
 
-Check that OCX reads a file the way you meant before you install it. [`ocx config test`][cmd-config-test] only previews: it merges the file onto this machine's config, prints the result and applies nothing. The report has a `Default registry` row that reads `ghcr.io`, and it lists any key OCX did not recognize:
+Check that OCX reads a file the way you meant before you install it. [`ocx config test`][cmd-config-test] only previews: it merges the file onto this machine's config, prints the result and applies nothing. The report has a `Default registry` row that reads `ghcr.io`, and an `Unknown keys` row for any key OCX did not recognize:
 
 <ShellSession>
 
-```sh
-ocx config test ./config.toml
-```
+\<\<\< @/_scripts/user-guide/configure-test.sh\{sh\}
 
 </ShellSession>
 
 Every key, its type and its default are in the [configuration reference][config-ref]. The registry setting is [`registry.default`][config-registry-default].
+
+## Describe the host with facts \{#configuration-facts\}
+
+A fact is a named value that describes this machine, such as its site or business unit. A patch rule can match on a fact, so one rule set serves hosts that differ. [Patch packages](./patch-packages.mdx) shows the rule side.
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/configure-facts.sh\{toml\}
+
+</ShellSession>
+
+A name matches `[a-z][a-z0-9_]{0,63}`. A value is a string of at most 1 KiB, and a host holds at most 256 facts. OCX drops an invalid entry with a warning.
+
+Facts merge per key. A config layer that a fleet publishes can set a default, and every file on the host overrides it, from the system tier up to `--config`. A fact that the system tier sets is locked: no other tier changes it. [`ocx config why`][cmd-config-why] lists every fact with the tier or config layer it came from.
+
+## Name rule sources \{#configuration-sources\}
+
+`patches.sources` lists the rule sets a host applies, in order. Each entry is an OCI reference:
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/configure-sources.sh\{toml\}
+
+</ShellSession>
+
+The list appends across config layers and tiers, so a unit that adds its own source does not drop the organization's. One entry per repository counts, and the nearer reference replaces the farther one at the earlier position. A host holds at most 64 sources after the fold. A source leaves the list only when no layer names it. To switch off a rule's effect for some packages, write `unless` in the rule instead.
+
+A `[patches] registry` line selects the version 1 descriptor format. [Which patch format applies][in-depth-world] explains how OCX picks one per invocation.
+
+## Lock facts and sources at the system tier \{#configuration-lock\}
+
+A fact or a rule source in `/etc/ocx/config.toml` is locked. No file above the system tier, and no config layer from a fleet, can remove or replace it. Use the system tier for what a machine admin guarantees, such as the site of a build host:
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/configure-system-lock.sh\{toml\}
+
+</ShellSession>
+
+[System locks][in-depth-locks] lists every section the system tier locks.
+
+## Keys that only a published document reads \{#configuration-header\}
+
+The keys `requires`, `extends` and `[[successor]]` belong to published `config.v2` documents. A local `config.toml` ignores them without a message. [`ocx config test`][cmd-config-test] accepts them in a draft, because the draft is a document in waiting, and lists the config layers that `extends` names. [Manage configuration for a fleet](./manage-config-centrally.mdx) shows the documents.
 
 ## Next steps \{#configuration-next\}
 
 - [Use a corporate mirror](./corporate-mirror.mdx) sets the `[mirrors]` table.
 - [Authenticate with a private registry](./authenticate.mdx) gives OCX credentials.
 - [Per-registry settings](./corporate-mirror.mdx#mirrors-registries) set a registry's index, trusted hosts and plain HTTP.
-- [Manage configuration for a fleet](./manage-config-centrally.mdx) publishes one config to every host.
+- [Manage configuration for a fleet](./manage-config-centrally.mdx) publishes layered configuration to every host.
+- [Patch packages](./patch-packages.mdx) uses facts and rule sources.
 
 :::tip[Learn more]
 [Configuration reference][config-ref]: every config key, type, default and error string.
@@ -76,4 +119,7 @@ Every key, its type and its default are in the [configuration reference][config-
 [config-ref]: ../reference/configuration.md
 [config-registry-default]: ../reference/configuration.md#keys-registry-default
 [cmd-config-test]: ../reference/command-line/config.md#config-test
+[cmd-config-why]: ../reference/command-line/config.md#config-why
+[in-depth-world]: ../explanation/configuration.mdx#patch-world
+[in-depth-locks]: ../explanation/managed-configuration.md#managed-locks
 [in-depth-configuration]: ../explanation/configuration.mdx

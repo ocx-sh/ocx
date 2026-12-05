@@ -48,7 +48,7 @@ async fn push_patch_descriptor(
     let layer_size = i64::try_from(layer_len)
         .map_err(|_| ClientError::InvalidManifest(format!("descriptor blob size {layer_len} exceeds i64::MAX")))?;
     let layers = vec![ocx_oci::Descriptor {
-        media_type: crate::patch::PATCH_DESCRIPTOR_LAYER_MEDIA_TYPE.to_string(),
+        media_type: ocx_oci::media_type::PATCH_DESCRIPTOR_LAYER_MEDIA_TYPE.to_string(),
         digest: layer_digest.to_string(),
         size: layer_size,
         urls: None,
@@ -63,7 +63,7 @@ async fn push_patch_descriptor(
     }];
 
     let parts = ManifestBuilder::new()
-        .artifact_type(crate::patch::PATCH_MANIFEST_ARTIFACT_TYPE)
+        .artifact_type(ocx_oci::media_type::PATCH_MANIFEST_ARTIFACT_TYPE)
         .config_bytes(MEDIA_TYPE_OCI_EMPTY_CONFIG, b"{}".to_vec())
         .layers(layers)
         .build()?;
@@ -130,6 +130,197 @@ impl PackageManager {
     }
 }
 
+/// What `ocx patch push` publishes.
+pub struct RuleSetPushRequest<'a> {
+    /// The repository and primary tag (`-i`); a tag starting `__ocx.` is refused.
+    pub identifier: PackageRef,
+    /// The authored rule document.
+    pub authored: Vec<u8>,
+    /// The directory scripts are read from (a plain file name beside the document).
+    pub base_dir: std::path::PathBuf,
+    /// Write the rolling tags of the primary version.
+    pub cascade: bool,
+    /// Sign the pushed manifest before any tag is written.
+    pub sign: Option<&'a crate::SignOptions>,
+}
+
+/// The result of a rule-set push.
+pub struct RuleSetPushReport {
+    /// The reference the rule set is reachable under.
+    pub reference: String,
+    /// The pushed manifest's digest.
+    pub manifest_digest: ocx_oci::Digest,
+    /// Lints of § 7.3.2.
+    pub lints: Vec<crate::patch::rule_set::Lint>,
+    /// Companions that did not resolve (a warning, not a refusal).
+    pub unresolvable_companions: Vec<String>,
+    /// Tags written, primary first.
+    pub tags_written: Vec<String>,
+    /// Set when the push signed its manifest.
+    pub signature: Option<crate::SignReport>,
+}
+
+/// Why a rule-set push was refused.
+#[derive(Debug, thiserror::Error, ocx_exit::Classify)]
+pub enum RuleSetPushError {
+    /// The rule document, or one of its scripts, is invalid.
+    #[error(transparent)]
+    #[exit(delegate = 0)]
+    RuleSet(#[from] crate::patch::rule_set::RuleSetError),
+    /// The publish was refused or failed (reserved tag, tag of another kind, tag write).
+    #[error(transparent)]
+    #[exit(delegate = 0)]
+    Publish(#[from] ocx_package::publisher::document::DocumentPublishError),
+    /// The document is uploaded by digest; signing it failed, so no tag was written.
+    #[error("rule set uploaded but signing it failed; no tag was written")]
+    #[exit(delegate = 0)]
+    SignFailed(#[source] Box<crate::Error>),
+    /// Offline, or a registry call outside the publish failed.
+    #[error(transparent)]
+    #[exit(delegate = 0)]
+    Client(#[from] crate::Error),
+}
+
+/// Compiles every inline script of a published rule document; the error never carries source bytes.
+fn compile_scripts(published: &[u8]) -> Result<(), crate::patch::rule_set::RuleSetError> {
+    use crate::patch::rule_set::RuleSetError;
+    let text = std::str::from_utf8(published).map_err(|e| RuleSetError::Invalid { detail: e.to_string() })?;
+    let table: toml::Table = text.parse().map_err(|e: toml::de::Error| RuleSetError::Invalid {
+        detail: e.message().to_owned(),
+    })?;
+    let mut count = 0usize;
+    for rule in table.get("rule").and_then(toml::Value::as_array).into_iter().flatten() {
+        let name = rule.get("name").and_then(toml::Value::as_str).unwrap_or("?");
+        for list in ["when", "unless"] {
+            for (index, matcher) in rule
+                .get(list)
+                .and_then(toml::Value::as_array)
+                .into_iter()
+                .flatten()
+                .enumerate()
+            {
+                let Some(source) = matcher.get("script_source").and_then(toml::Value::as_str) else {
+                    continue;
+                };
+                count += 1;
+                ocx_script::matcher::check_script_matcher_count(count)
+                    .map_err(|e| RuleSetError::Invalid { detail: e.to_string() })?;
+                // The author's file name leads the diagnostic (ADR 7.10: a compile error names the file and line).
+                let file = matcher.get("script").and_then(toml::Value::as_str).unwrap_or("script");
+                ocx_script::matcher::MatcherScript::compile(&format!("{file} (rule '{name}' {list}[{index}])"), source)
+                    .map_err(|e| RuleSetError::Invalid { detail: e.to_string() })?;
+            }
+        }
+    }
+    Ok(())
+}
+
+impl PackageManager {
+    /// § 7.10.2: validate, lint, set `api`, inline and compile scripts, check companions, kind guard, then push
+    /// the document, sign it when asked and only then write its tags (ADR § 8.3), so a sign failure leaves none.
+    ///
+    /// # Errors
+    ///
+    /// [`RuleSetPushError`]; every refusal happens before the first upload.
+    pub async fn push_rule_set(&self, request: &RuleSetPushRequest<'_>) -> Result<RuleSetPushReport, RuleSetPushError> {
+        use ocx_oci::client::{DocumentLimits, ReadAddressing, error::ClientError};
+        use ocx_package::publisher::document::{
+            DocumentPublishError, TagBlockers, plan_document_tags, push_document_untagged, tag_document,
+        };
+
+        let (published, lints) = crate::patch::rule_set::publish(&request.authored, &request.base_dir)?;
+        crate::patch::rule_set::check_total_bytes([published.len()])?;
+        compile_scripts(&published)?;
+
+        let tag = request.identifier.tag_or_latest().to_owned();
+        if tag.starts_with("__ocx.") {
+            return Err(DocumentPublishError::TagInvalid { tag }.into());
+        }
+        let client = self.require_client()?;
+        let id = ocx_oci::OciIdentifier::passthrough(&request.identifier);
+
+        // A warning, never a refusal: a companion may be published after the rule set that names it.
+        let parsed = crate::patch::rule_set::read_published(&published, crate::patch::rule_set::SUPPORTED_API)?;
+        let mut unresolvable_companions = Vec::new();
+        for companion in crate::patch::rule_set::named_companions(&parsed) {
+            // A companion is an ordinary package: dial where the index routes it.
+            let present = match self.index().route_for_dial(&companion).await {
+                Ok(routed) => matches!(
+                    client.probe_manifest_canonical(&routed).await,
+                    Ok(ocx_oci::client::ManifestPresence::Present(_))
+                ),
+                Err(_) => false,
+            };
+            if !present {
+                unresolvable_companions.push(companion.to_string());
+            }
+        }
+
+        // Kind guard: a tag that already holds another artifact kind is never overwritten.
+        let limits = DocumentLimits {
+            max_manifest_bytes: DocumentLimits::MAX_MANIFEST_BYTES,
+            max_document_bytes: crate::patch::rule_set::MAX_DOCUMENT_BYTES as u64,
+            max_annotations: DocumentLimits::MAX_ANNOTATIONS,
+        };
+        match client
+            .fetch_document(
+                &id,
+                ocx_oci::media_type::DocumentKind::Patch,
+                ReadAddressing::Canonical,
+                &limits,
+            )
+            .await
+        {
+            Ok(_) => {}
+            Err(ClientError::UnexpectedArtifactType { actual, .. }) => {
+                return Err(DocumentPublishError::TagKindConflict {
+                    tag,
+                    existing: actual.unwrap_or_else(|| "package".to_owned()),
+                    requested: "patch".to_owned(),
+                }
+                .into());
+            }
+            Err(ClientError::UnexpectedManifestType) => {
+                return Err(DocumentPublishError::TagKindConflict {
+                    tag,
+                    existing: "image index".to_owned(),
+                    requested: "patch".to_owned(),
+                }
+                .into());
+            }
+            Err(other) => return Err(DocumentPublishError::from(other).into()),
+        }
+
+        let tags = plan_document_tags(client, &id, request.cascade, TagBlockers::Listed).await?;
+        let pushed = push_document_untagged(client, &id, ocx_oci::media_type::DocumentKind::Patch, &published).await?;
+        let manifest_digest = pushed.manifest_digest.clone();
+        let signature = match request.sign {
+            None => None,
+            Some(options) => {
+                let subject = ocx_oci::PinnedPackageRef::pin(
+                    &PackageRef::new_registry(id.repository(), id.registry()),
+                    manifest_digest.clone(),
+                );
+                Some(
+                    self.sign_document(&subject, options)
+                        .await
+                        .map_err(|e| RuleSetPushError::SignFailed(Box::new(e)))?,
+                )
+            }
+        };
+        let outcome = tag_document(client, &id, &pushed, &tags).await?;
+
+        Ok(RuleSetPushReport {
+            reference: id.to_string(),
+            manifest_digest,
+            lints,
+            unresolvable_companions,
+            tags_written: outcome.tags_written,
+            signature,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,7 +348,7 @@ mod tests {
             .publish_patch_descriptor(&patch_repo, &valid_descriptor_bytes())
             .await;
         assert!(result.is_err(), "offline publish must return Err");
-        let debug = format!("{:?}", result.unwrap_err());
+        let debug = format!("{:?}", result.expect_err("the push is refused"));
         assert!(
             debug.contains("OfflineMode") || debug.contains("offline") || debug.contains("Offline"),
             "offline publish error must be OfflineMode; got: {debug}"
@@ -227,13 +418,13 @@ mod tests {
             serde_json::from_slice(manifest_bytes).expect("captured manifest must parse");
         assert_eq!(
             manifest.artifact_type.as_deref(),
-            Some(crate::patch::PATCH_MANIFEST_ARTIFACT_TYPE),
+            Some(ocx_oci::media_type::PATCH_MANIFEST_ARTIFACT_TYPE),
             "manifest artifactType must be the patch artifact type"
         );
         assert_eq!(manifest.layers.len(), 1, "patch manifest must have exactly one layer");
         assert_eq!(
             manifest.layers[0].media_type,
-            crate::patch::PATCH_DESCRIPTOR_LAYER_MEDIA_TYPE,
+            ocx_oci::media_type::PATCH_DESCRIPTOR_LAYER_MEDIA_TYPE,
             "layer media type must be the descriptor layer media type"
         );
 
@@ -300,6 +491,196 @@ mod tests {
             inner.calls.iter().any(|c| c.starts_with("push_blob:")),
             "a blob push must actually have happened, else the ordering above is vacuous; calls: {:?}",
             inner.calls
+        );
+    }
+
+    // ── push_rule_set ─────────────────────────────────────────────────────────
+
+    const COMPANION: &str = "registry.corp/ocx/companions/c:1";
+
+    fn rule_doc(extra: &str) -> Vec<u8> {
+        let when = if extra.contains("when") {
+            ""
+        } else {
+            "when = [{ on = \"annotation:a.b\", match = \"present\" }]\n"
+        };
+        format!("[[rule]]\nname = \"r\"\npackages = [\"{COMPANION}\"]\n{when}{extra}").into_bytes()
+    }
+
+    fn online_manager(data: &StubTransportData) -> (TempDir, PackageManager) {
+        let tmp = TempDir::new().unwrap();
+        let manager = crate::test_support::manager(tmp.path(), "localhost:5000", Some(stub_client(data)));
+        (tmp, manager)
+    }
+
+    fn request(tag: &str, authored: Vec<u8>, cascade: bool) -> RuleSetPushRequest<'static> {
+        RuleSetPushRequest {
+            identifier: PackageRef::new_registry("ocx/rules", "reg.example").clone_with_tag(tag),
+            authored,
+            base_dir: std::env::temp_dir(),
+            cascade,
+            sign: None,
+        }
+    }
+
+    fn capturing(existing_tags: &[&str]) -> StubTransportData {
+        let data = StubTransportData::new();
+        data.write().capture_pushes = true;
+        data.write().tags = vec![existing_tags.iter().map(ToString::to_string).collect()];
+        data
+    }
+
+    #[tokio::test]
+    async fn push_rule_set_refuses_ocx_prefixed_tag() {
+        let data = capturing(&[]);
+        let (_t, manager) = online_manager(&data);
+        let err = manager
+            .push_rule_set(&request("__ocx.patch", rule_doc(""), false))
+            .await
+            .err()
+            .expect("the push is refused");
+        assert!(matches!(
+            err,
+            RuleSetPushError::Publish(ocx_package::publisher::document::DocumentPublishError::TagInvalid { .. })
+        ));
+        assert!(data.read().calls.iter().all(|c| c != "push_manifest_raw"));
+    }
+
+    #[tokio::test]
+    async fn push_rule_set_kind_guard() {
+        let data = capturing(&[]);
+        let (_t, manager) = online_manager(&data);
+        // A config document already sits at the tag.
+        let client = stub_client(&data);
+        let id = ocx_oci::OciIdentifier::passthrough(&request("1.0.0", vec![], false).identifier);
+        client
+            .push_document(
+                &id,
+                ocx_oci::media_type::DocumentKind::Config,
+                b"x = 1\n",
+                &Default::default(),
+            )
+            .await
+            .unwrap();
+        // `push_document` writes by digest; tag it so the guard can find it.
+        let (bytes, digest) = data.read().manifests.values().next().cloned().unwrap();
+        data.write().manifests.insert(id.to_string(), (bytes, digest));
+        let err = manager
+            .push_rule_set(&request("1.0.0", rule_doc(""), false))
+            .await
+            .err()
+            .expect("the push is refused");
+        assert!(
+            matches!(
+                err,
+                RuleSetPushError::Publish(
+                    ocx_package::publisher::document::DocumentPublishError::TagKindConflict { .. }
+                )
+            ),
+            "got {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn push_rule_set_inlines_scripts_and_sets_api() {
+        let data = capturing(&[]);
+        let (tmp, manager) = online_manager(&data);
+        std::fs::write(tmp.path().join("m.star"), "def match(s):\n    return yes('ok')\n").unwrap();
+        let mut req = request(
+            "1.0.0",
+            rule_doc("when = [{ match = \"script\", script = \"m.star\" }]\n"),
+            false,
+        );
+        req.base_dir = tmp.path().to_path_buf();
+        let report = manager.push_rule_set(&req).await.unwrap();
+        assert_eq!(report.tags_written, vec!["1.0.0"]);
+        let inner = data.read();
+        let blob = inner
+            .blobs
+            .values()
+            .map(|b| String::from_utf8_lossy(b).into_owned())
+            .find(|b| b.contains("script_source"))
+            .expect("published document blob");
+        assert!(blob.contains("api = 1"), "{blob}");
+        assert!(blob.contains("def match"), "{blob}");
+    }
+
+    #[tokio::test]
+    async fn push_rule_set_broken_script_is_invalid_without_source() {
+        let data = capturing(&[]);
+        let (tmp, manager) = online_manager(&data);
+        std::fs::write(tmp.path().join("m.star"), "def match(s) SECRET_TOKEN\n").unwrap();
+        let mut req = request(
+            "1.0.0",
+            rule_doc("when = [{ match = \"script\", script = \"m.star\" }]\n"),
+            false,
+        );
+        req.base_dir = tmp.path().to_path_buf();
+        let err = manager.push_rule_set(&req).await.err().expect("the push is refused");
+        assert!(matches!(err, RuleSetPushError::RuleSet(_)), "got {err:?}");
+        assert!(!format!("{err}").contains("SECRET_TOKEN"));
+        assert!(data.read().calls.iter().all(|c| c != "push_manifest_raw"));
+    }
+
+    #[tokio::test]
+    async fn push_rule_set_warns_unresolvable_companion() {
+        let data = capturing(&[]);
+        data.write().probe_results = vec![Ok(ocx_oci::client::ManifestPresence::Absent(
+            ocx_oci::client::NotFoundCode::ManifestUnknown,
+        ))];
+        let (_t, manager) = online_manager(&data);
+        let report = manager
+            .push_rule_set(&request("1.0.0", rule_doc(""), false))
+            .await
+            .unwrap();
+        assert_eq!(report.unresolvable_companions, vec![COMPANION.to_string()]);
+    }
+
+    #[tokio::test]
+    async fn push_rule_set_lints_reported() {
+        let data = capturing(&[]);
+        let (_t, manager) = online_manager(&data);
+        let doc = rule_doc(
+            "when = [{ on = \"annotation:a.c\", match = \"present\" }]\nunless = [{ on = \"annotation:a.b\", match = \"literal\", values = \"x\" }]\n",
+        );
+        let report = manager.push_rule_set(&request("1.0.0", doc, false)).await.unwrap();
+        assert!(report.lints.iter().any(|l| l.code == "unless_without_present_guard"));
+    }
+
+    #[tokio::test]
+    async fn push_rule_set_cascade_writes_rolling_tags() {
+        let data = capturing(&[]);
+        let (_t, manager) = online_manager(&data);
+        let report = manager
+            .push_rule_set(&request("1.2.3", rule_doc(""), true))
+            .await
+            .unwrap();
+        assert_eq!(report.tags_written, vec!["1.2.3", "1.2", "1", "latest"]);
+    }
+
+    /// ADR § 7.10 / § 8.3: push, sign, then tag. A sign failure leaves no tag.
+    #[tokio::test]
+    async fn push_rule_set_sign_failure_writes_no_tag() {
+        let data = capturing(&[]);
+        let (_t, manager) = online_manager(&data);
+        let sign = crate::SignOptions {
+            fulcio_url: url::Url::parse("http://127.0.0.1:1").unwrap(),
+            rekor_url: url::Url::parse("http://127.0.0.1:1").unwrap(),
+            identity_token: None,
+            no_cache: true,
+            no_tty: true,
+            key: None,
+            format: ocx_sign::sign::SignatureFormat::Bundle,
+            rekor_upload: true,
+        };
+        let mut req = request("1.2.3", rule_doc(""), true);
+        req.sign = Some(&sign);
+        let err = manager.push_rule_set(&req).await.err().expect("the push is refused");
+        assert!(matches!(err, RuleSetPushError::SignFailed(_)), "{err:?}");
+        assert_eq!(
+            data.read().tag_manifest_writes,
+            0,
+            "a tag was written before the signature"
         );
     }
 }

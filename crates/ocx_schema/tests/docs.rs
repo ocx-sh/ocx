@@ -511,3 +511,86 @@ fn a_bad_invocation_exits_two() {
         assert_eq!(docs::run(&bad, &empty), EXIT_USAGE, "{bad:?}");
     }
 }
+
+/// Every row of the version-matcher table of the rule-document reference: entry, candidate, result.
+const ADR_VECTOR_ROWS: usize = 51;
+
+#[test]
+fn rule_document_reference_renders_every_version_vector() {
+    let pages = render(model());
+    let body = &page(&pages, "reference/rule-document.md").body;
+    let rows = body
+        .lines()
+        .filter(|line| line.starts_with("| `") || line.starts_with("| `["))
+        .count();
+    assert_eq!(
+        model().version_vectors.len(),
+        ADR_VECTOR_ROWS,
+        "the reader dropped or invented a vector"
+    );
+    assert!(
+        rows >= ADR_VECTOR_ROWS,
+        "page renders {rows} vector rows, want {ADR_VECTOR_ROWS}"
+    );
+    for row in &model().version_vectors {
+        let line = format!("| {} | {} | {} | {} |", row.entry, row.candidate, row.result, row.note);
+        assert!(body.contains(&line), "vector row missing from the page: {line}");
+    }
+    // Rows that fail closed and the timestamp-build rows are the ones a table renderer drops first.
+    for needle in [
+        "cannot-evaluate (`invalid_value`)",
+        "`>=0.6.6_20261112175442`",
+        "`>=0.7.0-rc2` (`requires.ocx`)",
+    ] {
+        assert!(body.contains(needle), "rule-document page lacks {needle}");
+    }
+}
+
+#[test]
+fn config_document_reference_lists_every_header_key() {
+    let pages = render(model());
+    let body = &page(&pages, "reference/config-document.md").body;
+    for key in [
+        "requires",
+        "requires.ocx",
+        "extends",
+        "successor",
+        "successor.source",
+        "facts.<name>",
+        "patches.sources",
+    ] {
+        assert!(
+            body.contains(&format!("## `{key}`")),
+            "config-document page lacks a heading for `{key}`"
+        );
+    }
+    assert!(
+        !body.contains("## `registry`"),
+        "a config.toml key belongs on the configuration page"
+    );
+}
+
+#[test]
+fn rule_document_reference_lists_every_field() {
+    let pages = render(model());
+    let body = &page(&pages, "reference/rule-document.md").body;
+    for key in [
+        "api",
+        "rule",
+        "rule.name",
+        "rule.mode",
+        "rule.packages",
+        "rule.when",
+        "rule.when.on",
+        "rule.when.match",
+        "rule.when.values",
+        "rule.when.script",
+        "rule.when.script_source",
+        "rule.unless",
+    ] {
+        assert!(
+            body.contains(&format!("## `{key}`")),
+            "rule-document page lacks a heading for `{key}`"
+        );
+    }
+}

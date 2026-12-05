@@ -4,7 +4,7 @@ description: "How OCX assembles its configuration from layered optional files, a
 ---
 {/* doc_type: explanation */}
 
-import ShellSession from '@ocx-sh/theme/components/ShellSession.astro';
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
 
 import Tabs from '@ocx-sh/theme/components/Tabs.astro'
 import TabItem from '@ocx-sh/theme/components/TabItem.astro'
@@ -81,11 +81,13 @@ An empty `OCX_CONFIG` is treated as unset, not as an error.
 
 The three discovery tiers are files a human or a provisioning script writes once, when a machine is set up. That stops working when a setting must change *after* the fleet is provisioned. Examples are rotating the corporate mirror, redirecting the patch registry to a new host or retiring an old default registry. Re-running a Dockerfile or a playbook against every running CI runner and laptop is the fleet-wide chore OCX aims to spare you.
 
-The `[managed]` tier turns the corporate config into an ordinary OCX package whose content is one `config.toml`. It uses the same distribution channel as [`[mirrors]`][config-mirrors] and [`[patches]`][config-patches], and you publish it with [`ocx config push`][cmd-config-push].
+The `[managed]` tier turns the corporate configuration into published OCI documents. A document is a `config.v2` artifact: ordinary configuration TOML, plus an optional `extends` list that names other documents. A fleet is a small tree of these **config layers**, for example one for the organization, one per business unit and one per environment. It uses the same distribution channel as [`[mirrors]`][config-mirrors] and [`[patches]`][config-patches], and you publish it with [`ocx config push`][cmd-config-push].
 
-A small pointer (`source`, `required`, `refresh`, `interval`) lives in `$OCX_HOME/config.toml`. Adopt it with [`ocx config setup`][cmd-config-setup], or with `ocx self setup --managed-config`, which runs the same adoption during a full install. The pointer resolves to the payload in the operator's registry. OCX syncs the payload into local state and merges it above the user config on every invocation.
+A small pointer (`source`, `required`, `refresh`, `interval`) lives in `$OCX_HOME/config.toml`. It names the environment layer a host adopts. Adopt it with [`ocx config setup`][cmd-config-setup], or with `ocx self setup --managed-config`, which runs the same adoption during a full install. OCX resolves the layers that the environment layer extends and syncs them into local state. It merges them above the `$OCX_HOME` file on every invocation.
 
-Push a new version once, and every host that adopted the pointer converges on its own schedule. No re-provisioning is needed. Versioned tags, cascades and rollbacks come along because the config travels the package machinery.
+Push a new version of one layer once, and every host below it converges on its own schedule. No re-provisioning is needed, and no push of the layers underneath. Versioned tags, cascades and rollbacks come along because each layer travels the package machinery.
+
+A fleet that still publishes one flat `config.toml` package keeps working as a flat-package setup. [Move to config.v2][guide-move] describes the move.
 
 :::note[Pull-based convergence]
 This is a small version of the pull-based configuration model [Puppet][puppet] and [Chef][chef] popularized for server fleets. An agent periodically checks a central source and converges local state to it, instead of an operator pushing changes to every host. OCX keeps it small: one OCI package, one config file, no daemon, no console. The shape (pull, converge, never block ordinary use) is the same.
@@ -93,10 +95,10 @@ This is a small version of the pull-based configuration model [Puppet][puppet] a
 Fleet visibility is the pull-based complement. `ocx --format json config update --check` on any host reports source, digest, tracked tag, drift and pause state for your existing inventory tooling.
 :::
 
-The sibling page [Managed configuration][managed-page] covers the tier's place in the chain and why refresh never blocks. It also covers forward compatibility, offline behavior, the seed fields, system locks and publishing.
+The sibling page [Managed configuration][managed-page] covers [how a chain of config layers resolves][managed-chain] and what a layer may set. It also covers why refresh never blocks, offline behavior, the seed fields, system locks and publishing.
 
 :::tip[Learn more]
-[Managed-configuration walkthrough][user-guide-managed-config]: corporate onboarding, CI recipe, publisher recipe, staged rollout.
+[Managed-configuration walkthrough][user-guide-managed-config]: config layers, onboarding, CI recipe, staged rollout.
 [`[managed]` reference][config-managed]: every field, type, default and error condition.
 [`ocx config test` reference][cmd-config-test]: local validation and merge preview before publishing.
 [`ocx config update` reference][cmd-config-update]: exit codes, JSON shape and `--check`.
@@ -114,7 +116,7 @@ The full stack runs from compiled defaults at the bottom to CLI flags at the top
 | 2 | System config, `/etc/ocx/config.toml` or `%ProgramFiles%\ocx\config.toml` on Windows | Discovered tier |
 | 3 | User config | Discovered tier |
 | 4 | OCX home config, `$OCX_HOME/config.toml` | Discovered tier |
-| 5 | [`[managed]`](#managed) cached payload | Local and identity-gated, see [Where it sits in the chain][managed-position] |
+| 5 | [`[managed]`](#managed) config layers, folded in load order | Local and identity-gated, see [How a chain resolves][managed-chain] |
 | 6 | `OCX_CONFIG` | Each listed file layers on top of the discovered chain and the managed payload, in list order |
 | 7 | `--config FILE` | Loads after the whole `OCX_CONFIG` list |
 | 8 | Environment variables (`OCX_*`) | Win over any config file, except the five ladder variables below |
@@ -152,6 +154,37 @@ The cost is that a typo silently does nothing. For example, `[registries."ocx.sh
 - The [config schema][config-schema] lists every key OCX knows, so an editor pointed at it flags a typo as you write.
 
 Two places stay strict. An unknown key in `[shell.consent]` drops that table with a warning and fails closed, because an unknown key could only narrow a grant. The rest of the file still applies. A `scope` table in a trust policy rejects them too.
+
+### Facts and rule sources \{#merge-rules-new\}
+
+Two keys added with `config.v2` deviate from the rules above.
+
+- **`[facts]`** merge per key. Config layers fold in load order, and then every host-local tier wins over them, from the system tier up to `--config`. A fact describes the machine, so the machine is its authority. A fact that the system tier sets is locked.
+- **`patches.sources`** appends across layers and tiers. One entry per repository counts, and the nearer reference replaces the farther one at the earlier position. A source the system tier names is locked.
+
+Appending has two reasons. A unit that adds its own rule source must not drop the organization's. A new organization source must reach units without a push from them.
+
+A local `config.toml` ignores the header keys `requires`, `extends` and `[[successor]]`, and honors `[facts]` and `patches.sources`. A document that is a flat payload ignores all four, with a debug log line and no output.
+
+## Which Patch Format Applies \{#patch-world\}
+
+Two patch formats exist. The descriptor format is named by a `[patches] registry` line. The rule set format is named by `patches.sources`. OCX applies exactly one per invocation, and it never mixes them.
+
+The first row that holds decides:
+
+| # | Condition | Format applied |
+|---|---|---|
+| 1 | An [export snapshot][env-ocx-patch-snapshot] is active | The one the snapshot version names, and nothing else is read |
+| 2 | The system tier makes a locked patch statement | Rule sets if it names a rule source, else descriptors |
+| 3 | Otherwise | The nearest tier that names a patch source decides, as for any other key |
+
+At row 3, a `config.v2` chain, or a tier that names `patches.sources`, selects rule sets. A tier that names `patches.registry` selects descriptors. A tier that names both selects rule sets. A chain always makes a statement, even with an empty source list, so a chain without sources means rule sets with no rules.
+
+The statements of the other format are ignored with one warning per invocation. [`ocx patch why`][cmd-patch-why] lists them, with the tier that decided.
+
+Row 2 keeps an old promise: no other tier removes, relaxes or redirects a locked system patch tier. A user who runs `ocx config upgrade` cannot drop locked descriptors that way. A machine admin moves such a host by naming `patches.sources` in the system tier. A system tier that names both serves 0.6.x binaries through the registry and later ones through the sources.
+
+`OCX_PATCHES` stays a descriptor-only variable. A child that reads rule sets can therefore run under a 0.6.x parent that applies descriptors. The reverse pair exists too. Both end when the 0.6.x binary leaves the host. [Move to config.v2][guide-move] names them.
 
 ## The Kill Switch \{#kill-switch\}
 
@@ -282,6 +315,10 @@ For scripts, CI pipelines and programmatic tools, include the registry in every 
 
 [managed-page]: managed-configuration.md
 [managed-position]: managed-configuration.md#managed-position
+[managed-chain]: managed-configuration.md#managed-chain
+[guide-move]: ../guides/move-to-config-v2.mdx
+[env-ocx-patch-snapshot]: ../reference/environment.md#ocx-patch-snapshot
+[cmd-patch-why]: ../reference/command-line/patch.md#patch-why
 [managed-locks]: managed-configuration.md#managed-locks
 [managed-forward-compat]: managed-configuration.md#managed-forward-compat
 [config-ref]: ../reference/configuration.md

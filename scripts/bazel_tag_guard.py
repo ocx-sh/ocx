@@ -1365,6 +1365,9 @@ HAND_DECLARED_READS: dict[str, frozenset[str]] = {
     # `src/previous_release.py` joins `ocx.toml` onto the repository root, a path no
     # AST read shows: the pinned previous-release `ocx` comes from the toolchain.
     "test_hardening_nesting.py": frozenset({"//:ocx.toml"}),
+    # The same previous-release lookup as above.
+    "test_compat_v06_config.py": frozenset({"//:ocx.toml"}),
+    "test_compat_v06_patches.py": frozenset({"//:ocx.toml"}),
     # Reviewed: `scripts/setup.sh` is a file the test writes under `tmp_path`.
     "test_config_push.py": frozenset(),
 }
@@ -3031,7 +3034,14 @@ def prove_hand_reads(scratch: Path, live: list[dict]) -> int:
         (ACCEPTANCE_PACKAGE + "test_doc_scripts_publish", "//test:suite_scripts"),
         (ACCEPTANCE_PACKAGE + "test_cosign_interop", "//:ocx.lock"),
     ):
-        findings = _judge(path, _mutate(live, label, drop_inputs={dropped}))
+        mutated = _mutate(live, label, drop_inputs={dropped})
+        if dropped == "//:ocx.lock":
+            # `:suite_inputs` carries the root toolchain for `conftest.py`, so the lock is reachable through
+            # it in every module: drop it there too, then read only this module's finding.
+            mutated = _mutate(mutated, SUITE_INPUTS_LABEL, drop_inputs={dropped})
+        findings = [f for f in _judge(path, mutated) if f.code == "tag-hand-read-undeclared" and label in f.message]
+        if dropped == "//:ocx.lock":
+            expect(dropped not in _landed(path, SUITE_INPUTS_LABEL).inputs, f"dropping {dropped} from the suite did not land")
         expect(dropped not in _landed(path, label).inputs, f"dropping {dropped} did not land")
         red = _only(findings, "tag-hand-read-undeclared")
         expect(label in red.message and dropped in red.message, "the finding names neither")

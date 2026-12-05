@@ -42,6 +42,175 @@ pub struct PatchConfig {
     #[serde(skip)]
     #[schemars(skip)]
     pub system_locked: bool,
+
+    /// Rule set sources (version 2 world), in order, at most 64 after the fold.
+    ///
+    /// Append across layers and tiers, one entry per repository: a nearer reference for a repository
+    /// already listed replaces it at the earlier position. A repository the system tier names is locked.
+    #[serde(default)]
+    pub sources: Vec<String>,
+
+    /// The world the nearest statement selected, set only by the fold.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub world: Option<PatchWorld>,
+
+    /// The tier this document was read from, set by the loader before it folds the document in; names
+    /// the tier in `patch why`. Unset reads as `config`.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub tier: Option<String>,
+
+    /// Set by the loader on a `config.v2` chain tier: it makes a version 2 statement even with no sources.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub v2_chain: bool,
+
+    /// Repositories of the system tier's sources: no nearer tier replaces their reference.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) locked_sources: Vec<String>,
+
+    /// Per-tier statements in fold order (farthest first), recorded by the fold.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) statements: Vec<TierStatement>,
+
+    /// The world a locked system statement forces (§ 7.13 row 2), recorded when the fold starts.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) system_world: Option<PatchWorld>,
+
+    /// Whether the fold has recorded the base tier's own statement.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) folded: bool,
+}
+
+/// What one tier says about patches: a version 1 registry, version 2 sources, or both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TierStatement {
+    pub(crate) tier: String,
+    pub(crate) v1: bool,
+    pub(crate) v2: bool,
+}
+
+/// Which patch mechanism applies to one invocation (ADR § 7.13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatchWorld {
+    /// Per-package descriptors.
+    V1,
+    /// Rule sets.
+    V2,
+}
+
+/// A patch statement of the other world, ignored with one warning.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IgnoredPatchStatement {
+    pub world: PatchWorld,
+    /// The tier that made the statement.
+    pub tier: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PatchWorldDecision {
+    pub world: PatchWorld,
+    /// The tier, or `snapshot`, whose statement decided.
+    pub decided_by: String,
+    pub ignored: Vec<IgnoredPatchStatement>,
+}
+
+/// ADR § 7.13 rows 1 to 3, pure. `env_statement` is `OCX_PATCHES` or the value a parent passed down;
+/// `snapshot_version` is row 1 (version 2 selects v1, version 3 selects v2).
+///
+/// `ignored` lists the statements of the world not chosen, nearest tier first, `OCX_PATCHES` last.
+#[must_use]
+pub fn patch_world(
+    folded: Option<&PatchConfig>,
+    env_statement: bool,
+    snapshot_version: Option<u32>,
+) -> PatchWorldDecision {
+    let (statements, system_world) = folded.map_or((vec![], None), PatchConfig::fold_view);
+    let (world, decided_by) = match snapshot_version {
+        Some(2) => (PatchWorld::V1, "snapshot".to_string()),
+        Some(3) => (PatchWorld::V2, "snapshot".to_string()),
+        _ => match (system_world, statements.last()) {
+            (Some(world), _) => (world, SYSTEM_TIER.to_string()),
+            (None, Some(nearest)) => (nearest.world(), nearest.tier.clone()),
+            (None, None) if env_statement => (PatchWorld::V1, ENV_TIER.to_string()),
+            (None, None) => (PatchWorld::V1, "none".to_string()),
+        },
+    };
+    let mut ignored = Vec::new();
+    for statement in statements.iter().rev() {
+        let other_world = match world {
+            PatchWorld::V1 => statement.v2,
+            PatchWorld::V2 => statement.v1,
+        };
+        if other_world {
+            ignored.push(IgnoredPatchStatement {
+                world: world.other(),
+                tier: statement.tier.clone(),
+            });
+        }
+    }
+    // `OCX_PATCHES` is a version 1 statement only.
+    if env_statement && world == PatchWorld::V2 {
+        ignored.push(IgnoredPatchStatement {
+            world: PatchWorld::V1,
+            tier: ENV_TIER.to_string(),
+        });
+    }
+    PatchWorldDecision {
+        world,
+        decided_by,
+        ignored,
+    }
+}
+
+const SYSTEM_TIER: &str = "system";
+const ENV_TIER: &str = "OCX_PATCHES";
+
+impl PatchWorld {
+    fn other(self) -> Self {
+        match self {
+            Self::V1 => Self::V2,
+            Self::V2 => Self::V1,
+        }
+    }
+}
+
+impl TierStatement {
+    /// A tier naming both worlds is a version 2 statement (§ 7.13 row 3).
+    fn world(&self) -> PatchWorld {
+        if self.v2 { PatchWorld::V2 } else { PatchWorld::V1 }
+    }
+}
+
+/// The repository of a source reference: the reference without its tag or digest.
+fn repository_of(reference: &str) -> &str {
+    let without_digest = reference
+        .split_once('@')
+        .map_or(reference, |(repository, _)| repository);
+    match without_digest.rsplit_once(':') {
+        Some((repository, tag)) if !tag.contains('/') => repository,
+        _ => without_digest,
+    }
+}
+
+/// The `sources` fold of § 7.2.2 (append, one entry per repository, nearer reference wins in place).
+/// A repository in `locked` keeps the system tier's reference.
+fn fold_sources(into: &mut Vec<String>, nearer: Vec<String>, locked: &[String]) {
+    for reference in nearer {
+        let repository = repository_of(&reference);
+        if locked.iter().any(|l| l == repository) {
+            continue;
+        }
+        match into.iter().position(|e| repository_of(e) == repository) {
+            Some(index) => into[index] = reference,
+            None => into.push(reference),
+        }
+    }
 }
 
 /// Fully resolved [`PatchConfig`], forwarded to child processes as
@@ -90,6 +259,15 @@ pub enum PatchConfigError {
     /// The `OCX_PATCHES` JSON has no string `registry`, so `encode_patches` did not produce it.
     #[error("OCX_PATCHES 'registry' field is absent or not a string")]
     MissingRegistryField,
+
+    /// The folded `patches.sources` list exceeds the cap (ADR § 13.2).
+    #[error("{count} patch sources after the fold; at most {cap} are allowed")]
+    TooManySources {
+        /// Entries after the fold.
+        count: usize,
+        /// The cap.
+        cap: usize,
+    },
 }
 
 impl PatchConfig {
@@ -103,28 +281,95 @@ impl PatchConfig {
     ///
     /// Keying on a literal `Some(true)` would let a user tier redirect a system file relying on the
     /// fail-closed default.
+    /// Most sources one folded configuration may name (ADR § 13.2).
+    pub const MAX_SOURCES: usize = 64;
+
+    /// Refuses a folded `sources` list over [`Self::MAX_SOURCES`].
+    ///
+    /// # Errors
+    ///
+    /// [`PatchConfigError::TooManySources`] when the list is over the cap.
+    pub fn check_sources(&self) -> Result<(), PatchConfigError> {
+        match self.sources.len() {
+            count if count > Self::MAX_SOURCES => Err(PatchConfigError::TooManySources {
+                count,
+                cap: Self::MAX_SOURCES,
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    /// What this document alone says about patches.
+    fn own_statement(&self) -> Option<TierStatement> {
+        let v1 = self.registry.is_some();
+        let v2 = self.v2_chain || !self.sources.is_empty();
+        (v1 || v2).then(|| TierStatement {
+            tier: self
+                .tier
+                .clone()
+                .unwrap_or_else(|| if self.system_locked { SYSTEM_TIER } else { "config" }.to_string()),
+            v1,
+            v2,
+        })
+    }
+
+    /// The world a locked system statement forces (§ 7.13 row 2), read off the base tier alone.
+    fn own_system_world(&self) -> Option<PatchWorld> {
+        if !self.locked_sources.is_empty() {
+            Some(PatchWorld::V2)
+        } else if self.system_locked && self.registry.is_some() {
+            Some(PatchWorld::V1)
+        } else {
+            None
+        }
+    }
+
+    /// The statements and system lock, whether or not a fold has run.
+    fn fold_view(&self) -> (Vec<TierStatement>, Option<PatchWorld>) {
+        if self.folded {
+            (self.statements.clone(), self.system_world)
+        } else {
+            (self.own_statement().into_iter().collect(), self.own_system_world())
+        }
+    }
+
     pub fn lock_as_system(&mut self) {
         if self.required.unwrap_or(Self::DEFAULT_REQUIRED) {
             self.system_locked = true;
         }
+        // A source repository the system tier names is locked whatever its `required`.
+        self.locked_sources = self.sources.iter().map(|s| repository_of(s).to_string()).collect();
+        self.tier.get_or_insert_with(|| SYSTEM_TIER.to_string());
     }
 
     /// Merge `other` into `self`: `other`'s `Some` values win, unless `self` is system-locked.
     ///
     /// The lock is not adopted from `other`: the loader folds the system tier first, as the base.
     pub fn merge(&mut self, other: PatchConfig) {
-        if self.system_locked {
-            return;
+        if !self.folded {
+            // The base is the system tier: its own statement and lock start the record.
+            self.statements = self.own_statement().into_iter().collect();
+            self.system_world = self.own_system_world();
+            self.folded = true;
         }
-        if other.registry.is_some() {
-            self.registry = other.registry;
+        self.statements.extend(other.fold_view().0);
+        // A locked system version 1 world reads no source: later tiers' sources would only be ignored.
+        let sources_apply = self.system_world != Some(PatchWorld::V1);
+        if !self.system_locked {
+            if other.registry.is_some() {
+                self.registry = other.registry;
+            }
+            if other.path.is_some() {
+                self.path = other.path;
+            }
+            if other.required.is_some() {
+                self.required = other.required;
+            }
         }
-        if other.path.is_some() {
-            self.path = other.path;
+        if sources_apply && !other.sources.is_empty() {
+            fold_sources(&mut self.sources, other.sources, &self.locked_sources);
         }
-        if other.required.is_some() {
-            self.required = other.required;
-        }
+        self.world = Some(patch_world(Some(self), false, None).world);
     }
 }
 
@@ -414,12 +659,14 @@ mod tests {
             path: Some("{registry}/{repository}".to_string()),
             required: Some(true),
             system_locked: false,
+            ..Default::default()
         };
         let higher = PatchConfig {
             registry: None,
             path: None,
             required: None,
             system_locked: false,
+            ..Default::default()
         };
         lower.merge(higher);
         assert_eq!(lower.registry.as_deref(), Some("corp.example.com/patches"));
@@ -438,12 +685,14 @@ mod tests {
             path: None,
             required: Some(false),
             system_locked: false,
+            ..Default::default()
         };
         let higher = PatchConfig {
             registry: Some("new.example.com/patches".to_string()),
             path: Some("{registry}/{repository}".to_string()),
             required: Some(true),
             system_locked: false,
+            ..Default::default()
         };
         lower.merge(higher);
         assert_eq!(lower.registry.as_deref(), Some("new.example.com/patches"));
@@ -557,6 +806,7 @@ mod tests {
             path: None,
             required: Some(true),
             system_locked: false,
+            ..Default::default()
         };
         // Loader locks the system tier before folding lower tiers in.
         system.lock_as_system();
@@ -567,6 +817,7 @@ mod tests {
             path: Some("custom/{repository}".to_string()),
             required: Some(false),
             system_locked: false,
+            ..Default::default()
         };
         system.merge(user);
 
@@ -740,6 +991,7 @@ mod tests {
                 path: None,
                 required: None,
                 system_locked: false,
+                ..Default::default()
             }),
             ..crate::Config::default()
         };
@@ -763,6 +1015,7 @@ mod tests {
                 path: None,
                 required: None,
                 system_locked: false,
+                ..Default::default()
             }),
             ..crate::Config::default()
         };
@@ -788,6 +1041,7 @@ mod tests {
                 path: None,
                 required: None,
                 system_locked: false,
+                ..Default::default()
             }),
             ..crate::Config::default()
         };
@@ -811,6 +1065,7 @@ mod tests {
                 path: None,
                 required: Some(false),
                 system_locked: false,
+                ..Default::default()
             }),
             ..crate::Config::default()
         };
@@ -835,6 +1090,7 @@ mod tests {
                 path: Some(custom_template.to_string()),
                 required: None,
                 system_locked: false,
+                ..Default::default()
             }),
             ..crate::Config::default()
         };
@@ -859,6 +1115,7 @@ mod tests {
                 path: None,
                 required: None,
                 system_locked: false,
+                ..Default::default()
             }),
             ..crate::Config::default()
         };
@@ -1174,5 +1431,234 @@ mod tests {
             "required=false must survive the encode/parse round-trip"
         );
         assert_eq!(parsed, original);
+    }
+
+    // ── patch world (ADR § 7.13) and the sources fold (§ 7.2.2) ──────────────
+
+    #[derive(Clone, Copy, Debug)]
+    enum Kind {
+        None,
+        /// System tier only: a registry with `required` defaulted (locked).
+        V1Locked,
+        /// System tier only: a registry with `required = false`.
+        V1Unlocked,
+        V1,
+        Source,
+        Both,
+        /// User tier only: a `config.v2` chain with no sources.
+        Chain,
+    }
+
+    impl Kind {
+        fn v1(self) -> bool {
+            matches!(self, Self::V1Locked | Self::V1Unlocked | Self::V1 | Self::Both)
+        }
+        fn v2(self) -> bool {
+            matches!(self, Self::Source | Self::Both | Self::Chain)
+        }
+        fn config(self, tier: &str) -> PatchConfig {
+            PatchConfig {
+                registry: self.v1().then(|| "r.corp/p".to_string()),
+                required: matches!(self, Self::V1Unlocked).then_some(false),
+                sources: if matches!(self, Self::Source | Self::Both) {
+                    vec![format!("s.corp/{tier}:1")]
+                } else {
+                    vec![]
+                },
+                v2_chain: matches!(self, Self::Chain),
+                tier: Some(tier.to_string()),
+                ..Default::default()
+            }
+        }
+    }
+
+    fn folded(system: Kind, user: Kind) -> PatchConfig {
+        let mut base = system.config("system");
+        base.lock_as_system();
+        base.merge(user.config("user"));
+        base
+    }
+
+    fn ignored_set(decision: &PatchWorldDecision) -> Vec<(bool, String)> {
+        let mut set: Vec<_> = decision
+            .ignored
+            .iter()
+            .map(|i| (i.world == PatchWorld::V2, i.tier.clone()))
+            .collect();
+        set.sort();
+        set
+    }
+
+    /// Exhaustive table: system kind × user kind × `OCX_PATCHES` × snapshot version.
+    #[test]
+    fn patch_world_matrix() {
+        use Kind::*;
+        let mut cases = 0;
+        for system in [None, V1Locked, V1Unlocked, Source, Both] {
+            for user in [None, V1, Source, Both, Chain] {
+                for env in [false, true] {
+                    for snapshot in [Option::<u32>::None, Some(2), Some(3)] {
+                        cases += 1;
+                        // Oracle, written as the ADR table reads.
+                        let (world, by) = match snapshot {
+                            Some(2) => (PatchWorld::V1, "snapshot"),
+                            Some(3) => (PatchWorld::V2, "snapshot"),
+                            _ if matches!(system, Source | Both) => (PatchWorld::V2, "system"),
+                            _ if matches!(system, V1Locked) => (PatchWorld::V1, "system"),
+                            _ if user.v2() => (PatchWorld::V2, "user"),
+                            _ if user.v1() => (PatchWorld::V1, "user"),
+                            _ if system.v1() => (PatchWorld::V1, "system"),
+                            _ if env => (PatchWorld::V1, "OCX_PATCHES"),
+                            _ => (PatchWorld::V1, "none"),
+                        };
+                        let mut want = vec![];
+                        for (tier, kind) in [("system", system), ("user", user)] {
+                            if world == PatchWorld::V2 && kind.v1() {
+                                want.push((false, tier.to_string()));
+                            }
+                            if world == PatchWorld::V1 && kind.v2() {
+                                want.push((true, tier.to_string()));
+                            }
+                        }
+                        if env && world == PatchWorld::V2 {
+                            want.push((false, "OCX_PATCHES".to_string()));
+                        }
+                        want.sort();
+
+                        let config = folded(system, user);
+                        let got = patch_world(Some(&config), env, snapshot);
+                        let label = format!("{system:?}/{user:?} env={env} snap={snapshot:?}");
+                        assert_eq!(got.world, world, "{label}");
+                        assert_eq!(got.decided_by, by, "{label}");
+                        assert_eq!(ignored_set(&got), want, "{label}");
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, 150);
+    }
+
+    #[test]
+    fn patch_world_v1_unchanged_without_sources() {
+        let config = folded(Kind::V1Locked, Kind::V1);
+        let got = patch_world(Some(&config), false, None);
+        assert_eq!((got.world, got.decided_by.as_str()), (PatchWorld::V1, "system"));
+        assert!(got.ignored.is_empty());
+        assert_eq!(config.registry.as_deref(), Some("r.corp/p"));
+        let none = patch_world(None, false, None);
+        assert_eq!((none.world, none.decided_by.as_str()), (PatchWorld::V1, "none"));
+    }
+
+    #[test]
+    fn patch_world_ignored_statements_reported_with_their_tier() {
+        let mut system = Kind::None.config("system");
+        system.lock_as_system();
+        system.merge(Kind::V1.config("home"));
+        system.merge(Kind::Source.config("explicit"));
+        let got = patch_world(Some(&system), true, None);
+        assert_eq!((got.world, got.decided_by.as_str()), (PatchWorld::V2, "explicit"));
+        assert_eq!(
+            ignored_set(&got),
+            vec![(false, "OCX_PATCHES".to_string()), (false, "home".to_string())]
+        );
+    }
+
+    #[test]
+    fn merging_an_already_folded_overlay_keeps_its_statements_in_order() {
+        let mut overlay = Kind::None.config("overlay-base");
+        overlay.merge(Kind::V1.config("home"));
+        overlay.merge(Kind::Source.config("explicit"));
+        let mut system = Kind::None.config("system");
+        system.lock_as_system();
+        system.merge(overlay);
+        let got = patch_world(Some(&system), false, None);
+        assert_eq!((got.world, got.decided_by.as_str()), (PatchWorld::V2, "explicit"));
+        assert_eq!(ignored_set(&got), vec![(false, "home".to_string())]);
+    }
+
+    #[test]
+    fn system_locked_registry_survives_a_chain() {
+        let mut system = Kind::V1Locked.config("system");
+        system.lock_as_system();
+        let mut chain = Kind::Chain.config("user");
+        chain.sources = vec!["s.corp/x:1".into()];
+        system.merge(chain);
+        let got = patch_world(Some(&system), false, None);
+        assert_eq!((got.world, got.decided_by.as_str()), (PatchWorld::V1, "system"));
+        assert_eq!(system.registry.as_deref(), Some("r.corp/p"));
+        assert_eq!(ignored_set(&got), vec![(true, "user".to_string())]);
+    }
+
+    #[test]
+    fn system_tier_source_locks_the_v2_world() {
+        let config = folded(Kind::Source, Kind::V1);
+        let got = patch_world(Some(&config), false, None);
+        assert_eq!((got.world, got.decided_by.as_str()), (PatchWorld::V2, "system"));
+        assert_eq!(ignored_set(&got), vec![(false, "user".to_string())]);
+    }
+
+    #[test]
+    fn env_statement_decides_only_when_no_tier_does() {
+        let none = folded(Kind::None, Kind::None);
+        assert_eq!(patch_world(Some(&none), true, None).decided_by, "OCX_PATCHES");
+        let tier = folded(Kind::None, Kind::V1);
+        assert_eq!(patch_world(Some(&tier), true, None).decided_by, "user");
+        let chain = folded(Kind::None, Kind::Chain);
+        let got = patch_world(Some(&chain), true, None);
+        assert_eq!((got.world, got.decided_by.as_str()), (PatchWorld::V2, "user"));
+        assert!(
+            config_sources(&chain).is_empty(),
+            "an empty chain is a v2 world with no rules"
+        );
+    }
+
+    fn config_sources(config: &PatchConfig) -> &[String] {
+        &config.sources
+    }
+
+    #[test]
+    fn patch_sources_append_one_per_repository_nearer_reference_wins() {
+        let mut base = PatchConfig {
+            sources: vec!["a.io/x/one:1".into(), "a.io/x/two@sha256:aa".into()],
+            ..Default::default()
+        };
+        base.merge(PatchConfig {
+            sources: vec!["a.io/x/two:2".into(), "a.io/x/three:1".into(), "a.io/x/three:2".into()],
+            ..Default::default()
+        });
+        assert_eq!(base.sources, ["a.io/x/one:1", "a.io/x/two:2", "a.io/x/three:2"]);
+        base.check_sources().expect("under the cap");
+    }
+
+    #[test]
+    fn patch_sources_system_tier_repository_locked() {
+        let mut system = PatchConfig {
+            sources: vec!["a.io/x/one:1".into()],
+            ..Default::default()
+        };
+        system.lock_as_system();
+        system.merge(PatchConfig {
+            sources: vec!["a.io/x/one:9".into(), "a.io/x/two:1".into()],
+            ..Default::default()
+        });
+        assert_eq!(system.sources, ["a.io/x/one:1", "a.io/x/two:1"]);
+    }
+
+    #[test]
+    fn patch_sources_over_64_after_fold_refused() {
+        let many = |range: std::ops::Range<u32>| range.map(|i| format!("a.io/r/{i}:1")).collect::<Vec<_>>();
+        let mut base = PatchConfig {
+            sources: many(0..64),
+            ..Default::default()
+        };
+        base.check_sources().expect("64 is the cap");
+        base.merge(PatchConfig {
+            sources: many(64..65),
+            ..Default::default()
+        });
+        assert!(matches!(
+            base.check_sources(),
+            Err(PatchConfigError::TooManySources { count: 65, cap: 64 })
+        ));
     }
 }

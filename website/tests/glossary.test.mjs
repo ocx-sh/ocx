@@ -84,7 +84,7 @@ function hand_written(docsDir) {
 test('the generator source names the generated pages', () => {
   const { dirs, files } = generatedPages();
   assert.deepEqual(dirs, ['reference/command-line']);
-  assert.equal(files.length, 4, `expected four generated single pages, got ${files}`);
+  assert.equal(files.length, 6, `expected six generated single pages, got ${files}`);
   for (const f of files) assert.ok(existsSync(join(DOCS, f)), `${f} is named by the generator but absent`);
 });
 

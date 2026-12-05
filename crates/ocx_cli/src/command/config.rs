@@ -69,6 +69,37 @@ pub enum ConfigGroup {
         Details: <https://ocx.sh/docs/reference/command-line/config/#config-update>")]
     Update(super::config_update::ConfigUpdateArgs),
 
+    /// Move this host to the successor its configuration names.
+    #[command(long_about = "\
+        Move this host to the successor its configuration names.\n\n\
+        When the root configuration document names a `[[successor]]` this OCX can satisfy, the \
+        command refreshes the whole chain of that successor and records the move in host state. \
+        The seed and `OCX_MANAGED_CONFIG` are never rewritten. Accepting a successor hands it the \
+        seed's authority over the keys it sets.\n\n\
+        `--check` reports the offer and who signed the candidate root, and writes nothing. \
+        `--revert` forgets the recorded move: on a host seeded with a package it removes the \
+        recorded chain, with no network access; on a host seeded directly with a `config.v2` \
+        document it refreshes the seed's own chain. Rule-set pins stay.\n\n\
+        The `status` is `moved`, `offered`, `none`, `blocked`, `unreadable`, `reverted` or \
+        `not_moved`. Only `blocked` without `--check` fails, with exit 82, when every candidate \
+        needs a newer OCX. A successor that cannot be reached or read is `unreadable`, with exit 0. `--check` exits 75 \
+        when the root configuration, the seed itself, cannot be reached.\n\n\
+        Details: <https://ocx.sh/docs/reference/command-line/config/#config-upgrade>")]
+    Upgrade(super::config_upgrade::ConfigUpgradeArgs),
+
+    /// Explain where the configuration comes from and which layer decided each key.
+    #[command(long_about = "\
+        Explain where the configuration comes from and which layer decided each key.\n\n\
+        Reports the managed seed and the resolved chain of configuration documents, the effective \
+        value of every key with the layer that set it and the values it shadowed, the facts and \
+        patch rule sources the chain declares, and the trust policies dropped by attenuation.\n\n\
+        With a dotted KEY, only that key is reported. A key's value is its TOML inline text, so a \
+        string value keeps its quotes.\n\n\
+        Reads host state only; nothing is fetched or written. With no managed tier it reports \
+        `source_kind` `none`.\n\n\
+        Details: <https://ocx.sh/docs/reference/command-line/config/#config-why>")]
+    Why(super::config_why::ConfigWhyArgs),
+
     /// Check a config file and preview the configuration it would produce.
     #[command(long_about = "\
         Check a config file and preview the configuration it would produce.\n\n\
@@ -94,16 +125,22 @@ pub enum ConfigGroup {
         appear only when their tier is configured.")]
     Test(super::config_test::ConfigTestArgs),
 
-    /// Publish a config file as a managed-config package.
+    /// Publish a config file as a `config.v2` document.
     #[command(long_about = "\
-        Publish a config file as a managed-config package.\n\n\
+        Publish a config file as a `config.v2` document.\n\n\
         Validates the payload (must parse as an OCX config, must not contain a `[managed]` \
-        section, at most 64 KiB) and stages it as `config.toml`. It then pushes the payload as an ordinary \
-        package, so fleets adopt it via `ocx self setup --managed-config` and `ocx config update`.\n\n\
-        The payload can never redirect the tier that fetches it, hence no `[managed]` section. It \
-        is bundled as a tar+gzip layer and pushed with the machinery of `ocx package push`.\n\n\
+        section, at most 64 KiB), resolves the chain of documents it extends and refuses a \
+        version conflict. The document is pushed as an OCI artifact with no layers. Fleets adopt it \
+        via `ocx self setup --managed-config` and `ocx config update`.\n\n\
+        The payload can never redirect the tier that fetches it, hence no `[managed]` section.\n\n\
         With `--cascade`, pushing `user-1.4.2` also advances `user-1.4`, `user-1` and `user`, so \
-        fleets track a rolling tag while hosts can still pin any version.")]
+        fleets track a rolling tag while hosts can still pin any version.\n\n\
+        `--legacy-package` publishes the older package form, which hosts still on the previous \
+        configuration system read; it refuses `extends`, `requires`, `[facts]` and \
+        `patches.sources`. `--platform` is valid only with it. A pipeline that pushes to a tag \
+        the legacy form owns fails with exit 81 and names this flag.\n\n\
+        `--deny-notices` fails the push when it would print a notice about the chain, such as a \
+        base that names a successor. `--sign` signs the document; the modifiers need it.")]
     Push(super::config_push::ConfigPushArgs),
 }
 
@@ -112,6 +149,8 @@ impl ConfigGroup {
         match self {
             ConfigGroup::Setup(args) => boxed(move || args.execute(context)).await,
             ConfigGroup::Update(args) => boxed(move || args.execute(context)).await,
+            ConfigGroup::Upgrade(args) => boxed(move || args.execute(context)).await,
+            ConfigGroup::Why(args) => boxed(move || args.execute(context)).await,
             ConfigGroup::Test(args) => boxed(move || args.execute(context)).await,
             ConfigGroup::Push(args) => boxed(move || args.execute(context)).await,
         }

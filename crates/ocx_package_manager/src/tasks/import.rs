@@ -20,11 +20,15 @@ use ocx_store::file_structure::FileStructure;
 
 use super::auto_verify::{ReferrerSource, SIGNATURE_ARTIFACT_TYPES};
 use super::common::{find_in_store, lookup_error};
+use super::document_trust::TrustInputs;
 use super::export::LockPin;
 use super::export_archive;
+use super::patch_discovery::ChainDelegations;
 use super::resolve::{PatchRootScope, snapshot_companion_roots};
 use crate::PackageManager;
 use crate::error::{Error, PackageErrorKind, Result};
+use crate::patch::admit::AdmitSource;
+use crate::patch::snapshot::{SnapshotRuleSet, parse_source};
 
 /// What `ocx package import` was asked to import.
 #[derive(Debug, Clone)]
@@ -175,6 +179,17 @@ impl PackageManager {
         }
 
         self.import_snapshot(&export, &outcome).await?;
+        if self.patch_snapshot().is_none() && self.snapshot_rule_sets().is_empty() {
+            let dir = export.dir.clone();
+            if tokio::task::spawn_blocking(move || export_carries_patch_objects(&dir))
+                .await
+                .unwrap_or(false)
+            {
+                log::warn!(
+                    "the export carries patch rule sets or descriptors that this import did not take: export OCX_PATCH_SNAPSHOT (the snapshot beside the export's lock) and import again"
+                );
+            }
+        }
 
         // Last, so a failed import leaves no ledger entry for a project whose tools are not all in the home.
         if let Some(project_dir) = &request.project_dir {
@@ -192,9 +207,17 @@ impl PackageManager {
     /// Assembles the companions and copies the descriptors an active patch snapshot pins, so the composed
     /// environment resolves them from the home once the export is gone.
     async fn import_snapshot(&self, export: &ExportDir, imported: &ImportOutcome) -> Result<()> {
-        let Some(snapshot) = self.patch_snapshot() else {
-            return Ok(());
-        };
+        let rule_sets = self.snapshot_rule_sets();
+        if let Some(first) = rule_sets.first() {
+            let (trust, delegations) = self.rule_set_admission().ok_or_else(|| {
+                crate::patch::PatchError::unsynced(
+                    first.source.clone(),
+                    "the receiving host's trust policy is not loaded",
+                )
+            })?;
+            self.import_rule_sets(export, rule_sets, &trust, &delegations).await?;
+        }
+        let snapshot = self.patch_snapshot();
         let mut platforms: Vec<Platform> = Vec::new();
         for platform in imported
             .items
@@ -206,7 +229,10 @@ impl PackageManager {
                 platforms.push(platform.clone());
             }
         }
-        for (identifier, digest) in snapshot_companion_roots(self, PatchRootScope::RecordedAndSnapshot) {
+        let companions = snapshot_companion_roots(self, PatchRootScope::RecordedAndSnapshot)
+            .into_iter()
+            .chain(self.snapshot_v3_companions());
+        for (identifier, digest) in companions {
             let pinned = identifier.clone_with_digest(digest.clone());
             let view = self.import_view(&export.dir, pinned.registry());
             let fetched = view
@@ -236,7 +262,7 @@ impl PackageManager {
             }
         }
         let home = self.file_structure().blobs.root().to_path_buf();
-        for (key, digest) in &snapshot.descriptors {
+        for (key, digest) in snapshot.iter().flat_map(|snapshot| &snapshot.descriptors) {
             let Some((registry, _)) = key.split_once('/') else {
                 continue;
             };
@@ -262,6 +288,37 @@ impl PackageManager {
         }
         Ok(())
     }
+}
+
+/// Whether any small manifest blob of the export is a patch rule set or v1 descriptor.
+///
+/// The export keeps no list of its patch objects, so this reads each blob under `blobs/` of at most
+/// 64 KiB for the `artifactType`. Best effort: an unreadable entry reads as "no".
+fn export_carries_patch_objects(dir: &Path) -> bool {
+    use ocx_oci::media_type::{MEDIA_TYPE_PATCH_V2, PATCH_MANIFEST_ARTIFACT_TYPE};
+    const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
+    let mut pending = vec![dir.join("blobs")];
+    while let Some(current) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() {
+                pending.push(path);
+            } else if path.file_name().is_some_and(|name| name == "data")
+                && entry.metadata().is_ok_and(|meta| meta.len() <= MAX_MANIFEST_BYTES)
+                && let Ok(bytes) = std::fs::read(&path)
+                && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes)
+                && let Some(artifact_type) = value.get("artifactType").and_then(serde_json::Value::as_str)
+                && matches!(artifact_type, MEDIA_TYPE_PATCH_V2 | PATCH_MANIFEST_ARTIFACT_TYPE)
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Unpacks `input` when it is a regular file; `None` for a directory or anything that does not exist.
@@ -590,6 +647,39 @@ fn file_url(path: &Path) -> String {
 }
 
 impl PackageManager {
+    /// Admits each rule set a version 3 snapshot lists, under the receiving host's policy (§ 7.12.6).
+    ///
+    /// Reads the manifest and config blob and the signature referrers from the export alone. A rule set the
+    /// policy refuses fails the import with no pin for it; the rule sets before it stay admitted.
+    async fn import_rule_sets(
+        &self,
+        export: &ExportDir,
+        rule_sets: &[SnapshotRuleSet],
+        trust: &TrustInputs,
+        delegations: &ChainDelegations,
+    ) -> Result<()> {
+        for entry in rule_sets {
+            let source = parse_source(&entry.source, self.default_registry())?;
+            let registry = source.registry();
+            let mut view = self.import_view(&export.dir, registry);
+            // The admission fetch reads through the view's lookup-only client, so it never dials the registry.
+            view.managed_config_client = view.client.clone();
+            let referrers = ReferrerSource::LookupOnly(Arc::clone(&view.blob_lookup));
+            view.admit_rule_set(
+                AdmitSource::Digest {
+                    repository: source.without_specifiers(),
+                    digest: entry.digest.clone(),
+                },
+                trust,
+                delegations,
+                referrers,
+            )
+            .await?;
+            self.import_referrers(export, &view, registry, &entry.digest).await?;
+        }
+        Ok(())
+    }
+
     /// A manager that reads blobs from `DIR/blobs` and the configured lookup and never from `registry`'s
     /// network, writing nothing into the index; verification reads referrers from the same lookup.
     fn import_view(&self, input: &Path, registry: &str) -> Self {
@@ -1991,5 +2081,153 @@ mod tests {
             .await
             .unwrap();
         assert!(live.is_empty(), "--global registers no project: {live:?}");
+    }
+
+    // ── Version 3 rule sets (§ 7.12.6) ────────────────────────────────────────
+
+    const RULE_SET_SOURCE: &str = "example.com/patches/org:1";
+
+    /// A rule set's manifest and config blob in `blobs`; returns their digests.
+    async fn rule_set_in(blobs: &ocx_store::file_structure::BlobStore, registry: &str) -> (Digest, Digest) {
+        use ocx_oci::media_type::{DocumentKind, MEDIA_TYPE_OCI_IMAGE_MANIFEST};
+        let body = b"api = 1\n".to_vec();
+        let config = ocx_oci::Algorithm::Sha256.hash(&body);
+        let manifest = ocx_oci::ImageManifest {
+            media_type: Some(MEDIA_TYPE_OCI_IMAGE_MANIFEST.to_string()),
+            artifact_type: Some(DocumentKind::Patch.artifact_type().to_string()),
+            config: ocx_oci::Descriptor {
+                media_type: DocumentKind::Patch.document_media_type().to_string(),
+                digest: config.to_string(),
+                size: body.len() as i64,
+                urls: None,
+                artifact_type: None,
+                annotations: None,
+            },
+            layers: vec![],
+            ..Default::default()
+        };
+        let bytes = serde_json::to_vec(&ocx_oci::Manifest::Image(manifest)).unwrap();
+        let digest = ocx_oci::Algorithm::Sha256.hash(&bytes);
+        blobs.write_blob(registry, &config, &body).await.unwrap();
+        blobs.write_blob(registry, &digest, &bytes).await.unwrap();
+        (digest, config)
+    }
+
+    /// A cosign-typed signature referrer of `subject` in `blobs`, with the listing markers; returns its digests.
+    async fn signature_referrer_in(
+        blobs: &ocx_store::file_structure::BlobStore,
+        registry: &str,
+        subject: &Digest,
+    ) -> (Digest, Digest) {
+        let config_bytes = b"{}".to_vec();
+        let config = ocx_oci::Algorithm::Sha256.hash(&config_bytes);
+        let manifest = format!(
+            r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","artifactType":"{}","config":{{"mediaType":"application/vnd.oci.empty.v1+json","digest":"{config}","size":2}},"layers":[],"subject":{{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"{subject}","size":1}}}}"#,
+            ocx_oci::referrer::media_types::COSIGN_SIG_ARTIFACT_TYPE
+        )
+        .into_bytes();
+        let referrer = ocx_oci::Algorithm::Sha256.hash(&manifest);
+        blobs.write_blob(registry, &config, &config_bytes).await.unwrap();
+        blobs.write_blob(registry, &referrer, &manifest).await.unwrap();
+        ocx_oci::blob_lookup::markers::write_marker(blobs.root(), registry, subject, &referrer).unwrap();
+        ocx_oci::blob_lookup::markers::write_complete(blobs.root(), registry, subject).unwrap();
+        // The export walks a referrer's own referrers; an empty complete listing ends it offline.
+        ocx_oci::blob_lookup::markers::write_complete(blobs.root(), registry, &referrer).unwrap();
+        (referrer, config)
+    }
+
+    fn trust(required: bool) -> TrustInputs {
+        let body = if required {
+            "[registries.\"example.com\"]\nsignatures = \"required\"\n"
+        } else {
+            ""
+        };
+        TrustInputs::from_local_config(toml::from_str(body).unwrap())
+    }
+
+    /// An export directory holding one rule set and its signature referrer; returns the entry.
+    async fn export_with_rule_set(dir: &std::path::Path) -> (SnapshotRuleSet, Digest) {
+        Package::layerless().write_export_dir(dir, false).await;
+        let blobs = ocx_store::file_structure::BlobStore::new(dir.join("blobs"));
+        let (manifest, _) = rule_set_in(&blobs, "example.com").await;
+        let (referrer, _) = signature_referrer_in(&blobs, "example.com", &manifest).await;
+        (
+            SnapshotRuleSet {
+                source: RULE_SET_SOURCE.to_string(),
+                digest: manifest,
+            },
+            referrer,
+        )
+    }
+
+    fn pins_in(
+        manager: &PackageManager,
+    ) -> Vec<(
+        ocx_oci::PackageRef,
+        crate::patch::admit::PinKey,
+        crate::patch::admit::Pin,
+    )> {
+        crate::patch::admit::all_pins(manager.file_structure()).unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn import_admits_under_receiving_policy_lookup_only() {
+        let home = TempDir::new().unwrap();
+        let export_dir = TempDir::new().unwrap();
+        let (entry, referrer) = export_with_rule_set(export_dir.path()).await;
+        // The manager has no client: only the export can serve the rule set.
+        let manager = offline_manager(home.path());
+        let export = ExportDir::open(export_dir.path(), export_dir.path()).await.unwrap();
+
+        manager
+            .import_rule_sets(
+                &export,
+                std::slice::from_ref(&entry),
+                &trust(false),
+                &ChainDelegations::default(),
+            )
+            .await
+            .expect("a policy that does not require signatures admits the carried rule set");
+
+        let pins = pins_in(&manager);
+        assert_eq!(pins.len(), 1, "one digest pin; got {pins:?}");
+        assert_eq!(pins[0].2.digest, entry.digest);
+        assert_eq!(pins[0].1, crate::patch::admit::PinKey::Digest(entry.digest.clone()));
+        assert!(
+            ocx_oci::blob_lookup::blob_dir_path(manager.file_structure().blobs.root(), "example.com", &entry.digest)
+                .exists(),
+            "the manifest lands in the home"
+        );
+        assert!(
+            ocx_oci::blob_lookup::blob_dir_path(manager.file_structure().blobs.root(), "example.com", &referrer)
+                .exists(),
+            "the carried signature referrer lands in the home"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn import_refused_rule_set_writes_no_pin() {
+        let home = TempDir::new().unwrap();
+        let export_dir = TempDir::new().unwrap();
+        let (entry, _) = export_with_rule_set(export_dir.path()).await;
+        let manager = offline_manager(home.path());
+        let export = ExportDir::open(export_dir.path(), export_dir.path()).await.unwrap();
+
+        // The carried referrer is an unparseable stub, so no policy-satisfying signature exists.
+        let error = manager
+            .import_rule_sets(
+                &export,
+                std::slice::from_ref(&entry),
+                &trust(true),
+                &ChainDelegations::default(),
+            )
+            .await
+            .expect_err("signatures are required and none verifies");
+
+        assert!(
+            chain_exit_code(&error).is_some() || error.classify().is_some(),
+            "{error}"
+        );
+        assert!(pins_in(&manager).is_empty(), "a refused rule set is never pinned");
     }
 }

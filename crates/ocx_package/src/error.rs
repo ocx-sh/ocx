@@ -11,7 +11,11 @@ use std::path::PathBuf;
 pub enum Error {
     /// A package version string could not be parsed.
     #[error("invalid package version: {0}")]
-    #[exit(DataError, slug = "version_invalid", summary = "A package version does not parse")]
+    #[exit(
+        DataError,
+        slug = "version_invalid",
+        summary = "A package version does not parse; fix the version string"
+    )]
     VersionInvalid(String),
 
     /// Build metadata could not be attached to a parsed [`crate::version::Version`].
@@ -174,6 +178,26 @@ pub enum Error {
     )]
     File(#[from] ocx_util::error::FileError),
 
+    /// The registry refuses to overwrite a tag that already exists, so a push cannot write the tags it planned.
+    #[error(
+        "the registry refused to overwrite tag '{tag}' (409): written: [{}], not written: [{}]; {}",
+        .tags_written.join(", "),
+        .tags_not_written.join(", "),
+        tag_conflict_remedy(*.primary)
+    )]
+    #[exit(
+        PolicyBlocked,
+        slug = "document_push_tag_overwrite_refused",
+        summary = "The registry refuses to overwrite an existing tag; push a new version, or move the rolling tags with the registry's own tooling and re-run the push"
+    )]
+    TagConflict {
+        tag: String,
+        tags_written: Vec<String>,
+        tags_not_written: Vec<String>,
+        /// The refused tag is the pushed version itself, not a rolling tag.
+        primary: bool,
+    },
+
     #[error(transparent)]
     #[exit(delegate)]
     OciClient(#[from] ocx_oci::client::error::ClientError),
@@ -206,6 +230,16 @@ pub enum Error {
 /// Builds [`Error::File`] for `path` from the io failure that produced it.
 pub fn file_error(path: impl AsRef<std::path::Path>, cause: std::io::Error) -> Error {
     Error::File(ocx_util::error::FileError::new(path, cause))
+}
+
+/// What to do about a refused tag: a version tag is never moved, a rolling tag is the registry owner's to move.
+fn tag_conflict_remedy(primary: bool) -> &'static str {
+    if primary {
+        "the registry keeps tags immutable and this version already exists, so publish a new version"
+    } else {
+        "the registry keeps tags immutable, so move the rolling tags with its own tooling and re-run the same push \
+         (a tag already holding this content counts as written)"
+    }
 }
 
 #[cfg(test)]

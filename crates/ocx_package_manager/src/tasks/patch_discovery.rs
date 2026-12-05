@@ -16,15 +16,22 @@ use crate::{
 use ocx_config::patch::{PatchConfig, ResolvedPatchConfig, expand_patch_path};
 use ocx_oci::{self, PackageRef, tag::InternalTag};
 use ocx_package::install_info::InstallInfo;
+use ocx_script::matching::MatchSubject;
 use ocx_store::file_structure::StateStore;
 
 use ocx_util::fs::LockedJsonFile;
 use ocx_util::singleflight;
 
 use super::super::{PackageManager, error::PackageError, error::PackageErrorKind};
+use super::document_trust::{Delegations, TrustInputs};
 use super::install::finalize_indexed_errors;
 use super::resolve::descriptor_source_key;
 use crate::activity::Role;
+use crate::patch::evaluate::{
+    CompanionDemand, Detail, Disposition, LoadedRuleSet, RuleOutcome, RuleReport, ScriptCache, ScriptPolicy,
+    StrictFailure, collect_demands, disposition, mark_slug, strict_failures,
+};
+use crate::patch::rule_set::{Matcher, Mode, RuleSet};
 use crate::{concurrency, concurrency::Concurrency};
 
 // ── Safety limits ─────────────────────────────────────────────────────────────
@@ -63,11 +70,29 @@ pub enum PatchDiscoveryState {
 pub struct PatchTagMap;
 
 impl PatchTagMap {
+    /// A zero-byte record is a crash between create and write; `LockedJsonFile` reads it as empty without a word,
+    /// where garbage is warned about, so say so here. Called with the shared lock held, so no writer is mid-create.
+    fn warn_if_zero_bytes(path: &std::path::Path) {
+        if let Some(message) = Self::zero_byte_warning(path) {
+            log::warn!("{message}");
+        }
+    }
+
+    fn zero_byte_warning(path: &std::path::Path) -> Option<String> {
+        std::fs::metadata(path).is_ok_and(|meta| meta.len() == 0).then(|| {
+            format!(
+                "JSON file '{}' is unparseable (zero bytes) — treating as empty for recovery.",
+                path.display()
+            )
+        })
+    }
+
     /// Reads one tag's recorded digest, or `None` when the file or key is absent.
     pub async fn read_tag(path: &std::path::Path, tag: &str) -> crate::Result<Option<String>> {
         let Some(mut locked) = LockedJsonFile::<BTreeMap<String, String>>::open_shared(path).await? else {
             return Ok(None);
         };
+        Self::warn_if_zero_bytes(path);
         Ok(locked.read().await?.unwrap_or_default().get(tag).cloned())
     }
 
@@ -97,6 +122,7 @@ impl PatchTagMap {
         let Some(mut locked) = LockedJsonFile::<BTreeMap<String, String>>::open_shared(tags_path).await? else {
             return Ok(PatchDiscoveryState::NeverLooked);
         };
+        Self::warn_if_zero_bytes(tags_path);
         let map = locked.read().await?.unwrap_or_default();
         match map.get(InternalTag::PATCH_TAG) {
             Some(digest) => Ok(PatchDiscoveryState::LookedHasDescriptor {
@@ -175,6 +201,12 @@ impl PackageManager {
         platform: &ocx_oci::Platform,
         mode: PatchDiscoveryMode,
     ) -> Result<(), PackageErrorKind> {
+        if let Some(v2) = self.patch_v2().filter(|v2| v2.is_v2_world()) {
+            return self
+                .discover_v2(v2, std::slice::from_ref(base), platform, mode)
+                .await
+                .map(|_| ());
+        }
         let result = self
             .discover_and_install_patches_with_mode(base, platform, mode, PatchDescriptorScope::Both)
             .await;
@@ -198,6 +230,19 @@ impl PackageManager {
         mode: PatchDiscoveryMode,
         concurrency: Concurrency,
     ) -> Result<(), crate::error::Error> {
+        if let Some(v2) = self.patch_v2().filter(|v2| v2.is_v2_world()) {
+            return self
+                .discover_v2(v2, packages, platform, mode)
+                .await
+                .map(|_| ())
+                .map_err(|kind| {
+                    let subject = packages
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| PackageRef::new_registry("patches", self.default_registry()));
+                    crate::error::Error::DiscoverFailed(vec![PackageError::new(subject, kind)])
+                });
+        }
         let Some(patches) = self.patches() else {
             return Ok(());
         };
@@ -381,7 +426,7 @@ impl PackageManager {
         platform: ocx_oci::Platform,
         installs: Option<&CompanionInstalls>,
     ) -> Result<InstallInfo, PackageErrorKind> {
-        if self.patch_snapshot().is_some() {
+        if self.patch_snapshot().is_some() || self.patch_v2().is_some_and(|v2| v2.snapshot.is_some()) {
             return Err(PackageErrorKind::NotFound);
         }
         let store_only = self.read_only_view();
@@ -710,6 +755,16 @@ where
     result
 }
 
+/// A missing companion is missing for the platform asked: say which, as the matrix skip warning does.
+fn name_platform(kind: PackageErrorKind, platform: &ocx_oci::Platform) -> PackageErrorKind {
+    match kind {
+        PackageErrorKind::NotFound => PackageErrorKind::NoBuildForPlatform {
+            platform: platform.to_string(),
+        },
+        other => other,
+    }
+}
+
 /// [`PackageManager::install_companion`], shared through `installs` when given.
 async fn install_companion_once(
     manager: &PackageManager,
@@ -1013,6 +1068,7 @@ async fn discover_from(
                     log::debug!("patch discovery: companion '{}' installed", companion_id);
                 }
                 Err(kind) => {
+                    let kind = name_platform(kind, platform);
                     if companion.required {
                         // Before the deferred commit loop, so each re-sync source keeps its prior digest.
                         return Err(PackageErrorKind::RequiredCompanionFailed {
@@ -1266,6 +1322,1255 @@ pub(super) async fn load_descriptor_from_cas(
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
+// ── Version 2 world: rule sets (ADR § 7.4, § 7.12.3, § 7.13, § 8.3 "Compose") ─────────────────────────────
+
+/// What the compose tests count; production never reads it.
+#[derive(Default)]
+pub(crate) struct V2Stats {
+    /// Rule-set documents parsed.
+    pub parses: std::sync::atomic::AtomicUsize,
+    /// Package manifests read for their annotations.
+    pub annotation_reads: std::sync::atomic::AtomicUsize,
+    /// Evaluations handed to the blocking pool.
+    pub blocking_evaluations: std::sync::atomic::AtomicUsize,
+}
+
+/// Parsed rule sets of one invocation, shared by every clone of the manager.
+struct V2Cache {
+    parsed: std::sync::Mutex<HashMap<ocx_oci::Digest, Arc<RuleSet>>>,
+    /// Compiled matcher scripts, one cache per [`Detail`], so a script compiles once per invocation (ADR § 13.1).
+    verdict_scripts: std::sync::Mutex<ScriptCache>,
+    report_scripts: std::sync::Mutex<ScriptCache>,
+    stats: V2Stats,
+}
+
+impl Default for V2Cache {
+    fn default() -> Self {
+        Self {
+            parsed: Default::default(),
+            verdict_scripts: std::sync::Mutex::new(ScriptCache::verdicts_only()),
+            report_scripts: std::sync::Mutex::new(ScriptCache::default()),
+            stats: V2Stats::default(),
+        }
+    }
+}
+
+/// Whether a registry requires verified signatures.
+type RegistryPredicate = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// What the rule-set world needs beyond the configuration folded into [`ResolvedPatchConfig`]: the decision of
+/// § 7.13, the folded sources and facts, and the host-local trust view admission runs under. The CLI context builds
+/// it once (`ocx_config::patch::patch_world` decides the world).
+#[derive(Clone)]
+pub struct PatchV2 {
+    /// Which world applies and why (`patch why` prints it).
+    pub decision: ocx_config::patch::PatchWorldDecision,
+    /// The folded `patches.sources`, in compose order.
+    pub sources: Vec<String>,
+    /// Sources the system tier names; their rules apply even to a package a project opted out.
+    pub system_sources: Vec<String>,
+    /// The folded `[facts]`, shared with every match subject.
+    pub facts: Arc<BTreeMap<String, String>>,
+    /// The host-local view admission verifies under.
+    pub trust: TrustInputs,
+    /// What the live chain's documents declare for rule-set repositories.
+    pub delegations: ChainDelegations,
+    /// A version 3 `OCX_PATCH_SNAPSHOT`: compose uses exactly these rule sets.
+    pub snapshot: Option<crate::patch::snapshot::PatchSnapshotV3>,
+    /// Why the configuration fell back to the legacy snapshot, for `patch why`.
+    pub fallback: Option<String>,
+    /// Rule sets handed in instead of read from pins: `ocx patch test --rules`, which writes nothing.
+    preloaded: Option<Arc<Vec<LoadedRuleSet>>>,
+    signatures_required: RegistryPredicate,
+    /// Registry-wide requirement of the host-local view alone; `None` means `signatures_required` is all there is.
+    host_signatures_required: Option<RegistryPredicate>,
+    cache: Arc<V2Cache>,
+}
+
+impl std::fmt::Debug for PatchV2 {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PatchV2")
+            .field("decision", &self.decision)
+            .field("sources", &self.sources)
+            .field("snapshot", &self.snapshot.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl PatchV2 {
+    /// `signatures_required(registry)` is `ocx_config::trust_filter::signature_required` over the host-local view
+    /// and the chain's documents; one definition of "required" for refresh, load and compose.
+    pub fn new(
+        decision: ocx_config::patch::PatchWorldDecision,
+        sources: Vec<String>,
+        facts: BTreeMap<String, String>,
+        trust: TrustInputs,
+        signatures_required: impl Fn(&str) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            decision,
+            sources,
+            system_sources: Vec::new(),
+            facts: Arc::new(facts),
+            trust,
+            delegations: ChainDelegations::default(),
+            snapshot: None,
+            fallback: None,
+            preloaded: None,
+            signatures_required: Arc::new(signatures_required),
+            host_signatures_required: None,
+            cache: Arc::default(),
+        }
+    }
+
+    /// Sources the system tier names (§ 7.2.2: locked).
+    #[must_use]
+    pub fn with_system_sources(mut self, system_sources: Vec<String>) -> Self {
+        self.system_sources = system_sources;
+        self
+    }
+
+    /// The live chain's delegated policies.
+    #[must_use]
+    pub fn with_delegations(mut self, delegations: ChainDelegations) -> Self {
+        self.delegations = delegations;
+        self
+    }
+
+    /// The active version 3 snapshot.
+    #[must_use]
+    pub fn with_snapshot(mut self, snapshot: Option<crate::patch::snapshot::PatchSnapshotV3>) -> Self {
+        self.snapshot = snapshot;
+        self
+    }
+
+    /// The reason the configuration fell back to the legacy snapshot.
+    #[must_use]
+    pub fn with_fallback(mut self, fallback: Option<String>) -> Self {
+        self.fallback = fallback;
+        self
+    }
+
+    /// Composes exactly `sets`, reading no pin (`ocx patch test --rules`).
+    #[must_use]
+    pub(crate) fn with_preloaded(mut self, sets: Vec<LoadedRuleSet>) -> Self {
+        self.preloaded = Some(Arc::new(sets));
+        self
+    }
+
+    /// Whether this invocation is in the rule-set world.
+    pub fn is_v2_world(&self) -> bool {
+        self.decision.world == ocx_config::patch::PatchWorld::V2
+    }
+
+    /// Whether the rule-set world has anything to compose: sources, or a frozen list.
+    pub fn composes(&self) -> bool {
+        self.is_v2_world() && (self.snapshot.is_some() || !self.sources.is_empty() || self.preloaded.is_some())
+    }
+
+    /// Whether the document of `repository` must carry a verified signature: the host-local requirement is
+    /// registry-wide, a chain document's reaches only the sources it names (the rule admission applies).
+    pub fn requires_signatures_for(&self, repository: &PackageRef) -> bool {
+        let host = self
+            .host_signatures_required
+            .as_ref()
+            .unwrap_or(&self.signatures_required);
+        host(repository.registry()) || self.delegations.for_source(repository).required
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stats(&self) -> &V2Stats {
+        &self.cache.stats
+    }
+
+    /// Matcher scripts compiled so far, across both detail levels.
+    #[cfg(test)]
+    pub(crate) fn compiled_scripts(&self) -> usize {
+        let held = |scripts: &std::sync::Mutex<ScriptCache>| scripts.lock().map_or(0, |scripts| scripts.compiled_len());
+        held(&self.cache.verdict_scripts) + held(&self.cache.report_scripts)
+    }
+}
+
+/// What the CLI context hands [`PatchV2::from_host`]; every field is host-local or the chain's own.
+pub struct PatchV2Inputs<'a> {
+    /// The world decision (`ocx_config::patch::patch_world`).
+    pub decision: ocx_config::patch::PatchWorldDecision,
+    /// The folded `patches.sources`.
+    pub sources: Vec<String>,
+    /// The sources the system tier names.
+    pub system_sources: Vec<String>,
+    /// The folded `[facts]`.
+    pub facts: BTreeMap<String, String>,
+    /// The host-local trust view.
+    pub trust: TrustInputs,
+    /// The host-local config, the first namer of "signatures required".
+    pub host_local: &'a ocx_config::Config,
+    /// The live chain, whose documents delegate policy for the rule-set repositories they name.
+    pub chain: Option<&'a ocx_config::chain_state::LoadedChain>,
+    /// A version 3 `OCX_PATCH_SNAPSHOT`.
+    pub snapshot: Option<crate::patch::snapshot::PatchSnapshotV3>,
+    /// Why the configuration fell back to the legacy snapshot.
+    pub fallback: Option<String>,
+    /// For reading a source's repository.
+    pub default_registry: &'a str,
+}
+
+impl PatchV2 {
+    /// The rule-set world's inputs from what the context resolved.
+    ///
+    /// A chain document delegates a policy only for the repositories of the sources it names itself (§ 7.11.3); it
+    /// is read from the document's own table, so a layer the trust filter stripped still binds as an unanchored
+    /// policy.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::ConfigDocument`](crate::error::Error::ConfigDocument) when a chain document that names a rule-set
+    /// source cannot be re-read: its policy and requirement would otherwise be dropped.
+    pub fn from_host(inputs: PatchV2Inputs<'_>) -> Result<Self, crate::error::Error> {
+        let PatchV2Inputs {
+            decision,
+            sources,
+            system_sources,
+            facts,
+            trust,
+            host_local,
+            chain,
+            snapshot,
+            fallback,
+            default_registry,
+        } = inputs;
+        let (delegations, namers) = chain_delegations(chain, default_registry)?;
+        let host_local = Arc::new(host_local.clone());
+        let host_only = Arc::clone(&host_local);
+        let mut v2 = Self::new(decision, sources, facts, trust, move |registry| {
+            // A document counts for a registry only when it names a source there.
+            let namers: Vec<&ocx_config::Config> = namers
+                .iter()
+                .filter(|(_, keys)| keys.iter().any(|key| key_registry(key) == registry))
+                .map(|(config, _)| config)
+                .collect();
+            ocx_config::trust_filter::signature_required(registry, &host_local, &namers)
+        })
+        .with_system_sources(system_sources)
+        .with_delegations(delegations)
+        .with_snapshot(snapshot)
+        .with_fallback(fallback);
+        v2.host_signatures_required = Some(Arc::new(move |registry| {
+            ocx_config::trust_filter::signature_required(registry, &host_only, &[])
+        }));
+        Ok(v2)
+    }
+}
+
+/// What a chain's documents declare, kept per rule-set source: a document speaks only for the sources it names.
+#[derive(Debug, Clone, Default)]
+pub struct ChainDelegations {
+    /// `(source key, policy)`: the policy a document declared for a source it names.
+    policies: Vec<(String, crate::tasks::document_trust::DelegatedPolicy)>,
+    /// Source keys a naming document requires signatures for.
+    required: std::collections::BTreeSet<String>,
+}
+
+impl ChainDelegations {
+    /// The delegations that apply to `repository` alone.
+    pub fn for_source(&self, repository: &PackageRef) -> Delegations {
+        let key = format!("{}/{}", repository.registry(), repository.repository());
+        Delegations {
+            policies: self
+                .policies
+                .iter()
+                .filter(|(source, _)| *source == key)
+                .map(|(_, policy)| policy.clone())
+                .collect(),
+            required: self.required.contains(&key),
+        }
+    }
+
+    /// Whether no document declares anything.
+    pub fn is_empty(&self) -> bool {
+        self.policies.is_empty() && self.required.is_empty()
+    }
+}
+
+fn key_registry(key: &str) -> &str {
+    key.split_once('/').map_or(key, |(registry, _)| registry)
+}
+
+/// Each chain document that names a rule-set source, with the source keys it names.
+type SourceNamers = Vec<(ocx_config::Config, Vec<String>)>;
+
+/// The delegations of a chain, and the documents that name a rule-set source with the keys they name (the
+/// namers of "signatures required").
+///
+/// A layer that names a source and cannot be re-read refuses the whole read: skipping it would drop a
+/// requirement or policy it declared, and a rule set it names would then load with less checking.
+fn chain_delegations(
+    chain: Option<&ocx_config::chain_state::LoadedChain>,
+    default_registry: &str,
+) -> Result<(ChainDelegations, SourceNamers), Box<ocx_config::document::ConfigDocumentError>> {
+    let mut delegations = ChainDelegations::default();
+    let mut namers = Vec::new();
+    let Some(chain) = chain else {
+        return Ok((delegations, namers));
+    };
+    let root_index = chain.layers.len().saturating_sub(1);
+    for (index, layer) in chain.layers.iter().enumerate() {
+        // A layer that names no source delegates nothing, so it is not re-read.
+        if !names_a_patch_source(&layer.raw) {
+            continue;
+        }
+        // The loader's own strips apply, so a key it ignores cannot refuse a document it accepted.
+        let config = ocx_config::document::document_of(layer.raw.clone(), ocx_config::document::DocumentOrigin::Chain)
+            .map_err(|error| {
+                log::debug!("chain document '{}' does not re-read: {error}", layer.entry.reference);
+                Box::new(error)
+            })?
+            .config;
+        let keys: Vec<String> = config
+            .patches
+            .iter()
+            .flat_map(|patches| &patches.sources)
+            .filter_map(|source| source_key(source, default_registry))
+            .collect();
+        if keys.is_empty() {
+            continue;
+        }
+        let anchored = index == root_index || layer.entry.verified_by.is_some();
+        for key in &keys {
+            for policy in config.trust_policies() {
+                if policy.matches_scope(key) {
+                    delegations.policies.push((
+                        key.clone(),
+                        crate::tasks::document_trust::DelegatedPolicy {
+                            policy: policy.clone(),
+                            delegator: layer.entry.manifest_digest.clone(),
+                            anchored,
+                        },
+                    ));
+                }
+            }
+            if config.signature_requirement(key_registry(key)) == ocx_config::SignatureRequirement::Required {
+                delegations.required.insert(key.clone());
+            }
+        }
+        namers.push((config, keys));
+    }
+    Ok((delegations, namers))
+}
+
+/// Whether a document's own table lists at least one `patches.sources` entry.
+fn names_a_patch_source(raw: &toml::Table) -> bool {
+    raw.get("patches")
+        .and_then(toml::Value::as_table)
+        .and_then(|patches| patches.get("sources"))
+        .and_then(toml::Value::as_array)
+        .is_some_and(|sources| !sources.is_empty())
+}
+
+/// The data of `ocx patch why` in the rule-set world (§ 7.14), which the CLI maps to its report.
+#[derive(Debug, Clone)]
+pub struct PatchWhyV2 {
+    /// The world this invocation is in.
+    pub world: ocx_config::patch::PatchWorld,
+    /// The tier, or `snapshot`, whose statement decided.
+    pub decided_by: String,
+    /// Statements of the other world, with their tier.
+    pub ignored: Vec<ocx_config::patch::IgnoredPatchStatement>,
+    /// Why the configuration fell back to the legacy snapshot.
+    pub fallback: Option<String>,
+    /// Each rule set composed, in compose order; empty outside the rule-set world.
+    pub rule_sets: Vec<PatchWhyRuleSet>,
+    /// The base identities with no version annotation.
+    pub unannotated: Vec<PackageRef>,
+}
+
+/// One rule set of [`PatchWhyV2`].
+#[derive(Debug, Clone)]
+pub struct PatchWhyRuleSet {
+    /// The source as written.
+    pub source: String,
+    /// The manifest digest admitted.
+    pub digest: ocx_oci::Digest,
+    /// The manifest's version annotation, when its pin recorded one.
+    pub version: Option<String>,
+    /// The signer identities its pin recorded; empty when admitted unverified.
+    pub verified_by: Vec<String>,
+    /// Every rule in document order.
+    pub rules: Vec<PatchWhyRule>,
+}
+
+/// One rule of a [`PatchWhyRuleSet`] evaluated over the base.
+#[derive(Debug, Clone)]
+pub struct PatchWhyRule {
+    /// The rule's name.
+    pub name: String,
+    /// Its mode.
+    pub mode: Mode,
+    /// What evaluation decided: the outcome, the deciding matcher, the mark and the reason.
+    pub outcome: RuleOutcome,
+    /// The companions the rule applies when it matches.
+    pub packages: Vec<PackageRef>,
+}
+
+/// `registry/repository` of a source as written.
+fn source_key(written: &str, default_registry: &str) -> Option<String> {
+    let location = PackageRef::parse_with_default_registry(written, default_registry).ok()?;
+    Some(format!("{}/{}", location.registry(), location.repository()))
+}
+
+/// The annotations of a platform manifest as `manifest.json` carries them (§ 7.4.1).
+pub(crate) fn annotation_view(manifest_bytes: &[u8]) -> ocx_script::matching::AnnotationView {
+    use ocx_script::matching::{AnnotationValue, AnnotationView, MAX_ANNOTATION_VALUE_BYTES};
+    let Ok(manifest) = serde_json::from_slice::<serde_json::Value>(manifest_bytes) else {
+        return AnnotationView::Unavailable;
+    };
+    let Some(object) = manifest.get("annotations").and_then(serde_json::Value::as_object) else {
+        return AnnotationView::Readable(BTreeMap::new());
+    };
+    AnnotationView::Readable(
+        object
+            .iter()
+            .filter_map(|(key, value)| {
+                let value = value.as_str()?;
+                let value = if value.len() > MAX_ANNOTATION_VALUE_BYTES {
+                    AnnotationValue::Oversize
+                } else {
+                    AnnotationValue::Value(value.to_owned())
+                };
+                Some((key.clone(), value))
+            })
+            .collect(),
+    )
+}
+
+/// Whether any matcher reads annotations; a script may read them all.
+fn needs_annotations(sets: &[LoadedRuleSet]) -> bool {
+    sets.iter().flat_map(|set| &set.rule_set.rules).any(|rule| {
+        rule.when.iter().chain(&rule.unless).any(|matcher| {
+            matches!(
+                matcher,
+                Matcher::Script { .. }
+                    | Matcher::Declared {
+                        field: ocx_script::matching::Field::Annotation(_),
+                        ..
+                    }
+            )
+        })
+    })
+}
+
+fn companion_entries(sets: &[LoadedRuleSet], demands: &[CompanionDemand]) -> Vec<crate::patch::CompanionEntry> {
+    demands
+        .iter()
+        .map(|demand| {
+            let (set, rule, _) = demand.position;
+            let name = sets
+                .get(set)
+                .and_then(|loaded| loaded.rule_set.rules.get(rule))
+                .map_or("", |rule| rule.name.as_str());
+            crate::patch::CompanionEntry {
+                identifier: demand.companion.clone(),
+                required: demand.mode != Mode::Optional,
+                rule_match: name.to_owned(),
+            }
+        })
+        .collect()
+}
+
+/// Why a pinned rule set could not be read: not stored intact (a sync repairs it), or stored but invalid.
+pub(crate) enum RuleSetReadFailure {
+    Unstored(String),
+    Invalid(crate::patch::rule_set::RuleSetError),
+}
+
+impl std::fmt::Display for RuleSetReadFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unstored(reason) => f.write_str(reason),
+            Self::Invalid(error) => error.fmt(f),
+        }
+    }
+}
+
+/// The error a `strict` rule that cannot be evaluated raises; the first one in compose order decides (§ 7.4.5).
+fn strict_error(sets: &[LoadedRuleSet], reports: &[RuleReport], failure: &StrictFailure) -> crate::Error {
+    let source_name = sets.get(failure.set).map(|set| set.source.clone()).unwrap_or_default();
+    let reason = reports
+        .iter()
+        .find_map(|report| match &report.outcome {
+            RuleOutcome::CannotEvaluate { reason, .. } if report.set == failure.set && report.rule == failure.rule => {
+                Some(reason.clone())
+            }
+            _ => None,
+        })
+        .unwrap_or_default();
+    // An incomplete subject reads as a sentence on its own; the others lead with their mark.
+    let detail = if failure.slug == "patch_subject_incomplete" {
+        reason
+    } else {
+        format!("{}: {reason}", failure.mark.as_str())
+    };
+    let rule = failure.rule.clone();
+    match failure.slug {
+        "patch_rule_unsupported" => crate::patch::PatchError::RuleUnsupported {
+            rule,
+            source_name,
+            detail,
+        }
+        .into(),
+        "rule_set_invalid" => crate::patch::rule_set::RuleSetError::Invalid { detail }.into(),
+        "patch_subject_incomplete" => crate::patch::PatchError::SubjectIncomplete {
+            rule,
+            source_name,
+            detail,
+        }
+        .into(),
+        _ => crate::patch::PatchError::RuleScriptFailed {
+            rule,
+            source_name,
+            detail,
+        }
+        .into(),
+    }
+}
+
+/// § 7.4.5: a `strict` failure ends the command; `required` skips with one warning per rule set.
+fn apply_dispositions(
+    sets: &[LoadedRuleSet],
+    reports: &[RuleReport],
+    warned: &mut BTreeSet<usize>,
+) -> crate::Result<()> {
+    if let Some(first) = strict_failures(sets, reports).first() {
+        return Err(strict_error(sets, reports, first));
+    }
+    for report in reports {
+        let Some(rule) = sets
+            .get(report.set)
+            .and_then(|set| set.rule_set.rules.iter().find(|rule| rule.name == report.rule))
+        else {
+            continue;
+        };
+        match disposition(rule.mode, &report.outcome) {
+            Disposition::Skip { warn: true } if warned.insert(report.set) => {
+                let cause = match &report.outcome {
+                    RuleOutcome::CannotEvaluate { mark, reason, .. } => match mark_slug(*mark) {
+                        "patch_rule_unsupported" => {
+                            format!("this ocx cannot evaluate it ({}: {reason})", mark.as_str())
+                        }
+                        _ => format!("{}: {reason}", mark.as_str()),
+                    },
+                    _ => String::new(),
+                };
+                log::warn!(
+                    "patch rule '{}' of '{}' is skipped, {cause}; see `ocx patch why`",
+                    report.rule,
+                    sets[report.set].source
+                );
+            }
+            Disposition::Skip { .. } => log::debug!("patch rule '{}' cannot be evaluated; skipped", report.rule),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+impl PackageManager {
+    /// The rule sets of the folded sources (or of the frozen list), each admitted and parsed once per invocation.
+    ///
+    /// A source without a pin that counts is admitted first when `may_admit` and the command may use the network,
+    /// else the command fails closed with `patch_source_unsynced` (§ 7.4.6).
+    ///
+    /// # Errors
+    ///
+    /// `patch_source_unsynced` (78), `patch_snapshot_descriptor_missing` (79) under a frozen list.
+    pub(crate) async fn load_v2_rule_sets(&self, v2: &PatchV2, may_admit: bool) -> crate::Result<Vec<LoadedRuleSet>> {
+        if let Some(preloaded) = &v2.preloaded {
+            return Ok((**preloaded).clone());
+        }
+        let mut sets = Vec::new();
+        match &v2.snapshot {
+            Some(snapshot) => {
+                for system in &v2.system_sources {
+                    let key = source_key(system, self.default_registry());
+                    let listed = snapshot
+                        .rule_sets
+                        .iter()
+                        .any(|entry| source_key(&entry.source, self.default_registry()) == key);
+                    if !listed {
+                        return Err(crate::patch::PatchError::SourceUnsynced {
+                            source_name: system.clone(),
+                            detail: "the frozen snapshot does not list it; re-run `ocx patch freeze`".to_owned(),
+                        }
+                        .into());
+                    }
+                }
+                for entry in &snapshot.rule_sets {
+                    sets.push(
+                        self.load_rule_set(v2, &entry.source, Some(&entry.digest), may_admit)
+                            .await?,
+                    );
+                }
+            }
+            None => {
+                for source in &v2.sources {
+                    sets.push(self.load_rule_set(v2, source, None, may_admit).await?);
+                }
+            }
+        }
+        Ok(sets)
+    }
+
+    /// One source's admitted rule set. `frozen` is the digest a version 3 snapshot lists for it.
+    async fn load_rule_set(
+        &self,
+        v2: &PatchV2,
+        written: &str,
+        frozen: Option<&ocx_oci::Digest>,
+        may_admit: bool,
+    ) -> crate::Result<LoadedRuleSet> {
+        use crate::patch::PatchError;
+        use crate::patch::admit::{AdmitSource, PinKey, read_pin_async};
+        // A frozen set cannot sync (an import refills it) and an offline run cannot reach a registry.
+        // Built on the error path only: it reads every pin.
+        let remedy = || {
+            if v2.snapshot.is_some() {
+                "run `ocx import <export dir>`, with `OCX_PATCH_SNAPSHOT` still exported for `ocx clean`"
+            } else if self.is_offline() {
+                // Digest pins mean this home was imported or frozen: the snapshot the export carried is the way in.
+                let has_digest_pins = crate::patch::admit::all_pins(self.file_structure())
+                    .is_ok_and(|pins| pins.iter().any(|(_, key, _)| matches!(key, PinKey::Digest(_))));
+                if has_digest_pins {
+                    "run `ocx patch sync` while online, export `OCX_PATCH_SNAPSHOT` (the snapshot the export carried) or run `ocx import`"
+                } else {
+                    "run `ocx patch sync` while online"
+                }
+            } else {
+                "run `ocx patch sync`"
+            }
+        };
+        let unsynced = |detail: String| {
+            crate::Error::from(PatchError::SourceUnsynced {
+                source_name: written.to_owned(),
+                detail: format!("{detail}; {}", remedy()),
+            })
+        };
+        let location = PackageRef::parse_with_default_registry(written, self.default_registry())
+            .map_err(|error| unsynced(format!("not a valid reference: {error}")))?;
+        let repository = location.without_specifiers();
+        let required = v2.requires_signatures_for(&repository);
+        let may_admit = may_admit && self.managed_config_client().is_some();
+
+        let mut keys: Vec<PinKey> = Vec::new();
+        if let Some(digest) = frozen {
+            keys.push(PinKey::Digest(digest.clone()));
+            if location.digest().is_none() {
+                keys.push(PinKey::Tag(location.tag_or_latest().to_owned()));
+            }
+        } else {
+            keys.push(match location.digest() {
+                Some(digest) => PinKey::Digest(digest),
+                None => PinKey::Tag(location.tag_or_latest().to_owned()),
+            });
+        }
+        let mut admitted = None;
+        for key in &keys {
+            // The source is the reference the user wrote; the pin file is only where the trouble sits.
+            let pin = read_pin_async(self.file_structure(), &repository, key)
+                .await
+                .map_err(|error| match error {
+                    crate::patch::admit::PinError::Malformed { path, .. } => {
+                        unsynced(format!("its rule-set pin {} is malformed", path.display()))
+                    }
+                    crate::patch::admit::PinError::UnknownFormat { path } => {
+                        unsynced(format!("its rule-set pin {} is from a newer ocx", path.display()))
+                    }
+                    crate::patch::admit::PinError::Io { path, source } => unsynced(format!(
+                        "its rule-set pin {} cannot be read ({source}); fix its permissions",
+                        path.display()
+                    )),
+                    crate::patch::admit::PinError::InvalidTag { tag } => {
+                        unsynced(format!("'{tag}' is not a valid tag"))
+                    }
+                })?;
+            if let Some(pin) = pin
+                && pin.counts(required)
+                && frozen.is_none_or(|digest| digest == &pin.digest)
+            {
+                admitted = Some(pin);
+                break;
+            }
+        }
+        let pin = match admitted {
+            Some(pin) => pin,
+            None => {
+                let missing = |detail: String| match frozen {
+                    Some(digest) => crate::Error::from(PatchError::SnapshotDescriptorMissing {
+                        identifier: Box::new(repository.clone()),
+                        digest: digest.clone(),
+                    }),
+                    None => unsynced(detail),
+                };
+                if !may_admit {
+                    return Err(missing(
+                        "no admitted rule set, and this command cannot fetch one".to_owned(),
+                    ));
+                }
+                let source = match frozen {
+                    Some(digest) => AdmitSource::Digest {
+                        repository: repository.clone(),
+                        digest: digest.clone(),
+                    },
+                    None => AdmitSource::Reference(written.to_owned()),
+                };
+                self.admit_rule_set(
+                    source,
+                    &v2.trust,
+                    &v2.delegations,
+                    crate::tasks::auto_verify::ReferrerSource::Registry,
+                )
+                .await
+                .map_err(|error| missing(ocx_util::error::render_chain(&error)))?
+            }
+        };
+        let rule_set = self
+            .read_admitted_rule_set(v2, &repository, &pin, may_admit)
+            .await
+            .map_err(|failure| match failure {
+                RuleSetReadFailure::Unstored(reason) => unsynced(reason),
+                // The published bytes are bad: syncing again fetches the same bytes, so say what is wrong.
+                RuleSetReadFailure::Invalid(error) => crate::Error::from(error),
+            })?;
+        Ok(LoadedRuleSet {
+            source: written.to_owned(),
+            digest: pin.digest,
+            rule_set,
+        })
+    }
+
+    /// The parsed rule set a pin names; a missing or mismatching blob is fetched again by digest when `repair`.
+    pub(crate) async fn read_admitted_rule_set(
+        &self,
+        v2: &PatchV2,
+        repository: &PackageRef,
+        pin: &crate::patch::admit::Pin,
+        repair: bool,
+    ) -> Result<Arc<RuleSet>, RuleSetReadFailure> {
+        use std::sync::atomic::Ordering;
+        if let Some(hit) = v2.cache.parsed.lock().expect("rule-set cache lock").get(&pin.digest) {
+            return Ok(hit.clone());
+        }
+        let mut repaired = false;
+        let (document, bytes) = loop {
+            match self.read_rule_set_document(repository, pin).await {
+                Ok(read) => break read,
+                Err(reason) if repair && !repaired => {
+                    log::debug!(
+                        "rule set {} is not stored intact ({reason}); fetching it by digest",
+                        pin.digest
+                    );
+                    repaired = true;
+                    self.restore_pinned(pin).await.map_err(|error| {
+                        RuleSetReadFailure::Unstored(format!("{reason}; {}", ocx_util::error::render_chain(&error)))
+                    })?;
+                }
+                Err(reason) => return Err(RuleSetReadFailure::Unstored(reason)),
+            }
+        };
+        // The document is verified against its name above; a stored typed form of it replaces the TOML read.
+        let form_path = self.parsed_form_path(pin);
+        let stored = tokio::fs::read(&form_path)
+            .await
+            .ok()
+            .and_then(|form| crate::patch::rule_set::parsed::decode(&form, &document));
+        let rule_set = match stored {
+            Some(rule_set) => rule_set,
+            None => {
+                let rule_set = crate::patch::rule_set::read_published(&bytes, crate::patch::rule_set::SUPPORTED_API)
+                    .map_err(RuleSetReadFailure::Invalid)?;
+                self.store_parsed_form(pin, &document, &rule_set).await;
+                rule_set
+            }
+        };
+        v2.cache.stats.parses.fetch_add(1, Ordering::Relaxed);
+        let rule_set = Arc::new(rule_set);
+        v2.cache
+            .parsed
+            .lock()
+            .expect("rule-set cache lock")
+            .insert(pin.digest.clone(), rule_set.clone());
+        Ok(rule_set)
+    }
+
+    fn parsed_form_path(&self, pin: &crate::patch::admit::Pin) -> std::path::PathBuf {
+        let (algorithm, hex) = pin.digest.parts();
+        self.file_structure()
+            .patch_rule_set_parsed_root()
+            .join(format!("{algorithm}-{hex}.bin"))
+    }
+
+    /// Keeps the typed form of a rule set read from TOML, and drops forms no pin names any more.
+    ///
+    /// A cache: a read-only home or a failed write only means the next invocation parses the TOML again.
+    async fn store_parsed_form(&self, pin: &crate::patch::admit::Pin, document: &ocx_oci::Digest, rule_set: &RuleSet) {
+        let Some(form) = crate::patch::rule_set::parsed::encode(document, rule_set) else {
+            return;
+        };
+        let path = self.parsed_form_path(pin);
+        let structure = self.file_structure().clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let dir = path.parent().expect("a form lives in the parsed directory");
+            std::fs::create_dir_all(dir)?;
+            // A directory squatting on the form's name would fail the rename for ever.
+            if path.is_dir() {
+                std::fs::remove_dir_all(&path)?;
+            }
+            ocx_util::fs::write_private_file_atomic(&path, &form)?;
+            // A pin that cannot be listed leaves every form in place.
+            let Ok(pins) = crate::patch::admit::all_pins(&structure) else {
+                return Ok(());
+            };
+            let live: BTreeSet<String> = pins
+                .iter()
+                .map(|(_, _, pin)| {
+                    let (algorithm, hex) = pin.digest.parts();
+                    format!("{algorithm}-{hex}.bin")
+                })
+                .collect();
+            for entry in std::fs::read_dir(dir)?.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !live.contains(&name) {
+                    // Another process may have removed it already.
+                    let _ = if entry.path().is_dir() {
+                        std::fs::remove_dir_all(entry.path())
+                    } else {
+                        std::fs::remove_file(entry.path())
+                    };
+                }
+            }
+            std::io::Result::Ok(())
+        })
+        .await;
+        match result {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => log::debug!("rule set form not kept: {error}"),
+            Err(error) => log::debug!("rule set form not kept: {error}"),
+        }
+    }
+
+    /// A stored blob, checked against its name.
+    async fn read_stored_blob(&self, registry: &str, digest: ocx_oci::Digest) -> Result<Vec<u8>, String> {
+        let bytes = self
+            .file_structure()
+            .blobs
+            .read_blob(registry, &digest)
+            .await
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| format!("blob {digest} is not stored"))?;
+        if digest.algorithm().hash(&bytes) != digest {
+            return Err(format!("blob {digest} does not hash to its name"));
+        }
+        Ok(bytes)
+    }
+
+    /// The digest of the document a pinned rule-set manifest names: the manifest alone is read.
+    async fn rule_set_document_name(
+        &self,
+        repository: &PackageRef,
+        pin: &crate::patch::admit::Pin,
+    ) -> Result<ocx_oci::Digest, String> {
+        let manifest_bytes = self.read_stored_blob(repository.registry(), pin.digest.clone()).await?;
+        let manifest: ocx_oci::ImageManifest =
+            serde_json::from_slice(&manifest_bytes).map_err(|error| format!("manifest is unreadable: {error}"))?;
+        ocx_oci::Digest::try_from(manifest.config.digest.as_str())
+            .map_err(|error| format!("manifest names no document: {error}"))
+    }
+
+    /// The config blob of a pinned rule-set manifest, both read from the blob store and checked against their names.
+    pub(crate) async fn read_rule_set_document(
+        &self,
+        repository: &PackageRef,
+        pin: &crate::patch::admit::Pin,
+    ) -> Result<(ocx_oci::Digest, Vec<u8>), String> {
+        let document = self.rule_set_document_name(repository, pin).await?;
+        let bytes = self.read_stored_blob(repository.registry(), document.clone()).await?;
+        Ok((document, bytes))
+    }
+
+    /// The annotations of one admitted package's platform manifest; unreadable is not absent (§ 7.4.1).
+    async fn package_annotations(
+        &self,
+        v2: &PatchV2,
+        pinned: &ocx_oci::PinnedPackageRef,
+    ) -> ocx_script::matching::AnnotationView {
+        v2.cache
+            .stats
+            .annotation_reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = self.file_structure().packages.manifest(&pinned.strip_advisory());
+        let bytes = match tokio::fs::read(&path).await {
+            Ok(bytes) => Some(bytes),
+            // A deferred tool keeps its staged leaf manifest as a blob.
+            Err(_) => self
+                .file_structure()
+                .blobs
+                .read_blob(pinned.registry(), &pinned.digest())
+                .await
+                .ok()
+                .flatten(),
+        };
+        bytes.map_or(ocx_script::matching::AnnotationView::Unavailable, |bytes| {
+            annotation_view(&bytes)
+        })
+    }
+
+    /// The matching subjects of one package: one per identity it is known under (§ 7.4.1).
+    async fn package_subjects(
+        &self,
+        v2: &PatchV2,
+        pinned: &ocx_oci::PinnedPackageRef,
+        identities: &[PackageRef],
+        read_annotations: bool,
+    ) -> Vec<MatchSubject> {
+        let annotations = if read_annotations {
+            self.package_annotations(v2, pinned).await
+        } else {
+            ocx_script::matching::AnnotationView::Readable(BTreeMap::new())
+        };
+        // The last subject takes the annotations; only a package under several names pays for a copy.
+        let last = identities.len().saturating_sub(1);
+        let mut annotations = Some(annotations);
+        identities
+            .iter()
+            .enumerate()
+            .map(|(index, identity)| MatchSubject {
+                identifier: format!("{}/{}", identity.registry(), identity.repository()),
+                digest: pinned.digest(),
+                annotations: if index == last {
+                    annotations.take().expect("taken once, at the last identity")
+                } else {
+                    annotations.clone().expect("still held before the last identity")
+                },
+                facts: Arc::clone(&v2.facts),
+            })
+            .collect()
+    }
+
+    /// [`Self::package_subjects`] with annotations always read, for `ocx patch test`.
+    pub(crate) async fn package_subjects_for_test(
+        &self,
+        v2: &PatchV2,
+        pinned: &ocx_oci::PinnedPackageRef,
+        identities: &[PackageRef],
+    ) -> Vec<MatchSubject> {
+        self.package_subjects(v2, pinned, identities, true).await
+    }
+
+    /// Matchers are CPU work and a script has a tick budget, never an await: they run on the blocking pool.
+    pub(crate) async fn evaluate_v2(
+        &self,
+        v2: &PatchV2,
+        sets: Arc<Vec<LoadedRuleSet>>,
+        subjects: Vec<MatchSubject>,
+        policy: ScriptPolicy,
+        detail: Detail,
+    ) -> (Vec<CompanionDemand>, Vec<RuleReport>) {
+        let cache = v2.cache.clone();
+        let joined = tokio::task::spawn_blocking(move || {
+            cache
+                .stats
+                .blocking_evaluations
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let scripts = match detail {
+                Detail::Verdicts => &cache.verdict_scripts,
+                Detail::Reports => &cache.report_scripts,
+            };
+            let mut scripts = scripts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            collect_demands(&sets, &subjects, &mut scripts, policy)
+        })
+        .await;
+        match joined {
+            Ok(evaluated) => evaluated,
+            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            Err(error) => panic!("rule evaluation task aborted: {error}"),
+        }
+    }
+
+    /// The companions every admitted package is owed under the rule sets, per package index (§ 8.3 "Compose").
+    ///
+    /// `identities[i]` are the names package `i` composes under; `opted_out[i]` skips every source the system tier
+    /// does not name (§ 7.4.6).
+    ///
+    /// # Errors
+    ///
+    /// Loading a rule set, or the first `strict` rule that cannot be evaluated.
+    pub(crate) async fn compose_matches_v2(
+        &self,
+        v2: &PatchV2,
+        admitted: &[ocx_oci::PinnedPackageRef],
+        identities: &[Vec<PackageRef>],
+        opted_out: &[bool],
+    ) -> crate::Result<Vec<Vec<crate::patch::CompanionEntry>>> {
+        let mut per_package = vec![Vec::new(); admitted.len()];
+        let all = self.load_v2_rule_sets(v2, true).await?;
+        if all.is_empty() {
+            return Ok(per_package);
+        }
+        let read_annotations = needs_annotations(&all);
+        let system_keys: Vec<Option<String>> = v2
+            .system_sources
+            .iter()
+            .map(|source| source_key(source, self.default_registry()))
+            .collect();
+        let system_only: Vec<LoadedRuleSet> = all
+            .iter()
+            .filter(|set| system_keys.contains(&source_key(&set.source, self.default_registry())))
+            .cloned()
+            .collect();
+        let all = Arc::new(all);
+        let system_only = Arc::new(system_only);
+        let mut warned = BTreeSet::new();
+        for (index, pinned) in admitted.iter().enumerate() {
+            let names = &identities[index];
+            if names.is_empty() {
+                continue;
+            }
+            let sets = if opted_out[index] { &system_only } else { &all };
+            if sets.is_empty() {
+                continue;
+            }
+            let subjects = self.package_subjects(v2, pinned, names, read_annotations).await;
+            let (demands, reports) = self
+                .evaluate_v2(v2, sets.clone(), subjects, ScriptPolicy::Run, Detail::Verdicts)
+                .await;
+            apply_dispositions(sets, &reports, &mut warned)?;
+            per_package[index] = companion_entries(sets, &demands);
+        }
+        Ok(per_package)
+    }
+
+    /// Where an installed base lives, as a pinned reference; `None` when it is not installed here.
+    async fn locate_base(&self, base: &PackageRef) -> Option<ocx_oci::PinnedPackageRef> {
+        if let Ok(pinned) = ocx_oci::PinnedPackageRef::try_from(base.clone()) {
+            return Some(pinned);
+        }
+        let resolve = super::patch_sync::installed_resolve_path(self.file_structure(), base)
+            .await
+            .ok()
+            .flatten()?;
+        let digest = ocx_store::file_structure::read_digest_file(&resolve.with_file_name("digest"))
+            .await
+            .ok()?;
+        Some(ocx_oci::PinnedPackageRef::pin(base, digest))
+    }
+
+    /// The companions the rule sets owe `bases`, installed for `platform`; scripts count as yes and run nothing
+    /// (§ 7.4.6), so this fetches more, never less. Returns how many were installed.
+    ///
+    /// # Errors
+    ///
+    /// A `strict` or `required` companion that cannot be installed.
+    pub(crate) async fn install_v2_companions(
+        &self,
+        v2: &PatchV2,
+        sets: Arc<Vec<LoadedRuleSet>>,
+        bases: &[PackageRef],
+        platform: &ocx_oci::Platform,
+        mode: PatchDiscoveryMode,
+        siblings: &[ocx_oci::Platform],
+    ) -> Result<BTreeSet<PackageRef>, PackageErrorKind> {
+        if sets.is_empty() || bases.is_empty() || self.is_offline() {
+            return Ok(BTreeSet::new());
+        }
+        let read_annotations = needs_annotations(&sets);
+        let mut wanted: BTreeMap<PackageRef, Mode> = BTreeMap::new();
+        for base in bases {
+            let Some(pinned) = self.locate_base(base).await else {
+                continue;
+            };
+            let subjects = self
+                .package_subjects(
+                    v2,
+                    &pinned,
+                    std::slice::from_ref(&base.without_specifiers()),
+                    read_annotations,
+                )
+                .await;
+            let (demands, _) = self
+                .evaluate_v2(v2, sets.clone(), subjects, ScriptPolicy::CountAsYes, Detail::Verdicts)
+                .await;
+            for demand in demands {
+                wanted
+                    .entry(demand.companion)
+                    .and_modify(|held| *held = (*held).max(demand.mode))
+                    .or_insert(demand.mode);
+            }
+        }
+        let mut installed = BTreeSet::new();
+        for (companion, mode_of_rule) in wanted {
+            match self.install_companion(&companion, platform.clone(), mode).await {
+                Ok(_) => {
+                    installed.insert(companion);
+                }
+                // A multi-platform prefetch must not fail for a platform the companion does not ship: the gap is
+                // one only when the companion resolves for a sibling platform, else it is missing outright.
+                Err(PackageErrorKind::NotFound)
+                    if self
+                        .companion_ships_elsewhere(&companion, platform, siblings, mode)
+                        .await =>
+                {
+                    log::warn!(
+                        "patch companion '{companion}' has no build for {platform}; skipped for that platform \
+                         (pass `-p <platform>` to require it)"
+                    );
+                }
+                Err(kind) if mode_of_rule != Mode::Optional => {
+                    return Err(PackageErrorKind::RequiredCompanionFailed {
+                        companion,
+                        source: Box::new(name_platform(kind, platform)),
+                    });
+                }
+                Err(kind) => log::warn!(
+                    "optional patch companion '{companion}' was not installed: {}",
+                    name_platform(kind, platform)
+                ),
+            }
+        }
+        Ok(installed)
+    }
+
+    /// Whether `companion` installs for any of `siblings` other than `platform`.
+    async fn companion_ships_elsewhere(
+        &self,
+        companion: &PackageRef,
+        platform: &ocx_oci::Platform,
+        siblings: &[ocx_oci::Platform],
+        mode: PatchDiscoveryMode,
+    ) -> bool {
+        for other in siblings.iter().filter(|other| *other != platform) {
+            if self.install_companion(companion, other.clone(), mode).await.is_ok() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Install-time discovery in the rule-set world: sources without a pin are admitted (network allowed), and the
+    /// companions the rules owe `bases` are installed. A source that cannot be loaded only warns here; compose fails
+    /// closed later (§ 7.4.6).
+    pub(crate) async fn discover_v2(
+        &self,
+        v2: &PatchV2,
+        bases: &[PackageRef],
+        platform: &ocx_oci::Platform,
+        mode: PatchDiscoveryMode,
+    ) -> Result<usize, PackageErrorKind> {
+        if self.is_offline() || bases.is_empty() {
+            return Ok(0);
+        }
+        let sets = match self.load_v2_rule_sets(v2, true).await {
+            Ok(sets) => Arc::new(sets),
+            Err(error) => {
+                log::warn!(
+                    "patch discovery skipped: {chain}",
+                    chain = ocx_util::error::render_chain(&error)
+                );
+                return Ok(0);
+            }
+        };
+        let companion_mode = match mode {
+            PatchDiscoveryMode::Sync => PatchDiscoveryMode::Sync,
+            _ => PatchDiscoveryMode::Lazy,
+        };
+        self.install_v2_companions(v2, sets, bases, platform, companion_mode, &[])
+            .await
+            .map(|installed| installed.len())
+    }
+}
+
+impl PackageManager {
+    /// What `ocx patch why` reports for `base` in the rule-set world: the decision, the fallback, and every rule's
+    /// outcome over the base under the same evaluation compose runs. Reads admitted pins only and never admits.
+    ///
+    /// # Errors
+    ///
+    /// A source with no admitted pin (`patch_source_unsynced`) or an unreadable pin.
+    pub async fn patch_why_v2(&self, base: &ocx_oci::PinnedPackageRef) -> crate::Result<PatchWhyV2> {
+        use crate::patch::admit::{PinKey, read_pin};
+        let Some(v2) = self.patch_v2() else {
+            return Ok(PatchWhyV2 {
+                world: ocx_config::patch::PatchWorld::V1,
+                decided_by: "none".to_owned(),
+                ignored: Vec::new(),
+                fallback: None,
+                rule_sets: Vec::new(),
+                unannotated: Vec::new(),
+            });
+        };
+        let mut why = PatchWhyV2 {
+            world: v2.decision.world,
+            decided_by: v2.decision.decided_by.clone(),
+            ignored: v2.decision.ignored.clone(),
+            fallback: v2.fallback.clone(),
+            rule_sets: Vec::new(),
+            unannotated: Vec::new(),
+        };
+        if !v2.composes() {
+            return Ok(why);
+        }
+        let identity = base.as_identifier().without_specifiers();
+        let subjects = self
+            .package_subjects_for_test(v2, base, std::slice::from_ref(&identity))
+            .await;
+        if let Some(ocx_script::matching::AnnotationView::Readable(keys)) = subjects.first().map(|s| &s.annotations)
+            && !keys.contains_key(ocx_oci::annotations::VERSION)
+        {
+            why.unannotated.push(identity);
+        }
+        let sets = self.load_v2_rule_sets(v2, false).await?;
+        let (_, reports) = self
+            .evaluate_v2(v2, Arc::new(sets.clone()), subjects, ScriptPolicy::Run, Detail::Reports)
+            .await;
+        for (set_index, set) in sets.iter().enumerate() {
+            let pin = PackageRef::parse_with_default_registry(&set.source, self.default_registry())
+                .ok()
+                .and_then(|location| {
+                    let repository = location.without_specifiers();
+                    [
+                        PinKey::Digest(set.digest.clone()),
+                        PinKey::Tag(location.tag_or_latest().to_owned()),
+                    ]
+                    .iter()
+                    .find_map(|key| read_pin(self.file_structure(), &repository, key).ok().flatten())
+                    .filter(|pin| pin.digest == set.digest)
+                });
+            let rules = set
+                .rule_set
+                .rules
+                .iter()
+                .filter_map(|rule| {
+                    let report = reports
+                        .iter()
+                        .find(|report| report.set == set_index && report.rule == rule.name)?;
+                    Some(PatchWhyRule {
+                        name: rule.name.clone(),
+                        mode: rule.mode,
+                        outcome: report.outcome.clone(),
+                        packages: rule.packages.clone(),
+                    })
+                })
+                .collect();
+            why.rule_sets.push(PatchWhyRuleSet {
+                source: set.source.clone(),
+                digest: set.digest.clone(),
+                version: pin.as_ref().and_then(|pin| pin.version.clone()),
+                verified_by: pin.map(|pin| pin.verified_by).unwrap_or_default(),
+                rules,
+            });
+        }
+        Ok(why)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1368,6 +2673,26 @@ mod tests {
             PatchDiscoveryState::LookedNoDescriptor,
             "file present without __ocx.patch key must yield LookedNoDescriptor"
         );
+    }
+
+    /// A zero-byte record is warned about like a garbage one, and still reads as never looked.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_zero_byte_record_is_warned_about_and_reads_as_empty() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("pkg.json");
+        tokio::fs::write(&path, b"").await.unwrap();
+        let message = PatchTagMap::zero_byte_warning(&path).expect("zero bytes warn");
+        assert!(
+            message.contains("unparseable") && message.contains("pkg.json"),
+            "{message}"
+        );
+        assert_eq!(
+            PatchTagMap::read(&path).await.unwrap(),
+            PatchDiscoveryState::LookedNoDescriptor
+        );
+        tokio::fs::write(&path, b"{}").await.unwrap();
+        assert!(PatchTagMap::zero_byte_warning(&path).is_none());
+        assert!(PatchTagMap::zero_byte_warning(&dir.path().join("absent.json")).is_none());
     }
 
     /// Stamp pre-created with an old mtime, so "did not move" needs no sleep.
@@ -2460,6 +3785,18 @@ mod tests {
         );
     }
 
+    /// A companion without a build for the requested platform names that platform, not just "not found".
+    #[test]
+    fn a_missing_companion_names_the_platform_asked() {
+        let platform: ocx_oci::Platform = "darwin/arm64".parse().expect("platform");
+        let kind = name_platform(PackageErrorKind::NotFound, &platform);
+        assert_eq!(kind.to_string(), "no build for darwin/arm64");
+        assert!(matches!(
+            name_platform(PackageErrorKind::ArtifactNotAPackage { actual: None }, &platform),
+            PackageErrorKind::ArtifactNotAPackage { .. }
+        ));
+    }
+
     // ── Recursion guard ───────────────────────────────────────────────────────
 
     /// Regression guard: `install_companion` and `discover_and_install_patches_with_mode`
@@ -3118,5 +4455,562 @@ mod tests {
             result.is_ok(),
             "discover_and_install_patches_with_mode must return Ok when offline (cross-registry warning is advisory only); got: {result:?}"
         );
+    }
+}
+
+/// Fixtures of the rule-set world: a scratch store with pinned rule sets, installed bases and companions.
+#[cfg(test)]
+pub(crate) mod v2_fixtures {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use tempfile::TempDir;
+
+    use ocx_index::{ChainMode, Index, IndexStore, LocalConfig, LocalIndex};
+    use ocx_oci::{Algorithm, Digest, PackageRef, PinnedPackageRef};
+    use ocx_package::install_info::InstallInfo;
+    use ocx_package::metadata::Metadata;
+    use ocx_package::resolved_package::ResolvedPackage;
+    use ocx_store::file_structure::{FileStructure, PackageDir};
+
+    use super::{PatchV2, TrustInputs};
+    use crate::PackageManager;
+    use crate::patch::admit::{Pin, pin_admitted_digest};
+
+    pub(crate) const REGISTRY: &str = "example.com";
+    pub(crate) const COMPANION_REGISTRY: &str = "patches.example.com";
+
+    /// An offline manager over a scratch home.
+    pub(crate) fn manager(dir: &TempDir) -> PackageManager {
+        let fs = FileStructure::with_root(dir.path().to_path_buf());
+        let index = Index::from_chained(
+            LocalIndex::new(LocalConfig {
+                index_store: IndexStore::new(dir.path().join("index")),
+            }),
+            Vec::new(),
+            ChainMode::Offline,
+        );
+        PackageManager::new(fs, index, None, REGISTRY)
+    }
+
+    pub(crate) fn platform() -> ocx_oci::Platform {
+        ocx_oci::Platform::current().unwrap_or_else(ocx_oci::Platform::any)
+    }
+
+    pub(crate) fn decision() -> ocx_config::patch::PatchWorldDecision {
+        ocx_config::patch::PatchWorldDecision {
+            world: ocx_config::patch::PatchWorld::V2,
+            decided_by: "user".to_owned(),
+            ignored: Vec::new(),
+        }
+    }
+
+    /// World-2 inputs naming `sources`, no facts, no signature requirement.
+    pub(crate) fn v2(sources: Vec<String>) -> PatchV2 {
+        PatchV2::new(
+            decision(),
+            sources,
+            BTreeMap::new(),
+            TrustInputs::from_local_config(ocx_config::Config::default()),
+            |_| false,
+        )
+    }
+
+    pub(crate) fn rule_set_repo(name: &str) -> PackageRef {
+        PackageRef::new_registry(format!("patches/{name}"), REGISTRY)
+    }
+
+    /// A manager with a client and a host-local client over `data`: rule-set admission reads through the latter.
+    pub(crate) fn stub_manager(
+        dir: &TempDir,
+        data: &ocx_oci::client::test_transport::StubTransportData,
+    ) -> PackageManager {
+        let client = ocx_oci::Client::with_transport(Box::new(ocx_oci::client::test_transport::StubTransport::new(
+            data.clone(),
+        )));
+        let fs = FileStructure::with_root(dir.path().to_path_buf());
+        let index = Index::from_chained(
+            LocalIndex::new(LocalConfig {
+                index_store: IndexStore::new(dir.path().join("index")),
+            }),
+            Vec::new(),
+            ChainMode::Offline,
+        );
+        PackageManager::new(fs, index, Some(client.clone()), REGISTRY).with_managed_config_client(Some(client))
+    }
+
+    /// Publishes `body` as the rule set at `reference` on the stub registry; returns the manifest digest.
+    pub(crate) fn publish_remote(
+        data: &ocx_oci::client::test_transport::StubTransportData,
+        reference: &PackageRef,
+        body: &str,
+    ) -> Digest {
+        use ocx_oci::media_type::{DocumentKind, MEDIA_TYPE_OCI_IMAGE_MANIFEST};
+        let key = |reference: &PackageRef| {
+            ocx_oci::OciIdentifier::passthrough(reference)
+                .canonical_reference()
+                .to_string()
+        };
+        let config_digest = Algorithm::Sha256.hash(body.as_bytes());
+        let manifest = ocx_oci::ImageManifest {
+            media_type: Some(MEDIA_TYPE_OCI_IMAGE_MANIFEST.to_string()),
+            artifact_type: Some(DocumentKind::Patch.artifact_type().to_string()),
+            config: ocx_oci::Descriptor {
+                media_type: DocumentKind::Patch.document_media_type().to_string(),
+                digest: config_digest.to_string(),
+                size: body.len() as i64,
+                urls: None,
+                artifact_type: None,
+                annotations: None,
+            },
+            layers: vec![],
+            ..Default::default()
+        };
+        let bytes = serde_json::to_vec(&ocx_oci::Manifest::Image(manifest)).unwrap();
+        let digest = Algorithm::Sha256.hash(&bytes);
+        let mut inner = data.write();
+        inner
+            .manifests
+            .insert(key(reference), (bytes.clone(), digest.to_string()));
+        inner.manifests.insert(
+            key(&reference.without_specifiers().clone_with_digest(digest.clone())),
+            (bytes, digest.to_string()),
+        );
+        inner.blobs.insert(config_digest.to_string(), body.as_bytes().to_vec());
+        digest
+    }
+
+    /// One rule applying `companion` when the package identifier matches `glob`.
+    pub(crate) fn rule(name: &str, companion: &PackageRef, glob: &str) -> String {
+        format!(
+            "[[rule]]\nname = \"{name}\"\npackages = [\"{companion}\"]\n[[rule.when]]\non = \"package:identifier\"\nmatch = \"glob\"\nvalues = \"{glob}\"\n"
+        )
+    }
+
+    /// Stores a rule set's blobs and pins it by digest; returns the source as written (`repo@digest`) and its pin.
+    pub(crate) async fn seed_rule_set(
+        manager: &PackageManager,
+        repository: &PackageRef,
+        document: &str,
+    ) -> (String, Pin) {
+        use ocx_oci::media_type::{DocumentKind, MEDIA_TYPE_OCI_IMAGE_MANIFEST};
+        let body = document.as_bytes();
+        let config_digest = Algorithm::Sha256.hash(body);
+        let manifest = serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": MEDIA_TYPE_OCI_IMAGE_MANIFEST,
+            "artifactType": DocumentKind::Patch.artifact_type(),
+            "config": {
+                "mediaType": DocumentKind::Patch.document_media_type(),
+                "digest": config_digest.to_string(),
+                "size": body.len(),
+            },
+            "layers": [],
+        });
+        let manifest_bytes = serde_json::to_vec(&manifest).unwrap();
+        let manifest_digest = Algorithm::Sha256.hash(&manifest_bytes);
+        let blobs = &manager.file_structure().blobs;
+        blobs
+            .write_blob(repository.registry(), &manifest_digest, &manifest_bytes)
+            .await
+            .unwrap();
+        blobs
+            .write_blob(repository.registry(), &config_digest, body)
+            .await
+            .unwrap();
+        let source = format!(
+            "{}/{}@{manifest_digest}",
+            repository.registry(),
+            repository.repository()
+        );
+        let pin = Pin {
+            reference: source.clone(),
+            digest: manifest_digest,
+            version: None,
+            verified_by: Vec::new(),
+        };
+        pin_admitted_digest(manager.file_structure(), repository, &pin).unwrap();
+        (source, pin)
+    }
+
+    fn pinned(registry: &str, repository: &str, hex: char) -> PinnedPackageRef {
+        let digest = Digest::Sha256(hex.to_string().repeat(64));
+        PinnedPackageRef::try_from(PackageRef::new_registry(repository, registry).clone_with_digest(digest)).unwrap()
+    }
+
+    fn write_package(
+        store: &ocx_store::file_structure::PackageStore,
+        id: &PinnedPackageRef,
+        metadata: serde_json::Value,
+    ) {
+        let path = store.path(id);
+        std::fs::create_dir_all(path.join("content")).unwrap();
+        std::fs::write(path.join("metadata.json"), metadata.to_string()).unwrap();
+        std::fs::write(
+            path.join("resolve.json"),
+            serde_json::to_string(&ResolvedPackage::new()).unwrap(),
+        )
+        .unwrap();
+    }
+
+    /// An installed base whose platform manifest carries `annotations` (none: no `manifest.json` at all).
+    pub(crate) fn base(
+        manager: &PackageManager,
+        repository: &str,
+        annotations: Option<&[(&str, &str)]>,
+    ) -> Arc<InstallInfo> {
+        let id = pinned(REGISTRY, repository, 'b');
+        let store = &manager.file_structure().packages;
+        write_package(store, &id, serde_json::json!({ "type": "bundle", "version": 1 }));
+        let path = store.path(&id);
+        if let Some(annotations) = annotations {
+            let map: BTreeMap<_, _> = annotations.iter().copied().collect();
+            std::fs::write(
+                path.join("manifest.json"),
+                serde_json::json!({ "annotations": map }).to_string(),
+            )
+            .unwrap();
+        }
+        let metadata: Metadata =
+            serde_json::from_str(&std::fs::read_to_string(path.join("metadata.json")).unwrap()).unwrap();
+        Arc::new(InstallInfo::new(
+            id,
+            metadata,
+            ResolvedPackage::new(),
+            PackageDir { dir: path },
+        ))
+    }
+
+    /// The pinned identifier [`companion`] installs `name` at.
+    pub(crate) fn companion_pinned(name: &str) -> PinnedPackageRef {
+        // The store is keyed by digest alone, so two companions must not share one.
+        let digest = Algorithm::Sha256.hash(name.as_bytes());
+        PinnedPackageRef::try_from(PackageRef::new_registry(name, COMPANION_REGISTRY).clone_with_digest(digest))
+            .unwrap()
+    }
+
+    /// An installed companion exporting `key=value`, pinned at its tag the way a sync records it.
+    pub(crate) fn companion(manager: &PackageManager, name: &str, key: &str, value: &str) -> PackageRef {
+        let tagged = PackageRef::new_registry(name, COMPANION_REGISTRY).clone_with_tag("1");
+        let id = companion_pinned(name);
+        write_package(
+            &manager.file_structure().packages,
+            &id,
+            serde_json::json!({
+                "type": "bundle", "version": 1,
+                "env": [{ "key": key, "type": "constant", "value": value, "visibility": "interface" }],
+            }),
+        );
+        let record = manager.file_structure().patch_companion_path(&tagged);
+        std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+        std::fs::write(&record, serde_json::json!({ "1": id.digest().to_string() }).to_string()).unwrap();
+        tagged
+    }
+}
+
+#[cfg(test)]
+mod context_wiring_tests {
+    use super::v2_fixtures::{decision, manager, v2};
+    use super::*;
+    use crate::patch::snapshot::{PatchSnapshotV3, SnapshotRuleSet};
+    use crate::tasks::config_chain::ChainHost;
+    use ocx_config::managed::ResolvedManagedConfig;
+    use tempfile::TempDir;
+
+    fn host() -> ChainHost {
+        ChainHost {
+            seed: ResolvedManagedConfig {
+                source: ocx_oci::OciIdentifier::parse_target("example.com/ocx/config:1", "example.com").unwrap(),
+                required: false,
+                refresh: ocx_config::refresh::RefreshPolicy::Apply,
+                interval: std::time::Duration::ZERO,
+                system_required: false,
+            },
+            trust: TrustInputs::from_local_config(ocx_config::Config::default()),
+            running_version: "0.7.0".to_owned(),
+        }
+    }
+
+    fn snapshot() -> PatchSnapshotV3 {
+        let digest = ocx_oci::Algorithm::Sha256.hash(b"rules");
+        PatchSnapshotV3::new(
+            BTreeMap::from([("patches.example.com/tool:1".to_owned(), digest.clone())]),
+            vec![SnapshotRuleSet {
+                source: "example.com/patches/org:1".to_owned(),
+                digest,
+            }],
+        )
+    }
+
+    #[test]
+    fn offline_view_keeps_the_rule_set_world_and_the_chain_host() {
+        let dir = TempDir::new().unwrap();
+        let local = ocx_index::LocalIndex::new(ocx_index::LocalConfig {
+            index_store: ocx_index::IndexStore::new(dir.path().join("index")),
+        });
+        let source = manager(&dir)
+            .with_patch_v2(Some(v2(vec!["example.com/patches/org:1".to_owned()])))
+            .with_chain_host(Some(host()));
+        let view = source.offline_view(local);
+        assert!(view.patch_v2().is_some_and(|v2| v2.is_v2_world()));
+        assert!(view.chain_host().is_some());
+    }
+
+    #[test]
+    fn a_v3_snapshot_reaches_the_export_and_import_seams() {
+        let dir = TempDir::new().unwrap();
+        let bare = manager(&dir).with_patch_v2(Some(v2(Vec::new())));
+        assert!(bare.snapshot_rule_sets().is_empty());
+        assert!(bare.snapshot_v3_companions().is_empty());
+
+        let frozen = manager(&dir).with_patch_v2(Some(v2(Vec::new()).with_snapshot(Some(snapshot()))));
+        assert_eq!(frozen.snapshot_rule_sets().len(), 1);
+        let companions = frozen.snapshot_v3_companions();
+        assert_eq!(companions.len(), 1);
+        assert_eq!(companions[0].0.repository(), "tool");
+        assert!(
+            frozen.rule_set_admission().is_some(),
+            "the host-local trust inputs ride the manager"
+        );
+        assert!(
+            manager(&dir).rule_set_admission().is_none(),
+            "no rule-set world, no admission inputs"
+        );
+    }
+
+    #[test]
+    fn a_document_delegates_and_requires_for_the_sources_it_names_only() {
+        let config: ocx_config::Config = toml::from_str(
+            "[[trust.policy]]\nscope = \"example.com\"\nbuilder = \"b\"\n\
+             signers = [{ kind = \"keyless\", identity = \"ci@corp.example\", oidc_issuer = \"https://token.corp.example\" }]\n",
+        )
+        .unwrap();
+        let policy = config.trust_policies()[0].clone();
+        let mut delegations = ChainDelegations::default();
+        delegations.policies.push((
+            "example.com/patches/a".to_owned(),
+            crate::tasks::document_trust::DelegatedPolicy {
+                policy,
+                delegator: ocx_oci::Digest::Sha256("a".repeat(64)),
+                anchored: true,
+            },
+        ));
+        delegations.required.insert("example.com/patches/a".to_owned());
+        let named = PackageRef::parse("example.com/patches/a").unwrap();
+        let other = PackageRef::parse("example.com/patches/b").unwrap();
+        let for_named = delegations.for_source(&named);
+        assert!(for_named.required && for_named.policies.len() == 1);
+        let for_other = delegations.for_source(&other);
+        assert!(!for_other.required && for_other.policies.is_empty());
+    }
+
+    fn chain_of(document: &str) -> ocx_config::chain_state::LoadedChain {
+        let raw: toml::Table = toml::from_str(document).unwrap();
+        let digest = ocx_oci::Digest::Sha256("a".repeat(64));
+        let entry = ocx_config::chain_state::ChainLayerState {
+            reference: "example.com/org/config:1".to_owned(),
+            manifest_digest: digest.clone(),
+            config_digest: digest,
+            version: None,
+            verified_by: None,
+            first_path: Vec::new(),
+            pinned_by: None,
+            pin_entry: None,
+            replaced_digest: None,
+            replaced_in: None,
+            also_via: Vec::new(),
+            pinned_path: false,
+        };
+        let state = ocx_config::chain_state::ChainState {
+            format: ocx_config::chain_state::ChainState::FORMAT,
+            written_by: "test".to_owned(),
+            resolved_at: "2026-01-01T00:00:00Z".to_owned(),
+            seed: entry.reference.clone(),
+            seed_digest: None,
+            root: entry.reference.clone(),
+            root_version: None,
+            moved: false,
+            seed_config_digest: None,
+            config_layers: vec![entry.clone()],
+        };
+        ocx_config::chain_state::LoadedChain {
+            state,
+            layers: vec![ocx_config::chain_state::LoadedLayer {
+                entry,
+                config: toml::Value::Table(raw.clone()).try_into().unwrap(),
+                raw,
+                dropped: Vec::new(),
+            }],
+        }
+    }
+
+    #[test]
+    fn a_chain_document_binds_its_policy_and_requirement_to_the_sources_it_names() {
+        let chain = chain_of(
+            "[patches]\nsources = [\"a.example/p/x:1\", \"c.example/p/z:1\"]\n\
+             [registries.\"a.example\"]\nsignatures = \"required\"\n\
+             [registries.\"b.example\"]\nsignatures = \"required\"\n\
+             [[trust.policy]]\nscope = \"a.example\"\nbuilder = \"b\"\n\
+             signers = [{ kind = \"keyless\", identity = \"ci@corp.example\", oidc_issuer = \"https://token.corp.example\" }]\n",
+        );
+        let (delegations, namers) = chain_delegations(Some(&chain), "example.com").unwrap();
+        let named = delegations.for_source(&PackageRef::parse("a.example/p/x").unwrap());
+        assert!(named.required && named.policies.len() == 1, "{named:?}");
+        // Named by the same document, but the document speaks for the registry `a.example` only.
+        let sibling = delegations.for_source(&PackageRef::parse("c.example/p/z").unwrap());
+        assert!(!sibling.required && sibling.policies.is_empty(), "{sibling:?}");
+        // Not named at all: the document's `b.example` requirement and policy reach nobody there.
+        let stranger = delegations.for_source(&PackageRef::parse("b.example/p/y").unwrap());
+        assert!(!stranger.required && stranger.policies.is_empty(), "{stranger:?}");
+        assert_eq!(namers.len(), 1);
+    }
+
+    /// A chain whose only layer's own table is replaced by `raw`, as a layer the typed parse refuses would be.
+    fn chain_with_raw(raw: &str) -> ocx_config::chain_state::LoadedChain {
+        let mut chain = chain_of("");
+        chain.layers[0].raw = toml::from_str(raw).unwrap();
+        chain
+    }
+
+    #[test]
+    fn a_layer_that_names_a_source_and_cannot_be_re_read_refuses_the_chain() {
+        let chain = chain_with_raw("[patches]\nsources = [\"a.example/p/x:1\"]\n[registries]\n\"a.example\" = 5\n");
+        let error = chain_delegations(Some(&chain), "example.com").unwrap_err();
+        assert!(
+            matches!(*error, ocx_config::document::ConfigDocumentError::Parse(_)),
+            "{error:?}"
+        );
+        let host_local = ocx_config::Config::default();
+        let built = PatchV2::from_host(PatchV2Inputs {
+            decision: decision(),
+            sources: vec!["a.example/p/x:1".to_owned()],
+            system_sources: Vec::new(),
+            facts: BTreeMap::new(),
+            trust: TrustInputs::from_local_config(host_local.clone()),
+            host_local: &host_local,
+            chain: Some(&chain),
+            snapshot: None,
+            fallback: None,
+            default_registry: "example.com",
+        });
+        assert!(built.is_err(), "an unreadable delegating layer must not be skipped");
+    }
+
+    #[test]
+    fn a_layer_that_names_no_source_is_not_re_read() {
+        // The same unreadable table, without a source: it delegates nothing, so nothing reads it.
+        let chain = chain_with_raw("[registries]\n\"a.example\" = 5\n");
+        let (delegations, namers) = chain_delegations(Some(&chain), "example.com").unwrap();
+        assert!(delegations.is_empty() && namers.is_empty());
+    }
+
+    #[test]
+    fn a_document_counts_for_signatures_required_only_where_it_names_a_source() {
+        let chain = chain_of(
+            "[patches]\nsources = [\"a.example/p/x:1\"]\n\
+             [registries.\"a.example\"]\nsignatures = \"required\"\n\
+             [registries.\"b.example\"]\nsignatures = \"required\"\n",
+        );
+        let host_local = ocx_config::Config::default();
+        let inputs = PatchV2::from_host(PatchV2Inputs {
+            decision: decision(),
+            sources: vec!["a.example/p/x:1".to_owned()],
+            system_sources: Vec::new(),
+            facts: BTreeMap::new(),
+            trust: TrustInputs::from_local_config(host_local.clone()),
+            host_local: &host_local,
+            chain: Some(&chain),
+            snapshot: None,
+            fallback: None,
+            default_registry: "example.com",
+        })
+        .unwrap();
+        assert!((inputs.signatures_required)("a.example"));
+        assert!(!(inputs.signatures_required)("b.example"));
+    }
+
+    /// A document requires signatures for the source it names; a sibling source on the same registry is
+    /// decided by admission's per-source rule, not registry-wide.
+    #[tokio::test]
+    async fn cached_pin_discovery_requires_signatures_per_source_not_per_registry() {
+        use super::v2_fixtures::{companion, rule, rule_set_repo, seed_rule_set};
+        let dir = TempDir::new().unwrap();
+        let manager = manager(&dir);
+        let companion = companion(&manager, "ca-bundle", "CA_BUNDLE", "/etc/ca.crt");
+        let document = format!("api = 1\n{}", rule("ca", &companion, "*/temurin"));
+        let (source_a, _) = seed_rule_set(&manager, &rule_set_repo("a"), &document).await;
+        let (source_b, _) = seed_rule_set(&manager, &rule_set_repo("b"), &document).await;
+        let chain = chain_of(
+            "[patches]\nsources = [\"example.com/patches/a:1\"]\n\
+             [registries.\"example.com\"]\nsignatures = \"required\"\n",
+        );
+        let host_local = ocx_config::Config::default();
+        let inputs_for = |source: &str| {
+            PatchV2::from_host(PatchV2Inputs {
+                decision: decision(),
+                sources: vec![source.to_owned()],
+                system_sources: Vec::new(),
+                facts: BTreeMap::new(),
+                trust: TrustInputs::from_local_config(host_local.clone()),
+                host_local: &host_local,
+                chain: Some(&chain),
+                snapshot: None,
+                fallback: None,
+                default_registry: "example.com",
+            })
+            .unwrap()
+        };
+        let sibling = manager.load_v2_rule_sets(&inputs_for(&source_b), false).await;
+        assert!(sibling.is_ok(), "the unnamed sibling stays usable: {sibling:?}");
+        let named = manager.load_v2_rule_sets(&inputs_for(&source_a), false).await;
+        assert!(named.is_err(), "the named source still needs a signature");
+    }
+
+    #[test]
+    fn from_host_without_a_chain_delegates_nothing_and_requires_nothing() {
+        let host_local = ocx_config::Config::default();
+        let inputs = PatchV2::from_host(PatchV2Inputs {
+            decision: decision(),
+            sources: vec!["example.com/patches/org:1".to_owned()],
+            system_sources: vec!["example.com/patches/system".to_owned()],
+            facts: BTreeMap::new(),
+            trust: TrustInputs::from_local_config(host_local.clone()),
+            host_local: &host_local,
+            chain: None,
+            snapshot: None,
+            fallback: Some("requires unmet".to_owned()),
+            default_registry: "example.com",
+        })
+        .unwrap();
+        assert!(inputs.delegations.is_empty());
+        assert_eq!(inputs.system_sources, ["example.com/patches/system"]);
+        assert_eq!(inputs.fallback.as_deref(), Some("requires unmet"));
+        assert!(!(inputs.signatures_required)("example.com"));
+        assert!(inputs.composes());
+    }
+
+    #[tokio::test]
+    async fn patch_why_outside_the_rule_set_world_reports_the_decision_only() {
+        let dir = TempDir::new().unwrap();
+        let mut inputs = v2(Vec::new());
+        inputs.decision = ocx_config::patch::PatchWorldDecision {
+            world: ocx_config::patch::PatchWorld::V1,
+            decided_by: "user".to_owned(),
+            ignored: vec![ocx_config::patch::IgnoredPatchStatement {
+                world: ocx_config::patch::PatchWorld::V2,
+                tier: "system".to_owned(),
+            }],
+        };
+        let manager = manager(&dir).with_patch_v2(Some(inputs.with_fallback(Some("why".to_owned()))));
+        let base = ocx_oci::PinnedPackageRef::pin(
+            &PackageRef::new_registry("tool", "example.com"),
+            ocx_oci::Algorithm::Sha256.hash(b"base"),
+        );
+        let why = manager.patch_why_v2(&base).await.unwrap();
+        assert_eq!(why.world, ocx_config::patch::PatchWorld::V1);
+        assert_eq!(why.decided_by, "user");
+        assert_eq!(why.ignored.len(), 1);
+        assert_eq!(why.fallback.as_deref(), Some("why"));
+        assert!(why.rule_sets.is_empty());
     }
 }

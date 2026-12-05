@@ -121,6 +121,8 @@ ocx import ./export
 
 [`ocx export`][cmd-export] writes every package the lock pins, for every group and every locked platform. Pass `-g` to choose groups and `-p` to filter platforms. Import takes the same flags, but without them it reads only the default group and the host platform, so pass `-g` and `-p` to match what you exported. [`ocx import`][cmd-import] pulls the lock entries of the default group for the host platform from the export, offline, and registers the project the way [`ocx pull`][cmd-pull] does.
 
+Patch rule sets and companions travel only under a patch snapshot. Export `OCX_PATCH_SNAPSHOT` before both `ocx export` and `ocx import`, and again before [`ocx clean`][cmd-clean] on the receiving host, or the import takes only the packages and a later clean collects the rule sets. OCX warns when an export carries patch objects the import did not take. The [air-gap section][guide-patch-offline] of the patch guide has the full flow.
+
 Both commands read the project selected by `--project <PATH>`, or the [global toolchain][guide-global] under `--global`. A project export holds no `index/` directory, because lock resolution needs no index. Package import refuses it and names `ocx import` as the route.
 
 A project whose tools arrived only through an import holds no record that a registry served them. A namespace grant therefore needs an explicit [`ocx shell allow`][cmd-shell-allow].
@@ -240,6 +242,7 @@ For machines that share one registry mirror, [Use a corporate mirror][guide-mirr
 [config-trust]: ../reference/configuration.md#keys-trust-policy
 
 [guide-global]: ./global-toolchain.mdx
+[guide-patch-offline]: ./patch-packages.mdx#patches-offline
 [guide-pin-signer]: ./pin-signer-identity.mdx
 [guide-verify]: ./verify-installs.mdx
 [guide-mirror]: ./corporate-mirror.mdx

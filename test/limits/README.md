@@ -8,7 +8,7 @@ ceiling updates its row in the same commit.
 
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
-| `macos` | 569 | 4 | `verify-deep.yml` run 47195953083, `Acceptance (macOS) / merged`: 4859 cases, 569 skipped, 3 xfailed |
-| `windows` | 1983 | 2 | `verify-deep.yml` run 47195953083, `Acceptance (Windows) / merged`: 4859 cases, 1983 skipped, 2 xfailed |
+| `macos` | 555 | 4 | `verify-deep.yml` run 47491753329, `Acceptance (macOS) / merged`: 5266 cases, 555 skipped, 3 xfailed |
+| `windows` | 2044 | 2 | `verify-deep.yml` run 47491753329, `Acceptance (Windows) / merged`: 5266 cases, 2044 skipped, 2 xfailed |
 
-The run's head, `c630c99a`, is the tree of `e43be9c5` before a rebase.
+The run's head is `4cb63afe`, the second push of the patch and config v2 branch.

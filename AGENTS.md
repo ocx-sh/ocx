@@ -18,7 +18,7 @@ Early stage. Core lib + CLI implemented.
 
 **Interfaces are the CLI surface and every wire/persisted format** — command and flag grammar, exit codes, package metadata, OCI manifests, `ocx.lock`, the index format, `ocx.toml`, the `--format json` reports and error document, the `OCX_*` environment variables, and the `ocx-sdkgen` CLI with its output layout. Real contracts: other tools and published artifacts depend on them, so a change is a decision, not a refactor.
 
-**Even interfaces break pre-1.0.** A break is announced in the changelog and nowhere else — no migration prose in user docs, no dual-form parsing, no warning schedule. The one hard exception: already-published packages must keep resolving, so metadata and OCI manifest changes stay backward compatible on the read path.
+**Even interfaces break pre-1.0.** A break is announced in the changelog and nowhere else — no migration prose in user docs, no dual-form parsing, no warning schedule. The one hard exception: already-published packages must keep resolving, so metadata and OCI manifest changes stay backward compatible on the read path. One owner exception to "no migration prose": `guides/move-to-config-v2.mdx`, the guide for moving a fleet from the flat managed-config line and v1 patch descriptors to `config.v2` and `patch.v2` ([`adr_patch_config_v2.md`](./.claude/artifacts/adr_patch_config_v2.md) § 3).
 
 **Machine-facing break records.** Once the interface-contract baseline exists ([`adr_ocx_interface_contract.md`](./.claude/artifacts/adr_ocx_interface_contract.md)), a break to a gated machine document — a `--format json` report root, the error document, or a command in `cli.json` — also needs an entry in the contract ledger (`ledger.toml`, beside the waivers in `crates/ocx_schema/contract/`) and a bumped version on what broke; the compat gate fails without both. Entry and number are for programs (SDKs and scripts detect the break from the version before running the command). People learn of it from the changelog, via the commit subject, nowhere else. The ledger is not release notes; no migration prose in user docs.
 
@@ -77,7 +77,7 @@ Lint tooling setup (one-off): first `ocx pull` (or `task`) materializes symlinks
 26 workspace members (`members = ["crates/*"]`), Rust 2024, resolver v3. `scripts/crate_map.toml` = dependency map and only allowed-edge table; per-crate ownership → [arch-principles.md](./.claude/rules/arch-principles.md) § Crate Layout; split → [`adr_crate_split_workspace.md`](./.claude/artifacts/adr_crate_split_workspace.md). Tiers:
 
 - interface: `ocx_exit` (`ExitCode`, `error.detail` slug, classification traits)
-- internal: `ocx_exit_derive`, `ocx_store`, `ocx_shell`, `ocx_project`, `ocx_package_manager`, `ocx_announce`, `ocx_telemetry`, `ocx_script`, `ocx_setup`, `ocx_test_support` (dev-dependency only)
+- internal: `ocx_exit_derive`, `ocx_store`, `ocx_shell`, `ocx_project`, `ocx_package_manager`, `ocx_announce`, `ocx_telemetry`, `ocx_script` (Starlark host API and the `patch.v2` matcher vocabulary), `ocx_setup`, `ocx_test_support` (dev-dependency only)
 - ecosystem: `ocx_env`, `ocx_util`, `ocx_launch`, `ocx_console`, `ocx_oci`, `ocx_trust`, `ocx_sign`, `ocx_config`, `ocx_index`, `ocx_package`, `ocx_python`
 - `ocx_sdkgen` [internal; its CLI is an interface]: published-document contract (schema subset for `reports`, `errors`, `cli.json`, and its lint)
 

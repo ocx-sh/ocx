@@ -15,6 +15,7 @@ pub mod child_process;
 pub mod compression;
 pub mod error;
 pub mod fs;
+pub mod glob;
 pub mod opaque;
 pub mod result_ext;
 pub mod schema;

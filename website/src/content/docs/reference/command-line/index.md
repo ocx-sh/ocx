@@ -185,12 +185,12 @@ Every command is documented on the page of its group.
 | Page | Commands |
 | --- | --- |
 | [Top-level commands](./commands.md) | `ocx about`, `ocx add`, `ocx clean`, `ocx env`, `ocx exec`, `ocx export`, `ocx import`, `ocx init`, `ocx inspect`, `ocx lock`, `ocx login`, `ocx logout`, `ocx pull`, `ocx remove`, `ocx status`, `ocx update`, `ocx upgrade`, `ocx vendor`, `ocx version` |
-| [`ocx config`](./config.md) | `ocx config`, `ocx config push`, `ocx config setup`, `ocx config test`, `ocx config update` |
+| [`ocx config`](./config.md) | `ocx config`, `ocx config push`, `ocx config setup`, `ocx config test`, `ocx config update`, `ocx config upgrade`, `ocx config why` |
 | [`ocx direnv`](./direnv.md) | `ocx direnv`, `ocx direnv export`, `ocx direnv init` |
 | [`ocx index`](./index-commands.md) | `ocx index`, `ocx index catalog`, `ocx index list`, `ocx index regenerate`, `ocx index sign`, `ocx index sync`, `ocx index update` |
 | [`ocx package`: publishing](./package-publishing.md) | `ocx package`, `ocx package announce`, `ocx package attest`, `ocx package cascade`, `ocx package cascade check`, `ocx package cascade repair`, `ocx package claim`, `ocx package copy`, `ocx package create`, `ocx package description`, `ocx package description pull`, `ocx package description push`, `ocx package export`, `ocx package push`, `ocx package sign`, `ocx package test`, `ocx package vendor` |
 | [`ocx package`: consuming](./package-consuming.md) | `ocx package deps`, `ocx package deselect`, `ocx package env`, `ocx package exec`, `ocx package import`, `ocx package inspect`, `ocx package install`, `ocx package prune`, `ocx package pull`, `ocx package receipt`, `ocx package sbom`, `ocx package select`, `ocx package uninstall`, `ocx package verify`, `ocx package which` |
-| [`ocx patch`](./patch.md) | `ocx patch`, `ocx patch freeze`, `ocx patch publish`, `ocx patch sync`, `ocx patch test`, `ocx patch why` |
+| [`ocx patch`](./patch.md) | `ocx patch`, `ocx patch freeze`, `ocx patch publish`, `ocx patch push`, `ocx patch sync`, `ocx patch test`, `ocx patch why` |
 | [`ocx self`](./self.md) | `ocx self`, `ocx self activate`, `ocx self setup`, `ocx self update` |
 | [`ocx shell`](./shell.md) | `ocx shell`, `ocx shell allow`, `ocx shell completion`, `ocx shell revoke`, `ocx shell state` |
 
@@ -208,6 +208,8 @@ These anchors resolve on the page listed.
 | `config-setup` | [config.md#config-setup](./config.md#config-setup) |
 | `config-test` | [config.md#config-test](./config.md#config-test) |
 | `config-update` | [config.md#config-update](./config.md#config-update) |
+| `config-upgrade` | [config.md#config-upgrade](./config.md#config-upgrade) |
+| `config-why` | [config.md#config-why](./config.md#config-why) |
 | `deps` | [package-consuming.md#deps](./package-consuming.md#deps) |
 | `direnv` | [direnv.md#direnv](./direnv.md#direnv) |
 | `direnv-export` | [direnv.md#direnv-export](./direnv.md#direnv-export) |
@@ -262,6 +264,7 @@ These anchors resolve on the page listed.
 | `patch` | [patch.md#patch](./patch.md#patch) |
 | `patch-freeze` | [patch.md#patch-freeze](./patch.md#patch-freeze) |
 | `patch-publish` | [patch.md#patch-publish](./patch.md#patch-publish) |
+| `patch-push` | [patch.md#patch-push](./patch.md#patch-push) |
 | `patch-sync` | [patch.md#patch-sync](./patch.md#patch-sync) |
 | `patch-test` | [patch.md#patch-test](./patch.md#patch-test) |
 | `patch-why` | [patch.md#patch-why](./patch.md#patch-why) |

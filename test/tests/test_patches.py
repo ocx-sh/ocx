@@ -3597,7 +3597,11 @@ def test_patch_why_reports_no_patches_for_unaffected_base(
     ocx.plain("package", "install", base_pkg.short)
 
     report = ocx.json("patch", "why", base_pkg.short)
-    assert report == {"schema_version": 1, "items": []}, f"no `[patches]` tier configured must yield an empty result; got: {report}"
+    # `world` / `decided_by` are additive report fields (ADR § 17); only `items` is the legacy contract.
+    assert report["schema_version"] == 1 and report["items"] == [], (
+        f"no `[patches]` tier configured must yield an empty result; got: {report}"
+    )
+    assert report["world"] == "v1" and report["decided_by"] == "none", report
 
     plain_result = ocx.plain("patch", "why", base_pkg.short)
     assert plain_result.returncode == 0, (

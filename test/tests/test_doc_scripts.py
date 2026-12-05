@@ -91,6 +91,23 @@ SHARED_SLOT_GROUPS: dict[str, str] = {
     "package-multi-platform.sh": "mytool_repo_slot",
     "package-push.sh": "mytool_repo_slot",
     "package-test.sh": "mytool_repo_slot",
+    # Fixed identifier `acme/tools/widget` — the on-screen name on the publishing pages.
+    "publishing__annotation-source.sh": "widget_repo_slot",
+    "publishing__no-default-annotations.sh": "widget_repo_slot",
+    # Fixed identifiers under `ocx/config-v2/` and `ocx/config/ber` — the config.v2 pages'
+    # on-screen repositories. Scripts overlap on the same repos, so one group serializes them.
+    "user-guide__config-v2-conflict.sh": "config_v2_corp_slot",
+    "user-guide__config-v2-leaf.sh": "config_v2_corp_slot",
+    "user-guide__config-v2-pin.sh": "config_v2_corp_slot",
+    "user-guide__config-v2-push.sh": "config_v2_corp_slot",
+    "user-guide__config-v2-unit.sh": "config_v2_corp_slot",
+    "user-guide__config-v2-update-check.sh": "config_v2_corp_slot",
+    "user-guide__config-v2-why.sh": "config_v2_corp_slot",
+    "user-guide__document-sign-key.sh": "config_v2_corp_slot",
+    "user-guide__document-sign-keyless.sh": "config_v2_corp_slot",
+    "user-guide__move-legacy-push.sh": "config_v2_corp_slot",
+    "user-guide__move-upgrade-check.sh": "config_v2_corp_slot",
+    "user-guide__move-upgrade.sh": "config_v2_corp_slot",
 }
 """Doc scripts that touch a registry resource no per-worker prefix isolates.
 

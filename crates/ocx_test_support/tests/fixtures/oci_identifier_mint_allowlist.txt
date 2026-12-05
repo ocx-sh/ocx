@@ -41,4 +41,29 @@ ocx_config/src/managed.rs snapshot_matches_source 1
 ocx_setup/src/lib.rs apply_managed_config 1
 ocx_package_manager/src/patch/persistence.rs fetch_patch_descriptor_blobs 1
 ocx_package_manager/src/patch/persistence.rs probe_patch_descriptor_digest 1
-ocx_package_manager/src/tasks/export.rs export_descriptor 1
+ocx_package_manager/src/tasks/config_graph.rs identifier_of 1
+
+# Documents addressed by their own reference (ADR § 7.9 Fetch routing, DP-23): a config
+# layer, a successor and a rule set are fetched and pushed as named, never resolved through
+# the package index, which owns package version choice. A package name (a rule-set
+# companion) is not on this list: it is routed through `Index::route_for_dial`.
+ocx_cli/src/command/config_update.rs check_layers 1
+ocx_cli/src/command/config_update.rs moved_layer_block 1
+ocx_cli/src/command/patch_push.rs execute 1
+ocx_config/src/chain.rs repository_of 1
+ocx_config/src/document.rs header_of 1
+ocx_config/src/loader.rs apply_chain 2
+ocx_config/src/loader.rs entry_repository 1
+ocx_config/src/why.rs repository_of 1
+ocx_oci/src/client/document.rs push_document 1
+ocx_oci/src/client/document.rs tag_manifest 1
+ocx_package/src/publisher/document.rs push_document_untagged 1
+ocx_package_manager/src/managed_config/publish.rs absorb 1
+ocx_package_manager/src/managed_config/publish.rs check_candidate_chain 1
+ocx_package_manager/src/managed_config/publish.rs refuse_bad_successors 1
+ocx_package_manager/src/patch/admit.rs fetch_rule_set 1
+ocx_package_manager/src/tasks/config_chain.rs identifier_of 1
+ocx_package_manager/src/tasks/config_chain.rs repository_key 1
+ocx_package_manager/src/tasks/export.rs export_manifest_blobs 1
+ocx_package_manager/src/tasks/export.rs export_rule_set 1
+ocx_package_manager/src/tasks/patch_publish.rs push_rule_set 1

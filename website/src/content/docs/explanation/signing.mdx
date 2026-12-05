@@ -254,6 +254,72 @@ This is a deliberate divergence from [cosign][cosign], which uploads to Rekor by
 
 An on-by-default key path would publish a private artifact's digest and signer identity to a world-readable log. That would happen the first time `ocx package sign --key` ran. Someone who picks a private key pair over keyless usually wants the opposite.
 
+## Documents as Signed Artifacts \{#document-signing\}
+
+A config layer and a patch rule set are artifacts in a registry, so the signing pipeline covers them as it covers a package. `--sign` on `ocx config push` and `ocx patch push` signs the document's manifest digest, with a single manifest as the subject and the same formats and flags as `package push --sign`. The guide is [Trust signers with a policy][guide-trust-policy-documents].
+
+A document differs from a package in one way that shapes everything below. A package is verified against policy the host already holds. A config layer can itself carry policy, so the design must stop a document from vouching for itself.
+
+### A document never vouches for itself \{#document-signing-seed\}
+
+Verification reads its inputs from the host-local tiers only: system, user, `$OCX_HOME/config.toml`, `OCX_CONFIG` and `--config`. That covers policies, signature requirements, trust roots, keys, CA roots and the mirrors used to fetch documents. It never reads the chain, the project `ocx.toml` or the legacy snapshot.
+
+A chain that supplied the roots or the requirement for its own next refresh would either vouch for itself or lock itself out. A chain that set `signatures = "required"` on its own registry would refuse its own root.
+
+### Delegation and anchors \{#document-signing-anchors\}
+
+A document's `[[trust.policy]]` and `[registries.*] signatures` are delegated policy. They apply only to the documents it names directly, through `extends`, `patches.sources` or `[[successor]]`, and only when the scope matches that name. They are added to host-local policy, so every applicable policy must pass. A delegated `required` raises the requirement for those names and never lowers a host-local one.
+
+Three terms carry the rest of the design:
+
+- A policy is **applicable** to a document when its scope matches the document's reference. It must be host-local or delegated by a document that names it.
+- A policy is **anchored** when its authority traces back to the host: it is host-local, or delegated by an anchor document or by a verified document. A covering policy is an applicable, anchored one.
+- A document is **verified** when a covering policy exists and every applicable policy, anchored or not, passed for the digest of the received manifest bytes.
+
+An **anchor** is a document whose authority the host accepted without a signature. That means the seed (the flat payload, or the `config.v2` seed document) and, on a host that moved, the successor root accepted at `ocx config upgrade`. An anchor is verified only when an anchored policy covers it. Otherwise it is the trust-on-first-use anchor and is shown as unverified. The installer that seeded the host is outside this model.
+
+Verification runs top-down, so a delegator's status is known before its children. Verified is a chain property. A policy declared by an unverified document that is not an anchor can never make anything verified, however many layers down. That closes the laundering route: an unverified base names a second base with `signers = [attacker]`, signs it, and gets it recorded as verified. A unit test names that case.
+
+An unverified layer cannot vouch for other documents, but its policy still binds the documents it names. A missing or wrong signature for one of them is refused, as the table below shows.
+
+| Covering policy | Unanchored policy | Signature | Result |
+|---|---|---|---|
+| yes | any | valid for every applicable policy | accept, verified |
+| yes | any | missing | refuse, exit 81 |
+| yes | any | invalid or wrong signer | refuse, exit 65 |
+| no, registry `required` | any | any | refuse, exit 81 |
+| no | yes | valid for every unanchored policy | accept, unverified |
+| no | yes | missing | refuse, exit 81 |
+| no | yes | invalid or wrong signer | refuse, exit 65 |
+| no | no | any | accept, unverified |
+
+The registry column reads the `required` setting from the host-local view, or from any document that names the target. Documents never take the index-publisher check, because they are in no index. `off` disables the publisher check for packages only, so for documents it behaves like `if_declared`. Verification examines at most 32 referrers per document digest.
+
+The seed keeps guarding the moved root. A seed document's policy for the successor applies on every refresh, from the last stored copy when the seed cannot be fetched. That is how an admin makes the next line arrive signed. A root that fails the policy is refused and the last accepted chain stays.
+
+### What verification gates \{#document-signing-gate\}
+
+Verification is a gate on what enters the host's accepted state, as it is for a package install. It runs in refresh, `ocx patch sync` and the sync after a refresh, discovery at compose or install, a snapshot fetch by digest, and `ocx import`. The successor offer and `ocx config upgrade --check` verify the candidate and record nothing. A load and a compose verify nothing and evaluate no policy.
+
+What passes is recorded as `verified_by`, and what is refused changes nothing. The command exits 81 or 65 and the stored state stays. Under `required`, a stored layer that is not verified is not used, so a moved host falls back to its legacy configuration, or to none. Sign the layer or narrow the requirement, then run `ocx config update`.
+
+One check does run at use. Where signatures are `required` for a document's registry, a layer or pin with no `verified_by` is not used. The check reads one setting and one recorded field. It needs no network, and it keeps a document accepted before the requirement existed from staying in service forever.
+
+Three consequences follow from the gate:
+
+- A policy edit takes effect at the next refresh or sync, not at the next command. The accepted state is not re-judged, as an operator policy added after a package was installed does not re-judge that package.
+- A policy the accepted state cannot satisfy appears as a failing refresh or sync, never as a silently dropped layer. Dropping accepted state is explicit: `ocx config upgrade --revert`, a reseed, or removing a rule set's source or pin.
+- A chain move does not re-judge pinned rule sets. A pin stays until a sync verifies its source under the new chain.
+
+Every invocation on one home shares the accepted state. A stricter `--config` or `OCX_CONFIG` governs what that invocation fetches, and a looser one admits what it accepts into the shared state. A fleet puts document policy in a tier every invocation shares, and the system tier is the one no other tier relaxes.
+
+### Residual risks \{#document-signing-residual\}
+
+- **Revocation after acceptance.** A signer or trust root revoked later stops new documents at the next refresh or sync. It does not evict accepted ones.
+- **No expiry.** A document carries no `expires` key, so a stale one is served until replaced. `ocx config update --check` reports drift and `last_refreshed_at` for alerts.
+- **First use.** A seed no host-local policy covers is trusted on first use, and `ocx config why` lists it with no `verified_by`.
+- **Companions.** A companion is a package and keeps package semantics. Under `signatures = "required"`, a companion whose index declares no publishers is refused with `publishers_required`.
+
 ## Identity Matching \{#identity-matching\}
 
 The certificate [Fulcio][fulcio] issues encodes the signer's identity in two fields:
@@ -385,7 +451,7 @@ OCX implements the complete keyless pipeline:
 
 Sign and verify run end-to-end, and their exit-code and flag contracts are stable.
 
-The cryptography is [sigstore-rs][sigstore-rs]'s, not OCX's. Certificate-chain building, SCT verification, the ECDSA signature check, the transparency-log body binding and the certificate-validity-versus-integrated-time check all run inside sigstore-rs. OCX owns the Rekor Signed Entry Timestamp and the Merkle inclusion proof, which sigstore-rs 0.14 leaves unimplemented. Those are computed with sigstore-rs's own primitives. No X.509, ASN.1, Merkle, SCT or signature code is hand-written anywhere in OCX.
+The cryptography is [sigstore-rs][sigstore-rs]'s, not OCX's. Chain building, SCT verification, the ECDSA signature check, the log body binding and the validity-time check run there. OCX owns the Rekor Signed Entry Timestamp and the Merkle inclusion proof. Version 0.14 of sigstore-rs leaves both unimplemented, so OCX computes them with sigstore-rs's own primitives. No X.509, ASN.1, Merkle, SCT or signature code is hand-written anywhere in OCX.
 
 ## Current Limitations \{#current-limitations\}
 
@@ -475,3 +541,4 @@ That gate has its own scope limitations, distinct from the cryptographic ones ab
 [guide-trust-policy]: ../guides/pin-signer-identity.mdx
 [guide-verify-offline]: ../guides/verify-installs.mdx#supply-chain-offline
 [guide-sign-ci]: ../publishing/sign-a-release.mdx#ci
+[guide-trust-policy-documents]: ../guides/pin-signer-identity.mdx#supply-chain-sign-documents

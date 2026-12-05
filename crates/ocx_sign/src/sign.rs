@@ -25,7 +25,7 @@ pub mod state;
 pub use bundle::{SignedBundle, parse_bundle};
 pub use error::{SignError, SignErrorKind};
 pub use format::SignatureFormat;
-pub use key_backend::{KeyBackend, KeyBackendError, public_key_hint};
+pub use key_backend::{KeyBackend, KeyBackendError, public_key_hint, public_key_hint_from_pem};
 pub use key_signer::KeySigner;
 pub use oidc::{DispatchingTokenProvider, OidcToken, TokenProvider};
 pub use pipeline::{SignContext, SignPipeline, SignResult};

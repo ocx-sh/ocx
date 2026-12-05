@@ -63,3 +63,24 @@ document = "cli"
 pointer = "ocx package verify --key"
 reason = "`--key` names a key reference (`env://`, a path, a KMS URI), never the key itself (D-35)."
 adr = ".claude/artifacts/plan_ocx_interface_contract.md#decisions-question--research--decision"
+
+[[exemption]]
+rule = "C08"
+document = "cli"
+pointer = "ocx config push --key"
+reason = "`--key` names a key reference (`env://`, a path, a KMS URI), never the key itself (D-35)."
+adr = ".claude/artifacts/plan_ocx_interface_contract.md#decisions-question--research--decision"
+
+[[exemption]]
+rule = "C08"
+document = "cli"
+pointer = "ocx patch push --key"
+reason = "`--key` names a key reference (`env://`, a path, a KMS URI), never the key itself (D-35)."
+adr = ".claude/artifacts/plan_ocx_interface_contract.md#decisions-question--research--decision"
+
+[[exemption]]
+rule = "L11"
+document = "reports"
+pointer = "/$defs/ConfigLayerOut/properties/first_path"
+reason = "`first_path` is a list of chain-document references from the seed to this layer, not a filesystem path."
+adr = ".claude/artifacts/adr_patch_config_v2.md"

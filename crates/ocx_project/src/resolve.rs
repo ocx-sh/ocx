@@ -808,6 +808,7 @@ fn classify(client: &ClientError) -> ClientFailure {
         | ClientError::WrongLayerCount { .. }
         | ClientError::UnexpectedLayerMediaType { .. }
         | ClientError::LayerSizeExceeded { .. }
+        | ClientError::DocumentTooLarge { .. }
         | ClientError::TraversalLimitExceeded { .. }
         | ClientError::Serialization(_)
         | ClientError::InvalidEncoding(_)

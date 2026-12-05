@@ -37,7 +37,7 @@ fn build_globals() -> Globals {
 }
 
 /// Standard Starlark with `load()` disabled: scripts are single-file.
-fn dialect() -> Dialect {
+pub(crate) fn dialect() -> Dialect {
     Dialect {
         enable_load: false,
         ..Dialect::Standard

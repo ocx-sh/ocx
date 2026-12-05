@@ -51,6 +51,9 @@ use sigstore_protobuf_specs::dev::sigstore::rekor::v1::InclusionProof as ProtoIn
 /// Maximum accepted size of a referrer manifest, in bytes (a real one is a few hundred).
 pub(crate) const MAX_REFERRER_MANIFEST_BYTES: u64 = 256 * 1024;
 
+/// Maximum accepted size of a signed subject manifest, in bytes: the 4 MiB the OCI distribution spec asks registries to accept.
+pub(crate) const MAX_SUBJECT_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
+
 /// Maximum number of signature referrers examined during an ANY-of verify.
 pub(crate) const MAX_SIGNATURE_CANDIDATES: usize = 8;
 
@@ -2022,21 +2025,35 @@ pub(super) async fn pull_blob_capped(
     Ok(bytes)
 }
 
-/// Fetch a referrer manifest, rejecting a body over [`MAX_REFERRER_MANIFEST_BYTES`] before parsing.
+/// Read a signature, attestation or SBOM manifest under [`MAX_REFERRER_MANIFEST_BYTES`], counting the stream.
 ///
-/// The listed descriptor size is untrusted, so the actual body length is the bound that matters.
+/// The ceiling is enforced while the body is read (CWE-400): the listed descriptor size and the declared
+/// length are both the registry's word, so only the bytes counted bound the buffer.
+pub(super) async fn pull_referrer_manifest_raw(
+    transport: &dyn OciTransport,
+    reference: &native::Reference,
+) -> Result<ocx_oci::client::CappedManifest, ClientError> {
+    transport
+        .pull_manifest_raw_capped(
+            reference,
+            SIGNABLE_MANIFEST_TYPES,
+            usize::try_from(MAX_REFERRER_MANIFEST_BYTES).unwrap_or(usize::MAX),
+        )
+        .await
+}
+
+/// Fetch a referrer manifest, rejecting a body over [`MAX_REFERRER_MANIFEST_BYTES`] before parsing.
 async fn pull_referrer_manifest_capped(
     transport: &dyn OciTransport,
     referrer_ref: &native::Reference,
 ) -> Result<Vec<u8>, VerifyErrorKind> {
-    let (referrer_bytes, _) = transport
-        .pull_manifest_raw(referrer_ref, SIGNABLE_MANIFEST_TYPES)
+    match pull_referrer_manifest_raw(transport, referrer_ref)
         .await
-        .map_err(map_client_error)?;
-    if referrer_bytes.len() as u64 > MAX_REFERRER_MANIFEST_BYTES {
-        return Err(VerifyErrorKind::BundleParseFailed);
+        .map_err(map_client_error)?
+    {
+        ocx_oci::client::CappedManifest::Body(bytes, _) => Ok(bytes),
+        ocx_oci::client::CappedManifest::OverCap { .. } => Err(VerifyErrorKind::BundleParseFailed),
     }
-    Ok(referrer_bytes)
 }
 
 /// Whether a referrers-listing `artifactType` names an **unsigned** SBOM attachment.
@@ -2057,15 +2074,12 @@ pub(super) async fn fetch_sidecar_manifest(
     tag: String,
 ) -> Result<Option<(Vec<u8>, String)>, VerifyErrorKind> {
     let target = sibling_tag_reference(image, tag);
-    let (bytes, digest) = match transport.pull_manifest_raw(&target, SIGNABLE_MANIFEST_TYPES).await {
-        Ok(answer) => answer,
-        Err(ClientError::ManifestNotFound(_)) => return Ok(None),
-        Err(other) => return Err(map_client_error(other)),
-    };
-    if bytes.len() as u64 > MAX_REFERRER_MANIFEST_BYTES {
-        return Err(VerifyErrorKind::BundleParseFailed);
+    match pull_referrer_manifest_raw(transport, &target).await {
+        Ok(ocx_oci::client::CappedManifest::Body(bytes, digest)) => Ok(Some((bytes, digest))),
+        Ok(ocx_oci::client::CappedManifest::OverCap { .. }) => Err(VerifyErrorKind::BundleParseFailed),
+        Err(ClientError::ManifestNotFound(_)) => Ok(None),
+        Err(other) => Err(map_client_error(other)),
     }
-    Ok(Some((bytes, digest)))
 }
 
 /// Fetch the manifest and digest behind the `sha256-<hex>.sbom` sidecar tag, or `None` on a 404.
@@ -2388,11 +2402,23 @@ async fn pull_subject_manifest_verified(
 ) -> Result<Vec<u8>, VerifyErrorKind> {
     // Digest-addressed, not whatever the tag points at now.
     let pinned = image.clone_with_digest(subject_digest.to_string());
-    let (bytes, _) = transport
-        .pull_manifest_raw(&pinned, SUBJECT_MANIFEST_TYPES)
+    // Counted while read: a registry streaming an endless body would otherwise exhaust memory before the hash check.
+    let bytes = match transport
+        .pull_manifest_raw_capped(
+            &pinned,
+            SUBJECT_MANIFEST_TYPES,
+            usize::try_from(MAX_SUBJECT_MANIFEST_BYTES).unwrap_or(usize::MAX),
+        )
         .await
-        .map_err(map_client_error)?;
-    // No size cap: the body is already allocated, so a cap would refuse only a genuine oversized manifest.
+        .map_err(map_client_error)?
+    {
+        ocx_oci::client::CappedManifest::Body(bytes, _) => bytes,
+        ocx_oci::client::CappedManifest::OverCap { observed } => {
+            return Err(map_client_error(ClientError::InvalidManifest(format!(
+                "subject manifest {pinned} is at least {observed} bytes, over the {MAX_SUBJECT_MANIFEST_BYTES} byte limit"
+            ))));
+        }
+    };
     let actual = subject_digest.algorithm().hash(&bytes);
     if !actual.hex().eq_ignore_ascii_case(subject_digest.hex()) {
         return Err(VerifyErrorKind::SubjectDigestMismatch);
@@ -3022,7 +3048,7 @@ mod tests {
                 .manifests
                 .insert(oversize_ref.to_string(), (oversize, "sha256:oversize".to_string()));
         }
-        let transport = StubTransport::new(data);
+        let transport = StubTransport::new(data.clone());
 
         let streamed = pull_referrer_manifest_capped(&transport, &honest_ref)
             .await
@@ -3035,6 +3061,11 @@ mod tests {
                 Err(VerifyErrorKind::BundleParseFailed)
             ),
             "an over-cap referrer manifest body (registry lying about size) must be rejected",
+        );
+        assert_eq!(
+            data.read().manifest_caps,
+            vec![MAX_REFERRER_MANIFEST_BYTES as usize; 2],
+            "the ceiling must reach the transport, which counts the stream instead of buffering the body first"
         );
     }
 
@@ -3188,6 +3219,23 @@ mod tests {
             matches!(&fetched, Ok(bytes) if bytes == index),
             "an index subject must be fetched and re-hashed where Accept is enforced: {:?}",
             fetched.as_ref().err().map(ToString::to_string),
+        );
+    }
+
+    #[tokio::test]
+    async fn an_oversize_subject_manifest_is_refused_before_it_is_hashed() {
+        let oversize = vec![b' '; usize::try_from(MAX_SUBJECT_MANIFEST_BYTES).expect("cap fits usize") + 1];
+        let digest = ocx_oci::Algorithm::Sha256.hash(&oversize);
+        let transport = RecordingTransport::default()
+            .serving_subject_digest(digest.to_string())
+            .serving_subject_manifest(&oversize);
+        let image: native::Reference = "8.8.8.8/acme/tool:1.0".parse().expect("reference");
+
+        let fetched = pull_subject_manifest_verified(&transport, &image, &digest).await;
+        assert!(
+            matches!(&fetched, Err(VerifyErrorKind::Internal(_))),
+            "a subject manifest over the cap must be refused, even when it hashes to the digest: {:?}",
+            fetched.as_ref().map(Vec::len),
         );
     }
 

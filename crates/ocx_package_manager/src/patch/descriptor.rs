@@ -4,8 +4,8 @@
 //! Patch descriptor types and the companion-collection algorithm.
 //!
 //! A **patch descriptor** is the JSON payload in the single OCI layer of the
-//! `__ocx.patch` artifact ([`PATCH_MANIFEST_ARTIFACT_TYPE`] manifest,
-//! [`PATCH_DESCRIPTOR_LAYER_MEDIA_TYPE`] layer), mapping glob patterns over
+//! `__ocx.patch` artifact ([`ocx_oci::media_type::PATCH_MANIFEST_ARTIFACT_TYPE`] manifest,
+//! [`ocx_oci::media_type::PATCH_DESCRIPTOR_LAYER_MEDIA_TYPE`] layer), mapping glob patterns over
 //! canonical OCI identifiers to the **companion packages** that carry the site
 //! environment overlay.
 
@@ -28,15 +28,6 @@ pub const MAX_PACKAGES_PER_RULE: usize = 64;
 /// Maximum length (in bytes) of a single rule's `match` glob pattern; bounds the
 /// O(pattern × text) matcher against a registry-controlled pattern.
 pub const MAX_MATCH_PATTERN_LEN: usize = 512;
-
-// ── Media-type constants ──────────────────────────────────────────────────────
-
-/// OCI manifest `artifactType` for the `__ocx.patch` artifact.
-pub const PATCH_MANIFEST_ARTIFACT_TYPE: &str = "application/vnd.sh.ocx.patch.v1";
-
-/// OCI layer `mediaType` for the descriptor JSON blob, the UTF-8 JSON encoding
-/// of [`PatchDescriptor`].
-pub const PATCH_DESCRIPTOR_LAYER_MEDIA_TYPE: &str = "application/vnd.sh.ocx.patch.descriptor.v1+json";
 
 // ── Version enum ─────────────────────────────────────────────────────────────
 
@@ -90,7 +81,7 @@ pub struct PatchRule {
     /// reference counts as `latest`); `registry/repository@<digest-glob>` matches
     /// by digest, whatever its advisory tag. `*` spans any run of characters
     /// including `/`, `:`, `@`, so `*` alone matches everything.
-    // Full semantics: `crate::patch::matcher`.
+    // Full semantics: `ocx_util::glob`.
     #[serde(rename = "match")]
     pub match_pattern: String,
 
@@ -221,7 +212,7 @@ impl PatchDescriptor {
     }
 
     /// Collect all companion entries that apply to `base_identifier`: rules in
-    /// order, matched with [`crate::patch::matcher::glob_match`], unioned and
+    /// order, matched with [`ocx_util::glob::glob_match`], unioned and
     /// deduplicated by identifier (the **first** matching rule wins `required`;
     /// `tier_required_default` applies where a rule has `required: None`).
     ///
@@ -229,7 +220,7 @@ impl PatchDescriptor {
     /// `registry/repo`, `registry/repo:tag` (an untagged, undigested base counts
     /// as `:latest`), `registry/repo@digest`, or the canonical string.
     pub fn collect_companions(&self, base_identifier: &PackageRef, tier_required_default: bool) -> Vec<CompanionEntry> {
-        use crate::patch::matcher::glob_match;
+        use ocx_util::glob::glob_match;
 
         let repo = base_identifier.without_specifiers().to_string();
         let digest = base_identifier.digest();
@@ -622,18 +613,6 @@ mod tests {
                 "companion identifiers must survive round-trip"
             );
         }
-    }
-
-    // ── Media-type constants ──────────────────────────────────────────────────
-
-    /// The media-type constants have the values specified in the ADR.
-    #[test]
-    fn media_type_constants_values() {
-        assert_eq!(PATCH_MANIFEST_ARTIFACT_TYPE, "application/vnd.sh.ocx.patch.v1");
-        assert_eq!(
-            PATCH_DESCRIPTOR_LAYER_MEDIA_TYPE,
-            "application/vnd.sh.ocx.patch.descriptor.v1+json"
-        );
     }
 
     // ── Version display ───────────────────────────────────────────────────────

@@ -101,7 +101,7 @@ mod tests {
     // ── moved from ocx_oci::client::error with the impl ──
 
     /// The three members of the `DataError` alternation whose own assertions
-    /// WP-10 dropped: a response that is not a manifest, an image index that
+    /// The move dropped: a response that is not a manifest, an image index that
     /// violates the spec, and a graph past the traversal cap.
     ///
     /// Recovered from the base impl at
@@ -491,5 +491,27 @@ mod tests {
             crate::exit::classify_library_error(&err as &(dyn std::error::Error + 'static)),
             ExitCode::DataError
         );
+    }
+
+    // ── ADR § 9.7 rungs ──
+
+    #[test]
+    fn document_too_large_rung_65() {
+        let error = ClientError::DocumentTooLarge {
+            part: "document",
+            subject: "example.com/doc:1".to_string(),
+            actual: 70_000,
+            maximum: 65_536,
+        };
+        super::super::ocx_config::assert_rung(&error, "document_too_large", ExitCode::DataError);
+    }
+
+    #[test]
+    fn digest_mismatch_rung_65() {
+        let error = ClientError::DigestMismatch {
+            expected: "sha256:aa".to_owned(),
+            actual: "sha256:bb".to_owned(),
+        };
+        super::super::ocx_config::assert_rung(&error, "digest_mismatch", ExitCode::DataError);
     }
 }

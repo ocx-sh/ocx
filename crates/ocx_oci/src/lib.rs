@@ -30,6 +30,7 @@
 //!     async fn catalog(&self, _: &Reference, _: usize, _: Option<String>) -> Answer<Vec<String>> { todo!() }
 //!     async fn fetch_manifest_digest(&self, _: &Reference) -> Answer<String> { todo!() }
 //!     async fn pull_manifest_raw(&self, _: &Reference, _: &[&str]) -> Answer<(Vec<u8>, String)> { todo!() }
+//!     async fn pull_manifest_raw_capped(&self, _: &Reference, _: &[&str], _: usize) -> Answer<ocx_oci::client::CappedManifest> { todo!() }
 //!     async fn pull_blob(&self, _: &Reference, _: &Digest) -> Answer<Vec<u8>> { todo!() }
 //!     async fn pull_blob_to_file(&self, _: &Reference, _: &Digest, _: &Path) -> Answer<()> { todo!() }
 //!     async fn head_blob(&self, _: &Reference, _: &Digest) -> Answer<u64> { todo!() }

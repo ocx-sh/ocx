@@ -310,6 +310,16 @@ impl OciTransport for RecordingTransport {
         Ok((bytes, digest))
     }
 
+    async fn pull_manifest_raw_capped(
+        &self,
+        image: &crate::native::Reference,
+        accepted_media_types: &[&str],
+        max_bytes: usize,
+    ) -> std::result::Result<crate::client::CappedManifest, crate::client::error::ClientError> {
+        let (bytes, digest) = self.pull_manifest_raw(image, accepted_media_types).await?;
+        Ok(crate::client::CappedManifest::from_buffered(bytes, digest, max_bytes))
+    }
+
     async fn pull_blob(&self, _: &Reference, _: &Digest) -> Answer<Vec<u8>> {
         unimplemented!("a RecordingTransport streams blobs")
     }
@@ -627,6 +637,16 @@ impl OciTransport for SbomTransport {
             .find(|served| served.descriptor.digest == wanted)
             .expect("the scan only asks for referrers this transport listed");
         Ok((referrer.manifest.clone(), wanted))
+    }
+
+    async fn pull_manifest_raw_capped(
+        &self,
+        image: &crate::native::Reference,
+        accepted_media_types: &[&str],
+        max_bytes: usize,
+    ) -> std::result::Result<crate::client::CappedManifest, crate::client::error::ClientError> {
+        let (bytes, digest) = self.pull_manifest_raw(image, accepted_media_types).await?;
+        Ok(crate::client::CappedManifest::from_buffered(bytes, digest, max_bytes))
     }
 
     async fn pull_blob(&self, _: &Reference, _: &Digest) -> Answer<Vec<u8>> {

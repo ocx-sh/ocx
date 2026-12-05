@@ -18,7 +18,7 @@
 //! descriptor that has never been published, `ocx patch test` **seeds local
 //! state** — it persists the descriptor blobs into the scratch CAS and writes a
 //! `LookedHasDescriptor` patch tag for the global root — then calls the unchanged
-//! `resolve_env`. The C7/C8 hot path keeps a single source of truth (persisted
+//! `resolve_env`. The composition hot path keeps a single source of truth (persisted
 //! state); the maintainer preview is just a pre-seeded scratch store. This avoids
 //! threading an `Option<descriptor>` override through the compose hot path.
 //!
@@ -99,7 +99,7 @@ impl PackageManager {
     /// 3. Run [`PackageManager::resolve_env`] over `base` on the surface `self_view`
     ///    selects, so the seeded descriptor's companions are composed. A required companion
     ///    that cannot be resolved surfaces as
-    ///    [`PackageErrorKind::RequiredCompanionFailed`] (C7 fail-closed).
+    ///    [`PackageErrorKind::RequiredCompanionFailed`] (fail-closed).
     /// 4. Return the matched companions + composed entries.
     ///
     /// The caller must have already materialized any companion packages the
@@ -197,7 +197,7 @@ impl PackageManager {
         // returning the overlay boundary + per-entry provenance so the CLI report
         // can trace each overlay var to its rule + companion. A `required` companion
         // that cannot be resolved in the scratch store surfaces as
-        // `RequiredCompanionFailed` (C7 fail-closed) — propagated unchanged.
+        // `RequiredCompanionFailed` (fail-closed) — propagated unchanged.
         // `--env` overrides ride the scope's own arm: they compose after the
         // companion overlay, so a maintainer can pin a variable while previewing
         // a descriptor. They carry no `PatchProvenance` — they are not a
@@ -280,6 +280,113 @@ impl PackageManager {
     }
 }
 
+/// Outcome of [`PackageManager::compose_rules_test`] (`ocx patch test --rules`).
+#[derive(Debug, Clone)]
+pub struct RulesTestComposition {
+    /// Every rule's outcome for the base, in document order.
+    pub rules: Vec<crate::patch::evaluate::RuleReport>,
+    /// The companions the matched rules demand, in apply order.
+    pub matched_companions: Vec<PackageRef>,
+    /// The base identities that carry no version annotation (§ 7.14 `unannotated[]`).
+    pub unannotated: Vec<PackageRef>,
+    /// As [`PatchTestComposition::entries`].
+    pub entries: Vec<Entry>,
+    /// As [`PatchTestComposition::patch_start`].
+    pub patch_start: usize,
+    /// As [`PatchTestComposition::provenance`].
+    pub provenance: Vec<PatchProvenance>,
+}
+
+impl PackageManager {
+    /// Composes a local rule document onto `base` under the folded facts overlaid with `fact_overlay`
+    /// (`ocx patch test --rules FILE --fact k=v`, § 7.14). Nothing is written to a registry or to the CAS: the
+    /// rule set rides the manager in memory.
+    ///
+    /// `published` is the rule document in published form (`rule_set::publish` output). The caller materialised
+    /// any companion the rules name into this scratch store, as for `--descriptor`.
+    ///
+    /// # Errors
+    ///
+    /// A document that does not read, a `strict` rule that cannot be evaluated, or a companion failure.
+    pub async fn compose_rules_test(
+        &self,
+        base: &Arc<InstallInfo>,
+        published: &[u8],
+        fact_overlay: std::collections::BTreeMap<String, String>,
+        self_view: bool,
+        env_overrides: Vec<Entry>,
+        platform: &ocx_oci::Platform,
+    ) -> Result<RulesTestComposition, PackageErrorKind> {
+        use crate::patch::evaluate::{Detail, LoadedRuleSet, ScriptPolicy};
+        use crate::patch::rule_set::{SUPPORTED_API, read_published};
+
+        let rule_set =
+            read_published(published, SUPPORTED_API).map_err(|error| PackageErrorKind::Internal(error.into()))?;
+        let loaded = LoadedRuleSet {
+            source: "--rules".to_owned(),
+            digest: ocx_oci::Algorithm::Sha256.hash(published),
+            rule_set: Arc::new(rule_set),
+        };
+        let mut v2 = match self.patch_v2() {
+            Some(v2) => v2.clone(),
+            None => super::patch_discovery::PatchV2::new(
+                ocx_config::patch::PatchWorldDecision {
+                    world: ocx_config::patch::PatchWorld::V2,
+                    decided_by: "--rules".to_owned(),
+                    ignored: Vec::new(),
+                },
+                Vec::new(),
+                std::collections::BTreeMap::new(),
+                super::document_trust::TrustInputs::from_local_config(ocx_config::Config::default()),
+                |_| false,
+            ),
+        };
+        v2.decision.world = ocx_config::patch::PatchWorld::V2;
+        Arc::make_mut(&mut v2.facts).extend(fact_overlay);
+        v2.snapshot = None;
+        let v2 = v2.with_preloaded(vec![loaded.clone()]);
+        let scratch = self.clone().with_patch_v2(Some(v2.clone()));
+
+        // The rule table: the same evaluation compose runs, over the base alone.
+        let pinned = base.identifier();
+        let identity = pinned.as_identifier().without_specifiers();
+        let subjects = scratch
+            .package_subjects_for_test(&v2, pinned, std::slice::from_ref(&identity))
+            .await;
+        let unannotated = match subjects.first().map(|subject| &subject.annotations) {
+            Some(ocx_script::matching::AnnotationView::Readable(keys))
+                if !keys.contains_key(ocx_oci::annotations::VERSION) =>
+            {
+                vec![identity.clone()]
+            }
+            _ => Vec::new(),
+        };
+        let sets = Arc::new(vec![loaded]);
+        let (demands, rules) = scratch
+            .evaluate_v2(&v2, sets, subjects, ScriptPolicy::Run, Detail::Reports)
+            .await;
+        let matched_companions = demands.into_iter().map(|demand| demand.companion).collect();
+
+        let (entries, patch_start, provenance) = scratch
+            .resolve_env_with_patch_boundary(
+                std::slice::from_ref(base),
+                self_view,
+                crate::EnvScope::Package { env: env_overrides },
+                platform,
+            )
+            .await
+            .map_err(unwrap_resolve_env_error)?;
+        Ok(RulesTestComposition {
+            rules,
+            matched_companions,
+            unannotated,
+            entries,
+            patch_start,
+            provenance,
+        })
+    }
+}
+
 // ── Free helpers ───────────────────────────────────────────────────────────────
 
 /// Synthesize the minimal single-layer OCI image manifest for a local
@@ -294,14 +401,14 @@ fn synthesize_descriptor_manifest(descriptor_bytes: &[u8]) -> (Vec<u8>, ocx_oci:
     let manifest_json = serde_json::json!({
         "schemaVersion": 2,
         "mediaType": "application/vnd.oci.image.manifest.v1+json",
-        "artifactType": crate::patch::PATCH_MANIFEST_ARTIFACT_TYPE,
+        "artifactType": ocx_oci::media_type::PATCH_MANIFEST_ARTIFACT_TYPE,
         "config": {
             "mediaType": "application/vnd.oci.empty.v1+json",
             "digest": "sha256:44136fa355ba77b9ad7b35f2cca4bb730ad02e2e8dc7f2af7a1b3e7c0ef5c6a7",
             "size": 2
         },
         "layers": [{
-            "mediaType": crate::patch::PATCH_DESCRIPTOR_LAYER_MEDIA_TYPE,
+            "mediaType": ocx_oci::media_type::PATCH_DESCRIPTOR_LAYER_MEDIA_TYPE,
             "digest": layer_digest.to_string(),
             "size": descriptor_bytes.len()
         }]
@@ -314,7 +421,7 @@ fn synthesize_descriptor_manifest(descriptor_bytes: &[u8]) -> (Vec<u8>, ocx_oci:
 
 /// Unwrap the patch-relevant `PackageErrorKind` from a `resolve_env` failure.
 ///
-/// `resolve_env` returns `crate::Error`; the C7 fail-closed path wraps a
+/// `resolve_env` returns `crate::Error`; the fail-closed path wraps a
 /// `PackageErrorKind::RequiredCompanionFailed` in a single-entry `ResolveFailed`
 /// batch (`From<PackageErrorKind> for crate::Error`). Surface that inner kind
 /// directly so a maintainer sees `RequiredCompanionFailed` rather than the
@@ -642,7 +749,7 @@ mod tests {
         }
     }
 
-    // ── Target 4b: path-prefixed patch registry (github issue #286 / B1) ──────────
+    // ── Target 4b: path-prefixed patch registry (github issue #286) ──────────
 
     /// A path-prefixed patch registry: a host authority followed by a `/`-separated
     /// path component, e.g. `registry.corp.example/ocx-patches`. Pins the CAS key
@@ -847,7 +954,7 @@ mod tests {
     ///
     /// The companion is never installed (no tag-lock, no package dir), so the
     /// seeded global descriptor's required companion cannot resolve and the
-    /// composition must surface `RequiredCompanionFailed` (C7).
+    /// composition must surface `RequiredCompanionFailed`.
     ///
     /// FAILS against the stub body (which returns `Ok` with empty `entries`).
     #[tokio::test(flavor = "multi_thread")]
@@ -880,5 +987,75 @@ mod tests {
             matches!(result, Err(PackageErrorKind::RequiredCompanionFailed { .. })),
             "an unresolvable required companion must fail closed with RequiredCompanionFailed; got: {result:?}"
         );
+    }
+}
+
+/// `ocx patch test --rules FILE --fact k=v` (`adr_patch_config_v2.md` § 7.14).
+#[cfg(test)]
+mod rules_test_tests {
+    use tempfile::TempDir;
+
+    use super::super::patch_discovery::v2_fixtures::{base, companion, manager, platform};
+    use crate::patch::evaluate::RuleOutcome;
+
+    fn rules(companion: &ocx_oci::PackageRef) -> Vec<u8> {
+        format!(
+            "api = 1\n[[rule]]\nname = \"by-site\"\npackages = [\"{companion}\"]\n\
+             [[rule.when]]\non = \"fact:site\"\nmatch = \"literal\"\nvalues = \"muc\"\n"
+        )
+        .into_bytes()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn patch_test_rules_and_facts_overlay() {
+        let dir = TempDir::new().unwrap();
+        let manager = manager(&dir);
+        let companion = companion(&manager, "ca-bundle", "CA_BUNDLE", "/etc/ca.crt");
+        let base = base(&manager, "temurin", Some(&[]));
+        let overlay = |site: &str| std::collections::BTreeMap::from([("site".to_owned(), site.to_owned())]);
+
+        let muc = manager
+            .compose_rules_test(
+                &base,
+                &rules(&companion),
+                overlay("muc"),
+                false,
+                Vec::new(),
+                &platform(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(muc.rules.len(), 1);
+        assert_eq!(muc.rules[0].outcome, RuleOutcome::Matched { reason: None });
+        assert_eq!(muc.matched_companions, std::slice::from_ref(&companion));
+        assert!(
+            muc.entries.iter().any(|entry| entry.key == "CA_BUNDLE"),
+            "{:?}",
+            muc.entries
+        );
+        assert_eq!(muc.unannotated.len(), 1, "the base carries no version annotation");
+
+        let lab = manager
+            .compose_rules_test(
+                &base,
+                &rules(&companion),
+                overlay("lab"),
+                false,
+                Vec::new(),
+                &platform(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            matches!(lab.rules[0].outcome, RuleOutcome::NotMatched { .. }),
+            "{:?}",
+            lab.rules
+        );
+        assert!(lab.matched_companions.is_empty());
+        assert!(!lab.entries.iter().any(|entry| entry.key == "CA_BUNDLE"));
+
+        // The preview writes no rule-set pin and keeps no state on the manager.
+        assert!(!manager.file_structure().patch_rule_set_pins_root().exists());
+        assert!(manager.patch_v2().is_none());
     }
 }

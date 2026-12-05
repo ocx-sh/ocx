@@ -33,6 +33,8 @@ pub struct ConfigInputs<'a> {
     pub cwd: Option<&'a Path>,
     /// The received `OCX_CONFIG` value from a parent's exec state, loaded in the `OCX_CONFIG` slot.
     pub received_config_list: Option<&'a std::ffi::OsStr>,
+    /// The gate every stored chain document passes before it applies; no default, so each caller states one.
+    pub requires_gate: &'a dyn crate::document::RequiresGate,
 }
 
 /// Result of [`ConfigLoader::load_with_local_view`]: the fully merged config and its views.
@@ -60,9 +62,20 @@ pub struct LoadedConfig {
     /// What the managed snapshot actually contributed to `merged`, the `required` gate's input.
     pub managed_snapshot_state: crate::managed::ManagedSnapshotState,
 
+    /// The stored `config.v2` chain that supplied the managed tier, with each layer's origin for `config why`;
+    /// `None` when no usable chain applied.
+    pub chain: Option<crate::chain_state::LoadedChain>,
+    /// Why a stored chain did not apply, read by the fallback warning, the `required` gate and `config why`.
+    pub chain_unusable: Option<crate::chain_state::ChainUnusable>,
+
     /// Every `config.toml` path this pass could have read, in fold order, absent ones included,
     /// since a tier file appearing is a change the per-prompt watch set must see.
     pub config_tier_paths: Vec<PathBuf>,
+
+    /// Raw TOML of the compiled-in default and each discovered tier, lowest precedence first.
+    pub base_tier_sources: Vec<TierSource>,
+    /// Raw TOML of each `OCX_CONFIG` entry, then `--config`, lowest precedence first.
+    pub overlay_tier_sources: Vec<TierSource>,
 
     /// The tier whose `extra_ca_certs` / `extra_ca_certs_pem` survived into `merged`, recorded per
     /// fold, never inferred from the value, so a refusal names the file that set it.
@@ -70,6 +83,180 @@ pub struct LoadedConfig {
     /// The same record for `local_only` — identical to
     /// [`Self::extra_ca_certs_tier`] unless the managed payload set a key.
     pub extra_ca_certs_tier_local: Option<crate::ConfigTier>,
+}
+
+/// One tier's own TOML table and the name `ocx config why` reports it under.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TierSource {
+    pub from: String,
+    pub raw: toml::Table,
+}
+
+/// Files merged lowest first, with what the fold needs beside the merge.
+#[derive(Debug)]
+struct MergedFiles {
+    config: Config,
+    /// Each file's own table, parallel to the paths.
+    raw: Vec<toml::Table>,
+    /// The last tier in the list that set the extra-CA pair.
+    extra_ca_certs_tier: Option<crate::ConfigTier>,
+    /// Each file's own `[facts]`, parallel to the paths: facts fold by tier, not by merge order.
+    facts: Vec<Option<crate::facts::Facts>>,
+}
+
+/// What the managed-tier slot contributed.
+struct ManagedFold {
+    merged: Config,
+    snapshot: Option<crate::managed::ManagedConfigSnapshot>,
+    resolved: Option<crate::managed::ResolvedManagedConfig>,
+    state: crate::managed::ManagedSnapshotState,
+    extra_ca_certs_tier: Option<crate::ConfigTier>,
+    chain: Option<crate::chain_state::LoadedChain>,
+    chain_unusable: Option<crate::chain_state::ChainUnusable>,
+    /// The applied chain's `[facts]` in load order, below every host-local tier.
+    layer_facts: Vec<crate::facts::Facts>,
+}
+
+/// A stored chain folded onto the accumulator.
+struct AppliedChain {
+    merged: Config,
+    extra_ca_certs_tier: Option<crate::ConfigTier>,
+    layer_facts: Vec<crate::facts::Facts>,
+    chain: crate::chain_state::LoadedChain,
+}
+
+/// Why a stored chain did not apply: a reason to fall back, or an error no fallback may hide.
+enum ChainFailure {
+    Unusable(crate::chain_state::ChainUnusable),
+    Mirror(MirrorRefusal),
+    Hard(Error),
+}
+
+impl From<crate::chain_state::ChainUnusable> for ChainFailure {
+    fn from(unusable: crate::chain_state::ChainUnusable) -> Self {
+        Self::Unusable(unusable)
+    }
+}
+
+/// A chain layer's `[mirrors]` entry that the host's transport checks refuse.
+#[derive(Debug)]
+pub struct MirrorRefusal {
+    /// The layer that wrote the entry.
+    pub reference: String,
+    /// The upstream host key of the entry.
+    pub key: String,
+    /// The refusal the transport check gave.
+    pub error: crate::mirror::MirrorConfigError,
+}
+
+impl MirrorRefusal {
+    fn into_unusable(self) -> crate::chain_state::ChainUnusable {
+        crate::chain_state::ChainUnusable::MirrorRefused {
+            detail: ocx_util::error::render_chain(&self.error),
+            reference: self.reference,
+            key: self.key,
+        }
+    }
+}
+
+/// The first chain layer whose `[mirrors]` entry the host's transport checks refuse once the chain is folded under
+/// `overlay` and the env tier. `None` when the fold passes, or when the failure is not a layer's own entry (an
+/// env entry or a host-local one is not the chain's fault and surfaces where it always did).
+///
+/// The one check both the loader and a refresh run, so a refresh never commits a chain the next load would refuse.
+fn mirror_refusal(folded: &Config, overlay: &Config, layers: &[(&str, &Config)]) -> Option<MirrorRefusal> {
+    use crate::mirror::MirrorConfigError as E;
+
+    let received = crate::exec_state::received::policy();
+    // The env tier: the ambient variable, else what the parent ocx handed down.
+    let env_mirrors = ocx_env::OCX_MIRRORS
+        .get()
+        .or_else(|| received.and_then(|policy| policy.mirrors.clone()));
+    let env_insecure = ocx_env::OCX_INSECURE_REGISTRIES
+        .get()
+        .or_else(|| received.and_then(|policy| policy.insecure_registries.clone()));
+    let env_entries = crate::mirror::parse_env_mirrors(env_mirrors.as_deref()).ok()?;
+    let mut probe = folded.clone();
+    probe.merge(overlay.clone());
+    let hosts = crate::insecure::insecure_hosts(&probe, &crate::insecure::parse_host_list(env_insecure.as_deref()));
+    let error = crate::mirror::resolve_mirror_map(&probe, env_entries, &hosts).err()?;
+    let key = match &error {
+        E::InvalidEntry { upstream, .. }
+        | E::EmptyEntry { upstream }
+        | E::InvalidShape { upstream, .. }
+        | E::NonStringRoleValue { upstream, .. }
+        | E::PlainHttpMirrorNotAllowed { upstream, .. } => upstream.clone(),
+        _ => return None,
+    };
+    let (reference, _) = layers.iter().rev().find(|(_, config)| {
+        config
+            .mirrors
+            .as_ref()
+            .is_some_and(|mirrors| mirrors.contains_key(&key))
+    })?;
+    Some(MirrorRefusal {
+        reference: (*reference).to_owned(),
+        key,
+        error,
+    })
+}
+
+/// Why a load would refuse a candidate chain (ADR § 7.9: a refresh keeps the previous chain rather than commit one
+/// that cannot load).
+#[derive(Debug)]
+pub enum CandidateRefusal {
+    /// A layer's `[mirrors]` entry the host's transport checks refuse.
+    Mirror(MirrorRefusal),
+    /// Any other reason the load would not apply the chain, as the layer it names and the reason.
+    Unusable {
+        /// The layer the reason names; the seed when it names none.
+        reference: String,
+        /// The load's own wording.
+        reason: String,
+    },
+}
+
+/// Folds a candidate chain onto the host-local tiers the way a load would and reports the first refusal the load
+/// would raise, whatever its kind.
+pub fn candidate_refusal(
+    candidate: &crate::chain_state::StoredChain,
+    resolved: &crate::managed::ResolvedManagedConfig,
+    local_only: &Config,
+    gate: &dyn crate::document::RequiresGate,
+) -> Option<CandidateRefusal> {
+    use crate::chain_state::ChainUnusable;
+
+    let paths = crate::chain_state::ChainPaths::for_home(Path::new(""));
+    let failure = ConfigLoader::apply_chain(
+        candidate,
+        &paths,
+        resolved,
+        local_only.clone(),
+        local_only,
+        &Config::default(),
+        gate,
+        true,
+    )
+    .err()?;
+    Some(match failure {
+        ChainFailure::Mirror(refusal) => CandidateRefusal::Mirror(refusal),
+        ChainFailure::Unusable(unusable) => {
+            let reference = match &unusable {
+                ChainUnusable::RequiresUnmet { reference, .. }
+                | ChainUnusable::SignatureRequired { reference }
+                | ChainUnusable::MirrorRefused { reference, .. } => reference.clone(),
+                _ => candidate.state.seed.clone(),
+            };
+            CandidateRefusal::Unusable {
+                reference,
+                reason: unusable.to_string(),
+            }
+        }
+        ChainFailure::Hard(error) => CandidateRefusal::Unusable {
+            reference: candidate.state.seed.clone(),
+            reason: error.to_string(),
+        },
+    })
 }
 
 /// Stateless namespace for the discovery and loading pipeline.
@@ -124,6 +311,7 @@ impl ConfigLoader {
         } else {
             Self::discover_paths().await?
         };
+        let env_config_len = env_config_files.len();
         let mut explicit_paths: Vec<PathBuf> = env_config_files;
         if let Some(explicit) = inputs.explicit_path {
             explicit_paths.push(explicit.to_path_buf());
@@ -131,8 +319,9 @@ impl ConfigLoader {
 
         // Under `OCX_NO_CONFIG` the recorded extra-CA tier is `System` exactly when the filter keeps
         // the pair, so it needs no reset.
-        let (mut discovered_config, discovered_extra_ca_tier) =
-            Self::load_and_merge_recording(&discovered, ConfigSource::Discovered).await?;
+        let discovered_files = Self::load_and_merge_recording(&discovered, ConfigSource::Discovered).await?;
+        let discovered_extra_ca_tier = discovered_files.extra_ca_certs_tier;
+        let mut discovered_config = discovered_files.config;
         if no_config {
             Self::retain_system_locked_sections(&mut discovered_config);
         }
@@ -140,25 +329,55 @@ impl ConfigLoader {
         let mut base = Self::builtin_defaults();
         base.merge(discovered_config);
         // The explicit overlay merges on top of the managed fold, never under it.
-        let (overlay, overlay_extra_ca_tier) =
-            Self::load_and_merge_recording(&explicit_paths, ConfigSource::Config).await?;
+        let overlay_files = Self::load_and_merge_recording(&explicit_paths, ConfigSource::Config).await?;
+        let overlay_extra_ca_tier = overlay_files.extra_ca_certs_tier;
+        let overlay = overlay_files.config;
         // The overlay folds from an empty accumulator, so the lock is checked here, against `base`.
         let overlay_extra_ca_tier = overlay_extra_ca_tier
             .filter(|_| !Self::system_lock_drops_extra_ca(&base, &overlay, crate::ConfigTier::Explicit));
         let extra_ca_certs_tier_local = overlay_extra_ca_tier.or(discovered_extra_ca_tier);
 
+        // Facts fold by tier, not by merge order: config layers sit below every host-local tier.
+        let mut local_facts: Vec<(crate::facts::Tier, crate::facts::Facts)> = Vec::new();
+        for (path, facts) in discovered.iter().zip(discovered_files.facts) {
+            let tier = match Self::tier_for_path(path) {
+                crate::ConfigTier::System => crate::facts::Tier::System,
+                crate::ConfigTier::User => crate::facts::Tier::User,
+                _ => crate::facts::Tier::OcxHome,
+            };
+            local_facts.extend(facts.map(|facts| (tier, facts)));
+        }
+        for (index, facts) in overlay_files.facts.into_iter().enumerate() {
+            let tier = if index < env_config_len {
+                crate::facts::Tier::OcxConfig
+            } else {
+                crate::facts::Tier::ExplicitConfig
+            };
+            local_facts.extend(facts.map(|facts| (tier, facts)));
+        }
+
         let mut local_only = base.clone();
         local_only.merge(overlay.clone());
+        // Silent: the full fold below sees the same local entries and warns once.
+        Self::fold_facts(&mut local_only, &[], &local_facts, false);
 
         // Resolved from `local_only`, so an overlay-only `[managed].source` still folds its payload.
-        let (
-            mut merged,
-            managed_config_snapshot,
-            resolved_managed_config,
-            managed_snapshot_state,
-            managed_extra_ca_tier,
-        ) = Self::fold_managed_tier(base.clone(), &local_only, tolerate_retired_snapshot).await?;
+        let managed = Self::fold_managed_slot(
+            base.clone(),
+            &local_only,
+            &overlay,
+            inputs.requires_gate,
+            tolerate_retired_snapshot,
+        )
+        .await?;
+        let managed_extra_ca_tier = managed.extra_ca_certs_tier;
+        let mut merged = managed.merged;
         merged.merge(overlay.clone());
+        let layer_facts: Vec<&crate::facts::Facts> = managed.layer_facts.iter().collect();
+        Self::fold_facts(&mut merged, &layer_facts, &local_facts, true);
+        if let Some(patches) = merged.patches.as_ref() {
+            patches.check_sources()?;
+        }
         merged.validate_sigstore_tables()?;
         let extra_ca_certs_tier = overlay_extra_ca_tier
             .or(managed_extra_ca_tier)
@@ -179,15 +398,44 @@ impl ConfigLoader {
             }
         }
 
+        let mut base_tier_sources = vec![TierSource {
+            from: "compiled-in default".to_owned(),
+            raw: Self::builtin_defaults_raw(),
+        }];
+        for (path, raw) in discovered.iter().zip(discovered_files.raw) {
+            base_tier_sources.push(TierSource {
+                from: Self::tier_for_path(path).to_string(),
+                raw,
+            });
+        }
+        let overlay_tier_sources = overlay_files
+            .raw
+            .into_iter()
+            .enumerate()
+            .map(|(index, raw)| TierSource {
+                from: if index < env_config_len {
+                    "OCX_CONFIG"
+                } else {
+                    "--config"
+                }
+                .to_owned(),
+                raw,
+            })
+            .collect();
+
         Ok(LoadedConfig {
             merged,
             local_only,
             base,
             overlay,
-            managed_config_snapshot,
-            resolved_managed_config,
-            managed_snapshot_state,
+            managed_config_snapshot: managed.snapshot,
+            resolved_managed_config: managed.resolved,
+            managed_snapshot_state: managed.state,
+            chain: managed.chain,
+            chain_unusable: managed.chain_unusable,
             config_tier_paths,
+            base_tier_sources,
+            overlay_tier_sources,
             extra_ca_certs_tier,
             extra_ca_certs_tier_local,
         })
@@ -229,6 +477,16 @@ impl ConfigLoader {
             });
         }
         Ok(entries)
+    }
+
+    /// The compiled-in tier as TOML, for `ocx config why`.
+    fn builtin_defaults_raw() -> toml::Table {
+        let entry = toml::Table::from_iter([(
+            "index".to_owned(),
+            toml::Value::String(crate::index::DEFAULT_INDEX_BASE_URL.to_owned()),
+        )]);
+        let registries = toml::Table::from_iter([(ocx_oci::OCX_SH_REGISTRY.to_owned(), toml::Value::Table(entry))]);
+        toml::Table::from_iter([("registries".to_owned(), toml::Value::Table(registries))])
     }
 
     /// The compiled-in base tier: routes `ocx.sh` through
@@ -287,6 +545,379 @@ impl ConfigLoader {
         Some(crate::managed_config::ManagedConfigPaths::for_ocx_home(&ocx_home).snapshot_file())
     }
 
+    /// Folds `[facts]` by tier into `config` (ADR § 7.2.2): config layers lowest, host-local tiers above,
+    /// the system tier locked. Each dropped entry is one warning.
+    fn fold_facts(
+        config: &mut Config,
+        layers: &[&crate::facts::Facts],
+        local: &[(crate::facts::Tier, crate::facts::Facts)],
+        warn: bool,
+    ) {
+        use crate::facts::FactWarning;
+
+        let tiers: Vec<(crate::facts::Tier, &crate::facts::Facts)> =
+            local.iter().map(|(tier, facts)| (*tier, facts)).collect();
+        let (folded, warnings) = crate::facts::fold(layers, &tiers);
+        for warning in warnings.into_iter().filter(|_| warn) {
+            match warning {
+                FactWarning::InvalidName { name } => log::warn!(
+                    "[facts] name `{}` is invalid (lowercase letters, digits and `_`, starting with a letter, at most 64 bytes); ignored",
+                    crate::terminal::escape_for_terminal(&name)
+                ),
+                FactWarning::ValueTooLong { name } => log::warn!(
+                    "[facts] value of `{}` is over {} bytes; ignored",
+                    crate::terminal::escape_for_terminal(&name),
+                    crate::facts::Facts::MAX_VALUE_BYTES
+                ),
+                FactWarning::TooManyKeys { limit } => {
+                    log::warn!("[facts] names more than {limit} keys; the rest are ignored");
+                }
+            }
+        }
+        config.facts = (!folded.0.is_empty()).then_some(folded);
+    }
+
+    /// The managed-tier slot (ADR § 7.8.4, § 9.4 "Load decision"): a usable stored chain applies; otherwise the
+    /// seed's legacy snapshot applies when it matches; otherwise there is no managed tier. Zero network.
+    async fn fold_managed_slot(
+        accumulator: Config,
+        local_only: &Config,
+        overlay: &Config,
+        gate: &dyn crate::document::RequiresGate,
+        tolerate_retired_snapshot: bool,
+    ) -> Result<ManagedFold> {
+        use crate::chain_state::{ChainPaths, ChainUnusable, read_chain};
+
+        let env_override = if Self::no_config() {
+            None
+        } else {
+            Self::managed_override()
+        };
+        let resolved = crate::managed::resolve_managed_target(local_only, env_override.as_deref())
+            .ok()
+            .flatten();
+        let home = if Self::no_config() {
+            None
+        } else {
+            crate::home::default_ocx_root()
+        };
+        let mut chain_unusable = None;
+        if let (Some(resolved), Some(home)) = (resolved.as_ref(), home) {
+            let paths = ChainPaths::for_home(&home);
+            let read_paths = paths.clone();
+            let stored = tokio::task::spawn_blocking(move || read_chain(&read_paths))
+                .await
+                .unwrap_or(Err(ChainUnusable::PointerUnreadable));
+            match stored {
+                Ok(None) => {}
+                Err(unusable) => chain_unusable = Some(unusable),
+                Ok(Some(stored)) => {
+                    match Self::apply_chain(
+                        &stored,
+                        &paths,
+                        resolved,
+                        accumulator.clone(),
+                        local_only,
+                        overlay,
+                        gate,
+                        tolerate_retired_snapshot,
+                    ) {
+                        Ok(applied) => {
+                            return Ok(ManagedFold {
+                                merged: applied.merged,
+                                snapshot: None,
+                                resolved: Some(resolved.clone()),
+                                state: crate::managed::ManagedSnapshotState::Applied,
+                                extra_ca_certs_tier: applied.extra_ca_certs_tier,
+                                chain: Some(applied.chain),
+                                chain_unusable: None,
+                                layer_facts: applied.layer_facts,
+                            });
+                        }
+                        Err(ChainFailure::Hard(error)) => return Err(error),
+                        Err(ChainFailure::Unusable(unusable)) => chain_unusable = Some(unusable),
+                        Err(ChainFailure::Mirror(refusal)) => chain_unusable = Some(refusal.into_unusable()),
+                    }
+                }
+            }
+        }
+        let (merged, snapshot, resolved, state, extra_ca_certs_tier) =
+            Self::fold_managed_tier(accumulator, local_only, tolerate_retired_snapshot).await?;
+        // A required tier with nothing stored (deleted pointer or snapshot, newer pointer format) is not "no tier".
+        if chain_unusable.is_none()
+            && state != crate::managed::ManagedSnapshotState::Applied
+            && resolved.as_ref().is_some_and(|resolved| resolved.required)
+        {
+            chain_unusable = Some(ChainUnusable::StateAbsent);
+        }
+        // `config update` is the remedy the warning names, so it does not warn about itself.
+        if let Some(unusable) = chain_unusable.as_ref()
+            && !tolerate_retired_snapshot
+        {
+            Self::warn_chain_unusable(unusable, state == crate::managed::ManagedSnapshotState::Applied);
+        }
+        Ok(ManagedFold {
+            merged,
+            snapshot,
+            resolved,
+            state,
+            extra_ca_certs_tier,
+            chain: None,
+            chain_unusable,
+            layer_facts: Vec::new(),
+        })
+    }
+
+    /// The fallback is never silent, except a changed seed: that is a reseed, not damage.
+    fn warn_chain_unusable(unusable: &crate::chain_state::ChainUnusable, legacy_applies: bool) {
+        use crate::chain_state::ChainUnusable;
+
+        let fallback = if legacy_applies {
+            "using the legacy configuration"
+        } else {
+            "no managed configuration applies"
+        };
+        match unusable {
+            ChainUnusable::SeedMismatch => {
+                log::debug!("the stored configuration chain belongs to another seed; ignored")
+            }
+            ChainUnusable::RequiresUnmet { reference, refusal } => log::warn!(
+                "configuration chain needs a newer ocx ({}: {refusal}); {fallback}",
+                crate::terminal::escape_for_terminal(reference)
+            ),
+            ChainUnusable::SignatureRequired { reference } => log::warn!(
+                "config layer {} is not verified and signatures are required; run 'ocx config update'; {fallback}",
+                crate::terminal::escape_for_terminal(reference)
+            ),
+            ChainUnusable::MirrorRefused { .. } => {
+                log::warn!("{unusable}; run 'ocx config update' to fetch a corrected chain; {fallback}")
+            }
+            other => log::warn!(
+                "the stored configuration chain is not usable ({other}); run 'ocx config update'; {fallback}"
+            ),
+        }
+    }
+
+    /// Applies a stored chain onto `accumulator`, or says why it does not apply (ADR § 7.8.4). Pure on the bytes
+    /// it is given: no network, no lock, nothing is verified here (§ 7.11.5).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the stored chain, its paths, the resolved seed, three config tiers, the requires gate and the retired-snapshot flag"
+    )]
+    fn apply_chain(
+        stored: &crate::chain_state::StoredChain,
+        paths: &crate::chain_state::ChainPaths,
+        resolved: &crate::managed::ResolvedManagedConfig,
+        accumulator: Config,
+        local_only: &Config,
+        overlay: &Config,
+        gate: &dyn crate::document::RequiresGate,
+        tolerate_retired_snapshot: bool,
+    ) -> std::result::Result<AppliedChain, ChainFailure> {
+        use crate::chain_state::{ChainUnusable, LoadedChain, LoadedLayer};
+        use crate::document::{DocumentOrigin, document_of, header_of, read_table};
+        use crate::trust_filter::{LayerRole, filter_trust_class, signature_required};
+
+        let state = &stored.state;
+        let seed_matches =
+            ocx_oci::OciIdentifier::parse_target(&state.seed, ocx_oci::DEFAULT_REGISTRY).is_ok_and(|seed| {
+                seed.without_specifiers() == resolved.source.without_specifiers()
+                    && resolved
+                        .source
+                        .digest()
+                        .is_none_or(|pin| state.seed_digest.as_ref() == Some(&pin))
+            });
+        if !seed_matches {
+            return Err(ChainUnusable::SeedMismatch.into());
+        }
+        let layer_count = state.config_layers.len();
+        // Layers first, the seed document (moved, directly seeded host) last: the order `read_chain` returns.
+        if stored.documents.len() < layer_count {
+            return Err(ChainUnusable::PointerUnreadable.into());
+        }
+
+        // Each document is parsed to a table once; the gate reads its header by that raw pre-pass, so a requirement
+        // key this binary does not know still shows.
+        let mut tables = Vec::with_capacity(stored.documents.len());
+        for (index, (digest, bytes)) in stored.documents.iter().enumerate() {
+            let reference = state
+                .config_layers
+                .get(index)
+                .map_or_else(|| state.seed.clone(), |layer| layer.reference.clone());
+            let unreadable = || ChainUnusable::DocumentUnreadable {
+                config_digest: digest.clone(),
+            };
+            let table = read_table(bytes).map_err(|_| unreadable())?;
+            let header = header_of(&table, DocumentOrigin::Chain).map_err(|_| unreadable())?;
+            if let Some(requires) = header.requires.as_ref() {
+                gate.check(requires)
+                    .map_err(|refusal| ChainUnusable::RequiresUnmet { reference, refusal })?;
+            }
+            tables.push(table);
+        }
+
+        let mut documents = Vec::with_capacity(layer_count);
+        let mut tables = tables.into_iter();
+        for (layer, (digest, _)) in state.config_layers.iter().zip(&stored.documents) {
+            let unreadable = || ChainUnusable::DocumentUnreadable {
+                config_digest: digest.clone(),
+            };
+            let table = tables.next().ok_or_else(unreadable)?;
+            if Self::table_declares_retired_trust_sigstore(&table) {
+                if !tolerate_retired_snapshot {
+                    return Err(ChainFailure::Hard(Error::TrustSigstoreRetired {
+                        path: paths.document(digest),
+                    }));
+                }
+                log::warn!(
+                    "config layer {} declares the retired `[trust.sigstore]` table, which is ignored; run `ocx config update` after republishing it",
+                    crate::terminal::escape_for_terminal(&layer.reference)
+                );
+            }
+            let mut document = document_of(table, DocumentOrigin::Chain).map_err(|_| unreadable())?;
+            let raw = std::mem::take(&mut document.raw);
+            let source = ocx_oci::OciIdentifier::parse_target(&layer.reference, ocx_oci::DEFAULT_REGISTRY)
+                .map_err(|_| unreadable())?;
+            documents.push((layer, source, document, raw));
+        }
+
+        // A layer without `verified_by` is not used where signatures are required (§ 7.11.5): one setting, one field.
+        // Only a document that names the layer directly can raise the requirement for it (§ 7.11.2), as at refresh.
+        // Built only when a layer lacks `verified_by`: a fully verified chain pays for neither map nor seed parse.
+        if documents.iter().any(|(layer, ..)| layer.verified_by.is_none()) {
+            // The loop above left the seed document's table (index `layer_count`) in `tables`: reuse it, no second parse.
+            let seed_document = state
+                .moved
+                .then(|| tables.next())
+                .flatten()
+                .and_then(|table| document_of(table, DocumentOrigin::Chain).ok());
+            // Which later documents name each repository, parsed once: a hostile chain would otherwise reparse every
+            // `extends` entry once per unverified layer.
+            let mut naming: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+            for (position, (_, _, document, _)) in documents.iter().enumerate() {
+                for repository in document
+                    .header
+                    .extends
+                    .iter()
+                    .filter_map(|entry| Self::entry_repository(entry))
+                {
+                    let positions = naming.entry(repository).or_default();
+                    if positions.last() != Some(&position) {
+                        positions.push(position);
+                    }
+                }
+            }
+            for (index, (layer, source, _, _)) in documents.iter().enumerate() {
+                if layer.verified_by.is_some() {
+                    continue;
+                }
+                let mut namers: Vec<&Config> = naming
+                    .get(&Self::repository_name(source))
+                    .into_iter()
+                    .flatten()
+                    .filter(|&&position| position > index)
+                    .map(|&position| &documents[position].2.config)
+                    .collect();
+                if index + 1 == layer_count {
+                    namers.extend(seed_document.as_ref().map(|document| &document.config));
+                }
+                if signature_required(source.registry(), local_only, &namers) {
+                    return Err(ChainUnusable::SignatureRequired {
+                        reference: layer.reference.clone(),
+                    }
+                    .into());
+                }
+            }
+        }
+
+        let mut accumulator = accumulator;
+        let mut lower = local_only.clone();
+        let mut extra_ca_certs_tier = None;
+        let mut layer_facts = Vec::with_capacity(layer_count);
+        let mut layers = Vec::with_capacity(layer_count);
+        for (index, (layer, source, document, raw)) in documents.into_iter().enumerate() {
+            let role = if index + 1 == layer_count {
+                LayerRole::Root
+            } else if layer.verified_by.is_some() {
+                LayerRole::VerifiedBase
+            } else {
+                LayerRole::UnverifiedBase
+            };
+            let (mut parsed, mut dropped) = filter_trust_class(document, role, &lower);
+            for key in &dropped {
+                log::warn!(
+                    "config layer {} is not verified, so it cannot vouch for other documents; its `{}` is not folded in, but requirements it declares for the documents it names still apply",
+                    crate::terminal::escape_for_terminal(&layer.reference),
+                    key.key
+                );
+            }
+            for registry in crate::trust_filter::floor_signatures_to_host_local(&mut parsed, local_only) {
+                log::warn!(
+                    "config layer {} sets `registries.{registry}.signatures` below the host-local setting; the host-local one stays",
+                    crate::terminal::escape_for_terminal(&layer.reference)
+                );
+                // Recorded, so `config why` reports the host-local value in effect, not this layer's.
+                dropped.push(crate::trust_filter::DroppedKey {
+                    key: format!("registries.{registry}.signatures"),
+                    reason: crate::trust_filter::DropReason::LoweredBelowHostLocal,
+                });
+            }
+            if let Some(telemetry) = parsed.telemetry.as_mut() {
+                telemetry.stamp_origin(format!("config layer {}", layer.reference));
+            }
+            // A document has no directory to anchor against.
+            if let Some(blobs) = parsed.blobs.as_ref()
+                && let Some(path) = blobs
+                    .dirs
+                    .iter()
+                    .flatten()
+                    .chain(blobs.cache_dir.as_ref())
+                    .find(|path| path.is_relative())
+            {
+                return Err(ChainFailure::Hard(Error::BlobPathRelative { path: path.clone() }));
+            }
+            parsed.update = None;
+            // `pinned_path`, not the seed's digest: a layer behind a tag keeps no pinned-only setting.
+            Self::guard_managed_sigstore_trust(&mut parsed, &source, layer.pinned_path);
+            Self::guard_managed_index_signing(&mut parsed, local_only, &source, layer.pinned_path);
+            Self::guard_managed_shell_consent(&mut parsed, &source, layer.pinned_path);
+            Self::stamp_shell_tier(&mut parsed, crate::ConfigTier::Managed);
+            let patches = parsed.patches.get_or_insert_with(Default::default);
+            patches.tier = Some("managed".to_owned());
+            patches.v2_chain = true;
+            if Self::sets_extra_ca_certs(&parsed)
+                && !Self::system_lock_drops_extra_ca(&accumulator, &parsed, crate::ConfigTier::Managed)
+            {
+                extra_ca_certs_tier = Some(crate::ConfigTier::Managed);
+            }
+            layer_facts.push(parsed.facts.clone().unwrap_or_default());
+            lower.merge(parsed.clone());
+            accumulator.merge(parsed.clone());
+            layers.push(LoadedLayer {
+                entry: layer.clone(),
+                config: parsed,
+                raw,
+                dropped,
+            });
+        }
+        let named: Vec<(&str, &Config)> = layers
+            .iter()
+            .map(|layer| (layer.entry.reference.as_str(), &layer.config))
+            .collect();
+        if let Some(refused) = mirror_refusal(&accumulator, overlay, &named) {
+            return Err(ChainFailure::Mirror(refused));
+        }
+        Ok(AppliedChain {
+            merged: accumulator,
+            extra_ca_certs_tier,
+            layer_facts,
+            chain: LoadedChain {
+                state: state.clone(),
+                layers,
+            },
+        })
+    }
+
     /// Identity-gated, one-hop-stripped merge of the managed snapshot onto `accumulator`; zero
     /// network. Every absence is a silent no-op; the tuple feeds the [`LoadedConfig`] fields.
     async fn fold_managed_tier(
@@ -322,8 +953,24 @@ impl ConfigLoader {
         let Some(candidate) = Self::managed_snapshot_candidate() else {
             return Ok((accumulator, None, Some(resolved), ManagedSnapshotState::Unmatched, None));
         };
-        let Some(snapshot) = crate::managed_config::read_managed_config_snapshot_at(&candidate).await else {
-            return Ok((accumulator, None, Some(resolved), ManagedSnapshotState::Unmatched, None));
+        let snapshot = match crate::managed_config::read_managed_config_snapshot_checked(&candidate).await {
+            crate::managed_config::SnapshotRead::Usable(snapshot) => snapshot,
+            crate::managed_config::SnapshotRead::Absent => {
+                return Ok((accumulator, None, Some(resolved), ManagedSnapshotState::Unmatched, None));
+            }
+            crate::managed_config::SnapshotRead::Unusable => {
+                // `config update` is the remedy the warning names, so it does not warn about itself.
+                let message = format!(
+                    "the managed-config snapshot '{}' is not usable; run 'ocx config update'; no managed configuration applies",
+                    candidate.display()
+                );
+                if tolerate_retired_snapshot {
+                    log::debug!("{message}");
+                } else {
+                    log::warn!("{message}");
+                }
+                return Ok((accumulator, None, Some(resolved), ManagedSnapshotState::Unmatched, None));
+            }
         };
 
         // Never apply a snapshot fetched under another identity, even when not `required`.
@@ -398,10 +1045,18 @@ impl ConfigLoader {
 
         // Reached only if `strip_managed_update` could not re-serialize; a payload never sets `[update]`.
         parsed.update = None;
-        Self::guard_managed_sigstore_trust(&mut parsed, &resolved.source);
+        // The legacy payload's seed is the only edge: pinned exactly when the seed names a digest.
+        let pinned = resolved.source.digest().is_some();
+        Self::guard_managed_sigstore_trust(&mut parsed, &resolved.source, pinned);
         // `local_only`, not the accumulator: the overlay lands above the payload and can arm a registry too.
-        Self::guard_managed_index_signing(&mut parsed, local_only, &resolved.source);
-        Self::guard_managed_shell_consent(&mut parsed, &resolved.source);
+        Self::guard_managed_index_signing(&mut parsed, local_only, &resolved.source, pinned);
+        Self::guard_managed_shell_consent(&mut parsed, &resolved.source, pinned);
+        // A legacy payload never reads the second-generation keys, as 0.6.x does not (ADR § 7.2.2).
+        parsed.facts = None;
+        if let Some(patches) = parsed.patches.as_mut() {
+            patches.sources.clear();
+            patches.tier = Some("managed".to_owned());
+        }
         Self::stamp_shell_tier(&mut parsed, crate::ConfigTier::Managed);
         let extra_ca_certs_tier = (Self::sets_extra_ca_certs(&parsed)
             && !Self::system_lock_drops_extra_ca(&accumulator, &parsed, crate::ConfigTier::Managed))
@@ -423,12 +1078,26 @@ impl ConfigLoader {
     /// A raw-table check ahead of the typed parse: once the field is gone the parse would drop the
     /// table silently, and trust would widen to the public instance.
     pub fn declares_retired_trust_sigstore(text: &str) -> bool {
-        toml::from_str::<toml::Table>(text).is_ok_and(|table| {
-            table
-                .get("trust")
-                .and_then(toml::Value::as_table)
-                .is_some_and(|trust| trust.contains_key("sigstore"))
-        })
+        toml::from_str::<toml::Table>(text).is_ok_and(|table| Self::table_declares_retired_trust_sigstore(&table))
+    }
+
+    fn table_declares_retired_trust_sigstore(table: &toml::Table) -> bool {
+        table
+            .get("trust")
+            .and_then(toml::Value::as_table)
+            .is_some_and(|trust| trust.contains_key("sigstore"))
+    }
+
+    /// `registry/repository` of a layer's source, the key a document's `extends` entry is matched against.
+    fn repository_name(source: &ocx_oci::OciIdentifier) -> String {
+        format!("{}/{}", source.registry(), source.repository())
+    }
+
+    /// `registry/repository` of an `extends` entry with the default registry applied; `None` when it names none.
+    fn entry_repository(entry: &str) -> Option<String> {
+        ocx_oci::OciIdentifier::parse_target(entry, ocx_oci::DEFAULT_REGISTRY)
+            .ok()
+            .map(|identifier| Self::repository_name(&identifier))
     }
 
     /// Refuse a `[sigstore."<key>"]` table key, or a `[[trust.policy]]` signer's `sigstore` value, that is
@@ -500,7 +1169,7 @@ impl ConfigLoader {
     ///
     /// A path form names the publisher's disk, on a fleet machine absent or an unrelated local file
     /// read on every verification.
-    fn guard_managed_sigstore_trust(parsed: &mut Config, source: &ocx_oci::OciIdentifier) {
+    fn guard_managed_sigstore_trust(parsed: &mut Config, source: &ocx_oci::OciIdentifier, pinned: bool) {
         // `extra_ca_certs_pem` is honoured even unpinned: it bypasses no signature verification
         // (`adr_managed_config_tier.md`), and pinning it would break every unpinned fleet's CA rollout.
         if parsed.extra_ca_certs.take().is_some() {
@@ -549,7 +1218,7 @@ impl ConfigLoader {
             }
             // Unpinned, whoever can move the tag could swap the trust root or repoint `fulcio_url`, which
             // receives the OIDC identity token.
-            if source.digest().is_none() {
+            if !pinned {
                 if instance.trusted_root_json.take().is_some() {
                     log::warn!(
                         "managed-config payload for '{source}' carries a [sigstore] trusted_root_json but the [managed] \
@@ -590,8 +1259,8 @@ impl ConfigLoader {
     /// check armed keeps its `index`. A digest-pinned source may do all of it.
     // Left alone, none can weaken the check: `signatures` (strictest tier wins), the `[mirrors]` registry role
     // (cannot suppress an index), `trusted_hosts`, `insecure`, and `[sigstore]` (`guard_managed_sigstore_trust`).
-    fn guard_managed_index_signing(parsed: &mut Config, lower: &Config, source: &ocx_oci::OciIdentifier) {
-        if source.digest().is_some() {
+    fn guard_managed_index_signing(parsed: &mut Config, lower: &Config, source: &ocx_oci::OciIdentifier, pinned: bool) {
+        if pinned {
             return;
         }
         if let Some(registries) = parsed.registries.as_mut() {
@@ -1005,7 +1674,9 @@ impl ConfigLoader {
     /// Returns an error if any file is missing, unreadable, exceeds
     /// [`MAX_CONFIG_SIZE`], or contains invalid TOML.
     pub async fn load_and_merge<P: AsRef<Path>>(paths: &[P]) -> Result<Config> {
-        Ok(Self::load_and_merge_recording(paths, ConfigSource::Config).await?.0)
+        Ok(Self::load_and_merge_recording(paths, ConfigSource::Config)
+            .await?
+            .config)
     }
 
     /// Whether `contribution` sets either extra-CA key, the pair [`Config::merge`] replaces whole.
@@ -1032,12 +1703,11 @@ impl ConfigLoader {
     ///
     /// # Errors
     /// Same as [`Self::load_and_merge`].
-    async fn load_and_merge_recording<P: AsRef<Path>>(
-        paths: &[P],
-        tier: ConfigSource,
-    ) -> Result<(Config, Option<crate::ConfigTier>)> {
+    async fn load_and_merge_recording<P: AsRef<Path>>(paths: &[P], tier: ConfigSource) -> Result<MergedFiles> {
         let mut config = Config::default();
         let mut extra_ca_certs_tier = None;
+        let mut facts = Vec::with_capacity(paths.len());
+        let mut raw = Vec::with_capacity(paths.len());
         for path in paths {
             let path = path.as_ref();
             // Stat first: on Windows, opening a directory fails "Access is denied" before `is_file()`.
@@ -1131,12 +1801,31 @@ impl ConfigLoader {
             }
             let tier = Self::tier_for_path(path);
             Self::stamp_shell_tier(&mut parsed, tier);
+            // Names the tier in `patch why`; the system file named itself in `lock_as_system`.
+            if let Some(patches) = parsed.patches.as_mut() {
+                patches.tier.get_or_insert_with(|| {
+                    match tier {
+                        crate::ConfigTier::User => "user",
+                        crate::ConfigTier::Home => "home",
+                        _ => "config",
+                    }
+                    .to_owned()
+                });
+            }
+            facts.push(parsed.facts.clone());
+            // The file parsed as a `Config` above, so a table parse failure cannot happen.
+            raw.push(toml::from_str(&contents).unwrap_or_default());
             if Self::sets_extra_ca_certs(&parsed) && !Self::system_lock_drops_extra_ca(&config, &parsed, tier) {
                 extra_ca_certs_tier = Some(tier);
             }
             config.merge(parsed);
         }
-        Ok((config, extra_ca_certs_tier))
+        Ok(MergedFiles {
+            config,
+            raw,
+            extra_ca_certs_tier,
+            facts,
+        })
     }
 
     /// One warning per `[registries."<key>"]` key of `parsed` that no client ever spells, naming the key and the
@@ -1205,6 +1894,8 @@ impl ConfigLoader {
         if let Some(patches) = parsed.patches.as_mut() {
             patches.lock_as_system();
         }
+        // Every system fact is locked: no other tier may override it (ADR § 7.2.2).
+        parsed.facts = parsed.facts.take().map(crate::facts::Facts::locked);
         // `[registry]` and each `[registries.<name>]` entry lock unconditionally.
         if let Some(registry) = parsed.registry.as_mut() {
             registry.lock_as_system();
@@ -1386,11 +2077,11 @@ impl ConfigLoader {
     /// or whoever can move the tag can swap it (`adr_shell_env_overhaul.md`).
     ///
     /// The reason is recorded on the payload too, since the shims discard stderr.
-    fn guard_managed_shell_consent(parsed: &mut Config, source: &ocx_oci::OciIdentifier) {
+    fn guard_managed_shell_consent(parsed: &mut Config, source: &ocx_oci::OciIdentifier, pinned: bool) {
         use crate::shell::{ConsentScopeSpec, ShellConsent};
         use ocx_trust::ScopeSpec;
 
-        if source.digest().is_some() {
+        if pinned {
             return;
         }
         let Some(shell) = parsed.shell.as_mut() else {
@@ -1526,6 +2217,7 @@ impl ConfigLoader {
             extra_ca_certs,
             extra_ca_certs_pem,
             extra_ca_certs_system_locked,
+            facts,
         } = config;
 
         *patches = patches.take().filter(|patches| patches.system_locked);
@@ -1534,6 +2226,20 @@ impl ConfigLoader {
         *telemetry = telemetry.take().filter(|telemetry| telemetry.system_locked);
         // Not lockable: blob locations are ambient host configuration.
         *blobs = None;
+        // Like every other section: operator policy (a system-locked fact) survives, the rest is ambient.
+        *facts = facts.take().and_then(|declared| {
+            let kept: std::collections::BTreeMap<String, String> = declared
+                .0
+                .iter()
+                .filter(|(name, _)| declared.is_locked(name))
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect();
+            (!kept.is_empty()).then(|| {
+                let mut retained = crate::facts::Facts::default();
+                retained.0 = kept;
+                retained.locked()
+            })
+        });
         // Dropped even when locked: the flag skips the snapshot read, so a `required` tier would fail
         // every hermetic invocation.
         *managed = None;
@@ -1641,6 +2347,18 @@ fn hermetic_config_dir() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    /// Test gate: admits every document, so loader tests keep exercising the tiers alone.
+    struct AdmitAll;
+
+    impl crate::document::RequiresGate for AdmitAll {
+        fn check(
+            &self,
+            _requires: &crate::document::Requires,
+        ) -> std::result::Result<(), crate::document::GateRefusal> {
+            Ok(())
+        }
+    }
+
     #[test]
     fn an_unmatched_registry_key_warns_once_naming_both_spellings() {
         let parsed: Config = toml::from_str(
@@ -1884,6 +2602,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs)
@@ -1908,6 +2627,7 @@ mod tests {
             explicit_path: Some(&path),
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs)
@@ -1937,6 +2657,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs)
@@ -1960,6 +2681,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs)
@@ -1979,6 +2701,7 @@ mod tests {
             explicit_path: Some(&nonexistent),
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let result = ConfigLoader::load(inputs).await;
@@ -2002,6 +2725,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs).await.expect("OCX_CONFIG should succeed");
@@ -2025,6 +2749,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs)
@@ -2042,6 +2767,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: received,
+            requires_gate: &AdmitAll,
             cwd: None,
         }
     }
@@ -2209,6 +2935,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs)
@@ -2248,6 +2975,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs)
@@ -2274,6 +3002,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let loaded = ConfigLoader::load_with_local_view(inputs)
@@ -2305,6 +3034,7 @@ mod tests {
             explicit_path: Some(&explicit_file),
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs)
@@ -2341,6 +3071,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs).await.expect("load should succeed");
@@ -2360,6 +3091,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs).await.expect("load should succeed");
@@ -2392,6 +3124,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs).await.expect("load should succeed");
@@ -2416,6 +3149,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs).await.expect("load should succeed");
@@ -2443,6 +3177,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs).await.expect("load should succeed");
@@ -2480,6 +3215,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs).await.expect("load should succeed");
@@ -2575,6 +3311,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let loaded = ConfigLoader::load_with_local_view(inputs)
@@ -2805,6 +3542,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -2831,6 +3569,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -2857,6 +3596,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -2877,6 +3617,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -4147,6 +4888,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let loaded = ConfigLoader::load_with_local_view(inputs)
@@ -4180,6 +4922,7 @@ mod tests {
             explicit_path: Some(&overlay),
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let loaded = ConfigLoader::load_with_local_view(inputs)
@@ -4221,6 +4964,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let loaded = ConfigLoader::load_with_local_view(inputs)
@@ -4267,6 +5011,7 @@ mod tests {
                 explicit_path: None,
                 explicit_project_path: None,
                 received_config_list: None,
+                requires_gate: &AdmitAll,
                 cwd: None,
             };
             let loaded = ConfigLoader::load_with_local_view(inputs)
@@ -4297,6 +5042,7 @@ mod tests {
                 explicit_path: None,
                 explicit_project_path: None,
                 received_config_list: None,
+                requires_gate: &AdmitAll,
                 cwd: None,
             };
             let loaded = ConfigLoader::load_with_local_view(inputs).await;
@@ -4331,6 +5077,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs)
@@ -4367,6 +5114,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs)
@@ -4410,6 +5158,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let loaded = ConfigLoader::load_with_local_view(inputs)
@@ -4423,6 +5172,49 @@ mod tests {
     }
 
     /// Amended post-Codex-gate 2026-07-05 (ADR "Loader integration"): a
+    /// The 64-source cap on the folded `[patches]` list refuses at load, not later at use.
+    #[tokio::test]
+    async fn patch_sources_over_the_cap_are_refused() {
+        let env = ocx_env::overrides::lock();
+        let dir = TempDir::new().unwrap();
+        env.set(&ocx_env::OCX_HOME, dir.path().to_str().unwrap());
+        env.remove(&ocx_env::OCX_CONFIG);
+        env.remove(&ocx_env::OCX_NO_CONFIG);
+        env.remove(&ocx_env::OCX_MANAGED_CONFIG);
+
+        let load = |count: usize| {
+            let sources: Vec<String> = (0..count).map(|i| format!("\"patches.example/set-{i}:1\"")).collect();
+            let overlay_dir = TempDir::new().unwrap();
+            let overlay = write_config(
+                &overlay_dir,
+                "overlay.toml",
+                &format!("[patches]\nsources = [{}]\n", sources.join(", ")),
+            );
+            (overlay_dir, overlay)
+        };
+
+        let (_keep_ok, ok) = load(64);
+        let inputs = |path| ConfigInputs {
+            explicit_path: Some(path),
+            explicit_project_path: None,
+            received_config_list: None,
+            requires_gate: &AdmitAll,
+            cwd: None,
+        };
+        ConfigLoader::load_with_local_view(inputs(&ok))
+            .await
+            .expect("64 sources is at the cap");
+
+        let (_keep_over, over) = load(65);
+        let error = ConfigLoader::load_with_local_view(inputs(&over))
+            .await
+            .expect_err("65 sources must be refused");
+        assert!(matches!(
+            error,
+            crate::error::Error::PatchConfig(crate::patch::PatchConfigError::TooManySources { count: 65, cap: 64 })
+        ));
+    }
+
     /// `[managed].source` seed declared ONLY in the `--config`/`OCX_CONFIG`
     /// overlay (no home/system/user tier at all) must still activate the
     /// fold — the payload's non-conflicting values become visible in
@@ -4454,6 +5246,7 @@ mod tests {
             explicit_path: Some(&overlay),
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let loaded = ConfigLoader::load_with_local_view(inputs)
@@ -4502,6 +5295,7 @@ mod tests {
             explicit_path: Some(&overlay),
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let loaded = ConfigLoader::load_with_local_view(inputs)
@@ -4560,6 +5354,7 @@ mod tests {
             explicit_path: Some(&overlay),
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let loaded = ConfigLoader::load_with_local_view(inputs)
@@ -4609,6 +5404,7 @@ mod tests {
             explicit_path: Some(&overlay),
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let loaded = ConfigLoader::load_with_local_view(inputs)
@@ -4648,6 +5444,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs)
@@ -4679,6 +5476,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let config = ConfigLoader::load(inputs)
@@ -5014,6 +5812,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -5054,6 +5853,7 @@ mod tests {
             explicit_path: Some(&caller),
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -5089,6 +5889,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -5125,6 +5926,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -5163,6 +5965,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -5272,6 +6075,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -5354,6 +6158,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -5389,6 +6194,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         };
         let loaded = ConfigLoader::load_with_local_view(inputs).await.expect("load");
@@ -5404,6 +6210,7 @@ mod tests {
             explicit_path: Some(&overlay),
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -5743,7 +6550,7 @@ mod tests {
         let mut parsed: Config = toml::from_str(payload).expect("payload parses");
         let source =
             ocx_oci::OciIdentifier::parse_target(source, ocx_oci::DEFAULT_REGISTRY).expect("identifier parses");
-        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source);
+        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source, source.digest().is_some());
         parsed
             .sigstore
             .expect("sigstore")
@@ -5760,7 +6567,7 @@ mod tests {
         let mut parsed: Config = toml::from_str(payload).expect("payload parses");
         let source =
             ocx_oci::OciIdentifier::parse_target(source, ocx_oci::DEFAULT_REGISTRY).expect("identifier parses");
-        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source);
+        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source, source.digest().is_some());
         parsed.trust.expect("trust")
     }
 
@@ -6000,7 +6807,7 @@ mod tests {
         let mut parsed: Config = toml::from_str(payload).expect("payload parses");
         let source =
             ocx_oci::OciIdentifier::parse_target(source, ocx_oci::DEFAULT_REGISTRY).expect("identifier parses");
-        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source);
+        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source, source.digest().is_some());
         parsed
     }
 
@@ -6281,6 +7088,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -6310,6 +7118,7 @@ mod tests {
             explicit_path: Some(&overlay),
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -6347,6 +7156,7 @@ mod tests {
                 explicit_path: None,
                 explicit_project_path: None,
                 received_config_list: None,
+                requires_gate: &AdmitAll,
                 cwd: None,
             })
             .await
@@ -6517,7 +7327,7 @@ mod tests {
         let mut parsed: Config = toml::from_str(payload).expect("payload parses");
         let source =
             ocx_oci::OciIdentifier::parse_target(source, ocx_oci::DEFAULT_REGISTRY).expect("identifier parses");
-        ConfigLoader::guard_managed_shell_consent(&mut parsed, &source);
+        ConfigLoader::guard_managed_shell_consent(&mut parsed, &source, source.digest().is_some());
         parsed.shell
     }
 
@@ -7110,6 +7920,7 @@ mod tests {
         ConfigLoader::guard_managed_shell_consent(
             &mut managed,
             &ocx_oci::OciIdentifier::parse_target(PINNED_SOURCE, ocx_oci::DEFAULT_REGISTRY).expect("identifier"),
+            true,
         );
         ConfigLoader::stamp_shell_tier(&mut managed, ConfigTier::Managed);
         base.merge(managed);
@@ -7143,6 +7954,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -7193,6 +8005,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -7225,6 +8038,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -7279,6 +8093,7 @@ mod tests {
                 explicit_path: None,
                 explicit_project_path: None,
                 received_config_list: None,
+                requires_gate: &AdmitAll,
                 cwd: None,
             })
             .await
@@ -7391,6 +8206,7 @@ mod tests {
                 explicit_path: None,
                 explicit_project_path: None,
                 received_config_list: None,
+                requires_gate: &AdmitAll,
                 cwd: None,
             })
             .await
@@ -7480,6 +8296,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -7568,6 +8385,7 @@ mod tests {
             explicit_path: Some(relative.as_path()),
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -7591,6 +8409,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -7643,6 +8462,7 @@ mod tests {
             explicit_path: Some(explicit.as_path()),
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -7682,6 +8502,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -7865,6 +8686,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -7920,6 +8742,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -7965,6 +8788,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -8010,6 +8834,7 @@ mod tests {
             explicit_path: Some(&explicit),
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         })
         .await
@@ -8200,6 +9025,7 @@ mod tests {
             explicit_path: None,
             explicit_project_path: None,
             received_config_list: None,
+            requires_gate: &AdmitAll,
             cwd: None,
         }
     }
@@ -8347,7 +9173,7 @@ mod tests {
         let mut parsed: Config = toml::from_str(payload).expect("payload parses");
         let source =
             ocx_oci::OciIdentifier::parse_target(source, ocx_oci::DEFAULT_REGISTRY).expect("identifier parses");
-        ConfigLoader::guard_managed_index_signing(&mut parsed, &lower, &source);
+        ConfigLoader::guard_managed_index_signing(&mut parsed, &lower, &source, source.digest().is_some());
         parsed
             .registries
             .and_then(|mut registries| registries.remove("ocx.sh"))
@@ -8429,7 +9255,7 @@ mod tests {
         let mut parsed: Config = toml::from_str(payload).expect("payload parses");
         let source =
             ocx_oci::OciIdentifier::parse_target(source, ocx_oci::DEFAULT_REGISTRY).expect("identifier parses");
-        ConfigLoader::guard_managed_index_signing(&mut parsed, &below, &source);
+        ConfigLoader::guard_managed_index_signing(&mut parsed, &below, &source, source.digest().is_some());
         parsed
     }
 
@@ -8705,7 +9531,7 @@ mod tests {
         )
         .unwrap();
         let source = ocx_oci::OciIdentifier::parse_target(UNPINNED, ocx_oci::DEFAULT_REGISTRY).unwrap();
-        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source);
+        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source, source.digest().is_some());
         for table in parsed.sigstore.expect("tables").values() {
             assert!(table.rekor_url.is_none() && table.trusted_root.is_none());
         }
@@ -8781,5 +9607,943 @@ mod tests {
             .await
             .expect_err("unknown enum value");
         assert!(matches!(error, Error::Parse { .. }), "{error:?}");
+    }
+
+    // ── stored chain load (ADR § 7.8.4, § 9.4 "Load decision") ───────────────
+
+    const CHAIN_SEED: &str = "registry.test/ocx/config:1";
+    const POLICY: &str = "[[trust.policy]]\nscope = \"registry.corp/ocx/patches\"\nbuilder = \"b\"\n\
+        signers = [{ kind = \"keyless\", identity = \"ci@corp.example\", oidc_issuer = \"https://token.corp.example\" }]\n";
+
+    /// Refuses every `requires` key: the stand-in for a binary older than the chain.
+    struct RefuseRequires;
+
+    impl crate::document::RequiresGate for RefuseRequires {
+        fn check(&self, requires: &crate::document::Requires) -> std::result::Result<(), crate::document::GateRefusal> {
+            match (&requires.ocx, requires.unknown_keys.first()) {
+                (_, Some(key)) => Err(crate::document::GateRefusal::UnknownKey { key: key.clone() }),
+                (Some(requirement), None) => Err(crate::document::GateRefusal::Unmet {
+                    requirement: requirement.clone(),
+                    running: "0.0.0".to_owned(),
+                }),
+                (None, None) => Ok(()),
+            }
+        }
+    }
+
+    struct TestLayer {
+        reference: &'static str,
+        toml: &'static str,
+        verified_by: Option<Vec<String>>,
+        pinned_path: bool,
+    }
+
+    fn layer(reference: &'static str, toml: &'static str) -> TestLayer {
+        TestLayer {
+            reference,
+            toml,
+            verified_by: Some(vec!["ci@corp.example".to_owned()]),
+            pinned_path: false,
+        }
+    }
+
+    fn digest_of(bytes: &[u8]) -> ocx_oci::Digest {
+        ocx_oci::digest::Algorithm::Sha256.hash(bytes)
+    }
+
+    /// Writes a chain under `home` the way a refresh would: documents first, the pointer last.
+    fn write_chain(home: &Path, seed: &str, layers: &[TestLayer]) -> crate::chain_state::ChainPaths {
+        use crate::chain_state::{ChainLayerState, ChainPaths, ChainState};
+
+        let paths = ChainPaths::for_home(home);
+        let mut states = Vec::new();
+        for layer in layers {
+            let bytes = layer.toml.as_bytes();
+            let config_digest = digest_of(bytes);
+            crate::chain_state::write_document(&paths, &config_digest, bytes).expect("document written");
+            states.push(ChainLayerState {
+                reference: layer.reference.to_owned(),
+                manifest_digest: digest_of(layer.reference.as_bytes()),
+                config_digest,
+                version: None,
+                verified_by: layer.verified_by.clone(),
+                first_path: vec![layer.reference.to_owned()],
+                pinned_by: None,
+                pin_entry: None,
+                replaced_digest: None,
+                replaced_in: None,
+                also_via: Vec::new(),
+                pinned_path: layer.pinned_path,
+            });
+        }
+        let state = ChainState {
+            format: ChainState::FORMAT,
+            written_by: "0.7.0".to_owned(),
+            resolved_at: "2026-12-04T10:00:00Z".to_owned(),
+            seed: seed.to_owned(),
+            seed_digest: None,
+            root: states.last().map(|layer| layer.reference.clone()).unwrap_or_default(),
+            root_version: None,
+            moved: false,
+            seed_config_digest: None,
+            config_layers: states,
+        };
+        crate::chain_state::write_pointer(&paths, &state).expect("pointer written");
+        paths
+    }
+
+    fn chain_env(env: &ocx_env::overrides::EnvLock, home: &TempDir) {
+        env.set(&ocx_env::OCX_HOME, home.path().to_str().unwrap());
+        env.remove(&ocx_env::OCX_CONFIG);
+        env.remove(&ocx_env::OCX_NO_CONFIG);
+        env.set(&ocx_env::OCX_MANAGED_CONFIG, CHAIN_SEED);
+        env.remove(&ocx_env::OCX_MIRRORS);
+        env.remove(&ocx_env::OCX_INSECURE_REGISTRIES);
+        without_system_config(env);
+    }
+
+    async fn load_chain(gate: &dyn crate::document::RequiresGate, explicit: Option<&Path>) -> LoadedConfig {
+        ConfigLoader::load_with_local_view(ConfigInputs {
+            explicit_path: explicit,
+            explicit_project_path: None,
+            received_config_list: None,
+            requires_gate: gate,
+            cwd: None,
+        })
+        .await
+        .expect("load succeeds")
+    }
+
+    fn default_registry(config: &Config) -> Option<&str> {
+        config
+            .registry
+            .as_ref()
+            .and_then(|registry| registry.default.as_deref())
+    }
+
+    #[tokio::test]
+    async fn chain_merge_nearer_layer_wins_scalar() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[
+                layer("registry.test/ocx/base:1", "[registry]\ndefault = \"base.example\"\n"),
+                layer("registry.test/ocx/root:1", "[registry]\ndefault = \"root.example\"\n"),
+            ],
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert_eq!(default_registry(&loaded.merged), Some("root.example"));
+        assert_eq!(
+            loaded.managed_snapshot_state,
+            crate::managed::ManagedSnapshotState::Applied
+        );
+        assert_eq!(loaded.chain.as_ref().map(|chain| chain.layers.len()), Some(2));
+        assert!(loaded.chain_unusable.is_none());
+        assert!(
+            default_registry(&loaded.local_only).is_none(),
+            "a chain never reaches the local-only view"
+        );
+    }
+
+    #[tokio::test]
+    async fn chain_merge_arrays_replace() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        // `/blob-a` has no drive on Windows, so the loader rightly refuses it as relative: root the dirs in the home.
+        let blob = |name: &str| home.path().join(name);
+        let toml = |dirs: &[&PathBuf]| -> &'static str {
+            let dirs: Vec<String> = dirs.iter().map(|dir| format!("{:?}", dir.to_str().unwrap())).collect();
+            Box::leak(format!("[blobs]\ndirs = [{}]\n", dirs.join(", ")).into_boxed_str())
+        };
+        let (a, b, c) = (blob("blob-a"), blob("blob-b"), blob("blob-c"));
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[
+                layer("registry.test/ocx/base:1", toml(&[&a, &b])),
+                layer("registry.test/ocx/root:1", toml(&[&c])),
+            ],
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        let dirs = loaded.merged.blobs.and_then(|blobs| blobs.dirs).expect("dirs");
+        assert_eq!(dirs, [c]);
+    }
+
+    #[tokio::test]
+    async fn chain_merge_trust_policy_appends() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        let second = Box::leak(
+            POLICY
+                .replace("registry.corp/ocx/patches", "registry.corp/ocx/other")
+                .into_boxed_str(),
+        );
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[
+                layer("registry.test/ocx/base:1", POLICY),
+                layer("registry.test/ocx/root:1", second),
+            ],
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert_eq!(loaded.merged.trust.map(|trust| trust.policy.len()), Some(2));
+    }
+
+    #[tokio::test]
+    async fn loader_layer_role_follows_verified_by() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        let mut unverified = layer("registry.test/ocx/base:1", POLICY);
+        unverified.verified_by = None;
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[
+                unverified,
+                layer("registry.test/ocx/root:1", "[registry]\ndefault = \"root.example\"\n"),
+            ],
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert!(
+            loaded.merged.trust.is_none(),
+            "an unverified base may not add a package trust policy"
+        );
+        // The same document, verified, keeps its policy.
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[
+                layer("registry.test/ocx/base:1", POLICY),
+                layer("registry.test/ocx/root:1", "[registry]\ndefault = \"root.example\"\n"),
+            ],
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert_eq!(loaded.merged.trust.map(|trust| trust.policy.len()), Some(1));
+    }
+
+    const REQUIRE_SIGNATURES: &str = "[registries.\"registry.test\"]\nsignatures = \"required\"\n";
+
+    #[tokio::test]
+    async fn loader_chain_not_usable_when_a_required_layer_has_no_verified_by() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        let mut unverified = layer("registry.test/ocx/base:1", "");
+        unverified.verified_by = None;
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[
+                unverified,
+                layer(
+                    "registry.test/ocx/root:1",
+                    "extends = [\"registry.test/ocx/base:1\"]\n[registries.\"registry.test\"]\nsignatures = \"required\"\n",
+                ),
+            ],
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert!(loaded.chain.is_none());
+        assert!(
+            matches!(
+                loaded.chain_unusable,
+                Some(crate::chain_state::ChainUnusable::SignatureRequired { ref reference })
+                    if reference == "registry.test/ocx/base:1"
+            ),
+            "{:?}",
+            loaded.chain_unusable
+        );
+        // The same chain with the base verified applies; a document's own requirement never binds itself.
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[layer("registry.test/ocx/root:1", REQUIRE_SIGNATURES)],
+        );
+        assert!(load_chain(&AdmitAll, None).await.chain.is_some());
+    }
+
+    #[tokio::test]
+    async fn loader_why_reports_the_host_local_signatures_a_layer_could_not_lower() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        std::fs::write(home.path().join("config.toml"), REQUIRE_SIGNATURES).unwrap();
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[layer(
+                "registry.test/ocx/root:1",
+                "[registries.\"registry.test\"]\nsignatures = \"off\"\n",
+            )],
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert!(loaded.chain.is_some());
+        let why = crate::why::explain(&loaded, Some("registries.registry.test.signatures"));
+        let [key] = why.keys.as_slice() else {
+            panic!("one key expected: {:?}", why.keys)
+        };
+        assert_eq!(key.value, "\"required\"", "the value in effect");
+        assert_ne!(key.from, "registry.test/ocx/root:1", "the host-local tier decided it");
+        assert!(
+            why.dropped_policies
+                .iter()
+                .any(|d| d.scope == "registries.registry.test.signatures" && d.from == "registry.test/ocx/root:1"),
+            "the layer's lowering is listed as dropped: {:?}",
+            why.dropped_policies
+        );
+    }
+
+    const PLAIN_HTTP_MIRROR: &str = "[mirrors]\n\"registry.test\" = \"http://mirror.test:9\"\n";
+
+    #[tokio::test]
+    async fn loader_chain_with_a_disallowed_plain_http_mirror_is_not_usable() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[layer("registry.test/ocx/root:1", PLAIN_HTTP_MIRROR)],
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert!(loaded.chain.is_none());
+        assert!(
+            matches!(
+                loaded.chain_unusable,
+                Some(crate::chain_state::ChainUnusable::MirrorRefused { ref reference, ref key, .. })
+                    if reference == "registry.test/ocx/root:1" && key == "registry.test"
+            ),
+            "{:?}",
+            loaded.chain_unusable
+        );
+        assert!(loaded.merged.mirrors.is_none(), "the refused chain contributes nothing");
+        // The host allows the mirror: the same chain applies.
+        env.set(&ocx_env::OCX_INSECURE_REGISTRIES, "mirror.test:9");
+        assert!(load_chain(&AdmitAll, None).await.chain.is_some());
+    }
+
+    #[tokio::test]
+    async fn loader_required_from_invocation_config_refuses_unverified_layer() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        let mut unverified = layer("registry.test/ocx/root:1", "[registry]\ndefault = \"root.example\"\n");
+        unverified.verified_by = None;
+        write_chain(home.path(), CHAIN_SEED, &[unverified]);
+        assert!(
+            load_chain(&AdmitAll, None).await.chain.is_some(),
+            "nothing requires signatures yet"
+        );
+        let overlay_dir = TempDir::new().unwrap();
+        let overlay = write_config(&overlay_dir, "overlay.toml", REQUIRE_SIGNATURES);
+        let loaded = load_chain(&AdmitAll, Some(&overlay)).await;
+        assert!(loaded.chain.is_none());
+        assert!(matches!(
+            loaded.chain_unusable,
+            Some(crate::chain_state::ChainUnusable::SignatureRequired { .. })
+        ));
+    }
+
+    fn grandchild_chain(mid_toml: &'static str, root_toml: &'static str) -> [TestLayer; 3] {
+        let mut base = layer("registry.b/ocx/base:1", "");
+        base.verified_by = None;
+        [
+            base,
+            layer("registry.m/ocx/mid:1", mid_toml),
+            layer("registry.test/ocx/root:1", root_toml),
+        ]
+    }
+
+    #[tokio::test]
+    async fn loader_requirement_is_raised_only_by_a_document_that_names_the_layer() {
+        let env = ocx_env::overrides::lock();
+        // The root requires signatures for the base's registry but names only the middle layer.
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &grandchild_chain(
+                "extends = [\"registry.b/ocx/base:1\"]\n",
+                "extends = [\"registry.m/ocx/mid:1\"]\n[registries.\"registry.b\"]\nsignatures = \"required\"\n",
+            ),
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert!(loaded.chain.is_some(), "{:?}", loaded.chain_unusable);
+        // The direct parent raising it refuses the unverified base.
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &grandchild_chain(
+                "extends = [\"registry.b/ocx/base:1\"]\n[registries.\"registry.b\"]\nsignatures = \"required\"\n",
+                "extends = [\"registry.m/ocx/mid:1\"]\n",
+            ),
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert!(matches!(
+            loaded.chain_unusable,
+            Some(crate::chain_state::ChainUnusable::SignatureRequired { ref reference })
+                if reference == "registry.b/ocx/base:1"
+        ));
+    }
+
+    #[tokio::test]
+    async fn loader_requirement_names_a_layer_through_the_default_registry() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        let mut base = layer("ocx.sh/ocx/base:1", "");
+        base.verified_by = None;
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[
+                base,
+                layer(
+                    "registry.test/ocx/root:1",
+                    "extends = [\"ocx/base:1\"]\n[registries.\"ocx.sh\"]\nsignatures = \"required\"\n",
+                ),
+            ],
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert!(matches!(
+            loaded.chain_unusable,
+            Some(crate::chain_state::ChainUnusable::SignatureRequired { .. })
+        ));
+    }
+
+    fn diamond_chain(mid_two_toml: &'static str, root_toml: &'static str) -> [TestLayer; 4] {
+        let mut base = layer("registry.b/ocx/base:1", "");
+        base.verified_by = None;
+        [
+            base,
+            layer("registry.m/ocx/one:1", "extends = [\"registry.b/ocx/base:1\"]\n"),
+            layer("registry.m/ocx/two:1", mid_two_toml),
+            layer("registry.test/ocx/root:1", root_toml),
+        ]
+    }
+
+    #[tokio::test]
+    async fn loader_requirement_in_a_diamond_comes_from_any_later_document_naming_the_base() {
+        let env = ocx_env::overrides::lock();
+        let both = "extends = [\"registry.m/ocx/one:1\", \"registry.m/ocx/two:1\"]\n";
+        // Only the second of two documents naming the shared base raises the requirement: still refused.
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &diamond_chain(
+                "extends = [\"registry.b/ocx/base:1\"]\n[registries.\"registry.b\"]\nsignatures = \"required\"\n",
+                both,
+            ),
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert!(
+            matches!(
+                loaded.chain_unusable,
+                Some(crate::chain_state::ChainUnusable::SignatureRequired { ref reference })
+                    if reference == "registry.b/ocx/base:1"
+            ),
+            "{:?}",
+            loaded.chain_unusable
+        );
+        // The root raises it but names only the middle documents, never the base: usable.
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &diamond_chain(
+                "extends = [\"registry.b/ocx/base:1\"]\n",
+                "extends = [\"registry.m/ocx/one:1\", \"registry.m/ocx/two:1\"]\n[registries.\"registry.b\"]\nsignatures = \"required\"\n",
+            ),
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert!(loaded.chain.is_some(), "{:?}", loaded.chain_unusable);
+    }
+
+    #[tokio::test]
+    async fn loader_requirement_is_raised_by_the_moved_hosts_seed_document_for_the_root() {
+        // The seed document is stored after the layers; only it names the root layer.
+        async fn root_with_seed_document(seed_document: &'static str) -> LoadedConfig {
+            let env = ocx_env::overrides::lock();
+            let home = TempDir::new().unwrap();
+            chain_env(&env, &home);
+            let mut root = layer("registry.test/ocx/root:1", "");
+            root.verified_by = None;
+            let paths = write_chain(home.path(), CHAIN_SEED, &[root]);
+            let digest = digest_of(seed_document.as_bytes());
+            crate::chain_state::write_document(&paths, &digest, seed_document.as_bytes()).unwrap();
+            let mut state = crate::chain_state::read_chain(&paths).unwrap().unwrap().state;
+            state.moved = true;
+            state.seed_config_digest = Some(digest);
+            crate::chain_state::write_pointer(&paths, &state).unwrap();
+            load_chain(&AdmitAll, None).await
+        }
+        let loaded = root_with_seed_document(
+            "extends = [\"registry.test/ocx/root:1\"]\n[registries.\"registry.test\"]\nsignatures = \"required\"\n",
+        )
+        .await;
+        assert!(
+            matches!(
+                loaded.chain_unusable,
+                Some(crate::chain_state::ChainUnusable::SignatureRequired { ref reference })
+                    if reference == "registry.test/ocx/root:1"
+            ),
+            "{:?}",
+            loaded.chain_unusable
+        );
+        // Without the requirement the same unverified root applies.
+        let loaded = root_with_seed_document("extends = [\"registry.test/ocx/root:1\"]\n").await;
+        assert!(loaded.chain.is_some(), "{:?}", loaded.chain_unusable);
+    }
+
+    #[tokio::test]
+    async fn candidate_refusal_reports_every_refusal_the_load_would_raise() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        let paths = write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &grandchild_chain(
+                "extends = [\"registry.b/ocx/base:1\"]\n[registries.\"registry.b\"]\nsignatures = \"required\"\n",
+                "extends = [\"registry.m/ocx/mid:1\"]\n",
+            ),
+        );
+        let candidate = crate::chain_state::read_chain(&paths).unwrap().unwrap();
+        let resolved = crate::managed::ResolvedManagedConfig {
+            source: ocx_oci::OciIdentifier::parse_target(CHAIN_SEED, ocx_oci::DEFAULT_REGISTRY).unwrap(),
+            required: false,
+            refresh: crate::refresh::RefreshPolicy::Apply,
+            interval: std::time::Duration::ZERO,
+            system_required: false,
+        };
+        let refusal = candidate_refusal(&candidate, &resolved, &Config::default(), &AdmitAll)
+            .expect("the load would refuse this chain");
+        assert!(
+            matches!(&refusal, CandidateRefusal::Unusable { reference, .. } if reference == "registry.b/ocx/base:1"),
+            "{refusal:?}"
+        );
+        let ungated = grandchild_chain(
+            "extends = [\"registry.b/ocx/base:1\"]\n",
+            "extends = [\"registry.m/ocx/mid:1\"]\n",
+        );
+        let home = TempDir::new().unwrap();
+        let paths = write_chain(home.path(), CHAIN_SEED, &ungated);
+        let candidate = crate::chain_state::read_chain(&paths).unwrap().unwrap();
+        assert!(candidate_refusal(&candidate, &resolved, &Config::default(), &AdmitAll).is_none());
+    }
+
+    #[tokio::test]
+    async fn loader_moved_host_falls_back_to_legacy_snapshot_on_gate_failure_with_one_warning() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        write_managed_snapshot(home.path(), CHAIN_SEED, "[registry]\ndefault = \"legacy.example\"\n");
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[layer(
+                "registry.test/ocx/root:1",
+                "requires = { ocx = \">=99.0.0\" }\n[registry]\ndefault = \"chain.example\"\n",
+            )],
+        );
+        let loaded = load_chain(&RefuseRequires, None).await;
+        assert_eq!(default_registry(&loaded.merged), Some("legacy.example"));
+        assert!(loaded.chain.is_none());
+        assert!(matches!(
+            loaded.chain_unusable,
+            Some(crate::chain_state::ChainUnusable::RequiresUnmet { .. })
+        ));
+        assert_eq!(
+            loaded.managed_snapshot_state,
+            crate::managed::ManagedSnapshotState::Applied
+        );
+    }
+
+    #[tokio::test]
+    async fn loader_directly_seeded_gate_unmet_is_82_when_required() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[layer(
+                "registry.test/ocx/root:1",
+                "requires = { ocx = \">=99.0.0\" }\n[registry]\ndefault = \"chain.example\"\n",
+            )],
+        );
+        let loaded = load_chain(&RefuseRequires, None).await;
+        // No legacy snapshot exists, so there is no managed tier; the CLI turns the reason into exit 82.
+        assert!(default_registry(&loaded.merged).is_none());
+        assert_eq!(
+            loaded.managed_snapshot_state,
+            crate::managed::ManagedSnapshotState::Unmatched
+        );
+        assert!(matches!(
+            loaded.chain_unusable,
+            Some(crate::chain_state::ChainUnusable::RequiresUnmet {
+                refusal: crate::document::GateRefusal::Unmet { .. },
+                ..
+            })
+        ));
+        assert!(loaded.resolved_managed_config.is_some());
+    }
+
+    #[tokio::test]
+    async fn loader_reads_requires_from_document_header_not_pointer() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        // A key this binary does not know sits in the header only; the pointer carries no copy of it.
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[layer("registry.test/ocx/root:1", "[requires]\nfuture_key = 1\n")],
+        );
+        let loaded = load_chain(&RefuseRequires, None).await;
+        assert!(matches!(
+            loaded.chain_unusable,
+            Some(crate::chain_state::ChainUnusable::RequiresUnmet {
+                refusal: crate::document::GateRefusal::UnknownKey { .. },
+                ..
+            })
+        ));
+    }
+
+    #[tokio::test]
+    async fn loader_chain_ignored_when_seed_identity_changes() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        write_chain(
+            home.path(),
+            "registry.test/ocx/another-seed:1",
+            &[layer(
+                "registry.test/ocx/root:1",
+                "[registry]\ndefault = \"chain.example\"\n",
+            )],
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert!(loaded.chain.is_none());
+        assert_eq!(
+            loaded.chain_unusable,
+            Some(crate::chain_state::ChainUnusable::SeedMismatch)
+        );
+        assert!(default_registry(&loaded.merged).is_none());
+    }
+
+    #[tokio::test]
+    async fn loader_chain_ignored_when_seed_digest_changes() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        let pinned = format!("{CHAIN_SEED}@sha256:{}", "a".repeat(64));
+        chain_env(&env, &home);
+        env.set(&ocx_env::OCX_MANAGED_CONFIG, pinned.clone());
+        let paths = write_chain(
+            home.path(),
+            &pinned,
+            &[layer(
+                "registry.test/ocx/root:1",
+                "[registry]\ndefault = \"chain.example\"\n",
+            )],
+        );
+        // The pointer records no digest for a digest-pinned seed: it was resolved under another pin.
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert_eq!(
+            loaded.chain_unusable,
+            Some(crate::chain_state::ChainUnusable::SeedMismatch)
+        );
+
+        let mut state = crate::chain_state::read_chain(&paths).unwrap().unwrap().state;
+        state.seed_digest = Some(digest_of(b"other"));
+        crate::chain_state::write_pointer(&paths, &state).unwrap();
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert_eq!(
+            loaded.chain_unusable,
+            Some(crate::chain_state::ChainUnusable::SeedMismatch)
+        );
+
+        state.seed_digest = Some(ocx_oci::Digest::try_from(format!("sha256:{}", "a".repeat(64))).unwrap());
+        crate::chain_state::write_pointer(&paths, &state).unwrap();
+        assert!(load_chain(&AdmitAll, None).await.chain.is_some());
+    }
+
+    #[tokio::test]
+    async fn loader_unknown_pointer_format_reads_as_no_chain() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        let paths = write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[layer(
+                "registry.test/ocx/root:1",
+                "[registry]\ndefault = \"chain.example\"\n",
+            )],
+        );
+        let text = std::fs::read_to_string(paths.pointer())
+            .unwrap()
+            .replace("format = 1", "format = 99");
+        std::fs::write(paths.pointer(), text).unwrap();
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert!(loaded.chain.is_none());
+        assert_eq!(
+            loaded.chain_unusable,
+            Some(crate::chain_state::ChainUnusable::StateAbsent),
+            "a required tier whose pointer this binary cannot read must say so"
+        );
+        assert!(default_registry(&loaded.merged).is_none());
+    }
+
+    #[tokio::test]
+    async fn loader_required_tier_with_no_stored_state_is_unusable() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        let paths = write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[layer(
+                "registry.test/ocx/root:1",
+                "[registry]\ndefault = \"chain.example\"\n",
+            )],
+        );
+        std::fs::remove_file(paths.pointer()).unwrap();
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert_eq!(
+            loaded.chain_unusable,
+            Some(crate::chain_state::ChainUnusable::StateAbsent)
+        );
+    }
+
+    #[tokio::test]
+    async fn loader_torn_pointer_or_document_never_applies_half_a_chain() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        let paths = write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[
+                layer("registry.test/ocx/base:1", "[registry]\ndefault = \"base.example\"\n"),
+                layer("registry.test/ocx/root:1", "[registry]\ndefault = \"root.example\"\n"),
+            ],
+        );
+        assert!(
+            load_chain(&AdmitAll, None).await.chain.is_some(),
+            "the untorn chain applies"
+        );
+
+        let pointer = std::fs::read(paths.pointer()).unwrap();
+        for cut in 0..pointer.len() {
+            std::fs::write(paths.pointer(), &pointer[..cut]).unwrap();
+            let loaded = load_chain(&AdmitAll, None).await;
+            assert!(loaded.chain.is_none(), "pointer cut at {cut} applied a chain");
+            assert!(
+                default_registry(&loaded.merged).is_none(),
+                "pointer cut at {cut} leaked a layer"
+            );
+        }
+        std::fs::write(paths.pointer(), &pointer).unwrap();
+
+        let state = crate::chain_state::read_chain(&paths).unwrap().unwrap().state;
+        let document = paths.document(&state.config_layers[1].config_digest);
+        let bytes = std::fs::read(&document).unwrap();
+        for cut in 0..bytes.len() {
+            std::fs::write(&document, &bytes[..cut]).unwrap();
+            let loaded = load_chain(&AdmitAll, None).await;
+            assert!(loaded.chain.is_none(), "document cut at {cut} applied a chain");
+            assert!(
+                default_registry(&loaded.merged).is_none(),
+                "document cut at {cut} applied half a chain"
+            );
+            assert!(matches!(
+                loaded.chain_unusable,
+                Some(crate::chain_state::ChainUnusable::DocumentUnreadable { .. })
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn loader_retries_once_when_a_document_is_missing() {
+        // The retry lives in `read_chain`; here a document that stays missing makes the chain unusable.
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        let paths = write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[layer(
+                "registry.test/ocx/root:1",
+                "[registry]\ndefault = \"root.example\"\n",
+            )],
+        );
+        let state = crate::chain_state::read_chain(&paths).unwrap().unwrap().state;
+        std::fs::remove_file(paths.document(&state.config_layers[0].config_digest)).unwrap();
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert!(matches!(
+            loaded.chain_unusable,
+            Some(crate::chain_state::ChainUnusable::DocumentUnreadable { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn load_succeeds_while_refresh_lock_is_held() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        let paths = write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[layer(
+                "registry.test/ocx/root:1",
+                "[registry]\ndefault = \"root.example\"\n",
+            )],
+        );
+        let _held = ocx_util::fs::lock_scoped(
+            &home.path().join("locks"),
+            "config-chain",
+            paths.root(),
+            "",
+            std::time::Duration::from_secs(1),
+        )
+        .await
+        .expect("the refresh lock is free");
+        let loaded = tokio::time::timeout(std::time::Duration::from_secs(5), load_chain(&AdmitAll, None))
+            .await
+            .expect("a load never waits on the refresh lock");
+        assert_eq!(default_registry(&loaded.merged), Some("root.example"));
+    }
+
+    #[tokio::test]
+    async fn load_never_touches_network() {
+        // The loader takes no client or transport: a stored chain applies from files alone, with `OCX_OFFLINE`
+        // and an unroutable seed host, and a seed that names a registry nothing listens on.
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        env.set(&ocx_env::OCX_OFFLINE, "1");
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[layer(
+                "registry.test/ocx/root:1",
+                "[registry]\ndefault = \"root.example\"\n",
+            )],
+        );
+        assert_eq!(
+            default_registry(&load_chain(&AdmitAll, None).await.merged),
+            Some("root.example")
+        );
+    }
+
+    #[tokio::test]
+    async fn managed_guards_take_pinned_flag_not_source_digest() {
+        let env = ocx_env::overrides::lock();
+        let sigstore = "[sigstore.\"fulcio.example\"]\nfulcio_url = \"https://fulcio.example\"\nrekor_upload = false\n";
+        // A digest-pinned seed, but the layer sits behind a movable tag: no pinned-only setting survives.
+        let pinned_seed = format!("{CHAIN_SEED}@sha256:{}", "a".repeat(64));
+        for (pinned_path, expect_kept) in [(false, false), (true, true)] {
+            let home = TempDir::new().unwrap();
+            chain_env(&env, &home);
+            env.set(&ocx_env::OCX_MANAGED_CONFIG, pinned_seed.clone());
+            let mut root = layer(
+                "registry.test/ocx/root:1",
+                Box::leak(sigstore.to_owned().into_boxed_str()),
+            );
+            root.pinned_path = pinned_path;
+            let paths = write_chain(home.path(), &pinned_seed, &[root]);
+            let mut state = crate::chain_state::read_chain(&paths).unwrap().unwrap().state;
+            state.seed_digest = Some(ocx_oci::Digest::try_from(format!("sha256:{}", "a".repeat(64))).unwrap());
+            crate::chain_state::write_pointer(&paths, &state).unwrap();
+            let loaded = load_chain(&AdmitAll, None).await;
+            assert!(loaded.chain.is_some(), "{:?}", loaded.chain_unusable);
+            let kept = loaded
+                .merged
+                .sigstore
+                .as_ref()
+                .is_some_and(|tables| tables.iter().any(|(_, table)| table.fulcio_url.is_some()));
+            assert_eq!(kept, expect_kept, "pinned_path = {pinned_path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn local_config_facts_and_sources_honoured() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        env.set(&ocx_env::OCX_HOME, home.path().to_str().unwrap());
+        env.remove(&ocx_env::OCX_CONFIG);
+        env.remove(&ocx_env::OCX_NO_CONFIG);
+        env.remove(&ocx_env::OCX_MANAGED_CONFIG);
+        without_system_config(&env);
+        std::fs::write(
+            home.path().join("config.toml"),
+            "[facts]\nsite = \"ber\"\n[patches]\nsources = [\"registry.corp/ocx/patches/a:1\"]\n",
+        )
+        .unwrap();
+        let loaded = load_chain(&AdmitAll, None).await;
+        let facts = loaded.merged.facts.as_ref().expect("facts");
+        assert_eq!(facts.0.get("site").map(String::as_str), Some("ber"));
+        let patches = loaded.merged.patches.as_ref().expect("patches");
+        assert_eq!(patches.sources, ["registry.corp/ocx/patches/a:1"]);
+        assert_eq!(patches.tier.as_deref(), Some("home"));
+    }
+
+    #[tokio::test]
+    async fn chain_facts_sit_below_host_local_tiers() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        std::fs::write(home.path().join("config.toml"), "[facts]\nsite = \"home\"\n").unwrap();
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[layer(
+                "registry.test/ocx/root:1",
+                "[facts]\nsite = \"chain\"\nteam = \"chain\"\n",
+            )],
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        let facts = loaded.merged.facts.as_ref().expect("facts");
+        assert_eq!(facts.0.get("site").map(String::as_str), Some("home"));
+        assert_eq!(facts.0.get("team").map(String::as_str), Some("chain"));
+    }
+
+    #[tokio::test]
+    async fn no_config_keeps_locked_system_facts_and_drops_the_rest() {
+        let env = ocx_env::overrides::lock();
+        let home = TempDir::new().unwrap();
+        let system_dir = TempDir::new().unwrap();
+        env.set(&ocx_env::OCX_HOME, home.path().to_str().unwrap());
+        env.remove(&ocx_env::OCX_CONFIG);
+        env.set(&ocx_env::OCX_NO_CONFIG, "1");
+        env.remove(&ocx_env::OCX_MANAGED_CONFIG);
+        with_system_config(&env, &system_dir, "[facts]\nsite = \"system\"\n");
+        std::fs::write(
+            home.path().join("config.toml"),
+            "[facts]\nsite = \"home\"\nother = \"home\"\n",
+        )
+        .unwrap();
+        let loaded = load_chain(&AdmitAll, None).await;
+        let facts = loaded.merged.facts.as_ref().expect("the system fact survives");
+        assert_eq!(facts.0.get("site").map(String::as_str), Some("system"));
+        assert!(facts.is_locked("site"));
+        assert!(!facts.0.contains_key("other"));
     }
 }

@@ -33,7 +33,7 @@ Content-addressed storage, a local index, persistent state, stable symlinks, and
       <Description slot="description">extracted OCI layers, shared across packages that reference the same layer</Description>
     </Node>
     <Node name="blobs/" icon="📋">
-      <Description slot="description">raw OCI blobs: manifests, image indexes, referrers</Description>
+      <Description slot="description">raw OCI blobs: manifests, image indexes, referrers, and the manifests and documents of patch rule sets</Description>
     </Node>
     <Node name="index/" icon="🏷️">
       <Description slot="description">local index collection, one subtree per source (see Index below)</Description>
@@ -57,6 +57,12 @@ Content-addressed storage, a local index, persistent state, stable symlinks, and
       </Node>
       <Node name="managed-config/" icon="🗂️">
         <Description slot="description">the managed-config tier's own snapshot pin</Description>
+      </Node>
+      <Node name="config-chain/" icon="⛓️">
+        <Description slot="description">the layered config documents of this host: <code>current.toml</code> names the live chain, and <code>documents/</code> holds each document as fetched</Description>
+      </Node>
+      <Node name="patch-rule-sets/" icon="📜">
+        <Description slot="description">one pin file per accepted patch rule set, under <code>pins/</code></Description>
       </Node>
       <Node name="patch-descriptors/" icon="📄">
         <Description slot="description">per-repository record of whether a patch descriptor was found, re-checked by install, pull, lock, add, update and package test</Description>
@@ -93,7 +99,7 @@ Content-addressed storage, a local index, persistent state, stable symlinks, and
       <Description slot="description">the shared <code>ocx-shim</code> executable blob that Windows launchers of an earlier release link to</Description>
     </Node>
     <Node name="locks/" icon="🔒">
-      <Description slot="description">cross-process lock files, content-keyed and safe to delete when no OCX process is running. Also holds the project mutation mutex for every ocx.toml this machine has written to, scoped under project-mutate/</Description>
+      <Description slot="description">cross-process lock files, content-keyed and safe to delete when no OCX process is running. Holds the lock that serialises config-chain refreshes. Also holds the project mutation mutex for every ocx.toml this machine has written to, scoped under project-mutate/</Description>
     </Node>
   </Node>
 </Tree>
@@ -235,6 +241,42 @@ Layer reuse is most valuable when many packages share a large common base, such 
 Reusing a layer by digest works only when that blob already lives in the **target repository**. OCX does not mount blobs across repositories, and an OCI registry does not share them implicitly. The same layer used by two repositories, say `ocx/cli` and `ocx/mirror`, is two separate uploads unless you push it to each or [cross-mount it][oci-blob-mount] explicitly. Dedup is automatic *within* a repository and in the local [object store][fs-packages], never *across* registry repositories.
 :::
 
+## Config chain and rule-set pins \{#config-state\}
+
+Two kinds of published document are stored as plain OCI artifacts, not as packages: config documents and patch rule sets. Each is one manifest and one blob that holds its TOML text, with no layers. Neither is extracted into `packages/` or `layers/`. See [Patches][explanation-patches] for what a rule set does and [Manage configuration centrally][guides-manage-config] for what a chain does.
+
+### The config chain \{#config-chain\}
+
+`state/config-chain/current.toml` is the one file that says which chain is live. It records the seed and the root. For each layer, in load order, it records the digests, the version and the signer identities that verified it. A reader that does not know the file format treats it as no chain.
+
+`state/config-chain/documents/` holds each config document as fetched, named by its digest. Documents are immutable. A refresh writes the new documents, then replaces `current.toml`, and then removes every document that neither the new nor the previous `current.toml` names. One refresh runs at a time, serialised by a lock under `locks/`.
+
+### Rule-set pins \{#rule-set-pins\}
+
+A pin records that this host accepted one rule set. It is a small JSON file at `state/patch-rule-sets/pins/<registry>/<repository>/@pins/`, named `tag.<tag>.json` for a source written with a tag. A source written with a digest gets `digest.<algorithm>-<hex>.json`. Each file holds the reference, the digest, the version and the signer identities that verified it.
+
+A pin is written by temporary file and rename, after the rule set's manifest and document blob are stored. A rule set that fails a check is never pinned.
+
+A compose uses a rule set only while a pin names its manifest digest. A source with a pin is not resolved again at compose time. OCX never removes a pin by itself, including when the registry stops serving the reference.
+
+To drop an accepted rule set, delete its pin file. The next `ocx patch sync`, or the next compose that may use the network, admits the source again under the signature policy then in force. [Patches][explanation-patches-pins] covers how a pin is used.
+
+### Garbage collection of documents \{#config-gc\}
+
+[`ocx clean`][cmd-clean] treats these as roots:
+
+- Every `tag.*` pin, with the config blob its manifest references.
+- Every `digest.*` pin that the folded configuration or the active snapshot names.
+- Every companion package that a rule of a rooted rule set names.
+
+A `digest.*` pin that nothing names roots nothing, and a later use fetches the rule set again by digest. A `tag.*` pin roots whether or not the current configuration still names its source, because a clean must not collect what another invocation composes offline. A source you stopped naming keeps its rule set and companions on disk until you delete its pin. An unreadable pin file makes `ocx clean` keep everything and warn.
+
+Config documents live under `state/`, outside `blobs/`, and `ocx clean` never collects them.
+
+### Export and import \{#config-export-import\}
+
+[`ocx export`][cmd-export] carries the rule sets of an active version 3 patch snapshot as blobs, with their signature referrers. [`ocx import`][cmd-import] admits each one under the receiving host's own signature policy and needs no registry. A rule set that policy refuses is not pinned, and a compose under that snapshot fails until it is admitted. No config document is exported.
+
 ## Index \{#index\}
 
 When you run `ocx package install nodejs/node:24`, how does OCX know which binary to fetch? It looks up the tag `24` in the local index and finds the corresponding digest. Unlike the other stores on this page, the index's home is not fixed to `$OCX_HOME`. [`--index` / `OCX_INDEX`][env-ocx-index] can point it at an entirely different collection, and it defaults to `index/` when neither is set.
@@ -325,6 +367,7 @@ When the selected package declares [`entrypoints`][metadata-entry-points], the c
 ## See Also
 
 - [Use stable paths][user-storage]: install, switch versions, embed stable paths
+- [Patches][explanation-patches]: how rule sets match packages, and where their pins live
 - [Toolchain tree][toolchain-tree]: how a rendered toolchain links, launches and stamps its tools
 - [Environment composition: toolchain activation][env-composition-activation]: the `activate` × `pinned` matrix and what a trampoline composes
 - [Indices][in-depth-indices]: the local index collection, `index.ocx.sh`, locking, offline behavior
@@ -368,6 +411,11 @@ When the selected package declares [`entrypoints`][metadata-entry-points], the c
 
 
 [fs-packages]: #packages
+[explanation-patches]: ./patches.mdx
+[explanation-patches-pins]: ./patches.mdx#patches-pins
+[guides-manage-config]: ../guides/manage-config-centrally.mdx
+[cmd-export]: ../reference/command-line/commands.md#export
+[cmd-import]: ../reference/command-line/commands.md#import
 [user-storage]: ../guides/stable-paths.mdx#stable-paths
 [in-depth-indices]: ./indices.md
 [signing-index]: ./signing.mdx#index-signatures

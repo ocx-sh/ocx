@@ -6,6 +6,12 @@ title: "Glossary"
 
 ## Packages and storage {#ocx}
 
+### admission {#admission}
+
+A rule set is admitted once OCX has fetched and verified it and a pin names its manifest digest.
+
+See [Patches](/docs/explanation/patches/#patches-pins).
+
 ### back-reference {#back-reference}
 
 A link inside a package's `refs/` directory that records who uses the package, so garbage collection keeps it.
@@ -20,7 +26,7 @@ See [Storage](/docs/explanation/storage/#symlinks).
 
 ### companion package {#companion-package}
 
-A package that a patch descriptor names, whose environment entries OCX layers onto every matching target package.
+A package that a patch descriptor or a rule set names, whose environment entries OCX layers onto every matching target package.
 
 See [Patches](/docs/explanation/patches/#patches-how).
 
@@ -72,6 +78,12 @@ One route into OCX that writes an execution record: `exec`, `package exec`, `lau
 
 See [Launcher frames in records](/docs/explanation/records-launcher-frames/).
 
+### matcher {#matcher}
+
+One entry of a patch rule's `when` or `unless` list: a field, a kind and values, or a script.
+
+See [Patches](/docs/explanation/patches/#patches-matchers).
+
 ### materialize {#materialize}
 
 Make a package's files present on disk by downloading and extracting its layers into the object store.
@@ -116,27 +128,57 @@ See [Storage](/docs/explanation/storage/#packages).
 
 ### patch {#patch}
 
-An operator-published overlay that changes the environment a package runs in, without changing the package itself.
+An operator-published overlay that changes the environment a package runs in, not the package itself. Published as a rule set or a patch descriptor.
 
 See [Patches](/docs/explanation/patches/#patches-how).
 
 ### patch descriptor {#patch-descriptor}
 
-A small JSON document in a registry that names which companion packages apply to which target packages.
+The 0.6.x-compatible patch format: a small JSON document in a registry that names which companion packages apply to which target packages.
 
-See [Patches](/docs/explanation/patches/#patches-how).
+See [Patches](/docs/explanation/patches/#patches-legacy).
 
 ### patch snapshot {#patch-snapshot}
 
-The file `ocx patch freeze` writes, pinning every patch to an exact digest for reproducible builds.
+The file `ocx patch freeze` writes, pinning every patch to an exact digest for reproducible builds. Version 3 also records rule-set pins.
 
 See [Maintain patch companions](/docs/publishing/maintain-patches/#patches-maintainer-freeze).
 
 ### pin {#pin}
 
-Fix a reference to one exact value, such as a tag to a digest or a trust policy to one signer identity.
+Fix a reference to one exact value, such as a tag to a digest. Prefix it for the other senses: recorded pin, extends pin.
 
 See [Dependencies](/docs/explanation/dependencies/#manifest-pins).
+
+### recorded pin {#recorded-pin}
+
+The digest a host's pin file stores for a tag. Only `ocx patch sync` advances it.
+
+See [Patches](/docs/explanation/patches/#patches-pins).
+
+### rule document {#rule-document}
+
+The TOML file of patch rules an operator authors and publishes with `ocx patch push` as a rule set.
+
+See [Rule document](/docs/reference/rule-document/).
+
+### rule mode {#rule-mode}
+
+A patch rule's `mode` key: `strict`, `required` or `optional`. It decides what happens when a host cannot decide the rule.
+
+See [Patches](/docs/explanation/patches/#patches-modes).
+
+### rule set {#rule-set}
+
+A published `patch.v2` artifact; its content is one document of patch rules.
+
+See [Patches](/docs/explanation/patches/).
+
+### rule source {#rule-source}
+
+A rule set that a host's configuration names under `patches.sources`.
+
+See [Patches](/docs/explanation/patches/).
 
 ### shim {#shim}
 
@@ -161,6 +203,12 @@ See [Execution records](/docs/explanation/execution-records/#execution-records-e
 A generated executable in a toolchain tree's `active/bin` that re-enters `ocx exec` against its own project when it runs.
 
 See [Toolchain activation](/docs/explanation/toolchain-activation/#trampolines).
+
+### version line {#version-line}
+
+A version prefix such as `17` in a version matcher. It covers every version beneath it.
+
+See [Patches](/docs/explanation/patches/#patches-versions).
 
 ## OCI and registries {#oci}
 
@@ -214,7 +262,7 @@ See [Publish for several platforms](/docs/publishing/multi-platform/#concept).
 
 ### layer {#layer}
 
-One archive of files in a manifest, addressed by its digest; OCX extracts each layer once and shares it between packages.
+One OCI layer: an archive of files in a manifest, addressed by digest. A config layer is a different thing.
 
 See [Storage](/docs/explanation/storage/#layers).
 
@@ -600,6 +648,60 @@ See [Environments](/docs/explanation/environments/#truth-table).
 
 ## Configuration {#config}
 
+### accepted state {#accepted-state}
+
+What a host has fetched, verified and stored from its config chain and rule sets. A refused refresh leaves it unchanged.
+
+See [Signing](/docs/explanation/signing/#document-signing-gate).
+
+### anchor {#anchor}
+
+A config document a host accepted without a signature, such as the seed document. Later layers are judged against it.
+
+See [Signing](/docs/explanation/signing/#document-signing-anchors).
+
+### background tick {#background-tick}
+
+The periodic refresh a host runs under `refresh = "apply"`, which fetches the managed chain when it drifts.
+
+See [Managed configuration](/docs/explanation/managed-configuration/).
+
+### chain root {#chain-root}
+
+The config document where chain resolution starts: the one the seed names, or its accepted successor. `ocx config why` reports it as `root`.
+
+See [Managed configuration](/docs/explanation/managed-configuration/).
+
+### config chain {#config-chain}
+
+The config layers a host resolves from the chain's root through each `extends` base, loaded bases first.
+
+See [Managed configuration](/docs/explanation/managed-configuration/#managed-chain).
+
+### config document {#config-document}
+
+One `config.v2` TOML file, published with `ocx config push` and read by a host as a config layer.
+
+See [Managed configuration](/docs/explanation/managed-configuration/#managed-chain).
+
+### config layer {#config-layer}
+
+One `config.v2` document in a host's resolved configuration chain.
+
+See [Managed configuration](/docs/explanation/managed-configuration/#managed-chain).
+
+### config line {#config-line}
+
+A published repository of config documents that hosts follow by a rolling tag. The legacy config line holds packages; the `config.v2` line holds documents.
+
+See [Move a fleet to config.v2](/docs/guides/move-to-config-v2/#move-publish).
+
+### config snapshot {#config-snapshot}
+
+The synced copy of a host's managed config chain, written by `ocx config update`.
+
+See [Managed configuration](/docs/explanation/managed-configuration/).
+
 ### config tier {#config-tier}
 
 One place OCX discovers settings: the system, user, OCX home or managed tier. A later tier overrides an earlier one.
@@ -611,6 +713,24 @@ See [Configuration](/docs/explanation/configuration/#tiers).
 The registry name OCX puts in front of an identifier that names none: `ocx.sh` unless configured otherwise.
 
 See [Use a corporate mirror](/docs/guides/corporate-mirror/#mirrors-default-registry).
+
+### environment layer {#environment-layer}
+
+The last config layer of a chain, one per environment, that extends a unit or organization layer.
+
+See [Manage configuration for a fleet](/docs/guides/manage-config-centrally/#managed-config-publish).
+
+### extends pin {#extends-pin}
+
+A base named in `extends` at one version, which settles a version conflict for the layers beneath it.
+
+See [Roll out configuration changes](/docs/guides/roll-out-config-changes/#managed-config-conflict).
+
+### fact {#fact}
+
+A named value describing a host, which a patch rule can match (`fact:<name>`).
+
+See [Patches](/docs/explanation/patches/#patches-matchers).
 
 ### kill switch {#kill-switch}
 
@@ -626,9 +746,9 @@ See [Toolchain activation](/docs/explanation/toolchain-activation/#ladders).
 
 ### managed config {#managed-config}
 
-Corporate settings published as an ordinary OCX package. Each host keeps a synced copy and layers it over its config files.
+The corporate settings a host follows: a chain of config layers in a registry, or the older single package. Each host keeps a synced copy.
 
-See [Configuration](/docs/explanation/configuration/#managed).
+See [Managed configuration](/docs/explanation/managed-configuration/).
 
 ### mirror {#mirror}
 
@@ -641,6 +761,36 @@ See [Use a corporate mirror](/docs/guides/corporate-mirror/#mirrors-config).
 The person who configures OCX on many hosts and publishes the patches or managed config they use.
 
 See [Managed configuration](/docs/explanation/managed-configuration/#managed-publish).
+
+### organization layer {#organization-layer}
+
+The first config layer of a chain, shared by every host of an organization.
+
+See [Manage configuration for a fleet](/docs/guides/manage-config-centrally/#managed-config-publish).
+
+### patch world {#patch-world}
+
+The patch generation a host applies in one invocation: first-generation descriptors or `patch.v2` rule sets, never both.
+
+See [Patches](/docs/explanation/patches/#patches-world).
+
+### seed {#seed}
+
+The `[managed]` pointer in a host's `config.toml` that names the document where its config chain starts.
+
+See [Managed configuration](/docs/explanation/managed-configuration/).
+
+### successor {#successor}
+
+The configuration a managed config line offers as its replacement, moved to with `ocx config upgrade`.
+
+See [Move a fleet to config.v2](/docs/guides/move-to-config-v2/#move-successor).
+
+### unit layer {#unit-layer}
+
+A config layer between the organization layer and the environment layers. It adds settings for one team or unit.
+
+See [Manage configuration for a fleet](/docs/guides/manage-config-centrally/#managed-config-publish).
 
 ## Shell {#shell}
 

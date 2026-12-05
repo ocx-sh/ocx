@@ -68,7 +68,7 @@ rust_binary(
     deps = [":ocx_schema"],
 )
 
-# The nine published JSON Schemas, one `ocx_schema_bin <kind>` stdout each —
+# The eleven published JSON Schemas, one `ocx_schema_bin <kind>` stdout each —
 # what `task schema:generate` copies into `website/src/public/schemas/`, so the
 # workspace is never compiled outside Bazel to produce them. The binary is in
 # `srcs`, not `tools`: `tools` would build its 19-crate closure a second time in
@@ -81,9 +81,11 @@ genrule(
     outs = [
         "schemas/metadata/v1.json",
         "schemas/config/v1.json",
+        "schemas/config-v2/v1.json",
         "schemas/project/v1.json",
         "schemas/project-lock/v4.json",
         "schemas/patch/v1.json",
+        "schemas/patch-v2/v1.json",
         "schemas/reports/v1.json",
         "schemas/execution-record/v1.json",
         "schemas/vendor-manifest/v2.json",
@@ -92,9 +94,11 @@ genrule(
     cmd = " && ".join([
         "$(location :ocx_schema_bin) metadata > $(location schemas/metadata/v1.json)",
         "$(location :ocx_schema_bin) config > $(location schemas/config/v1.json)",
+        "$(location :ocx_schema_bin) config-v2 > $(location schemas/config-v2/v1.json)",
         "$(location :ocx_schema_bin) project > $(location schemas/project/v1.json)",
         "$(location :ocx_schema_bin) project-lock > $(location schemas/project-lock/v4.json)",
         "$(location :ocx_schema_bin) patch > $(location schemas/patch/v1.json)",
+        "$(location :ocx_schema_bin) patch-v2 > $(location schemas/patch-v2/v1.json)",
         "$(location :ocx_schema_bin) reports > $(location schemas/reports/v1.json)",
         "$(location :ocx_schema_bin) execution-record > $(location schemas/execution-record/v1.json)",
         "$(location :ocx_schema_bin) vendor-manifest > $(location schemas/vendor-manifest/v2.json)",

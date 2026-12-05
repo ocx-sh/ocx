@@ -57,6 +57,7 @@ from pathlib import Path
 
 import pytest
 
+from src import documents
 from src.helpers import (
     copy_tree_keeping_links,
     make_package,
@@ -576,6 +577,23 @@ def test_resetup_different_ref_re_adopts(
     combined = _registry_probe(ocx)
     assert "ref-b.example" in combined
     assert "ref-a.example" not in combined
+
+
+@pytest.mark.requires_testing_build
+def test_self_setup_on_a_config_v2_reference_seeds_the_chain(
+    ocx: OcxRunner, unique_repo: str, registry: str, tmp_path: Path
+) -> None:
+    ref = f"{registry}/{unique_repo}_v2:1.0.0"
+    documents.push_config_v2(ocx, ref, '[registry]\ndefault = "v2-seed.example"\n', tmp_path / "v2")
+    self_image = _publish_self_image(ocx, tmp_path, f"{unique_repo}_self")
+
+    result = _self_setup(ocx, ref, self_image)
+
+    assert result.returncode == 0, result.stderr
+    home = Path(ocx.env["OCX_HOME"])
+    assert f'source = "{ref}"' in (home / "config.toml").read_text()
+    assert (home / "state" / "config-chain" / "current.toml").exists()
+    assert not (home / "state" / "managed-config" / "config.toml").exists()
 
 
 # ---------------------------------------------------------------------------

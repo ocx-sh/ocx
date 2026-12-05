@@ -231,6 +231,15 @@ mod tests {
             unimplemented!()
         }
 
+        async fn pull_manifest_raw_capped(
+            &self,
+            _image: &crate::native::Reference,
+            _accepted_media_types: &[&str],
+            _max_bytes: usize,
+        ) -> std::result::Result<crate::client::CappedManifest, crate::client::error::ClientError> {
+            unimplemented!()
+        }
+
         async fn pull_blob(&self, _image: &crate::native::Reference, _digest: &Digest) -> Result<Vec<u8>, ClientError> {
             unimplemented!()
         }

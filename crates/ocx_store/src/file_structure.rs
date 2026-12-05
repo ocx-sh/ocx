@@ -125,6 +125,28 @@ impl FileStructure {
             .with_added_extension("json")
     }
 
+    /// Root of every rule-set pin: `state/patch-rule-sets/pins/`; the walk `ocx clean` roots its blobs from.
+    pub fn patch_rule_set_pins_root(&self) -> PathBuf {
+        self.root.join("state").join("patch-rule-sets").join("pins")
+    }
+
+    /// Directory of the pre-parsed rule-set forms (`<algorithm>-<hex>.bin` per admitted manifest digest).
+    ///
+    /// Derived state: anything in it can be deleted and is rebuilt from the blob on the next read.
+    pub fn patch_rule_set_parsed_root(&self) -> PathBuf {
+        self.root.join("state").join("patch-rule-sets").join("parsed")
+    }
+
+    /// Directory holding the pin files of `repository`'s rule sets.
+    ///
+    /// Built from the parsed identifier's registry and repository only, so a tag or digest on `repository` never
+    /// moves it; never follows `--index` redirection.
+    pub fn patch_rule_set_pins(&self, repository: &ocx_oci::PackageRef) -> PathBuf {
+        self.patch_rule_set_pins_root()
+            .join(slugify(repository.registry()))
+            .join(repository_path(repository.repository()))
+    }
+
     /// The directory the installed `ocx` itself resolves from.
     ///
     /// Derived from [`ocx_oci::ocx_cli_identifier`], never a literal, or `__OCX_TESTING_SELF_IMAGE` stops moving it under test.
@@ -259,6 +281,142 @@ mod tests {
         assert!(
             !deferred.root().starts_with(structure.shims.root()),
             "a deferred tree never lands under shims/, which an older ocx owns"
+        );
+    }
+
+    // ── rule-set pin paths ───────────────────────────────────────────────────
+
+    #[test]
+    fn pin_paths_built_from_parsed_identifier() {
+        let structure = FileStructure::with_root(std::path::PathBuf::from("/ocx"));
+        let repository = ocx_oci::PackageRef::new_registry("ocx/patches/org", "registry.corp:5000");
+
+        let dir = structure.patch_rule_set_pins(&repository);
+
+        let expected = Path::new("/ocx")
+            .join("state")
+            .join("patch-rule-sets")
+            .join("pins")
+            .join(slugify("registry.corp:5000"))
+            .join("ocx")
+            .join("patches")
+            .join("org");
+        assert_eq!(dir, expected);
+        assert!(dir.starts_with(structure.patch_rule_set_pins_root()));
+        assert_eq!(
+            structure.patch_rule_set_pins_root(),
+            Path::new("/ocx").join("state").join("patch-rule-sets").join("pins")
+        );
+    }
+
+    #[test]
+    fn pin_directory_ignores_the_tag_and_digest_of_the_identifier() {
+        let structure = FileStructure::with_root(std::path::PathBuf::from("/ocx"));
+        let bare = ocx_oci::PackageRef::new_registry("ocx/patches/org", "registry.corp");
+        let tagged = bare.clone_with_tag("1");
+        let pinned = bare.clone_with_digest(ocx_oci::Digest::Sha256("a".repeat(64)));
+
+        assert_eq!(
+            structure.patch_rule_set_pins(&bare),
+            structure.patch_rule_set_pins(&tagged)
+        );
+        assert_eq!(
+            structure.patch_rule_set_pins(&bare),
+            structure.patch_rule_set_pins(&pinned)
+        );
+    }
+
+    /// ADR § 12.2 / § 15.8: a state path is built from a parsed `Digest` and a parsed identifier, never from a raw
+    /// string read out of `current.toml`, a document or a pin.
+    #[test]
+    fn state_paths_built_from_parsed_digest_and_identifier_only() {
+        use ocx_config::chain_state::ChainPaths;
+
+        // A string that names a path never becomes a digest or an identifier, so no path can be built from it.
+        for hostile in [
+            "sha256:../../../etc/passwd",
+            "sha256:/etc/passwd",
+            "../sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "md5:d41d8cd98f00b204e9800998ecf8427e",
+        ] {
+            assert!(ocx_oci::Digest::try_from(hostile).is_err(), "{hostile}");
+        }
+        for hostile in ["registry.corp/../../etc/passwd:1", "registry.corp/a/../b:1", "../x:1"] {
+            assert!(ocx_oci::PackageRef::parse(hostile).is_err(), "{hostile}");
+        }
+
+        // A parsed digest builds exactly `documents/<algorithm>-<hex>.toml` under the chain root.
+        let hex = "ab".repeat(32);
+        let digest = ocx_oci::Digest::try_from(format!("sha256:{hex}").as_str()).unwrap();
+        let chain = ChainPaths::for_home(Path::new("/ocx"));
+        assert_eq!(
+            chain.document(&digest),
+            Path::new("/ocx")
+                .join("state")
+                .join("config-chain")
+                .join("documents")
+                .join(format!("sha256-{hex}.toml"))
+        );
+
+        // The hex is folded to lowercase at the parse, so one digest has one file name.
+        let upper = ocx_oci::Digest::try_from(format!("sha256:{}", hex.to_uppercase()).as_str()).unwrap();
+        assert_eq!(chain.document(&upper), chain.document(&digest));
+
+        // A parsed identifier builds a pin directory under the pins root, whatever its tag.
+        let structure = FileStructure::with_root(std::path::PathBuf::from("/ocx"));
+        let repository = ocx_oci::PackageRef::parse("registry.corp:5000/ocx/patches/org:1").unwrap();
+        let dir = structure.patch_rule_set_pins(&repository);
+        assert!(dir.starts_with(structure.patch_rule_set_pins_root()));
+        assert!(!dir.components().any(|part| part == std::path::Component::ParentDir));
+
+        // The pointer is the raw string source: a path in a digest field makes it unusable, and nothing is read.
+        let home = tempfile::tempdir().unwrap();
+        let paths = ChainPaths::for_home(home.path());
+        let state = ocx_config::chain_state::ChainState {
+            format: ocx_config::chain_state::ChainState::FORMAT,
+            written_by: "0.7.0".into(),
+            resolved_at: "2026-12-04T10:00:00Z".into(),
+            seed: "registry.corp/ocx/config:1".into(),
+            seed_digest: None,
+            root: "registry.corp/ocx/config:1".into(),
+            root_version: None,
+            moved: true,
+            seed_config_digest: Some(digest.clone()),
+            config_layers: Vec::new(),
+        };
+        ocx_config::chain_state::write_pointer(&paths, &state).unwrap();
+        let written = std::fs::read_to_string(paths.pointer()).unwrap();
+        let named = format!("sha256:{hex}");
+        assert!(written.contains(&named));
+        assert_eq!(ocx_config::chain_state::read_pointer(&paths).unwrap(), Some(state));
+
+        std::fs::write(paths.pointer(), written.replace(&named, "sha256:../../../outside")).unwrap();
+        assert_eq!(
+            ocx_config::chain_state::read_pointer(&paths),
+            Err(ocx_config::chain_state::ChainUnusable::PointerTorn)
+        );
+    }
+
+    #[test]
+    fn pin_tree_is_disjoint_from_descriptor_and_companion_state() {
+        let structure = FileStructure::with_root(std::path::PathBuf::from("/ocx"));
+        let repository = ocx_oci::PackageRef::new_registry("ocx/patches/org", "registry.corp");
+
+        let pins = structure.patch_rule_set_pins(&repository);
+        assert!(
+            !pins.starts_with(
+                structure
+                    .patch_descriptor_path(&repository)
+                    .parent()
+                    .unwrap()
+                    .parent()
+                    .unwrap()
+            )
+        );
+        assert!(
+            !structure
+                .patch_companion_path(&repository)
+                .starts_with(structure.patch_rule_set_pins_root())
         );
     }
 }

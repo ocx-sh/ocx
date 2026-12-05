@@ -12,7 +12,8 @@ use crate::api;
 /// An object is unreferenced when its `refs/` directory is empty or absent, as after `ocx uninstall`
 /// without `--purge` or a manual symlink removal. A temp directory is stale when no running process
 /// holds its `install.lock`: a previous download was interrupted. Superseded `shells/default-<hash>`
-/// render directories are retired too, never the one `active` names or the previous one.
+/// render directories are retired too, never the one `active` names or the previous one. Pinned
+/// patch rule sets and their signature referrers are kept like packages.
 ///
 /// Packages any registered project's `ocx.lock` holds are retained, even from another project
 /// directory; `--force` ignores the project registry. `--dry-run` previews without changing anything.

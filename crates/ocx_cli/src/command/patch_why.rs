@@ -44,9 +44,17 @@ impl PatchWhyArgs {
         let info: Vec<Arc<InstallInfo>> = info.into_iter().map(|found| Arc::new(found.info)).collect();
 
         // The base's `platform`, not the host, or a companion with no host leaf goes untraced under `-p`.
-        let (entries, patch_start, provenance, claims) = manager
+        // A strict rule that cannot be evaluated fails compose, but explaining it is this command's job (ADR 7.4.3).
+        let (entries, patch_start, provenance, claims) = match manager
             .resolve_env_with_attribution(&info, self.self_view, EnvScope::package_tier(), &platform)
-            .await?;
+            .await
+        {
+            Ok(composed) => composed,
+            Err(error) if manager.patch_v2().is_some() && is_strict_rule_failure(&error) => {
+                (Vec::new(), 0, Vec::new(), Default::default())
+            }
+            Err(error) => return Err(error.into()),
+        };
 
         // `provenance` aligns with `entries[patch_start..]`; an empty overlay is not an error.
         let why_entries: Vec<api::data::patch_why::PatchWhyEntry> = entries[patch_start..]
@@ -66,12 +74,31 @@ impl PatchWhyArgs {
             .iter()
             .map(|companion| companion.pinned.to_string())
             .collect();
-        context.api().report(&api::data::patch_why::PatchWhyReport::new(
-            base_id.to_string(),
-            companions,
-            why_entries,
-        ))?;
+        let mut report = api::data::patch_why::PatchWhyReport::new(base_id.to_string(), companions, why_entries);
+        // Without a rule-set-capable host the descriptor world answers alone and its report is unchanged.
+        if manager.patch_v2().is_some()
+            && let Some(base) = info.first()
+        {
+            let why = manager.patch_why_v2(base.identifier()).await?;
+            report = report.with_world_view(&why);
+        }
+        context.api().report(&report)?;
 
         Ok(ExitCode::SUCCESS)
+    }
+}
+
+/// A compose failure a rule set's own strict rule raised, which the rule-set view of `why` explains.
+fn is_strict_rule_failure(error: &ocx_package_manager::Error) -> bool {
+    use ocx_package_manager::patch::PatchError;
+    match error {
+        ocx_package_manager::Error::Patch(patch) => matches!(
+            **patch,
+            PatchError::RuleUnsupported { .. }
+                | PatchError::RuleScriptFailed { .. }
+                | PatchError::SubjectIncomplete { .. }
+        ),
+        ocx_package_manager::Error::RuleSet(_) => true,
+        _ => false,
     }
 }

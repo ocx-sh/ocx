@@ -93,6 +93,8 @@ export default defineConfig({
             page('Vendor packages', '/guides/vendor/'),
             page('Use a corporate mirror', '/guides/corporate-mirror/'),
             page('Manage configuration', '/guides/manage-config-centrally/'),
+            page('Roll out configuration changes', '/guides/roll-out-config-changes/'),
+            page('Move to config v2', '/guides/move-to-config-v2/'),
             page('Verify what you install', '/guides/verify-installs/'),
             page('Trust signers with a policy', '/guides/pin-signer-identity/'),
             page('List publishers in the index', '/guides/declare-publishers/'),
@@ -185,6 +187,8 @@ export default defineConfig({
             ]),
             page('Environment', '/reference/environment/'),
             page('Configuration', '/reference/configuration/'),
+            page('Config document', '/reference/config-document/'),
+            page('Rule document', '/reference/rule-document/'),
             page('Project file', '/reference/project-file/'),
             page('Exit codes', '/reference/exit-codes/'),
             group('Metadata', true, [

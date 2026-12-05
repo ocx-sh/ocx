@@ -29,6 +29,7 @@ from pathlib import Path
 
 import pytest
 
+from src import documents
 from src.registry import push_raw_config_package
 from src.runner import OcxRunner
 
@@ -204,6 +205,23 @@ def test_rerun_same_content_stays_already_adopted(ocx: OcxRunner, unique_repo: s
     assert snapshot_after["fetched_at"] == snapshot_before["fetched_at"], (
         "unchanged content must not re-persist the snapshot"
     )
+
+
+def test_rerun_over_a_config_v2_seed_stays_already_adopted_without_resyncing(
+    ocx: OcxRunner, unique_repo: str, registry: str
+) -> None:
+    """A `config.v2` seed leaves no legacy snapshot, so the chain is the proof of adoption: the
+    re-run reports `already_adopted` and never logs the legacy "absent or mismatched" re-sync."""
+    documents.push_raw_document(registry, unique_repo, "", tag="v2", version="1.0.0")
+    ref = f"{registry}/{unique_repo}:v2"
+    first = _run(ocx, "config", "setup", "--managed-config", ref)
+    assert first.returncode == EXIT_SUCCESS, first.stderr
+    assert _status(first) == "adopted", first.stdout
+
+    second = _run(ocx, "--log-level", "info", "config", "setup")
+    assert second.returncode == EXIT_SUCCESS, second.stderr
+    assert _status(second) == "already_adopted", second.stdout
+    assert "absent or mismatched" not in second.stderr, second.stderr
 
 
 def test_refresh_failure_keeps_snapshot_and_exits_zero(ocx: OcxRunner, unique_repo: str, registry: str) -> None:

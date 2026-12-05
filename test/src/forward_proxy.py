@@ -18,7 +18,7 @@ Every request this fixture accepts must be in the **absolute-form** an
 HTTP-proxy client sends (`GET http://host:port/path HTTP/1.1` — RFC 9112
 §3.2.2), never the **origin-form** a client sends straight to a destination
 (`GET /path HTTP/1.1`): an origin-form request answers 400. Only `GET`/`HEAD`/
-`POST` (body by `Content-Length`) are implemented; any other answers 501.
+`POST`/`PUT`/`PATCH` (body by `Content-Length`) are implemented; any other answers 501.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ import socket
 import threading
 import time
 import urllib.parse
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 PHANTOM_REGISTRY = "no-such-registry.invalid:5000"  # RFC 6761 §2.4: never resolves
 
@@ -81,6 +81,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._proxy()
 
+    def do_PUT(self) -> None:
+        self._proxy()
+
+    def do_PATCH(self) -> None:
+        self._proxy()
+
     def _proxy(self) -> None:
         """Forwards an absolute-form request to its authority (aliased, or
         dialed as written when unaliased), recording the attempt before
@@ -120,6 +126,11 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return
 
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.server.immutable_tags and self._overwrites_existing_tag(
+            target, dial_host, dial_port, authority
+        ):
+            self._refuse_tag_overwrite()
+            return
         path_and_query = target.path or "/"
         if target.query:
             path_and_query += "?" + target.query
@@ -147,18 +158,55 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return
 
         body = upstream.read()
+        rewritten = False
+        if self.server.rewrite_blobs is not None and "/blobs/" in target.path:
+            body = self.server.rewrite_blobs(body)
+            rewritten = True
         self.send_response(upstream.status, upstream.reason)
         for key, value in upstream.getheaders():
             # `send_response()` already emits its own `Server` and `Date`
             # headers, so relaying the upstream's copies would duplicate both.
             if key.lower() in _HOP_BY_HOP or key.lower() in ("date", "server"):
                 continue
+            if rewritten and key.lower() == "content-length":
+                continue
             self.send_header(key, value)
+        if rewritten:
+            self.send_header("Content-Length", str(len(body)))
         self.send_header("Connection", "close")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
         connection.close()
+
+    def _overwrites_existing_tag(
+        self, target: urllib.parse.SplitResult, host: str, port: int, authority: str
+    ) -> bool:
+        """True for a manifest PUT to a tag (not a digest) the upstream already serves."""
+        if self.command != "PUT" or "/manifests/" not in target.path:
+            return False
+        if target.path.rsplit("/manifests/", 1)[1].startswith("sha256:"):
+            return False
+        connection = http.client.HTTPConnection(
+            host, port, timeout=_UPSTREAM_TIMEOUT_SECONDS
+        )
+        try:
+            connection.request("HEAD", target.path, headers={"Host": authority})
+            return connection.getresponse().status == 200
+        except OSError:
+            return False
+        finally:
+            connection.close()
+
+    def _refuse_tag_overwrite(self) -> None:
+        """The answer of a registry with immutable tags: 409 TAG_INVALID."""
+        body = b'{"errors":[{"code":"TAG_INVALID","message":"tag is immutable","detail":null}]}'
+        self.send_response(409, "Conflict")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(body)
 
 
 class ForwardProxy(http.server.ThreadingHTTPServer):
@@ -178,6 +226,10 @@ class ForwardProxy(http.server.ThreadingHTTPServer):
         # True: record each request, then never answer until `release` is set.
         self.stalled = False
         self.release = threading.Event()
+        # True: a manifest PUT to an existing tag answers 409, like a registry with immutable tags.
+        self.immutable_tags = False
+        # Set: every blob body goes through it, like a proxy that rewrites bytes in flight.
+        self.rewrite_blobs: Callable[[bytes], bytes] | None = None
         super().__init__(("127.0.0.1", 0), _Handler)
 
     @property
@@ -185,6 +237,14 @@ class ForwardProxy(http.server.ThreadingHTTPServer):
         """`"http://localhost:<port>"` — HOSTNAME form, see module docstring."""
         _, port = self.server_address[:2]
         return f"http://localhost:{port}"
+
+    def registry_calls(self) -> tuple[list[str], list[str]]:
+        """`(manifest requests, blob requests)` as request lines; the `/v2/` ping and every other call are left out."""
+        lines = [request.request_line for request in self.requests]
+        return (
+            [line for line in lines if "/manifests/" in line],
+            [line for line in lines if "/blobs/" in line],
+        )
 
     def authorities(self) -> list[str]:
         """Distinct absolute-URI authorities served, in first-seen order."""

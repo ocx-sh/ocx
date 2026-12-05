@@ -74,9 +74,19 @@ Every variant exposed in a Starlark namespace must be in the Rust `VARIANTS` con
 
 - Reuse `sl_error::{fail, script_type}` for error paths. No ad-hoc error sites that bypass the firewall.
 
+## Matcher Kind (`patch.v2` rule sets)
+
+`ocx_script` also hosts the matcher vocabulary (version spec, matcher kinds, subject, verdict) and the Starlark matcher, so `ocx_package_manager` evaluates rule sets without `ocx_cli` in the call chain. Crate edges: `ocx_script → ocx_package` (for `Version`), consumed by `ocx_package_manager`. `adr_patch_config_v2.md` §§ 7.5-7.6, 10.
+
+- Entry point is `match(ctx)` over inline `script_source`; pure globals only, no process or filesystem host functions.
+- Each call runs under a deterministic tick budget plus heap and call-stack caps (in code, never configuration); an exceeded cap is a cannot-evaluate no, which only `mode = "strict"` turns into an error.
+- Builtins call the same Rust functions as the declarative kinds (parity by construction); never reimplement a comparison in script glue.
+- The version comparison is the matcher's own order, never raw `Version::Ord`.
+- Commands that recover a host never compose patches, so never evaluate a script matcher.
+
 ## Firewall Discipline
 
-Enforced by `lib.rs::firewall_tests::no_starlark_import_outside_firewall`.
+Enforced by `lib.rs::firewall_tests::no_starlark_import_outside_firewall`; the matcher kind does not change it.
 
 - No `use starlark*`, `starlark::`, `starlark_syntax`, `starlark_map`, or `starlark_derive` import path outside `crates/ocx_script/src/**`.
 - A typed Starlark value type is firewall surface even when it wraps a public type from another `ocx_*` crate; the wrapper never escapes.

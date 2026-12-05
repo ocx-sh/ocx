@@ -76,6 +76,7 @@
 "@crates//:packageurl-0.7.1" = "packageurl"
 "@crates//:pem-4.0.0" = "pem"
 "@crates//:percent-encoding-2.3.2" = "percent-encoding"
+"@crates//:postcard-1.1.3" = "postcard"
 "@crates//:proc-macro2-1.0.107" = "proc-macro2"
 "@crates//:quick-junit-0.8.0" = "quick-junit"
 "@crates//:quote-1.0.47" = "quote"

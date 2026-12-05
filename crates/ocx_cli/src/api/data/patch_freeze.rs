@@ -22,6 +22,12 @@ pub struct PatchFreezeReport {
     pub descriptors: usize,
     /// Absolute path of the written `patches.snapshot.json` file.
     pub path: PathBuf,
+    /// The snapshot's `format_version` (2 or 3); omitted until the freeze reports it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format_version: Option<u32>,
+    /// The patch world the snapshot pins.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub world: Option<super::patch_why::PatchWorld>,
 }
 
 impl PatchFreezeReport {
@@ -30,6 +36,8 @@ impl PatchFreezeReport {
             companions,
             descriptors,
             path,
+            format_version: None,
+            world: None,
         }
     }
 }

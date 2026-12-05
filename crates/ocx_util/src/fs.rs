@@ -308,6 +308,11 @@ pub fn write_private_file_atomic(target: &std::path::Path, bytes: &[u8]) -> std:
     let mut tmp = temp_file_in(dir, 0o600)?;
 
     tmp.write_all(bytes)?;
+    // A directory squatting on the target would fail the rename for good, and the remedy that writes here
+    // is what must repair it.
+    if std::fs::symlink_metadata(target).is_ok_and(|meta| meta.is_dir()) {
+        std::fs::remove_dir_all(target)?;
+    }
     persist_temp_file(tmp, target)
 }
 
@@ -319,6 +324,17 @@ mod tests {
         PersistOutcome, persist_temp_file, persist_temp_file_noclobber, rename_with_windows_retry,
         write_private_file_atomic,
     };
+
+    #[test]
+    fn write_private_file_atomic_replaces_a_directory_at_the_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("current.toml");
+        std::fs::create_dir_all(target.join("inner")).unwrap();
+
+        write_private_file_atomic(&target, b"payload").unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), b"payload");
+    }
 
     /// Baseline (all platforms): a written tempfile is published to the target.
     #[test]

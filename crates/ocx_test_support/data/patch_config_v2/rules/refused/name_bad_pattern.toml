@@ -1,0 +1,10 @@
+api = 1
+
+[[rule]]
+name = "Not A Valid Name"
+packages = ["registry.corp/ocx/companions/c:1"]
+
+  [[rule.when]]
+  on = "package:identifier"
+  match = "glob"
+  values = "*"

@@ -685,6 +685,7 @@ mod tests {
                 onboarding: false,
                 tolerate_vanished_received_config: false,
                 tolerate_retired_snapshot: false,
+                ignore_patch_snapshot: false,
             },
             None,
         )

@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The OCX Authors
+
+use std::process::ExitCode;
+
+use clap::Parser;
+use ocx_config::document::GateRefusal;
+use ocx_config::managed::ManagedConfigError;
+use ocx_package_manager::tasks::config_chain::blocked_reason;
+use ocx_package_manager::tasks::config_chain::{
+    CheckOutcome, DocumentError, SuccessorOffer, UpgradeMode, UpgradeOutcome,
+};
+use ocx_package_manager::tasks::patch_sync::PatchRuleSourceSync;
+
+use crate::api::data::config_upgrade::{ConfigUpgradeReport, ConfigUpgradeStatus};
+use crate::api::data::config_why::ConfigLayerOut;
+
+/// Arguments for `ocx config upgrade`.
+#[derive(Parser)]
+pub struct ConfigUpgradeArgs {
+    /// Report the offered successor without moving
+    ///
+    /// Prints the offer status and who signed the candidate root. Never writes host state.
+    #[clap(long = "check", conflicts_with = "revert")]
+    check: bool,
+
+    /// Forget the recorded move and return to the previous configuration
+    ///
+    /// Rule-set pins stay. On a host seeded directly with a `config.v2` document this refreshes
+    /// the seed's own chain, which needs the network.
+    #[clap(long = "revert")]
+    revert: bool,
+}
+
+impl ConfigUpgradeArgs {
+    pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
+        let manager = context.manager();
+        let seed = super::config_update::effective_seed(&context)?;
+        // The root the host follows now: the recorded move, else the seed itself.
+        let from = match &seed {
+            Some(seed) => super::config_update::stored_chain(&context, seed)
+                .await
+                .map(|state| state.root)
+                .or_else(|| Some(seed.clone())),
+            None => None,
+        };
+
+        if self.check {
+            let report = check_report(manager.check_chain().await?, from);
+            context.api().report(&report)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+
+        let mode = if self.revert {
+            UpgradeMode::Revert
+        } else {
+            UpgradeMode::Move
+        };
+        let sync = PatchRuleSourceSync::new(manager.clone(), super::config_update::sync_platforms());
+        let outcome = manager.upgrade(mode, &sync).await?;
+        let layers = match (&outcome, &seed) {
+            (UpgradeOutcome::Moved { .. }, Some(seed)) => super::config_update::stored_chain(&context, seed)
+                .await
+                .map(|state| state.config_layers.iter().map(ConfigLayerOut::from_state).collect())
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let report = move_report(outcome, from, layers)?;
+        context.api().report(&report)?;
+        Ok(ExitCode::SUCCESS)
+    }
+}
+
+fn bare(status: ConfigUpgradeStatus) -> ConfigUpgradeReport {
+    ConfigUpgradeReport {
+        status,
+        from: None,
+        to: None,
+        verified_by: Vec::new(),
+        reason: None,
+        config_layers: Vec::new(),
+    }
+}
+
+/// `--check`: the offer, never a move.
+fn check_report(outcome: CheckOutcome, from: Option<String>) -> ConfigUpgradeReport {
+    match outcome.successor {
+        Some(SuccessorOffer::Offered { source, .. }) => ConfigUpgradeReport {
+            from,
+            to: Some(source),
+            verified_by: outcome.verified_by,
+            ..bare(ConfigUpgradeStatus::Offered)
+        },
+        Some(SuccessorOffer::Blocked { source, layer, refusal }) => ConfigUpgradeReport {
+            to: Some(source),
+            reason: Some(blocked_reason(&layer, &refusal)),
+            ..bare(ConfigUpgradeStatus::Blocked)
+        },
+        Some(SuccessorOffer::Unreadable { reason }) => ConfigUpgradeReport {
+            reason: Some(reason),
+            ..bare(ConfigUpgradeStatus::Unreadable)
+        },
+        Some(SuccessorOffer::None) | None => bare(ConfigUpgradeStatus::None),
+    }
+}
+
+/// A move or `--revert`; only blocked candidates fail, with the error document an old ocx owes (82).
+fn move_report(
+    outcome: UpgradeOutcome,
+    from: Option<String>,
+    layers: Vec<ConfigLayerOut>,
+) -> anyhow::Result<ConfigUpgradeReport> {
+    Ok(match outcome {
+        UpgradeOutcome::Moved { root } => ConfigUpgradeReport {
+            from,
+            to: Some(root),
+            // The root is the last layer in load order; the move records who signed what it accepted.
+            verified_by: layers.last().map(|layer| layer.verified_by.clone()).unwrap_or_default(),
+            config_layers: layers,
+            ..bare(ConfigUpgradeStatus::Moved)
+        },
+        UpgradeOutcome::Reverted => bare(ConfigUpgradeStatus::Reverted),
+        UpgradeOutcome::NotMoved => bare(ConfigUpgradeStatus::NotMoved),
+        UpgradeOutcome::Blocked { layer, refusal, .. } => return Err(blocked_error(layer, refusal)),
+        UpgradeOutcome::None(SuccessorOffer::Unreadable { reason }) => ConfigUpgradeReport {
+            reason: Some(reason),
+            ..bare(ConfigUpgradeStatus::Unreadable)
+        },
+        UpgradeOutcome::None(_) => bare(ConfigUpgradeStatus::None),
+    })
+}
+
+/// `config_requires_newer_ocx`, from the refusal the gate gave.
+fn blocked_error(reference: String, refusal: GateRefusal) -> anyhow::Error {
+    let error: ocx_package_manager::Error =
+        DocumentError::RequiresNewerOcx(ManagedConfigError::RequiresNewerOcx { reference, refusal }).into();
+    error.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn offer(source: &str) -> SuccessorOffer {
+        SuccessorOffer::Offered {
+            source: source.into(),
+            reason: "first candidate".into(),
+        }
+    }
+
+    fn blocked() -> SuccessorOffer {
+        SuccessorOffer::Blocked {
+            source: "corp/cfg:2".into(),
+            layer: "corp/cfg:2".into(),
+            refusal: unmet(),
+        }
+    }
+
+    fn blocked_move() -> UpgradeOutcome {
+        UpgradeOutcome::Blocked {
+            source: "corp/cfg:2".into(),
+            layer: "corp/cfg:2".into(),
+            refusal: unmet(),
+        }
+    }
+
+    fn unmet() -> GateRefusal {
+        GateRefusal::Unmet {
+            requirement: ">=0.8.0".into(),
+            running: "0.7.0".into(),
+        }
+    }
+
+    /// ADR § 7.8.3: every host-state row maps to the status the table names.
+    #[test]
+    fn upgrade_report_status_matrix() {
+        use ConfigUpgradeStatus as S;
+        let check = |successor, verified_by: &[&str]| {
+            check_report(
+                CheckOutcome {
+                    successor,
+                    verified_by: verified_by.iter().map(ToString::to_string).collect(),
+                },
+                Some("corp/cfg:1".into()),
+            )
+        };
+        assert_eq!(check(None, &[]).status, S::None, "no managed seed");
+        assert_eq!(check(Some(SuccessorOffer::None), &[]).status, S::None);
+        let offered = check(Some(offer("corp/cfg:2")), &["alice"]);
+        assert_eq!(offered.status, S::Offered);
+        assert_eq!(
+            (offered.from.as_deref(), offered.to.as_deref()),
+            (Some("corp/cfg:1"), Some("corp/cfg:2"))
+        );
+        assert_eq!(offered.verified_by, vec!["alice".to_string()]);
+        let blocked_check = check(Some(blocked()), &[]);
+        assert_eq!(blocked_check.status, S::Blocked);
+        assert_eq!(blocked_check.reason.as_deref(), Some("needs ocx >=0.8.0"));
+        let unreadable = check(Some(SuccessorOffer::Unreadable { reason: "gone".into() }), &[]);
+        assert_eq!(unreadable.status, S::Unreadable);
+
+        let moved = move_report(
+            UpgradeOutcome::Moved {
+                root: "corp/cfg:2".into(),
+            },
+            Some("corp/cfg:1".into()),
+            Vec::new(),
+        )
+        .unwrap();
+        assert_eq!((moved.status, moved.to.as_deref()), (S::Moved, Some("corp/cfg:2")));
+        let signed_root = ConfigLayerOut {
+            reference: "corp/cfg:2".into(),
+            manifest_digest: ocx_oci::Digest::Sha256("a".repeat(64)),
+            version: None,
+            verified_by: vec!["alice".into()],
+            pinned_by: None,
+            first_path: Vec::new(),
+            unverified_keys: Vec::new(),
+        };
+        let signed = move_report(
+            UpgradeOutcome::Moved {
+                root: "corp/cfg:2".into(),
+            },
+            None,
+            vec![signed_root],
+        )
+        .unwrap();
+        assert_eq!(signed.verified_by, vec!["alice".to_string()]);
+        assert_eq!(
+            move_report(UpgradeOutcome::Reverted, None, Vec::new()).unwrap().status,
+            S::Reverted
+        );
+        assert_eq!(
+            move_report(UpgradeOutcome::NotMoved, None, Vec::new()).unwrap().status,
+            S::NotMoved
+        );
+        let refused = move_report(blocked_move(), None, Vec::new()).expect_err("only blocked candidates fail the move");
+        assert!(refused.to_string().contains("corp/cfg:2"), "{refused}");
+        assert_eq!(
+            move_report(UpgradeOutcome::None(SuccessorOffer::None), None, Vec::new())
+                .unwrap()
+                .status,
+            S::None
+        );
+        assert_eq!(
+            move_report(
+                UpgradeOutcome::None(SuccessorOffer::Unreadable { reason: "x".into() }),
+                None,
+                Vec::new()
+            )
+            .unwrap()
+            .status,
+            S::Unreadable
+        );
+    }
+
+    /// The error carries the gate's own refusal and layer, not a reading of the offer's reason text.
+    #[test]
+    fn blocked_move_reports_the_refusal_the_gate_gave() {
+        let refused = move_report(
+            UpgradeOutcome::Blocked {
+                source: "corp/cfg:2".into(),
+                layer: "corp/cfg:3".into(),
+                refusal: GateRefusal::UnknownKey { key: "widgets".into() },
+            },
+            None,
+            Vec::new(),
+        )
+        .expect_err("a blocked candidate fails the move");
+        let text = format!("{refused:?}");
+        assert!(text.contains("corp/cfg:3") && text.contains("widgets"), "{text}");
+        assert!(!text.contains("corp/cfg:2"), "{text}");
+    }
+}

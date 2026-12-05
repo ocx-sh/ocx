@@ -35,6 +35,8 @@ leaves! {
     ConfigSetup,
     ConfigTest,
     ConfigUpdate,
+    ConfigUpgrade,
+    ConfigWhy,
     DirenvExport,
     DirenvInit,
     Env,
@@ -85,6 +87,7 @@ leaves! {
     PackageWhich,
     PatchFreeze,
     PatchPublish,
+    PatchPush,
     PatchSync,
     PatchTest,
     PatchWhy,
@@ -116,6 +119,8 @@ impl Leaf {
             Self::ConfigSetup => &["config", "setup"],
             Self::ConfigTest => &["config", "test"],
             Self::ConfigUpdate => &["config", "update"],
+            Self::ConfigUpgrade => &["config", "upgrade"],
+            Self::ConfigWhy => &["config", "why"],
             Self::DirenvExport => &["direnv", "export"],
             Self::DirenvInit => &["direnv", "init"],
             Self::Env => &["env"],
@@ -166,6 +171,7 @@ impl Leaf {
             Self::PackageWhich => &["package", "which"],
             Self::PatchFreeze => &["patch", "freeze"],
             Self::PatchPublish => &["patch", "publish"],
+            Self::PatchPush => &["patch", "push"],
             Self::PatchSync => &["patch", "sync"],
             Self::PatchTest => &["patch", "test"],
             Self::PatchWhy => &["patch", "why"],
@@ -193,7 +199,7 @@ impl Leaf {
             Self::About => (1, const { &[OutputMode::report::<data::about::About>()] }),
             Self::Add => (1, const { &[OutputMode::report::<data::lock::LockReport>()] }),
             Self::Clean => (1, const { &[OutputMode::report::<data::clean::Clean>()] }),
-            Self::ConfigPush => (1, const { &[OutputMode::report::<data::push::PushReport>()] }),
+            Self::ConfigPush => (2, const { &[OutputMode::report::<data::push::PushReport>()] }),
             Self::ConfigSetup => (
                 1,
                 const { &[OutputMode::report::<data::config_setup::ConfigSetupData>()] },
@@ -205,6 +211,14 @@ impl Leaf {
             Self::ConfigUpdate => (
                 1,
                 const { &[OutputMode::report::<data::config_update::ConfigUpdateData>()] },
+            ),
+            Self::ConfigUpgrade => (
+                1,
+                const { &[OutputMode::report::<data::config_upgrade::ConfigUpgradeReport>()] },
+            ),
+            Self::ConfigWhy => (
+                1,
+                const { &[OutputMode::report::<data::config_why::ConfigWhyReport>()] },
             ),
             Self::DirenvExport => (1, &[ShellStream]),
             Self::DirenvInit => (1, &[Empty]),
@@ -323,7 +337,7 @@ impl Leaf {
             ),
             Self::PackagePull => (1, const { &[OutputMode::report::<data::paths::Paths>()] }),
             Self::PackagePush => (
-                2,
+                3,
                 const {
                     &[
                         OutputMode::report::<data::push::PushReport>(),
@@ -382,12 +396,18 @@ impl Leaf {
                 1,
                 const { &[OutputMode::report::<data::patch_publish::PatchPublishReport>()] },
             ),
+            Self::PatchPush => (1, const { &[OutputMode::report::<data::push::PushReport>()] }),
             Self::PatchSync => (
                 1,
-                const { &[OutputMode::report::<data::patch_sync::PatchSyncReport>()] },
+                const {
+                    &[
+                        OutputMode::report::<data::patch_sync::PatchSyncReport>(),
+                        OutputMode::report_then_fail::<data::patch_sync::PatchSyncReport>(),
+                    ]
+                },
             ),
             Self::PatchTest => (
-                1,
+                2,
                 const {
                     &[
                         OutputMode::report::<data::patch_test::PatchTestReport>(),
@@ -488,6 +508,8 @@ impl Command {
             Command::Config(group) => match group {
                 ConfigGroup::Setup(_) => Leaf::ConfigSetup,
                 ConfigGroup::Update(_) => Leaf::ConfigUpdate,
+                ConfigGroup::Upgrade(_) => Leaf::ConfigUpgrade,
+                ConfigGroup::Why(_) => Leaf::ConfigWhy,
                 ConfigGroup::Push(_) => Leaf::ConfigPush,
                 ConfigGroup::Test(_) => Leaf::ConfigTest,
             },
@@ -552,6 +574,7 @@ impl Command {
                 PatchGroup::Freeze(_) => Leaf::PatchFreeze,
                 PatchGroup::Sync(_) => Leaf::PatchSync,
                 PatchGroup::Publish(_) => Leaf::PatchPublish,
+                PatchGroup::Push(_) => Leaf::PatchPush,
                 PatchGroup::Test(_) => Leaf::PatchTest,
                 PatchGroup::Why(_) => Leaf::PatchWhy,
             },
@@ -638,6 +661,134 @@ mod tests {
         ];
         for (words, expected) in rows {
             assert_eq!(parse(words).leaf(), expected, "`{}`", words.join(" "));
+        }
+    }
+
+    fn parses(words: &[&str]) -> bool {
+        use clap::Parser as _;
+        crate::app::Cli::try_parse_from(words).is_ok()
+    }
+
+    /// One row per grammar row of the patch-system contract (`config`, `patch` and flag forms).
+    #[test]
+    fn cli_parses_every_new_grammar_form() {
+        let valid: &[&[&str]] = &[
+            &["ocx", "config", "upgrade"],
+            &["ocx", "config", "upgrade", "--check"],
+            &["ocx", "config", "upgrade", "--revert"],
+            &["ocx", "config", "why"],
+            &["ocx", "config", "why", "registry.default"],
+            &["ocx", "config", "push", "-i", "corp/cfg:1.0", "c.toml"],
+            &[
+                "ocx",
+                "config",
+                "push",
+                "-i",
+                "corp/cfg:1.0",
+                "--cascade",
+                "--deny-notices",
+                "c.toml",
+            ],
+            &[
+                "ocx",
+                "config",
+                "push",
+                "-i",
+                "corp/cfg:1.0",
+                "--legacy-package",
+                "-p",
+                "linux/amd64",
+                "c.toml",
+            ],
+            &[
+                "ocx",
+                "config",
+                "push",
+                "-i",
+                "corp/cfg:1.0",
+                "--sign",
+                "--key",
+                "k.pem",
+                "--no-rekor-upload",
+                "c.toml",
+            ],
+            &["ocx", "config", "test", "--legacy-package", "c.toml"],
+            &["ocx", "patch", "push", "-i", "corp/p/java:1.0", "r.toml"],
+            &[
+                "ocx",
+                "patch",
+                "push",
+                "-i",
+                "corp/p/java:1.0",
+                "--cascade",
+                "--sign",
+                "r.toml",
+            ],
+            &["ocx", "patch", "test", "--descriptor", "d.json", "cmake:1.0"],
+            &[
+                "ocx",
+                "patch",
+                "test",
+                "--rules",
+                "r.toml",
+                "--fact",
+                "a=b",
+                "--fact",
+                "c=d",
+                "cmake:1.0",
+            ],
+        ];
+        for words in valid {
+            assert!(parses(words), "`{}` must parse", words.join(" "));
+        }
+        let invalid: &[&[&str]] = &[
+            // `-p` is valid only with `--legacy-package`: a document has no platform.
+            &[
+                "ocx",
+                "config",
+                "push",
+                "-i",
+                "corp/cfg:1.0",
+                "-p",
+                "linux/amd64",
+                "c.toml",
+            ],
+            // Signing modifiers need `--sign`.
+            &[
+                "ocx",
+                "config",
+                "push",
+                "-i",
+                "corp/cfg:1.0",
+                "--key",
+                "k.pem",
+                "c.toml",
+            ],
+            &[
+                "ocx",
+                "patch",
+                "push",
+                "-i",
+                "corp/p/java:1.0",
+                "--rekor-url",
+                "https://r",
+                "r.toml",
+            ],
+            &["ocx", "config", "upgrade", "--check", "--revert"],
+            &["ocx", "patch", "push", "r.toml"],
+            &[
+                "ocx",
+                "patch",
+                "test",
+                "--rules",
+                "r.toml",
+                "--fact",
+                "novalue",
+                "cmake:1.0",
+            ],
+        ];
+        for words in invalid {
+            assert!(!parses(words), "`{}` must be refused", words.join(" "));
         }
     }
 }

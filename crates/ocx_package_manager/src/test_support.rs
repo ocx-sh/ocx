@@ -3,6 +3,7 @@
 
 pub mod export_fixture;
 pub mod manifest_source;
+pub mod warnings;
 
 use std::path::Path;
 
@@ -12,7 +13,8 @@ use ocx_store::file_structure::FileStructure;
 
 use crate::PackageManager;
 
-fn manager(home: &Path, registry: &str, client: Option<ocx_oci::Client>) -> PackageManager {
+/// A manager over a fresh home at `home` with no index source and the given client.
+pub fn manager(home: &Path, registry: &str, client: Option<ocx_oci::Client>) -> PackageManager {
     let fs = FileStructure::with_root(home.to_path_buf());
     let local_index = LocalIndex::new(LocalConfig {
         index_store: IndexStore::machine_local(&fs),

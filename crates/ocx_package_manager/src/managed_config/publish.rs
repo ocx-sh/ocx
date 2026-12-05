@@ -4,19 +4,33 @@
 //! Publish leg for the managed-config tier — `ocx config push`: one `config.toml`
 //! as an ordinary package (`adr_managed_config_tier.md` v2 amendment).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use ocx_config::ConfigTier;
+use ocx_config::chain::{
+    ChainCaps, ChainLookup, ChainOutcome, ChainRefusal, ChainResolution, GraphNode, RepositoryKey,
+};
+use ocx_config::document::{ConfigDocumentError, DocumentOrigin, MAX_SUCCESSORS, parse_config_document, read_header};
 use ocx_config::tls::{ExtraRootsSource, TlsError, parse_pem, read_path};
 use ocx_exit::{Pick, Row};
+use ocx_oci::client::ReadAddressing;
 use ocx_oci::layer_ref::LayerRef;
-use ocx_oci::{OciIdentifier, Platform};
+use ocx_oci::media_type::{ArtifactKind, DocumentKind, artifact_kind};
+use ocx_oci::{Client, Digest, OciIdentifier, PackageRef, PinnedPackageRef, Platform};
 use ocx_package::info::Info;
 use ocx_package::metadata::{Metadata, bundle};
+use ocx_package::publisher::document::{
+    DocumentPublishError, TagBlockers, plan_document_tags, push_document_untagged, tag_document,
+};
 use ocx_package::publisher::{Publisher, PushOutcome};
+use ocx_package::version::Version;
 use ocx_util::fs::path::FileReference;
 use ocx_util::fs::{BoundedReadError, read_bounded_async};
+
+use crate::PackageManager;
+use crate::tasks::config_graph::FetchedGraph;
+use crate::{SignOptions, SignReport};
 
 // ── Options ───────────────────────────────────────────────────────────────────
 
@@ -30,11 +44,180 @@ pub struct ManagedConfigPublishOptions {
     pub platform: Platform,
 }
 
+// ── `ocx config push`: request and outcome ────────────────────────────────────
+
+/// Which artifact a push writes.
+#[derive(Debug, Clone)]
+pub enum ConfigPushArtifact {
+    /// A `config.v2` document, the default.
+    Document,
+    /// The flat package 0.6.x hosts read; only this form has a platform.
+    LegacyPackage { platform: Platform },
+}
+
+impl ConfigPushArtifact {
+    /// Reads the `--legacy-package` and `--platform` flags together.
+    ///
+    /// # Errors
+    ///
+    /// [`ManagedConfigPublishError::PlatformWithoutLegacyPackage`] for a platform on a document push.
+    pub fn from_flags(legacy_package: bool, platform: Option<Platform>) -> Result<Self, ManagedConfigPublishError> {
+        match (legacy_package, platform) {
+            (true, platform) => Ok(Self::LegacyPackage {
+                platform: platform.unwrap_or(Platform::Any),
+            }),
+            (false, None) => Ok(Self::Document),
+            (false, Some(_)) => Err(ManagedConfigPublishError::PlatformWithoutLegacyPackage),
+        }
+    }
+}
+
+/// One `ocx config push`.
+pub struct ConfigPushRequest<'a> {
+    /// The primary tag is the tag of this identifier.
+    pub identifier: &'a OciIdentifier,
+    pub file: &'a Path,
+    /// Also write the rolling tags derived from the primary tag.
+    pub cascade: bool,
+    /// Turn any notice into [`DocumentPublishError::NoticeDenied`].
+    pub deny_notices: bool,
+    pub artifact: ConfigPushArtifact,
+    /// Sign the pushed document manifest; a legacy package signs through the package round instead.
+    pub sign: Option<&'a SignOptions>,
+}
+
+/// A base of the chain that names a successor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SupersededBase {
+    pub base: String,
+    pub successor: String,
+}
+
+/// The `requires.ocx` text before and after a push.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequiresChanged {
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+/// What the push noticed about the chain and the document it replaces (ADR § 7.8.5).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ConfigPushNotices {
+    pub superseded_bases: Vec<SupersededBase>,
+    pub requires_changed: Option<RequiresChanged>,
+}
+
+impl ConfigPushNotices {
+    fn any(&self) -> bool {
+        !self.superseded_bases.is_empty() || self.requires_changed.is_some()
+    }
+
+    /// The notice that fired, named for the refusal under `--deny-notices`.
+    fn describe(&self) -> String {
+        let mut parts: Vec<String> = self
+            .superseded_bases
+            .iter()
+            .map(|superseded| format!("base '{}' names a successor, {}", superseded.base, superseded.successor))
+            .collect();
+        if self.requires_changed.is_some() {
+            parts.push("requires.ocx changed".to_owned());
+        }
+        parts.join("; ")
+    }
+}
+
+/// What a push published.
+#[derive(Debug)]
+pub enum ConfigPushKind {
+    /// A `config.v2` document at this manifest digest.
+    Document { manifest_digest: Digest },
+    /// The legacy package.
+    LegacyPackage(PushOutcome),
+}
+
+/// The result of [`push_config`].
+pub struct ConfigPushOutcome {
+    pub kind: ConfigPushKind,
+    /// Every tag written, primary first.
+    pub tags_written: Vec<String>,
+    pub notices: ConfigPushNotices,
+    /// Set when a document push signed its manifest.
+    pub signature: Option<SignReport>,
+}
+
 // ── Errors ────────────────────────────────────────────────────────────────────
 
 /// Errors raised while validating or publishing a managed-config payload.
 #[derive(Debug, thiserror::Error, ocx_exit::Classify)]
 pub enum ManagedConfigPublishError {
+    /// A document has no platform, so `--platform` without `--legacy-package` is a usage error.
+    #[error("a platform applies only with `--legacy-package`: a config document has none")]
+    #[exit(
+        UsageError,
+        slug = "config_push_platform_requires_legacy_package",
+        summary = "A platform was given for a config document; drop it or push with --legacy-package"
+    )]
+    PlatformWithoutLegacyPackage,
+
+    /// A legacy package is read by 0.6.x hosts, which know none of the document header keys.
+    #[error("a legacy managed-config package cannot carry `{key}`; push it as a config document instead")]
+    #[exit(
+        DataError,
+        slug = "config_document_invalid",
+        summary = "A config document is not valid TOML or breaks the document rules; fix the document and retry"
+    )]
+    LegacyPackageHeaderKey { key: &'static str },
+
+    /// More `[[successor]]` entries than a reader keeps.
+    #[error("config document names {count} successors; at most {maximum} are allowed")]
+    #[exit(
+        DataError,
+        slug = "config_document_invalid",
+        summary = "A config document is not valid TOML or breaks the document rules; fix the document and retry"
+    )]
+    TooManySuccessors { count: usize, maximum: usize },
+
+    /// A `[[successor]]` names a source no host can read as a reference.
+    #[error("config document names the successor `{source_text}`, which is not a valid package reference")]
+    #[exit(
+        DataError,
+        slug = "config_document_invalid",
+        summary = "A config document is not valid TOML or breaks the document rules; fix the document and retry"
+    )]
+    InvalidSuccessor { source_text: String },
+
+    /// The document header or a version 1 `[patches]` key breaks the document rules.
+    #[error("invalid config document")]
+    #[exit(delegate = source)]
+    Document {
+        #[source]
+        source: Box<ConfigDocumentError>,
+    },
+
+    /// The chain below the pushed document does not resolve (conflict, cycle, cap) or a base cannot be fetched.
+    #[error("failed to resolve the config chain of the pushed document")]
+    #[exit(delegate = source)]
+    ChainFailed {
+        #[source]
+        source: Box<crate::Error>,
+    },
+
+    /// Kind guard, notice refusal or the document upload itself.
+    #[error("failed to publish config document")]
+    #[exit(delegate = source)]
+    DocumentPublishFailed {
+        #[source]
+        source: Box<DocumentPublishError>,
+    },
+
+    /// The document is uploaded by digest; signing it failed, so no tag was written.
+    #[error("config document uploaded but signing it failed; no tag was written")]
+    #[exit(delegate = source)]
+    SignFailed {
+        #[source]
+        source: Box<crate::Error>,
+    },
+
     #[error("failed to read managed config payload '{}'", path.display())]
     #[exit(with = read_failure, rows((NotFound, slug = "managed_config_input_not_found", summary = "A file the managed-config payload names does not exist"), (PermissionDenied, slug = "permission_denied", summary = "The operating system refused access to a file or directory"), (IoError, slug = "managed_config_payload_read_failed", summary = "Reading the managed-config payload failed")))]
     ReadFailed {
@@ -578,22 +761,113 @@ pub async fn read_candidate_payload(path: &Path) -> Result<Vec<u8>, ManagedConfi
 
 // ── Publish orchestration ─────────────────────────────────────────────────────
 
-/// Publishes `config_path` as a managed-config package under `identifier`; the
-/// caller owns [`Publisher::ensure_auth`]. Path-form `trusted_root` and
-/// `extra_ca_certs` are proved usable and inlined, since the fleet cannot read
+/// What the payload becomes; decides which header keys are refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PayloadShape {
+    /// Read by 0.6.x hosts, which know no document header key.
+    LegacyPackage,
+    /// A `config.v2` document.
+    Document,
+}
+
+/// Header keys only a `config.v2` document may carry.
+pub fn refuse_document_header_keys(text: &str) -> Result<(), ManagedConfigPublishError> {
+    let table: toml::Table =
+        text.parse()
+            .map_err(|source: toml::de::Error| ManagedConfigPublishError::InvalidToml {
+                source: ocx_config::error::ParseFailure::new(&source, text),
+            })?;
+    for key in ["extends", "requires", "facts"] {
+        if table.contains_key(key) {
+            return Err(ManagedConfigPublishError::LegacyPackageHeaderKey { key });
+        }
+    }
+    if table
+        .get("patches")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|patches| patches.contains_key("sources"))
+    {
+        return Err(ManagedConfigPublishError::LegacyPackageHeaderKey { key: "patches.sources" });
+    }
+    refuse_bad_successors(&table)
+}
+
+/// Successors past the cap and sources no host can read, on either payload shape.
+fn refuse_bad_successors(table: &toml::Table) -> Result<(), ManagedConfigPublishError> {
+    let Some(entries) = table.get("successor").and_then(toml::Value::as_array) else {
+        return Ok(());
+    };
+    if entries.len() > MAX_SUCCESSORS {
+        return Err(ManagedConfigPublishError::TooManySuccessors {
+            count: entries.len(),
+            maximum: MAX_SUCCESSORS,
+        });
+    }
+    for source in entries
+        .iter()
+        .filter_map(|entry| entry.get("source").and_then(toml::Value::as_str))
+    {
+        if OciIdentifier::parse_target(source, ocx_oci::DEFAULT_REGISTRY).is_err() {
+            return Err(ManagedConfigPublishError::InvalidSuccessor {
+                source_text: source.to_owned(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// A document that is not UTF-8 TOML is `config_document_invalid` (ADR § 9.7), not the legacy payload's 78 slug;
+/// runs ahead of [`validate_managed_config_payload`], whose own refusal is the legacy classification.
+pub fn refuse_document_syntax(bytes: &[u8]) -> Result<(), ManagedConfigPublishError> {
+    match read_header(bytes, DocumentOrigin::Chain) {
+        Err(source @ (ConfigDocumentError::NotUtf8 | ConfigDocumentError::Parse(_))) => {
+            Err(ManagedConfigPublishError::Document {
+                source: Box::new(source),
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
+/// What the typed parse of a document drops silently: version 1 `[patches]` keys, successors past the cap.
+pub fn refuse_document_defects(text: &str) -> Result<(), ManagedConfigPublishError> {
+    let table: toml::Table =
+        text.parse()
+            .map_err(|source: toml::de::Error| ManagedConfigPublishError::InvalidToml {
+                source: ocx_config::error::ParseFailure::new(&source, text),
+            })?;
+    if let Some(patches) = table.get("patches").and_then(toml::Value::as_table) {
+        for key in ["registry", "path", "required"] {
+            if patches.contains_key(key) {
+                return Err(ManagedConfigPublishError::Document {
+                    source: Box::new(ConfigDocumentError::LegacyPatchKey { key }),
+                });
+            }
+        }
+    }
+    refuse_bad_successors(&table)?;
+    parse_config_document(text.as_bytes(), DocumentOrigin::Chain).map_err(|source| {
+        ManagedConfigPublishError::Document {
+            source: Box::new(source),
+        }
+    })?;
+    Ok(())
+}
+
+/// Reads, validates and inlines the payload at `config_path`; the bytes are what gets published.
+///
+/// Path-form `trusted_root` and `extra_ca_certs` are proved usable and inlined, since the fleet cannot read
 /// the operator's files and would otherwise get a silently inert trust root.
-///
-/// # Errors
-///
-/// See [`ManagedConfigPublishError`] variants.
-pub async fn publish_managed_config(
-    publisher: &Publisher,
-    identifier: &OciIdentifier,
-    config_path: &Path,
-    options: ManagedConfigPublishOptions,
-) -> Result<PushOutcome, ManagedConfigPublishError> {
+async fn prepare_payload(config_path: &Path, shape: PayloadShape) -> Result<Vec<u8>, ManagedConfigPublishError> {
     let bytes = read_candidate_payload(config_path).await?;
+    if shape == PayloadShape::Document {
+        refuse_document_syntax(&bytes)?;
+    }
     let text = validate_managed_config_payload(&bytes)?;
+    match shape {
+        PayloadShape::LegacyPackage => refuse_document_header_keys(text)?,
+        PayloadShape::Document => refuse_document_defects(text)?,
+    }
     let mut text = text.to_string();
     for (authority, declared) in declared_trusted_roots(&text) {
         // Through the loader's `FileReference` grammar, or `file:///x` is read as a file of that name.
@@ -638,7 +912,32 @@ pub async fn publish_managed_config(
     };
     let bytes = text.into_bytes();
     guard_inlined_payload_size(&bytes)?;
+    Ok(bytes)
+}
 
+/// Publishes `config_path` as a legacy managed-config package under `identifier`; the
+/// caller owns [`Publisher::ensure_auth`]. Header keys of a `config.v2` document are refused.
+///
+/// # Errors
+///
+/// See [`ManagedConfigPublishError`] variants.
+pub async fn publish_managed_config(
+    publisher: &Publisher,
+    identifier: &OciIdentifier,
+    config_path: &Path,
+    options: ManagedConfigPublishOptions,
+) -> Result<PushOutcome, ManagedConfigPublishError> {
+    let bytes = prepare_payload(config_path, PayloadShape::LegacyPackage).await?;
+    publish_legacy_bytes(publisher, identifier, bytes, options).await
+}
+
+/// Stages `bytes` as the package's `config.toml` and pushes it.
+async fn publish_legacy_bytes(
+    publisher: &Publisher,
+    identifier: &OciIdentifier,
+    bytes: Vec<u8>,
+    options: ManagedConfigPublishOptions,
+) -> Result<PushOutcome, ManagedConfigPublishError> {
     // The archive entry must be `config.toml` whatever the input file is called.
     let stage = tokio::task::spawn_blocking(tempfile::tempdir)
         .await
@@ -697,6 +996,7 @@ pub async fn publish_managed_config(
                 false,
                 false,
                 &BTreeMap::new(),
+                &ocx_package::publisher::PublishOptions::default(),
             )
             .await
             .map_err(|source| ManagedConfigPublishError::PushFailed {
@@ -704,7 +1004,16 @@ pub async fn publish_managed_config(
             })?
     } else {
         publisher
-            .push(identifier, vec![info], &layers, None, false, false, &BTreeMap::new())
+            .push(
+                identifier,
+                vec![info],
+                &layers,
+                None,
+                false,
+                false,
+                &BTreeMap::new(),
+                &ocx_package::publisher::PublishOptions::default(),
+            )
             .await
             .map_err(|source| ManagedConfigPublishError::PushFailed {
                 source: Box::new(source.into()),
@@ -714,6 +1023,393 @@ pub async fn publish_managed_config(
     // Held past the push, or the archive is deleted before it is read.
     drop(stage);
     Ok(outcome)
+}
+
+/// Tags in this namespace belong to ocx itself (ADR § 7.1.3).
+const RESERVED_TAG_PREFIX: &str = "__ocx.";
+
+/// Pushes `request.file` as a config document or a legacy package, per `request.artifact`.
+///
+/// A document push validates, resolves the chain below it (fetching its bases), runs the kind guard, reports the
+/// notices of ADR § 7.8.5 and only then uploads; every refusal comes before the first upload. The caller owns
+/// authentication of `publisher`.
+///
+/// # Errors
+///
+/// See [`ManagedConfigPublishError`].
+pub async fn push_config(
+    manager: &PackageManager,
+    publisher: &Publisher,
+    request: &ConfigPushRequest<'_>,
+) -> Result<ConfigPushOutcome, ManagedConfigPublishError> {
+    match &request.artifact {
+        ConfigPushArtifact::Document => push_document(manager, publisher.client(), request).await,
+        ConfigPushArtifact::LegacyPackage { platform } => push_legacy(publisher, request, platform.clone()).await,
+    }
+}
+
+fn publish_failed(source: impl Into<DocumentPublishError>) -> ManagedConfigPublishError {
+    ManagedConfigPublishError::DocumentPublishFailed {
+        source: Box::new(source.into()),
+    }
+}
+
+/// What a tag holds, in the words of a kind-conflict refusal; a remote `artifactType` is never echoed.
+fn describe(kind: &ArtifactKind) -> &'static str {
+    match kind {
+        ArtifactKind::Package => "package",
+        ArtifactKind::Document(DocumentKind::Config) => "config.v2 document",
+        ArtifactKind::Document(DocumentKind::Patch) => "patch.v2 document",
+        ArtifactKind::LegacyPatchDescriptor => "legacy patch descriptor",
+        ArtifactKind::Other(_) => "unrecognised artifact",
+    }
+}
+
+/// Refuses when any of `tags` already holds an artifact `accepts` rejects; returns the first tag that exists.
+///
+/// # Errors
+///
+/// [`DocumentPublishError::TagKindConflict`] for a tag of the wrong kind, a classified client error for a read.
+async fn guard_tags(
+    client: &Client,
+    identifier: &OciIdentifier,
+    tags: &[String],
+    requested: &'static str,
+    accepts: impl Fn(&ArtifactKind) -> bool,
+) -> Result<Option<OciIdentifier>, ManagedConfigPublishError> {
+    let mut first_existing = None;
+    for tag in tags {
+        let at_tag = identifier.without_specifiers().clone_with_tag(tag);
+        let held = client
+            .fetch_manifest_raw_bytes_addressed(&at_tag, ReadAddressing::Canonical)
+            .await
+            .map_err(publish_failed)?;
+        let Some((_, _, manifest)) = held else {
+            continue;
+        };
+        let existing = artifact_kind(&manifest);
+        if !accepts(&existing) {
+            return Err(publish_failed(DocumentPublishError::TagKindConflict {
+                tag: tag.clone(),
+                existing: describe(&existing).to_string(),
+                requested: requested.to_string(),
+            }));
+        }
+        first_existing.get_or_insert(at_tag);
+    }
+    Ok(first_existing)
+}
+
+async fn push_legacy(
+    publisher: &Publisher,
+    request: &ConfigPushRequest<'_>,
+    platform: Platform,
+) -> Result<ConfigPushOutcome, ManagedConfigPublishError> {
+    let bytes = prepare_payload(request.file, PayloadShape::LegacyPackage).await?;
+    // Every tag the package cascade could write: its platform-aware blockers only ever remove tags.
+    let primary = request.identifier.tag_or_latest();
+    let tags = if request.cascade && !primary.starts_with(RESERVED_TAG_PREFIX) && Version::parse(primary).is_some() {
+        plan_document_tags(publisher.client(), request.identifier, true, TagBlockers::None)
+            .await
+            .map_err(publish_failed)?
+    } else {
+        vec![primary.to_string()]
+    };
+    guard_tags(publisher.client(), request.identifier, &tags, "package", |kind| {
+        matches!(kind, ArtifactKind::Package)
+    })
+    .await?;
+    let outcome = publish_legacy_bytes(
+        publisher,
+        request.identifier,
+        bytes,
+        ManagedConfigPublishOptions {
+            cascade: request.cascade,
+            platform,
+        },
+    )
+    .await?;
+    let tags_written = std::iter::once(outcome.primary_tag.clone())
+        .chain(outcome.cascade_tags.iter().cloned())
+        .collect();
+    Ok(ConfigPushOutcome {
+        kind: ConfigPushKind::LegacyPackage(outcome),
+        tags_written,
+        notices: ConfigPushNotices::default(),
+        signature: None,
+    })
+}
+
+async fn push_document(
+    manager: &PackageManager,
+    client: &Client,
+    request: &ConfigPushRequest<'_>,
+) -> Result<ConfigPushOutcome, ManagedConfigPublishError> {
+    let identifier = request.identifier;
+    let bytes = prepare_payload(request.file, PayloadShape::Document).await?;
+    let document =
+        parse_config_document(&bytes, DocumentOrigin::Chain).map_err(|source| ManagedConfigPublishError::Document {
+            source: Box::new(source),
+        })?;
+
+    let tags = plan_document_tags(client, identifier, request.cascade, TagBlockers::Listed)
+        .await
+        .map_err(publish_failed)?;
+    let graph = resolve_push_graph(manager, identifier, &bytes, &document.header.extends, None).await?;
+    let replaced = guard_tags(
+        client,
+        identifier,
+        &tags,
+        "config.v2 document (`--legacy-package` pushes a package)",
+        |kind| matches!(kind, ArtifactKind::Document(DocumentKind::Config)),
+    )
+    .await?;
+
+    let notices = ConfigPushNotices {
+        superseded_bases: graph.superseded_bases(),
+        requires_changed: requires_changed(client, replaced.as_ref(), &document.header).await?,
+    };
+    if request.deny_notices && notices.any() {
+        return Err(publish_failed(DocumentPublishError::NoticeDenied {
+            notice: notices.describe(),
+        }));
+    }
+
+    // Push, sign, then tag: a sign failure leaves the manifest reachable by digest only, never under a tag.
+    let pushed = push_document_untagged(client, identifier, DocumentKind::Config, &bytes)
+        .await
+        .map_err(publish_failed)?;
+    let manifest_digest = pushed.manifest_digest.clone();
+
+    let signature = match request.sign {
+        None => None,
+        Some(options) => {
+            let subject = PinnedPackageRef::pin(
+                &PackageRef::new_registry(identifier.repository(), identifier.registry()),
+                manifest_digest.clone(),
+            );
+            let report = manager.sign_document(&subject, options).await.map_err(|source| {
+                ManagedConfigPublishError::SignFailed {
+                    source: Box::new(source),
+                }
+            })?;
+            Some(report)
+        }
+    };
+    let published = tag_document(client, identifier, &pushed, &tags)
+        .await
+        .map_err(publish_failed)?;
+    Ok(ConfigPushOutcome {
+        kind: ConfigPushKind::Document { manifest_digest },
+        tags_written: published.tags_written,
+        notices,
+        signature,
+    })
+}
+
+/// The `requires.ocx` text of the document `replaced` names against the pushed one's, when they differ.
+async fn requires_changed(
+    client: &Client,
+    replaced: Option<&OciIdentifier>,
+    pushed: &ocx_config::document::DocumentHeader,
+) -> Result<Option<RequiresChanged>, ManagedConfigPublishError> {
+    let Some(replaced) = replaced else {
+        return Ok(None);
+    };
+    let limits = ocx_oci::client::DocumentLimits {
+        max_manifest_bytes: ocx_oci::client::DocumentLimits::MAX_MANIFEST_BYTES,
+        max_document_bytes: ocx_config::document::MAX_DOCUMENT_BYTES as u64,
+        max_annotations: ocx_oci::client::DocumentLimits::MAX_ANNOTATIONS,
+    };
+    let Some(held) = client
+        .fetch_document(replaced, DocumentKind::Config, ReadAddressing::Canonical, &limits)
+        .await
+        .map_err(publish_failed)?
+    else {
+        return Ok(None);
+    };
+    // A replaced document that no longer parses has no requirement to compare.
+    let from = parse_config_document(&held.document_bytes, DocumentOrigin::Chain)
+        .ok()
+        .and_then(|document| document.header.requires.and_then(|requires| requires.ocx));
+    let to = pushed.requires.as_ref().and_then(|requires| requires.ocx.clone());
+    Ok((from != to).then_some(RequiresChanged { from, to }))
+}
+
+// ── Chain resolution at push ──────────────────────────────────────────────────
+
+/// What the resolver reads while a push resolves the chain below a document that is not on the registry yet.
+struct PushGraph {
+    root_reference: String,
+    root: GraphNode,
+    documents: BTreeMap<String, crate::tasks::config_graph::FetchedDocument>,
+    nodes: BTreeMap<Digest, GraphNode>,
+    resolution: Option<ChainResolution>,
+}
+
+impl ChainLookup for PushGraph {
+    fn digest_of(&self, reference: &str) -> Option<Digest> {
+        if reference == self.root_reference {
+            return Some(self.root.digest.clone());
+        }
+        if let Some((_, written)) = reference.split_once('@') {
+            return Digest::try_from(written).ok();
+        }
+        self.documents
+            .get(reference)
+            .map(|document| document.manifest_digest.clone())
+    }
+
+    fn node(&self, digest: &Digest) -> Option<&GraphNode> {
+        if *digest == self.root.digest {
+            Some(&self.root)
+        } else {
+            self.nodes.get(digest)
+        }
+    }
+}
+
+impl PushGraph {
+    fn absorb(&mut self, graph: FetchedGraph) -> Result<(), ManagedConfigPublishError> {
+        for (reference, document) in graph.documents {
+            if self.documents.contains_key(&reference) {
+                continue;
+            }
+            let parsed = parse_config_document(&document.bytes, DocumentOrigin::Chain).map_err(|source| {
+                ManagedConfigPublishError::Document {
+                    source: Box::new(source),
+                }
+            })?;
+            let location = OciIdentifier::parse_target(&reference, ocx_oci::DEFAULT_REGISTRY).map_err(|_| {
+                chain_failed(Box::new(ChainRefusal::InvalidEntry {
+                    document: self.root_reference.clone(),
+                    entry: reference.clone(),
+                }))
+            })?;
+            self.nodes.insert(
+                document.manifest_digest.clone(),
+                GraphNode {
+                    repository: RepositoryKey::new(format!("{}/{}", location.registry(), location.repository())),
+                    digest: document.manifest_digest.clone(),
+                    extends: parsed.header.extends,
+                    bytes: document.bytes.len() as u64,
+                },
+            );
+            self.documents.insert(reference, document);
+        }
+        Ok(())
+    }
+
+    /// Each base of the resolved chain that names a successor, load order, first successor only.
+    fn superseded_bases(&self) -> Vec<SupersededBase> {
+        let Some(resolution) = &self.resolution else {
+            return Vec::new();
+        };
+        resolution
+            .layers
+            .iter()
+            .filter(|layer| layer.digest != self.root.digest)
+            .filter_map(|layer| {
+                let document = self.documents.values().find(|d| d.manifest_digest == layer.digest)?;
+                let header = parse_config_document(&document.bytes, DocumentOrigin::Chain)
+                    .ok()?
+                    .header;
+                Some(SupersededBase {
+                    base: layer.reference.clone(),
+                    successor: header.successors.into_iter().next()?,
+                })
+            })
+            .collect()
+    }
+}
+
+fn chain_failed(error: impl Into<crate::Error>) -> ManagedConfigPublishError {
+    ManagedConfigPublishError::ChainFailed {
+        source: Box::new(error.into()),
+    }
+}
+
+/// Resolves the chain the pushed document would have, each base fetched at most once.
+///
+/// Each missing reference comes through [`PackageManager::fetch_graph`], so mirrors, the caps and the digest
+/// checks are the refresh's own; the root, which is not on the registry yet, is the one node supplied here.
+///
+/// # Errors
+///
+/// [`ManagedConfigPublishError::ChainFailed`] for a conflict (both paths named), a cycle, a cap or a base that
+/// cannot be fetched.
+async fn resolve_push_graph(
+    manager: &PackageManager,
+    identifier: &OciIdentifier,
+    bytes: &[u8],
+    extends: &[String],
+    root_label: Option<&str>,
+) -> Result<PushGraph, ManagedConfigPublishError> {
+    let root_reference = root_label.map(str::to_owned).unwrap_or_else(|| {
+        format!(
+            "{}/{}:{}",
+            identifier.registry(),
+            identifier.repository(),
+            identifier.tag_or_latest()
+        )
+    });
+    let mut graph = PushGraph {
+        root: GraphNode {
+            repository: RepositoryKey::new(format!("{}/{}", identifier.registry(), identifier.repository())),
+            digest: ocx_oci::Algorithm::Sha256.hash(bytes),
+            extends: extends.to_vec(),
+            bytes: bytes.len() as u64,
+        },
+        root_reference,
+        documents: BTreeMap::new(),
+        nodes: BTreeMap::new(),
+        resolution: None,
+    };
+    let caps = ChainCaps::default();
+    loop {
+        match ocx_config::chain::resolve_chain(&graph.root_reference, &graph, &caps) {
+            ChainOutcome::Resolved(resolution) => {
+                graph.resolution = Some(resolution);
+                return Ok(graph);
+            }
+            ChainOutcome::Refused(refusal) => return Err(chain_failed(Box::new(refusal))),
+            ChainOutcome::NeedFetch(references) => {
+                let missing: BTreeSet<String> = references
+                    .into_iter()
+                    .filter(|reference| !graph.documents.contains_key(reference))
+                    .collect();
+                if missing.is_empty() {
+                    // Everything reported is fetched yet the resolver still lacks a node: refuse, never spin.
+                    return Err(chain_failed(Box::new(ChainRefusal::InvalidEntry {
+                        document: graph.root_reference.clone(),
+                        entry: "a reference that does not resolve".to_string(),
+                    })));
+                }
+                for reference in missing {
+                    let fetched = manager.fetch_graph(&reference, None).await.map_err(chain_failed)?;
+                    graph.absorb(fetched)?;
+                }
+            }
+        }
+    }
+}
+
+/// The chain-resolution refusals `config push` makes, for a candidate that has no identifier yet.
+///
+/// # Errors
+///
+/// [`ManagedConfigPublishError::ChainFailed`], as a push.
+pub async fn check_candidate_chain(
+    manager: &PackageManager,
+    bytes: &[u8],
+    extends: &[String],
+) -> Result<(), ManagedConfigPublishError> {
+    let identifier = OciIdentifier::parse_target("candidate.invalid/config:candidate", ocx_oci::DEFAULT_REGISTRY)
+        .expect("the placeholder identifier is well formed");
+    // The candidate has no reference to show: a refusal names it as the draft.
+    resolve_push_graph(manager, &identifier, bytes, extends, Some("your draft"))
+        .await
+        .map(|_| ())
 }
 
 #[cfg(test)]
@@ -1701,6 +2397,525 @@ trusted_root_json = "{}"
         assert!(
             matches!(error, ManagedConfigPublishError::PayloadTooLarge { .. }),
             "got {error:?}"
+        );
+    }
+
+    // ── `push_config` ─────────────────────────────────────────────────────────
+
+    use ocx_exit::{ClassifyErrorKind, ClassifyExitCode, ExitCode};
+    use ocx_oci::client::test_transport::{StubTransport, StubTransportData};
+    use ocx_oci::media_type::{MEDIA_TYPE_OCI_IMAGE_MANIFEST, MEDIA_TYPE_PACKAGE_V1};
+    use ocx_oci::{Algorithm, ImageManifest, Manifest};
+    use ocx_store::file_structure::FileStructure;
+
+    struct Fixture {
+        _home: tempfile::TempDir,
+        data: StubTransportData,
+        manager: PackageManager,
+        publisher: Publisher,
+    }
+
+    fn stub_client(data: &StubTransportData) -> Client {
+        Client::with_transport(Box::new(StubTransport::new(data.clone())))
+    }
+
+    fn fixture() -> Fixture {
+        let data = StubTransportData::new();
+        data.write().capture_pushes = true;
+        let home = tempfile::tempdir().expect("tempdir");
+        let fs = FileStructure::with_root(home.path().to_path_buf());
+        let local = ocx_index::LocalIndex::new(ocx_index::LocalConfig {
+            index_store: ocx_index::IndexStore::machine_local(&fs),
+        });
+        let index = ocx_index::Index::from_chained(local, vec![], ocx_index::ChainMode::Offline);
+        let manager =
+            PackageManager::new(fs, index, None, "registry.test").with_managed_config_client(Some(stub_client(&data)));
+        Fixture {
+            _home: home,
+            publisher: Publisher::new(stub_client(&data)),
+            data,
+            manager,
+        }
+    }
+
+    fn id(reference: &str) -> OciIdentifier {
+        OciIdentifier::parse_target(reference, ocx_oci::DEFAULT_REGISTRY).expect("identifier parses")
+    }
+
+    fn key(reference: &str) -> String {
+        id(reference).canonical_reference().to_string()
+    }
+
+    fn descriptor(media_type: &str, bytes: &[u8]) -> ocx_oci::Descriptor {
+        ocx_oci::Descriptor {
+            media_type: media_type.to_string(),
+            digest: Algorithm::Sha256.hash(bytes).to_string(),
+            size: bytes.len() as i64,
+            urls: None,
+            artifact_type: None,
+            annotations: None,
+        }
+    }
+
+    /// Seeds a manifest of `artifact_type` at `reference`, its config blob `config` of `config_type`.
+    fn seed_manifest(data: &StubTransportData, reference: &str, artifact_type: &str, config_type: &str, config: &str) {
+        let manifest = ImageManifest {
+            media_type: Some(MEDIA_TYPE_OCI_IMAGE_MANIFEST.to_string()),
+            artifact_type: Some(artifact_type.to_string()),
+            config: descriptor(config_type, config.as_bytes()),
+            layers: vec![],
+            ..Default::default()
+        };
+        let bytes = serde_json::to_vec(&Manifest::Image(manifest)).expect("manifest serializes");
+        let digest = Algorithm::Sha256.hash(&bytes);
+        let mut inner = data.write();
+        inner.manifests.insert(key(reference), (bytes, digest.to_string()));
+        inner.blobs.insert(
+            Algorithm::Sha256.hash(config.as_bytes()).to_string(),
+            config.as_bytes().to_vec(),
+        );
+    }
+
+    fn seed_document(data: &StubTransportData, reference: &str, toml: &str) {
+        seed_manifest(
+            data,
+            reference,
+            DocumentKind::Config.artifact_type(),
+            DocumentKind::Config.document_media_type(),
+            toml,
+        );
+    }
+
+    fn write_config(dir: &tempfile::TempDir, toml: &str) -> PathBuf {
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, toml).expect("write the config");
+        path
+    }
+
+    struct Push {
+        reference: &'static str,
+        cascade: bool,
+        deny_notices: bool,
+        artifact: ConfigPushArtifact,
+    }
+
+    fn push(reference: &'static str) -> Push {
+        Push {
+            reference,
+            cascade: false,
+            deny_notices: false,
+            artifact: ConfigPushArtifact::Document,
+        }
+    }
+
+    async fn run(fx: &Fixture, toml: &str, push: Push) -> Result<ConfigPushOutcome, ManagedConfigPublishError> {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = write_config(&dir, toml);
+        let identifier = id(push.reference);
+        let request = ConfigPushRequest {
+            identifier: &identifier,
+            file: &file,
+            cascade: push.cascade,
+            deny_notices: push.deny_notices,
+            artifact: push.artifact,
+            sign: None,
+        };
+        push_config(&fx.manager, &fx.publisher, &request).await
+    }
+
+    fn exit_of(error: &ManagedConfigPublishError) -> ExitCode {
+        error.classify().expect("the refusal classifies")
+    }
+
+    fn detail_of(error: &ManagedConfigPublishError) -> &'static str {
+        let ocx_exit::Detail::Fixed(entry) = error.kind_detail() else {
+            panic!("the refusal names its slug directly: {error:?}");
+        };
+        entry.slug
+    }
+
+    const PLAIN: &str = "[registry]\ndefault = \"corp.example.com\"\n";
+
+    #[tokio::test]
+    async fn config_push_default_is_config_v2() {
+        let fx = fixture();
+        let outcome = run(
+            &fx,
+            PLAIN,
+            Push {
+                cascade: true,
+                ..push("registry.test/acme/config:1.2.3")
+            },
+        )
+        .await
+        .expect("a document push succeeds");
+        assert!(matches!(outcome.kind, ConfigPushKind::Document { .. }));
+        assert_eq!(outcome.tags_written, ["1.2.3", "1.2", "1", "latest"]);
+        let (bytes, _) = fx
+            .data
+            .read()
+            .manifests
+            .get(&key("registry.test/acme/config:1.2.3"))
+            .cloned()
+            .expect("the primary tag holds the manifest");
+        let manifest: Manifest = serde_json::from_slice(&bytes).expect("manifest parses");
+        assert_eq!(artifact_kind(&manifest), ArtifactKind::Document(DocumentKind::Config));
+    }
+
+    #[tokio::test]
+    async fn config_push_kind_guard_both_directions() {
+        // A document push onto a tag that holds a package.
+        let fx = fixture();
+        seed_manifest(
+            &fx.data,
+            "registry.test/acme/config:1",
+            MEDIA_TYPE_PACKAGE_V1,
+            ocx_oci::media_type::MEDIA_TYPE_PACKAGE_METADATA_V1,
+            "{}",
+        );
+        let error = run(&fx, PLAIN, push("registry.test/acme/config:1"))
+            .await
+            .map(|_| ())
+            .expect_err("a package tag is refused");
+        assert_eq!(exit_of(&error), ExitCode::PolicyBlocked, "{error:?}");
+        assert_eq!(detail_of(&error), "document_push_tag_kind_conflict");
+
+        // A legacy push onto a tag that holds a config document.
+        let fx = fixture();
+        seed_document(&fx.data, "registry.test/acme/config:1", PLAIN);
+        let error = run(
+            &fx,
+            PLAIN,
+            Push {
+                artifact: ConfigPushArtifact::LegacyPackage {
+                    platform: Platform::Any,
+                },
+                ..push("registry.test/acme/config:1")
+            },
+        )
+        .await
+        .map(|_| ())
+        .expect_err("a document tag is refused");
+        assert_eq!(exit_of(&error), ExitCode::PolicyBlocked, "{error:?}");
+        assert_eq!(detail_of(&error), "document_push_tag_kind_conflict");
+
+        // Same kind on the tag is the ordinary re-push.
+        let fx = fixture();
+        seed_document(&fx.data, "registry.test/acme/config:1", PLAIN);
+        run(&fx, PLAIN, push("registry.test/acme/config:1"))
+            .await
+            .expect("a config document tag takes a document");
+    }
+
+    fn legacy() -> Push {
+        Push {
+            artifact: ConfigPushArtifact::LegacyPackage {
+                platform: Platform::Any,
+            },
+            ..push("registry.test/acme/config:v1")
+        }
+    }
+
+    #[tokio::test]
+    async fn legacy_package_refuses_extends_and_requires() {
+        for (payload, key) in [
+            ("extends = [\"registry.test/acme/base:1\"]\n", "extends"),
+            ("[requires]\nocx = \">=0.7\"\n", "requires"),
+            ("[facts]\nteam = \"a\"\n", "facts"),
+            (
+                "[patches]\nsources = [\"registry.test/acme/rules:1\"]\n",
+                "patches.sources",
+            ),
+        ] {
+            let fx = fixture();
+            let error = run(&fx, payload, legacy()).await.map(|_| ()).expect_err(payload);
+            assert!(
+                matches!(&error, ManagedConfigPublishError::LegacyPackageHeaderKey { key: found } if *found == key),
+                "{payload}: {error:?}"
+            );
+            assert_eq!(exit_of(&error), ExitCode::DataError);
+            assert_eq!(detail_of(&error), "config_document_invalid");
+        }
+        // `[[successor]]` stays legal on the legacy line.
+        let fx = fixture();
+        run(&fx, "[[successor]]\nsource = \"registry.test/acme/next:1\"\n", legacy())
+            .await
+            .expect("a successor travels in the legacy package");
+    }
+
+    #[tokio::test]
+    async fn legacy_package_refuses_nine_successors_and_an_unreadable_source() {
+        let nine: String = (0..9)
+            .map(|n| format!("[[successor]]\nsource = \"registry.test/acme/next{n}:1\"\n"))
+            .collect();
+        let fx = fixture();
+        let error = run(&fx, &nine, legacy())
+            .await
+            .map(|_| ())
+            .expect_err("nine successors");
+        assert!(
+            matches!(
+                error,
+                ManagedConfigPublishError::TooManySuccessors { count: 9, maximum: 8 }
+            ),
+            "{error:?}"
+        );
+        let fx = fixture();
+        let error = run(&fx, "[[successor]]\nsource = \"a b:1\"\n", legacy())
+            .await
+            .map(|_| ())
+            .expect_err("unreadable source");
+        assert!(
+            matches!(error, ManagedConfigPublishError::InvalidSuccessor { .. }),
+            "{error:?}"
+        );
+        assert_eq!(exit_of(&error), ExitCode::DataError);
+    }
+
+    #[tokio::test]
+    async fn legacy_package_validates_signer_kind() {
+        let payload = "[[trust.policy]]\nscope = \"registry.test/acme/next\"\nsigners = [{ identity = \"a@b\", oidc_issuer = \"https://issuer.example\" }]\n";
+        let fx = fixture();
+        let error = run(&fx, payload, legacy())
+            .await
+            .map(|_| ())
+            .expect_err("no signer kind");
+        assert_eq!(exit_of(&error), ExitCode::ConfigError, "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn config_v2_push_refuses_v1_patches_keys() {
+        for key in ["registry", "path", "required"] {
+            let fx = fixture();
+            let payload = match key {
+                "required" => "[patches]\nrequired = true\n".to_string(),
+                other => format!("[patches]\n{other} = \"x\"\n"),
+            };
+            let error = run(&fx, &payload, push("registry.test/acme/config:1"))
+                .await
+                .map(|_| ())
+                .expect_err(&payload);
+            assert!(
+                matches!(&error, ManagedConfigPublishError::Document { source }
+                    if matches!(**source, ConfigDocumentError::LegacyPatchKey { key: found } if found == key)),
+                "{payload}: {error:?}"
+            );
+            assert_eq!(exit_of(&error), ExitCode::DataError);
+            assert_eq!(detail_of(&error), "config_document_invalid");
+        }
+    }
+
+    #[tokio::test]
+    async fn push_refuses_more_than_eight_successors() {
+        let successors = |count: usize| {
+            (0..count)
+                .map(|n| format!("[[successor]]\nsource = \"registry.test/acme/next{n}:1\"\n"))
+                .collect::<String>()
+        };
+        let fx = fixture();
+        let error = run(&fx, &successors(9), push("registry.test/acme/config:1"))
+            .await
+            .map(|_| ())
+            .expect_err("nine successors");
+        assert!(
+            matches!(
+                error,
+                ManagedConfigPublishError::TooManySuccessors { count: 9, maximum: 8 }
+            ),
+            "{error:?}"
+        );
+        assert_eq!(exit_of(&error), ExitCode::DataError);
+        let fx = fixture();
+        run(&fx, &successors(8), push("registry.test/acme/config:1"))
+            .await
+            .expect("eight successors publish");
+    }
+
+    #[tokio::test]
+    async fn push_reports_superseded_bases_and_changed_requires() {
+        let fx = fixture();
+        seed_document(
+            &fx.data,
+            "registry.test/acme/base:1",
+            "[[successor]]\nsource = \"registry.test/acme/base-next:1\"\n",
+        );
+        seed_document(&fx.data, "registry.test/acme/config:1", "[requires]\nocx = \">=0.6\"\n");
+        let payload = "extends = [\"registry.test/acme/base:1\"]\n[requires]\nocx = \">=0.7\"\n";
+        let outcome = run(&fx, payload, push("registry.test/acme/config:1"))
+            .await
+            .expect("notices exit 0");
+        assert_eq!(
+            outcome.notices.superseded_bases,
+            [SupersededBase {
+                base: "registry.test/acme/base:1".into(),
+                successor: "registry.test/acme/base-next:1".into(),
+            }]
+        );
+        assert_eq!(
+            outcome.notices.requires_changed,
+            Some(RequiresChanged {
+                from: Some(">=0.6".into()),
+                to: Some(">=0.7".into()),
+            })
+        );
+        // An unchanged requirement and a clean base are no notice.
+        let fx = fixture();
+        seed_document(&fx.data, "registry.test/acme/base:1", "");
+        seed_document(&fx.data, "registry.test/acme/config:1", "[requires]\nocx = \">=0.7\"\n");
+        let outcome = run(&fx, payload, push("registry.test/acme/config:1"))
+            .await
+            .expect("push");
+        assert_eq!(outcome.notices, ConfigPushNotices::default());
+    }
+
+    #[tokio::test]
+    async fn deny_notices_turns_notice_into_81() {
+        let fx = fixture();
+        seed_document(
+            &fx.data,
+            "registry.test/acme/base:1",
+            "[[successor]]\nsource = \"registry.test/acme/base-next:1\"\n",
+        );
+        let payload = "extends = [\"registry.test/acme/base:1\"]\n";
+        let error = run(
+            &fx,
+            payload,
+            Push {
+                deny_notices: true,
+                ..push("registry.test/acme/config:1")
+            },
+        )
+        .await
+        .map(|_| ())
+        .expect_err("a notice under --deny-notices");
+        assert_eq!(exit_of(&error), ExitCode::PolicyBlocked, "{error:?}");
+        assert_eq!(detail_of(&error), "config_push_notice_denied");
+        let text = ocx_util::error::render_chain(&error);
+        assert!(
+            text.contains("registry.test/acme/base:1") && text.contains("registry.test/acme/base-next:1"),
+            "the refusal names the base and its successor: {text}"
+        );
+        assert!(
+            !fx.data
+                .read()
+                .manifests
+                .contains_key(&key("registry.test/acme/config:1")),
+            "a denied push uploads nothing"
+        );
+    }
+
+    #[tokio::test]
+    async fn push_refuses_chain_conflict_with_both_paths() {
+        let fx = fixture();
+        let a = seed_pair(&fx.data);
+        let payload = format!("extends = [\"{}\", \"{}\"]\n", a.0, a.1);
+        let error = run(&fx, &payload, push("registry.test/acme/config:1"))
+            .await
+            .map(|_| ())
+            .expect_err("two digests of one repository");
+        assert_eq!(exit_of(&error), ExitCode::DataError, "{error:?}");
+        assert_eq!(detail_of(&error), "config_chain_conflict");
+        let ManagedConfigPublishError::ChainFailed { source } = &error else {
+            panic!("{error:?}");
+        };
+        let crate::Error::ChainRefused(refusal) = &**source else {
+            panic!("{source:?}");
+        };
+        let ChainRefusal::VersionConflict { first, second, .. } = &**refusal else {
+            panic!("{refusal:?}");
+        };
+        assert!(
+            first.1.len() > 1 && second.1.len() > 1,
+            "both paths: {first:?} {second:?}"
+        );
+        assert_ne!(first.1, second.1);
+        assert!(
+            !fx.data
+                .read()
+                .manifests
+                .contains_key(&key("registry.test/acme/config:1")),
+            "a refused push uploads nothing"
+        );
+    }
+
+    /// Two bases that extend one repository `shared` at two different tags that hold different documents.
+    fn seed_pair(data: &StubTransportData) -> (String, String) {
+        seed_document(
+            data,
+            "registry.test/acme/shared:1",
+            "[registry]\ndefault = \"one.example\"\n",
+        );
+        seed_document(
+            data,
+            "registry.test/acme/shared:2",
+            "[registry]\ndefault = \"two.example\"\n",
+        );
+        seed_document(
+            data,
+            "registry.test/acme/left:1",
+            "extends = [\"registry.test/acme/shared:1\"]\n",
+        );
+        seed_document(
+            data,
+            "registry.test/acme/right:1",
+            "extends = [\"registry.test/acme/shared:2\"]\n",
+        );
+        ("registry.test/acme/left:1".into(), "registry.test/acme/right:1".into())
+    }
+
+    #[tokio::test]
+    async fn platform_flag_only_with_legacy_package() {
+        let platform: Platform = "linux/amd64".parse().expect("platform parses");
+        let error = ConfigPushArtifact::from_flags(false, Some(platform.clone())).expect_err("document + platform");
+        assert_eq!(exit_of(&error), ExitCode::UsageError);
+        assert!(matches!(
+            ConfigPushArtifact::from_flags(true, Some(platform)),
+            Ok(ConfigPushArtifact::LegacyPackage { .. })
+        ));
+        assert!(matches!(
+            ConfigPushArtifact::from_flags(false, None),
+            Ok(ConfigPushArtifact::Document)
+        ));
+    }
+
+    /// ADR § 7.10 / § 8.3: push, sign, then tag. A sign failure leaves no tag, so a host that requires
+    /// signatures never sees an unsigned tag.
+    #[tokio::test]
+    async fn sign_failure_writes_no_tag() {
+        let fx = fixture();
+        let sign = crate::SignOptions {
+            fulcio_url: url::Url::parse("http://127.0.0.1:1").expect("fulcio url"),
+            rekor_url: url::Url::parse("http://127.0.0.1:1").expect("rekor url"),
+            identity_token: None,
+            no_cache: true,
+            no_tty: true,
+            key: None,
+            format: ocx_sign::sign::SignatureFormat::Bundle,
+            rekor_upload: true,
+        };
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = write_config(&dir, PLAIN);
+        let identifier = id("registry.test/acme/config:1.2.3");
+        let request = ConfigPushRequest {
+            identifier: &identifier,
+            file: &file,
+            cascade: true,
+            deny_notices: false,
+            artifact: ConfigPushArtifact::Document,
+            sign: Some(&sign),
+        };
+        let error = push_config(&fx.manager, &fx.publisher, &request)
+            .await
+            .err()
+            .expect("signing cannot succeed in a unit test");
+        assert!(
+            matches!(error, ManagedConfigPublishError::SignFailed { .. }),
+            "{error:?}"
+        );
+        assert_eq!(
+            fx.data.read().tag_manifest_writes,
+            0,
+            "a tag was written before the signature"
         );
     }
 }

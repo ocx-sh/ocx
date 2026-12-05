@@ -24,6 +24,9 @@ _NOT_OURS = [
     "./node_modules/*",
     "./target/*",
     "./website/node_modules/*",
+    # Patch matcher scripts: ocx Starlark fixtures, not Bazel files. Bazel's
+    # docstring lints do not apply and a reformat would change a measured fixture.
+    "./crates/ocx_test_support/data/*",
     # LAST on purpose, and the position is load-bearing. `buildifier_prebuilt`
     # joins these into one `find` expression as
     # `-path P1 -o -path P2 -o ... -o -path Pn -prune -o -type f ... -exec`,

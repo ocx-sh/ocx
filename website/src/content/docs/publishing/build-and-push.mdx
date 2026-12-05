@@ -11,21 +11,24 @@ import Terminal from '@ocx-sh/theme/components/Terminal.astro'
 
 import { Steps } from '@astrojs/starlight/components'
 
-By the end of this page you have pushed a package from a local directory to an OCI registry. You need a directory with the files to ship, a `metadata.json` next to it, and write access to the destination registry. The page covers bundling, the push, rolling tags, source annotations and layer reuse. [Sign a release][authoring-sign] covers signing after the push.
+By the end of this page you have pushed a package from a local directory to an OCI registry. You need a directory with the files to ship, a `metadata.json` next to it, and write access to the destination registry. The page covers bundling, the push, rolling tags, annotations and layer reuse. [Sign a release][authoring-sign] covers signing after the push.
 
 ## The first push \{#first-push\}
 
 [`ocx package create`][cmd-package-create] bundles the directory and records the platform and identifier in a build receipt. [`ocx package push`][cmd-package-push] uploads the archive as one layer under one image manifest for that single platform. Flags you pass win. The receipt only fills in what you left out.
 
+{/* doc-example: no-run, the commands need registry access and a build directory, which a docs test has none of */}
 <ShellSession>
 
-```sh
+```shell
 ocx login ghcr.io
 ocx package create build -m metadata.json -o mytool-1.0.0.tar.xz -p linux/amd64 -i ghcr.io/acme/mytool:1.0.0
 ocx package push mytool-1.0.0.tar.xz
 ```
 
 </ShellSession>
+
+{/* doc-example: end no-run */}
 
 Replace `ghcr.io/acme` with your registry and namespace. A bare `mytool:1.0.0` would target the default registry. [Authenticate with a private registry][guides-authenticate] covers token and CI logins.
 
@@ -103,13 +106,16 @@ A package that [declares dependencies][authoring-dependencies] needs each one pi
 
 Write each dependency tag-only in `metadata.json`, then let `create` resolve it:
 
+{/* doc-example: no-run, the commands need registry access and a build directory, which a docs test has none of */}
 <ShellSession>
 
-```sh
+```shell
 ocx package create build -i mytool:1.0.0 -p linux/amd64 -m metadata.json -o .
 ```
 
 </ShellSession>
+
+{/* doc-example: end no-run */}
 
 `create` leaves your `metadata.json` unchanged and writes the resolved manifest pins to `mytool-1.0.0-linux-amd64-metadata.json` beside the archive. Push that file, not your hand-written one. Resolution follows [`--remote`][arg-remote], [`--offline`][arg-offline] and [`--frozen`][arg-frozen] like every other lookup.
 
@@ -155,28 +161,62 @@ That push writes `full-1.2.3`, `full-1.2`, `full-1` and `full`, plus `1.2.3`, `1
 
 The bare track behaves like any track. A published bare `2.0.0` keeps this push off `latest`, and a `slim-2.0.0` push has no say over it. The tag must carry a variant, or `--default` is a usage error (exit 64). In a pipeline that pushes every variant, pass `--default` only on the build that should own the bare track. `--tags-file` receives both tag sets, and `--format json` reports the bare track as `aliases_written`.
 
+## Version annotation on the platform manifest \{#default-annotations\}
+
+A push writes `org.opencontainers.image.version` on every platform manifest it pushes, taken from the tag you pass with `--identifier`. The annotation carries the version, not the variant, so `full-1.2.3` annotates `1.2.3`. Patch rules match on this annotation, which is why the push writes it without a flag. See [Patch packages][guides-patch-packages].
+
+| Tag given to `-i` | Annotation written |
+| --- | --- |
+| `widget:1.2.3` | `1.2.3` |
+| `widget:1.2.3_4` | `1.2.3_4` |
+| `widget:debug-1.2.3` | `1.2.3` |
+| `widget:1.2.3` with `--build-timestamp` | `1.2.3_` followed by the build timestamp |
+| `widget:nightly` | none, because the tag is not a version |
+
+A tag that is not a version writes no annotation and is not an error. Cascade tags carry the same manifest bytes, so they carry the same annotation.
+
+Pass `--no-default-annotations` to leave it off:
+
+<ShellSession>
+
+\<\<\< @/_scripts/publishing/no-default-annotations.sh\{sh\}
+
+</ShellSession>
+
+The flag removes only the version annotation. Annotations you set with `--annotation` are still written.
+
+OCX 0.6.0 and later install a package whose platform manifest carries annotations. A host on an older release is not affected by this change.
+
+### Re-pushing a published version \{#default-annotations-repush\}
+
+The annotation is part of the platform manifest, so it changes the manifest digest. Identical content published under two versions no longer shares one platform manifest. The layer blobs stay shared.
+
+A version published by an earlier release has no annotation. Re-pushing it writes a platform manifest with a new digest. A signature or a digest pin made against the old digest stays on the old manifest. After a re-push, do one of these:
+
+- Sign the new digest, as described in [Sign a release][authoring-sign].
+- Pass `--no-default-annotations` to keep the old bytes and the old digest.
+
 ## Linking the source repository \{#source-annotation\}
 
 A registry cannot tell where a package came from. The path `ghcr.io/acme/tools/widget` names a package, not a repository, and a mirror publishes someone else's software under its own namespace. The [OCI image spec][oci-annotations] reserves `org.opencontainers.image.source` for the answer. [GHCR][ghcr-repo-link] reads it, shows the repository link and gives the package that repository's permissions. State it with `--annotation`:
 
 <ShellSession>
 
-```shell
-ocx package push --cascade -p linux/amd64 -i ghcr.io/acme/tools/widget:1.2.3 \
-  --annotation org.opencontainers.image.source=https://github.com/acme/widget \
-  widget-1.2.3-linux-amd64.tar.xz
-```
+\<\<\< @/_scripts/publishing/annotation-source.sh\{sh\}
 
 </ShellSession>
 
-The annotation lands on the [image index][oci-image-index] of every tag the push writes, cascade tags included. Repeat the flag for other keys, such as `org.opencontainers.image.revision` or `org.opencontainers.image.licenses`. It splits at the first `=` and keeps the last value of a repeated key. An empty key, or an argument with no `=`, is a usage error (exit 64). Values are written verbatim.
+The annotation lands on the [image index][oci-image-index] of every tag the push writes, cascade tags included. It also lands on every platform manifest of the push, so a [patch rule][guides-patch-packages] can match it. Repeat the flag for other keys, such as `org.opencontainers.image.revision` or `org.opencontainers.image.licenses`.
 
-Leaving the flag off writes nothing and keeps annotations from earlier pushes. Supplying a key overwrites only that key.
+The flag splits at the first `=` and keeps the last value of a repeated key. An empty key, or an argument with no `=`, is a usage error (exit 64). Values are written verbatim.
+
+Leaving the flag off writes no extra keys and keeps annotations from earlier pushes. Supplying a key overwrites only that key. The [version annotation](#default-annotations) is written either way.
 
 ### Stamping from CI \{#source-annotation-ci\}
 
 In CI the values are already in the environment, and `--ci-annotations` reads them:
 
+{/* doc-example: no-run, the command reads variables only a GitLab pipeline sets */}
 <ShellSession>
 
 ```shell
@@ -186,6 +226,8 @@ ocx package push --cascade --ci-annotations=gitlab -i $CI_REGISTRY_IMAGE/widget:
 
 </ShellSession>
 
+{/* doc-example: end no-run */}
+
 | Annotation | [GitHub Actions][github-actions-docs] | [GitLab CI/CD][gitlab-ci-variables] |
 | --- | --- | --- |
 | `org.opencontainers.image.source` | `$GITHUB_SERVER_URL/$GITHUB_REPOSITORY` | `$CI_PROJECT_URL` |
@@ -193,11 +235,21 @@ ocx package push --cascade --ci-annotations=gitlab -i $CI_REGISTRY_IMAGE/widget:
 | `org.opencontainers.image.created` | the push clock | `$CI_PIPELINE_CREATED_AT` |
 | `org.opencontainers.image.version` | the version the push resolved | same |
 
-When `$SOURCE_DATE_EPOCH` is set it decides `created` on either provider, so a [reproducible build][reproducible-builds-sde] stamps one instant. `created` is always stamped. A `source` or `revision` variable that is unset or blank writes no annotation, and an explicit `--annotation` on the same key wins. `version` drops the variant prefix, so `full-1.2.3` annotates `1.2.3`. A tag that is not a version writes no `.version` key, which is not an error.
+When `$SOURCE_DATE_EPOCH` is set it decides `created` on either provider, so a [reproducible build][reproducible-builds-sde] stamps one instant. `created` is always stamped.
+
+A `source` or `revision` variable that is unset or blank writes no annotation, and an explicit `--annotation` on the same key wins. `version` drops the variant prefix, so `full-1.2.3` annotates `1.2.3`. A tag that is not a version writes no `.version` key, which is not an error.
+
+`--ci-annotations` writes to the image index only, because its `created` value would make platform digests differ between runs.
 
 The flag stays opt-in. A package built outside the forge you assumed would otherwise claim provenance it lacks. Bare `--ci-annotations` autodetects the provider and exits 64 when it finds none.
 
 `version` is the row that earns the flag. Without `--identifier`, the tag comes from the [build receipt][cmd-package-create-receipt], so a pipeline cannot know the version before the push resolves it.
+
+## Documents are not packages \{#documents\}
+
+Config documents and patch rule sets are OCI artifacts, but they are not packages. `ocx package install`, `ocx package pull` and `ocx package copy` refuse one with `artifact_not_a_package` (exit 65). There is no `ocx config copy` or `ocx patch copy`.
+
+To move a document to a second registry, push the file there again with `--sign`. Or copy it with an OCI tool that copies referrers, such as `oras cp -r`. Both give the copy its signatures. [Move to config v2][guides-move-mirror] shows both.
 
 ## Reusing layers across packages \{#layer-reuse\}
 
@@ -237,15 +289,18 @@ All three fields are optional and may come in any order. `<N>` is a `u8`. `<P>` 
 
 For example, `base.tar.gz` ships wrapped in a `1.2.3/` directory: strip it, place the rest under `share/`.
 
+{/* doc-example: no-run, the commands need registry access and a build directory, which a docs test has none of */}
 <ShellSession>
 
-```sh
+```shell
 ocx package push -p linux/amd64 -i ghcr.io/acme/mytool:1.0.0 \
   base.tar.gz:strip=1,prefix=share \
   tool.tar.gz
 ```
 
 </ShellSession>
+
+{/* doc-example: end no-run */}
 
 The resolved values travel in the layer descriptor's annotations `sh.ocx.layer.strip-components` and `sh.ocx.layer.prefix`, never in `metadata.json`. Each field falls back on its own at read time. A missing `strip` uses the package-wide `strip_components`, then `0`. A missing `prefix` uses the package root. A push with no suffix writes no `sh.ocx.layer.*` annotations.
 
@@ -306,6 +361,8 @@ Malformed syntax at publish is a usage error (exit 64). That covers a `strip` th
 [in-depth-versioning-variants]: ../explanation/versioning.mdx#variants
 
 
+[guides-patch-packages]: ../guides/patch-packages.mdx
+[guides-move-mirror]: ../guides/move-to-config-v2.mdx#move-mirror
 [authoring-bundle-anatomy]: ./bundle-anatomy.mdx
 [authoring-bundle-anatomy-stable]: ./bundle-anatomy.mdx#stable
 [authoring-dependencies]: ./declare-dependencies.mdx

@@ -32,6 +32,262 @@ pub struct PatchSyncReport {
     pub companions_installed: usize,
 }
 
+// ── v2 world: `ocx patch sync` over rule sources (§ 7.12.3) ───────────────────
+
+/// What `ocx patch sync` does in the v2 world.
+#[derive(Debug, Clone, Default)]
+pub struct SyncRequest {
+    /// Platforms whose leaves resolve companions; empty resolves none.
+    pub platforms: Vec<ocx_oci::Platform>,
+}
+
+/// How one source fared (§ 7.12.3).
+#[derive(Debug)]
+pub enum SourceSyncStatus {
+    /// Admitted and pinned, or re-admitted at the same digest.
+    Admitted,
+    /// The pin kept its last value because this attempt failed.
+    Failed(Box<crate::Error>),
+}
+
+/// One source's line in the sync report.
+#[derive(Debug)]
+pub struct SourceSyncReport {
+    /// The source as written in the configuration.
+    pub source: String,
+    /// The manifest digest pinned after the attempt, when there is a pin.
+    pub digest: Option<ocx_oci::Digest>,
+    /// The outcome.
+    pub status: SourceSyncStatus,
+    /// Document-level marks of the rules (`unsupported_api`, `unknown_*`), by rule name.
+    pub unsupported_rules: Vec<(String, crate::patch::rule_set::Unevaluable)>,
+}
+
+/// The sync report; the command exits with the code of the first failed source.
+#[derive(Debug, Default)]
+pub struct SyncOutcome {
+    /// One entry per source of the folded configuration, in compose order.
+    pub sources: Vec<SourceSyncReport>,
+    /// Companions installed after admission.
+    pub companions_installed: usize,
+}
+
+impl SyncOutcome {
+    /// The first failed source in compose order: its error decides the command's exit code (§ 7.12.3).
+    pub fn first_failure(&self) -> Option<&crate::Error> {
+        self.sources.iter().find_map(|source| match &source.status {
+            SourceSyncStatus::Failed(error) => Some(&**error),
+            SourceSyncStatus::Admitted => None,
+        })
+    }
+}
+
+impl PackageManager {
+    /// The version annotation of the pin `source` stands on now, if any.
+    fn pinned_version_of(&self, source: &str) -> Option<String> {
+        let location = ocx_oci::PackageRef::parse_with_default_registry(source, self.default_registry()).ok()?;
+        let key = match location.digest() {
+            Some(digest) => crate::patch::admit::PinKey::Digest(digest),
+            None => crate::patch::admit::PinKey::Tag(location.tag_or_latest().to_owned()),
+        };
+        crate::patch::admit::read_pin(self.file_structure(), &location.without_specifiers(), &key)
+            .ok()
+            .flatten()?
+            .version
+    }
+
+    /// § 7.12.3 in the v2 world: admits every source, attempts all, then resolves companions; `--offline` is
+    /// refused. The v1 world keeps [`Self::sync_patches`].
+    ///
+    /// A failed source keeps its last pin and is reported; the caller exits with [`SyncOutcome::first_failure`].
+    ///
+    /// # Errors
+    ///
+    /// `SnapshotActive` under a patch snapshot, `OfflineMode` offline, and a `required` companion that cannot
+    /// be installed.
+    pub async fn sync(&self, request: &SyncRequest) -> crate::Result<SyncOutcome> {
+        use crate::patch::admit::{AdmitSource, PinKey, read_pin};
+
+        if self.patch_snapshot().is_some() || self.patch_v2().is_some_and(|v2| v2.snapshot.is_some()) {
+            return Err(crate::patch::PatchError::SnapshotActive.into());
+        }
+        self.require_client()?;
+        let Some(v2) = self.patch_v2().filter(|v2| v2.is_v2_world()) else {
+            return Ok(SyncOutcome::default());
+        };
+
+        let mut outcome = SyncOutcome::default();
+        let mut loaded = Vec::new();
+        for source in &v2.sources {
+            let prior_version = self.pinned_version_of(source);
+            let admitted = self
+                .admit_rule_set(
+                    AdmitSource::Reference(source.clone()),
+                    &v2.trust,
+                    &v2.delegations,
+                    crate::tasks::auto_verify::ReferrerSource::Registry,
+                )
+                .await;
+            // The pin a failed attempt leaves standing, if any.
+            let (pin, status) = match admitted {
+                Ok(pin) => {
+                    warn_when_moved_down(source, prior_version.as_deref(), pin.version.as_deref());
+                    (Some(pin), SourceSyncStatus::Admitted)
+                }
+                Err(error) => {
+                    let last = ocx_oci::PackageRef::parse_with_default_registry(source, self.default_registry())
+                        .ok()
+                        .and_then(|location| {
+                            let key = match location.digest() {
+                                Some(digest) => PinKey::Digest(digest),
+                                None => PinKey::Tag(location.tag_or_latest().to_owned()),
+                            };
+                            read_pin(self.file_structure(), &location.without_specifiers(), &key)
+                                .ok()
+                                .flatten()
+                        });
+                    (last, SourceSyncStatus::Failed(Box::new(error)))
+                }
+            };
+            // A torn `digest.*` pin (a freeze record) is rewritten too: sync is the remedy freeze names.
+            if let Ok(location) = ocx_oci::PackageRef::parse_with_default_registry(source, self.default_registry()) {
+                let repository = location.without_specifiers();
+                for digest in crate::patch::admit::unreadable_digest_pins(self.file_structure(), &repository) {
+                    let repaired = self
+                        .admit_rule_set(
+                            AdmitSource::Digest {
+                                repository: repository.clone(),
+                                digest: digest.clone(),
+                            },
+                            &v2.trust,
+                            &v2.delegations,
+                            crate::tasks::auto_verify::ReferrerSource::Registry,
+                        )
+                        .await;
+                    if let Err(error) = repaired {
+                        log::warn!("cannot rewrite the unreadable pin of '{repository}' at {digest}: {error}");
+                    }
+                }
+            }
+            let mut unsupported_rules = Vec::new();
+            if let Some(pin) = &pin
+                && let Ok(location) = ocx_oci::PackageRef::parse_with_default_registry(source, self.default_registry())
+                && let Ok(rule_set) = self
+                    .read_admitted_rule_set(v2, &location.without_specifiers(), pin, false)
+                    .await
+            {
+                unsupported_rules = crate::patch::rule_set::unsupported_rules(&rule_set);
+                if matches!(status, SourceSyncStatus::Admitted) {
+                    loaded.push(crate::patch::evaluate::LoadedRuleSet {
+                        source: source.clone(),
+                        digest: pin.digest.clone(),
+                        rule_set: rule_set.clone(),
+                    });
+                }
+            }
+            outcome.sources.push(SourceSyncReport {
+                source: source.clone(),
+                digest: pin.map(|pin| pin.digest),
+                status,
+                unsupported_rules,
+            });
+        }
+
+        // Companions of the rule sets that are pinned; one that failed keeps no say here.
+        let sets = std::sync::Arc::new(loaded);
+        // One platform is an explicit request and stays strict; several are a prefetch that tolerates gaps.
+        let siblings: &[ocx_oci::Platform] = if request.platforms.len() > 1 {
+            &request.platforms
+        } else {
+            &[]
+        };
+        let mut installed = std::collections::BTreeSet::new();
+        for (platform, bases) in patch_bases_per_platform(self, &request.platforms).await? {
+            installed.extend(
+                self.install_v2_companions(v2, sets.clone(), &bases, platform, PatchDiscoveryMode::Sync, siblings)
+                    .await?,
+            );
+        }
+        // Distinct companions: one that installs for several platforms counts once.
+        outcome.companions_installed = installed.len();
+        Ok(outcome)
+    }
+}
+
+/// A rule-set tag that moved to a lower version is followed, as `ocx config update` follows a lower config version.
+fn warn_when_moved_down(source: &str, before: Option<&str>, now: Option<&str>) {
+    use ocx_package::version_spec::{compare_stated, parse_candidate};
+    let (Some(before), Some(now)) = (before, now) else {
+        return;
+    };
+    if let (Some(old), Some(new)) = (parse_candidate(before), parse_candidate(now))
+        && compare_stated(&new, &old) == std::cmp::Ordering::Less
+    {
+        log::warn!("'{source}' moved from {before} to {now}");
+    }
+}
+
+/// Syncs the rule sources after a chain refresh commit (§ 7.9 step 7); the real [`RuleSourceSync`] of DP-16.
+///
+/// It syncs the sources of the manager's [`PatchV2`](crate::tasks::patch_discovery::PatchV2); build the manager
+/// from the post-refresh configuration, or override them with [`Self::with_sources`].
+///
+/// [`RuleSourceSync`]: crate::tasks::config_chain::RuleSourceSync
+pub struct PatchRuleSourceSync {
+    manager: PackageManager,
+    platforms: Vec<ocx_oci::Platform>,
+}
+
+impl PatchRuleSourceSync {
+    /// Syncs `manager`'s rule sources, resolving companions for `platforms` (none resolves none).
+    pub fn new(manager: PackageManager, platforms: Vec<ocx_oci::Platform>) -> Self {
+        Self { manager, platforms }
+    }
+
+    /// Syncs exactly `sources`, the folded `patches.sources` of the chain the refresh just committed.
+    #[must_use]
+    pub fn with_sources(mut self, sources: Vec<String>) -> Self {
+        if let Some(v2) = self.manager.patch_v2().cloned() {
+            let mut v2 = v2;
+            v2.sources = sources;
+            self.manager = self.manager.with_patch_v2(Some(v2));
+        }
+        self
+    }
+}
+
+impl crate::tasks::config_chain::RuleSourceSync for PatchRuleSourceSync {
+    fn sync<'a>(
+        &'a self,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = crate::Result<crate::tasks::config_chain::RuleSourceSyncReport>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async move {
+            let outcome = self
+                .manager
+                .sync(&SyncRequest {
+                    platforms: self.platforms.clone(),
+                })
+                .await?;
+            let failed_sources = outcome
+                .sources
+                .iter()
+                .filter_map(|source| match &source.status {
+                    SourceSyncStatus::Failed(error) => {
+                        Some((source.source.clone(), ocx_util::error::render_chain(&**error)))
+                    }
+                    SourceSyncStatus::Admitted => None,
+                })
+                .collect();
+            Ok(crate::tasks::config_chain::RuleSourceSyncReport { failed_sources })
+        })
+    }
+}
+
 // ── Shared base enumerator ────────────────────────────────────────────────────
 
 /// Every installed base identifier in the symlink store, with slugified registry hostnames restored.
@@ -268,7 +524,7 @@ async fn dependency_bases(
 /// Where `base`'s `resolve.json` lives: by digest for a lock base, through the candidate link for
 /// an installed one; `None` when the base is not installed here. The candidate probe and the
 /// canonicalisation are blocking syscalls, so they run off the runtime thread.
-async fn installed_resolve_path(
+pub(crate) async fn installed_resolve_path(
     file_structure: &ocx_store::file_structure::FileStructure,
     base: &ocx_oci::PackageRef,
 ) -> crate::Result<Option<std::path::PathBuf>> {
@@ -2881,40 +3137,7 @@ pub(crate) mod tests {
 
     // ── Project-lock bases: the identity `ocx lock` discovered companions under ──
 
-    /// Every `warn!` this test binary emits; a process-global logger, so each test
-    /// searches for a needle unique to its own fixture and never drains the buffer.
-    static CAPTURED_WARNINGS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-
-    struct CapturingLogger;
-
-    impl log::Log for CapturingLogger {
-        fn enabled(&self, metadata: &log::Metadata) -> bool {
-            metadata.level() <= log::Level::Warn
-        }
-        fn log(&self, record: &log::Record) {
-            if self.enabled(record.metadata()) {
-                CAPTURED_WARNINGS.lock().unwrap().push(record.args().to_string());
-            }
-        }
-        fn flush(&self) {}
-    }
-
-    fn install_warning_capture() {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            log::set_boxed_logger(Box::new(CapturingLogger))
-                .expect("nothing else in this test binary installs a logger");
-            log::set_max_level(log::LevelFilter::Warn);
-        });
-    }
-
-    fn warned_about(needle: &str) -> bool {
-        CAPTURED_WARNINGS
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|line| line.contains(needle))
-    }
+    use crate::test_support::warnings::{install_warning_capture, warned_about};
 
     const BASE_CONFIG: &str = "[tools]\ncmake = \"localhost:5000/cmake:3.28\"\n";
     const BASE_LEAF: &str = "sha256:aaaa0000000000000000000000000000000000000000000000000000000000bb";
@@ -3108,5 +3331,146 @@ repository = "localhost:5000/cmake"
         assert!(bases.is_empty(), "{bases:?}");
         assert_eq!(std::fs::read_dir(&projects_dir).unwrap().count(), links_before);
         assert_eq!(links_before, 1);
+    }
+}
+
+/// `ocx patch sync` in the rule-set world (ADR § 7.12.3).
+#[cfg(test)]
+mod sync_v2_tests {
+    use tempfile::TempDir;
+
+    use ocx_oci::PackageRef;
+    use ocx_oci::client::test_transport::StubTransportData;
+
+    use super::super::patch_discovery::v2_fixtures::{manager, publish_remote, rule, rule_set_repo, stub_manager, v2};
+    use super::{SourceSyncStatus, SyncRequest};
+    use crate::patch::PatchError;
+    use crate::patch::admit::{PinKey, read_pin};
+
+    fn source(name: &str) -> String {
+        format!("{}:1", rule_set_repo(name))
+    }
+
+    fn pin_digest(manager: &crate::PackageManager, name: &str) -> Option<ocx_oci::Digest> {
+        read_pin(
+            manager.file_structure(),
+            &rule_set_repo(name),
+            &PinKey::Tag("1".to_owned()),
+        )
+        .unwrap()
+        .map(|pin| pin.digest)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sync_attempts_every_source_and_exits_with_first_failure() {
+        let data = StubTransportData::new();
+        let dir = TempDir::new().unwrap();
+        let manager = stub_manager(&dir, &data);
+        let companion = PackageRef::new_registry("ca", "patches.example.com").clone_with_tag("1");
+        // First source is absent from the registry, the second and third are served.
+        let second = publish_remote(
+            &data,
+            &PackageRef::parse(&source("second")).unwrap(),
+            &format!("api = 1\n{}", rule("a", &companion, "*")),
+        );
+        publish_remote(&data, &PackageRef::parse(&source("third")).unwrap(), "api = 1\n");
+        let manager = manager.with_patch_v2(Some(v2(vec![source("first"), source("second"), source("third")])));
+
+        let outcome = manager.sync(&SyncRequest::default()).await.unwrap();
+        assert_eq!(outcome.sources.len(), 3, "every source is attempted");
+        assert!(matches!(outcome.sources[0].status, SourceSyncStatus::Failed(_)));
+        assert!(matches!(outcome.sources[1].status, SourceSyncStatus::Admitted));
+        assert!(matches!(outcome.sources[2].status, SourceSyncStatus::Admitted));
+        assert_eq!(
+            pin_digest(&manager, "second"),
+            Some(second),
+            "a later source is pinned despite the failure"
+        );
+        assert!(pin_digest(&manager, "third").is_some());
+        assert!(
+            matches!(outcome.first_failure().unwrap(), crate::Error::Document(_)),
+            "the first failure decides the exit: {:?}",
+            outcome.first_failure()
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sync_absent_source_exits_79_and_keeps_pin() {
+        use ocx_exit::{ClassifyExitCode, ExitCode};
+        let data = StubTransportData::new();
+        let dir = TempDir::new().unwrap();
+        let manager = stub_manager(&dir, &data);
+        let reference = PackageRef::parse(&source("org")).unwrap();
+        let before = publish_remote(&data, &reference, "api = 1\n");
+        let manager = manager.with_patch_v2(Some(v2(vec![source("org")])));
+        manager.sync(&SyncRequest::default()).await.unwrap();
+        assert_eq!(pin_digest(&manager, "org"), Some(before.clone()));
+
+        // The registry stops serving the reference.
+        data.write().manifests.clear();
+        let outcome = manager.sync(&SyncRequest::default()).await.unwrap();
+        let error = outcome.first_failure().expect("an absent source is a failure");
+        assert_eq!(error.classify(), Some(ExitCode::NotFound), "{error:?}");
+        assert_eq!(
+            outcome.sources[0].digest,
+            Some(before.clone()),
+            "the report names the pin that stands"
+        );
+        assert_eq!(pin_digest(&manager, "org"), Some(before), "the last pin stays");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sync_offline_refused_as_today() {
+        let dir = TempDir::new().unwrap();
+        let manager = manager(&dir).with_patch_v2(Some(v2(vec![source("org")])));
+        assert!(matches!(
+            manager.sync(&SyncRequest::default()).await.unwrap_err(),
+            crate::Error::OfflineMode
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn unsupported_rules_reported_by_sync_and_why() {
+        let data = StubTransportData::new();
+        let dir = TempDir::new().unwrap();
+        let manager = stub_manager(&dir, &data);
+        let body = "api = 1\n[[rule]]\nname = \"future\"\npackages = [\"patches.example.com/ca:1\"]\n\
+                    [[rule.when]]\non = \"package:identifier\"\nmatch = \"semantic\"\nvalues = \"x\"\n";
+        publish_remote(&data, &PackageRef::parse(&source("org")).unwrap(), body);
+        let manager = manager.with_patch_v2(Some(v2(vec![source("org")])));
+        let outcome = manager.sync(&SyncRequest::default()).await.unwrap();
+        assert!(outcome.first_failure().is_none());
+        let marks: Vec<_> = outcome.sources[0]
+            .unsupported_rules
+            .iter()
+            .map(|(rule, mark)| (rule.as_str(), mark.as_str()))
+            .collect();
+        assert_eq!(marks, [("future", "unknown_kind")]);
+        // `patch why` reads the same function over the pinned document.
+        let _ = PatchError::SnapshotActive;
+    }
+
+    /// Companions of a rule set land beside the packages they patch; rule sets never write a descriptor repository.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn v2_never_writes_companion_pins_into_descriptor_repositories() {
+        let data = StubTransportData::new();
+        let dir = TempDir::new().unwrap();
+        let manager = stub_manager(&dir, &data);
+        publish_remote(&data, &PackageRef::parse(&source("org")).unwrap(), "api = 1\n");
+        let manager = manager.with_patch_v2(Some(v2(vec![source("org")])));
+        manager.sync(&SyncRequest::default()).await.unwrap();
+        let descriptors = manager.file_structure().patch_descriptor_path(&rule_set_repo("org"));
+        let root = descriptors
+            .ancestors()
+            .find(|path| path.ends_with("patch-descriptors"))
+            .map(|p| p.to_path_buf());
+        if let Some(root) = root {
+            assert!(
+                !root.exists(),
+                "no descriptor state is created by a v2 sync: {}",
+                root.display()
+            );
+        }
+        assert!(pin_digest(&manager, "org").is_some());
     }
 }

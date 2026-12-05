@@ -492,7 +492,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_width_and_bom_are_stripped_like_every_other_invisible() {
+    fn zero_width_and_bom_are_escaped_like_every_other_invisible() {
         // Inverted from the WP9a-era decision that scoped the sanitizer to
         // terminal-active characters only. Invisible is not harmless here:
         // `you@exam\u{200b}ple.com` renders pixel-identical to the identity a
@@ -500,8 +500,8 @@ mod tests {
         // per payload so the two surfaces cannot diverge, and so this payload
         // never grows a second hand-rolled filter (SEC-31).
         for (invisible, visible) in [
-            ("a\u{200d}b", "ab"),
-            ("\u{feff}signer@example.com", "signer@example.com"),
+            ("a\u{200d}b", "a\\u{200d}b"),
+            ("\u{feff}signer@example.com", "\\u{feff}signer@example.com"),
         ] {
             let rows = rendered_with(invisible);
             assert!(
@@ -512,7 +512,7 @@ mod tests {
             // sanitizer that dropped the whole field would pass the line above.
             assert!(
                 rows.iter().any(|cell| cell == visible),
-                "the visible remainder {visible:?} did not reach the report; got {rows:?}"
+                "the escaped form {visible:?} did not reach the report; got {rows:?}"
             );
         }
     }

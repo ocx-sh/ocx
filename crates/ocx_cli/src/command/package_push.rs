@@ -95,12 +95,16 @@ pub struct PackagePush {
     #[clap(short, long)]
     metadata: Option<std::path::PathBuf>,
 
-    /// Record an OCI annotation on the published image index. Repeatable.
+    /// Record an OCI annotation on the platform manifests and the index. Repeatable.
     #[arg(long_help = "\
-        Record an OCI annotation on the published image index. Repeatable.\n\n\
-        Written verbatim onto the index of every tag this push writes, including cascade tags. A \
-        repeated key keeps the last value. Omitting the flag writes no annotations and leaves any \
-        the registry already holds untouched.\n\n\
+        Record an OCI annotation on the platform manifests and the published image index. \
+        Repeatable.\n\n\
+        Written verbatim onto every platform manifest of this push and onto the index of every tag \
+        it writes, including cascade tags. A repeated key keeps the last value.\n\n\
+        The index keeps the annotations earlier pushes gave it, and a key given here replaces its value. \
+        A platform manifest is written anew on every push: it holds the default annotation plus \
+        exactly the `--annotation` pairs of this push, so omit the flag and its earlier custom \
+        annotations are gone.\n\n\
         Set `org.opencontainers.image.source` to the HTTPS URL of the source repository: on GHCR \
         this is what links the package to its repository and lets it inherit that repository's \
         permissions. Registries derive nothing from the repository path, so state it explicitly - \
@@ -108,6 +112,15 @@ pub struct PackagePush {
         --annotation org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY")]
     #[clap(long = "annotation", value_name = "KEY=VALUE", value_parser = parse_annotation)]
     annotation: Vec<(String, String)>,
+
+    /// Skip the annotations a push writes on the platform manifest by default
+    #[arg(long_help = "\
+        Skip the annotations a push writes on the platform manifest by default\n\n\
+        By default the platform manifest carries `org.opencontainers.image.version`, taken from \
+        the primary tag. Pass this flag to write none, which keeps the manifest digest an earlier \
+        push produced, for example when that digest is already signed or pinned.")]
+    #[clap(long = "no-default-annotations")]
+    no_default_annotations: bool,
 
     /// Stamp OCI annotations from the CI environment
     #[arg(long_help = "\
@@ -277,6 +290,19 @@ fn sole_staged_digest(staged: &[(ocx_oci::Platform, ocx_oci::Digest)]) -> anyhow
 }
 
 impl PackagePush {
+    /// `--annotation` reaches the platform manifests here and the index through the caller's map;
+    /// the publisher takes no index annotations from these options.
+    fn publish_options(&self) -> ocx_package::publisher::PublishOptions {
+        ocx_package::publisher::PublishOptions {
+            manifest_annotations: if self.no_default_annotations {
+                ocx_package::publisher::ManifestAnnotations::Off
+            } else {
+                ocx_package::publisher::ManifestAnnotations::Default
+            },
+            extra_manifest_annotations: self.annotation.iter().cloned().collect(),
+        }
+    }
+
     /// Refuses `--ci-annotations gitlab`, which `require_equals` reads as a bare flag plus a layer
     /// named `gitlab`.
     fn refuse_spaced_ci_annotations(&self) -> Result<(), crate::error::UsageError> {
@@ -400,11 +426,19 @@ impl PackagePush {
             ),
         };
         let annotations = merge_annotations(generated, &self.annotation);
+        let publish_options = self.publish_options();
+        // The default stamps nothing for a tag that is no OCX version, which a version-matching rule cannot see.
+        if !self.no_default_annotations && Version::parse(identifier.tag_or_latest()).is_none() {
+            context.ui().warn(format!(
+                "tag '{}' is not an OCX version: no {VERSION_ANNOTATION} annotation is written",
+                identifier.tag_or_latest()
+            ));
+        }
 
         // Manifests by digest first, tags last: at every instant a tag is visible, each platform manifest
         // it reaches already carries its signature and attestation, and a failed signing writes no tag.
         let staged = publisher
-            .stage(&target, infos, &self.layers, build_meta.as_deref())
+            .stage(&target, infos, &self.layers, build_meta.as_deref(), &publish_options)
             .await?;
         let staged_digests = staged.platform_digests();
 
@@ -576,6 +610,8 @@ impl PackagePush {
     }
 }
 
+const VERSION_ANNOTATION: &str = "org.opencontainers.image.version";
+
 /// Splits a `KEY=VALUE` annotation argument at the first `=`; only the key must be non-empty.
 pub(crate) fn parse_annotation(argument: &str) -> anyhow::Result<(String, String)> {
     let (key, value) = argument
@@ -583,6 +619,10 @@ pub(crate) fn parse_annotation(argument: &str) -> anyhow::Result<(String, String
         .ok_or_else(|| anyhow::anyhow!("expected KEY=VALUE, got '{argument}'"))?;
     if key.is_empty() {
         return Err(anyhow::anyhow!("annotation key is empty in '{argument}'"));
+    }
+    // An empty version is present to a `present` matcher yet no version to a version matcher.
+    if key == VERSION_ANNOTATION && value.is_empty() {
+        return Err(anyhow::anyhow!("annotation '{key}' needs a non-empty value"));
     }
     Ok((key.to_string(), value.to_string()))
 }
@@ -701,6 +741,11 @@ mod annotation_tests {
     /// The precedence `--ci-annotations` promises: what the publisher typed
     /// beats what the environment happened to hold. A wrapper that already
     /// knows the right source URL must be able to state it and be obeyed.
+    #[test]
+    fn an_empty_version_annotation_is_rejected() {
+        parse_annotation("org.opencontainers.image.version=").expect_err("must reject");
+    }
+
     #[test]
     fn an_explicit_annotation_overrides_the_generated_one() {
         let generated = BTreeMap::from([
@@ -1184,5 +1229,47 @@ mod build_timestamp_flag_tests {
                 .refuse_spaced_build_timestamp()
                 .unwrap_or_else(|error| panic!("{argv:?} must not be refused: {error}"));
         }
+    }
+}
+
+#[cfg(test)]
+mod publish_options_tests {
+    use std::collections::BTreeMap;
+
+    use clap::Parser as _;
+    use ocx_package::publisher::ManifestAnnotations;
+
+    use super::PackagePush;
+
+    fn parse(extra: &[&str]) -> PackagePush {
+        let mut argv = vec!["push"];
+        argv.extend_from_slice(extra);
+        argv.extend_from_slice(&["--identifier", "registry.example/pkg:1.0"]);
+        PackagePush::try_parse_from(argv).expect("every argv here is grammatical")
+    }
+
+    #[test]
+    fn package_push_no_default_annotations_maps_to_publish_options_off() {
+        assert_eq!(
+            parse(&[]).publish_options().manifest_annotations,
+            ManifestAnnotations::Default
+        );
+        assert_eq!(
+            parse(&["--no-default-annotations"])
+                .publish_options()
+                .manifest_annotations,
+            ManifestAnnotations::Off
+        );
+    }
+
+    #[test]
+    fn package_push_annotation_flag_maps_to_extra_manifest_annotations() {
+        let options = parse(&["--annotation", "a=1", "--annotation", "b=2", "--annotation", "a=3"]).publish_options();
+        // A repeated key keeps the last value, as the index map does.
+        assert_eq!(
+            options.extra_manifest_annotations,
+            BTreeMap::from([("a".to_string(), "3".to_string()), ("b".to_string(), "2".to_string())])
+        );
+        assert!(parse(&[]).publish_options().extra_manifest_annotations.is_empty());
     }
 }

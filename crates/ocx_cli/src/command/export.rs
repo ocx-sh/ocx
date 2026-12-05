@@ -13,6 +13,9 @@ use crate::app::project_context::{ensure_group_segments_nonempty, load_project_w
 use crate::{conventions, options};
 
 /// Writes every package the project lock pins to a directory.
+///
+/// Pinned patch rule sets and their signature referrers are carried along; `ocx import`
+/// admits them under the receiving host's policy.
 #[derive(Parser, Clone)]
 pub struct Export {
     /// Where to write the export: a directory, or the archive file with --archive; created when absent
@@ -50,6 +53,15 @@ impl Export {
         };
         let lock_pins = lock_pins(&project.lock.tools, &groups, &self.platforms)?;
         conventions::warn_archive_name_without_flag(context.ui(), &self.output, self.archive);
+        // Export walks the active snapshot only (ADR 7.12.6); without one the patches would silently stay behind.
+        let manager = context.manager();
+        let patched = manager.patches().is_some() || manager.patch_v2().is_some_and(|v2| v2.composes());
+        if patched && context.patch_snapshot_digest().is_none() {
+            context.ui().warn(
+                "patches are configured but no patch snapshot is active, so no rule set or companion is exported; \
+                 run `ocx patch freeze` and set OCX_PATCH_SNAPSHOT to the file before exporting",
+            );
+        }
         let outcome = context
             .manager()
             .export(ExportRequest {

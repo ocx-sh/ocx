@@ -3,6 +3,8 @@
 
 use ocx_util::compression::CompressionAlgorithm;
 
+use crate::Manifest;
+
 pub const MEDIA_TYPE_OCI_IMAGE_INDEX: &str = crate::OCI_IMAGE_INDEX_MEDIA_TYPE;
 pub const MEDIA_TYPE_OCI_IMAGE_MANIFEST: &str = crate::OCI_IMAGE_MEDIA_TYPE;
 /// The artifact type of an ocx package's image-index entry.
@@ -14,6 +16,18 @@ pub const MEDIA_TYPE_TAR_ZSTD: &str = "application/vnd.oci.image.layer.v1.tar+zs
 /// The artifact type of a description manifest (README + optional logo).
 pub const MEDIA_TYPE_DESCRIPTION_V1: &str = "application/vnd.sh.ocx.description.v1";
 pub const MEDIA_TYPE_OCI_EMPTY_CONFIG: &str = "application/vnd.oci.empty.v1+json";
+/// OCI manifest `artifactType` for the `__ocx.patch` artifact (v1 descriptor).
+pub const PATCH_MANIFEST_ARTIFACT_TYPE: &str = "application/vnd.sh.ocx.patch.v1";
+/// OCI layer `mediaType` for the v1 patch descriptor JSON blob.
+pub const PATCH_DESCRIPTOR_LAYER_MEDIA_TYPE: &str = "application/vnd.sh.ocx.patch.descriptor.v1+json";
+/// `artifactType` of a config document manifest.
+pub const MEDIA_TYPE_CONFIG_V2: &str = "application/vnd.sh.ocx.config.v2";
+/// `config.mediaType` of a config document manifest.
+pub const MEDIA_TYPE_CONFIG_V2_DOCUMENT: &str = "application/vnd.sh.ocx.config.v2+toml";
+/// `artifactType` of a rule-set manifest.
+pub const MEDIA_TYPE_PATCH_V2: &str = "application/vnd.sh.ocx.patch.v2";
+/// `config.mediaType` of a rule-set manifest.
+pub const MEDIA_TYPE_PATCH_V2_DOCUMENT: &str = "application/vnd.sh.ocx.patch.v2+toml";
 pub const MEDIA_TYPE_MARKDOWN: &str = "application/markdown";
 pub const MEDIA_TYPE_PNG: &str = "image/png";
 pub const MEDIA_TYPE_SVG: &str = "image/svg+xml";
@@ -92,6 +106,56 @@ pub fn compression_for(media_type: impl AsRef<str>) -> Option<CompressionAlgorit
     }
 }
 
+/// The two published TOML document artifacts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentKind {
+    Config,
+    Patch,
+}
+
+impl DocumentKind {
+    /// The manifest `artifactType` this kind is published under.
+    pub fn artifact_type(self) -> &'static str {
+        match self {
+            Self::Config => MEDIA_TYPE_CONFIG_V2,
+            Self::Patch => MEDIA_TYPE_PATCH_V2,
+        }
+    }
+
+    /// The `config.mediaType` of the document blob.
+    pub fn document_media_type(self) -> &'static str {
+        match self {
+            Self::Config => MEDIA_TYPE_CONFIG_V2_DOCUMENT,
+            Self::Patch => MEDIA_TYPE_PATCH_V2_DOCUMENT,
+        }
+    }
+}
+
+/// What a manifest holds, decided from its `artifactType` (or its config media type when that is absent).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArtifactKind {
+    Package,
+    Document(DocumentKind),
+    LegacyPatchDescriptor,
+    Other(String),
+}
+
+/// Classifies `manifest`. An index is a package index; an image manifest is classified by its `artifactType`, and by
+/// its config media type only when `artifactType` is absent, so a present `artifactType` is never overridden.
+pub fn artifact_kind(manifest: &Manifest) -> ArtifactKind {
+    let Manifest::Image(image) = manifest else {
+        return ArtifactKind::Package;
+    };
+    let key = image.artifact_type.as_deref().unwrap_or(&image.config.media_type);
+    match key {
+        MEDIA_TYPE_PACKAGE_V1 | MEDIA_TYPE_PACKAGE_METADATA_V1 => ArtifactKind::Package,
+        MEDIA_TYPE_CONFIG_V2 | MEDIA_TYPE_CONFIG_V2_DOCUMENT => ArtifactKind::Document(DocumentKind::Config),
+        MEDIA_TYPE_PATCH_V2 | MEDIA_TYPE_PATCH_V2_DOCUMENT => ArtifactKind::Document(DocumentKind::Patch),
+        PATCH_MANIFEST_ARTIFACT_TYPE => ArtifactKind::LegacyPatchDescriptor,
+        other => ArtifactKind::Other(other.to_string()),
+    }
+}
+
 /// A media type on the wire was not one the caller accepts.
 ///
 /// The acceptance suite reads its `Display`, so the message text is a contract.
@@ -122,6 +186,43 @@ pub fn media_type_select<S: AsRef<str>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_types_frozen() {
+        assert_eq!(MEDIA_TYPE_CONFIG_V2, "application/vnd.sh.ocx.config.v2");
+        assert_eq!(MEDIA_TYPE_CONFIG_V2_DOCUMENT, "application/vnd.sh.ocx.config.v2+toml");
+        assert_eq!(MEDIA_TYPE_PATCH_V2, "application/vnd.sh.ocx.patch.v2");
+        assert_eq!(MEDIA_TYPE_PATCH_V2_DOCUMENT, "application/vnd.sh.ocx.patch.v2+toml");
+        assert_eq!(MEDIA_TYPE_OCI_EMPTY_CONFIG, "application/vnd.oci.empty.v1+json");
+        assert_eq!(PATCH_MANIFEST_ARTIFACT_TYPE, "application/vnd.sh.ocx.patch.v1");
+        assert_eq!(
+            PATCH_DESCRIPTOR_LAYER_MEDIA_TYPE,
+            "application/vnd.sh.ocx.patch.descriptor.v1+json"
+        );
+    }
+
+    #[test]
+    fn document_kind_maps_artifact_and_document_type() {
+        assert_eq!(DocumentKind::Config.artifact_type(), "application/vnd.sh.ocx.config.v2");
+        assert_eq!(
+            DocumentKind::Config.document_media_type(),
+            "application/vnd.sh.ocx.config.v2+toml"
+        );
+        assert_eq!(DocumentKind::Patch.artifact_type(), "application/vnd.sh.ocx.patch.v2");
+        assert_eq!(
+            DocumentKind::Patch.document_media_type(),
+            "application/vnd.sh.ocx.patch.v2+toml"
+        );
+    }
+
+    #[test]
+    fn v1_patch_constants_values() {
+        assert_eq!(PATCH_MANIFEST_ARTIFACT_TYPE, "application/vnd.sh.ocx.patch.v1");
+        assert_eq!(
+            PATCH_DESCRIPTOR_LAYER_MEDIA_TYPE,
+            "application/vnd.sh.ocx.patch.descriptor.v1+json"
+        );
+    }
 
     #[test]
     fn signable_manifest_types_are_the_oci_and_docker_v2_manifests() {
@@ -200,5 +301,77 @@ mod tests {
             compression_for(MEDIA_TYPE_TAR_ZSTD),
             Some(CompressionAlgorithm::Zstd)
         ));
+    }
+
+    fn image(artifact_type: Option<&str>, config_media_type: &str) -> Manifest {
+        Manifest::Image(crate::ImageManifest {
+            artifact_type: artifact_type.map(str::to_string),
+            config: crate::Descriptor {
+                media_type: config_media_type.to_string(),
+                digest: format!("sha256:{}", "0".repeat(64)),
+                size: 2,
+                urls: None,
+                artifact_type: None,
+                annotations: None,
+            },
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn artifact_kind_matrix() {
+        let index = Manifest::ImageIndex(crate::ImageIndex {
+            schema_version: 2,
+            media_type: Some(MEDIA_TYPE_OCI_IMAGE_INDEX.to_string()),
+            artifact_type: None,
+            manifests: vec![],
+            annotations: None,
+        });
+        assert_eq!(artifact_kind(&index), ArtifactKind::Package, "package index");
+        assert_eq!(
+            artifact_kind(&image(Some(MEDIA_TYPE_PACKAGE_V1), MEDIA_TYPE_PACKAGE_METADATA_V1)),
+            ArtifactKind::Package,
+            "package manifest"
+        );
+        assert_eq!(
+            artifact_kind(&image(Some(MEDIA_TYPE_CONFIG_V2), MEDIA_TYPE_CONFIG_V2_DOCUMENT)),
+            ArtifactKind::Document(DocumentKind::Config)
+        );
+        assert_eq!(
+            artifact_kind(&image(Some(MEDIA_TYPE_PATCH_V2), MEDIA_TYPE_PATCH_V2_DOCUMENT)),
+            ArtifactKind::Document(DocumentKind::Patch)
+        );
+        assert_eq!(
+            artifact_kind(&image(None, MEDIA_TYPE_PATCH_V2_DOCUMENT)),
+            ArtifactKind::Document(DocumentKind::Patch),
+            "no artifactType: the config media type decides"
+        );
+        assert_eq!(
+            artifact_kind(&image(Some(PATCH_MANIFEST_ARTIFACT_TYPE), MEDIA_TYPE_OCI_EMPTY_CONFIG)),
+            ArtifactKind::LegacyPatchDescriptor
+        );
+        assert_eq!(
+            artifact_kind(&image(
+                Some("application/vnd.example.other"),
+                MEDIA_TYPE_OCI_EMPTY_CONFIG
+            )),
+            ArtifactKind::Other("application/vnd.example.other".to_string())
+        );
+        assert_eq!(
+            artifact_kind(&image(None, MEDIA_TYPE_OCI_EMPTY_CONFIG)),
+            ArtifactKind::Other(MEDIA_TYPE_OCI_EMPTY_CONFIG.to_string())
+        );
+    }
+
+    /// A present `artifactType` wins: a config media type from another kind must not reclassify the manifest.
+    #[test]
+    fn artifact_kind_prefers_artifact_type_over_config_media_type() {
+        assert_eq!(
+            artifact_kind(&image(
+                Some("application/vnd.example.other"),
+                MEDIA_TYPE_CONFIG_V2_DOCUMENT
+            )),
+            ArtifactKind::Other("application/vnd.example.other".to_string())
+        );
     }
 }

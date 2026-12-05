@@ -1,0 +1,312 @@
+---
+title: "Move a fleet to config.v2"
+description: "Move a fleet from a flat managed-config package and v1 patch descriptors to config.v2 documents and patch.v2 rule sets, while 0.6.x hosts keep working."
+---
+{/* doc_type: how-to */}
+{/* doc_tier: integration */}
+
+import { Steps } from '@astrojs/starlight/components'
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
+
+Move a fleet from a flat managed-config package and v1 patch descriptors to `config.v2` documents and `patch.v2` rule sets. Hosts that run OCX 0.6.x keep working.<a id="move-to-config-v2"></a>
+
+A 0.6.x binary reads the legacy config line and ignores everything new. The legacy config line stays live until the last 0.6.x host is gone. Publish the config.v2 line beside it. Point the legacy config line at it with a `[[successor]]` entry. Each host moves when its operator runs one command.
+
+This page is the one place that describes the old and the new system together. The other guides describe only the new one.
+
+## Before you start \{#move-prerequisites\}
+
+You need these before step 1:
+
+- Push access to the registry that hosts your config documents and rule sets.
+- A new `ocx` on the machine that publishes. The default push writes the new format.
+- A separate repository for the config.v2 line. [Keep the config.v2 line apart](#move-separate-repository) says why.
+- The list of hosts that still run 0.6.x. They decide how long the legacy config line lives.
+
+## Publish the config.v2 line \{#move-publish\}
+
+<Steps>
+
+1. Publish packages with a new `ocx`. Each platform manifest then carries a version annotation, which rules use to match a version. A re-push gives the version tag a new platform manifest digest. Re-sign it, or pass `--no-default-annotations` for versions that are already signed or pinned.
+2. Translate each v1 patch descriptor into a rule document. A `when` list replaces the glob, and version matchers replace tag globs. Test it with `ocx patch test --rules FILE BASE-ID`, whose JSON report lists bases that carry no annotation. Push it with `ocx patch push` to a rule-set repository. [Patch packages][patch-packages] describes the rule format.
+3. Write the `config.v2` documents: an organization base, unit layers and one leaf per environment. Name the rule sets in `patches.sources`, and set `requires` where a leaf needs a minimum OCX version. Push the bases first, then the units, then the leaves, and raise `requires` on a leaf only after its bases carry it. `ocx config test` on a unit or leaf exits 79 until its bases are in the registry, so go in turn: base, units, leaves. [Manage configuration for a fleet][manage-publish] shows the documents.
+4. Optional: sign the documents with `--sign`, and add a `[[trust.policy]]` for them. Set `signatures = "required"` only on a registry that holds nothing but documents, because it also applies to every package there and each install exits 81 without declared publishers. Set it only after the documents are signed and hosts have refreshed. [Pin signer identity][pin-signer] has the details.
+
+</Steps>
+
+A host whose system tier locks a version 1 patch registry is the exception. It keeps its descriptors after the move. [Name rule sources on a locked host](#move-system-sources) shows the change.
+
+### Keep the config.v2 line apart \{#move-separate-repository\}
+
+Publish `config.v2` documents to a separate repository from the legacy config line. Write-protect that repository from legacy pipelines with registry permissions.
+
+A 0.6.x host that follows a tag holding a `config.v2` document fails its `ocx config update` with exit 65 and keeps its config snapshot. The push refuses a tag that already holds a package, exit 81 `document_push_tag_kind_conflict`.
+
+That guard protects only new publishers. A 0.6.x publisher, or a `package push --cascade` aimed at a document tag, wraps the document in an index. Hosts on that line then fail with `document_artifact_unexpected`. Re-push the document to recover.
+
+## Offer the move from the legacy config line \{#move-successor\}
+
+Push one more version of each legacy config line with `[[successor]]` naming that environment's leaf. Everything else in the payload stays as it was. Use `--legacy-package` to write the flat format, and `--cascade` so the rolling tag that hosts follow, such as `:1`, moves to the new version. Without it, hosts never see the `[[successor]]` entry:
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/move-legacy-successor.sh\{toml\}
+
+</ShellSession>
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/move-legacy-push.sh\{sh\}
+
+</ShellSession>
+
+A 0.6.x host reads the file, ignores `[[successor]]` and applies the rest. No release from 0.6.0 to 0.6.8 prints a line for it.
+
+A push without `--legacy-package` to a legacy config line exits 81, and the error names the flag.
+
+### Require the config.v2 line to be signed \{#move-successor-policy\}
+
+To make hosts verify the config.v2 line, add a `[[trust.policy]]` to the same legacy payload. Scope it to the successor's repository, and give every signer a `kind`.
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/move-legacy-policy.sh\{toml\}
+
+</ShellSession>
+
+A 0.6.x host applies this policy to package verification, so keep the scope as narrow as the successor's repository. The policy covers only the documents the payload names directly. A base the successor extends shows as unverified. A signer without `kind` fails the whole payload on a 0.6.x host with exit 65. The push validates with the same parser and refuses it with exit 78.
+
+A moved host keeps applying the policy to its new root at every refresh. A `config.v2` seed document that names a successor works the same way.
+
+## Move a host \{#move-host\}
+
+On a host with a new binary, the offer arrives with the next refresh. Every `ocx config update` that fetches the legacy config line evaluates it. A background tick under `refresh = "apply"` does too, when it fetched on drift.
+
+<Steps>
+
+1. See whether a move is offered. This writes nothing:
+
+   <ShellSession>
+
+   \<\<\< @/_scripts/user-guide/move-upgrade-check.sh\{sh\}
+
+   </ShellSession>
+
+2. Make the move:
+
+   <ShellSession>
+
+   \<\<\< @/_scripts/user-guide/move-upgrade.sh\{sh\}
+
+   </ShellSession>
+
+3. Check the result with `ocx config why`, and with `ocx patch why` on a base package the host runs, such as `ocx patch why java:21`.
+
+</Steps>
+
+The move is recorded in host state only. The seed in `$OCX_HOME/config.toml` is never rewritten. The accepted successor becomes the root and takes the power of the seed over the keys it sets. Running `ocx config upgrade` is the consent for that.
+
+### Hosts that also run OCX 0.6.0 to 0.6.3 \{#move-host-old-binary\}
+
+On a home that the new binary has used, an `ocx` 0.6.0 to 0.6.3 applies no patches. Without a legacy seed it reports no error either.
+
+These releases compose patches only from descriptors they fetched themselves. A rule-set world does not write those.
+
+Run `ocx patch sync` with that binary to fetch them. This works only when that binary's own configuration names a descriptor registry.
+
+A host seeded with a legacy config package behaves differently. There the old binary refuses `ocx exec` with exit 78 until it has a snapshot of its own. Run `ocx config update` with that binary: it writes the snapshot and fetches the descriptors of every installed package.
+
+Release 0.6.4 and later fetch an uncached descriptor on `ocx exec`, so they need no such step.
+
+### What the offer looks like \{#move-offer\}
+
+`ocx config update` prints a notice on stderr when a candidate passes:
+
+```text
+A successor configuration is available: registry.corp/ocx/config-v2/leaf-ber:1. Run 'ocx config upgrade' to move.
+```
+
+With `--format json`, the report holds a `successor` object. Its `status` reads one of these:
+
+| `status` | Meaning |
+|---|---|
+| `offered` | A candidate resolved, verified and passed `requires`. |
+| `blocked` | Every candidate needs a higher OCX version. `reason` says which version. |
+| `unreadable` | No candidate could be read, or the trust policy refused its signature. `ocx config upgrade --check --format json` gives the `reason`. |
+| `none` | The line names no successor. |
+
+A binary below the gate gets no notice. The JSON field is how fleet inventory finds hosts that need a higher OCX version.
+
+A candidate that is a legacy package or an unknown kind is skipped. The offer does not follow a candidate's own `[[successor]]`. List the highest line first if you want a host to take one step.
+
+### Exit codes of `ocx config upgrade` \{#move-upgrade-exit\}
+
+| Host state | `upgrade` | `upgrade --check` |
+|---|---|---|
+| No managed seed | `none`, 0 | `none`, 0 |
+| Legacy seed, a candidate is offerable | `moved`, 0 | `offered`, 0 |
+| Legacy seed, only blocked candidates | `blocked`, 82 `config_requires_newer_ocx` | `blocked`, 0 |
+| Legacy seed, nothing named or readable | `none` or `unreadable`, 0 | same, 0 |
+| Moved, the root names a newer successor | `moved` to the newer root, 0 | `offered`, 0 |
+| Moved, nothing further | `none`, 0 | `none`, 0 |
+
+A host seeded directly with a `config.v2` reference follows the root's `[[successor]]` the same way a moved host does.
+
+### A minimum OCX version \{#move-requires\}
+
+A chain whose `requires` the binary does not meet is not applied. What the host does instead depends on how it got the chain.
+
+- A moved host applies its legacy config snapshot and prints one warning per command, with the reason and the remedy. This holds at load. A refresh that fetches a chain the binary cannot apply exits 82 `config_requires_newer_ocx` and keeps the stored chain.
+- Under `signatures = "required"`, a stored layer that is not verified is not used. A moved host falls back the same way, with one warning per command, and the strict patch rules of the chain are off. A refresh that cannot verify it exits 81 and keeps the stored chain. Sign the layer or narrow the requirement, then run `ocx config update`.
+- A host seeded directly with `config.v2` has no managed tier. With `required = true` and a stored layer that is not verified, it exits 78 "managed config snapshot required … but absent", and it fails closed instead of falling back. With `required = false` it warns and runs without one.
+
+The patch world follows the applied configuration, so a moved host that falls back to its config snapshot returns to descriptors too. `ocx config why` and `ocx patch why` name the fallback.
+
+Set `requires = { ocx = ">=X" }` on the successor line when a binary below that version would fail against it. Those binaries get no offer. If the failure is in the machine setup, such as a route or a credential, name the successor only on ready legacy lines.
+
+## Keep 0.6.x hosts working \{#move-compat\}
+
+A 0.6.x binary reads the legacy config line, the v1 descriptors and the host state it always read. It ignores `[facts]`, `patches.sources`, `extends`, `requires` and `[[successor]]`. A moved host keeps refreshing the legacy config snapshot at every refresh, so a 0.6.x binary on the same home stays current. These rules hold for 0.6.0 to 0.6.8.
+
+### Seeding a 0.6.x host with config.v2 \{#move-compat-seed\}
+
+Do not seed a 0.6.x host with a `config.v2` reference. The fetch exits 65 with "no tar+gzip layer", and no seed is written. A fresh host with `required = true` fails with 78. Seed such hosts with the legacy config line and let them move after they upgrade.
+
+### A shared home and `ocx clean` \{#move-compat-clean\}
+
+Do not run a 0.6.x `ocx clean` on a home that a new binary also uses. It does not know the new roots, so it deletes rule-set blobs and the companion packages that rule sets installed. Config documents live outside the object store and survive.
+
+If it happens, the new binary repairs a missing rule set by digest on the next command that may fetch. Otherwise composition fails closed with exit 78 `patch_source_unsynced`. Run `ocx patch sync` while online, or `ocx import` on an air-gapped host. A missing companion takes the usual companion-unavailable path.
+
+### Frozen patch snapshots \{#move-compat-freeze\}
+
+`ocx patch freeze` writes a version 2 snapshot, which every binary reads. It writes version 3 only when rule sets are pinned. A 0.6.x binary refuses a version 3 snapshot with exit 65 in every command that starts a context. That includes a 0.6.x tool that a new `ocx exec` runs, because the child inherits the snapshot path.
+
+Freeze rule sets only when every binary in the process tree is new. A project that wraps a 0.6.x tool keeps a v1 world.
+
+### Different patches in a parent and its child \{#move-compat-worlds\}
+
+One patch world applies per invocation, descriptors or rule sets. A parent and a child of different generations can differ on one host:
+
+- A 0.6.x child of a new parent reads the same tiers, ignores `patches.sources` and composes only the descriptors its own tiers name.
+- A new child of a 0.6.0 to 0.6.5 parent gets an `OCX_PATCHES` that the parent wrote from its own config. The child's own tiers decide first, so a host that selects rule sets composes them in the child and descriptors in the parent.
+- A 0.6.0 to 0.6.3 binary applies no patches until it fetches descriptors itself. [Hosts that also run OCX 0.6.0 to 0.6.3][move-host-old-binary] says how.
+
+Both end when the 0.6.x binary leaves the host. A host that must give both binaries the same patches keeps a v1 world until then.
+
+### What stays the same \{#move-compat-same\}
+
+A new binary with only old configuration behaves as before. It keeps the v1 world, reads the same descriptors and prints no new stderr output. `ocx patch freeze` writing version 2 is the one visible change, and `ocx config push` writes `config.v2` by default.
+
+## Copy documents to a mirror \{#move-mirror\}
+
+A mirrored or air-gapped fleet needs every config repository, rule-set repository and companion in the mirror.
+
+- Copy documents with an OCI tool that copies referrers, for example `oras cp -r`. Alternatively, push the file again with `--sign`.
+- Copy packages with `ocx package copy`. It refuses a document.
+- Write the `[mirrors]` entry for the config and rule-set registries in a host-local tier at provisioning. A chain document cannot route document fetches, so an entry inside one never takes effect.
+
+### Mirror checklist \{#move-mirror-checklist\}
+
+Check each item before you retire a line:
+
+- [ ] The legacy repository, the config repository and every rule-set repository exist in the mirror.
+- [ ] Signature referrers came along with each document, if hosts require signatures.
+- [ ] Companion packages named by rule sets are in the mirror.
+- [ ] The `[mirrors]` entry sits in the system, user or `$OCX_HOME` tier, never in a document.
+- [ ] The mirror accepts a manifest with zero layers and a `+toml` config media type.
+
+## Check hosted registries \{#move-hosted-registries\}
+
+A config document and a rule set are each a manifest with zero layers (`"layers": []`) and a `+toml` config media type. Some registries may refuse that shape.
+
+Verified: OCX's own test suite pushes and pulls zero-layer documents against zot and the reference `registry:2`. It also reads a document that carries one empty layer instead.
+
+Not verified: no run of this change pushed to a hosted registry. These were checked:
+
+| Registry | Zero-layer document and `+toml` config media type |
+|---|---|
+| zot 2.1.21 and 2.1.23 | Accepted, same bytes back by tag and by digest |
+| `registry:2` 2.8.3 | Accepted, same bytes back by tag and by digest |
+
+No hosted registry has been checked. Each one below reads "not verified":
+
+| Registry | Zero-layer document and `+toml` config media type |
+|---|---|
+| GitHub Container Registry (GHCR) | Not verified |
+| Amazon ECR | Not verified |
+| Azure Container Registry (ACR) | Not verified |
+| Google Artifact Registry (GAR) | Not verified |
+| Harbor | Not verified |
+| JFrog Artifactory | Not verified |
+| Quay | Not verified |
+| Docker Hub | Not verified |
+
+Push one test document to your registry before you rely on it. If the registry refuses or rewrites the empty layer list, report it. The reader already accepts a document with one empty layer, and the writer can switch to that shape. Documents published after a switch get new digests, so sign them again. Documents already published keep their digests, pins and signatures.
+
+Plain GitLab registries are not compatible. That is accepted and tracked in [ocx-sh/ocx#480][issue-480].
+
+## Count requests per refresh \{#move-cold-start\}
+
+A refresh fetches the whole chain again, whether or not the host already stores it. Let N be the number of config layers in the chain, including the root. Let M be the number of rule sets its layers name.
+
+- Each config layer costs one manifest request and one blob request, so `ocx config update` pays 2 × N.
+- Each rule set costs the same. A refresh pays 2 × M more, and `ocx patch sync` pays only that.
+- A host seeded with a legacy package adds the three requests of the legacy fetch.
+- A document that a trust policy covers adds its signature requests. They are not counted here.
+- Each companion package adds its own install requests.
+
+`ocx config update --check` sends one `HEAD` per config layer, re-reads the root document and writes nothing. An ordinary command reads the stored chain and sends none of these requests.
+
+## Rely on one source in CI \{#move-ci\}
+
+A job that sets `OCX_MANAGED_CONFIG` should set it to the `config.v2` leaf. That is the preferred form. Alternatively, add an `ocx config upgrade` step after the sync. [Manage configuration for a fleet][manage-adopt] shows the CI setup.
+
+## Name rule sources on a locked host \{#move-system-sources\}
+
+A machine admin who locks a version 1 patch registry in the system tier keeps those hosts on descriptors after the move. To move such a host, name the rule sources in the system tier too:
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/move-system-sources.sh\{toml\}
+
+</ShellSession>
+
+A system tier that names both a registry and sources serves 0.6.x binaries from the registry and new ones from the sources. A source named in the system tier is locked the same way. `ocx config upgrade` prints a notice while a locked registry is still in force.
+
+## Retire the legacy config line \{#move-retire\}
+
+Retire a legacy config line only after its hosts are reseeded to the `config.v2` leaf. Reseed with `ocx config setup --managed-config <leaf>`, or with the provisioning variable. Reseeding drops the signature requirement the legacy payload set for the successor. Add a host `[[trust.policy]]` that covers the leaf first, or the host trusts the leaf on first use.
+
+A moved host still reads its seed at every refresh. A removed legacy repository leaves it with a warning at each refresh and a fallback that no longer updates. After a move, the seed's own `[[successor]]` is no longer read. To send moved hosts to another line, name it in the line those hosts follow.
+
+## Roll back \{#move-rollback\}
+
+| What went wrong | What to do |
+|---|---|
+| A moved host should return to the flat line | `ocx config upgrade --revert`. It forgets the recorded move and needs no network on a moved legacy host. Rule-set pins stay. |
+| A moved host should return to a 0.6.x binary | Nothing. The seed still names the legacy config line, and its config snapshot is current. |
+| A host seeded directly with `config.v2` should return to 0.6.x | Reseed it: `ocx config setup --managed-config <legacy ref>` with the 0.6.x binary. |
+| A `config.v2` version is broken | Re-point the rolling tag to the last good version, or publish a higher version with the last good content. Hosts follow it and print a downgrade warning. One host can pin its root with `ocx config update VERSION`. |
+| A rule set is broken | Do the same on its rolling tag. Hosts pick it up at their next sync. |
+| A host-local trust policy changed | It takes effect at the next `ocx config update` and `ocx patch sync`. |
+| You want to stop offering the move | Publish the legacy config line without `[[successor]]`. Moved hosts stay moved until `--revert`. |
+| A frozen project reads the wrong snapshot | Run `ocx patch freeze` again with the binary the team uses. |
+
+:::tip[Learn more]
+[Manage configuration for a fleet][manage]: publishing, adoption, rollout and trust.
+[Patch packages][patch-packages]: rule sets and how hosts apply them.
+[How a chain of config layers resolves][in-depth-chain]: load order, conflicts, the gate.
+:::
+
+{/* internal */}
+[patch-packages]: ./patch-packages.mdx
+[manage-publish]: ./manage-config-centrally.mdx#managed-config-publish
+[pin-signer]: ./pin-signer-identity.mdx
+[manage-adopt]: ./manage-config-centrally.mdx#managed-config-adopt
+[manage]: ./manage-config-centrally.mdx
+[in-depth-chain]: ../explanation/managed-configuration.md#managed-chain
+[move-host-old-binary]: #move-host-old-binary
+
+{/* external */}
+[issue-480]: https://github.com/ocx-sh/ocx/issues/480

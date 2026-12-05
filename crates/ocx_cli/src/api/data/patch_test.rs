@@ -6,6 +6,7 @@ use ocx_package::metadata::env::var::ModifierKind;
 use serde::Serialize;
 
 use crate::api::Printable;
+use crate::api::data::sanitize_for_terminal;
 use ocx_package::report::EntrySource;
 
 /// A single composed environment variable entry shown by `ocx patch test`.
@@ -44,6 +45,12 @@ pub struct PatchTestReport {
     pub companions: Vec<String>,
     /// Composed env entries: the base's interface surface (private under `--self`), then the companion overlay.
     pub items: Vec<PatchTestEntry>,
+    /// How each rule of `--rules` applied to the base; JSON only, omitted under `--descriptor`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<super::patch_why::RuleOut>,
+    /// Base identities that carry no version annotation; JSON only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unannotated: Vec<String>,
 }
 
 impl PatchTestReport {
@@ -53,6 +60,8 @@ impl PatchTestReport {
             base,
             companions,
             items,
+            rules: Vec::new(),
+            unannotated: Vec::new(),
         }
     }
 }
@@ -69,22 +78,27 @@ impl Printable for PatchTestReport {
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
         if self.companions.is_empty() {
-            printer.print_hint(&format!("no companions matched '{}'", self.base));
+            printer.print_hint(&sanitize_for_terminal(&format!(
+                "no companions matched '{}'",
+                self.base
+            )));
         } else {
-            printer.print_hint(&format!(
+            printer.print_hint(&sanitize_for_terminal(&format!(
                 "matched {} companion(s) for '{}': {}",
                 self.companions.len(),
                 self.base,
                 self.companions.join(", ")
-            ));
+            )));
         }
         if has_overlay_entry(&self.items) {
             let mut rows: [Vec<String>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
             for entry in &self.items {
-                rows[0].push(entry.key.clone());
+                rows[0].push(sanitize_for_terminal(&entry.key));
                 rows[1].push(entry.kind.to_string());
-                rows[2].push(entry.value.clone());
-                rows[3].push(entry.source.as_ref().map(|s| s.to_string()).unwrap_or_default());
+                rows[2].push(sanitize_for_terminal(&entry.value));
+                rows[3].push(sanitize_for_terminal(
+                    &entry.source.as_ref().map(|s| s.to_string()).unwrap_or_default(),
+                ));
             }
             printer.print_table(
                 &["Key".into(), "Type".into(), "Value".into(), "Source".into()],
@@ -93,9 +107,9 @@ impl Printable for PatchTestReport {
         } else {
             let mut rows: [Vec<String>; 3] = [Vec::new(), Vec::new(), Vec::new()];
             for entry in &self.items {
-                rows[0].push(entry.key.clone());
+                rows[0].push(sanitize_for_terminal(&entry.key));
                 rows[1].push(entry.kind.to_string());
-                rows[2].push(entry.value.clone());
+                rows[2].push(sanitize_for_terminal(&entry.value));
             }
             printer.print_table(
                 &["Key".into(), "Type".into(), "Value".into()],

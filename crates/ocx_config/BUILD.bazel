@@ -44,7 +44,9 @@ rust_test(
     data = glob(
         ["src/**"],
         allow_empty = True,
-    ),
+    ) + [
+        "//crates/ocx_test_support:data",
+    ],
     rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_config"},
     deps = all_crate_deps(normal_dev = True),
 )

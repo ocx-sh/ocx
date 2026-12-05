@@ -1,0 +1,154 @@
+---
+title: "Roll out configuration changes"
+description: "Test a draft, stage a rollout in rings, roll back, pause, require a minimum OCX version, settle a version conflict and see what a host resolved."
+---
+{/* doc_type: how-to */}
+{/* doc_tier: integration */}
+
+import { Steps } from '@astrojs/starlight/components'
+import Terminal from '@ocx-sh/theme/components/Terminal.astro'
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
+
+Test a configuration change before you publish it. Then roll it out to a fleet in stages. You can roll back, pause, and explain what each host resolved.
+
+[Manage configuration for a fleet](./manage-config-centrally.mdx) publishes the config layers and adopts them on a host. Come here once the layers exist and you change them.
+
+## Test a draft before you publish \{#managed-config-test\}
+
+A draft file is just a file on disk until `ocx config push` turns it into a fleet-wide artifact. [`ocx config test`][cmd-config-test] answers the question you have right before that step: *if I push this, what would every host that adopts it actually see?*
+
+It closes the gap described in [Unknown keys and sections][config-unknown-keys]. A typo like `registry.defalt` never fails the push. The document publishes clean, and the mistake only shows up later as a setting some host silently never got. `ocx config test` names it.
+
+`ocx config test` runs the validator that `ocx config push` runs, with the same 64 KiB cap, the same TOML parse and the same `[managed]` rejection. It merges the file onto your own machine's config and reports what came out. The report lists the config layers the file names in `extends` as `config_layers[]`, and every key the schema did not recognize in `unknown_keys[]`. The header keys `extends`, `requires` and `[[successor]]` are not unknown keys.
+
+<Terminal src="/casts/user-guide/managed-config-test.cast" title="Preview a draft config before publishing" collapsed />
+
+The merge is onto your **local** tiers (system, user, `$OCX_HOME`), never onto the synced copy already on this machine. Nothing is published, adopted or written.
+
+Run it before every push, bases first: a file that extends a base the registry does not hold yet exits 79. Catch the typo locally, publish once you are sure, then use [staged rollout](#managed-config-rollout) to widen the blast radius gradually.
+
+## Stage a rollout, roll back, pause \{#managed-config-rollout\}
+
+A fleet needs more than one environment. Give each environment its own leaf, such as `leaf-ber` and `leaf-muc`, that extends the same unit layer. A canary environment is one more leaf. The rolling tags of the shared config layers are the lever for a ring rollout:
+
+<Steps>
+
+1. Push the changed config layer, such as `org:1.1.0`, without `--cascade`. Only that exact tag moves.
+2. Point the canary leaf at it: change its `extends` entry to `org:1.1.0` and push the leaf.
+3. Once the canary hosts check out, push the same content again with `--cascade`. That advances `org:1.1`, `org:1` and the other rolling tags.
+4. The rest of the fleet, which follows the floating `org:1`, picks it up on its next sync or `ocx config update`.
+5. Point the canary leaf back at the floating `org:1` and push it, so the canary follows the fleet again instead of staying on the exact tag.
+
+</Steps>
+
+A host that needs to step off the fleet's rolling tags temporarily has two levers, both local. The example uses the tags of a flat managed-config line, `user-1.4.1`. On a `config.v2` chain, name a tag of your own leaf, such as `leaf:1.0.0`:
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/managed-config-rollout.sh\{sh\}
+
+</ShellSession>
+
+A pause holds both the background tick and the setup-time re-sync. [`ocx self setup`][cmd-self-setup] and `ocx config setup` also skip refreshing an already-adopted seed while a pause is in force. Required-gate enforcement and an explicit `ocx config update` keep working regardless, and any explicit update without `--pause` clears it.
+
+`ocx --format json config update --check` reports `pause_ends_at` as the RFC 3339 UTC end of an active pause, and omits it when no pause is active.
+
+The rollback above is not durable by itself. The seed still tracks the rolling tag of the leaf, so the next re-sync or `refresh = "apply"` tick moves the host forward again. `--pause` holds that off temporarily. A digest-pinned `source` is the permanent version, because it is content-addressed and nothing can drift it forward.
+
+:::caution[No downgrade monotonicity]
+A synced layer accepts any digest change the registry reports, including a rollback to earlier content, the same as any tag-based OCI pull. For byte-exact reproducibility, pin `source` to a digest instead of a tag: `registry.corp/ocx/config-v2/leaf-ber@sha256:...`.
+:::
+
+:::caution[CI caches must not skip the sync]
+If your CI caches `$OCX_HOME` across jobs, the cached copy is whatever some earlier job synced. Keep an explicit sync step in the job. It reconciles a poisoned or stale cache entry against the registry before any package resolution happens. `ocx config update` reconciles it, and so does a re-run of `ocx config setup`.
+
+The identity gate refuses a copy recorded for a different source outright. Only a sync brings a stale same-source copy forward. That sync is best-effort, so a registry blip keeps the stale entry instead of failing the job. Use `ocx config update` directly where a stale sync must fail the job.
+:::
+
+## Roll out a change that needs a minimum OCX version \{#managed-config-incompatible\}
+
+A fleet is never on one OCX version. Most changes are safe for hosts on any release, because OCX ignores keys it does not recognize. Hosts on an earlier release apply the rest of the document and skip that one line.
+
+Some changes are not safe: a key that needs a feature that only some releases have. State that need in the config layer with `requires`:
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/config-v2-requires.sh\{toml\}
+
+</ShellSession>
+
+Every document of a chain must pass its `requires`. A host whose OCX does not meet it keeps its current configuration. The refresh exits 82 `config_requires_newer_ocx` and `ocx config update --check` marks the config layer with a `blocked` field that holds the reason. A host that the new binary reaches later converges then. No host is handed a document it cannot read correctly.
+
+When a push changes `requires`, the push prints a `requires_changed` notice. It says that hosts whose OCX does not meet the new requirement keep their current configuration. For a base, it says the same for every host whose chain includes it.
+
+A key whose meaning changed needs a different tag family. Publish it as a new line and move hosts as they upgrade.
+
+:::tip[Which lever]
+Adding a key: publish to the existing tag. A key that needs a minimum OCX version: add `requires` to that config layer. A change in what an existing key means: publish a new line, and let the old line serve old binaries.
+:::
+
+## Settle a version conflict \{#managed-config-conflict\}
+
+Two units can extend the same base at different versions. The push and every refresh refuse that chain. The error is `config_chain_conflict` (exit 65), it names both paths, and it names the config layer where you fix it. The previous chain stays live on hosts.
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/config-v2-conflict.sh\{toml\}
+
+</ShellSession>
+
+The fix is to name the base in the config layer where the two paths meet. The nearer entry wins everywhere below it:
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/config-v2-pin.sh\{toml\}
+
+</ShellSession>
+
+A name in `extends` only settles a conflict for the config layers beneath it. If a pin reaches only one of the two conflicting paths, the chain is still refused. [`ocx config why`](#managed-config-why) lists the entries that acted as pins in `pins[]`. `pins[]` and `deduplicated[]` belong to `config why`, not to `config update`.
+
+## Follow a moved base \{#managed-config-update\}
+
+A host picks up a change when it runs [`ocx config update`][cmd-config-update], or when the background tick runs under `refresh = "apply"`. The tick watches every config layer, so a moved organization tag reaches a host without a push of the environment layer.
+
+Check what moved without writing anything:
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/config-v2-update-check.sh\{sh\}
+
+</ShellSession>
+
+The JSON report holds one entry per config layer in `config_layers[]`. Its `drift` field reads `unchanged`, `moved`, `unreachable` or `new`. The report also carries the source, tag and pause window of the host, and a top-level `drift` flag. That one command in your inventory tooling answers "what is this host running?".
+
+Three outcomes matter to an operator:
+
+- A config layer whose version is lower than the one the host had before is followed, with a warning. A rollback is a legal move.
+- A base that cannot be reached exits 75 (or 69 for a certificate refusal). The host keeps its previous chain.
+- A tag the registry does not serve exits 79. The host keeps its previous chain.
+
+A refresh writes the new chain as one unit. A failed refresh leaves the old chain whole, so a host is never in a mix of two chains.
+
+## See why a host got a value \{#managed-config-why\}
+
+[`ocx config why`][cmd-config-why] explains a host's resolved configuration. It is read-only and works offline. It lists the config layers in load order, the layer or tier each value came from and the values it shadowed. The JSON report also lists facts, rule sources, pins, trust policies it dropped and keys set by a layer that is not verified.
+
+<ShellSession>
+
+\<\<\< @/_scripts/user-guide/config-v2-why.sh\{sh\}
+
+</ShellSession>
+
+Pass a dotted key to narrow the report to that key. An unknown key gives an empty result and exit 0. Only keys of the configuration schema match, so ask for facts and rule sources in the JSON report. Use this command before you ask "which config layer set this?" in a support thread.
+
+## Flat-package setups \{#managed-config-legacy\}
+
+A fleet that still publishes one flat `config.toml` as a package keeps working. `ocx config push --legacy-package` writes that format, and a host on it reads its payload as before. Pushing to that line without the flag exits 81 and the error names `--legacy-package`.
+
+To move such a fleet, name a `config.v2` document in a `[[successor]]` entry of the old line. Hosts then offer the move at `ocx config update`, and `ocx config upgrade` makes it. [Move to config.v2](./move-to-config-v2.mdx) walks through it.
+
+[cmd-self-setup]: ../reference/command-line/self.md#self-setup
+[cmd-config-test]: ../reference/command-line/config.md#config-test
+[cmd-config-update]: ../reference/command-line/config.md#config-update
+[cmd-config-why]: ../reference/command-line/config.md#config-why
+[config-unknown-keys]: ../explanation/configuration.mdx#merge-rules
