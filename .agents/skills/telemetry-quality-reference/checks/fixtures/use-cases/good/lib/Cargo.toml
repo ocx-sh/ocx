@@ -1,0 +1,4 @@
+[dependencies]
+opentelemetry = "0.3"
+[dev-dependencies]
+opentelemetry_sdk = "0.3"

@@ -1,0 +1,133 @@
+---
+title: "Receive usage records in a collector"
+description: "Run a local OpenTelemetry Collector, send it the first OCX usage record, and see what a production collector needs."
+---
+{/* doc_type: how-to */}
+{/* doc_tier: integration */}
+
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
+
+Receive the usage records of OCX in an [OpenTelemetry Collector][otel-collector] on your own machine, then see what a collector that serves a fleet must add. You need OCX and nothing else: the first section runs the collector from an OCX package.
+
+A quick look at the payload needs no collector. `OCX_TELEMETRY=log` prints it on stderr, as the [telemetry guide][telemetry-preview] shows.
+
+## Run a local collector {#collector-local}
+
+A collector needs a receiver for OTLP over HTTP and an exporter that keeps what arrives. Save this configuration as `collector.yaml`.
+
+```yaml title="collector.yaml"
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+exporters:
+  file:
+    path: ./otel-out/records.jsonl
+    format: json
+service:
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    logs:
+      receivers: [otlp]
+      exporters: [file]
+```
+
+The receiver binds to loopback, so only this machine reaches it. The `file` exporter writes one line of OTLP JSON per batch, which is one request here because the pipeline has no batch processor. Setting `metrics.level` to `none` keeps the collector off its own metrics port, which a second collector on the host would collide with.
+
+The `file` exporter does not create its directory, so make it first.
+
+<ShellSession>
+
+```sh
+mkdir otel-out
+```
+
+</ShellSession>
+
+Start the collector from the `ocx.sh/open-telemetry/otelcol` package and leave it running in this terminal.
+
+```text
+ocx package exec ocx.sh/open-telemetry/otelcol:0.165.0 -- otelcol --config collector.yaml
+```
+
+The [install guide][otel-collector-install] lists other ways to get a collector. As of version 0.165.0 the `file` exporter is part of the core build, and this configuration needs nothing else.
+
+## Send the first record {#collector-first}
+
+Open a second terminal. Arm one command with the switch and the collector's address, as [Turn it on][telemetry-on] describes.
+
+<ShellSession>
+
+\<\<\< @/_scripts/telemetry/collector-send.sh\{sh\}
+
+</ShellSession>
+
+The command sends one request when it ends. The exporter flushes once a second, so wait a moment before you read the file, then count the records by event name.
+
+<ShellSession>
+
+```sh
+grep -o '"eventName":"[^"]*"' otel-out/records.jsonl | sort | uniq -c
+```
+
+</ShellSession>
+
+A package that was not in the store gives one command record and one package record.
+
+```text
+      1 "eventName":"sh.ocx.command"
+      1 "eventName":"sh.ocx.package"
+```
+
+The [sample payload][telemetry-sample] shows the shape of each record. The file holds OTLP JSON, so every key of the [fields reference][telemetry-fields] appears as an attribute.
+
+Some commands send nothing. The [settings reference][telemetry-no-record] lists those cases.
+
+The [analysis guide][telemetry-analyze-load] queries this file with DuckDB.
+
+## Run it in production {#collector-production}
+
+A collector that serves a fleet is a service. Check each item before you point an installation at it. The [Collector security guide][otel-collector-security] covers the first and fourth items, and the [memory limiter README][otel-memory-limiter-readme] covers the second.
+
+- Bind receivers to loopback, or set TLS and authentication on the receiver before it listens on another address.
+- Put the `memory_limiter` processor first in every pipeline, so a burst cannot exhaust memory.
+- Authenticate senders. The core build carries no authentication extension, so use the contrib build or a proxy in front.
+- Filter records with an allow-list before any exporter that leaves your network, so a new key never leaves by default.
+- Drop the resource ids before a [count][otel-count-connector] connector derives metrics, as [Metric dimensions][telemetry-metric-dimensions] lists.
+- Keep the exporter's queue on disk, and keep the collector's own metrics off public interfaces. A queue on disk needs the `file_storage` extension, which the [contrib distribution][otel-distributions] carries or a [custom build][otel-custom-collector] adds.
+
+The core build holds `memory_limiter`, `attributes`, `filter` and `transform`, as of version 0.165.0. It does not carry authentication extensions, the `file_storage` extension a persistent queue needs, or the count connector.
+
+## Source IP and retention {#collector-ip}
+
+The collector sees the sender's address as connection metadata. OCX does not write it into any record.
+
+Drop the address at the load balancer and in the access log, so it never reaches storage. The collector's operator sets retention in the backend and is responsible for the data. [Never collected][telemetry-never-collected] lists what OCX itself never adds to a record, and the [privacy page][telemetry-privacy] states who receives it.
+
+## Send from a fleet {#collector-fleet}
+
+Point each host at the collector through a managed config tier. A token header goes in `[telemetry.headers]`, as [Configure a fleet][telemetry-fleet] explains.
+
+{/* external */}
+[otel-collector]: https://opentelemetry.io/docs/collector/
+[otel-collector-install]: https://opentelemetry.io/docs/collector/install/
+[otel-collector-security]: https://opentelemetry.io/docs/security/config-best-practices/
+[otel-memory-limiter-readme]: https://github.com/open-telemetry/opentelemetry-collector/blob/main/processor/memorylimiterprocessor/README.md
+[otel-distributions]: https://opentelemetry.io/docs/collector/distributions/
+[otel-custom-collector]: https://opentelemetry.io/docs/collector/custom-collector/
+[otel-count-connector]: https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/connector/countconnector
+
+{/* internal */}
+[telemetry-preview]: ./telemetry.mdx#telemetry-preview
+[telemetry-on]: ./telemetry.mdx#telemetry-on
+[telemetry-fleet]: ./telemetry.mdx#telemetry-fleet
+[telemetry-sample]: ../reference/telemetry.md#sample
+[telemetry-fields]: ../reference/telemetry.md#fields
+[telemetry-metric-dimensions]: ../reference/telemetry.md#metric-dimensions
+[telemetry-never-collected]: ../reference/telemetry.md#never-collected
+[telemetry-no-record]: ../reference/telemetry-settings.md#no-record
+[telemetry-analyze-load]: ./telemetry-analyze.mdx#analyze-load
+[telemetry-privacy]: ../explanation/telemetry-privacy.mdx#privacy-recipient

@@ -14,13 +14,6 @@ use serde_json::{Map, Value, json};
 use crate::keys;
 use crate::resource::{self, ResourceInputs};
 
-/// The event name of the one command record.
-const COMMAND_EVENT: &str = "sh.ocx.command";
-/// The event name of each package record.
-const PACKAGE_EVENT: &str = "sh.ocx.package";
-/// `error.type` when a command failed without a classified `error.detail` slug.
-const UNCLASSIFIED_ERROR: &str = "_OTHER";
-
 /// What the command did, as the CLI knows it when the outcome is final.
 #[derive(Debug, Clone)]
 pub struct CommandOutcome {
@@ -57,6 +50,29 @@ pub enum PackageAction {
     Removed,
 }
 
+/// How the operation on a package ended, with the keys only that ending carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PackageOutcome {
+    /// The operation completed.
+    Success {
+        /// The package was already in the store.
+        store_hit: bool,
+        /// Layer bytes this package fetched; `None` for a store hit.
+        download_size: Option<u64>,
+        /// Time spent resolving.
+        resolve: Option<Duration>,
+        /// Layer phase wall time.
+        download: Option<Duration>,
+        /// Assembly time.
+        extract: Option<Duration>,
+    },
+    /// The setup failed after the package resolved.
+    Failure {
+        /// The `error.detail` slug of the leader's error, or [`keys::UNCLASSIFIED_ERROR`] when none classified it.
+        error_type: String,
+    },
+}
+
 /// A package's part in the command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PackageRole {
@@ -73,20 +89,14 @@ pub enum PackageRole {
 pub struct PackageRecordInput {
     /// The `pkg:oci` purl.
     pub purl: String,
+    /// `<registry>/<repository>`: the package without digest, tag or platform.
+    pub repository_url: String,
     /// What happened.
     pub action: PackageAction,
+    /// How it ended.
+    pub outcome: PackageOutcome,
     /// Root, dependency or companion.
     pub role: PackageRole,
-    /// The package was already in the store.
-    pub store_hit: bool,
-    /// Layer bytes this package fetched; `None` for a store hit.
-    pub download_size: Option<u64>,
-    /// Time spent resolving.
-    pub resolve: Option<Duration>,
-    /// Layer phase wall time.
-    pub download: Option<Duration>,
-    /// Assembly time.
-    pub extract: Option<Duration>,
 }
 
 /// The records of one export, as one JSON document: the debug line is this value printed and the
@@ -114,7 +124,8 @@ impl Payload {
     pub(crate) fn to_wire(&self) -> WireRecords {
         let scope = {
             let scope = &self.document["scope"];
-            let builder = InstrumentationScope::builder(scope["name"].as_str().unwrap_or("ocx").to_owned());
+            let builder = InstrumentationScope::builder(scope["name"].as_str().unwrap_or(keys::SCOPE_NAME).to_owned())
+                .with_schema_url(keys::SCHEMA_URL);
             match scope["version"].as_str() {
                 Some(version) => builder.with_version(version.to_owned()),
                 None => builder,
@@ -130,8 +141,8 @@ impl Payload {
             .filter_map(|record| {
                 let mut wire = logger.create_log_record();
                 wire.set_event_name(match record["event_name"].as_str()? {
-                    COMMAND_EVENT => COMMAND_EVENT,
-                    PACKAGE_EVENT => PACKAGE_EVENT,
+                    keys::COMMAND_EVENT => keys::COMMAND_EVENT,
+                    keys::PACKAGE_EVENT => keys::PACKAGE_EVENT,
                     _ => return None,
                 });
                 wire.set_timestamp(self.timestamp);
@@ -207,7 +218,7 @@ pub(crate) fn build(
     let document = json!({
         "records": records,
         "resource": resource_attributes,
-        "scope": { "name": "ocx", "version": resource.version },
+        "scope": { "name": keys::SCOPE_NAME, "version": resource.version },
     });
     Payload {
         document,
@@ -216,6 +227,12 @@ pub(crate) fn build(
 }
 
 fn record(event: &'static str, attributes: Map<String, Value>) -> Value {
+    // The map keeps insertion order, and the debug line must be byte-stable.
+    let attributes: Map<String, Value> = attributes
+        .into_iter()
+        .collect::<std::collections::BTreeMap<_, _>>()
+        .into_iter()
+        .collect();
     json!({ "attributes": attributes, "event_name": event, "severity": "INFO" })
 }
 
@@ -223,17 +240,14 @@ fn command_record(outcome: &CommandOutcome) -> Value {
     let mut attributes = Map::new();
     if let CommandResult::Failed { detail } = &outcome.result {
         attributes.insert(
-            "error.type".to_owned(),
-            detail.as_deref().unwrap_or(UNCLASSIFIED_ERROR).into(),
+            keys::ERROR_TYPE.to_owned(),
+            detail.as_deref().unwrap_or(keys::UNCLASSIFIED_ERROR).into(),
         );
     }
-    attributes.insert("process.exit.code".to_owned(), outcome.exit_code.into());
-    attributes.insert(
-        "sh.ocx.command.duration".to_owned(),
-        outcome.duration.as_secs_f64().into(),
-    );
-    attributes.insert("sh.ocx.command.name".to_owned(), outcome.name.as_str().into());
-    record(COMMAND_EVENT, attributes)
+    attributes.insert(keys::EXIT_CODE.to_owned(), outcome.exit_code.into());
+    attributes.insert(keys::COMMAND_DURATION.to_owned(), outcome.duration.as_secs_f64().into());
+    attributes.insert(keys::COMMAND_NAME.to_owned(), outcome.name.as_str().into());
+    record(keys::COMMAND_EVENT, attributes)
 }
 
 fn package_record(input: &PackageRecordInput) -> Value {
@@ -248,31 +262,49 @@ fn package_record(input: &PackageRecordInput) -> Value {
         PackageRole::Companion => "companion",
     };
     let mut attributes = Map::new();
-    attributes.insert(keys::PACKAGE.to_owned(), input.purl.as_str().into());
-    attributes.insert("sh.ocx.package.action".to_owned(), action.into());
-    // A removal has no store state and no phases: only the three identity keys.
-    if has_store_state {
-        let missed = !input.store_hit;
-        let seconds = |duration: Duration| Value::from(duration.as_secs_f64());
-        if let Some(download) = input.download {
-            attributes.insert("sh.ocx.package.download.duration".to_owned(), seconds(download));
+    attributes.insert(keys::ARTIFACT_PURL.to_owned(), input.purl.as_str().into());
+    attributes.insert(
+        keys::PACKAGE_REPOSITORY_URL.to_owned(),
+        input.repository_url.as_str().into(),
+    );
+    attributes.insert(keys::PACKAGE_ACTION.to_owned(), action.into());
+    match &input.outcome {
+        PackageOutcome::Failure { error_type } => {
+            attributes.insert(keys::PACKAGE_OUTCOME.to_owned(), "failure".into());
+            attributes.insert(keys::ERROR_TYPE.to_owned(), error_type.as_str().into());
         }
-        if missed {
-            attributes.insert(
-                "sh.ocx.package.download.size".to_owned(),
-                input.download_size.unwrap_or(0).into(),
-            );
-            if let Some(extract) = input.extract {
-                attributes.insert("sh.ocx.package.extract.duration".to_owned(), seconds(extract));
+        PackageOutcome::Success {
+            store_hit,
+            download_size,
+            resolve,
+            download,
+            extract,
+        } => {
+            attributes.insert(keys::PACKAGE_OUTCOME.to_owned(), "success".into());
+            // A removal has no store state and no phases: only the identity keys.
+            if has_store_state {
+                let seconds = |duration: Duration| Value::from(duration.as_secs_f64());
+                if let Some(download) = download {
+                    attributes.insert(keys::PACKAGE_DOWNLOAD_DURATION.to_owned(), seconds(*download));
+                }
+                if !store_hit {
+                    attributes.insert(
+                        keys::PACKAGE_DOWNLOAD_SIZE.to_owned(),
+                        download_size.unwrap_or(0).into(),
+                    );
+                    if let Some(extract) = extract {
+                        attributes.insert(keys::PACKAGE_EXTRACT_DURATION.to_owned(), seconds(*extract));
+                    }
+                }
+                if let Some(resolve) = resolve {
+                    attributes.insert(keys::PACKAGE_RESOLVE_DURATION.to_owned(), seconds(*resolve));
+                }
+                attributes.insert(keys::PACKAGE_STORE_HIT.to_owned(), (*store_hit).into());
             }
         }
-        if let Some(resolve) = input.resolve {
-            attributes.insert("sh.ocx.package.resolve.duration".to_owned(), seconds(resolve));
-        }
-        attributes.insert("sh.ocx.package.store_hit".to_owned(), input.store_hit.into());
     }
-    attributes.insert(keys::ROLE.to_owned(), role.into());
-    record(PACKAGE_EVENT, attributes)
+    attributes.insert(keys::PACKAGE_ROLE.to_owned(), role.into());
+    record(keys::PACKAGE_EVENT, attributes)
 }
 
 #[cfg(test)]
@@ -286,7 +318,8 @@ impl WireRecords {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ci::CiEnvironment;
+    use crate::ci::{CiEnvironment, CiProvider};
+    use uuid::Uuid;
 
     #[test]
     fn golden_payload() {
@@ -294,15 +327,15 @@ mod tests {
             version: "0.0.0-test".to_owned(),
             pid: 4242,
             parent_pid: Some(4241),
+            instance_id: Uuid::parse_str("6f1b6e0a-3c1d-4e5f-8a9b-0c1d2e3f4a5b").expect("a UUID"),
             host_name: Some("ci-host".to_owned()),
             os_type: Some("linux".to_owned()),
             arch: Some("amd64".to_owned()),
             interactive: false,
             ci: CiEnvironment {
-                github_actions: true,
-                ci: true,
-                github_run_id: Some("11".to_owned()),
-                github_job: Some("build".to_owned()),
+                provider: Some(CiProvider::Github),
+                run_id: Some("11".to_owned()),
+                task_name: Some("build".to_owned()),
                 ..CiEnvironment::default()
             },
             ..ResourceInputs::default()
@@ -317,39 +350,65 @@ mod tests {
         };
         let packages = [
             PackageRecordInput {
-                purl: "pkg:oci/cmake?repository_url=ocx.sh/tools&arch=amd64".to_owned(),
+                purl: "pkg:oci/uv@sha256:3f7a2b9c5d1e8f04a6b3c7d2e9f1a5b8c4d6e0f2a3b7c9d1e5f8a0b2c4d6e8f0?arch=amd64&repository_url=ocx.sh%2Fastral-sh%2Fuv".to_owned(),
+                repository_url: "ocx.sh/astral-sh/uv".to_owned(),
                 action: PackageAction::Installed,
+                outcome: PackageOutcome::Success {
+                    store_hit: false,
+                    download_size: Some(1_048_576),
+                    resolve: Some(Duration::from_millis(250)),
+                    download: Some(Duration::from_millis(1500)),
+                    extract: Some(Duration::from_millis(500)),
+                },
                 role: PackageRole::Root,
-                store_hit: false,
-                download_size: Some(1_048_576),
-                resolve: Some(Duration::from_millis(250)),
-                download: Some(Duration::from_millis(1500)),
-                extract: Some(Duration::from_millis(500)),
             },
             PackageRecordInput {
-                purl: "pkg:oci/ninja?repository_url=ocx.sh/tools&arch=amd64".to_owned(),
+                purl: "pkg:oci/ripgrep@sha256:33165223a0a3c347557831c78e3780cafe5f22ef61a0dbf2a53ef9a3756eb1c9?arch=amd64&repository_url=ocx.sh%2Fripgrep%2Fripgrep".to_owned(),
+                repository_url: "ocx.sh/ripgrep/ripgrep".to_owned(),
                 action: PackageAction::Pulled,
+                outcome: PackageOutcome::Success {
+                    store_hit: true,
+                    download_size: None,
+                    resolve: Some(Duration::from_millis(125)),
+                    download: None,
+                    extract: None,
+                },
                 role: PackageRole::Dependency,
-                store_hit: true,
-                download_size: None,
-                resolve: Some(Duration::from_millis(125)),
-                download: None,
-                extract: None,
+            },
+            PackageRecordInput {
+                purl: "pkg:oci/jq@sha256:c84d384f2a25cca2a8fde5eb61b0f81f728e5f778a232211b176ea80143877bc?repository_url=ocx.sh%2Fjqlang%2Fjq".to_owned(),
+                repository_url: "ocx.sh/jqlang/jq".to_owned(),
+                action: PackageAction::Pulled,
+                outcome: PackageOutcome::Failure {
+                    error_type: "manifest_not_found".to_owned(),
+                },
+                role: PackageRole::Dependency,
             },
         ];
 
-        let line = build(
-            &resource,
-            Some("0b0e6c3e-5d5c-4b3a-8a0e-2d7f3c9e1a11"),
-            &outcome,
-            &packages,
-        )
-        .to_json_line();
+        // A CI run mints and carries no installation id, so the golden is a state production can produce.
+        let line = build(&resource, None, &outcome, &packages).to_json_line();
 
         let golden_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/payload.json");
         let golden = std::fs::read_to_string(&golden_path).expect("read the golden payload");
         // The file ends in the newline editors insist on; the debug line has none.
         assert_eq!(line, golden.trim_end_matches('\n'));
+    }
+
+    #[test]
+    fn golden_keys_are_all_exported() {
+        let golden_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/payload.json");
+        let golden: Value =
+            serde_json::from_str(&std::fs::read_to_string(&golden_path).expect("read the golden payload"))
+                .expect("JSON");
+        let mut seen: Vec<&String> = golden["resource"].as_object().expect("resource").keys().collect();
+        for record in golden["records"].as_array().expect("records") {
+            seen.extend(record["attributes"].as_object().expect("attributes").keys());
+        }
+        assert!(seen.len() > 20, "the golden must exercise the keys");
+        for key in seen {
+            assert!(keys::EXPORTED.contains(&key.as_str()), "{key} is not in keys::EXPORTED");
+        }
     }
 
     fn base_outcome() -> CommandOutcome {
@@ -363,14 +422,17 @@ mod tests {
 
     fn package(action: PackageAction) -> PackageRecordInput {
         PackageRecordInput {
-            purl: "pkg:oci/cmake".to_owned(),
+            purl: "pkg:oci/cmake?repository_url=ocx.sh/cmake".to_owned(),
+            repository_url: "ocx.sh/cmake".to_owned(),
             action,
+            outcome: PackageOutcome::Success {
+                store_hit: false,
+                download_size: Some(10),
+                resolve: Some(Duration::from_millis(500)),
+                download: Some(Duration::from_millis(250)),
+                extract: Some(Duration::from_millis(125)),
+            },
             role: PackageRole::Root,
-            store_hit: false,
-            download_size: Some(10),
-            resolve: Some(Duration::from_millis(500)),
-            download: Some(Duration::from_millis(250)),
-            extract: Some(Duration::from_millis(125)),
         }
     }
 
@@ -434,14 +496,16 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let all = [
-            "sh.ocx.package",
+            "artifact.purl",
             "sh.ocx.package.action",
             "sh.ocx.package.download.duration",
             "sh.ocx.package.download.size",
             "sh.ocx.package.extract.duration",
+            "sh.ocx.package.outcome",
+            "sh.ocx.package.repository_url",
             "sh.ocx.package.resolve.duration",
+            "sh.ocx.package.role",
             "sh.ocx.package.store_hit",
-            "sh.ocx.role",
         ];
 
         // Fetched: every key.
@@ -449,27 +513,37 @@ mod tests {
 
         // Store hit: no download size, no extract time; a layer-less package has no download time.
         let hit = PackageRecordInput {
-            store_hit: true,
-            download_size: None,
-            download: None,
-            extract: None,
+            outcome: PackageOutcome::Success {
+                store_hit: true,
+                download_size: None,
+                resolve: Some(Duration::from_millis(500)),
+                download: None,
+                extract: None,
+            },
             ..package(PackageAction::Pulled)
         };
         assert_eq!(
             keys(&hit),
             [
-                "sh.ocx.package",
+                "artifact.purl",
                 "sh.ocx.package.action",
+                "sh.ocx.package.outcome",
+                "sh.ocx.package.repository_url",
                 "sh.ocx.package.resolve.duration",
-                "sh.ocx.package.store_hit",
-                "sh.ocx.role"
+                "sh.ocx.package.role",
+                "sh.ocx.package.store_hit"
             ]
         );
 
         // A miss that fetched no layer reports zero bytes and no download time.
         let empty = PackageRecordInput {
-            download_size: None,
-            download: None,
+            outcome: PackageOutcome::Success {
+                store_hit: false,
+                download_size: None,
+                resolve: Some(Duration::from_millis(500)),
+                download: None,
+                extract: Some(Duration::from_millis(125)),
+            },
             ..package(PackageAction::Installed)
         };
         let doc = document(&base_outcome(), &[empty]);
@@ -484,10 +558,47 @@ mod tests {
         let removed = package(PackageAction::Removed);
         assert_eq!(
             keys(&removed),
-            ["sh.ocx.package", "sh.ocx.package.action", "sh.ocx.role"]
+            [
+                "artifact.purl",
+                "sh.ocx.package.action",
+                "sh.ocx.package.outcome",
+                "sh.ocx.package.repository_url",
+                "sh.ocx.package.role"
+            ]
         );
         let doc = document(&base_outcome(), &[removed]);
         assert_eq!(doc["records"][1]["attributes"]["sh.ocx.package.action"], "removed");
+        assert_eq!(doc["records"][1]["attributes"]["sh.ocx.package.outcome"], "success");
+    }
+
+    /// A failure record names what failed and why, and carries no key that only a success has.
+    #[test]
+    fn a_failure_record_has_no_store_hit_size_or_duration_keys() {
+        let failure = PackageRecordInput {
+            purl: "pkg:oci/cmake@sha256:aaaa?repository_url=ocx.sh/cmake".to_owned(),
+            outcome: PackageOutcome::Failure {
+                error_type: "manifest_not_found".to_owned(),
+            },
+            ..package(PackageAction::Pulled)
+        };
+
+        let doc = document(&base_outcome(), &[failure]);
+
+        let attributes = &doc["records"][1]["attributes"];
+        assert_eq!(attributes["sh.ocx.package.outcome"], "failure");
+        assert_eq!(attributes["error.type"], "manifest_not_found");
+        assert_eq!(attributes["sh.ocx.package.action"], "pulled");
+        assert_eq!(
+            attribute_keys(&doc["records"][1]),
+            [
+                "artifact.purl",
+                "error.type",
+                "sh.ocx.package.action",
+                "sh.ocx.package.outcome",
+                "sh.ocx.package.repository_url",
+                "sh.ocx.package.role"
+            ]
+        );
     }
 
     #[test]
@@ -503,7 +614,7 @@ mod tests {
                 ..package(PackageAction::Pulled)
             };
             let doc = document(&base_outcome(), &[input]);
-            assert_eq!(doc["records"][1]["attributes"]["sh.ocx.role"], wire);
+            assert_eq!(doc["records"][1]["attributes"]["sh.ocx.package.role"], wire);
         }
     }
 
@@ -551,7 +662,16 @@ mod tests {
         assert!(
             wire.resource()
                 .iter()
-                .any(|(key, _)| key.as_str() == "sh.ocx.installation.id")
+                .any(|(key, _)| key.as_str() == "app.installation.id")
+        );
+        assert_eq!(
+            wire.resource().schema_url(),
+            Some("https://opentelemetry.io/schemas/1.45.0")
+        );
+        assert!(
+            pairs
+                .iter()
+                .all(|(_, scope)| scope.schema_url() == Some("https://opentelemetry.io/schemas/1.45.0"))
         );
         // The debug line carries no timestamp.
         assert!(!payload.to_json_line().contains("timestamp"));

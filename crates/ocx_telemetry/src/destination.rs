@@ -8,19 +8,18 @@ mod headers;
 
 use std::fmt;
 use std::net::SocketAddr;
-use std::ops::RangeInclusive;
 use std::time::Duration;
 
-use ocx_config::telemetry::TelemetryConfig;
+use ocx_config::telemetry::{DEFAULT_TIMEOUT_MILLIS, TIMEOUT_MILLIS, TelemetryConfig};
 use ocx_oci::ssrf::{Route, is_loopback_name};
 use secrecy::SecretString;
 use url::{Host, Url};
 
 use endpoint::EndpointPath;
 pub(crate) use endpoint::is_refused_address;
+use headers::Fault;
 
-const DEFAULT_TIMEOUT: Duration = Duration::from_millis(500);
-const TIMEOUT_MILLIS: RangeInclusive<u64> = 1..=10_000;
+pub(crate) const DEFAULT_TIMEOUT: Duration = Duration::from_millis(DEFAULT_TIMEOUT_MILLIS);
 const SUPPORTED_PROTOCOL: &str = "http/protobuf";
 
 /// Which input family named the destination, for the debug audit line.
@@ -49,13 +48,13 @@ impl DestinationFamily {
 #[derive(Clone)]
 pub struct Destination {
     /// The full logs URL, `/v1/logs` already appended where the source asked for it.
-    pub endpoint: Url,
+    pub(crate) endpoint: Url,
     /// Header name and secret value, in send order.
-    pub headers: Vec<(String, SecretString)>,
+    pub(crate) headers: Vec<(String, SecretString)>,
     /// Connect and total deadline of the export.
-    pub timeout: Duration,
+    pub(crate) timeout: Duration,
     /// The input family that named it.
-    pub family: DestinationFamily,
+    pub(crate) family: DestinationFamily,
 }
 
 impl Destination {
@@ -187,21 +186,25 @@ pub(crate) fn select(section: Option<&TelemetryConfig>) -> (Option<Destination>,
 /// Rank one: the merged `[telemetry]` section, with `OCX_TELEMETRY_HEADERS` merged over its headers.
 fn from_section(section: &TelemetryConfig, endpoint: &str) -> Result<Destination, String> {
     let url = endpoint::parse(endpoint, EndpointPath::AppendLogs)
-        .ok_or("telemetry sends nothing: [telemetry] endpoint is not usable")?;
+        .ok_or("telemetry sends nothing: [telemetry] endpoint is not usable; use an http or https URL without credentials and not on a link-local or cloud-metadata address, or remove it")?;
     let mut merged = Vec::new();
     for (name, value) in section.header_entries() {
-        let (name, value) = headers::checked(name, value.expose())
-            .ok_or("telemetry sends nothing: [telemetry] headers has a name or value that cannot be sent")?;
+        // The config loader already marked a section with a malformed or refused header unusable, so
+        // a loaded file never gets here with one; any fault maps to the malformed text defensively.
+        let (name, value) = headers::checked(name, value.expose()).map_err(|_| {
+            "telemetry sends nothing: [telemetry] headers has a name or value that cannot be sent; fix or remove it"
+        })?;
         put(&mut merged, name, value);
     }
     if let Some(variable) = ocx_env::OCX_TELEMETRY_HEADERS
         .get()
         .map_err(|error| format!("telemetry is off: {error}"))?
     {
-        let parsed = headers::parse(variable.expose()).ok_or_else(|| {
-            format!(
-                "telemetry is off: {} is malformed",
-                ocx_env::OCX_TELEMETRY_HEADERS.declaration().name
+        let parsed = headers::parse(variable.expose()).map_err(|fault| {
+            unusable_headers(
+                "telemetry is off",
+                ocx_env::OCX_TELEMETRY_HEADERS.declaration().name,
+                fault,
             )
         })?;
         // A name the system tier set is the operator's; the user's variable may add names, not replace them.
@@ -219,10 +222,8 @@ fn from_section(section: &TelemetryConfig, endpoint: &str) -> Result<Destination
     Ok(Destination {
         endpoint: url,
         headers: merged,
-        timeout: section
-            .timeout
-            .filter(|millis| TIMEOUT_MILLIS.contains(millis))
-            .map_or(DEFAULT_TIMEOUT, Duration::from_millis),
+        // The loader already range-checked `timeout`, so only the default needs filling in.
+        timeout: section.timeout.map_or(DEFAULT_TIMEOUT, Duration::from_millis),
         family: DestinationFamily::OcxConfig,
     })
 }
@@ -250,8 +251,12 @@ fn from_otel(endpoint: &str, source: OtelSource, warnings: &mut Vec<String>) -> 
             DestinationFamily::Otel,
         ),
     };
-    let url = endpoint::parse(endpoint, path)
-        .ok_or_else(|| format!("telemetry sends nothing: {} is not usable", endpoint_var.name))?;
+    let url = endpoint::parse(endpoint, path).ok_or_else(|| {
+        format!(
+            "telemetry sends nothing: {} is not usable; use an http or https URL without credentials and not on a link-local or cloud-metadata address, or unset it",
+            endpoint_var.name
+        )
+    })?;
 
     let protocol = ocx_env::OTEL_EXPORTER_OTLP_LOGS_PROTOCOL
         .get()
@@ -264,7 +269,9 @@ fn from_otel(endpoint: &str, source: OtelSource, warnings: &mut Vec<String>) -> 
     if let Some((value, name)) = protocol
         && !value.eq_ignore_ascii_case(SUPPORTED_PROTOCOL)
     {
-        return Err(format!("telemetry sends nothing: {name} must be http/protobuf"));
+        return Err(format!(
+            "telemetry sends nothing: {name} must be http/protobuf; set it to http/protobuf, or unset it"
+        ));
     }
 
     let headers_var = otel_headers_var(source);
@@ -273,12 +280,8 @@ fn from_otel(endpoint: &str, source: OtelSource, warnings: &mut Vec<String>) -> 
         .get()
         .map_err(|error| format!("telemetry is off: {error}"))?
     {
-        let parsed = headers::parse(variable.expose()).ok_or_else(|| {
-            format!(
-                "telemetry sends nothing: {} is malformed",
-                headers_var.declaration().name
-            )
-        })?;
+        let parsed = headers::parse(variable.expose())
+            .map_err(|fault| unusable_headers("telemetry sends nothing", headers_var.declaration().name, fault))?;
         for (name, value) in parsed {
             put(&mut merged, name, value);
         }
@@ -292,6 +295,16 @@ fn from_otel(endpoint: &str, source: OtelSource, warnings: &mut Vec<String>) -> 
         timeout,
         family,
     })
+}
+
+/// The warning for a headers variable that cannot be sent, naming the variable and never a value.
+fn unusable_headers(lead: &str, variable: &str, fault: Fault) -> String {
+    match fault {
+        Fault::Malformed => format!("{lead}: {variable} is malformed; use name=value pairs, or unset it"),
+        Fault::Refused => {
+            format!("{lead}: {variable} names a header OCX sets itself; remove that pair, or unset it")
+        }
+    }
 }
 
 /// The headers variable that supplies a destination named by `source`: the generic one only when
@@ -367,6 +380,10 @@ fn put(headers: &mut Vec<(String, SecretString)>, name: String, value: SecretStr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ocx_env::overrides::lock;
+    use secrecy::ExposeSecret as _;
+
+    use crate::testing::{clear, headers, section_with};
 
     #[test]
     fn debug_prints_header_names_and_never_their_values() {
@@ -583,5 +600,395 @@ mod tests {
         assert!(destination.is_some(), "{warnings:?}");
         assert!(warnings.iter().any(|w| w.contains("are not sent")), "{warnings:?}");
         assert!(warnings.iter().all(|w| !w.contains("telemetry is off")), "{warnings:?}");
+    }
+
+    /// Armed or not makes no difference here: `select` reads neither the switch nor the opt-outs.
+    fn selected(section: Option<TelemetryConfig>) -> (Option<Destination>, Vec<String>) {
+        select(section.as_ref())
+    }
+
+    fn header_names(destination: &Destination) -> Vec<&str> {
+        let mut names: Vec<&str> = destination.headers.iter().map(|(name, _)| name.as_str()).collect();
+        names.sort_unstable();
+        names
+    }
+
+    /// Whether the header `name` carries `expected`; a mismatch must never print a value.
+    fn header_is(destination: &Destination, name: &str, expected: &str) -> bool {
+        destination
+            .headers
+            .iter()
+            .any(|(sent, value)| sent == name && value.expose_secret() == expected)
+    }
+
+    /// The section names the endpoint; no OTEL header is sent, none is read.
+    #[test]
+    fn the_section_endpoint_wins_over_every_otel_variable() {
+        let env = lock();
+        clear(&env);
+        env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://other.example");
+        env.set(&ocx_env::OTEL_EXPORTER_OTLP_TIMEOUT, "9000");
+        env.set(ocx_env::OTEL_EXPORTER_OTLP_HEADERS.declaration(), "x-otel=generic");
+        env.set(ocx_env::OTEL_EXPORTER_OTLP_LOGS_HEADERS.declaration(), "x-otel=logs");
+        env.set(
+            ocx_env::OCX_TELEMETRY_HEADERS.declaration(),
+            "x-team=blue,authorization=from%20env",
+        );
+        let file = section_with(|file| {
+            file.endpoint = Some("https://c.example:4318".to_owned());
+            file.headers = headers(&[("authorization", "from-file"), ("x-file", "1")]);
+            file.timeout = Some(800);
+            file.protocol = Some("HTTP/Protobuf".to_owned());
+        });
+        let (destination, warnings) = selected(Some(file));
+        let destination = destination.expect("the section's endpoint is selected");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(destination.endpoint.as_str(), "https://c.example:4318/v1/logs");
+        assert_eq!(destination.family, DestinationFamily::OcxConfig);
+        assert_eq!(destination.timeout, Duration::from_millis(800));
+        assert_eq!(header_names(&destination), ["authorization", "x-file", "x-team"]);
+        assert!(
+            header_is(&destination, "authorization", "from env"),
+            "the variable wins per name"
+        );
+        assert!(header_is(&destination, "x-file", "1"));
+    }
+
+    #[test]
+    fn a_system_locked_section_header_beats_the_variable() {
+        let env = lock();
+        clear(&env);
+        env.set(
+            ocx_env::OCX_TELEMETRY_HEADERS.declaration(),
+            "x-team=blue,authorization=from%20env",
+        );
+        let locked = section_with(|locked| {
+            locked.endpoint = Some("https://c.example/otlp/".to_owned());
+            locked.headers = headers(&[("authorization", "locked")]);
+            locked.lock_as_system();
+        });
+        let (destination, _) = selected(Some(locked));
+        let destination = destination.expect("a locked section still selects its endpoint");
+        assert_eq!(destination.endpoint.as_str(), "https://c.example/otlp/v1/logs");
+        assert_eq!(destination.timeout, Duration::from_millis(500));
+        assert!(header_is(&destination, "authorization", "locked"), "locked names win");
+        assert!(header_is(&destination, "x-team", "blue"), "other names still add");
+    }
+
+    /// The logs endpoint is used verbatim with the logs headers and timeout only.
+    #[test]
+    fn the_logs_endpoint_is_used_verbatim_with_the_logs_inputs_only() {
+        let env = lock();
+        clear(&env);
+        env.set(
+            &ocx_env::OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
+            "https://logs.example:4318/custom",
+        );
+        env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://generic.example");
+        env.set(&ocx_env::OTEL_EXPORTER_OTLP_LOGS_TIMEOUT, "2000");
+        env.set(&ocx_env::OTEL_EXPORTER_OTLP_TIMEOUT, "1500");
+        env.set(ocx_env::OTEL_EXPORTER_OTLP_LOGS_HEADERS.declaration(), "x-logs=1");
+        env.set(ocx_env::OTEL_EXPORTER_OTLP_HEADERS.declaration(), "x-generic=1");
+        let (destination, warnings) = selected(None);
+        let destination = destination.expect("the logs endpoint is selected");
+        assert_eq!(warnings.len(), 1, "the ignored generic headers warn once: {warnings:?}");
+        assert!(warnings[0].contains("OTEL_EXPORTER_OTLP_HEADERS"), "{warnings:?}");
+        assert!(!warnings[0].contains("x-generic"), "{warnings:?}");
+        assert_eq!(destination.endpoint.as_str(), "https://logs.example:4318/custom");
+        assert_eq!(destination.family, DestinationFamily::OtelLogs);
+        assert_eq!(destination.timeout, Duration::from_millis(2000));
+        assert_eq!(header_names(&destination), ["x-logs"]);
+
+        // OCX header sources are not sent and one warning names both.
+        env.set(ocx_env::OCX_TELEMETRY_HEADERS.declaration(), "x-ocx=secret-token");
+        let file = section_with(|file| file.headers = headers(&[("x-file", "file-token")]));
+        let (destination, warnings) = selected(Some(file));
+        let destination = destination.expect("the logs endpoint is still selected");
+        assert_eq!(header_names(&destination), ["x-logs"]);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].contains("OCX_TELEMETRY_HEADERS"), "{warnings:?}");
+        assert!(warnings[0].contains("[telemetry]"), "{warnings:?}");
+        assert!(warnings[0].ends_with("or remove them"), "{warnings:?}");
+        assert!(warnings[1].contains("OTEL_EXPORTER_OTLP_HEADERS"), "{warnings:?}");
+        assert!(!warnings.concat().contains("secret-token") && !warnings.concat().contains("file-token"));
+    }
+
+    /// The generic endpoint gets `/v1/logs`; logs headers win over generic ones when set.
+    #[test]
+    fn the_generic_endpoint_gets_the_logs_path_and_logs_headers_win() {
+        let env = lock();
+        clear(&env);
+        env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://c.example:4318/otlp/");
+        env.set(&ocx_env::OTEL_EXPORTER_OTLP_TIMEOUT, "1500");
+        env.set(ocx_env::OTEL_EXPORTER_OTLP_HEADERS.declaration(), "x-generic=1");
+        let (destination, _) = selected(None);
+        let destination = destination.expect("the generic endpoint is selected");
+        assert_eq!(destination.endpoint.as_str(), "https://c.example:4318/otlp/v1/logs");
+        assert_eq!(destination.family, DestinationFamily::Otel);
+        assert_eq!(destination.timeout, Duration::from_millis(1500));
+        assert_eq!(header_names(&destination), ["x-generic"]);
+        env.set(ocx_env::OTEL_EXPORTER_OTLP_LOGS_HEADERS.declaration(), "x-logs=1");
+        let (destination, _) = selected(None);
+        assert_eq!(
+            header_names(&destination.expect("the generic endpoint is selected")),
+            ["x-logs"]
+        );
+    }
+
+    #[test]
+    fn nothing_naming_a_destination_selects_none() {
+        let env = lock();
+        clear(&env);
+        let (destination, warnings) = selected(None);
+        assert!(destination.is_none(), "{destination:?}");
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    /// A selected protocol other than http/protobuf sends nothing and warns once.
+    #[test]
+    fn a_protocol_other_than_http_protobuf_selects_none_and_warns_once() {
+        let env = lock();
+        clear(&env);
+        env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://c.example");
+        env.set(&ocx_env::OTEL_EXPORTER_OTLP_PROTOCOL, "grpc");
+        let (destination, warnings) = selected(None);
+        assert!(destination.is_none(), "{destination:?}");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("OTEL_EXPORTER_OTLP_PROTOCOL"), "{warnings:?}");
+    }
+
+    /// A bad OTEL timeout falls back to 500 ms; the bounds 1 and 10000 are accepted.
+    #[test]
+    fn the_otel_timeout_bounds_are_one_and_ten_thousand_milliseconds() {
+        for (value, expected) in [("0", 500), ("10001", 500), ("abc", 500), ("1", 1), ("10000", 10_000)] {
+            let env = lock();
+            clear(&env);
+            env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://c.example");
+            env.set(&ocx_env::OTEL_EXPORTER_OTLP_TIMEOUT, value);
+            let (destination, warnings) = selected(None);
+            let destination = destination.unwrap_or_else(|| panic!("timeout {value:?} must keep the destination"));
+            assert_eq!(
+                destination.timeout,
+                Duration::from_millis(expected),
+                "timeout {value:?}"
+            );
+            let bad = matches!(value, "0" | "10001" | "abc");
+            assert_eq!(warnings.len(), usize::from(bad), "timeout {value:?}: {warnings:?}");
+        }
+    }
+
+    #[test]
+    fn a_bad_otel_timeout_falls_back_and_warns_once_naming_the_variable() {
+        for (generic, logs, named) in [
+            (Some("abc"), None, "OTEL_EXPORTER_OTLP_TIMEOUT"),
+            (None, Some("10001"), "OTEL_EXPORTER_OTLP_LOGS_TIMEOUT"),
+            (Some("1500"), Some("0"), "OTEL_EXPORTER_OTLP_LOGS_TIMEOUT"),
+        ] {
+            let env = lock();
+            clear(&env);
+            env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://c.example");
+            if let Some(value) = generic {
+                env.set(&ocx_env::OTEL_EXPORTER_OTLP_TIMEOUT, value);
+            }
+            if let Some(value) = logs {
+                env.set(&ocx_env::OTEL_EXPORTER_OTLP_LOGS_TIMEOUT, value);
+            }
+
+            let (destination, warnings) = selected(None);
+
+            let case = format!("generic {generic:?}, logs {logs:?}");
+            assert_eq!(
+                destination.expect("the destination survives").timeout,
+                Duration::from_millis(500)
+            );
+            assert_eq!(warnings.len(), 1, "{case}: {warnings:?}");
+            assert!(warnings[0].contains(named), "{case}: {warnings:?}");
+            assert!(
+                !warnings[0].contains("abc") && !warnings[0].contains("10001"),
+                "{warnings:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn ignored_generic_otel_headers_warn_once_and_only_when_ignored() {
+        // (logs endpoint, generic endpoint, logs headers, generic headers, warns)
+        let table = [
+            (true, false, false, true, true),
+            (false, true, true, true, true),
+            (false, true, false, true, false),
+            (true, false, true, false, false),
+            (true, false, true, true, true),
+        ];
+        for (logs_endpoint, generic_endpoint, logs_headers, generic_headers, warns) in table {
+            let env = lock();
+            clear(&env);
+            if logs_endpoint {
+                env.set(
+                    &ocx_env::OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
+                    "https://logs.example/v1/logs",
+                );
+            }
+            if generic_endpoint {
+                env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://c.example");
+            }
+            if logs_headers {
+                env.set(ocx_env::OTEL_EXPORTER_OTLP_LOGS_HEADERS.declaration(), "x-logs=1");
+            }
+            if generic_headers {
+                env.set(
+                    ocx_env::OTEL_EXPORTER_OTLP_HEADERS.declaration(),
+                    "x-generic=never-printed",
+                );
+            }
+
+            let (_, warnings) = selected(None);
+
+            let case = format!("{logs_endpoint} {generic_endpoint} {logs_headers} {generic_headers}");
+            assert_eq!(warnings.len(), usize::from(warns), "{case}: {warnings:?}");
+            if warns {
+                assert!(
+                    warnings[0].starts_with("telemetry ignores OTEL_EXPORTER_OTLP_HEADERS"),
+                    "{warnings:?}"
+                );
+                assert!(!warnings[0].contains("never-printed"), "{warnings:?}");
+            }
+        }
+    }
+
+    /// The one warning of a run whose destination is unusable, with no value in it.
+    fn the_warning(section: Option<TelemetryConfig>, prepare: impl FnOnce(&ocx_env::overrides::EnvLock)) -> String {
+        let env = lock();
+        clear(&env);
+        prepare(&env);
+        let (destination, warnings) = selected(section);
+        assert!(destination.is_none(), "{warnings:?}");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(!warnings[0].contains("never-printed"), "{warnings:?}");
+        warnings.into_iter().next().unwrap_or_default()
+    }
+
+    /// Each warning says what to change, and a refused header name in a variable is not called malformed.
+    #[test]
+    fn every_destination_warning_says_what_to_change() {
+        let section_endpoint = |file: &mut TelemetryConfig| file.endpoint = Some("https://c.example".to_owned());
+        let nothing = |_: &ocx_env::overrides::EnvLock| {};
+
+        for endpoint in [
+            "ftp://c.example",
+            "http://169.254.169.254/latest",
+            "https://user:never-printed@c.example",
+        ] {
+            assert_eq!(
+                the_warning(
+                    Some(section_with(|file| file.endpoint = Some(endpoint.to_owned()))),
+                    nothing
+                ),
+                "telemetry sends nothing: [telemetry] endpoint is not usable; use an http or https URL without credentials and not on a link-local or cloud-metadata address, or remove it",
+                "endpoint {endpoint}"
+            );
+        }
+        assert_eq!(
+            the_warning(
+                Some(section_with(|file| {
+                    section_endpoint(file);
+                    file.headers = headers(&[("x-team", "never\nprinted")]);
+                })),
+                nothing
+            ),
+            "telemetry sends nothing: [telemetry] headers has a name or value that cannot be sent; fix or remove it"
+        );
+        for (value, expected) in [
+            (
+                "novalue",
+                "telemetry is off: OCX_TELEMETRY_HEADERS is malformed; use name=value pairs, or unset it",
+            ),
+            (
+                "host=never-printed",
+                "telemetry is off: OCX_TELEMETRY_HEADERS names a header OCX sets itself; remove that pair, or unset it",
+            ),
+        ] {
+            let warning = the_warning(Some(section_with(section_endpoint)), |env| {
+                env.set(ocx_env::OCX_TELEMETRY_HEADERS.declaration(), value);
+            });
+            assert_eq!(warning, expected, "OCX_TELEMETRY_HEADERS={value}");
+        }
+
+        for (variable, endpoint) in [
+            (&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "not a url"),
+            (&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "http://169.254.169.254/latest"),
+            (
+                &ocx_env::OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
+                "http://169.254.169.254/v1/logs",
+            ),
+        ] {
+            assert_eq!(
+                the_warning(None, |env| env.set(variable, endpoint)),
+                format!(
+                    "telemetry sends nothing: {} is not usable; use an http or https URL without credentials and not on a link-local or cloud-metadata address, or unset it",
+                    variable.name
+                ),
+                "{endpoint}"
+            );
+        }
+        assert_eq!(
+            the_warning(None, |env| {
+                env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://c.example");
+                env.set(&ocx_env::OTEL_EXPORTER_OTLP_PROTOCOL, "grpc");
+            }),
+            "telemetry sends nothing: OTEL_EXPORTER_OTLP_PROTOCOL must be http/protobuf; set it to http/protobuf, or unset it"
+        );
+        for (value, expected) in [
+            (
+                "novalue",
+                "telemetry sends nothing: OTEL_EXPORTER_OTLP_HEADERS is malformed; use name=value pairs, or unset it",
+            ),
+            (
+                "content-type=never-printed",
+                "telemetry sends nothing: OTEL_EXPORTER_OTLP_HEADERS names a header OCX sets itself; remove that pair, or unset it",
+            ),
+        ] {
+            let warning = the_warning(None, |env| {
+                env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://c.example");
+                env.set(ocx_env::OTEL_EXPORTER_OTLP_HEADERS.declaration(), value);
+            });
+            assert_eq!(warning, expected, "OTEL_EXPORTER_OTLP_HEADERS={value}");
+        }
+    }
+
+    #[test]
+    fn link_local_endpoint_is_unusable() {
+        for (variable, endpoint) in [
+            (&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "http://169.254.169.254/latest"),
+            (&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "http://[fe80::1]:4318"),
+            (
+                &ocx_env::OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
+                "http://169.254.169.254/v1/logs",
+            ),
+        ] {
+            let env = lock();
+            clear(&env);
+            env.set(variable, endpoint);
+            let (destination, warnings) = selected(None);
+            assert!(destination.is_none(), "{endpoint}");
+            assert_eq!(warnings.len(), 1, "{endpoint}: {warnings:?}");
+            assert!(warnings[0].contains(variable.name), "{warnings:?}");
+            assert!(!warnings[0].contains("169.254") && !warnings[0].contains("fe80"));
+        }
+        let env = lock();
+        clear(&env);
+        let file = section_with(|file| file.endpoint = Some("http://169.254.169.254".to_owned()));
+        let (destination, warnings) = selected(Some(file));
+        assert!(destination.is_none());
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("[telemetry]"), "{warnings:?}");
+
+        // A routable literal stays usable.
+        env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "http://10.0.0.5:4318");
+        let (destination, _) = selected(None);
+        assert_eq!(
+            destination.expect("10.0.0.5 is not link-local").endpoint.as_str(),
+            "http://10.0.0.5:4318/v1/logs"
+        );
     }
 }

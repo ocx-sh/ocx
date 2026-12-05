@@ -1141,7 +1141,7 @@ mod tests {
 
     // ── Contract tests (adr_unified_launcher § 3): written from the contract, not from the code ──
 
-    const GOLDEN_DIRECT: &str = r#"{"kind":"direct","schema_version":1,"platform":{"architecture":"amd64","os":"linux"},"self":"l/cmake","command":"cmake","args":[],"unset":["OCX_ANNOUNCE_GIT_TOKEN","OCX_BINARY_PIN","OCX_IDENTITY_TOKEN","OCX_KEY_PASSWORD","OCX_SIGNING_KEY","OCX_TELEMETRY_HEADERS","__OCX_ENV_STATE"],"packages":[{"identifier":"ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988","content_dir":"p/1f2e3d4c5b6a7988/c","dependencies":[]}],"env":[{"key":"PATH","kind":"path","package":"ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988","value":"${installPath}/bin"},{"key":"CMAKE_ROOT","kind":"constant","package":"ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988","value":"${installPath}/share/cmake-3.31"}],"entrypoints":[]}"#;
+    const GOLDEN_DIRECT: &str = r#"{"kind":"direct","schema_version":1,"platform":{"architecture":"amd64","os":"linux"},"self":"l/cmake","command":"cmake","args":[],"unset":["__OCX_ENV_PWD","__OCX_ENV_STATE","__OCX_ENV_STOOD_DOWN"],"packages":[{"identifier":"ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988","content_dir":"p/1f2e3d4c5b6a7988/c","dependencies":[]}],"env":[{"key":"PATH","kind":"path","package":"ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988","value":"${installPath}/bin"},{"key":"CMAKE_ROOT","kind":"constant","package":"ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988","value":"${installPath}/share/cmake-3.31"}],"entrypoints":[]}"#;
     const GOLDEN_PACKAGE: &str = r#"{"kind":"package","schema_version":1,"package_root":"/home/u/.ocx/packages/ocx.sh/sha256/5a/0c1e9d2b7f3a4c5a0c1e9d2b7f3a4c"}"#;
     const GOLDEN_DEFERRED: &str = r#"{"kind":"deferred","schema_version":1,"identifier":"ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988"}"#;
     const GOLDEN_PROJECT: &str = r#"{"kind":"toolchain","schema_version":1,"tier":"project","project_root":"/work/app","ocx":"/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx"}"#;
@@ -1169,15 +1169,7 @@ mod tests {
             self_path: "l/cmake".into(),
             command: "cmake".into(),
             args: Vec::new(),
-            unset: strings(&[
-                "OCX_ANNOUNCE_GIT_TOKEN",
-                "OCX_BINARY_PIN",
-                "OCX_IDENTITY_TOKEN",
-                "OCX_KEY_PASSWORD",
-                "OCX_SIGNING_KEY",
-                "OCX_TELEMETRY_HEADERS",
-                "__OCX_ENV_STATE",
-            ]),
+            unset: strings(&["__OCX_ENV_PWD", "__OCX_ENV_STATE", "__OCX_ENV_STOOD_DOWN"]),
             packages: vec![PackageRow {
                 identifier: PACKAGE.into(),
                 content_dir: "p/1f2e3d4c5b6a7988/c".into(),

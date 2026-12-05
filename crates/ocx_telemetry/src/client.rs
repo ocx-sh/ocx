@@ -6,7 +6,7 @@
 use std::fmt;
 use std::io;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs as _};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -20,61 +20,7 @@ use url::Host;
 
 use crate::destination::{Destination, is_refused_address};
 use crate::detached;
-
-/// Why an export failed, as the one word the debug line carries.
-///
-/// A failure never carries `reqwest::Error` or a URL: both `Display` the endpoint, which may hold a
-/// credential in its query.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Failure {
-    /// Name lookup, connection or TLS failed, or the client could not be built.
-    Connect,
-    /// The deadline passed, in the endpoint lookup or in the request.
-    Timeout,
-    /// The collector answered with a status outside 2xx and 3xx.
-    Status(u16),
-    /// The collector answered with a redirect, which is never followed.
-    Redirect,
-    /// Every address the endpoint name resolved to is one an endpoint may never reach.
-    Blocked,
-    /// The request could not be assembled from the records or the destination's headers.
-    Encode,
-    /// The export task or a thread it runs work on panicked.
-    Panic,
-    /// A thread for the resource probe or the name lookup could not be started.
-    Thread,
-}
-
-impl fmt::Display for Failure {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Connect => formatter.write_str("connect"),
-            Self::Blocked => formatter.write_str("blocked"),
-            Self::Timeout => formatter.write_str("timeout"),
-            Self::Status(code) => write!(formatter, "status {code}"),
-            Self::Redirect => formatter.write_str("redirect"),
-            Self::Encode => formatter.write_str("encode"),
-            Self::Panic => formatter.write_str("panic"),
-            Self::Thread => formatter.write_str("thread"),
-        }
-    }
-}
-
-/// Where the client leaves the failure class, because the exporter flattens every error it is
-/// handed into a string.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct FailureSlot(Arc<Mutex<Option<Failure>>>);
-
-impl FailureSlot {
-    fn record(&self, failure: Failure) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(failure);
-    }
-
-    /// The class the client recorded, if it recorded one.
-    pub(crate) fn take(&self) -> Option<Failure> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
-    }
-}
+use crate::failure::{Failure, FailureSlot};
 
 /// The client for one destination: embedded roots plus the extra roots, no redirects, a deadline
 /// from the destination, and a resolver that trusts no host and answers only the proxy host this
@@ -133,11 +79,7 @@ impl Client {
     where
         Load: FnOnce() -> Arc<ProxyRules> + Send + 'static,
     {
-        let rules = match tokio::time::timeout(destination.timeout, detached::run("ocx-telemetry-proxy", load)).await {
-            Ok(Ok(rules)) => rules,
-            Ok(Err(failure)) => return Err(failure),
-            Err(_) => return Err(Failure::Timeout),
-        };
+        let rules = detached::run_within("ocx-telemetry-proxy", destination.timeout, load).await?;
         Self::build(destination, extra_roots, rules, system_lookup).await
     }
 
@@ -210,13 +152,9 @@ impl Client {
             .timeout(remaining);
         // `build()` loads the platform's CA roots, which reads the filesystem or the OS keychain and can
         // stall: on a detached thread, under what is left of the deadline.
-        let inner =
-            match tokio::time::timeout(remaining, detached::run("ocx-telemetry-tls", move || builder.build())).await {
-                Ok(Ok(Ok(inner))) => inner,
-                Ok(Ok(Err(_))) => return Err(Failure::Connect),
-                Ok(Err(failure)) => return Err(failure),
-                Err(_) => return Err(Failure::Timeout),
-            };
+        let inner = detached::run_within("ocx-telemetry-tls", remaining, move || builder.build())
+            .await?
+            .map_err(|_| Failure::Connect)?;
         Ok(Self {
             inner,
             headers: destination.headers.clone(),
@@ -311,7 +249,7 @@ fn system_lookup(name: String, port: u16) -> io::Result<Vec<SocketAddr>> {
 /// Runs `lookup` on a detached thread and waits at most `within` for it.
 ///
 /// `getaddrinfo` cannot be interrupted, so the thread is abandoned at the deadline (see
-/// [`detached::run`]).
+/// [`detached::run_within`]).
 async fn resolve_within<Lookup>(
     name: &str,
     port: u16,
@@ -322,11 +260,9 @@ where
     Lookup: FnOnce(String, u16) -> io::Result<Vec<SocketAddr>> + Send + 'static,
 {
     let name = name.to_owned();
-    match tokio::time::timeout(within, detached::run("ocx-telemetry-dns", move || lookup(name, port))).await {
-        Ok(Ok(Ok(addresses))) if !addresses.is_empty() => Ok(addresses),
-        Ok(Ok(_)) => Err(Failure::Connect),
-        Ok(Err(failure)) => Err(failure),
-        Err(_) => Err(Failure::Timeout),
+    match detached::run_within("ocx-telemetry-dns", within, move || lookup(name, port)).await? {
+        Ok(addresses) if !addresses.is_empty() => Ok(addresses),
+        _ => Err(Failure::Connect),
     }
 }
 
@@ -385,13 +321,14 @@ impl HttpClient for Client {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, PoisonError};
 
-    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-    use tokio::net::{TcpListener, TcpStream};
+    use tokio::io::AsyncWriteExt as _;
+    use tokio::net::TcpListener;
 
     use super::*;
     use crate::log_capture::{captured, lines};
-    use crate::testing::{SECRET_HEADER as SECRET, destination, stalled_lookup};
+    use crate::testing::{SECRET_HEADER as SECRET, destination, read_request, stalled_lookup};
 
     async fn client_for(destination: &Destination) -> Client {
         Client::build(destination, &ExtraRoots::default(), ProxyRules::direct(), |_, _| {
@@ -412,38 +349,13 @@ mod tests {
             .expect("request")
     }
 
-    /// Reads one request, returning its head with the lower-cased header names.
-    async fn read_request(stream: &mut TcpStream) -> String {
-        let mut received = Vec::new();
-        let mut chunk = [0_u8; 1024];
-        let head_end = loop {
-            let read = stream.read(&mut chunk).await.expect("read");
-            assert_ne!(read, 0, "the client closed before sending a head");
-            received.extend_from_slice(&chunk[..read]);
-            if let Some(end) = received.windows(4).position(|window| window == b"\r\n\r\n") {
-                break end + 4;
-            }
-        };
-        let head = String::from_utf8_lossy(&received[..head_end]).to_ascii_lowercase();
-        let length = head
-            .lines()
-            .find_map(|line| line.strip_prefix("content-length: ")?.trim().parse::<usize>().ok())
-            .unwrap_or(0);
-        while received.len() < head_end + length {
-            let read = stream.read(&mut chunk).await.expect("read body");
-            assert_ne!(read, 0, "the client closed mid-body");
-            received.extend_from_slice(&chunk[..read]);
-        }
-        head
-    }
-
     /// A one-shot collector answering with `reply` after reading the request; yields the request head.
     async fn collector(reply: &'static str) -> (SocketAddr, tokio::task::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let address = listener.local_addr().expect("address");
         let served = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.expect("accept");
-            let head = read_request(&mut stream).await;
+            let head = read_request(&mut stream).await.expect("a request head");
             stream.write_all(reply.as_bytes()).await.expect("reply");
             stream.flush().await.expect("flush");
             head
@@ -561,7 +473,7 @@ mod tests {
         let flag = writing.clone();
         let collector = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.expect("accept");
-            read_request(&mut stream).await;
+            read_request(&mut stream).await.expect("a request head");
             let head = "HTTP/1.1 200 OK\r\ncontent-length: 4000000000\r\n\r\n";
             stream.write_all(head.as_bytes()).await.expect("head");
             let chunk = [b'x'; 16 * 1024];

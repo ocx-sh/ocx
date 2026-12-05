@@ -9,6 +9,7 @@
 
 use std::fmt;
 use std::future::Future;
+use std::io::{self, Write as _};
 use std::path::PathBuf;
 
 use ocx_util::tls::ExtraRoots;
@@ -16,10 +17,11 @@ use opentelemetry_http::HttpClient;
 use opentelemetry_otlp::{LogExporter, Protocol, RetryPolicy, WithExportConfig, WithHttpConfig};
 use opentelemetry_sdk::logs::{LogBatch, LogExporter as _};
 
-use crate::client::{Client, Failure};
-use crate::destination::Destination;
+use crate::client::Client;
+use crate::destination::{self, Destination};
 use crate::detached;
-use crate::gate::Decision;
+use crate::failure::Failure;
+use crate::gate::{Decision, Sink};
 use crate::identity;
 use crate::payload::{self, CommandOutcome, PackageRecordInput, WireRecords};
 use crate::resource::ResourceInputs;
@@ -51,7 +53,7 @@ impl Slot {
     /// called once, by [`Slot::finish`], and only for an armed run with a destination: an unarmed
     /// run never probes. It runs on its own thread inside the destination's deadline, so a probe
     /// that stalls or panics costs at most the timeout. `installation_id_file` is read or created
-    /// under the same condition, and `extra_roots` are the CA roots the client trusts beyond the
+    /// under the same condition and only outside CI, and `extra_roots` are the CA roots the client trusts beyond the
     /// embedded set.
     pub fn new(
         decision: Decision,
@@ -68,8 +70,9 @@ impl Slot {
     }
 
     /// Sends the command and package records as one request, within the destination's
-    /// deadline. Does nothing for an unarmed run or one without a destination, and never
-    /// changes the outcome: every failure ends in at most one debug line.
+    /// deadline, or prints the payload on stderr under `OCX_TELEMETRY=log`. Does nothing for an
+    /// unarmed run or one without a destination, and never changes the outcome: every failure
+    /// ends in at most one debug line.
     pub async fn finish(self, outcome: CommandOutcome, packages: Vec<PackageRecordInput>) {
         let transport = Otlp {
             extra_roots: self.extra_roots.clone(),
@@ -78,31 +81,51 @@ impl Slot {
     }
 
     async fn finish_with<T: Transport>(self, outcome: CommandOutcome, packages: Vec<PackageRecordInput>, transport: T) {
-        let destination = match self.decision {
+        let sink = match self.decision {
             Decision::Off { reason, .. } => {
                 tracing::debug!(target: "ocx_telemetry", "telemetry: off ({})", reason.label());
                 return;
             }
-            Decision::Armed {
-                destination, armed_by, ..
-            } => {
+            Decision::Armed { sink, armed_by, .. } => {
                 tracing::debug!(target: "ocx_telemetry", "telemetry: armed by {}", armed_by.label());
-                let Some(destination) = destination else {
-                    tracing::debug!(target: "ocx_telemetry", "telemetry: no destination");
-                    return;
-                };
-                destination
+                sink
             }
         };
-        tracing::debug!(target: "ocx_telemetry", "{}", destination.audit_line());
+        // The print thread may still hold the stderr lock at the deadline, and the diagnostic would wait on it.
+        let prints = matches!(sink, Sink::Stderr);
+        let (destination, timeout) = match sink {
+            Sink::Nowhere => {
+                tracing::debug!(target: "ocx_telemetry", "telemetry: no destination");
+                return;
+            }
+            Sink::Collector(destination) => {
+                tracing::debug!(target: "ocx_telemetry", "{}", destination.audit_line());
+                let timeout = destination.timeout;
+                (Some(destination), timeout)
+            }
+            Sink::Stderr => (None, destination::DEFAULT_TIMEOUT),
+        };
 
-        let timeout = destination.timeout;
         let probe = self.resource;
         let id_file = self.installation_id_file;
         let mut task = tokio::spawn(async move {
             // A probe that panics is a failure class, never a panic out of `finish`.
             let resource = detached::run("ocx-telemetry-resource", probe).await?;
-            let installation_id = identity::installation_id(&id_file).await;
+            let Some(destination) = destination else {
+                // The line is built and written on the thread, so a blocked stderr costs the deadline, not a hang.
+                return detached::run("ocx-telemetry-print", move || {
+                    let line = payload::build(&resource, None, &outcome, &packages).to_json_line();
+                    transport.print(&line)
+                })
+                .await?
+                .map_err(|_| Failure::Write);
+            };
+            // A persistent id beside a public CI run id would link an installation to a person
+            // (TEL-CORR-11), so CI neither reads nor creates the id file.
+            let installation_id = match resource.ci.provider {
+                None => identity::installation_id(&id_file).await,
+                Some(_) => None,
+            };
             // A 10,000-package batch takes tens of milliseconds to build and encode, which would
             // stall a runtime worker; the audit line is logged back here, off the encode thread.
             let (audit_line, wire) = detached::run("ocx-telemetry-encode", move || {
@@ -111,7 +134,12 @@ impl Slot {
             })
             .await?;
             tracing::debug!(target: "ocx_telemetry", "{audit_line}");
-            transport.send(&destination, &wire).await
+            // A blocking call inside the handshake (a Windows revocation lookup) cannot be aborted, and
+            // on a runtime worker it would hold the runtime's drop, and so the exit, past the deadline.
+            detached::run("ocx-telemetry-send", move || {
+                send_blocking(&transport, &destination, &wire)
+            })
+            .await?
         });
 
         // One deadline for the probe, the id, the build and the request together.
@@ -123,6 +151,9 @@ impl Slot {
             Err(_) => {
                 // Aborted, not awaited: the point of the deadline is not to wait for the task.
                 task.abort();
+                if prints {
+                    return;
+                }
                 Failure::Timeout
             }
         };
@@ -130,8 +161,27 @@ impl Slot {
     }
 }
 
-/// How one run's records reach a collector. The seam the tests count exports through.
+/// One send on a runtime of its own, so the caller's workers are never the ones a stuck call holds.
+fn send_blocking<T: Transport>(transport: &T, destination: &Destination, wire: &WireRecords) -> Result<(), Failure> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| Failure::Thread)?;
+    let sent = runtime.block_on(transport.send(destination, wire));
+    // Dropping the runtime would wait for its blocking pool; the thread ends right after the result is sent.
+    runtime.shutdown_background();
+    sent
+}
+
+/// How one run's records reach a collector or the terminal. The seam the tests count exports through.
 trait Transport: Send + 'static {
+    /// Writes `line` and a newline to stderr under one lock, so it never interleaves with another writer.
+    fn print(&self, line: &str) -> io::Result<()> {
+        let mut stderr = io::stderr().lock();
+        stderr.write_all(line.as_bytes())?;
+        stderr.write_all(b"\n")
+    }
+
     fn send<'a>(
         &'a self,
         destination: &'a Destination,
@@ -193,22 +243,25 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use ocx_oci::ssrf::ProxyRules;
-    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-    use tokio::net::{TcpListener, TcpStream};
+    use tokio::io::AsyncWriteExt as _;
+    use tokio::net::TcpListener;
 
     use super::*;
-    use crate::gate::{ArmedBy, OffReason};
+    use crate::gate::{ArmedBy, OffReason, Sink};
     use crate::log_capture::{captured, lines};
-    use crate::payload::{CommandResult, PackageAction, PackageRole};
-    use crate::testing::{SECRET_HEADER, destination};
+    use crate::payload::{CommandResult, PackageAction, PackageOutcome, PackageRole};
+    use crate::testing::{SECRET_HEADER, destination, read_request};
 
     const SECRET_QUERY: &str = "query-secret-9f3";
 
-    /// Counts sends and the records each carried; optionally panics instead of sending.
+    /// Counts sends and the records each carried; optionally panics instead of sending. Lines it is
+    /// asked to print are kept, or refused with `print_fails`.
     #[derive(Clone, Default)]
     struct Counting {
         batches: Arc<Mutex<Vec<usize>>>,
+        printed: Arc<Mutex<Vec<String>>>,
         panics: bool,
+        print_fails: bool,
     }
 
     impl Counting {
@@ -221,6 +274,28 @@ mod tests {
         async fn send(&self, _destination: &Destination, wire: &WireRecords) -> Result<(), Failure> {
             assert!(!self.panics, "a transport that breaks");
             self.batches.lock().expect("batches").push(wire.batch_data().len());
+            Ok(())
+        }
+
+        fn print(&self, line: &str) -> io::Result<()> {
+            if self.print_fails {
+                return Err(io::Error::other("a closed stderr"));
+            }
+            self.printed.lock().expect("printed").push(line.to_owned());
+            Ok(())
+        }
+    }
+
+    /// Keeps the resource keys of every batch it is sent.
+    #[derive(Clone, Default)]
+    struct KeyCapture {
+        keys: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Transport for KeyCapture {
+        async fn send(&self, _destination: &Destination, wire: &WireRecords) -> Result<(), Failure> {
+            let mut keys = self.keys.lock().expect("keys");
+            keys.extend(wire.resource().iter().map(|(key, _)| key.as_str().to_owned()));
             Ok(())
         }
     }
@@ -287,8 +362,16 @@ mod tests {
 
     fn armed(destination: Option<Destination>) -> Decision {
         Decision::Armed {
-            destination,
+            sink: destination.map_or(Sink::Nowhere, Sink::Collector),
             armed_by: ArmedBy::Switch,
+            warnings: Vec::new(),
+        }
+    }
+
+    fn armed_log() -> Decision {
+        Decision::Armed {
+            sink: Sink::Stderr,
+            armed_by: ArmedBy::Log,
             warnings: Vec::new(),
         }
     }
@@ -305,13 +388,16 @@ mod tests {
     fn package(purl: &str) -> PackageRecordInput {
         PackageRecordInput {
             purl: purl.to_owned(),
+            repository_url: "ocx.sh/tools".to_owned(),
             action: PackageAction::Installed,
+            outcome: PackageOutcome::Success {
+                store_hit: false,
+                download_size: Some(10),
+                resolve: None,
+                download: None,
+                extract: None,
+            },
             role: PackageRole::Root,
-            store_hit: false,
-            download_size: Some(10),
-            resolve: None,
-            download: None,
-            extract: None,
         }
     }
 
@@ -326,41 +412,14 @@ mod tests {
                     held.push(stream);
                     continue;
                 };
-                read_request(&mut stream).await;
+                // A client that hangs up early still gets counted and answered, as before.
+                let _ = read_request(&mut stream).await;
                 counted.fetch_add(1, Ordering::SeqCst);
                 let answer = format!("HTTP/1.1 {status} X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
                 let _ = stream.write_all(answer.as_bytes()).await;
             }
         });
         requests
-    }
-
-    async fn read_request(stream: &mut TcpStream) {
-        let mut received = Vec::new();
-        let mut chunk = [0_u8; 4096];
-        let mut needed = None;
-        loop {
-            let Ok(read) = stream.read(&mut chunk).await else {
-                return;
-            };
-            if read == 0 {
-                return;
-            }
-            received.extend_from_slice(&chunk[..read]);
-            if needed.is_none()
-                && let Some(end) = received.windows(4).position(|window| window == b"\r\n\r\n")
-            {
-                let head = String::from_utf8_lossy(&received[..end]).to_ascii_lowercase();
-                let length = head
-                    .lines()
-                    .find_map(|line| line.strip_prefix("content-length: ")?.trim().parse::<usize>().ok())
-                    .unwrap_or(0);
-                needed = Some(end + 4 + length);
-            }
-            if needed.is_some_and(|total| received.len() >= total) {
-                return;
-            }
-        }
     }
 
     async fn listener() -> (TcpListener, String) {
@@ -460,6 +519,181 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ci_run_neither_creates_nor_sends_an_installation_id() {
+        let ci = crate::ci::CiEnvironment {
+            provider: Some(crate::ci::CiProvider::Other),
+            ..crate::ci::CiEnvironment::default()
+        };
+        let inputs = ResourceInputs {
+            ci,
+            ..ResourceInputs::default()
+        };
+        for (in_ci, expected) in [(true, false), (false, true)] {
+            let home = tempfile::tempdir().expect("tempdir");
+            let id_file = home.path().join("installation-id");
+            let capture = KeyCapture::default();
+            let decision = armed(Some(destination("http://127.0.0.1:1/v1/logs", Duration::from_secs(5))));
+            let resource = if in_ci {
+                inputs.clone()
+            } else {
+                ResourceInputs::default()
+            };
+            Slot::new(decision, move || resource, id_file.clone(), ExtraRoots::default())
+                .finish_with(outcome(), Vec::new(), capture.clone())
+                .await;
+
+            let keys = capture.keys.lock().expect("keys").clone();
+            assert!(!keys.is_empty(), "the batch was sent");
+            assert_eq!(
+                keys.iter().any(|key| key == "app.installation.id"),
+                expected,
+                "{keys:?}"
+            );
+            assert_eq!(id_file.exists(), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn log_prints_the_payload_and_sends_nothing() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let id_file = home.path().join("state").join("installation-id");
+        let double = Counting::default();
+        let packages = vec![package("pkg:oci/a"), package("pkg:oci/b")];
+
+        let (slot, probes) = probing_slot(armed_log(), id_file.clone());
+        slot.finish_with(outcome(), packages.clone(), double.clone()).await;
+
+        assert_eq!(probes.load(Ordering::SeqCst), 1, "the resource is probed once");
+        assert_eq!(double.calls(), 0, "log mode sends nothing");
+        assert!(!id_file.exists(), "log mode creates no installation id");
+        assert_eq!(home.path().read_dir().expect("read dir").count(), 0);
+
+        let expected = payload::build(&ResourceInputs::default(), None, &outcome(), &packages);
+        assert_eq!(*double.printed.lock().expect("printed"), [expected.to_json_line()]);
+        let line: serde_json::Value =
+            serde_json::from_str(&expected.to_json_line()).expect("the printed line is one JSON document");
+        assert_eq!(
+            line["records"].as_array().map(Vec::len),
+            Some(expected.to_wire().batch_data().len()),
+            "the line carries the records the wire would"
+        );
+        assert!(line["resource"].get("app.installation.id").is_none());
+    }
+
+    #[tokio::test]
+    async fn log_in_ci_prints_without_an_installation_id() {
+        let ci = crate::ci::CiEnvironment {
+            provider: Some(crate::ci::CiProvider::Other),
+            ..crate::ci::CiEnvironment::default()
+        };
+        let inputs = ResourceInputs {
+            ci,
+            ..ResourceInputs::default()
+        };
+        let home = tempfile::tempdir().expect("tempdir");
+        let double = Counting::default();
+
+        Slot::new(
+            armed_log(),
+            move || inputs,
+            home.path().join("id"),
+            ExtraRoots::default(),
+        )
+        .finish_with(outcome(), Vec::new(), double.clone())
+        .await;
+
+        let printed = double.printed.lock().expect("printed").clone();
+        assert_eq!(printed.len(), 1);
+        assert!(!printed[0].contains("app.installation.id"), "{}", printed[0]);
+        assert!(!home.path().join("id").exists());
+    }
+
+    #[test]
+    fn a_log_probe_that_never_returns_is_cut_at_the_default_timeout() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let (release, hold) = std::sync::mpsc::channel::<()>();
+        let slot = Slot::new(
+            armed_log(),
+            move || {
+                let _ = hold.recv();
+                ResourceInputs::default()
+            },
+            home.path().join("id"),
+            ExtraRoots::default(),
+        );
+        let double = Counting::default();
+
+        let (took, logged) = finish_on_own_thread(slot, double.clone(), Duration::from_secs(5));
+
+        assert!(took >= destination::DEFAULT_TIMEOUT, "finish returned early: {took:?}");
+        assert!(
+            took < destination::DEFAULT_TIMEOUT + Duration::from_millis(1500),
+            "finish took {took:?}"
+        );
+        assert!(
+            !logged.contains("export failed"),
+            "a stderr run is silent after its deadline: {logged}"
+        );
+        assert!(double.printed.lock().expect("printed").is_empty(), "nothing is printed");
+        assert_eq!(double.calls(), 0);
+        drop(release);
+    }
+
+    /// A print that blocks the way a full stderr pipe does, holding the lock a log line would need.
+    struct BlocksItsPrint;
+
+    impl Transport for BlocksItsPrint {
+        #[expect(clippy::disallowed_methods, reason = "the blocked stderr is the defect under test")]
+        fn print(&self, _line: &str) -> io::Result<()> {
+            std::thread::sleep(Duration::from_secs(3));
+            Ok(())
+        }
+
+        async fn send(&self, _destination: &Destination, _wire: &WireRecords) -> Result<(), Failure> {
+            Ok(())
+        }
+    }
+
+    /// The diagnostic after a missed deadline goes through the CLI's logger, which writes to
+    /// stderr under the lock a blocked print still holds: a stderr run must emit none.
+    #[test]
+    fn a_blocked_stderr_ends_a_log_run_at_the_deadline_without_a_log_line() {
+        let home = tempfile::tempdir().expect("tempdir");
+
+        let (took, logged) = finish_on_own_thread(
+            slot(armed_log(), home.path().join("id")),
+            BlocksItsPrint,
+            Duration::from_secs(5),
+        );
+
+        assert!(took >= destination::DEFAULT_TIMEOUT, "finish returned early: {took:?}");
+        assert!(
+            took < destination::DEFAULT_TIMEOUT + Duration::from_millis(1500),
+            "finish took {took:?}"
+        );
+        assert!(!logged.contains("export failed"), "{logged}");
+    }
+
+    #[tokio::test]
+    async fn a_failed_print_is_one_debug_line_and_nothing_printed() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let (capture, _guard) = captured();
+        let double = Counting {
+            print_fails: true,
+            ..Counting::default()
+        };
+
+        slot(armed_log(), home.path().join("id"))
+            .finish_with(outcome(), Vec::new(), double.clone())
+            .await;
+
+        let logged = lines(&capture);
+        assert_eq!(logged.matches("export failed").count(), 1, "{logged}");
+        assert!(logged.contains("export failed: write"), "{logged}");
+        assert!(double.printed.lock().expect("printed").is_empty());
+    }
+
+    #[tokio::test]
     async fn a_panicking_export_is_one_panic_line() {
         let home = tempfile::tempdir().expect("tempdir");
         let (capture, _guard) = captured();
@@ -501,6 +735,51 @@ mod tests {
         assert!(took < timeout + Duration::from_millis(1500), "finish took {took:?}");
         let logged = lines(&capture);
         assert_eq!(logged.matches("export failed").count(), 1, "{logged}");
+        assert!(logged.contains("export failed: timeout"), "{logged}");
+    }
+
+    /// A send that blocks its thread the way a platform certificate verifier waiting on an
+    /// unreachable revocation endpoint does: no await point, so no abort can reach it.
+    struct BlocksItsThread;
+
+    impl Transport for BlocksItsThread {
+        #[expect(clippy::disallowed_methods, reason = "the blocked worker is the defect under test")]
+        async fn send(&self, _destination: &Destination, _wire: &WireRecords) -> Result<(), Failure> {
+            std::thread::sleep(Duration::from_secs(3));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_send_that_blocks_its_thread_cannot_hold_the_runtime_drop_past_the_deadline() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let timeout = Duration::from_millis(300);
+        let id_file = home.path().join("id");
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            // Built by hand like `#[tokio::main]`: dropping it joins the workers.
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .expect("runtime");
+            let (capture, _guard) = captured();
+            let decision = armed(Some(destination("http://127.0.0.1:1/v1/logs", timeout)));
+            let started = Instant::now();
+            runtime.block_on(slot(decision, id_file).finish_with(outcome(), Vec::new(), BlocksItsThread));
+            drop(runtime);
+            let _ = done.send((started.elapsed(), lines(&capture)));
+        });
+
+        let (took, logged) = result
+            .recv_timeout(Duration::from_secs(10))
+            .expect("finish did not return");
+
+        assert!(took >= timeout, "finish returned before the deadline: {took:?}");
+        assert!(
+            took < timeout + Duration::from_millis(1500),
+            "finish and the drop took {took:?}"
+        );
         assert!(logged.contains("export failed: timeout"), "{logged}");
     }
 

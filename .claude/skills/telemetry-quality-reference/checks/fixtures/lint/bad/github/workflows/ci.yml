@@ -1,0 +1,7 @@
+name: ci
+on: [push]
+jobs:
+  vocabulary:
+    runs-on: ubuntu-latest
+    steps:
+      - run: weaver registry live-check -r registry --otlp-http-port 4318

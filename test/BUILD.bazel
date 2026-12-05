@@ -363,6 +363,15 @@ acceptance_suite(
         # `src/otelcol.py` takes the pinned collector from the same toolchain lookup.
         "tests/test_telemetry_collector.py": _PROJECT_TOOLCHAIN,
         "tests/test_telemetry_contract.py": ["//website:src/content/docs/reference/telemetry.md"],
+        # The pages the module takes its fences from, through `src/doc_fences.py`, the collector-send
+        # script it reads, and the pinned collector `src/otelcol.py` looks up in the project toolchain.
+        "tests/test_telemetry_docs.py": [
+            "//website:src/content/docs/guides/telemetry-analyze.mdx",
+            "//website:src/content/docs/guides/telemetry-ci-join.mdx",
+            "//website:src/content/docs/guides/telemetry-collector.mdx",
+            "//website:src/content/docs/guides/telemetry.mdx",
+            "//test/doc_scripts:doc_script_sources",
+        ] + _PROJECT_TOOLCHAIN,
         # `src/toolchain_fixtures.py` runs the previous-release `ocx` from `ocx.toml`, so every
         # module importing it reads the project toolchain.
         "tests/test_clean.py": _PROJECT_TOOLCHAIN,

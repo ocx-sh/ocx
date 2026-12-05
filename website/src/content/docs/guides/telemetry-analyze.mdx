@@ -1,0 +1,233 @@
+---
+title: "Analyze usage records"
+description: "Query the usage records a collector wrote with DuckDB: most used commands, failures by cause, duration percentiles, and per-package statistics you can publish without private names."
+---
+{/* doc_type: how-to */}
+{/* doc_tier: integration */}
+
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
+
+Turn the records a collector wrote into answers. Which commands run most, how often and why they fail, how long they take, and the same for packages. The input is the `otel-out/records.jsonl` file of the [collector guide][telemetry-collector-first], and the queries run in [DuckDB][duckdb].
+
+## Read the counts correctly {#analyze-meaning}
+
+A count is a number of events from the installations that opted in, never a number of users. Label every figure "opted-in cohort".
+
+- Count CI by run id and attempt, and installations by installation id. One host with several `OCX_HOME` directories counts several times. The [join guide][telemetry-ci-join] shows the CI keys.
+- A record counts a package operation. An install that fetches a package and its two dependencies writes three package records.
+- `ocx exec` sends nothing, and neither does an auto-install it triggers, so usage is understated.
+- Filter on `sh.ocx.schema.version`, as the views below do, so a later schema never mixes into an earlier count.
+
+## Load the records {#analyze-load}
+
+The queries read one view over the file. Save this block as `views.sql`. It was run with DuckDB 2.0.1, as of 2026-12.
+
+```sql title="views.sql"
+CREATE TYPE kv AS STRUCT(
+  key VARCHAR,
+  value STRUCT(stringValue VARCHAR, intValue VARCHAR, boolValue BOOLEAN, doubleValue DOUBLE)
+);
+CREATE MACRO attr(kvs, k) AS list_filter(kvs, lambda x: x.key = k)[1].value;
+CREATE MACRO str(kvs, k) AS attr(kvs, k).stringValue;
+CREATE MACRO num(kvs, k) AS TRY_CAST(attr(kvs, k).intValue AS BIGINT);
+CREATE VIEW records AS
+SELECT r.resource.attributes AS res, rec.eventName AS event, rec.attributes AS attrs
+FROM (
+  SELECT r, unnest(r.scopeLogs[1].logRecords) AS rec
+  FROM (
+    SELECT unnest(resourceLogs) AS r
+    FROM read_json(
+      'otel-out/records.jsonl', format = 'newline_delimited',
+      columns = {resourceLogs: 'STRUCT(resource STRUCT(attributes kv[]), scopeLogs STRUCT(logRecords STRUCT(eventName VARCHAR, attributes kv[])[])[])[]'}
+    )
+  )
+)
+WHERE num(r.resource.attributes, 'sh.ocx.schema.version') = 1;
+```
+
+The view has one row per record. `res` holds the resource attributes, `event` the event name and `attrs` the record attributes, and the macros read one attribute by key.
+
+Run a query by feeding the views and the query to the DuckDB command line.
+
+<ShellSession>
+
+```sh
+cat views.sql top-commands.sql | duckdb
+```
+
+</ShellSession>
+
+## Most used commands {#analyze-commands}
+
+Every armed command sends one command record, so counting them ranks the commands.
+
+```sql title="top-commands.sql"
+SELECT str(attrs, 'sh.ocx.command.name') AS command, count(*) AS runs
+FROM records
+WHERE event = 'sh.ocx.command'
+GROUP BY command
+ORDER BY runs DESC, command
+LIMIT 10;
+```
+
+The command name is an open set, so a new release can add rows.
+
+## Failures by exit code and error type {#analyze-failures}
+
+A command that returned an error carries `error.type`, the slug of the cause. The exit code is the bounded class, so group by it and read the slug as the detail. The [exit codes][exit-codes] page lists the slugs.
+
+```sql title="failure-rate.sql"
+WITH commands AS (
+  SELECT num(attrs, 'process.exit.code') AS exit_code, str(attrs, 'error.type') AS error_type
+  FROM records
+  WHERE event = 'sh.ocx.command'
+)
+SELECT
+  exit_code,
+  error_type,
+  count(*) AS failures,
+  round(100.0 * count(*) / (SELECT count(*) FROM commands), 1) AS percent_of_commands
+FROM commands
+WHERE exit_code <> 0
+GROUP BY exit_code, error_type
+ORDER BY failures DESC, exit_code, error_type;
+```
+
+A non-zero exit code returned as a normal result has no `error.type`, so its row shows an empty detail. A bare `package test` returns the exit code of the tested command, which is why the code is a class and not a cause.
+
+## Duration percentiles {#analyze-duration}
+
+The duration is in seconds, from entry into the command until its outcome is known. Each record is one sample, so the quantiles are exact and not estimated from buckets.
+
+```sql title="duration-percentiles.sql"
+SELECT
+  str(attrs, 'sh.ocx.command.name') AS command,
+  count(*) AS samples,
+  round(quantile_cont(attr(attrs, 'sh.ocx.command.duration').doubleValue, 0.5), 3) AS p50_seconds,
+  round(quantile_cont(attr(attrs, 'sh.ocx.command.duration').doubleValue, 0.95), 3) AS p95_seconds,
+  round(max(attr(attrs, 'sh.ocx.command.duration').doubleValue), 3) AS max_seconds
+FROM records
+WHERE event = 'sh.ocx.command'
+GROUP BY command
+HAVING count(*) >= 10
+ORDER BY p95_seconds DESC, command;
+```
+
+A command with fewer than ten samples is dropped, because a 95th percentile over so few records is noise. A fetch dominates the duration of an install, so compare commands of the same kind.
+
+## Most used packages {#analyze-packages-used}
+
+A package record carries the repository, such as `ocx.sh/astral-sh/uv`, without a digest, tag or platform. Group on it, and one package is one row across all its releases.
+
+Three counts answer three questions. All records count events, `role = 'root'` records count requests, and `store_hit = false` records count fetches, the times a layer came from the registry.
+
+```sql title="top-packages.sql"
+SELECT
+  str(attrs, 'sh.ocx.package.repository_url') AS package,
+  count(*) AS events,
+  count(*) FILTER (WHERE str(attrs, 'sh.ocx.package.role') = 'root') AS requests,
+  count(*) FILTER (WHERE attr(attrs, 'sh.ocx.package.store_hit').boolValue = false) AS fetches
+FROM records
+WHERE event = 'sh.ocx.package'
+  AND str(attrs, 'sh.ocx.package.outcome') = 'success'
+  AND str(attrs, 'sh.ocx.package.action') <> 'removed'
+GROUP BY package
+ORDER BY requests DESC, events DESC, package;
+```
+
+A dependency has events and no requests when nobody asked for it directly. Records whose action is `removed` are left out, so an uninstall counts as neither a use nor a request. The query counts successful operations, and the failed ones are next.
+
+## Most failing packages {#analyze-packages-failing}
+
+A package fails when its setup failed after the registry confirmed it, and then it has a record with `outcome` set to `failure` and an `error.type`. The failure rate is the failures over the root records of the package whose action is not `removed`.
+
+```sql title="failing-packages.sql"
+SELECT
+  str(attrs, 'sh.ocx.package.repository_url') AS package,
+  count(*) AS root_records,
+  count(*) FILTER (WHERE str(attrs, 'sh.ocx.package.outcome') = 'failure') AS failures,
+  round(100.0 * count(*) FILTER (WHERE str(attrs, 'sh.ocx.package.outcome') = 'failure') / count(*), 1) AS failure_percent,
+  string_agg(DISTINCT str(attrs, 'error.type'), ', ') AS error_types
+FROM records
+WHERE event = 'sh.ocx.package'
+  AND str(attrs, 'sh.ocx.package.role') = 'root'
+  AND str(attrs, 'sh.ocx.package.action') <> 'removed'
+GROUP BY package
+HAVING failures > 0
+ORDER BY failures DESC, package;
+```
+
+The filter on `role = 'root'` counts the packages that were asked for. A package that fails because its dependency failed gives a record for each. The dependency shows up only through the roots that depend on it.
+
+To find a dependency that fails across many roots, drop the `role` filter. The dependency then has a row of its own, and the denominator counts every record of it, root or dependency.
+
+A failure before the registry confirmed the name has no package record, because it is a fact of the command. Count it on the command records of the previous section, and never add the two counts together.
+
+## Publish without private names {#analyze-packages-publish}
+
+The registry host and repository path of every package are sent in plain text, private ones included. Publish a table only for packages you chose to name, and sum the rest into one row.
+
+Keep the repositories you may name in `public-namespaces.csv`, one `repository_url` per line.
+
+```csv title="public-namespaces.csv"
+repository_url
+ocx.sh/astral-sh/uv
+ocx.sh/ripgrep/ripgrep
+```
+
+The query joins root records to that list, and a removal is not a request, as in the top packages query. A listed package keeps its name, every other one becomes `_private`, and a row is shown only when at least five distinct sources sent it.
+
+```sql title="publish-packages.sql"
+WITH requests AS (
+  SELECT
+    str(attrs, 'sh.ocx.package.repository_url') AS repository,
+    coalesce(
+      str(res, 'app.installation.id'),
+      CASE WHEN str(res, 'cicd.pipeline.run.id') IS NOT NULL THEN concat_ws(
+        '/', str(res, 'sh.ocx.ci.provider'), str(res, 'vcs.repository.url.full'), str(res, 'cicd.pipeline.run.id')
+      ) END
+    ) AS source
+  FROM records
+  WHERE event = 'sh.ocx.package'
+    AND str(attrs, 'sh.ocx.package.role') = 'root'
+    AND str(attrs, 'sh.ocx.package.outcome') = 'success'
+    AND str(attrs, 'sh.ocx.package.action') <> 'removed'
+),
+named AS (
+  SELECT coalesce(allowed.repository_url, '_private') AS package, requests.source
+  FROM requests
+  LEFT JOIN read_csv('public-namespaces.csv') AS allowed ON allowed.repository_url = requests.repository
+)
+SELECT package, count(*) AS requests, count(DISTINCT source) AS sources
+FROM named
+GROUP BY package
+HAVING count(DISTINCT source) >= 5
+ORDER BY requests DESC, package;
+```
+
+A source is an installation, or a pipeline run in CI where no installation id is sent. A run is identified by provider, repository and run id, because a run id is unique only within one repository. The repository part exists when you supply `vcs.repository.url.full`. A record with neither counts for no source, so it never helps a row reach the floor. The floor applies after the `_private` sum, so the sum is shown only when it too has five sources.
+
+[Homebrew's published analytics][homebrew-analytics] and the [Go telemetry design][go-telemetry] publish aggregate counts under the same floor-and-allow-list idea.
+
+## Limits {#analyze-limits}
+
+- A package pulled by `ocx exec` or a launcher sends nothing, so it is missing from every table.
+- A package whose setup failed has a record only when the command reached it after resolve.
+- A rolling tag and a digest of the same repository count under one package.
+- A table of events is not a table of users. Report it with its cohort.
+
+## Next {#analyze-next}
+
+Join the records of one pipeline run, or one command to its packages, in the [join guide][telemetry-ci-join-query]. The [fields reference][telemetry-fields] lists every key a query can read.
+
+{/* external */}
+[duckdb]: https://duckdb.org/
+[homebrew-analytics]: https://formulae.brew.sh/analytics/
+[go-telemetry]: https://go.dev/doc/telemetry
+
+{/* internal */}
+[telemetry-collector-first]: ./telemetry-collector.mdx#collector-first
+[telemetry-ci-join]: ./telemetry-ci-join.mdx#join-keys
+[telemetry-ci-join-query]: ./telemetry-ci-join.mdx#join-query
+[telemetry-fields]: ../reference/telemetry.md#fields
+[exit-codes]: ../reference/exit-codes.md

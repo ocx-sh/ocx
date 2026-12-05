@@ -55,6 +55,8 @@ Any `.claude/rules/` change reflects here in same commit:
 | Writing a flag into `.bazelrc`, a workflow or an rc file | [bazel-quality.md](./rules/bazel-quality.md) § BZL-FLAG-11 — prove it on the pinned binary's **two** help surfaces first; empty output is not a pass |
 | Bazel cache, credentials, `.bazelignore`, the module lockfile | [bazel-quality.md](./rules/bazel-quality.md) (shareable), [subsystem-taskfiles.md](./rules/subsystem-taskfiles.md) (`task` is the only entry point), [subsystem-ci.md](./rules/subsystem-ci.md) (which lane may write) |
 | Source comments and doc comments (length caps, guards, record pointers, process IDs, rendered help/schema text) | [code-docs.md](./rules/code-docs.md), skill `code-docs-cleanup` |
+| Instrumentation, usage telemetry, trace and run identity across processes and CI, Collector configs, build-tool traces | [telemetry-quality.md](./rules/telemetry-quality.md), skills `telemetry-review`, `telemetry-instrument`, `telemetry-correlate` |
+| Dashboards, alert and recording rules, SLOs, queries over exported telemetry | [telemetry-dashboards.md](./rules/telemetry-dashboards.md), skill `telemetry-analyze` |
 | Hex mode state (discussion artifacts, `/hex-finalize` backup refs, re-anchor after compaction) | [hex-state.md](./rules/hex-state.md) (global), skills `hex-discuss`, `hex-finalize` |
 
 ## By language
@@ -116,6 +118,8 @@ Mirrors `AGENTS.md` subsystem table. Catalog = single source of truth; `AGENTS.m
 | `**/vite.config.*`, `**/astro.config.*` | [quality-vite.md](./rules/quality-vite.md) |
 | `**/*.sh`, `**/*.bash` | [quality-bash.md](./rules/quality-bash.md), [shell-quality.md](./rules/shell-quality.md) (which also loads on workflow, action and taskfile YAML) — the one git hook this repository writes lives at `scripts/pre-push.sh` and is *copied* under the name git insists on, so the source keeps its suffix and stays linted |
 | `**/*.ps1`, `**/*.psm1` | [powershell-quality.md](./rules/powershell-quality.md) |
+| Files named for telemetry (`**/*telemetry*`, `**/*otel*`, `**/*otlp*`, `**/observability*`, `**/analytics/**`), CI workflow and action YAML, `.gitlab-ci.yml`, `**/.bazelrc`, Collector configs | [telemetry-quality.md](./rules/telemetry-quality.md) |
+| `**/dashboards/**/*.json`, `**/*dashboard*.py`, `**/*.rules.yml`, `**/alerting/**`, `**/*.sloth.yml`, `**/telemetry*/queries/**/*.sql`, `**/*.promql`, `**/*.logql`, `**/*.traceql`, `**/pint.hcl` | [telemetry-dashboards.md](./rules/telemetry-dashboards.md) |
 | `**/BUILD.bazel`, `**/BUILD`, `**/*.bzl`, `**/*.star`, `**/*.scl`, `**/MODULE.bazel`, `**/MODULE.bazel.lock`, `**/REPO.bazel`, `**/WORKSPACE`, `**/WORKSPACE.bazel`, `**/WORKSPACE.bzlmod`, `**/.bazelrc`, `**/*.bazelrc`, `**/.bazelrc.*`, `**/.bazelversion`, `**/.bazelignore` | [bazel-quality.md](./rules/bazel-quality.md) |
 | Source files (`**/*.rs`, `**/*.py`, `**/*.ts`, `**/*.go`, … — the rule's `paths:` list) | [code-docs.md](./rules/code-docs.md) |
 | `.github/workflows/**`, `.github/actions/**`, `renovate.json` | [subsystem-ci.md](./rules/subsystem-ci.md), [quality-security.md](./rules/quality-security.md) |
@@ -155,6 +159,8 @@ Exempt from overlap detection (intended broad coupling):
 | `code-docs.md` + `shell-quality.md` | `**/*.sh`, `**/*.bash`, `**/*.zsh` |
 | `code-docs.md` + `powershell-quality.md` | `**/*.ps1`, `**/*.psm1` |
 | `shell-quality.md` + `subsystem-taskfiles.md` | `**/taskfile.yml` |
+| `bazel-quality.md` + `telemetry-quality.md` | `**/.bazelrc` |
+| `shell-quality.md` + `telemetry-quality.md` | `**/.github/workflows/*.yml`, `**/.github/workflows/*.yaml`, `**/action.yml`, `**/action.yaml`, `**/.gitlab-ci.yml` |
 | `code-docs.md` + `typescript-quality.md` | `**/*.ts`, `**/*.tsx`, `**/*.mts`, `**/*.cts` |
 
 ## Skills by task topic
@@ -191,4 +197,6 @@ Exempt from overlap detection (intended broad coupling):
 | Code that writes shell code for several shells, or edits their rc files | `shell-integration` |
 | Porting a shell script to a bash 3.2 or POSIX sh matrix | `shell-port` |
 | A shell script, CI step or PowerShell installer that is already failing | `shell-diagnose` |
+| Reviewing, adding or correlating usage telemetry and CI trace identity | `telemetry-review`, `telemetry-instrument`, `telemetry-correlate` |
+| Querying exported telemetry, dashboards and alerts as code | `telemetry-analyze` |
 | Suggest next slash command from current state | `next` |

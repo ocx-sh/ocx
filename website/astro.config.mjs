@@ -103,6 +103,7 @@ export default defineConfig({
           group('Troubleshooting', true, [
             page('Shell problems', '/troubleshooting/shell/'),
             page('Platform problems', '/troubleshooting/platforms/'),
+            page('Telemetry problems', '/troubleshooting/telemetry/'),
           ]),
         ]),
         group('Publish and integrate', false, [
@@ -135,6 +136,9 @@ export default defineConfig({
             page('Authenticate to GHCR and ECR', '/integration/registry-auth-recipes/'),
             page('Proxy and corporate CA', '/integration/proxy-and-ca/'),
             page('Send usage telemetry', '/guides/telemetry/'),
+            page('Receive usage records in a collector', '/guides/telemetry-collector/'),
+            page('Join usage records across a pipeline run', '/guides/telemetry-ci-join/'),
+            page('Analyze usage records', '/guides/telemetry-analyze/'),
             page('Docker', '/integration/docker/'),
             page('Use OCX with Bazel', '/integration/bazel/'),
             page('Use OCX in an editor', '/integration/editors/'),
@@ -167,6 +171,7 @@ export default defineConfig({
             page('Patches', '/explanation/patches/'),
             page('Integrations', '/explanation/integrations/'),
             page('Execution records', '/explanation/execution-records/'),
+            page('Usage telemetry privacy', '/explanation/telemetry-privacy/'),
             page('Records and SBOMs', '/explanation/records-and-sbom/'),
             page('Launcher frames in records', '/explanation/records-launcher-frames/'),
             page('Signing', '/explanation/signing/'),
@@ -202,6 +207,7 @@ export default defineConfig({
             page('Execution records', '/reference/execution-records/'),
             page('Vendor manifest', '/reference/vendor-manifest/'),
             page('Usage telemetry', '/reference/telemetry/'),
+            page('Telemetry settings', '/reference/telemetry-settings/'),
             page('Script host API', '/reference/script-host-api/'),
             page('Platforms', '/reference/platforms/'),
             page('Machine interface', '/reference/machine-interface/'),

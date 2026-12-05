@@ -1,0 +1,2 @@
+[dependencies]
+opentelemetry-otlp = "0.3"

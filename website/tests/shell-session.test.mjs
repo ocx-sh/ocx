@@ -18,8 +18,8 @@ const DOCS = join(HERE, '..', 'src', 'content', 'docs');
 const GENERATOR = join(HERE, '..', '..', 'crates', 'ocx_schema', 'src', 'docs');
 
 // Reader floors, just under the real counts: a scan that silently loses pages or sessions must fail.
-const MIN_PAGES = 97;
-const MIN_SESSIONS = 230;
+const MIN_PAGES = 109;
+const MIN_SESSIONS = 263;
 
 const SHELLS = new Set(['sh', 'shell', 'bash', 'zsh', 'console', 'powershell', 'pwsh', 'fish', 'nu', 'nushell', 'elvish', 'bat', 'cmd']);
 const IGNORED_GENERATED = ['changelog.md', 'reference/dependencies.md'];

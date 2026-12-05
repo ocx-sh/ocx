@@ -1,0 +1,114 @@
+{
+  "source": {
+    "project": "open-telemetry/opentelemetry-collector-contrib",
+    "tag": "v0.166.0",
+    "fetched": "2026-12-04",
+    "files": [
+      "https://raw.githubusercontent.com/open-telemetry/opentelemetry-collector-contrib/v0.166.0/receiver/githubreceiver/testdata/workflow-run-expected.yaml",
+      "https://raw.githubusercontent.com/open-telemetry/opentelemetry-collector-contrib/v0.166.0/receiver/githubreceiver/testdata/workflow-run-completed.json",
+      "https://raw.githubusercontent.com/open-telemetry/opentelemetry-collector-contrib/v0.166.0/receiver/githubreceiver/testdata/workflow-job-expected.yaml",
+      "https://raw.githubusercontent.com/open-telemetry/opentelemetry-collector-contrib/v0.166.0/receiver/githubreceiver/testdata/workflow-job-completed.json",
+      "https://raw.githubusercontent.com/open-telemetry/opentelemetry-collector-contrib/v0.166.0/receiver/githubreceiver/trace_event_handling.go"
+    ],
+    "note": "receiver_vectors are the ids the receiver's own golden files hold, read by the author on the fetch date and never computed by derive_ids.py. The receiver's unit tests assert properties only, so the golden files are the vector source. Re-fetch when the pinned contrib version moves."
+  },
+  "receiver_vectors": [
+    {
+      "name": "run 14460881260 attempt 13, trace and root span",
+      "from": "workflow-run-expected.yaml",
+      "ci_run_id": 14460881260,
+      "attempt": 13,
+      "trace_id": "731ec8a47fd7450f753a812a4a8aa5a0",
+      "root_span_id": "aba151af7cfbcf0f"
+    },
+    {
+      "name": "run 14460881260 attempt 12, the link target of attempt 13",
+      "from": "workflow-run-expected.yaml (links[0].traceId, no span id)",
+      "ci_run_id": 14460881260,
+      "attempt": 12,
+      "trace_id": "3ab150c94bf95169f4958bc860bddc3b"
+    },
+    {
+      "name": "check run 40685651258, job, queue and step spans",
+      "from": "workflow-job-expected.yaml",
+      "ci_check_run_id": 40685651258,
+      "job_span_id": "2b09b38c69b64a9c",
+      "queue_span_id": "79ff76cc79430e14",
+      "step_span_ids": {
+        "Set up job": "d592338e114eb265",
+        "Make test-all": "1d8f21b62c1aa854"
+      }
+    }
+  ],
+  "project_vectors": [
+    {
+      "name": "TEL-CI-02 example, run 9876543210 attempt 1",
+      "from": "sha256sum shell run, 2026-12-04; the formula is the receiver's",
+      "ci_run_id": 9876543210,
+      "attempt": 1,
+      "trace_id": "416fc0ce6d61cb128b288e983f594864",
+      "root_span_id": "00e6b232dd4f2fd7"
+    },
+    {
+      "name": "TEL-CI-13 CircleCI seed",
+      "from": "sha256sum shell run, 2026-12-04; a project formula, no receiver to join",
+      "provider": "circleci",
+      "args": ["5034460f-c7c4-4c43-9457-de07e2029e7b"],
+      "trace_id": "542b311fe5ae0c5ac7a4c6ef7e81a1ae"
+    },
+    {
+      "name": "TEL-CI-13 Azure seed",
+      "from": "sha256sum shell run, 2026-12-04; a project formula, no receiver to join",
+      "provider": "azure",
+      "args": ["https://dev.azure.com/example/", "4711"],
+      "trace_id": "748fa43a5ff524d7c497c6b404e73fc7"
+    },
+    {
+      "name": "TEL-CI-15 batch run job-4711 attempt 1",
+      "from": "sha256sum shell run, 2026-12-04; a project proposal, no receiver to join",
+      "provider": "batch",
+      "args": ["job-4711", "1"],
+      "trace_id": "98c37403acffc7377ee428edc9d9a254"
+    },
+    {
+      "name": "TEL-CI-15 batch run job-4711 attempt 2, the link source",
+      "from": "sha256sum shell run, 2026-12-04; a project proposal, no receiver to join",
+      "provider": "batch",
+      "args": ["job-4711", "2"],
+      "trace_id": "971c74bb428b9e0d86a9c55107e56ca7"
+    }
+  ],
+  "script_cases": [
+    {
+      "name": "job span parent, CI check run id passed in",
+      "env": {
+        "GITHUB_RUN_ID": "14460881260",
+        "GITHUB_RUN_ATTEMPT": "13",
+        "GITHUB_JOB": "test",
+        "CI_JOB_CHECK_RUN_ID": "40685651258",
+        "OTEL_EXPORTER_OTLP_HEADERS": "authorization=CANARY"
+      },
+      "expect_traceparent": "00-731ec8a47fd7450f753a812a4a8aa5a0-2b09b38c69b64a9c-03",
+      "expect_resource": ["cicd.pipeline.run.id=14460881260", "cicd.pipeline.task.run.id=40685651258", ".ci.run.attempt=13"]
+    },
+    {
+      "name": "root span parent, no CI check run id",
+      "env": {
+        "GITHUB_RUN_ID": "14460881260",
+        "GITHUB_RUN_ATTEMPT": "13",
+        "GITHUB_JOB": "test"
+      },
+      "expect_traceparent": "00-731ec8a47fd7450f753a812a4a8aa5a0-aba151af7cfbcf0f-03",
+      "expect_resource": ["cicd.pipeline.run.id=14460881260", ".ci.run.attempt=13"]
+    },
+    {
+      "name": "non-numeric CI run id writes nothing and exits 0",
+      "env": {
+        "GITHUB_RUN_ID": "abc",
+        "GITHUB_RUN_ATTEMPT": "1"
+      },
+      "expect_traceparent": null,
+      "expect_resource": []
+    }
+  ]
+}

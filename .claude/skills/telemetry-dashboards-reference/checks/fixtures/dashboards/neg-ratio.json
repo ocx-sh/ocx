@@ -1,0 +1,246 @@
+{
+  "uid": "fixture-ratio",
+  "title": "fixture-neg-ratio",
+  "schemaVersion": 41,
+  "templating": {
+    "list": [
+      {
+        "type": "datasource",
+        "name": "ds",
+        "label": "Data source",
+        "query": "prometheus"
+      },
+      {
+        "type": "query",
+        "name": "env",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds}"
+        },
+        "query": {
+          "query": "label_values(x_count, env)"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Ratio bytes",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(node_free)/sum(node_total)",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "description": "Q?"
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Ratio bare",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "cache_hits_total / cache_requests_total",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "description": "Q?"
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Ratio reqps",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(err_total[$__rate_interval])) / sum(rate(req_total[$__rate_interval]))",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "description": "Q?"
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Unit by override",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(a_total[$__rate_interval]))",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "x"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          }
+        ]
+      },
+      "description": "Q?"
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Hundred first ok",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * sum(rate(a_total[$__rate_interval])) / sum(rate(b_total[$__rate_interval]))",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "description": "Q?"
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Hundred wrapped ok",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * (sum(rate(a_total[$__rate_interval])) / sum(rate(b_total[$__rate_interval])))",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "description": "Q?"
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Mean ok",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(x_sum[$__rate_interval])) / sum(rate(x_count[$__rate_interval]))",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "description": "Q?"
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Recorded ok",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, job:x_bucket:rate5m)",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "description": "Q?"
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Path matcher ok",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(x_total{path=~\"/a/b\"}[$__rate_interval]))",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "description": "Q?"
+    }
+  ]
+}

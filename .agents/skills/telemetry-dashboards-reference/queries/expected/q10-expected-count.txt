@@ -1,0 +1,5 @@
+-- duckdb 1.5.6
+runs,expected,received,missing,missing_pct,runs_short,runs_over
+24,282,265,17,6.03,12,0
+span_rows,distinct_spans,duplicate_rows
+761,741,20

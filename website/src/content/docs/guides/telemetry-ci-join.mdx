@@ -1,0 +1,204 @@
+---
+title: "Join usage records across a pipeline run"
+description: "Group OCX usage records by CI run, attempt and job, join a command to its packages, and join usage records to execution records."
+---
+{/* doc_type: how-to */}
+{/* doc_tier: integration */}
+
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
+
+Join the usage records of one CI pipeline run, keep a rerun apart from its first attempt, and join a command to its packages. OCX never reads or writes `TRACEPARENT` and writes no trace ids, so every join goes through attributes.
+
+The queries run in [DuckDB][duckdb] over the file a collector wrote, as the [collector guide][telemetry-collector-first] shows. Any backend that stores the same attributes joins the same way.
+
+## The join keys {#join-keys}
+
+Each key sits on the resource of a request, so every record of one command carries the same values. The [fields reference][telemetry-fields-resource] lists the presence rule of each.
+
+| Key | Identifies | Supplied by |
+|---|---|---|
+| `sh.ocx.ci.provider` | the CI system | OCX, from the environment |
+| `cicd.pipeline.run.id` | one pipeline run | OCX on GitHub and GitLab, you elsewhere |
+| `sh.ocx.ci.run.attempt` | one attempt of a GitHub run | OCX, from `GITHUB_RUN_ATTEMPT` |
+| `sh.ocx.ci.job.attempt` | one attempt of a GitLab job | OCX, from `CI_JOB_RETRY_COUNT` |
+| `cicd.pipeline.task.name` | a job: the job id (the workflow key) on GitHub, the job name on GitLab | OCX on GitHub and GitLab, you elsewhere |
+| `cicd.pipeline.task.run.id` | one execution of a job | OCX on GitLab, you on GitHub |
+| `service.instance.id` | one OCX process, the invocation id | OCX, random per process |
+
+The invocation id joins a command record to its package records. It is never derived from the installation id, the host or the process id.
+
+## GitHub Actions {#join-github}
+
+OCX reads the run id, the attempt and the job id from the environment. The job id is the key of the job in the workflow, not its display name. GitHub has no environment variable for one execution of a job, so a first step passes that id through [`OTEL_RESOURCE_ATTRIBUTES`][env-otel-resource-attributes].
+
+```yaml title="workflow-env.yaml"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      OCX_TELEMETRY: "1"
+      OTEL_EXPORTER_OTLP_ENDPOINT: https://collector.example:4318
+    steps:
+      - name: Name the job for telemetry
+        run: >-
+          echo "OTEL_RESOURCE_ATTRIBUTES=cicd.pipeline.task.run.id=${{ job.check_run_id }},vcs.repository.url.full=${{ github.server_url }}/${{ github.repository }}" >> "$GITHUB_ENV"
+```
+
+The `job` context exists only in step-level expressions, so a job-level or workflow-level `env:` cannot hold `job.check_run_id`. The first step writes the pair to `$GITHUB_ENV`, and every later step of the job inherits it.
+
+The task run id is the check run id, which every job of a matrix has of its own. `job.check_run_id` is not available on GitHub Enterprise Server, as of 2026-12.
+
+The run id is unique per repository only, so the `vcs.repository.url.full` pair adds the repository. A key of your choosing works the same way, such as a `matrix.os` value to name a leg.
+
+A collector that authenticates senders needs a token. Under this setup the route is `OTEL_EXPORTER_OTLP_HEADERS`, set from a secret and treated as a credential, as the [destination table][telemetry-destination] describes. The other route is a config file with a `[telemetry]` endpoint and headers, which the [fleet section][telemetry-headers] of the telemetry guide shows.
+
+## GitLab CI {#join-gitlab}
+
+OCX reads everything from the environment. The pipeline id becomes the run id, `CI_JOB_NAME` the job name and `CI_JOB_ID` the job id.
+
+The attempt is `CI_JOB_RETRY_COUNT` plus 1, counted per job, in `sh.ocx.ci.job.attempt`. GitLab reports the count from version 19.3, as of 2026-12, and a server before that sends no attempt key. A retried job gets a new job id, so `cicd.pipeline.task.run.id` separates it either way.
+
+## Other providers {#join-other}
+
+OCX tags Buildkite, CircleCI, Azure Pipelines and Jenkins with the provider only, as of 2026-12. The provider set is open, so a new value can appear without a schema change.
+
+A Jenkins controller with no configured URL is not detected as CI. Its records carry no `sh.ocx.ci.*` key.
+
+Supply the run id and the attempt through `OTEL_RESOURCE_ATTRIBUTES`, with the key names of the table above. Give `sh.ocx.ci.run.attempt` and `sh.ocx.ci.job.attempt` a plain non-negative integer. A value that does not parse is skipped.
+
+## Query one run {#join-query}
+
+The queries need a view over the records. Save the first block as `join-views.sql`. It was run with DuckDB 2.0.1, as of 2026-12.
+
+```sql title="join-views.sql"
+CREATE TYPE kv AS STRUCT(
+  key VARCHAR,
+  value STRUCT(stringValue VARCHAR, intValue VARCHAR, boolValue BOOLEAN, doubleValue DOUBLE)
+);
+CREATE MACRO attr(kvs, k) AS list_filter(kvs, lambda x: x.key = k)[1].value;
+CREATE MACRO str(kvs, k) AS attr(kvs, k).stringValue;
+CREATE MACRO num(kvs, k) AS TRY_CAST(attr(kvs, k).intValue AS BIGINT);
+CREATE VIEW records AS
+SELECT r.resource.attributes AS res, rec.eventName AS event, rec.attributes AS attrs
+FROM (
+  SELECT r, unnest(r.scopeLogs[1].logRecords) AS rec
+  FROM (
+    SELECT unnest(resourceLogs) AS r
+    FROM read_json(
+      'otel-out/records.jsonl', format = 'newline_delimited',
+      columns = {resourceLogs: 'STRUCT(resource STRUCT(attributes kv[]), scopeLogs STRUCT(logRecords STRUCT(eventName VARCHAR, attributes kv[])[])[])[]'}
+    )
+  )
+)
+WHERE num(r.resource.attributes, 'sh.ocx.schema.version') = 1;
+```
+
+A command record and every package record of that command are separate rows. The view keeps the resource, the event name and the record attributes of each.
+
+Group the command records by run, attempt and job. A rerun shares the run id and has a different attempt, so it forms its own group.
+
+```sql title="runs-by-attempt.sql"
+SELECT
+  str(res, 'sh.ocx.ci.provider') AS provider,
+  str(res, 'vcs.repository.url.full') AS repository,
+  str(res, 'cicd.pipeline.run.id') AS run_id,
+  COALESCE(num(res, 'sh.ocx.ci.run.attempt'), num(res, 'sh.ocx.ci.job.attempt')) AS attempt,
+  str(res, 'cicd.pipeline.task.name') AS job,
+  str(res, 'cicd.pipeline.task.run.id') AS job_id,
+  count(*) AS commands,
+  count(*) FILTER (WHERE str(attrs, 'error.type') IS NOT NULL) AS failures,
+  round(sum(attr(attrs, 'sh.ocx.command.duration').doubleValue), 3) AS seconds
+FROM records
+WHERE event = 'sh.ocx.command' AND str(res, 'cicd.pipeline.run.id') IS NOT NULL
+GROUP BY ALL
+ORDER BY provider, repository, run_id, attempt, job, job_id;
+```
+
+Run a query by feeding the views and the query to the DuckDB command line.
+
+<ShellSession>
+
+```sh
+cat join-views.sql runs-by-attempt.sql | duckdb
+```
+
+</ShellSession>
+
+Each row is one job of one attempt. `failures` counts the commands that returned an error, and `seconds` adds their durations.
+
+## Join a command to its packages {#join-invocation}
+
+A command and its packages share one resource, so they share one invocation id. This query lists every command with the packages it handled.
+
+```sql title="invocation-join.sql"
+SELECT
+  str(c.res, 'cicd.pipeline.run.id') AS run_id,
+  COALESCE(num(c.res, 'sh.ocx.ci.run.attempt'), num(c.res, 'sh.ocx.ci.job.attempt')) AS attempt,
+  str(c.res, 'service.instance.id') AS invocation,
+  str(c.attrs, 'sh.ocx.command.name') AS command,
+  num(c.attrs, 'process.exit.code') AS exit_code,
+  str(p.attrs, 'sh.ocx.package.repository_url') AS package,
+  str(p.attrs, 'sh.ocx.package.role') AS role,
+  str(p.attrs, 'sh.ocx.package.action') AS action,
+  attr(p.attrs, 'sh.ocx.package.store_hit').boolValue AS store_hit
+FROM records AS c
+LEFT JOIN records AS p
+  ON str(p.res, 'service.instance.id') = str(c.res, 'service.instance.id')
+  AND p.event = 'sh.ocx.package'
+WHERE c.event = 'sh.ocx.command'
+ORDER BY run_id, attempt, exit_code, role;
+```
+
+A command that failed before the registry confirmed the package name has a row with no package. The [failure records][telemetry-failure-records] section of the reference explains why.
+
+Count requests as `root` records whose action is not `removed`, because a dependency has a record of its own. A failure on a dependency gives a `dependency` row and a `root` row for the same command.
+
+## Join with execution records {#join-exec}
+
+Usage records say what a command did. [Execution records][execution-records-reference] say what a tool launch used, and `ocx exec` writes them when a [`[records]`][config-records] sink is configured. The two share no id, so the join goes through the package digest and the parent links of the [mapping table][telemetry-execution-keys].
+
+A log shipper moves the execution record files to the same backend. Any of these picks the files up:
+
+- the [OpenTelemetry Collector `filelog` receiver][filelog]
+- [Vector][vector]
+- [Fluent Bit][fluent-bit]
+- [Fluentd][fluentd]
+- [Filebeat][filebeat]
+- [Grafana Alloy][alloy]
+- the [Splunk Universal Forwarder][splunk-uf]
+
+Inside one `ocx exec -- ocx package pull ...`, the inner command sends its own usage record. Its `process.pid` equals the `process.pid` of the execution record when the recorded tool is itself `ocx`. An `ocx` that the tool starts further down has its own pid, so that join goes through the parent links.
+
+## Limits {#join-limits}
+
+- A run id is unique per repository on GitHub, so add the repository before you join across repositories.
+- A rerun keeps its run id. The attempt key is the only thing that separates it, so group by it.
+- OCX derives an attempt key from `GITHUB_RUN_ATTEMPT` or `CI_JOB_RETRY_COUNT`. It writes the key only for a plain integer: 1 or more for GitHub, 0 or more for GitLab. A value with a sign or a space leaves it out. A value in `OTEL_RESOURCE_ATTRIBUTES` is a signed 64-bit integer with surrounding spaces trimmed. A value that does not parse is skipped.
+- The job id or name is shared by every leg of a matrix. Group by the task run id or a key of your own.
+- There are no trace ids. A command that another command started has no link to it, except through the parent process id.
+- `ocx exec` itself sends nothing, and neither does a package it auto-installs. Tools other than `ocx` and packages a launcher pulls leave no usage record. A pipeline that runs most work under it shows only its direct commands and the `ocx` calls inside.
+
+{/* external */}
+[duckdb]: https://duckdb.org/
+[filelog]: https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/receiver/filelogreceiver
+[vector]: https://vector.dev/
+[fluent-bit]: https://fluentbit.io/
+[fluentd]: https://www.fluentd.org/
+[filebeat]: https://www.elastic.co/beats/filebeat
+[alloy]: https://grafana.com/docs/alloy/latest/
+[splunk-uf]: https://docs.splunk.com/Documentation/Forwarder/latest/Forwarder/Abouttheuniversalforwarder
+
+{/* environment */}
+[env-otel-resource-attributes]: ../reference/environment.md#external-otel-resource-attributes
+
+{/* configuration */}
+[config-records]: ../reference/configuration.md#keys-records
+
+{/* internal */}
+[telemetry-collector-first]: ./telemetry-collector.mdx#collector-first
+[telemetry-headers]: ./telemetry.mdx#telemetry-headers
+[telemetry-destination]: ../reference/telemetry-settings.md#destination
+[telemetry-fields-resource]: ../reference/telemetry.md#fields-resource
+[telemetry-failure-records]: ../reference/telemetry.md#failure-records
+[telemetry-execution-keys]: ../reference/telemetry.md#execution-record-keys
+[execution-records-reference]: ../reference/execution-records.md

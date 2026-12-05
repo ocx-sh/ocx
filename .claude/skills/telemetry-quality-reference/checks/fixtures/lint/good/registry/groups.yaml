@@ -1,0 +1,7 @@
+groups:
+  - id: registry.example
+    attributes:
+      - id: com.example.package.count
+        type: int
+      - id: com.example.offline_mode
+        type: boolean

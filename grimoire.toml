@@ -12,6 +12,7 @@ python-essentials = "ghcr.io/ocx-sh/lore/python-essentials:latest"
 rust-essentials = "ghcr.io/ocx-sh/lore/rust-essentials:latest"
 shell-essentials = "ghcr.io/ocx-sh/lore/shell-essentials:latest"
 typescript-essentials = "ghcr.io/ocx-sh/lore/typescript-essentials:latest"
+telemetry-essentials = "ghcr.io/ocx-sh/lore/telemetry-essentials:latest"
 
 [skills]
 

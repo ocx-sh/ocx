@@ -1,0 +1,46 @@
+rule_files: [recording.rules.yml, alerts.rules.yml]
+evaluation_interval: 1m
+tests:
+  # 1. A pushed gauge goes stale after 5 min. last_over_time keeps the age alive, so BatchJobStale still fires at +30h (TEL-DASH-10).
+  - interval: 1m
+    input_series:
+      - series: 'example_job_last_success_timestamp_seconds{job="nightly-export"}'
+        values: '0+0x10'            # samples for 10 min, then silence
+    alert_rule_test:
+      - {eval_time: 20h, alertname: BatchJobStale, exp_alerts: []}
+      - eval_time: 30h
+        alertname: BatchJobStale
+        exp_alerts:
+          - exp_labels: {severity: ticket, use_case: batch, job: nightly-export}
+            exp_annotations:
+              summary: "nightly-export has not succeeded for 1d 6h 0m 0s"
+              runbook_question: "Did the job run at all (scheduler), run and fail (logs), or run and not report (telemetry)?"
+  # 2. High volume, all failing: fires.
+  - interval: 1m
+    input_series:
+      - series: 'cicd_pipeline_run_duration_seconds_count{cicd_pipeline_name="build",cicd_pipeline_result="failure"}'
+        values: '0+1x400'
+      - series: 'cicd_pipeline_run_duration_seconds_count{cicd_pipeline_name="build",cicd_pipeline_result="success"}'
+        values: '0+0x400'
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: CiPipelineFailureBurnFast
+        exp_alerts:
+          - exp_labels: {severity: ticket, use_case: ci, cicd_pipeline_name: build}
+            exp_annotations:
+              summary: "Pipeline build fails more than 30% of runs (6x budget burn)"
+              runbook_question: "Which change or runner started the failures, and is it one error.type?"
+  # 3. Low traffic: 2 of 3 runs failed (67% ratio, far over 30%), but only 3 runs in 6 h. The volume guard must keep it silent.
+  - interval: 1m
+    input_series:
+      - series: 'cicd_pipeline_run_duration_seconds_count{cicd_pipeline_name="build",cicd_pipeline_result="failure"}'
+        values: '0 0 0 2x400'
+      - series: 'cicd_pipeline_run_duration_seconds_count{cicd_pipeline_name="build",cicd_pipeline_result="success"}'
+        values: '0 0 0 1x400'
+    promql_expr_test:
+      - expr: ci:pipeline_runs:increase6h
+        eval_time: 2h
+        exp_samples:
+          - {labels: '{__name__="ci:pipeline_runs:increase6h",cicd_pipeline_name="build"}', value: 3}
+    alert_rule_test:
+      - {eval_time: 2h, alertname: CiPipelineFailureBurnFast, exp_alerts: []}

@@ -1,0 +1,4 @@
+-- duckdb 1.5.6
+tool,actor,commands,pct_of_tool,error_pct,p50_s
+example,ci,265,50.5,9.1,0.75
+example,human,260,49.5,4.6,1.06

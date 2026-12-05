@@ -4,14 +4,15 @@
 //! Usage export: the arming gate, destination selection, record builders and the one
 //! OTLP/HTTP logs request a run sends.
 //!
-//! Nothing here builds an OpenTelemetry type, a client or a file until [`decide`] armed the run
-//! *and* a destination was selected.
+//! Nothing here builds an OpenTelemetry type, a client or a file until [`precheck`] armed the run
+//! *and* [`select_destination`] chose a destination (`OCX_TELEMETRY=log` prints and chooses none).
 
 mod ci;
 mod client;
 mod destination;
 mod detached;
 mod export;
+mod failure;
 mod gate;
 mod identity;
 pub mod keys;
@@ -22,9 +23,7 @@ mod resource;
 #[cfg(test)]
 mod testing;
 
-pub use ci::CiEnvironment;
-pub use destination::{Destination, DestinationFamily};
 pub use export::Slot;
-pub use gate::{ArmedBy, Decision, OffReason, Precheck, decide, precheck, select_destination};
-pub use payload::{CommandOutcome, CommandResult, PackageAction, PackageRecordInput, PackageRole};
+pub use gate::{Decision, OffReason, Precheck, precheck, select_destination};
+pub use payload::{CommandOutcome, CommandResult, PackageAction, PackageOutcome, PackageRecordInput, PackageRole};
 pub use resource::ResourceInputs;

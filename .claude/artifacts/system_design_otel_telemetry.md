@@ -7,10 +7,11 @@
 **Date:** 2026-11-18
 **Related ADRs:** `adr_otel_telemetry.md` (the decisions; this file holds no trade-offs), `adr_exec_resolution_record.md`, `adr_exec_env_model.md`, `adr_managed_config_tier.md`, `adr_ocx_interface_contract.md`
 **Goal:** `.agents/goals/otel-telemetry.md` (15 source-derived criteria, mapped in § 11)
+**Amended 2026-12-05:** wire contract v1 (`adr_otel_telemetry.md` § Amendment 2026-12-05) renames keys, adds failure records and the `OCX_TELEMETRY=log` preview. §§ 3.1, 3.3, 4, 5 and the contracts C-001, C-011, C-013 to C-017, C-022, C-024, C-026, C-027 are corrected in place; the ADR's table is the decision, § 4 is the field table the docs mirror.
 
 ## Executive Summary
 
-An operator arms OCX with `OCX_TELEMETRY` or `[telemetry] enabled = true` and names a collector through `[telemetry]` (any config tier, the managed payload included, or files listed in `OCX_CONFIG`) or the standard `OTEL_EXPORTER_OTLP_*` variables. Every armed command — except the exec family, the per-prompt commands and the static paths — then sends exactly one OTLP/HTTP protobuf request at its end, holding one command record and one record per package it installed, pulled or removed. A dead collector never changes the exit code or stdout and costs at most the timeout. Contracts below are written so a test can be written from each without reading code; every "Test:" line names where it lands.
+An operator arms OCX with `OCX_TELEMETRY` or `[telemetry] enabled = true` and names a collector through `[telemetry]` (any config tier, the managed payload included, or files listed in `OCX_CONFIG`) or the standard `OTEL_EXPORTER_OTLP_*` variables. Every armed command — except the exec family, the per-prompt commands and the static paths — then sends exactly one OTLP/HTTP protobuf request at its end, holding one command record and one record per package it installed, pulled, removed or failed to pull after resolve. `OCX_TELEMETRY=log` prints the same payload on stderr instead and opens no socket. A dead collector never changes the exit code or stdout and costs at most the timeout. Contracts below are written so a test can be written from each without reading code; every "Test:" line names where it lands.
 
 ---
 
@@ -64,7 +65,7 @@ Allowed edges: `ocx_telemetry → {ocx_config, ocx_env, ocx_oci, ocx_util}`; `oc
 | # | Condition | Result | Warning |
 |---|---|---|---|
 | 1 | leaf in the never-send set (§ C-022), plugin, Context-free arm, or `in_seam()` | **never** — gate not consulted | — |
-| 2 | `DO_NOT_TRACK` truthy | off: `DoNotTrack` | — |
+| 2 | `DO_NOT_TRACK` set to a non-empty value that is not a false spelling | off: `DoNotTrack` | an unrecognised value (not a boolean, non-UTF-8 included) warns once, naming only the variable, when `OCX_TELEMETRY` is on or `log`, or is unset and the merged `enabled` is true; an explicit off silences it |
 | 3 | `OTEL_SDK_DISABLED` truthy | off: `SdkDisabled` | — |
 | 4 | `OTEL_LOGS_EXPORTER` = `none` (case-insensitive) | off: `LogsExporterNone` | — |
 | 5 | `Context::is_offline()` | off: `Offline` | — |
@@ -72,11 +73,14 @@ Allowed edges: `ocx_telemetry → {ocx_config, ocx_env, ocx_oci, ocx_util}`; `oc
 | 7 | `OCX_TELEMETRY` unrecognized or non-UTF-8 | off: `Switch` | yes, names the variable |
 | 8 | merged `[telemetry]` unusable | off: `Unusable` | one warning naming origin and key when the run asked for export (`OCX_TELEMETRY` truthy, merged `enabled = true`, or the invalid key is `enabled`), else none |
 | 9 | merged section system-locked with `enabled = false` | off: `Locked` | — |
-| 10 | `OCX_TELEMETRY` truthy | **armed** | — |
-| 11 | `OCX_TELEMETRY` unset/empty and merged `enabled = true` | **armed** | — |
-| 12 | otherwise | off: `NotEnabled` | — |
+| 10 | `OCX_TELEMETRY` = `log` | **preview**: the payload goes to stderr as one JSON line, no destination is read, no socket, no id, no id file | — |
+| 11 | `OCX_TELEMETRY` truthy | **armed** | — |
+| 12 | `OCX_TELEMETRY` unset/empty and merged `enabled = true` | **armed** | — |
+| 13 | otherwise | off: `NotEnabled` | — |
 
-"Truthy" for rows 2, 3, 6, 10: `1`, `y`, `yes`, `on`, `true`; "falsy": `0`, `n`, `no`, `off`, `false`; both ASCII case-insensitive. An unrecognized `DO_NOT_TRACK` / `OTEL_SDK_DISABLED` value is not an opt-out.
+Under `OCX_TELEMETRY=log`, a run that rows 2 to 5 or 9 turn off prints one warning `telemetry is off: <cause>, so OCX_TELEMETRY=log prints nothing` (the cause names the source; an unrecognised `DO_NOT_TRACK` keeps its own single warning); a run whose switch is not `log` stays silent there.
+
+"Truthy" for rows 3, 6, 11: `1`, `y`, `yes`, `on`, `true`; "falsy": `0`, `n`, `no`, `off`, `false`; both ASCII case-insensitive. `OCX_TELEMETRY` (`log` included) is ASCII case-insensitive and never trimmed: a value with surrounding whitespace is invalid. `log` is environment only. `DO_NOT_TRACK` (row 2) is trimmed and case-insensitive: a false spelling is no opinion, every other non-empty value is an opt-out. An unrecognized `OTEL_SDK_DISABLED` value is not an opt-out and never prints the generic invalid-boolean notice; an armed run warns once. Rows 2 to 5, offline and a system lock beat `log` as they beat an armed run, and `log` counts as asking for export for the section warning of row 8.
 
 ### 3.2 Destination (armed only)
 
@@ -87,7 +91,7 @@ Allowed edges: `ocx_telemetry → {ocx_config, ocx_env, ocx_oci, ocx_util}`; `oc
 | D3 | else `OTEL_EXPORTER_OTLP_ENDPOINT` set | `<endpoint path>/v1/logs` | `OTEL_EXPORTER_OTLP_LOGS_HEADERS` if set, else `OTEL_EXPORTER_OTLP_HEADERS` | as D2 | as D2 |
 | D4 | else | none: nothing sent, no id written, one debug line | — | — | — |
 
-Under D1 no `OTEL_EXPORTER_OTLP_*` variable is read. Under D2/D3, if `[telemetry].headers` or `OCX_TELEMETRY_HEADERS` is set, one warning names both sources and neither is sent. Any selected input that is unusable (ADR D-11) makes the run send nothing with one warning, except a bad OTEL timeout (→ 500 ms, debug line).
+Under D1 no `OTEL_EXPORTER_OTLP_*` variable is read. Under D2/D3, if `[telemetry].headers` or `OCX_TELEMETRY_HEADERS` is set, one warning names both sources and neither is sent. Any selected input that is unusable (ADR D-11) makes the run send nothing with one warning, except a bad OTEL timeout (→ 500 ms, one warning naming the variable).
 
 ### 3.3 Resource attributes (per key, later row wins)
 
@@ -98,6 +102,9 @@ Under D1 no `OTEL_EXPORTER_OTLP_*` variable is read. Under D2/D3, if `[telemetry
 | R3 | `OTEL_SERVICE_NAME` (non-empty) → `service.name` |
 | R4 | merged `[telemetry].resource_attributes` |
 | R5 | merged `[telemetry].service_name` → `service.name` |
+| R6 | `service.instance.id` and `sh.ocx.schema.version`, written last and never overridable |
+
+An operator value for a typed key (`process.pid`, `process.parent_pid`, `sh.ocx.interactive`, the attempt keys) is coerced to the declared type or skipped.
 
 ### 3.4 Config fold for `[telemetry]`
 
@@ -123,20 +130,24 @@ This is the table `reference/telemetry.md` mirrors and the binding test reads. P
 |---|---|---|---|---|
 | `service.name` | string | always | OTel Stable | `ocx`, unless R3/R5 |
 | `service.version` | string | always | OTel Stable | the version `ocx version` prints |
-| `os.type` | string | best-effort | OTel (Development); execution records | `linux`, `darwin`, `windows` |
-| `process.arch` | string | best-effort | execution records; OTel `host.arch` vocabulary | architecture of the running `ocx` binary, OCI spelling (`amd64`, `arm64`) |
-| `host.name` | string | best-effort | OTel (Development) / ECS; execution records | `sysinfo::System::host_name()` |
+| `service.instance.id` | string | always | OTel Development | random lowercase hyphenated UUID v4 per process; never derived from the installation id, host or pid; not overridable |
+| `sh.ocx.schema.version` | int | always | OCX | `1`; not overridable |
+| `os.type` | string | best-effort | OTel (Development) | `linux`, `darwin`, `windows` |
+| `host.arch` | string | best-effort | OTel (Development) | architecture of the running `ocx` binary: `amd64`, `arm64` |
+| `host.name` | string | best-effort | OTel (Development) / ECS | `sysinfo::System::host_name()` |
 | `process.pid` | int | always | OTel RC / ECS | this `ocx` process |
-| `process.parent.pid` | int | best-effort; omitted on Windows | ECS; execution records | the parent process |
-| `sh.ocx.installation.id` | string | when the id file is readable or creatable | OCX | lowercase hyphenated UUID v4 |
+| `process.parent_pid` | int | best-effort; omitted on Windows | OTel | the parent process |
+| `app.installation.id` | string | armed with a network collector (never `OCX_TELEMETRY=log`), no CI provider detected, id file readable or creatable | OTel (Development) | lowercase hyphenated UUID v4 |
 | `sh.ocx.interactive` | bool | always | OCX | stderr is a terminal |
-| `sh.ocx.ci.provider` | string | in CI only | OCX | `github` (`GITHUB_ACTIONS` truthy), else `gitlab` (`GITLAB_CI` truthy), else `other` (`CI` truthy) |
-| `cicd.pipeline.run.id` | string | GitHub, GitLab; non-empty source | OTel RC | `GITHUB_RUN_ID` / `CI_PIPELINE_ID` |
-| `cicd.pipeline.task.name` | string | GitHub, GitLab; non-empty source | OTel RC | `GITHUB_JOB` / `CI_JOB_NAME` |
-| `cicd.pipeline.task.run.id` | string | GitLab; non-empty source | OTel RC | `CI_JOB_ID` |
-| *(operator keys)* | string | when set | R2, R4 | any |
+| `sh.ocx.ci.provider` | string | in CI only | OCX | open set: `github`, `gitlab`, `buildkite`, `circleci`, `azure`, `jenkins`, else `other`; first match in detection order |
+| `cicd.pipeline.run.id` | string | provider mapped (GitHub, GitLab); non-empty source | OTel RC | `GITHUB_RUN_ID` / `CI_PIPELINE_ID` |
+| `cicd.pipeline.task.name` | string | as run id | OTel RC | `GITHUB_JOB` / `CI_JOB_NAME` |
+| `cicd.pipeline.task.run.id` | string | GitLab; non-empty source; elsewhere operator-supplied | OTel RC | `CI_JOB_ID` |
+| `sh.ocx.ci.run.attempt` | int | GitHub when `GITHUB_RUN_ATTEMPT` parses as an int >= 1 | OCX | `GITHUB_RUN_ATTEMPT` |
+| `sh.ocx.ci.job.attempt` | int | GitLab when `CI_JOB_RETRY_COUNT` parses as an int >= 0 | OCX | `CI_JOB_RETRY_COUNT` + 1 |
+| *(operator keys)* | string; coerced for typed keys | when set | R2, R4 | any, except the two protected keys |
 
-Scope: name `ocx`, version = `service.version`. Never present anywhere: `telemetry.sdk.*`, argv, cwd, user name or id, environment variables, file paths, registry credentials.
+Scope: name `ocx`, version = `service.version`, `schema_url` `https://opentelemetry.io/schemas/1.45.0` (the resource carries the same `schema_url`). Never present anywhere: `telemetry.sdk.*`, argv, cwd, user name or id, environment variables, file paths, registry credentials.
 
 ### 4.2 Command record — event `sh.ocx.command` {#fields-command}
 
@@ -145,20 +156,25 @@ Scope: name `ocx`, version = `service.version`. Never present anywhere: `telemet
 | `sh.ocx.command.name` | string | always | OCX | `Leaf::path()` joined by spaces, e.g. `package install`, `direnv init` |
 | `sh.ocx.command.duration` | double, seconds | always | OCX | `run_from` entry to outcome known |
 | `process.exit.code` | int | always | OTel RC | the process exit code |
-| `error.type` | string | when the command returned an error | OTel Stable | that error's `error.detail` slug; `_OTHER` when no slug classified |
+| `error.type` | string | when the command returned an error; absent on success and on a non-zero Ok exit | OTel Stable | that error's `error.detail` slug; `_OTHER` when no slug classified |
 
 ### 4.3 Package record — event `sh.ocx.package` {#fields-package}
 
 | Key | Type | Presence | Origin | Value |
 |---|---|---|---|---|
-| `sh.ocx.package` | string | always | execution records | `pkg:oci` purl, plain text, as `record::purl::package_url` renders it |
-| `sh.ocx.package.action` | string | always | OCX | `installed`, `pulled`, `removed` |
-| `sh.ocx.role` | string | always | execution records | `root`, `dependency`, `companion` (`removed` is always `root`) |
-| `sh.ocx.package.store_hit` | bool | `installed`, `pulled` | OCX | true when the package was already in the store |
-| `sh.ocx.package.download.size` | int, bytes | when `store_hit` is false | OCX | layer bytes this package fetched; 0 when none |
-| `sh.ocx.package.resolve.duration` | double, s | `installed`, `pulled` | OCX | time in `PackageManager::resolve` |
-| `sh.ocx.package.download.duration` | double, s | when this package fetched ≥ 1 layer | OCX | layer phase wall time (fetch, decompress, unpack — one stream) |
-| `sh.ocx.package.extract.duration` | double, s | when `store_hit` is false | OCX | assembly into the store |
+| `artifact.purl` | string | always on success; on failure when the identity was resolved | OTel | `pkg:oci` purl, plain text, as `record::purl::package_url` renders it; version is the resolved sha256 digest |
+| `sh.ocx.package.repository_url` | string | always | OCX | `<registry>/<repository>`; equals the purl's `repository_url` qualifier after percent-decoding |
+| `sh.ocx.package.action` | string | always | OCX | frozen set `installed`, `pulled`, `removed`: the operation that produced the record; every failure record is `pulled` |
+| `sh.ocx.package.outcome` | string | always | OCX | frozen set `success`, `failure` |
+| `error.type` | string | iff outcome is `failure` | OTel Stable | `error.detail` slug of the leader's chain, else `_OTHER` |
+| `sh.ocx.package.role` | string | always | OCX | frozen set `root`, `dependency`, `companion`; `removed` is always `root` |
+| `sh.ocx.package.store_hit` | bool | success and `installed` or `pulled` | OCX | true when the package was already in the store |
+| `sh.ocx.package.download.size` | int, bytes | success, not `removed`, `store_hit` false | OCX | layer bytes this package fetched; 0 when none |
+| `sh.ocx.package.resolve.duration` | double, s | success and `installed` or `pulled` | OCX | time in `PackageManager::resolve` |
+| `sh.ocx.package.download.duration` | double, s | success and this package fetched >= 1 layer | OCX | layer phase wall time (fetch, decompress, unpack: one stream) |
+| `sh.ocx.package.extract.duration` | double, s | success and `store_hit` false | OCX | assembly into the store |
+
+A failure record carries the resolved pinned identity, the setup role, `action=pulled`, `outcome=failure`, a purl without an `arch` qualifier, `repository_url` and `error.type`; no `store_hit`, size or durations. The leader writes it at each post-resolve `handle.fail` site. A failure before resolve writes no package record, so typed or argv-derived text never reaches one.
 
 All records: severity INFO; `EventName` field set; no body; one shared timestamp taken at build.
 
@@ -170,24 +186,28 @@ All records: severity INFO; `EventName` field set; no body; one shared timestamp
 App::run_from
  ├─ t0 = Instant::now()
  ├─ clap parse ── help/version/usage ──► return (nothing)
- ├─ leaf = command.leaf(); class = telemetry::class(leaf) ── Never ──► no slot (exec family, per-prompt, static)
+ ├─ leaf = command.leaf(); class = telemetry::class(leaf, diverted) ── Never ──► no slot (exec family, per-prompt, static)
  ├─ Context::try_init(…, slot)
  │    ├─ config loaded (OCX_CONFIG list, locks, managed fold)        ── error ──► no slot filled ─► return (nothing)
  │    ├─ extra CA roots resolved                                      ── error ──► return (nothing)
- │    ├─ slot ← ocx_telemetry::decide(section, offline)   // env reads only; no OTel type
- │    │          Armed{destination: Some} ⇒ manager.with_activity_log(log)
+ │    ├─ slot ← ocx_telemetry::precheck(section, offline), then select_destination   // no OTel type
+ │    │          Armed{sink: Collector | Stderr} ⇒ manager.with_activity_log(log)
  │    └─ later try_init steps                                         ── error ──► outcome = Err (slot filled)
  ├─ background checks (unchanged)
  ├─ command.execute(context) ── PackageManager appends PackageActivity to log
+ │                              (a leader's post-resolve failure appends a failure entry; a waiter appends nothing)
  ├─ update_check::apply_pending
  ├─ outcome = Ok(code) | Err(fail(err))      // JSON error document already on stdout
  ├─ slot.finish(outcome, t0, log.drain())    // the ONE finish site
  │    └─ spawn + timeout(T):
- │         id = read-or-create installation id
- │         payload = build(resource, command record, package records)
- │         debug "telemetry payload <json>"
- │         client = reqwest + GuardedResolver{trusted: []}, no_proxy() + the proxy from the one read + roots
- │         exporter.export(one LogBatch)  ── any failure ──► debug line
+ │         Preview ──► payload = build(resource without app.installation.id, records)
+ │                     print one JSON line on stderr; no destination, no id, no socket
+ │         Armed   ──► id = read-or-create installation id (none under a CI provider)
+ │                     payload = build(resource, command record, package records)
+ │                     debug "telemetry payload <json>"
+ │                     send on a detached thread, off the runtime, under the one deadline:
+ │                       client = reqwest + GuardedResolver{trusted: []}, no_proxy() + the proxy from the one read + roots
+ │                       exporter.export(one LogBatch)  ── any failure ──► debug line
  └─ return outcome ──► app::finish ──► process exit (code unchanged)
 ```
 
@@ -199,17 +219,17 @@ Each contract lists its location, the contract, and the test that pins it. "Unit
 
 ### C-001 `OCX_TELEMETRY` declaration
 - Location: `crates/ocx_env/src/vars.rs`.
-- Declared `OCX_TELEMETRY: TriBool, Public, propagation = UserInput`; appears in golden `cli.json` env manifest and `reference/environment.md`.
-- `ocx_telemetry` reads it through one function returning `Unset | On | Off | Invalid`: empty and unset → `Unset`; truthy set → `On`; falsy set → `Off`; any other value, non-UTF-8 included → `Invalid`.
-- Test: unit `switch_grammar` (table over `"", "1", "TRUE", "Yes", "on", "0", "False", "no", "off", "2", "enable", non-UTF-8`); golden `cli_document_matches_golden`.
+- Declared `OCX_TELEMETRY: Choice[1, y, yes, on, true, 0, n, no, off, false, log], Public, propagation = UserInput`; appears in golden `cli.json` env manifest and `reference/environment.md`.
+- `ocx_telemetry` reads it through one function returning `Unset | On | Log | Off | Invalid`: empty and unset → `Unset`; truthy set → `On`; `log` → `Log`; falsy set → `Off`; any other value, non-UTF-8 included → `Invalid`.
+- Test: unit `switch_grammar` (table over `"", "1", "TRUE", "Yes", "on", "log", "LOG", "0", "False", "no", "off", "2", "enable", non-UTF-8`); golden `cli_document_matches_golden`.
 
 ### C-002 `OCX_TELEMETRY_HEADERS` declaration
 - `OCX_TELEMETRY_HEADERS: String, Public, secret, propagation = Credential` (R-13, amended 2026-12-03, ocx-sh/ocx#801: inherited by a child, never recorded); `get()`/`get_raw()` return `None`; read via `SecretVar`.
-- Parser: `name=value` pairs separated by `,`; names trimmed; values percent-decoded; a pair without `=`, an empty name, a non-token name, a value `http::HeaderValue::from_bytes` refuses after decoding, or a refused name (`host`, `content-length`, `content-type`, `transfer-encoding`, and the hop-by-hop `connection`, `keep-alive`, `proxy-connection`, `te`, `trailer`, `upgrade`, any case; R-8) → whole variable invalid.
+- Parser: `name=value` pairs separated by `,`; names trimmed; values percent-decoded; a pair without `=`, an empty name, a non-token name, a value `http::HeaderValue::from_bytes` refuses after decoding, or a refused name (the 12 of `REFUSED_HEADER_NAMES`: `host`, `content-length`, `content-type`, `content-encoding`, `user-agent`, `transfer-encoding`, and the hop-by-hop `connection`, `keep-alive`, `proxy-connection`, `te`, `trailer`, `upgrade`, any case; R-8) → whole variable invalid.
 - Test: unit `header_variable_grammar` (valid, percent-decoded, each refusal); unit `secret_variable_is_never_readable_through_get`.
 
 ### C-003 Foreign declarations
-- Declared `Foreign`, `propagation = UserInput` unless noted: `DO_NOT_TRACK` (Bool), `OTEL_SDK_DISABLED` (Bool), `OTEL_LOGS_EXPORTER` (String), `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_LOGS_TIMEOUT` (Integer), `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL`, `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_LOGS_HEADERS` (`secret`, `SecretInput`), `OTEL_EXPORTER_OTLP_COMPRESSION` and `OTEL_EXPORTER_OTLP_LOGS_COMPRESSION` (`reader = Dependency("opentelemetry-otlp")`, doc: "not honoured; the request is never compressed"), `GITHUB_JOB`, `CI_PIPELINE_ID`, `CI_JOB_ID`, `CI_JOB_NAME` (String). `GITHUB_RUN_ID`, `GITHUB_ACTIONS`, `GITLAB_CI`, `CI` already exist (`vars.rs:543,562,574,588`).
+- Declared `Foreign`, `propagation = UserInput` unless noted: `DO_NOT_TRACK` and `OTEL_SDK_DISABLED` (both `TriBool`, so the generic invalid-boolean notice never fires for them and the gate owns the one warning), `OTEL_LOGS_EXPORTER` (String), `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_LOGS_TIMEOUT` (Integer), `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL`, `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_LOGS_HEADERS` (`secret`, `SecretInput`), `OTEL_EXPORTER_OTLP_COMPRESSION` and `OTEL_EXPORTER_OTLP_LOGS_COMPRESSION` (`reader = Dependency("opentelemetry-otlp")`, doc: "not honoured; the request is never compressed"), `GITHUB_JOB`, `CI_PIPELINE_ID`, `CI_JOB_ID`, `CI_JOB_NAME`, `GITHUB_RUN_ATTEMPT`, `CI_JOB_RETRY_COUNT`, `JENKINS_URL`, `BUILD_ID` (String), `BUILDKITE`, `CIRCLECI`, `TF_BUILD` (Bool). `GITHUB_RUN_ID`, `GITHUB_ACTIONS`, `GITLAB_CI`, `CI` already exist (`vars.rs:543,562,574,588`).
 - Each doc line states how OCX treats the variable (honoured, honoured as opt-out, or not honoured).
 - Test: golden `cli.json`; `task website:reference:check`; registry test (Public ⇒ `OCX_` prefix) stays green.
 
@@ -259,9 +279,9 @@ Each contract lists its location, the contract, and the test that pins it. "Unit
 - Test: unit `telemetry_section_in_ocx_toml_is_refused_by_name`, `c033_style_project_fold_cannot_contribute_telemetry`; accept S-013.
 
 ### C-011 Gate
-- `ocx_telemetry::decide(section, offline) -> Decision` implements § 3.1 rows 2–12 exactly; reads only `ocx_env`; constructs no OTel type, no client, no file handle.
-- `Decision::Off { reason, warnings }` carries its reason and the unusable-switch or unusable-section warnings the gate reached; `Decision::Armed { destination, armed_by, warnings }` carries the destination (§ 3.2, possibly none), what armed the run and the unusable-destination-input warnings. Resource inputs are not part of the decision: the exporter holds a resource builder and runs it at export time (C-019).
-- Test: unit `gate_truth_table` — switch {unset, on, off, invalid} × opt-outs {none, each of rows 2–5} × section {absent, enabled true, enabled false, locked false, locked true, locked unset, unusable}, asserting decision and reason; unit `off_never_reaches_the_exporter` (an export double records zero calls for every off row and for `Armed` without destination).
+- `ocx_telemetry::precheck(section, offline) -> Precheck` (settled, or armed by what) followed by `select_destination(section, armed_by) -> Decision` implement § 3.1 rows 2–13 exactly; the CLI composes the two so the secret read stays off the runtime (the `decide` helper exists only in the gate's test module); reads only `ocx_env`; constructs no OTel type, no client, no file handle.
+- `Decision::Off { reason, warnings }` carries its reason and the unusable-switch or unusable-section warnings the gate reached; `Decision::Armed { sink, armed_by, warnings }` carries the `Sink` (`Collector(destination)`, `Stderr` for `log`, or `Nowhere` when no source named an endpoint; § 3.2), what armed the run and the unusable-destination-input warnings. Resource inputs are not part of the decision: the exporter holds a resource builder and runs it at export time (C-019).
+- Test: unit `gate_truth_table` — switch {unset, on, off, invalid} × opt-outs {none, each of rows 2–5} × section {absent, enabled true, enabled false, locked false, locked true, locked unset, unusable}, asserting decision and reason; unit `off_never_reaches_the_exporter` (an export double records zero calls for every off row and for `Armed` with `Sink::Nowhere`).
 
 ### C-012 Destination selection
 - Implements § 3.2. Endpoint validation: scheme `http`/`https`, host present, no userinfo; `/v1/logs` appended with exactly one `/` (`https://c.example:4318` → `…/v1/logs`; `…/otlp/` → `…/otlp/v1/logs`); a logs endpoint is used verbatim.
@@ -269,7 +289,7 @@ Each contract lists its location, the contract, and the test that pins it. "Unit
 - Test: unit `destination_table` (each row; header scoping; the unused-OCX-headers warning; the ignored-generic-headers warning (`OTEL_EXPORTER_OTLP_HEADERS` set where D2, or D3 with logs headers, names the destination); each warning ends with a remedy; protocol refusal; timeout fallback and cap); accept S-008.
 
 ### C-013 Resource builder
-- Builds § 4.1 from `Resource::builder_empty()`; applies § 3.3 in order; the `OTEL_RESOURCE_ATTRIBUTES` parser percent-decodes keys and values and skips malformed pairs.
+- Builds § 4.1 from `Resource::builder_empty()`; applies § 3.3 in order, R6 last; coerces or skips an operator value for a typed key; the `OTEL_RESOURCE_ATTRIBUTES` parser percent-decodes keys and values and skips malformed pairs.
 - Test: unit `resource_precedence` (R1…R5 each overriding the previous), `resource_attributes_are_percent_decoded`; accept S-017.
 
 ### C-014 Command record
@@ -277,8 +297,8 @@ Each contract lists its location, the contract, and the test that pins it. "Unit
 - Test: accept S-018; unit `command_record_fields`.
 
 ### C-015 Package record
-- One `sh.ocx.package` per `ActivityLog` entry with a logical identity, fields § 4.3; presence rules exactly as the table.
-- Test: unit `package_record_presence` (store hit vs fetched vs removed); accept S-015.
+- One `sh.ocx.package` per `ActivityLog` entry with a logical identity, fields § 4.3; presence rules exactly as the table, including the failure rows.
+- Test: unit `package_record_presence` (store hit vs fetched vs removed vs failed); accept S-015.
 
 ### C-016 Golden payload
 - From fixed inputs (version, pid 4242, ppid 4241, host `ci-host`, CI GitHub ids, one command failing with a known slug, two package entries), the debug-line JSON equals `crates/ocx_telemetry/tests/golden/payload.json` byte-for-byte; the wire form is built from the same value.
@@ -286,9 +306,9 @@ Each contract lists its location, the contract, and the test that pins it. "Unit
 
 ### C-017 Installation id
 - Path `$OCX_HOME/state/telemetry/installation-id` (`StateStore::telemetry_installation_id_file`).
-- Absent and armed with a destination → created 0600 (Unix), content a lowercase hyphenated UUID v4 with no trailing data beyond one optional newline; same value on every later run.
+- Absent and armed with a network destination outside CI → created 0600 (Unix), content a lowercase hyphenated UUID v4 with no trailing data beyond one optional newline; same value on every later run.
 - Present and valid → reused. Present but unreadable, larger than 128 bytes, a symlink (checked with `symlink_metadata`), not a regular file, or not a lowercase v4 UUID → attribute omitted, file untouched. Creation uses `persist_temp_file_noclobber` (R-9). Parent not creatable or home read-only → attribute omitted, command unaffected.
-- Not created when unarmed or armed without destination.
+- Not created when unarmed, armed without destination, previewing with `OCX_TELEMETRY=log`, or when a CI provider is detected (an existing file is kept).
 - Test: unit `identity_*` table; accept S-021.
 
 ### C-018 HTTP client
@@ -316,7 +336,7 @@ Each contract lists its location, the contract, and the test that pins it. "Unit
 - Test: unit `telemetry_finishes_at_one_site` (structural, non-zero needle), `exit_code_value_round_trips_every_u8`; accept S-011, S-018.
 
 ### C-022 Never-send command set
-- `telemetry::class(command) -> Class` is an exhaustive match over `Leaf` without a wildcard, plus the `--shell` flag of the two env leaves. `Never`: `Exec`, `Run`, `PackageExec`, `LauncherExec`, `LauncherShim`, `Shell`, `ShellState`, `DirenvExport`, `SelfActivate`, `ShellCompletion`, `Version`, `Status`, `ConfigTest` (R-18), `Env` and `PackageEnv` with `--shell` (R-23), and `None` (plugin). Every other leaf: `Send`.
+- `telemetry::class(leaf, diverted) -> Class` is an exhaustive match over `Leaf` without a wildcard; `diverted` is the `--shell` flag of the two env leaves and `package test --keep` or `--output`. `Never`: `Exec`, `Run`, `PackageExec`, `LauncherExec`, `LauncherShim`, `Shell`, `ShellState`, `DirenvExport`, `SelfActivate`, `ShellCompletion`, `Version`, `Status`, `ConfigTest` (R-18), `PackageTest` with `--keep` or `--output` (D7; bare `package test` and `--script` send), `Env` and `PackageEnv` with `--shell` (R-23), and `None` (plugin). Every other leaf: `Send`.
 - A `Never` command never reads the telemetry variables, never touches `state/telemetry/`, and never opens a connection.
 - Test: unit `every_leaf_has_a_telemetry_class` (iterates `Leaf::ALL`, compares against the literal never set, plus both `--shell` rows; a new leaf fails to compile); accept S-006.
 
@@ -326,8 +346,8 @@ Each contract lists its location, the contract, and the test that pins it. "Unit
 
 ### C-024 Package-manager activity log
 - Location: `crates/ocx_package_manager/src/activity.rs`. `ActivityLog` is `Clone` and shared by every manager clone; `PackageManager::with_activity_log(log)`; a manager without one appends nothing.
-- Entry: pinned identifier, platform, action (`Installed | Pulled | Removed`), role (`Root | Dependency | Companion`), store hit, download size, optional resolve/download/extract durations.
-- Appended by every `setup_impl` leader on completion (success only), never by a waiter; `install_all(candidate = true)` marks its roots `Installed`; `uninstall_all` appends `Removed` per removed candidate with `UninstallResult.pinned` (requested registry/repository/tag + the candidate target's digest).
+- Entry: pinned identifier, platform, action (`Installed | Pulled | Removed`), outcome (`Success | Failure`), role (`Root | Dependency | Companion`), store hit, download size, optional resolve/download/extract durations, and the failure slug when the outcome is a failure.
+- Appended by every `setup_impl` leader on completion, as a success entry or, at each post-resolve `handle.fail` site, a failure entry carrying outcome and the `error.type` slug; never by a waiter; `install_all(candidate = true)` marks its roots `Installed`; `uninstall_all` appends `Removed` per removed candidate with `UninstallResult.pinned` (requested registry/repository/tag + the candidate target's digest).
 - Each `_all` entry point records its root set apart from the setup entries; the drain takes `role` from the union of root sets, so a root that lost the singleflight race to its own dependency path is still `root`, and when several operations touched one digest it keeps the performance fields of the entry that fetched (R-15). Drained once; one entry per `registry/repository@digest`, `installed` over `pulled`.
 - A `removed` entry carries the platform when the store records it for that package, else none (its purl then omits `arch`, R-14).
 - `crates/ocx_package_manager/Cargo.toml` has no `ocx_telemetry` or `opentelemetry*` edge (`deps_direction`).
@@ -338,13 +358,13 @@ Each contract lists its location, the contract, and the test that pins it. "Unit
 - Test: unit with a fake transport — two packages sharing one layer: only the leader's record counts its size; second run of the same install: `store_hit` true, no download/extract; dependency setup time not inside the root's `extract`.
 
 ### C-026 CI detection
-- § 4.1 rows for `sh.ocx.ci.provider` and `cicd.*`; empty values omitted; no CI variable → none of these keys.
+- § 4.1 rows for `sh.ocx.ci.provider`, `cicd.*` and the two attempt keys; empty values omitted; an unparsable attempt omitted; no CI variable → none of these keys.
 - Test: unit `ci_detection_table` (GitHub, GitLab, `CI` only, none, empty ids); accept S-016.
 
 ### C-027 Probes and name parity with execution records
-- `process.pid` = `std::process::id()`; `process.parent.pid` = Unix parent id, omitted on Windows; `host.name` via `ocx_package_manager::record::environment::host()`, called by the CLI (`resource_inputs`) and handed to `ocx_telemetry`; `os.type`/`process.arch` via `OperatingSystem::current`/`Architecture::current`, each omitted on failure.
-- The attribute names equal the execution record's key paths for the same facts.
-- Test: unit in `ocx_cli` `telemetry_names_match_execution_record_keys` (serializes an `ExecutionRecord` fixture and asserts each telemetry key path exists in it).
+- `process.pid` = `std::process::id()`; `process.parent_pid` = Unix parent id, omitted on Windows; `host.name` via `ocx_package_manager::record::environment::host()`, called by the CLI (`resource_inputs`) and handed to `ocx_telemetry`; `os.type`/`host.arch` via `OperatingSystem::current`/`Architecture::current`, each omitted on failure.
+- The attribute names follow OTel (O1). `JOIN_TABLE` in `keys.rs` lists, for each shared fact, the telemetry key and the execution-record key path.
+- Test: unit in `ocx_cli` `telemetry_names_match_execution_record_keys` (serializes an `ExecutionRecord` fixture and asserts each `JOIN_TABLE` execution-record path exists in it).
 
 ### C-028 Pin guard
 - As ADR condition 1–2; plus every `opentelemetry*` line in any `Cargo.toml` carries the pointer comment, and every `opentelemetry*` package in `Cargo.lock` is `0.33.1` (R-22).
@@ -415,12 +435,12 @@ Format: action → expected outcome → error cases. "Capture" is the C-033 serv
 - **S-013 `ocx.toml` cannot configure telemetry.** Project with `[telemetry] enabled = true, endpoint = B`; armed by env to A → `ocx pull` exits 78, slug `telemetry_section_in_project`; A gets 1 request whose record carries 78 and that slug; B gets 0. Without the env switch and with no other config → 0 requests anywhere.
 - **S-014 Real collector round trip.** Start the pinned `otelcol`; armed `ocx package install <pkg>` with `[telemetry].endpoint` at its receiver → within 30 s the file exporter's output decodes to one request with one `sh.ocx.command` (name `package install`, `process.exit.code` 0) and one `sh.ocx.package` (`action = installed`). → Missing binary: fails naming the tool.
 - **S-015 Package records.** Fresh home: `ocx package install <pkg-with-dep>` → root record `installed`, `role = root`, `store_hit = false`, `download.size > 0`, three durations; dependency record `pulled`, `role = dependency`. Re-run → `store_hit = true`, no `download.*`, no `extract.duration`. `ocx package pull <other>` → `pulled`. `ocx package uninstall <pkg>` → one `removed` record whose purl equals the install's once the `arch` qualifier is removed from both (R-14). Project `ocx pull` → one `pulled` record per lock entry. `ocx env` with everything cached → no package records.
-- **S-016 Process and CI fields.** POSIX: `process.pid` equals the spawned ocx's pid, `process.parent.pid` equals the test process's pid; Windows: `process.parent.pid` absent. With `GITHUB_ACTIONS=true GITHUB_RUN_ID=11 GITHUB_JOB=build` → `sh.ocx.ci.provider = github`, `cicd.pipeline.run.id = 11`, `cicd.pipeline.task.name = build`, no `task.run.id`. With `GITLAB_CI=true CI_PIPELINE_ID=21 CI_JOB_ID=22 CI_JOB_NAME=test` → `gitlab`, 21, `test`, 22. With `CI=true` only → `other`, no ids. The child environment of an armed `ocx exec` equals the unarmed one (no new variable).
+- **S-016 Process and CI fields.** POSIX: `process.pid` equals the spawned ocx's pid, `process.parent_pid` equals the test process's pid; Windows: `process.parent_pid` absent. With `GITHUB_ACTIONS=true GITHUB_RUN_ID=11 GITHUB_JOB=build` → `sh.ocx.ci.provider = github`, `cicd.pipeline.run.id = 11`, `cicd.pipeline.task.name = build`, no `task.run.id`. With `GITLAB_CI=true CI_PIPELINE_ID=21 CI_JOB_ID=22 CI_JOB_NAME=test` → `gitlab`, 21, `test`, 22. With `CI=true` only → `other`, no ids. The child environment of an armed `ocx exec` equals the unarmed one (no new variable).
 - **S-017 Operator override.** S-016's GitHub env plus `OTEL_RESOURCE_ATTRIBUTES=cicd.pipeline.run.id=override,team=a%2Cb` → `override`, `team = a,b`. Add `[telemetry] resource_attributes = { team = "c" }`, `service_name = "ocx-ci"`, `OTEL_SERVICE_NAME=x` → `team = c`, `service.name = ocx-ci`.
 - **S-018 Failure record.** Armed `ocx --format json package install <missing-tag>` → exit 79; record `process.exit.code = 79`, `error.type` equals the error document's `error.detail`. A command returning a non-zero `Ok` (`ocx update --check` with drift, exit 65) → code 65, no `error.type`.
 - **S-019 Unusable section.** `[telemetry] enabled = true, endpoint = <capture>, timeout = "fast"` → command exit 0, stdout unchanged, one warning naming the file path and `timeout` (not `"fast"`), 0 requests; same with `OCX_TELEMETRY=1`. A broken `[telemetry]` in an unlocked user file under `OCX_NO_CONFIG=1` → no warning.
 - **S-020 Secrets never printed.** File header `authorization = "Bearer s3cr3t"`, `OCX_TELEMETRY_HEADERS=x-token=t0k3n`, `OTEL_EXPORTER_OTLP_HEADERS=x-otel=o1`; run with `--log-level trace` and `--format json`, against ok, 503 and a malformed-config variant → none of `s3cr3t`, `t0k3n`, `o1` on stdout or stderr; the debug line lists the header names. Also (R-2, R-5): an endpoint carrying `?api-key=q5ecr3t` against a closed port, a 503 and a URL `http::Uri` refuses; and a config file whose broken line holds `Bearer s3cr3t`, run with `--format json` → neither secret on stdout (error document included) or stderr.
-- **S-021 Installation id.** First armed run with destination → file exists, mode 0600 (POSIX), lowercase v4 UUID, equal to the wire `sh.ocx.installation.id`; second run → same value. Unarmed, or armed without destination → no file. File replaced by garbage → attribute absent, file content unchanged. `$OCX_HOME/state` read-only → attribute absent, exit 0.
+- **S-021 Installation id.** First armed run with destination → file exists, mode 0600 (POSIX), lowercase v4 UUID, equal to the wire `app.installation.id`; second run → same value. Unarmed, or armed without destination → no file. File replaced by garbage → attribute absent, file content unchanged. `$OCX_HOME/state` read-only → attribute absent, exit 0.
 - **S-022 Nested `ocx`.** Armed; `ocx exec -- ocx package pull <pkg>` → exactly 1 request, from the inner command; on POSIX its `process.pid` equals the execution record's `process.pid` when `[records]` is on. `ocx exec --clean -- ocx package pull <pkg>` with env-only arming → 0 requests (documented).
 - **S-023 One request, many records.** Armed `ocx package install <a> <b>` → 1 POST holding 1 command record and ≥ 2 package records.
 - **S-024 Lock survival (unit).** System file (test seam) with `[telemetry] enabled = true, endpoint = E`; `OCX_NO_CONFIG=1` → merged section present and locked; user file `endpoint = F` → ignored; unlocked system file absent → under `OCX_NO_CONFIG` the section is `None`.
