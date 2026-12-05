@@ -64,3 +64,8 @@ paths = ['''^\.(agents|claude|opencode)/skills/hex-retro/scripts/retro\.py$''']
 description = "Hook test: a JWT whose payload decodes to a sub claim of 'user'"
 targetRules = ["jwt", "generic-api-key"]
 paths = ['''^\.claude/tests/test_hooks\.py$''']
+
+[[allowlists]]
+description = "Vendored telemetry skill: the bad-example fixture its checker must flag, with a placeholder key made of the alphabet in order and the digits 1 to 4"
+targetRules = ["generic-api-key"]
+paths = ['''^\.(agents|claude|opencode)/skills/telemetry-quality-reference/checks/fixtures/use-cases/bad/ext\.ts$''']
