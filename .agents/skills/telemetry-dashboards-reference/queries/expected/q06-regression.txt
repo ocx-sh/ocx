@@ -1,0 +1,17 @@
+-- duckdb 1.5.6
+job,step,n_base,n_head,p50_base_s,p50_head_s,delta_s,ratio,regression
+test,integration tests,12,12,130.9,175.6,44.8,1.34,true
+test,download,17,14,7.6,8.7,1.1,1.15,false
+build,compile,17,14,132.9,148.9,15.9,1.12,true
+lint,setup,17,14,11.8,12.5,0.7,1.06,false
+build,setup,17,14,11.1,11.6,0.5,1.04,false
+package,download,12,12,8.1,8.4,0.3,1.04,false
+build,checkout,17,14,5.9,5.9,0.0,1.01,false
+build,upload artifact,17,14,9.3,9.3,-0.0,1.0,false
+lint,checkout,17,14,5.9,5.9,-0.0,1.0,false
+package,publish,12,12,25.5,25.4,-0.1,1.0,false
+test,checkout,17,14,5.9,5.9,0.0,1.0,false
+package,example fetch,12,12,20.5,20.3,-0.2,0.99,false
+lint,clippy,17,14,55.7,53.8,-1.9,0.97,false
+test,unit tests,17,14,72.2,63.5,-8.7,0.88,false
+package,checkout,12,12,6.6,5.7,-0.9,0.86,false

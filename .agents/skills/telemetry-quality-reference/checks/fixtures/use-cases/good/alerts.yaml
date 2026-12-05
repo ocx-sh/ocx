@@ -1,0 +1,4 @@
+groups:
+  - rules:
+      - alert: PipelineSilent
+        expr: absent(up{job="x"})

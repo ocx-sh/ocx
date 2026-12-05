@@ -576,7 +576,9 @@ Mutually exclusive with `trusted_root`.
 
 OpenTelemetry export settings (`[telemetry]`).
 
-Declared in the system tier it clamps: no lower tier can redirect or disable export.
+In the system tier the section is locked: no lower config tier can change it. The
+environment opt-outs still turn export off, and a locked section without `endpoint` leaves
+the destination to `OTEL_EXPORTER_OTLP_*`; lock `endpoint` too.
 
 Absent → no telemetry is exported (opt-in).
 
@@ -585,6 +587,8 @@ Absent → no telemetry is exported (opt-in).
 ## `telemetry.enabled` {#keys-telemetry-enabled}
 
 Turns export on (`true`) or off (`false`). Absent → export stays off.
+
+`OCX_TELEMETRY=log`, which prints the payload on stderr instead of sending it, is an environment value only and cannot be set here.
 
 - Type: `boolean`
 
@@ -599,21 +603,25 @@ user information. `/v1/logs` is appended to its path.
 
 HTTP headers sent with every export, typically an authorization token.
 
-Names must be HTTP tokens other than `host`, `content-length`, `content-type`, `transfer-encoding`, `connection`, `keep-alive`, `proxy-connection`, `te`, `trailer` and `upgrade`; values must not contain CR, LF or NUL. Values are secrets.
+Names must be HTTP tokens other than `host`, `content-length`, `content-type`, `content-encoding`, `user-agent`, `transfer-encoding`, `connection`, `keep-alive`, `proxy-connection`, `te`, `trailer` and `upgrade`; one refused name makes the whole section unusable. Values must not contain CR, LF or NUL.
 
-A layer that sets `endpoint` discards the headers inherited from earlier layers.
+Values are secrets. A layer that sets `endpoint` discards the headers inherited from earlier layers.
 
 - Type: `string`
 
 ## `telemetry.protocol` {#keys-telemetry-protocol}
 
-Wire protocol. Only `http/protobuf` is supported, which is also the default.
+Wire protocol. Only `http/protobuf` is supported, which is also the default; any other value turns export off for the run with one warning.
+
+Applies only when `endpoint` names the destination.
 
 - Type: `string`
 
 ## `telemetry.resource_attributes.<name>` {#keys-telemetry-resource-attributes}
 
-Extra resource attributes added to every export, keyed by a non-empty attribute name.
+Extra resource attributes added to every export, keyed by a non-empty attribute name. The
+typical use is a CI job id, such as a GitHub check-run id, that the provider variables
+do not carry.
 
 - Type: `string`
 
@@ -626,6 +634,8 @@ Replaces the `service.name` resource attribute. Must not be empty.
 ## `telemetry.timeout` {#keys-telemetry-timeout}
 
 Export deadline in milliseconds, `1` to `10000`. Defaults to `500`.
+
+Applies only when `endpoint` names the destination; an `OTEL_EXPORTER_OTLP_*` destination ignores it.
 
 - Type: `integer`
 

@@ -21,7 +21,7 @@ use ocx_util::singleflight;
 
 use super::super::PackageManager;
 use super::resolve::NoTransport;
-use crate::activity::{Action, PackageActivity, Role};
+use crate::activity::{Action, ActivityOutcome, PackageActivity, Role};
 
 /// Unique pinned refs (roots + transitive deps) one `pull_all` may track; past it the
 /// pull aborts with `CapacityExceeded`, hard rather than backpressured.
@@ -132,11 +132,6 @@ impl PackageManager {
                 // Named, not `_`: dropping it before setup returns lifts the root-pull cap.
                 let _permit = super::super::concurrency::acquire_permit(&sem).await;
                 let result = setup_impl(&mgr, &package, platform, groups, None, Role::Root).await;
-                // Also when the package lost the singleflight race to a sibling's dependency path, whose
-                // entry says `Dependency`: the drain reads the root sets, not only the entries.
-                if let (Ok(info), Some(log)) = (&result, mgr.activity_log()) {
-                    log.record_roots([info.identifier().clone()]);
-                }
                 (package, result)
             });
         }
@@ -277,7 +272,8 @@ fn setup_with_tracker<'a>(
 
 /// Singleflight-gated core of [`PackageManager::pull`]; `dest_override` is forwarded to [`setup_owned`].
 ///
-/// The leader appends one activity entry, as `role`, when its setup succeeds; a waiter appends none.
+/// The leader appends one activity entry, as `role`, when its setup ends after the package resolved,
+/// a failure entry when it fails; a waiter appends none.
 async fn setup_impl(
     mgr: &PackageManager,
     package: &ocx_oci::PackageRef,
@@ -296,6 +292,13 @@ async fn setup_impl(
     let resolve_time = resolve_watch.elapsed();
     let pinned = resolved.pinned.clone();
     log::debug!("Resolved package identifier: {}", &pinned);
+    // Before the singleflight: a root that waits on its own dependency path, or whose setup fails,
+    // appends no entry of its own, and the drain reads the root sets to keep its role.
+    if role == Role::Root
+        && let Some(log) = mgr.activity_log()
+    {
+        log.record_roots([pinned.clone()]);
+    }
 
     let handle = match groups
         .packages
@@ -323,20 +326,14 @@ async fn setup_impl(
     // Leader-only: waiters share the verified digest and receive a failure via `handle.fail`.
     let publisher_verified = match mgr.maybe_auto_verify_requested(pinned.as_identifier(), package).await {
         Ok(verified) => verified,
-        Err(kind) => {
-            let shared = handle.fail(kind);
-            return Err(map_singleflight_error(singleflight::Error::Failed(shared)));
-        }
+        Err(kind) => return Err(fail_leader(mgr, handle, &pinned, role, kind)),
     };
 
     // Fail the handle explicitly: a dropped one tells waiters only "abandoned".
     let (installed, outcome) =
         match setup_owned_outcome(mgr, &pinned, resolved, platform, groups, dest_override, None).await {
             Ok(done) => done,
-            Err(e) => {
-                let shared = handle.fail(e);
-                return Err(map_singleflight_error(singleflight::Error::Failed(shared)));
-            }
+            Err(e) => return Err(fail_leader(mgr, handle, &pinned, role, e)),
         };
 
     // Written last, on the placed content: a crash before it leaves content `find` re-verifies, never a marker
@@ -345,14 +342,38 @@ async fn setup_impl(
         && dest_override.is_none()
         && let Err(error) = file_structure::record_verified(installed.dir(), pinned.as_identifier()).await
     {
-        let shared = handle.fail(PackageErrorKind::Internal(error.into()));
-        return Err(map_singleflight_error(singleflight::Error::Failed(shared)));
+        return Err(fail_leader(
+            mgr,
+            handle,
+            &pinned,
+            role,
+            PackageErrorKind::Internal(error.into()),
+        ));
     }
     if let Some(log) = mgr.activity_log() {
         log.record(outcome.into_activity(&pinned, &installed, role, resolve_time));
     }
     handle.complete(installed.clone());
     Ok(installed)
+}
+
+/// Fails the leader's handle so waiters see `kind`, records the failure for the activity log and
+/// returns the error the leader itself reports.
+///
+/// Only the three post-resolve sites of [`setup_impl`] call it: the package has a verified digest
+/// by then, which a failure before resolve lacks.
+fn fail_leader(
+    mgr: &PackageManager,
+    handle: singleflight::Handle<InstallInfo>,
+    pinned: &ocx_oci::PinnedPackageRef,
+    role: Role,
+    kind: PackageErrorKind,
+) -> PackageErrorKind {
+    let shared = handle.fail(kind);
+    if let Some(log) = mgr.activity_log() {
+        log.record_failure(pinned, role, Action::Pulled, shared.clone());
+    }
+    map_singleflight_error(singleflight::Error::Failed(shared))
 }
 
 /// A wall-clock timer that costs nothing when no activity log is attached.
@@ -404,6 +425,7 @@ impl SetupOutcome {
             pinned: pinned.clone(),
             platform: installed.platform().cloned(),
             action: Action::Pulled,
+            outcome: ActivityOutcome::Success,
             role,
             store_hit: self.store_hit,
             download_size: self.download_size,
@@ -1532,6 +1554,7 @@ mod tests {
     use super::{NoTransport, SetupGroups, extract_layers, setup_owned};
     use crate::{
         PackageManager,
+        activity::{Action, Role},
         error::PackageErrorKind,
         tasks::resolve::{ChainBlob, ChainRole, ResolvedChain},
     };
@@ -2690,9 +2713,10 @@ mod tests {
         );
     }
 
-    /// A pull that fails mid-setup records nothing: no entry and no role for a package that never landed.
+    /// A pull that fails after it resolved records one failure entry for the package, so a failure
+    /// has a denominator; the entry carries the leader's typed error and no success fields.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_failed_install_records_nothing() {
+    async fn a_failed_post_resolve_setup_records_one_failure() {
         let log = crate::activity::ActivityLog::new();
         let (manager, file_structure, _dir) = offline_manager(log.clone());
         let (_, layer) = shared_layer();
@@ -2704,7 +2728,7 @@ mod tests {
         .await;
         let package = ocx_oci::PackageRef::new_registry("acme/tool", "ocx.sh")
             .clone_with_tag("1.0")
-            .clone_with_digest(digest);
+            .clone_with_digest(digest.clone());
 
         let error = manager
             .install_all(
@@ -2739,11 +2763,115 @@ mod tests {
             blocked,
             "the layer must be unobtainable offline (the index refuses its location), got {failure:?}"
         );
-        assert_eq!(log.recorded(), 0, "a failed setup appends no entry");
-        assert!(log.drain().is_empty());
+        assert_eq!(log.recorded(), 1, "the failed leader appends exactly one failure entry");
+        let drained = log.drain();
+        let [entry] = drained.as_slice() else {
+            panic!("expected one record, got {drained:?}");
+        };
+        let crate::activity::ActivityOutcome::Failure(shared) = &entry.outcome else {
+            panic!("expected a failure entry, got {entry:?}");
+        };
+        assert!(
+            std::error::Error::source(shared)
+                .is_some_and(|source| source.downcast_ref::<crate::error::PackageErrorKind>().is_some()),
+            "the shared error's source is the leader's PackageErrorKind"
+        );
+        assert_eq!(entry.pinned.digest(), digest);
+        assert_eq!(entry.role, Role::Root);
+        assert_eq!(entry.action, Action::Pulled);
+        assert!(entry.platform.is_none(), "a failure names no platform");
     }
 
-    /// Same, when the transport is reached and its blob does not verify.
+    /// A failure before the package resolved has no verified identity and records nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_pre_resolve_setup_records_nothing() {
+        let log = crate::activity::ActivityLog::new();
+        let (manager, _file_structure, _dir) = offline_manager(log.clone());
+        let package = ocx_oci::PackageRef::new_registry("acme/missing", "ocx.sh").clone_with_tag("9.9.9");
+
+        let result = super::setup_impl(
+            &manager,
+            &package,
+            ocx_oci::Platform::any(),
+            SetupGroups::new(),
+            None,
+            Role::Root,
+        )
+        .await;
+
+        assert!(result.is_err(), "the package is not in the offline store");
+        assert_eq!(log.recorded(), 0, "an unresolved package has no record");
+    }
+
+    /// A waiter on a leader that fails gets the error and appends nothing: the leader records it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_waiter_on_a_failing_leader_records_nothing() {
+        let log = crate::activity::ActivityLog::new();
+        let (manager, package, _dir) = zero_layer_package(log.clone()).await;
+        let pinned = ocx_oci::PinnedPackageRef::try_from(package.clone()).expect("pinned identifier");
+        let groups = SetupGroups::new();
+        let super::singleflight::Acquisition::Leader(handle) = groups
+            .packages
+            .try_acquire(pinned.strip_advisory())
+            .await
+            .expect("the key is free")
+        else {
+            panic!("the test must hold the leader");
+        };
+        let waiter = tokio::spawn({
+            let (manager, package, groups) = (manager.clone(), package.clone(), groups.clone());
+            async move { super::setup_impl(&manager, &package, ocx_oci::Platform::any(), groups, None, Role::Root).await }
+        });
+        wait_for_waiters(&handle, 1).await;
+        handle.fail(std::io::Error::other("leader failed"));
+
+        let result = waiter.await.expect("the waiter task joins");
+
+        assert!(result.is_err(), "the waiter receives the leader's failure");
+        assert_eq!(log.recorded(), 0, "a waiter appends no entry");
+    }
+
+    /// A root that waited on its own dependency path, whose leader then failed, is a failed root:
+    /// the failure entry says `Dependency`, so the root sets must carry the package.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_root_that_waited_on_its_dependency_path_is_still_a_root() {
+        let log = crate::activity::ActivityLog::new();
+        let (manager, package, _dir) = zero_layer_package(log.clone()).await;
+        let pinned = ocx_oci::PinnedPackageRef::try_from(package.clone()).expect("pinned identifier");
+        let groups = SetupGroups::new();
+        let super::singleflight::Acquisition::Leader(handle) = groups
+            .packages
+            .try_acquire(pinned.strip_advisory())
+            .await
+            .expect("the key is free")
+        else {
+            panic!("the test must hold the leader");
+        };
+        let root = tokio::spawn({
+            let (manager, package, groups) = (manager.clone(), package.clone(), groups.clone());
+            async move { super::setup_impl(&manager, &package, ocx_oci::Platform::any(), groups, None, Role::Root).await }
+        });
+        wait_for_waiters(&handle, 1).await;
+
+        super::fail_leader(
+            &manager,
+            handle,
+            &pinned,
+            Role::Dependency,
+            crate::error::PackageErrorKind::NotFound,
+        );
+
+        assert!(root.await.expect("the root task joins").is_err());
+        let drained = log.drain();
+        let [record] = drained.as_slice() else {
+            panic!("expected one record, got {drained:?}");
+        };
+        assert!(matches!(record.outcome, crate::activity::ActivityOutcome::Failure(_)));
+        assert_eq!(record.role, Role::Root);
+    }
+
+    /// `setup_owned` holds no leader handle, so a layer fetch that fails appends no entry; the
+    /// leader above it (`setup_impl`) records the failure.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_setup_whose_layer_fetch_fails_records_nothing() {
         let log = crate::activity::ActivityLog::new();

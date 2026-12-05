@@ -1,0 +1,21 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+processors:
+  schema:
+    targets:
+      - https://opentelemetry.io/schemas/1.40.0
+connectors:
+  spanmetrics:
+    dimensions:
+      - name: run.id
+  count:
+    spans:
+      example.span.count:
+        attributes:
+          - key: outcome
+exporters:
+  otlp/weaver:
+    endpoint: weaver:4317

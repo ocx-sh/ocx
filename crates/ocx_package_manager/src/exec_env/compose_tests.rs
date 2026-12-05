@@ -304,6 +304,33 @@ fn a_credential_the_caller_set_reaches_layer_and_isolate_but_not_clean() {
 }
 
 #[test]
+fn trace_context_reaches_layer_and_isolate_but_not_clean() {
+    let keys = ["TRACEPARENT", "TRACESTATE", "BAGGAGE", "OTEL_RESOURCE_ATTRIBUTES"];
+    for (mode, passes) in [
+        (ExecMode::Layer, true),
+        (ExecMode::Isolate, true),
+        (ExecMode::Clean, false),
+    ] {
+        let lock = hermetic();
+        for key in keys {
+            ambient(&lock, key, format!("fixture-{key}"));
+        }
+        let fixture = Fixture::new(mode);
+
+        let projected = compose(&Inherited::Absent, &fixture.spawn());
+
+        for key in keys {
+            let expected = passes.then(|| std::ffi::OsString::from(format!("fixture-{key}")));
+            assert_eq!(
+                projected.env.get(key).map(ToOwned::to_owned),
+                expected,
+                "{key} under {mode:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_credential_the_caller_did_not_set_is_absent_in_every_mode() {
     for mode in [ExecMode::Layer, ExecMode::Isolate, ExecMode::Clean] {
         let _lock = hermetic();

@@ -318,7 +318,7 @@ pub const PUBLIC: &[EnvVar] = &[
     },
     EnvVar {
         name: "OCX_TELEMETRY",
-        value: "tri_bool",
+        value: "choice",
         summary: "Switch for exporting usage telemetry; unset or empty defers to `[telemetry]` in config.",
         secret: false,
     },

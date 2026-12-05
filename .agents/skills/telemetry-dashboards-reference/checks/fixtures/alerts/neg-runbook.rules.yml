@@ -1,0 +1,8 @@
+groups:
+  - name: neg-runbook
+    rules:
+      - alert: NoRunbook
+        expr: job:last_success_age:seconds > 3600
+        labels: {severity: ticket}
+        annotations:
+          summary: "stale"

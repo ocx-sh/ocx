@@ -1,0 +1,89 @@
+# Gateway for CLI and CI telemetry. Collector contrib v0.166.0, as of 2026-12.
+# Pin the image to this exact tag (TEL-PIPE-01). Core has no file_storage,
+# redaction, tail_sampling or auth extension.
+extensions:
+  file_storage/queue:            # a persistent volume, never tmpfs (TEL-PIPE-04)
+    directory: /var/lib/otelcol/queue
+    create_directory: true
+    timeout: 10s
+  bearertokenauth:               # shared CI gateway: use oidc instead (TEL-PIPE-09)
+    filename: /run/secrets/otlp-token
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318   # loopback only without the auth and tls below
+        auth:
+          authenticator: bearertokenauth
+        tls:
+          cert_file: /etc/otelcol/tls/tls.crt
+          key_file: /etc/otelcol/tls/tls.key
+processors:
+  memory_limiter:                # first in every pipeline (TEL-PIPE-03)
+    check_interval: 1s
+    limit_mib: 400
+    spike_limit_mib: 100
+  transform/allow:               # resource keep-list; redaction alone strips service.name
+    error_mode: ignore
+    trace_statements:
+      - context: resource
+        statements:
+          - keep_matching_keys(attributes, "^(service\\.name|service\\.namespace|cicd\\..*|vcs\\.(provider|repository)\\.name|com\\.example\\..*)$")
+    log_statements:
+      - context: resource
+        statements:
+          - keep_matching_keys(attributes, "^(service\\.name|service\\.namespace|cicd\\..*|vcs\\.(provider|repository)\\.name|com\\.example\\..*)$")
+  redaction:                     # allow-list, silent summary (TEL-PIPE-07)
+    allow_all_keys: false
+    allowed_keys:
+      - service.name
+      - service.namespace
+      - cicd.pipeline.run.id
+      - cicd.pipeline.name
+      - vcs.provider.name
+      - com.example.command.name
+    blocked_key_patterns: [".*token.*", ".*password.*"]
+    blocked_values:
+      - "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
+      - "gh[pousr]_[A-Za-z0-9]{36}"
+    summary: silent
+exporters:
+  otlp_http/backend:
+    endpoint: https://otlp.backend.example.com
+    headers:
+      Authorization: ${env:BACKEND_AUTHORIZATION}
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 5s
+      max_elapsed_time: 0        # 0, or at least max_interval (validate rejects less)
+    sending_queue:
+      enabled: true
+      storage: file_storage/queue
+      sizer: items               # the default is 1,000 requests (TEL-PIPE-05)
+      queue_size: 100000
+      num_consumers: 4
+      batch:                     # no batch processor (TEL-PIPE-06)
+        flush_timeout: 200ms
+        min_size: 1000
+        max_size: 5000
+service:
+  extensions: [file_storage/queue, bearertokenauth]
+  telemetry:
+    metrics:
+      level: detailed
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 127.0.0.1  # scrape from outside the pipeline (TEL-PIPE-11)
+                port: 8888
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/allow, redaction]
+      exporters: [otlp_http/backend]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/allow, redaction]
+      exporters: [otlp_http/backend]

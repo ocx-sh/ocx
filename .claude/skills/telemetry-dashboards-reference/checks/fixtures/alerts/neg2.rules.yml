@@ -1,0 +1,8 @@
+groups:
+  - name: neg2
+    rules:
+      - alert: FooBurn
+        expr: slo:sli_error:ratio_rate5m > 0.1
+        for: 5m
+        labels: {severity: page}
+        annotations: {summary: x, runbook_question: y}

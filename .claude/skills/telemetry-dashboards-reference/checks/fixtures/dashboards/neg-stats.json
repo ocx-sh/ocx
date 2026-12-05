@@ -1,0 +1,187 @@
+{
+ "uid": "fixture-good",
+ "title": "fixture-neg-stats",
+ "schemaVersion": 41,
+ "templating": {
+  "list": [
+   {
+    "type": "datasource",
+    "name": "ds",
+    "label": "Data source",
+    "query": "prometheus"
+   },
+   {
+    "type": "query",
+    "name": "env",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "${ds}"
+    },
+    "query": {
+     "query": "label_values(x_count, env)"
+    }
+   }
+  ]
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "timeseries",
+   "title": "Average Duration by Span Name",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.5, sum by (le, span_name) (rate(x_bucket[$__rate_interval])))",
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 2,
+   "type": "timeseries",
+   "title": "Latency quantile95",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.5, sum by (le, span_name) (rate(x_bucket[$__rate_interval])))",
+     "legendFormat": "{{service}}",
+     "range": true
+    },
+    {
+     "refId": "B",
+     "expr": "histogram_quantile(0.95, sum by (le, span_name) (rate(x_bucket[$__rate_interval])))",
+     "legendFormat": "p95 {{service}}",
+     "range": true
+    },
+    {
+     "refId": "C",
+     "expr": "histogram_quantile(0.99, sum by (le, span_name) (rate(x_bucket[$__rate_interval])))",
+     "legendFormat": "p99 {{service}}",
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 3,
+   "type": "timeseries",
+   "title": "Latency",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.95, sum by (le, span_name) (rate(x_bucket[$__rate_interval])))",
+     "legendFormat": "p99 {{service}}",
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 4,
+   "type": "timeseries",
+   "title": "Honest mean",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(rate(x_sum[$__rate_interval])) / sum(rate(x_count[$__rate_interval]))",
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 5,
+   "type": "timeseries",
+   "title": "Honest p50 p95",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.5, sum by (le, span_name) (rate(x_bucket[$__rate_interval])))",
+     "legendFormat": "p50",
+     "range": true
+    },
+    {
+     "refId": "B",
+     "expr": "histogram_quantile(0.95, sum by (le, span_name) (rate(x_bucket[$__rate_interval])))",
+     "legendFormat": "p95",
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  },
+  {
+   "id": 6,
+   "type": "timeseries",
+   "title": "Honest median",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${ds}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.5, sum by (le, span_name) (rate(x_bucket[$__rate_interval])))",
+     "range": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "description": "Q?"
+  }
+ ]
+}

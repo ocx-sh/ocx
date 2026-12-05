@@ -1,0 +1,15 @@
+-- duckdb 1.5.6
+tool,command,n,p95_s_from_buckets
+example,build,83,9.602
+example,fetch,177,8.971
+example,sync,65,2.313
+example,lock,51,1.954
+example,clean,21,0.992
+example,remove,17,0.575
+example,find,50,0.452
+example,status,78,0.221
+sample,sync,20,4.375
+sample,build,29,3.792
+sample,find,17,1.225
+sample,add,14,0.883
+sample,status,10,0.375

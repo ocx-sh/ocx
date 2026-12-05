@@ -1,0 +1,112 @@
+---
+title: "Telemetry problems"
+description: "Find why no OCX usage record reaches the collector, what a telemetry warning means and why a record lacks a field."
+---
+{/* doc_type: troubleshooting */}
+
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
+
+Use this page when an armed OCX host sends no usage record. It also covers a telemetry warning and a record that lacks a key you expect. The first diagnostic is always the preview, which shows whether OCX would send anything.
+
+## Error: nothing arrives at the collector {#ts-nothing}
+
+This issue occurs when an opt-out, a missing destination or a command that never sends decided the run before any request left the host. A collector that rejects the request is a different case, covered under [the collector rejects or drops the request](#ts-rejected).
+
+**Start with the preview.** `OCX_TELEMETRY=log` prints the payload on stderr when the command ends. It opens no socket and needs no destination.
+
+<ShellSession>
+
+\<\<\< @/_scripts/telemetry/preview.sh\{sh\}
+
+</ShellSession>
+
+If a payload prints, the gate is open, so look at the destination and the transport. If nothing prints, an opt-out, a command that never sends or an unusable `[telemetry]` section decided the run.
+
+**If the preview prints nothing,** read stderr for a warning. An opt-out source turned the run off, and the run prints one warning that names the source and no payload.
+
+The warning has the form `telemetry is off: <cause>, so OCX_TELEMETRY=log prints nothing`. The cause names what to change:
+
+- **`DO_NOT_TRACK` is set.** Unset it, or set it to `0`. A value that is not a boolean prints `DO_NOT_TRACK is set to a value that is not a boolean; it is read as an opt-out` instead, and the fix is the same.
+- **`OTEL_SDK_DISABLED` is set.** Unset it, or set it to `false`.
+- **`OTEL_LOGS_EXPORTER` is `none`.** Unset it.
+- **The run is offline.** Drop `--offline` and [`OCX_OFFLINE`][env-ocx-offline].
+- **A system-locked `[telemetry]` section sets `enabled = false`.** Only the operator of that tier lifts it.
+
+A command in the [never-send table][telemetry-never-send] prints nothing, with no warning, because it never reads the switch.
+
+**Then read the decision.** A debug run prints the arming decision, the destination without its query string and the names of the headers it sends. It also prints one line when the export fails. The decision lines come from the `telemetry` target, so its text can change between releases.
+
+<ShellSession>
+
+\<\<\< @/_scripts/telemetry/debug.sh\{sh\}
+
+</ShellSession>
+
+The causes, in the order to check them:
+
+- **The switch is spelled wrong.** `OCX_TELEMETRY` accepts the boolean spellings and `log` in any letter case, and it is not trimmed. Any other value turns export off with one warning that names the variable and the accepted values.
+- **No destination is set.** The switch alone sends nothing. Set `OTEL_EXPORTER_OTLP_ENDPOINT` or `[telemetry].endpoint`, as [Turn it on][telemetry-on] shows.
+- **An opt-out is set in the environment.** `DO_NOT_TRACK`, `OTEL_SDK_DISABLED`, `OTEL_LOGS_EXPORTER=none`, `--offline` and `OCX_OFFLINE` each beat the switch. Run `env` and look for the first three.
+- **A system lock turns it off.** A locked `enabled = false` in the system tier beats `OCX_TELEMETRY`, including `log`.
+- **The config file is not read.** [`OCX_NO_CONFIG`][env-ocx-no-config] skips the discovered config files, so an `endpoint` in them is never seen.
+- **The project file carries a `[telemetry]` section.** An `ocx.toml` cannot configure telemetry, so the command exits 78 and sends its record only to a destination set in the environment.
+- **A header name is refused.** In a config file one refused name makes the whole `[telemetry]` section unusable, and the warning says `invalid headers value`. The [destination table][telemetry-destination] lists the names.
+- **The protocol is not `http/protobuf`.** Any other `OTEL_EXPORTER_OTLP_PROTOCOL` value turns export off for the run with one warning.
+- **The command never sends.** `ocx exec`, `package exec`, `status` and the other commands in the [never-send table][telemetry-never-send] write no record.
+
+## Warning: OCX printed a telemetry warning {#ts-warning}
+
+This issue occurs when an input is set but unusable. Each warning names a variable or a config key and never its value, so a secret in it is not echoed.
+
+Fix the input the warning names:
+
+- **A timeout.** A value outside 1 to 10000 milliseconds falls back to 500 ms. Set a whole number in range or unset it.
+- **`OCX_TELEMETRY`.** A value that is not a boolean or `log` turns export off. Set `true`, `false` or `log` with no padding, or unset the variable.
+- **`DO_NOT_TRACK`.** A value that is not a boolean is read as an opt-out, and it warns only on a run that asked for export. Set `1` to opt out and `0` to opt in, or unset the variable.
+- **`OTEL_SDK_DISABLED`.** A value that is not a boolean is ignored, with one warning on a run that exports. Set `true` or `false`, or unset it.
+- **`OTEL_EXPORTER_OTLP_PROTOCOL`.** Only `http/protobuf` works, so set it to that or unset it.
+- **An endpoint.** An endpoint that is not an `http` or `https` URL, or that is link-local, leaves the run with no destination.
+- **Headers.** A malformed pair needs the `name=value` form. In a config file an `invalid headers value` warning means a malformed pair or a refused name, and the [destination table][telemetry-destination] lists the refused names. When `OCX_TELEMETRY_HEADERS`, `OTEL_EXPORTER_OTLP_HEADERS` or `OTEL_EXPORTER_OTLP_LOGS_HEADERS` names a header OCX sets itself, remove that pair. A secret reference that cannot be resolved needs a readable source.
+- **Headers under another destination.** A header on a plain `http://` endpoint warns once. Under an `OTEL_EXPORTER_OTLP_*` destination the OCX headers are not sent, and the warning says so.
+
+The [variables reference][telemetry-variables] lists what each variable accepts.
+
+## Error: the collector rejects or drops the request {#ts-rejected}
+
+This issue occurs when the request leaves the host and the collector, a proxy or the network stops it. OCX makes one attempt, never retries and never follows a redirect, so a record that fails here is lost.
+
+The debug run prints `export failed` with a short reason. Check these in turn:
+
+- **The path.** OCX appends `/v1/logs` to an endpoint set in `[telemetry]` or `OTEL_EXPORTER_OTLP_ENDPOINT`. `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` is used as given.
+- **The scheme.** An `http://` endpoint in front of a TLS listener, or the reverse, fails the connection.
+- **Trust.** A collector with a private certificate authority needs that authority in [`OCX_EXTRA_CA_CERTS`][env-ocx-extra-ca-certs].
+- **The status.** A non-2xx answer drops the record. Read the collector's own log for the reason.
+- **A redirect.** A redirect is not followed, so name the final URL.
+- **The timeout.** A collector under load that answers after the timeout loses the record. Raise `timeout` in `[telemetry]` when a `[telemetry]` endpoint names the destination. Set `OTEL_EXPORTER_OTLP_LOGS_TIMEOUT` or `OTEL_EXPORTER_OTLP_TIMEOUT` when the `OTEL_EXPORTER_OTLP_*` variables do, in whole milliseconds from 1 to 10000.
+- **A proxy.** Behind an HTTP proxy the proxy resolves the endpoint name. Set the proxy variables as [Proxy and corporate CA][proxy-and-ca] describes.
+
+## Error: records arrive but a field is missing {#ts-fields}
+
+This issue occurs when a key is absent by design for that run, not because export failed. The [fields reference][telemetry-fields] states the presence rule of every key.
+
+The usual cases:
+
+- **No `app.installation.id`.** OCX sends it only to a collector, never under `OCX_TELEMETRY=log` and never in CI. An id the operator sets is sent as given. A fresh `OCX_HOME` mints a new id on every run.
+- **No package record.** A command that fails before it resolves a package writes only its command record, because the registry never confirmed the name. A package that `exec` installs writes none.
+- **No record at all for `package test`.** With `--keep` or `--output` it replaces the process with the tested command. It sends with `--script` and bare.
+- **Only `sh.ocx.ci.provider` for some CI systems.** Buildkite, CircleCI, Azure Pipelines and Jenkins are tagged with the provider alone. Supply the run id and the attempt through `OTEL_RESOURCE_ATTRIBUTES`, as [Join across a pipeline][telemetry-ci-join-other] shows.
+- **No record for a cancelled run.** A signal such as Ctrl-C or a runner's SIGTERM, or a panic, ends the process before the export, and nothing is flushed.
+
+{/* environment */}
+[env-ocx-no-config]: ../reference/environment.md#ocx-no-config
+[env-ocx-extra-ca-certs]: ../reference/environment.md#ocx-extra-ca-certs
+[env-ocx-offline]: ../reference/environment.md#ocx-offline
+
+{/* internal */}
+[telemetry-on]: ../guides/telemetry.mdx#telemetry-on
+[telemetry-destination]: ../reference/telemetry-settings.md#destination
+[telemetry-never-send]: ../reference/telemetry-settings.md#never-send
+[telemetry-variables]: ../reference/telemetry-settings.md#variables
+[telemetry-fields]: ../reference/telemetry.md#fields
+[telemetry-ci-join-other]: ../guides/telemetry-ci-join.mdx#join-other
+[proxy-and-ca]: ../integration/proxy-and-ca.mdx

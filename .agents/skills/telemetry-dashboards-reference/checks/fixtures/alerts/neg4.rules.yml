@@ -1,0 +1,14 @@
+groups:
+  - name: neg4
+    rules:
+      # Joined by or, with an unrelated and for the volume guard: no and-chain holds two windows.
+      - alert: AOrBurn
+        expr: ci:pipeline_failure:ratio_rate30m > 0.3 or ci:pipeline_failure:ratio_rate6h > 0.3 and ci:pipeline_runs:increase6h >= 20
+        labels: {severity: page}
+        annotations: {summary: x, runbook_question: y}
+      # Two ratio windows joined by and, but not named Burn and it sets for:.
+      - alert: FastFail
+        expr: ci:pipeline_failure:ratio_rate30m > 0.3 and ci:pipeline_failure:ratio_rate6h > 0.3 and ci:pipeline_runs:increase6h >= 20
+        for: 10m
+        labels: {severity: page}
+        annotations: {summary: x, runbook_question: y}

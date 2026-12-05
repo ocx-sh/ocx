@@ -18,12 +18,14 @@ pub enum ArmedBy {
     Switch,
     /// The merged `[telemetry]` section had `enabled = true`.
     Config,
+    /// `OCX_TELEMETRY` was `log`: the payload is printed, never sent.
+    Log,
 }
 
 /// Why a run does not export.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OffReason {
-    /// `DO_NOT_TRACK` was truthy.
+    /// `DO_NOT_TRACK` was set to anything but a false spelling.
     DoNotTrack,
     /// `OTEL_SDK_DISABLED` was truthy.
     SdkDisabled,
@@ -53,10 +55,10 @@ pub enum Decision {
         /// CLI prints them.
         warnings: Vec<String>,
     },
-    /// The run may export; with no destination nothing is built, sent or written.
+    /// The run may export; with `Sink::Nowhere` nothing is built, sent or written.
     Armed {
-        /// Where to send, `None` when no source named an endpoint.
-        destination: Option<Destination>,
+        /// Where the payload goes.
+        sink: Sink,
         /// What armed the run.
         armed_by: ArmedBy,
         /// One line per unusable or ignored destination input, never carrying a value; the CLI prints them.
@@ -66,12 +68,44 @@ pub enum Decision {
     },
 }
 
+/// Where an armed run's payload goes.
+#[derive(Debug)]
+pub enum Sink {
+    /// Sent to a collector.
+    Collector(Destination),
+    /// Printed on stderr; no destination is read and no socket opens.
+    Stderr,
+    /// No source named an endpoint: nothing is built, sent or written.
+    Nowhere,
+}
+
+impl Decision {
+    /// The lines the CLI prints once, whichever way the run went.
+    pub fn warnings(&self) -> &[String] {
+        match self {
+            Self::Off { warnings, .. } | Self::Armed { warnings, .. } => warnings,
+        }
+    }
+
+    /// `true` only when the run emits a payload: armed, and its sink is a collector or stderr.
+    pub fn will_record(&self) -> bool {
+        matches!(
+            self,
+            Self::Armed {
+                sink: Sink::Collector(_) | Sink::Stderr,
+                ..
+            }
+        )
+    }
+}
+
 impl ArmedBy {
     /// The spelling the debug audit line uses.
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Switch => "OCX_TELEMETRY",
             Self::Config => "[telemetry] enabled",
+            Self::Log => "OCX_TELEMETRY=log",
         }
     }
 }
@@ -107,6 +141,8 @@ enum SwitchState {
     /// Unset or empty: defers to the section.
     Unset,
     On,
+    /// `log`: arms the run with stderr as its sink.
+    Log,
     Off,
     /// Not a boolean spelling, or not UTF-8: off, so a typo never defers to a file that could arm it.
     Invalid,
@@ -116,10 +152,17 @@ fn classify_switch(value: Option<OsString>) -> SwitchState {
     let Some(value) = value else {
         return SwitchState::Unset;
     };
-    match value.to_str().and_then(|text| BooleanString::try_from(text).ok()) {
-        Some(parsed) if bool::from(parsed) => SwitchState::On,
-        Some(_) => SwitchState::Off,
-        None => SwitchState::Invalid,
+    let Some(text) = value.to_str() else {
+        return SwitchState::Invalid;
+    };
+    // Same rule as the boolean spellings: case folded, never trimmed.
+    if text.eq_ignore_ascii_case("log") {
+        return SwitchState::Log;
+    }
+    match BooleanString::try_from(text) {
+        Ok(parsed) if bool::from(parsed) => SwitchState::On,
+        Ok(_) => SwitchState::Off,
+        Err(_) => SwitchState::Invalid,
     }
 }
 
@@ -158,34 +201,96 @@ fn logs_exporter_is_none() -> bool {
     }
 }
 
-/// The first opt-out that applies; nothing after it is read.
-fn opt_out(offline: bool) -> Option<OffReason> {
-    if truthy(&ocx_env::DO_NOT_TRACK) {
-        Some(OffReason::DoNotTrack)
-    } else if truthy(&ocx_env::OTEL_SDK_DISABLED) {
-        Some(OffReason::SdkDisabled)
-    } else if logs_exporter_is_none() {
-        Some(OffReason::LogsExporterNone)
-    } else if offline {
-        Some(OffReason::Offline)
-    } else {
-        None
+/// What `DO_NOT_TRACK` says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DoNotTrack {
+    /// Unset, or empty after trimming.
+    Absent,
+    False,
+    OptOut,
+    /// Not a boolean spelling, or not UTF-8: an opt-out, because the variable is a cross-tool
+    /// consent signal and a malformed one is safer read as "do not track".
+    OptOutUnrecognised,
+}
+
+fn classify_do_not_track(value: Option<OsString>) -> DoNotTrack {
+    let Some(value) = value else {
+        return DoNotTrack::Absent;
+    };
+    let Some(text) = value.to_str() else {
+        return DoNotTrack::OptOutUnrecognised;
+    };
+    let text = text.trim();
+    if text.is_empty() {
+        return DoNotTrack::Absent;
+    }
+    match BooleanString::try_from(text) {
+        Ok(parsed) if bool::from(parsed) => DoNotTrack::OptOut,
+        Ok(_) => DoNotTrack::False,
+        Err(_) => DoNotTrack::OptOutUnrecognised,
     }
 }
 
-/// Decides whether the run exports, reading only `ocx_env` and constructing nothing: first
-/// matching row wins, opt-outs before the switch before the section.
+fn do_not_track() -> DoNotTrack {
+    classify_do_not_track(ocx_env::DO_NOT_TRACK.get_os())
+}
+
+/// The first opt-out that applies, with the warning it owes; nothing after it is read.
 ///
-/// After an opt-out or an explicit off nothing more is read and nothing warns. An invalid switch
-/// warns whenever it is reached. An unusable section always turns the run off, but warns only when
-/// the run asked for export: `OCX_TELEMETRY` truthy, `enabled = true` in the merged section, or an
-/// `enabled` value too broken to read, where the intent is unknown. Anyone else gets a debug line,
-/// so a stray key in a shared config never prints on a run that never wanted telemetry.
-pub fn decide(section: Option<&TelemetryConfig>, offline: bool) -> Decision {
-    match precheck(section, offline) {
-        Precheck::Armed(armed_by) => select_destination(section, armed_by),
-        Precheck::Settled(decision) => decision,
+/// An unrecognised `DO_NOT_TRACK` warns only when the run asked for export, so a never-armed user
+/// is not told about a variable other tools set. A run that asked for the `log` preview is told
+/// once why it prints nothing.
+fn opt_out(section: Option<&TelemetryConfig>, offline: bool) -> Option<Decision> {
+    let (reason, mut warnings) = match do_not_track() {
+        DoNotTrack::OptOut => (OffReason::DoNotTrack, Vec::new()),
+        DoNotTrack::OptOutUnrecognised => {
+            // An explicit off or an invalid switch asks for nothing, so it stays silent; the switch typo goes unreported while the opt-out wins.
+            let asked = match read_switch() {
+                SwitchState::On | SwitchState::Log => true,
+                SwitchState::Unset => section.is_some_and(|section| section.enabled == Some(true)),
+                SwitchState::Off | SwitchState::Invalid => false,
+            };
+            let warnings = if asked {
+                vec![format!(
+                    "telemetry is off: {} is set to a value that is not a boolean; it is read as an opt-out",
+                    ocx_env::DO_NOT_TRACK.name
+                )]
+            } else {
+                Vec::new()
+            };
+            (OffReason::DoNotTrack, warnings)
+        }
+        DoNotTrack::Absent | DoNotTrack::False => {
+            let reason = if truthy(&ocx_env::OTEL_SDK_DISABLED) {
+                OffReason::SdkDisabled
+            } else if logs_exporter_is_none() {
+                OffReason::LogsExporterNone
+            } else if offline {
+                OffReason::Offline
+            } else {
+                return None;
+            };
+            (reason, Vec::new())
+        }
+    };
+    if warnings.is_empty() && read_switch() == SwitchState::Log {
+        warnings.push(preview_notice(reason));
     }
+    Some(Decision::Off { reason, warnings })
+}
+
+/// The line a `log` run owes when `reason` turns it off: a preview that prints nothing looks like a
+/// broken preview. Names the source, never a value.
+fn preview_notice(reason: OffReason) -> String {
+    let cause = match reason {
+        OffReason::DoNotTrack => format!("{} is set", ocx_env::DO_NOT_TRACK.name),
+        OffReason::SdkDisabled => format!("{} is set", ocx_env::OTEL_SDK_DISABLED.name),
+        OffReason::LogsExporterNone => format!("{} is none", ocx_env::OTEL_LOGS_EXPORTER.name),
+        OffReason::Offline => "the run is offline".to_owned(),
+        OffReason::Locked => "a system-locked [telemetry] section sets enabled = false".to_owned(),
+        other => other.label().to_owned(),
+    };
+    format!("telemetry is off: {cause}, so OCX_TELEMETRY=log prints nothing")
 }
 
 /// The outcome of [`precheck`]: a decision already settled, or a run that wants to export.
@@ -197,13 +302,13 @@ pub enum Precheck {
     Armed(ArmedBy),
 }
 
-/// The part of [`decide`] that reads no secret.
+/// The part of the arming decision that reads no secret.
 ///
 /// A caller that keeps secret reads off the async runtime runs this inline, and hops to the blocking
 /// pool only for [`Precheck::Armed`], so a run without telemetry pays no thread hop.
 pub fn precheck(section: Option<&TelemetryConfig>, offline: bool) -> Precheck {
-    if let Some(reason) = opt_out(offline) {
-        return Precheck::Settled(Decision::off(reason));
+    if let Some(decision) = opt_out(section, offline) {
+        return Precheck::Settled(decision);
     }
     let switch = read_switch();
     match switch {
@@ -212,21 +317,23 @@ pub fn precheck(section: Option<&TelemetryConfig>, offline: bool) -> Precheck {
             return Precheck::Settled(Decision::Off {
                 reason: OffReason::Switch,
                 warnings: vec![format!(
-                    "telemetry is off: {} is not a boolean; set it to true or false, or unset it",
+                    "telemetry is off: {} is not a recognised value; set it to true, false or log, or unset it",
                     ocx_env::OCX_TELEMETRY.name
                 )],
             });
         }
-        SwitchState::On | SwitchState::Unset => {}
+        SwitchState::On | SwitchState::Log | SwitchState::Unset => {}
     }
     if let Some(section) = section {
         if !section.is_usable() {
             let message = format!(
-                "telemetry is off: [telemetry] in {} has an invalid {}",
+                "telemetry is off: [telemetry] in {} has an invalid {} value",
                 section.unusable_origin().unwrap_or("a config layer"),
                 section.unusable_key().unwrap_or("value"),
             );
-            let asked = switch == SwitchState::On || section.enabled == Some(true) || section.enabled_unreadable();
+            let asked = matches!(switch, SwitchState::On | SwitchState::Log)
+                || section.enabled == Some(true)
+                || section.enabled_unreadable();
             let warnings = if asked {
                 vec![format!("{message}; fix or remove it")]
             } else {
@@ -239,11 +346,20 @@ pub fn precheck(section: Option<&TelemetryConfig>, offline: bool) -> Precheck {
             });
         }
         if section.system_locked && section.enabled == Some(false) {
-            return Precheck::Settled(Decision::off(OffReason::Locked));
+            let warnings = if switch == SwitchState::Log {
+                vec![preview_notice(OffReason::Locked)]
+            } else {
+                Vec::new()
+            };
+            return Precheck::Settled(Decision::Off {
+                reason: OffReason::Locked,
+                warnings,
+            });
         }
     }
     match switch {
         SwitchState::On => Precheck::Armed(ArmedBy::Switch),
+        SwitchState::Log => Precheck::Armed(ArmedBy::Log),
         _ if section.is_some_and(|section| section.enabled == Some(true)) => Precheck::Armed(ArmedBy::Config),
         _ => Precheck::Settled(Decision::off(OffReason::NotEnabled)),
     }
@@ -252,7 +368,13 @@ pub fn precheck(section: Option<&TelemetryConfig>, offline: bool) -> Precheck {
 /// The armed decision for a run [`precheck`] let through: resolves the destination, which reads the
 /// headers secret and so may block on a `file://` reference.
 pub fn select_destination(section: Option<&TelemetryConfig>, armed_by: ArmedBy) -> Decision {
-    let (destination, mut warnings) = destination::select(section);
+    // `log` names no destination, so none of the endpoint inputs is read, warned about or resolved.
+    let (sink, mut warnings) = if armed_by == ArmedBy::Log {
+        (Sink::Stderr, Vec::new())
+    } else {
+        let (destination, warnings) = destination::select(section);
+        (destination.map_or(Sink::Nowhere, Sink::Collector), warnings)
+    };
     if unrecognised(&ocx_env::OTEL_SDK_DISABLED) {
         warnings.push(format!(
             "telemetry ignores {}: it is not a boolean; set it to true to turn telemetry off, or unset it",
@@ -260,7 +382,7 @@ pub fn select_destination(section: Option<&TelemetryConfig>, armed_by: ArmedBy) 
         ));
     }
     Decision::Armed {
-        destination,
+        sink,
         armed_by,
         warnings,
     }
@@ -268,40 +390,26 @@ pub fn select_destination(section: Option<&TelemetryConfig>, armed_by: ArmedBy) 
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
     use std::time::Duration;
 
-    use ocx_config::telemetry::HeaderValue;
-    use ocx_env::overrides::{EnvLock, lock};
-    use secrecy::ExposeSecret;
+    use ocx_env::overrides::lock;
 
     use super::*;
-    use crate::destination::DestinationFamily;
+    use crate::testing::{clear, headers, section_with};
 
-    /// Every variable the gate and the destination read, so a case starts from a known-empty
-    /// environment instead of the developer's.
-    fn clear(env: &EnvLock) {
-        env.hermetic("/");
-        for var in [
-            &ocx_env::OCX_TELEMETRY,
-            &ocx_env::DO_NOT_TRACK,
-            &ocx_env::OTEL_SDK_DISABLED,
-            &ocx_env::OTEL_LOGS_EXPORTER,
-            &ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT,
-            &ocx_env::OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
-            &ocx_env::OTEL_EXPORTER_OTLP_TIMEOUT,
-            &ocx_env::OTEL_EXPORTER_OTLP_LOGS_TIMEOUT,
-            &ocx_env::OTEL_EXPORTER_OTLP_PROTOCOL,
-            &ocx_env::OTEL_EXPORTER_OTLP_LOGS_PROTOCOL,
-        ] {
-            env.remove(var);
-        }
-        for var in [
-            &ocx_env::OCX_TELEMETRY_HEADERS,
-            &ocx_env::OTEL_EXPORTER_OTLP_HEADERS,
-            &ocx_env::OTEL_EXPORTER_OTLP_LOGS_HEADERS,
-        ] {
-            env.remove(var.declaration());
+    /// The whole gate in one call, for the truth table. The CLI composes [`precheck`] and
+    /// [`select_destination`] itself, with the secret read off the runtime.
+    ///
+    /// Reads only `ocx_env` and constructs nothing: the first matching row wins, opt-outs before the
+    /// switch before the section. After an opt-out or an explicit off nothing more is read; only a
+    /// `log` run and an unrecognised `DO_NOT_TRACK` warn there. An invalid switch warns whenever it is
+    /// reached. An unusable section always turns the run off, but warns only when the run asked for
+    /// export: `OCX_TELEMETRY` truthy, `enabled = true` in the merged section, or an `enabled` value too
+    /// broken to read. Anyone else gets a debug line, so a stray shared key never prints on such a run.
+    fn decide(section: Option<&TelemetryConfig>, offline: bool) -> Decision {
+        match precheck(section, offline) {
+            Precheck::Armed(armed_by) => select_destination(section, armed_by),
+            Precheck::Settled(decision) => decision,
         }
     }
 
@@ -324,6 +432,7 @@ mod tests {
     enum Switch {
         Unset,
         On,
+        Log,
         Off,
         Invalid,
     }
@@ -346,14 +455,6 @@ mod tests {
         LockedTrue,
         LockedUnset,
         Unusable,
-    }
-
-    /// A default section with `set` applied; `unusable` is private to `ocx_config`, so a struct
-    /// update cannot build one here.
-    fn section_with(set: impl FnOnce(&mut TelemetryConfig)) -> TelemetryConfig {
-        let mut section = TelemetryConfig::default();
-        set(&mut section);
-        section
     }
 
     fn section(kind: Section) -> Option<TelemetryConfig> {
@@ -391,7 +492,7 @@ mod tests {
         }
         match switch {
             Switch::Off | Switch::Invalid => return Verdict::Off(OffReason::Switch),
-            Switch::On | Switch::Unset => {}
+            Switch::On | Switch::Log | Switch::Unset => {}
         }
         match kind {
             Section::Unusable => return Verdict::Off(OffReason::Unusable),
@@ -400,14 +501,45 @@ mod tests {
         }
         match (switch, kind) {
             (Switch::On, _) => Verdict::Armed(ArmedBy::Switch),
+            (Switch::Log, _) => Verdict::Armed(ArmedBy::Log),
             (_, Section::EnabledTrue | Section::LockedTrue) => Verdict::Armed(ArmedBy::Config),
             _ => Verdict::Off(OffReason::NotEnabled),
         }
     }
 
     #[test]
+    fn a_decision_answers_for_its_warnings_and_whether_it_will_record() {
+        let off = Decision::Off {
+            reason: OffReason::Offline,
+            warnings: vec!["one".to_owned()],
+        };
+        assert_eq!(off.warnings(), ["one".to_owned()]);
+        assert!(!off.will_record());
+
+        let armed = |sink| Decision::Armed {
+            sink,
+            armed_by: ArmedBy::Switch,
+            warnings: vec!["two".to_owned()],
+        };
+        let silent = armed(Sink::Nowhere);
+        assert_eq!(silent.warnings(), ["two".to_owned()]);
+        assert!(!silent.will_record(), "armed without a destination records nothing");
+        assert!(
+            armed(Sink::Collector(crate::testing::destination(
+                "https://collector.example/v1/logs",
+                Duration::from_secs(1)
+            )))
+            .will_record()
+        );
+        assert!(
+            armed(Sink::Stderr).will_record(),
+            "log mode records packages to print them"
+        );
+    }
+
+    #[test]
     fn gate_truth_table() {
-        let switches = [Switch::Unset, Switch::On, Switch::Off, Switch::Invalid];
+        let switches = [Switch::Unset, Switch::On, Switch::Log, Switch::Off, Switch::Invalid];
         let opt_outs = [
             OptOut::None,
             OptOut::DoNotTrack,
@@ -433,6 +565,7 @@ mod tests {
                     match switch {
                         Switch::Unset => {}
                         Switch::On => env.set(&ocx_env::OCX_TELEMETRY, "1"),
+                        Switch::Log => env.set(&ocx_env::OCX_TELEMETRY, "log"),
                         Switch::Off => env.set(&ocx_env::OCX_TELEMETRY, "off"),
                         Switch::Invalid => env.set(&ocx_env::OCX_TELEMETRY, "maybe"),
                     }
@@ -452,42 +585,22 @@ mod tests {
                 }
             }
         }
-        assert_eq!(cases, 140, "the table must cover every combination");
+        assert_eq!(cases, 175, "the table must cover every combination");
     }
 
     // ── the destination table ────────────────────────────────────────────────
-
-    fn headers(pairs: &[(&str, &str)]) -> Option<BTreeMap<String, HeaderValue>> {
-        Some(
-            pairs
-                .iter()
-                .map(|(name, value)| ((*name).to_owned(), HeaderValue::new(*value)))
-                .collect(),
-        )
-    }
 
     /// Armed by the switch with `section` merged, returning the destination and the warnings.
     fn armed(section: Option<TelemetryConfig>) -> (Option<Destination>, Vec<String>) {
         match decide(section.as_ref(), false) {
             Decision::Armed {
-                destination, warnings, ..
-            } => (destination, warnings),
+                sink: Sink::Collector(destination),
+                warnings,
+                ..
+            } => (Some(destination), warnings),
+            Decision::Armed { warnings, .. } => (None, warnings),
             Decision::Off { reason, .. } => panic!("the run must be armed, was off: {reason:?}"),
         }
-    }
-
-    fn header_names(destination: &Destination) -> Vec<&str> {
-        let mut names: Vec<&str> = destination.headers.iter().map(|(name, _)| name.as_str()).collect();
-        names.sort_unstable();
-        names
-    }
-
-    /// Whether the header `name` carries `expected`; a mismatch must never print a value.
-    fn header_is(destination: &Destination, name: &str, expected: &str) -> bool {
-        destination
-            .headers
-            .iter()
-            .any(|(sent, value)| sent == name && value.expose_secret() == expected)
     }
 
     #[test]
@@ -517,148 +630,6 @@ mod tests {
         assert!(warnings.is_empty(), "{warnings:?}");
     }
 
-    #[test]
-    fn destination_table() {
-        // D1: the section names the endpoint; no OTEL header is sent, none is read.
-        let env = lock();
-        clear(&env);
-        env.set(&ocx_env::OCX_TELEMETRY, "1");
-        env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://other.example");
-        env.set(&ocx_env::OTEL_EXPORTER_OTLP_TIMEOUT, "9000");
-        env.set(ocx_env::OTEL_EXPORTER_OTLP_HEADERS.declaration(), "x-otel=generic");
-        env.set(ocx_env::OTEL_EXPORTER_OTLP_LOGS_HEADERS.declaration(), "x-otel=logs");
-        env.set(
-            ocx_env::OCX_TELEMETRY_HEADERS.declaration(),
-            "x-team=blue,authorization=from%20env",
-        );
-        let file = section_with(|file| {
-            file.endpoint = Some("https://c.example:4318".to_owned());
-            file.headers = headers(&[("authorization", "from-file"), ("x-file", "1")]);
-            file.timeout = Some(800);
-            file.protocol = Some("HTTP/Protobuf".to_owned());
-        });
-        let (destination, warnings) = armed(Some(file));
-        let destination = destination.expect("D1 selects the section's endpoint");
-        assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(destination.endpoint.as_str(), "https://c.example:4318/v1/logs");
-        assert_eq!(destination.family, DestinationFamily::OcxConfig);
-        assert_eq!(destination.timeout, Duration::from_millis(800));
-        assert_eq!(header_names(&destination), ["authorization", "x-file", "x-team"]);
-        assert!(
-            header_is(&destination, "authorization", "from env"),
-            "the variable wins per name"
-        );
-        assert!(header_is(&destination, "x-file", "1"));
-
-        // D1: a system-locked section's header name beats the variable.
-        let locked = section_with(|locked| {
-            locked.endpoint = Some("https://c.example/otlp/".to_owned());
-            locked.headers = headers(&[("authorization", "locked")]);
-            locked.lock_as_system();
-        });
-        let (destination, _) = armed(Some(locked));
-        let destination = destination.expect("a locked section still selects its endpoint");
-        assert_eq!(destination.endpoint.as_str(), "https://c.example/otlp/v1/logs");
-        assert_eq!(destination.timeout, Duration::from_millis(500));
-        assert!(header_is(&destination, "authorization", "locked"), "locked names win");
-        assert!(header_is(&destination, "x-team", "blue"), "other names still add");
-        drop(env);
-
-        // D2: the logs endpoint is used verbatim with the logs headers and timeout only.
-        let env = lock();
-        clear(&env);
-        env.set(&ocx_env::OCX_TELEMETRY, "1");
-        env.set(
-            &ocx_env::OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
-            "https://logs.example:4318/custom",
-        );
-        env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://generic.example");
-        env.set(&ocx_env::OTEL_EXPORTER_OTLP_LOGS_TIMEOUT, "2000");
-        env.set(&ocx_env::OTEL_EXPORTER_OTLP_TIMEOUT, "1500");
-        env.set(ocx_env::OTEL_EXPORTER_OTLP_LOGS_HEADERS.declaration(), "x-logs=1");
-        env.set(ocx_env::OTEL_EXPORTER_OTLP_HEADERS.declaration(), "x-generic=1");
-        let (destination, warnings) = armed(None);
-        let destination = destination.expect("D2 selects the logs endpoint");
-        assert_eq!(warnings.len(), 1, "the ignored generic headers warn once: {warnings:?}");
-        assert!(warnings[0].contains("OTEL_EXPORTER_OTLP_HEADERS"), "{warnings:?}");
-        assert!(!warnings[0].contains("x-generic"), "{warnings:?}");
-        assert_eq!(destination.endpoint.as_str(), "https://logs.example:4318/custom");
-        assert_eq!(destination.family, DestinationFamily::OtelLogs);
-        assert_eq!(destination.timeout, Duration::from_millis(2000));
-        assert_eq!(header_names(&destination), ["x-logs"]);
-
-        // D2: OCX header sources are not sent and one warning names both.
-        env.set(ocx_env::OCX_TELEMETRY_HEADERS.declaration(), "x-ocx=secret-token");
-        let file = section_with(|file| file.headers = headers(&[("x-file", "file-token")]));
-        let (destination, warnings) = armed(Some(file));
-        let destination = destination.expect("D2 still selects the logs endpoint");
-        assert_eq!(header_names(&destination), ["x-logs"]);
-        assert_eq!(warnings.len(), 2, "{warnings:?}");
-        assert!(warnings[0].contains("OCX_TELEMETRY_HEADERS"), "{warnings:?}");
-        assert!(warnings[0].contains("[telemetry]"), "{warnings:?}");
-        assert!(warnings[0].ends_with("or remove them"), "{warnings:?}");
-        assert!(warnings[1].contains("OTEL_EXPORTER_OTLP_HEADERS"), "{warnings:?}");
-        assert!(!warnings.concat().contains("secret-token") && !warnings.concat().contains("file-token"));
-        drop(env);
-
-        // D3: the generic endpoint gets `/v1/logs`; logs headers win over generic ones when set.
-        let env = lock();
-        clear(&env);
-        env.set(&ocx_env::OCX_TELEMETRY, "1");
-        env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://c.example:4318/otlp/");
-        env.set(&ocx_env::OTEL_EXPORTER_OTLP_TIMEOUT, "1500");
-        env.set(ocx_env::OTEL_EXPORTER_OTLP_HEADERS.declaration(), "x-generic=1");
-        let (destination, _) = armed(None);
-        let destination = destination.expect("D3 selects the generic endpoint");
-        assert_eq!(destination.endpoint.as_str(), "https://c.example:4318/otlp/v1/logs");
-        assert_eq!(destination.family, DestinationFamily::Otel);
-        assert_eq!(destination.timeout, Duration::from_millis(1500));
-        assert_eq!(header_names(&destination), ["x-generic"]);
-        env.set(ocx_env::OTEL_EXPORTER_OTLP_LOGS_HEADERS.declaration(), "x-logs=1");
-        let (destination, _) = armed(None);
-        assert_eq!(header_names(&destination.expect("D3")), ["x-logs"]);
-        drop(env);
-
-        // D4: nothing names a destination.
-        let env = lock();
-        clear(&env);
-        env.set(&ocx_env::OCX_TELEMETRY, "1");
-        let (destination, warnings) = armed(None);
-        assert!(destination.is_none(), "{destination:?}");
-        assert!(warnings.is_empty(), "{warnings:?}");
-        drop(env);
-
-        // A selected protocol other than http/protobuf sends nothing and warns once.
-        let env = lock();
-        clear(&env);
-        env.set(&ocx_env::OCX_TELEMETRY, "1");
-        env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://c.example");
-        env.set(&ocx_env::OTEL_EXPORTER_OTLP_PROTOCOL, "grpc");
-        let (destination, warnings) = armed(None);
-        assert!(destination.is_none(), "{destination:?}");
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(warnings[0].contains("OTEL_EXPORTER_OTLP_PROTOCOL"), "{warnings:?}");
-        drop(env);
-
-        // A bad OTEL timeout falls back to 500 ms; the bounds 1 and 10000 are accepted.
-        for (value, expected) in [("0", 500), ("10001", 500), ("abc", 500), ("1", 1), ("10000", 10_000)] {
-            let env = lock();
-            clear(&env);
-            env.set(&ocx_env::OCX_TELEMETRY, "1");
-            env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://c.example");
-            env.set(&ocx_env::OTEL_EXPORTER_OTLP_TIMEOUT, value);
-            let (destination, warnings) = armed(None);
-            let destination = destination.unwrap_or_else(|| panic!("timeout {value:?} must keep the destination"));
-            assert_eq!(
-                destination.timeout,
-                Duration::from_millis(expected),
-                "timeout {value:?}"
-            );
-            let bad = matches!(value, "0" | "10001" | "abc");
-            assert_eq!(warnings.len(), usize::from(bad), "timeout {value:?}: {warnings:?}");
-        }
-    }
-
     // ── the switch and the warning rule ──────────────────────────────────────
 
     #[test]
@@ -673,6 +644,10 @@ mod tests {
             ("False", SwitchState::Off),
             ("no", SwitchState::Off),
             ("off", SwitchState::Off),
+            ("log", SwitchState::Log),
+            ("LOG", SwitchState::Log),
+            (" log ", SwitchState::Invalid),
+            ("logs", SwitchState::Invalid),
             ("2", SwitchState::Invalid),
             ("enable", SwitchState::Invalid),
         ];
@@ -719,10 +694,7 @@ mod tests {
         assert_eq!(warnings_of(&decision).len(), 1);
         assert!(warnings_of(&decision)[0].contains("OCX_TELEMETRY"));
         assert!(!warnings_of(&decision)[0].contains("maybe"));
-        assert_eq!(
-            warnings_of(&decision)[0],
-            "telemetry is off: OCX_TELEMETRY is not a boolean; set it to true or false, or unset it"
-        );
+        assert_eq!(warnings_of(&decision)[0], SWITCH_WARNING);
 
         // An opt-out ahead of the switch reads nothing further, so nothing warns.
         env.set(&ocx_env::DO_NOT_TRACK, "1");
@@ -751,7 +723,7 @@ mod tests {
             assert_eq!(warnings_of(&decision).len(), 1, "switch {switch:?}");
             assert_eq!(
                 warnings_of(&decision)[0],
-                "telemetry is off: [telemetry] in /etc/ocx/config.toml has an invalid timeout; fix or remove it"
+                "telemetry is off: [telemetry] in /etc/ocx/config.toml has an invalid timeout value; fix or remove it"
             );
         }
     }
@@ -783,10 +755,121 @@ mod tests {
             let env = lock();
             clear(&env);
             env.set(&ocx_env::OCX_TELEMETRY, "1");
-            env.set(&ocx_env::DO_NOT_TRACK, value);
+            env.set(&ocx_env::OTEL_SDK_DISABLED, value);
             env.set(&ocx_env::OTEL_LOGS_EXPORTER, "otlp");
             assert!(matches!(decide(None, false), Decision::Armed { .. }), "{value:?}");
         }
+    }
+
+    const SWITCH_WARNING: &str =
+        "telemetry is off: OCX_TELEMETRY is not a recognised value; set it to true, false or log, or unset it";
+
+    const DNT_WARNING: &str =
+        "telemetry is off: DO_NOT_TRACK is set to a value that is not a boolean; it is read as an opt-out";
+
+    #[test]
+    fn do_not_track_grammar() {
+        // (value, state). The state is read after trimming, so a padded spelling is still that spelling.
+        let table = [
+            ("", DoNotTrack::Absent),
+            ("   ", DoNotTrack::Absent),
+            ("0", DoNotTrack::False),
+            ("false", DoNotTrack::False),
+            ("n", DoNotTrack::False),
+            (" no ", DoNotTrack::False),
+            ("1", DoNotTrack::OptOut),
+            (" 1 ", DoNotTrack::OptOut),
+            ("TRUE", DoNotTrack::OptOut),
+            ("2", DoNotTrack::OptOutUnrecognised),
+            ("banana", DoNotTrack::OptOutUnrecognised),
+        ];
+        for (value, expected) in table {
+            let env = lock();
+            clear(&env);
+            env.set(&ocx_env::DO_NOT_TRACK, value);
+            assert_eq!(do_not_track(), expected, "DO_NOT_TRACK={value:?}");
+        }
+        let env = lock();
+        clear(&env);
+        assert_eq!(do_not_track(), DoNotTrack::Absent, "unset");
+        drop(env);
+
+        // The override seam carries `String`, so a value that is not UTF-8 reaches the classifier directly.
+        #[cfg(unix)]
+        let not_utf8 = std::os::unix::ffi::OsStringExt::from_vec(vec![0xff, 0xfe]);
+        #[cfg(windows)]
+        let not_utf8 = std::os::windows::ffi::OsStringExt::from_wide(&[0xd800]);
+        assert_eq!(classify_do_not_track(Some(not_utf8)), DoNotTrack::OptOutUnrecognised);
+    }
+
+    #[test]
+    fn a_do_not_track_value_that_is_not_clearly_false_turns_the_run_off() {
+        for value in ["2", " 1 ", "TRUE", "banana"] {
+            let env = lock();
+            clear(&env);
+            env.set(&ocx_env::OCX_TELEMETRY, "1");
+            env.set(&ocx_env::DO_NOT_TRACK, value);
+            assert_eq!(
+                verdict(&decide(None, false)),
+                Verdict::Off(OffReason::DoNotTrack),
+                "{value:?}"
+            );
+        }
+        for value in ["0", "false", "n", "", "   "] {
+            let env = lock();
+            clear(&env);
+            env.set(&ocx_env::OCX_TELEMETRY, "1");
+            env.set(&ocx_env::DO_NOT_TRACK, value);
+            assert!(matches!(decide(None, false), Decision::Armed { .. }), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn an_unrecognised_do_not_track_warns_once_only_when_the_run_asked_for_export() {
+        let enabled = |enabled| section_with(|section| section.enabled = enabled);
+        // (OCX_TELEMETRY, section, warns)
+        let table = [
+            (None, None, false),
+            (None, Some(enabled(None)), false),
+            (None, Some(enabled(Some(false))), false),
+            (Some("0"), None, false),
+            // An explicit off is an opinion: the file's `enabled = true` is not what asked.
+            (Some("0"), Some(enabled(Some(true))), false),
+            // An invalid switch asks for nothing either: no warning, and its own typo goes unreported while the opt-out wins.
+            (Some("maybe"), Some(enabled(Some(true))), false),
+            (Some("1"), None, true),
+            (None, Some(enabled(Some(true))), true),
+        ];
+        for (switch, section, warns) in table {
+            let env = lock();
+            clear(&env);
+            env.set(&ocx_env::DO_NOT_TRACK, "banana");
+            if let Some(value) = switch {
+                env.set(&ocx_env::OCX_TELEMETRY, value);
+            }
+
+            let decision = decide(section.as_ref(), false);
+
+            let case = format!(
+                "switch {switch:?}, section enabled {:?}",
+                section.as_ref().map(|s| s.enabled)
+            );
+            assert_eq!(verdict(&decision), Verdict::Off(OffReason::DoNotTrack), "{case}");
+            assert_eq!(warnings_of(&decision).len(), usize::from(warns), "{case}");
+            if warns {
+                assert_eq!(warnings_of(&decision)[0], DNT_WARNING, "{case}");
+                assert!(!warnings_of(&decision)[0].contains("banana"), "{case}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_recognised_do_not_track_opt_out_never_warns() {
+        let env = lock();
+        clear(&env);
+        env.set(&ocx_env::OCX_TELEMETRY, "1");
+        env.set(&ocx_env::DO_NOT_TRACK, " 1 ");
+        assert!(warnings_of(&decide(None, false)).is_empty());
     }
 
     #[test]
@@ -821,11 +904,38 @@ mod tests {
                 assert_eq!(
                     warnings_of(&decision)[0],
                     format!(
-                        "telemetry is off: [telemetry] in /etc/ocx/config.toml has an invalid {key}; fix or remove it"
+                        "telemetry is off: [telemetry] in /etc/ocx/config.toml has an invalid {key} value; fix or remove it"
                     ),
                     "{case}"
                 );
             }
+        }
+    }
+
+    /// A refused or malformed `[telemetry.headers]` name in a real TOML file turns the run off at
+    /// the gate, with the one invalid-`headers` warning, before any destination is read.
+    #[test]
+    fn a_refused_or_malformed_config_header_reads_as_one_invalid_headers_warning() {
+        for name in ["host", "bad name"] {
+            let env = lock();
+            clear(&env);
+            let file: ocx_config::Config = toml::from_str(&format!(
+                "[telemetry]\nenabled = true\nendpoint = \"https://c.example\"\n[telemetry.headers]\n\"{name}\" = \"never-printed\"\n"
+            ))
+            .expect("the file parses whatever [telemetry] holds");
+            let mut section = file.telemetry.expect("the section is present");
+            section.stamp_origin("/etc/ocx/config.toml");
+
+            let decision = decide(Some(&section), false);
+
+            assert_eq!(verdict(&decision), Verdict::Off(OffReason::Unusable), "{name}");
+            assert_eq!(
+                warnings_of(&decision),
+                [
+                    "telemetry is off: [telemetry] in /etc/ocx/config.toml has an invalid headers value; fix or remove it"
+                ],
+                "{name}"
+            );
         }
     }
 
@@ -848,7 +958,7 @@ mod tests {
         assert_eq!(verdict(&decision), Verdict::Off(OffReason::Unusable));
         assert_eq!(
             warnings_of(&decision),
-            ["telemetry is off: [telemetry] in /home/u/config.toml has an invalid timeout; fix or remove it"]
+            ["telemetry is off: [telemetry] in /home/u/config.toml has an invalid timeout value; fix or remove it"]
         );
     }
 
@@ -881,85 +991,191 @@ mod tests {
         }
     }
 
+    // ── OCX_TELEMETRY=log ────────────────────────────────────────────────────
+
     #[test]
-    fn a_bad_otel_timeout_falls_back_and_warns_once_naming_the_variable() {
-        for (generic, logs, named) in [
-            (Some("abc"), None, "OTEL_EXPORTER_OTLP_TIMEOUT"),
-            (None, Some("10001"), "OTEL_EXPORTER_OTLP_LOGS_TIMEOUT"),
-            (Some("1500"), Some("0"), "OTEL_EXPORTER_OTLP_LOGS_TIMEOUT"),
-        ] {
+    fn log_arms_the_stderr_sink_and_reads_no_destination() {
+        let env = lock();
+        clear(&env);
+        env.set(&ocx_env::OCX_TELEMETRY, "log");
+        env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "ftp://collector.example");
+        let configured = section_with(|file| file.endpoint = Some("ftp://other.example".to_owned()));
+
+        let decision = decide(Some(&configured), false);
+
+        assert!(
+            matches!(
+                decision,
+                Decision::Armed {
+                    sink: Sink::Stderr,
+                    armed_by: ArmedBy::Log,
+                    ..
+                }
+            ),
+            "{decision:?}"
+        );
+        assert!(decision.warnings().is_empty(), "{:?}", decision.warnings());
+
+        // The control: the same inputs under `1` do read the destination, and say so.
+        env.set(&ocx_env::OCX_TELEMETRY, "1");
+        let control = decide(Some(&configured), false);
+        assert!(
+            !control.warnings().is_empty(),
+            "the endpoint inputs must warn when read"
+        );
+    }
+
+    #[test]
+    fn log_yields_to_every_opt_out_and_a_locked_off() {
+        let opt_outs = [
+            (OptOut::DoNotTrack, OffReason::DoNotTrack),
+            (OptOut::SdkDisabled, OffReason::SdkDisabled),
+            (OptOut::LogsExporterNone, OffReason::LogsExporterNone),
+            (OptOut::Offline, OffReason::Offline),
+        ];
+        for (opt_out, reason) in opt_outs {
             let env = lock();
             clear(&env);
-            env.set(&ocx_env::OCX_TELEMETRY, "1");
-            env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://c.example");
-            if let Some(value) = generic {
-                env.set(&ocx_env::OTEL_EXPORTER_OTLP_TIMEOUT, value);
+            env.set(&ocx_env::OCX_TELEMETRY, "log");
+            match opt_out {
+                OptOut::DoNotTrack => env.set(&ocx_env::DO_NOT_TRACK, "1"),
+                OptOut::SdkDisabled => env.set(&ocx_env::OTEL_SDK_DISABLED, "true"),
+                OptOut::LogsExporterNone => env.set(&ocx_env::OTEL_LOGS_EXPORTER, "none"),
+                OptOut::None | OptOut::Offline => {}
             }
-            if let Some(value) = logs {
-                env.set(&ocx_env::OTEL_EXPORTER_OTLP_LOGS_TIMEOUT, value);
+            let decision = decide(None, matches!(opt_out, OptOut::Offline));
+            assert_eq!(verdict(&decision), Verdict::Off(reason), "{opt_out:?}");
+        }
+        let env = lock();
+        clear(&env);
+        env.set(&ocx_env::OCX_TELEMETRY, "log");
+        let locked = section(Section::LockedFalse);
+        assert_eq!(
+            verdict(&decide(locked.as_ref(), false)),
+            Verdict::Off(OffReason::Locked)
+        );
+    }
+
+    #[test]
+    fn log_with_an_unusable_section_is_off_with_a_warning() {
+        let env = lock();
+        clear(&env);
+        env.set(&ocx_env::OCX_TELEMETRY, "log");
+
+        let decision = decide(section(Section::Unusable).as_ref(), false);
+
+        assert_eq!(verdict(&decision), Verdict::Off(OffReason::Unusable));
+        assert_eq!(
+            decision.warnings(),
+            ["telemetry is off: [telemetry] in /etc/ocx/config.toml has an invalid timeout value; fix or remove it"]
+        );
+    }
+
+    #[test]
+    fn an_unrecognised_do_not_track_warns_under_log() {
+        let env = lock();
+        clear(&env);
+        env.set(&ocx_env::OCX_TELEMETRY, "log");
+        env.set(&ocx_env::DO_NOT_TRACK, "banana");
+
+        let decision = decide(None, false);
+
+        assert_eq!(verdict(&decision), Verdict::Off(OffReason::DoNotTrack));
+        assert_eq!(decision.warnings(), [DNT_WARNING]);
+    }
+
+    /// Under `log` a source that turns the run off owes one line saying why nothing prints; the
+    /// same source under `1` stays silent, and the line never carries a value.
+    #[test]
+    fn log_under_an_opt_out_says_once_why_it_prints_nothing() {
+        let rows = [
+            (OptOut::DoNotTrack, "DO_NOT_TRACK is set"),
+            (OptOut::SdkDisabled, "OTEL_SDK_DISABLED is set"),
+            (OptOut::LogsExporterNone, "OTEL_LOGS_EXPORTER is none"),
+            (OptOut::Offline, "the run is offline"),
+        ];
+        for (opt_out, cause) in rows {
+            for (switch, notice) in [("log", true), ("1", false)] {
+                let env = lock();
+                clear(&env);
+                env.set(&ocx_env::OCX_TELEMETRY, switch);
+                match opt_out {
+                    OptOut::DoNotTrack => env.set(&ocx_env::DO_NOT_TRACK, "1"),
+                    OptOut::SdkDisabled => env.set(&ocx_env::OTEL_SDK_DISABLED, "true"),
+                    OptOut::LogsExporterNone => env.set(&ocx_env::OTEL_LOGS_EXPORTER, "none"),
+                    OptOut::None | OptOut::Offline => {}
+                }
+
+                let decision = decide(None, matches!(opt_out, OptOut::Offline));
+
+                let case = format!("{opt_out:?} under OCX_TELEMETRY={switch}");
+                if notice {
+                    assert_eq!(
+                        decision.warnings(),
+                        [format!(
+                            "telemetry is off: {cause}, so OCX_TELEMETRY=log prints nothing"
+                        )],
+                        "{case}"
+                    );
+                } else {
+                    assert!(decision.warnings().is_empty(), "{case}: {:?}", decision.warnings());
+                }
             }
+        }
+    }
 
-            let (destination, warnings) = armed(None);
+    #[test]
+    fn log_under_a_locked_off_says_once_why_it_prints_nothing() {
+        let env = lock();
+        clear(&env);
+        let locked = section(Section::LockedFalse);
 
-            let case = format!("generic {generic:?}, logs {logs:?}");
-            assert_eq!(
-                destination.expect("the destination survives").timeout,
-                Duration::from_millis(500)
-            );
-            assert_eq!(warnings.len(), 1, "{case}: {warnings:?}");
-            assert!(warnings[0].contains(named), "{case}: {warnings:?}");
-            assert!(
-                !warnings[0].contains("abc") && !warnings[0].contains("10001"),
-                "{warnings:?}"
+        env.set(&ocx_env::OCX_TELEMETRY, "log");
+        let decision = decide(locked.as_ref(), false);
+        assert_eq!(verdict(&decision), Verdict::Off(OffReason::Locked));
+        assert_eq!(
+            decision.warnings(),
+            [
+                "telemetry is off: a system-locked [telemetry] section sets enabled = false, so OCX_TELEMETRY=log prints nothing"
+            ]
+        );
+
+        // Without `log` nothing asked, so nothing is said.
+        env.set(&ocx_env::OCX_TELEMETRY, "1");
+        assert!(decide(locked.as_ref(), false).warnings().is_empty());
+        env.remove(&ocx_env::OCX_TELEMETRY);
+        assert!(decide(locked.as_ref(), false).warnings().is_empty());
+    }
+
+    #[test]
+    fn every_declared_ocx_telemetry_choice_is_a_valid_switch() {
+        let ocx_env::EnvValue::Choice(choices) = ocx_env::OCX_TELEMETRY.value else {
+            panic!("OCX_TELEMETRY declares a choice list");
+        };
+        for choice in choices {
+            assert_ne!(
+                classify_switch(Some((*choice).into())),
+                SwitchState::Invalid,
+                "{choice} is declared but the gate refuses it"
             );
         }
     }
 
     #[test]
-    fn ignored_generic_otel_headers_warn_once_and_only_when_ignored() {
-        // (logs endpoint, generic endpoint, logs headers, generic headers, warns)
-        let table = [
-            (true, false, false, true, true),
-            (false, true, true, true, true),
-            (false, true, false, true, false),
-            (true, false, true, false, false),
-            (true, false, true, true, true),
-        ];
-        for (logs_endpoint, generic_endpoint, logs_headers, generic_headers, warns) in table {
-            let env = lock();
-            clear(&env);
-            env.set(&ocx_env::OCX_TELEMETRY, "1");
-            if logs_endpoint {
-                env.set(
-                    &ocx_env::OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
-                    "https://logs.example/v1/logs",
-                );
-            }
-            if generic_endpoint {
-                env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "https://c.example");
-            }
-            if logs_headers {
-                env.set(ocx_env::OTEL_EXPORTER_OTLP_LOGS_HEADERS.declaration(), "x-logs=1");
-            }
-            if generic_headers {
-                env.set(
-                    ocx_env::OTEL_EXPORTER_OTLP_HEADERS.declaration(),
-                    "x-generic=never-printed",
-                );
-            }
+    fn log_keeps_the_sdk_disabled_typo_warning() {
+        let env = lock();
+        clear(&env);
+        env.set(&ocx_env::OCX_TELEMETRY, "log");
+        env.set(&ocx_env::OTEL_SDK_DISABLED, "maybe");
 
-            let (_, warnings) = armed(None);
+        let decision = decide(None, false);
 
-            let case = format!("{logs_endpoint} {generic_endpoint} {logs_headers} {generic_headers}");
-            assert_eq!(warnings.len(), usize::from(warns), "{case}: {warnings:?}");
-            if warns {
-                assert!(
-                    warnings[0].starts_with("telemetry ignores OTEL_EXPORTER_OTLP_HEADERS"),
-                    "{warnings:?}"
-                );
-                assert!(!warnings[0].contains("never-printed"), "{warnings:?}");
-            }
-        }
+        assert!(
+            matches!(decision, Decision::Armed { sink: Sink::Stderr, .. }),
+            "{decision:?}"
+        );
+        assert_eq!(decision.warnings().len(), 1);
+        assert!(decision.warnings()[0].starts_with("telemetry ignores OTEL_SDK_DISABLED"));
     }
 
     // ── destination inputs ───────────────────────────────────────────────────
@@ -978,43 +1194,5 @@ mod tests {
             .expect("a literal never fails to resolve")
             .expect("the secret reader sees it");
         assert!(!format!("{sensitive:?}").contains("hunter2"));
-    }
-
-    #[test]
-    fn link_local_endpoint_is_unusable() {
-        for (variable, endpoint) in [
-            (&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "http://169.254.169.254/latest"),
-            (&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "http://[fe80::1]:4318"),
-            (
-                &ocx_env::OTEL_EXPORTER_OTLP_LOGS_ENDPOINT,
-                "http://169.254.169.254/v1/logs",
-            ),
-        ] {
-            let env = lock();
-            clear(&env);
-            env.set(&ocx_env::OCX_TELEMETRY, "1");
-            env.set(variable, endpoint);
-            let (destination, warnings) = armed(None);
-            assert!(destination.is_none(), "{endpoint}");
-            assert_eq!(warnings.len(), 1, "{endpoint}: {warnings:?}");
-            assert!(warnings[0].contains(variable.name), "{warnings:?}");
-            assert!(!warnings[0].contains("169.254") && !warnings[0].contains("fe80"));
-        }
-        let env = lock();
-        clear(&env);
-        env.set(&ocx_env::OCX_TELEMETRY, "1");
-        let file = section_with(|file| file.endpoint = Some("http://169.254.169.254".to_owned()));
-        let (destination, warnings) = armed(Some(file));
-        assert!(destination.is_none());
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(warnings[0].contains("[telemetry]"), "{warnings:?}");
-
-        // A routable literal stays usable.
-        env.set(&ocx_env::OTEL_EXPORTER_OTLP_ENDPOINT, "http://10.0.0.5:4318");
-        let (destination, _) = armed(None);
-        assert_eq!(
-            destination.expect("10.0.0.5 is not link-local").endpoint.as_str(),
-            "http://10.0.0.5:4318/v1/logs"
-        );
     }
 }

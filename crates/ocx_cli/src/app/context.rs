@@ -4176,6 +4176,22 @@ mod tests {
         assert!(!output.contains("OCX_NO_UPDATE_CHECK"), "no warning: {output}");
     }
 
+    /// The telemetry gate owns the one warning for these two, and only on a run that asked for
+    /// export: the generic notice would print on every run and double the gate's line.
+    #[test]
+    fn the_telemetry_opt_out_variables_draw_no_generic_boolean_notice() {
+        for var in [&ocx_env::DO_NOT_TRACK, &ocx_env::OTEL_SDK_DISABLED] {
+            let env = ocx_env::overrides::lock();
+            env.set(var, "banana");
+            let notices = invalid_boolean_env_notices();
+            assert!(
+                !notices.iter().any(|notice| notice.contains(var.name)),
+                "{} drew {notices:?}",
+                var.name
+            );
+        }
+    }
+
     #[test]
     fn the_shipped_table_refuses_and_warns_nothing() {
         let _env = ocx_env::overrides::lock();

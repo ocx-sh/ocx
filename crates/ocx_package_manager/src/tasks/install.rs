@@ -5,7 +5,7 @@ use std::path::Path;
 
 use tokio::task::JoinSet;
 
-use crate::activity::{Action, PackageActivity, Role};
+use crate::activity::{Action, ActivityOutcome, PackageActivity, Role};
 use crate::{concurrency::Concurrency, error::PackageError, error::PackageErrorKind};
 use ocx_package::install_info::InstallInfo;
 
@@ -144,6 +144,7 @@ async fn create_install_symlinks(
             pinned: info.identifier().clone(),
             platform: info.platform().cloned(),
             action: Action::Installed,
+            outcome: ActivityOutcome::Success,
             role: Role::Root,
             store_hit: true,
             download_size: 0,
@@ -290,7 +291,7 @@ mod activity_tests {
 
     use crate::{
         PackageManager,
-        activity::{Action, ActivityLog, PackageActivity, Role},
+        activity::{Action, ActivityLog, ActivityOutcome, PackageActivity, Role},
     };
 
     /// A foreign platform is a supported one the host cannot run; `None` only when the host is undeterminable.
@@ -329,6 +330,7 @@ mod activity_tests {
             pinned: pinned.clone(),
             platform: None,
             action: Action::Pulled,
+            outcome: ActivityOutcome::Success,
             role: Role::Root,
             store_hit: false,
             download_size: 0,

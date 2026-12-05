@@ -890,6 +890,7 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | user-guide.mdx | guides/update-ocx.mdx | how-to | everyday | everyday | start |
 | in-depth/shell-integration.mdx | troubleshooting/shell.mdx | troubleshooting | — | explanation | troubleshooting |
 | faq.mdx | troubleshooting/platforms.mdx | troubleshooting | — | misc | troubleshooting |
+| — | troubleshooting/telemetry.mdx | troubleshooting | — | misc | troubleshooting |
 | authoring/index.mdx | publishing/index.mdx | landing | everyday | publishing | publishing |
 | authoring/bundle-anatomy.mdx | publishing/bundle-anatomy.mdx | how-to | everyday | publishing | publishing |
 | authoring/dependencies.md | publishing/declare-dependencies.mdx | how-to | everyday | publishing | publishing |
@@ -938,7 +939,11 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | user-guide/patches.mdx | explanation/patches.mdx | explanation | — | everyday | concepts |
 | — | explanation/integrations.md | explanation | — | explanation | concepts |
 | — | explanation/execution-records.mdx | explanation | — | explanation | concepts |
+| — | explanation/telemetry-privacy.mdx | explanation | — | explanation | concepts |
 | — | guides/telemetry.mdx | how-to | integration | integration | integrations |
+| — | guides/telemetry-collector.mdx | how-to | integration | integration | integrations |
+| — | guides/telemetry-ci-join.mdx | how-to | integration | integration | integrations |
+| — | guides/telemetry-analyze.mdx | how-to | integration | integration | integrations |
 | in-depth/signing.mdx | explanation/signing.mdx | explanation | — | explanation | concepts |
 | in-depth/cosign-parity.mdx | explanation/cosign-parity.mdx | explanation | — | explanation | concepts |
 | in-depth/environments.mdx | explanation/launcher-forwarding.md | explanation | — | explanation | concepts |
@@ -957,6 +962,7 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | reference/env-composition.md | reference/env-composition.md | reference | — | misc | reference |
 | reference/execution-records.md | reference/execution-records.md | reference | — | misc | reference |
 | — | reference/telemetry.md | reference | — | misc | reference |
+| — | reference/telemetry-settings.md | reference | — | misc | reference |
 | — | reference/vendor-manifest.md | reference | — | misc | reference |
 | reference/script-host-api.md | reference/script-host-api.md | reference | — | misc | reference |
 | reference/platforms.md | reference/platforms.md | reference | — | misc | reference |

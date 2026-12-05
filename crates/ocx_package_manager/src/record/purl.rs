@@ -54,8 +54,9 @@ fn render(identifier: &PinnedPackageRef, platform: Option<&Platform>) -> package
 }
 
 /// Registry plus the full repository path, repeating the name segment as the `oci` purl type's own test cases do
-/// (`docker.io/library/debian` for `debian`); it is what keeps `a/cli` and `b/cli` apart.
-fn repository_url(identifier: &PinnedPackageRef) -> String {
+/// (`docker.io/library/debian` for `debian`); it is what keeps `a/cli` and `b/cli` apart. Usage telemetry reports
+/// the same string beside the purl.
+pub fn repository_url(identifier: &PinnedPackageRef) -> String {
     format!("{}/{}", identifier.registry(), identifier.repository())
 }
 
@@ -185,6 +186,17 @@ mod tests {
         let any = package_url(&identifier, Some(&Platform::any())).expect("purl");
         assert!(!qualifiers(&unknown).contains_key("arch"), "{unknown}");
         assert!(!qualifiers(&any).contains_key("arch"), "{any}");
+    }
+
+    /// The exact string `ocx_telemetry`'s golden payload and the `#sample` fence of `reference/telemetry.md` carry for
+    /// `astral-sh/uv`; a change to the renderer fails here before the copies drift.
+    #[test]
+    fn rendered_form_is_the_one_the_golden_payload_carries() {
+        let purl = package_url(&pinned("astral-sh/uv", "ocx.sh", None), Some(&linux_amd64())).expect("purl");
+        assert_eq!(
+            purl,
+            format!("pkg:oci/uv@sha256:{LEAF_HEX}?arch=amd64&repository_url=ocx.sh%2Fastral-sh%2Fuv")
+        );
     }
 
     #[test]

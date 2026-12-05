@@ -18,7 +18,11 @@ vars:
   # No hook directory is listed any more: `scripts/pre-push.sh` carries the
   # suffix precisely so it is linted like every other script, and git is
   # handed a copy under the name it insists on (`task git:hooks`).
-  SHELL_GLOB: "'*.sh' ':(exclude)website/src/_scripts/' ':(exclude,glob)**/docs-quality-reference/checks/fixtures/**'"
+  # The vendored telemetry skills (`grimoire.lock`) are excluded whole: their fixtures are
+  # checker inputs like the ones above, `telemetry-lint.sh` draws two shellcheck warnings
+  # and four scripts are not in this repository's shfmt style. An edit here would drift
+  # from the lock, so the fix belongs upstream.
+  SHELL_GLOB: "'*.sh' ':(exclude)website/src/_scripts/' ':(exclude,glob)**/docs-quality-reference/checks/fixtures/**' ':(exclude,glob)**/skills/telemetry-*/**'"
 
 tasks:
   verify:

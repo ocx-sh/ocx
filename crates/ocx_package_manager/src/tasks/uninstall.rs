@@ -9,7 +9,7 @@ use crate::{error::PackageError, error::PackageErrorKind};
 use super::purge::{UnrootedPaths, purge_unrooted_paths};
 
 use super::super::PackageManager;
-use crate::activity::{Action, PackageActivity, Role};
+use crate::activity::{Action, ActivityOutcome, PackageActivity, Role};
 
 /// Result of a successful uninstall where the candidate symlink existed.
 pub struct UninstallResult {
@@ -108,6 +108,7 @@ impl PackageManager {
                         pinned: pinned.clone(),
                         platform: None,
                         action: Action::Removed,
+                        outcome: ActivityOutcome::Success,
                         role: Role::Root,
                         store_hit: false,
                         download_size: 0,

@@ -141,7 +141,7 @@
       ]
     },
     "telemetry": {
-      "description": "OpenTelemetry export settings (`[telemetry]`).\n\nDeclared in the system tier it clamps: no lower tier can redirect or disable export.\n\nAbsent → no telemetry is exported (opt-in).",
+      "description": "OpenTelemetry export settings (`[telemetry]`).\n\nIn the system tier the section is locked: no lower config tier can change it. The\nenvironment opt-outs still turn export off, and a locked section without `endpoint` leaves\nthe destination to `OTEL_EXPORTER_OTLP_*`; lock `endpoint` too.\n\nAbsent → no telemetry is exported (opt-in).",
       "anyOf": [
         {
           "$ref": "#/$defs/TelemetryConfig"
@@ -949,7 +949,7 @@
       "type": "object",
       "properties": {
         "enabled": {
-          "description": "Turns export on (`true`) or off (`false`). Absent → export stays off.",
+          "description": "Turns export on (`true`) or off (`false`). Absent → export stays off. `OCX_TELEMETRY=log`,\nwhich prints the payload on stderr instead of sending it, is an environment value only and\ncannot be set here.",
           "type": [
             "boolean",
             "null"
@@ -963,7 +963,7 @@
           ]
         },
         "headers": {
-          "description": "HTTP headers sent with every export, typically an authorization token.\n\nNames must be HTTP tokens other than `host`, `content-length`, `content-type`,\n`transfer-encoding`, `connection`, `keep-alive`, `proxy-connection`, `te`, `trailer` and\n`upgrade`; values must not contain CR, LF or NUL. Values are secrets. A layer that sets\n`endpoint` discards the headers inherited from earlier layers.",
+          "description": "HTTP headers sent with every export, typically an authorization token.\n\nNames must be HTTP tokens other than `host`, `content-length`, `content-type`,\n`content-encoding`, `user-agent`, `transfer-encoding`, `connection`, `keep-alive`,\n`proxy-connection`, `te`, `trailer` and `upgrade`; one refused name makes the whole section\nunusable. Values must not contain CR, LF or NUL. Values are secrets. A layer that sets\n`endpoint` discards the headers inherited from earlier layers.",
           "type": [
             "object",
             "null"
@@ -973,7 +973,7 @@
           }
         },
         "timeout": {
-          "description": "Export deadline in milliseconds, `1` to `10000`. Defaults to `500`.",
+          "description": "Export deadline in milliseconds, `1` to `10000`. Defaults to `500`. Applies only when\n`endpoint` names the destination; an `OTEL_EXPORTER_OTLP_*` destination ignores it.",
           "type": [
             "integer",
             "null"
@@ -983,7 +983,7 @@
           "maximum": 10000
         },
         "protocol": {
-          "description": "Wire protocol. Only `http/protobuf` is supported, which is also the default.",
+          "description": "Wire protocol. Only `http/protobuf` is supported, which is also the default; any other value\nturns export off for the run with one warning. Applies only when `endpoint` names the\ndestination.",
           "type": [
             "string",
             "null"
@@ -997,7 +997,7 @@
           ]
         },
         "resource_attributes": {
-          "description": "Extra resource attributes added to every export, keyed by a non-empty attribute name.",
+          "description": "Extra resource attributes added to every export, keyed by a non-empty attribute name. The\ntypical use is a CI job id, such as a GitHub check-run id, that the provider variables\ndo not carry.",
           "type": [
             "object",
             "null"

@@ -1,0 +1,4 @@
+image: prom/prometheus
+command:
+  - --web.enable-otlp-receiver
+otlp: {}

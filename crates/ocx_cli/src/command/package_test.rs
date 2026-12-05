@@ -142,6 +142,13 @@ pub struct PackageTest {
 }
 
 impl PackageTest {
+    /// Whether the run execs the child and never returns, so no usage record can follow it.
+    ///
+    /// The `--script` branch returns before the exec.
+    pub(crate) fn replaces_process(&self) -> bool {
+        (self.keep || self.output.is_some()) && self.script.is_none()
+    }
+
     /// Rejects `--junit` given without `--script`.
     ///
     /// `--junit` reports a *scripted* run; without `--script` there is no

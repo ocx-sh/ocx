@@ -1,0 +1,14 @@
+deployment.environment: prod
+OTEL_SERVICE_NAME: checkout-prod
+OTEL_TRACES_SAMPLER: traceidratio
+processors:
+  tail_sampling:
+    num_traces: 1
+exporters:
+  otlp:
+    routing_key: service
+groups:
+  - alert: Down
+image: prom/prometheus
+service_name = "checkout-prod"
+BEYLA_SANITIZE_SQL_QUERY_TEXT: false

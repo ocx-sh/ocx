@@ -1,0 +1,10 @@
+---
+# License header, then a document marker.
+groups:
+  - name: marker
+    rules:
+      - alert: MarkerBurn
+        expr: job:errs:rate5m > 0.01 and job:errs:rate1h > 0.01 and job:runs:increase6h >= 20
+        for: 5m
+        labels: {severity: page}
+        annotations: {summary: x, runbook_question: y}

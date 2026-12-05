@@ -215,6 +215,15 @@ REAL_PACKAGES: dict[str, dict] = {
             """,
         ),
     },
+    "open-telemetry/otelcol": {
+        "bin": None, "args": None,
+        "repository": None,
+        "tags": _tags(
+            """
+            0.165.0
+            """,
+        ),
+    },
     "ripgrep/ripgrep": {
         "bin": None, "args": None,
         "repository": None,

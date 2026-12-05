@@ -9,10 +9,12 @@ use std::time::Duration;
 
 use ocx_config::telemetry::TelemetryConfig;
 use ocx_console::UserInterface;
-use ocx_package_manager::activity::{Action, ActivityLog, PackageActivity, Role};
-use ocx_package_manager::record::purl::package_url;
+use ocx_package_manager::activity::{Action, ActivityLog, ActivityOutcome, PackageActivity, Role};
+use ocx_package_manager::record::purl::{package_url, repository_url};
+use ocx_telemetry::keys;
 use ocx_telemetry::{
-    CommandOutcome, CommandResult, Decision, PackageAction, PackageRecordInput, PackageRole, ResourceInputs, Slot,
+    CommandOutcome, CommandResult, Decision, PackageAction, PackageOutcome, PackageRecordInput, PackageRole,
+    ResourceInputs, Slot,
 };
 use ocx_util::tls::ExtraRoots;
 
@@ -30,11 +32,12 @@ pub enum Class {
     Never,
 }
 
-/// The class of a command: `leaf` is `None` for an external plugin, and `shell_flag` is whether
-/// `env` or `package env` runs with `--shell`, whose output is evaluated by the user's shell.
+/// The class of a command: `leaf` is `None` for an external plugin, and `diverted` is whether the run
+/// never returns to the exporting code: `env` or `package env` with `--shell` (output evaluated by the
+/// user's shell), or `package test` that execs the child (`--keep`/`--output` without `--script`).
 ///
 /// An exhaustive match over [`Leaf`], so a new leaf is a compile error until its class is decided.
-pub fn class(leaf: Option<Leaf>, shell_flag: bool) -> Class {
+pub fn class(leaf: Option<Leaf>, diverted: bool) -> Class {
     let Some(leaf) = leaf else {
         return Class::Never;
     };
@@ -51,7 +54,7 @@ pub fn class(leaf: Option<Leaf>, shell_flag: bool) -> Class {
         | Leaf::Version
         | Leaf::Status
         | Leaf::ConfigTest => Class::Never,
-        Leaf::Env | Leaf::PackageEnv if shell_flag => Class::Never,
+        Leaf::Env | Leaf::PackageEnv | Leaf::PackageTest if diverted => Class::Never,
         Leaf::Env
         | Leaf::PackageEnv
         | Leaf::About
@@ -123,13 +126,14 @@ pub fn class(leaf: Option<Leaf>, shell_flag: bool) -> Class {
 
 /// The class of the command line `ocx` parsed; `None` (no subcommand) never exports.
 pub fn command_class(command: Option<&Command>) -> Class {
-    let shell_flag = match command {
+    let diverted = match command {
         Some(Command::Env(env)) => env.shell_requested(),
         Some(Command::Package(Package::Env(env))) => env.shell_requested(),
+        Some(Command::Package(Package::Test(test))) => test.replaces_process(),
         _ => false,
     };
     match command {
-        Some(command) => class(command.leaf(), shell_flag),
+        Some(command) => class(command.leaf(), diverted),
         None => Class::Never,
     }
 }
@@ -192,17 +196,32 @@ fn package_record(activity: PackageActivity) -> Option<PackageRecordInput> {
         Role::Dependency => PackageRole::Dependency,
         Role::Companion => PackageRole::Companion,
     };
-    // A store hit and a removal fetched nothing, so they carry no size rather than a zero.
-    let fetched = !activity.store_hit && action != PackageAction::Removed;
+    let outcome = match &activity.outcome {
+        ActivityOutcome::Success => {
+            // A store hit and a removal fetched nothing, so they carry no size rather than a zero.
+            let fetched = !activity.store_hit && action != PackageAction::Removed;
+            PackageOutcome::Success {
+                store_hit: activity.store_hit,
+                download_size: fetched.then_some(activity.download_size),
+                resolve: activity.resolve,
+                download: activity.download,
+                extract: activity.extract,
+            }
+        }
+        // The leader's error, whose `source()` is the typed error the classifier registry knows.
+        ActivityOutcome::Failure(shared) => PackageOutcome::Failure {
+            error_type: crate::exit::classify_decision(shared)
+                .1
+                .unwrap_or(keys::UNCLASSIFIED_ERROR)
+                .to_owned(),
+        },
+    };
     Some(PackageRecordInput {
         purl,
+        repository_url: repository_url(&activity.pinned),
         action,
+        outcome,
         role,
-        store_hit: activity.store_hit,
-        download_size: fetched.then_some(activity.download_size),
-        resolve: activity.resolve,
-        download: activity.download,
-        extract: activity.extract,
     })
 }
 
@@ -210,7 +229,7 @@ fn package_record(activity: PackageActivity) -> Option<PackageRecordInput> {
 pub struct Arming {
     /// Holds the decision until `run_from` hands it the outcome.
     pub slot: Slot,
-    /// `true` only when the run may send: an unarmed run, or one without a destination, records nothing.
+    /// `true` only when the run sends or prints: an unarmed run, or one without a destination, records nothing.
     pub records_packages: bool,
 }
 
@@ -225,16 +244,11 @@ pub fn arm(
     extra_roots: ExtraRoots,
     ui: &UserInterface,
 ) -> Arming {
-    let (warnings, records_packages) = match &decision {
-        Decision::Off { warnings, .. } => (warnings, false),
-        Decision::Armed {
-            warnings, destination, ..
-        } => (warnings, destination.is_some()),
-    };
-    for warning in warnings {
+    let records_packages = decision.will_record();
+    for warning in decision.warnings() {
         ui.warn(warning);
     }
-    // Only a run that can send ever calls the producer, so only it pays for the clones.
+    // Only a run that emits a payload ever calls the producer, so only it pays for the clones.
     let slot = if records_packages {
         let service_name = section.and_then(|section| section.service_name.clone());
         let attributes = section
@@ -257,7 +271,7 @@ pub fn arm(
     Arming { slot, records_packages }
 }
 
-/// [`ocx_telemetry::decide`] with its secret read off the runtime: the headers secret may be a `file://`
+/// The arming gate with its secret read off the runtime: the headers secret may be a `file://`
 /// reference, and a read on a worker thread stalls every task scheduled there.
 ///
 /// The gate that reads no secret runs inline, so a run without telemetry pays no thread hop; only a run
@@ -340,8 +354,7 @@ mod tests {
         let calls = |lines: &[&str], needle: &str| lines.iter().filter(|line| line.contains(needle)).count();
         let own = production(include_str!("telemetry.rs"));
         let context = production(include_str!("context.rs"));
-        assert_eq!(calls(&own, "ocx_telemetry::decide("), 0, "no whole-gate call");
-        for needle in ["ocx_telemetry::decide(", "select_destination(", "precheck("] {
+        for needle in ["select_destination(", "precheck("] {
             assert_eq!(calls(&context, needle), 0, "context: no direct `{needle}` call");
         }
         assert_eq!(calls(&context, "telemetry::decide("), 1, "context calls the seam");
@@ -384,9 +397,9 @@ mod tests {
             };
             assert_eq!(class(Some(leaf), false), expected, "{leaf:?}");
         }
-        for leaf in [Leaf::Env, Leaf::PackageEnv] {
-            assert_eq!(class(Some(leaf), true), Class::Never, "{leaf:?} with --shell");
-            assert_eq!(class(Some(leaf), false), Class::Send, "{leaf:?} without --shell");
+        for leaf in [Leaf::Env, Leaf::PackageEnv, Leaf::PackageTest] {
+            assert_eq!(class(Some(leaf), true), Class::Never, "{leaf:?} diverted");
+            assert_eq!(class(Some(leaf), false), Class::Send, "{leaf:?} not diverted");
         }
         assert_eq!(class(None, false), Class::Never, "an external plugin");
     }
@@ -405,6 +418,36 @@ mod tests {
         assert_eq!(class_of(&["ocx", "package", "env", "cmake:3"]), Class::Send);
         assert_eq!(
             class_of(&["ocx", "package", "env", "--shell=bash", "cmake:3"]),
+            Class::Never
+        );
+    }
+
+    #[test]
+    fn a_package_test_that_replaces_the_process_never_sends() {
+        let pkg = ["ocx", "package", "test", "-m", "m.json", "-i", "a/b:1", "bundle.tar.xz"];
+        let with = |extra: &[&str], tail: &[&str]| {
+            let mut words = pkg[..3].to_vec();
+            words.extend_from_slice(extra);
+            words.extend_from_slice(&pkg[3..]);
+            words.extend_from_slice(tail);
+            class_of(&words)
+        };
+        assert_eq!(with(&[], &["--", "true"]), Class::Send);
+        assert_eq!(with(&["--keep"], &["--", "true"]), Class::Never);
+        assert_eq!(with(&["--output", "out"], &["--", "true"]), Class::Never);
+        // A scripted run returns before the exec, so it exports.
+        assert_eq!(with(&["--keep", "--script", "s.star"], &[]), Class::Send);
+    }
+
+    #[test]
+    fn the_launcher_commands_never_send() {
+        assert_eq!(
+            class_of(&["ocx", "launcher", "exec", "/pkg", "--", "tool"]),
+            Class::Never
+        );
+        let pinned = format!("example.test/b:1@sha256:{}", "0".repeat(64));
+        assert_eq!(
+            class_of(&["ocx", "launcher", "shim", &pinned, "--", "tool"]),
             Class::Never
         );
     }
@@ -486,6 +529,7 @@ mod tests {
             pinned: pinned(repository),
             platform: None,
             action,
+            outcome: ActivityOutcome::Success,
             role: Role::Root,
             store_hit,
             download_size: if store_hit { 0 } else { 4096 },
@@ -495,20 +539,39 @@ mod tests {
         }
     }
 
+    /// The success fields of a record; panics on a failure.
+    fn success(
+        record: &PackageRecordInput,
+    ) -> (bool, Option<u64>, Option<Duration>, Option<Duration>, Option<Duration>) {
+        let PackageOutcome::Success {
+            store_hit,
+            download_size,
+            resolve,
+            download,
+            extract,
+        } = &record.outcome
+        else {
+            panic!("expected a success record, got {record:?}");
+        };
+        (*store_hit, *download_size, *resolve, *download, *extract)
+    }
+
     /// The record's size follows the store: a fetch carries the bytes it pulled, a store hit and a
     /// removal carry none.
     #[test]
     fn download_size_is_present_only_for_a_fetch() {
         let fetched = package_record(activity("ocx/cmake", Action::Pulled, false)).expect("a record");
-        assert_eq!(fetched.download_size, Some(4096));
-        assert!(!fetched.store_hit);
+        let (store_hit, download_size, ..) = success(&fetched);
+        assert_eq!(download_size, Some(4096));
+        assert!(!store_hit);
 
         let hit = package_record(activity("ocx/cmake", Action::Installed, true)).expect("a record");
-        assert_eq!(hit.download_size, None);
-        assert!(hit.store_hit);
+        let (store_hit, download_size, ..) = success(&hit);
+        assert_eq!(download_size, None);
+        assert!(store_hit);
 
         let removed = package_record(activity("ocx/cmake", Action::Removed, false)).expect("a record");
-        assert_eq!(removed.download_size, None, "a removal fetched nothing");
+        assert_eq!(success(&removed).1, None, "a removal fetched nothing");
         assert_eq!(removed.action, PackageAction::Removed);
     }
 
@@ -526,9 +589,59 @@ mod tests {
         assert!(record.purl.starts_with("pkg:oci/cmake@sha256:"), "{}", record.purl);
         assert_eq!(record.action, PackageAction::Installed);
         assert_eq!(record.role, PackageRole::Dependency);
-        assert_eq!(record.resolve, Some(Duration::from_millis(5)));
-        assert_eq!(record.download, Some(Duration::from_millis(40)));
-        assert_eq!(record.extract, Some(Duration::from_millis(7)));
+        let (_, _, resolve, download, extract) = success(&record);
+        assert_eq!(resolve, Some(Duration::from_millis(5)));
+        assert_eq!(download, Some(Duration::from_millis(40)));
+        assert_eq!(extract, Some(Duration::from_millis(7)));
+    }
+
+    fn failure_activity(error: ocx_util::singleflight::SharedError) -> PackageActivity {
+        PackageActivity {
+            outcome: ActivityOutcome::Failure(error),
+            platform: None,
+            store_hit: false,
+            download_size: 0,
+            resolve: None,
+            ..activity("ocx/cmake", Action::Pulled, false)
+        }
+    }
+
+    /// The leader's typed error gives the record its real slug, the same one the error document
+    /// carries, not the wrapper's `_OTHER`.
+    #[test]
+    fn a_failure_entry_gives_the_slug_of_the_leaders_error() {
+        use ocx_package_manager::error::PackageErrorKind;
+        use ocx_util::singleflight::SharedError;
+
+        let record =
+            package_record(failure_activity(SharedError::for_test(PackageErrorKind::NotFound))).expect("a record");
+
+        assert_eq!(
+            record.outcome,
+            PackageOutcome::Failure {
+                error_type: "package_not_found".to_owned()
+            }
+        );
+        assert_eq!(record.action, PackageAction::Pulled);
+        assert!(
+            !record.purl.contains("arch="),
+            "a failure names no platform: {}",
+            record.purl
+        );
+    }
+
+    #[test]
+    fn an_unclassified_failure_entry_is_other() {
+        let error = ocx_util::singleflight::SharedError::for_test(std::io::Error::other("boom"));
+
+        let record = package_record(failure_activity(error)).expect("a record");
+
+        assert_eq!(
+            record.outcome,
+            PackageOutcome::Failure {
+                error_type: "_OTHER".to_owned()
+            }
+        );
     }
 
     #[test]
@@ -659,27 +772,26 @@ mod tests {
         }
     }
 
-    /// A consumer joins a usage record to an execution record on these names, so they are one
-    /// vocabulary. The OpenTelemetry resource keys nest as dotted segments in the execution record
-    /// (`process.parent.pid` is `process/parent/pid`); the `sh.ocx.*` keys are single keys, found
-    /// beneath whichever block carries them.
+    /// A consumer joins a usage record to an execution record through `JOIN_TABLE`: every row's
+    /// execution-record path is a key path the record serializes, and every telemetry key is one
+    /// the exporter writes.
     ///
-    /// Red state: rename `host.name` in the telemetry resource without renaming it here, or the
-    /// execution record's `host.name` field, and its row below fails.
+    /// Red state: add a row naming a path the execution record lacks, or rename `host.name` in the
+    /// execution record without renaming its row, and the row fails.
     #[test]
     fn telemetry_names_match_execution_record_keys() {
         let value = serde_json::to_value(execution_record()).expect("an execution record serializes");
         let mut paths = std::collections::BTreeSet::new();
         key_paths(&value, "", &mut paths);
 
-        for key in ocx_telemetry::keys::RESOURCE_JOIN_KEYS {
-            let path = key.replace('.', "/");
-            assert!(paths.contains(&path), "`{key}` is not `{path}` in {paths:?}");
-        }
-        for key in ocx_telemetry::keys::RECORD_JOIN_KEYS {
+        for (key, path) in ocx_telemetry::keys::JOIN_TABLE {
             assert!(
-                paths.iter().any(|path| path.rsplit('/').next() == Some(key)),
-                "`{key}` is not a key of the execution record: {paths:?}"
+                paths.contains(path),
+                "`{key}` joins `{path}`, which is not in {paths:?}"
+            );
+            assert!(
+                ocx_telemetry::keys::EXPORTED.contains(&key),
+                "`{key}` is not in keys::EXPORTED"
             );
         }
     }

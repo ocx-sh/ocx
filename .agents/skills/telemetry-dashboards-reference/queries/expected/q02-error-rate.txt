@@ -1,0 +1,10 @@
+-- duckdb 1.5.6
+tool,error_type,n,pct_of_all_commands,tool_total,tool_error_rate_pct
+example,not_found,14,2.67,525,6.86
+example,digest_mismatch,9,1.71,525,6.86
+example,auth_failed,7,1.33,525,6.86
+example,network_timeout,6,1.14,525,6.86
+sample,network_timeout,3,3.33,90,8.89
+sample,digest_mismatch,2,2.22,90,8.89
+sample,not_found,2,2.22,90,8.89
+sample,auth_failed,1,1.11,90,8.89
