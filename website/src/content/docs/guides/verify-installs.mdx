@@ -91,7 +91,8 @@ The check runs once the manifest digest resolves, before OCX downloads any layer
 | Exit code | Meaning |
 |---|---|
 | `65` | Tampered bundle, or a malformed publisher entry (`publishers_invalid`) |
-| `77` | Certificate identity or issuer mismatch, or no listed publisher signed the release (`publisher_mismatch`) |
+| `75` | The Sigstore trust root could not be fetched, or the fetch timed out (`trust_root_fetch_failed`). Retryable |
+| `77` | Certificate identity or issuer mismatch, or no listed publisher signed the release (`publisher_mismatch`: `no publisher listed by the index signed <package>`) |
 | `78` | Trust-root or policy problem |
 | `79` | Missing signature |
 | `81` | Offline with no pinned Rekor key in any trust-root rung or the cache (`offline_mode`), or the root lists no publishers under `signatures = "required"` (`publishers_required`) |
@@ -120,6 +121,18 @@ Every other command honours only the variable. A skipped check leaves the record
 ### Verify under `--offline` \{#supply-chain-auto-verify-offline\}
 
 Under [`--offline`][arg-offline], a policy-covered install needs its trust material locally. Put a Sigstore trusted-root JSON at `$OCX_HOME/sigstore/trusted-root.json` or in a [`[sigstore."<host>"]` table][in-depth-self-hosted-sigstore], or rely on the cache a prior online verify wrote to `$OCX_HOME/state/trust_root/`. Offline never reaches the TUF fetch. With neither available, the install fails closed with exit `81` (`PolicyBlocked`, slug `offline_mode`) instead of installing something it could not check. This is the same rule that [verifying without network access](#supply-chain-offline) describes for the standalone command.
+
+Publishers a root already committed to the local index apply offline too, so a declared package is checked against them with no index request.
+
+### Key publishers without a trust root \{#supply-chain-key-fallback\}
+
+A keyless signature needs the Sigstore trust root. When the root cannot be had because the TUF fetch failed or timed out, or because the run is offline with no pinned Rekor key, a key signature does not need it. If every signer policy still holds a key signer, verification proceeds on the key signers alone and prints one line on stderr:
+
+```text
+warning: the Sigstore trust root is unavailable (<reason>); keyless signers were not checked
+```
+
+Stdout and the report are unchanged. A keyless-only policy has no key signer to fall back to, so it fails with exit 75 (`trust_root_fetch_failed`) or 81 (`offline_mode`) as before. A trust-root configuration fault, such as a private instance with no root (exit 78), never falls back.
 
 An index catalog check that verified also seeds that cache. It writes only after the signature verified, only for the public root fetched over TUF, and only when that root pins one transparency-log key. It never writes offline.
 

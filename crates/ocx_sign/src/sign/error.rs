@@ -101,13 +101,40 @@ pub enum SignErrorKind {
     ReferrersUnsupported,
 
     /// The identifier did not resolve to a manifest for the requested platform. Exit 79.
-    #[error("no manifest for platform {platform}")]
+    #[error(
+        "no manifest for platform {platform}{}",
+        ocx_oci::resolve_target::available_platforms_suffix(available)
+    )]
     #[exit(
         NotFound,
         slug = "target_not_found",
         summary = "The reference resolves to no manifest for the requested platform"
     )]
-    TargetNotFound { platform: String },
+    TargetNotFound {
+        platform: String,
+        /// Every candidate platform, sorted by `Display` and deduplicated; empty when the reference resolved to nothing.
+        available: Vec<ocx_oci::Platform>,
+    },
+
+    /// No candidate sharing the host's os+arch has `os.features` the host provides. Exit 65.
+    ///
+    /// Same slug and text as the install-side mismatch.
+    #[error(
+        "feature mismatch: host provides {}; available platforms: {}; pass --platform <os/arch[+features]> to override",
+        host_features.join(", "),
+        available.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ")
+    )]
+    #[exit(
+        DataError,
+        slug = "feature_mismatch",
+        summary = "The package needs a platform feature this host lacks"
+    )]
+    FeatureMismatch {
+        /// The `os.features` values the host reported.
+        host_features: Vec<String>,
+        /// The candidates sharing the host os+arch.
+        available: Vec<ocx_oci::Platform>,
+    },
 
     /// `--platform` was given but the reference resolved to a single manifest. Exit 79.
     ///

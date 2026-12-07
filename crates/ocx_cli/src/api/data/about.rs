@@ -10,7 +10,7 @@ use crate::app::build_info::Provenance;
 /// System information about the ocx installation.
 ///
 /// The build-provenance blocks are absent on a local `cargo build` without
-/// git, as in `ocx version --format json`.
+/// git, as in `ocx --format json version`.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct About {
     /// The version ocx reports for itself.

@@ -474,3 +474,87 @@ subjects = ["package exec"]
 rule = "semantic"
 pointer = "/root/commands/15/commands/24"
 reason = "a path naming no file exits 65 (command_not_found) instead of being handed to the operating system and exiting 1"
+
+[[break]]
+document = "reports"
+subjects = ["About"]
+rule = "doc"
+pointer = "/$defs/AboutRoot"
+reason = "the example command writes the root --format option before the command, the only position that parses; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SbomListingReport"]
+rule = "doc"
+pointer = "/$defs/SbomEntry/properties/referrer_digest"
+reason = "the example command writes the root --format option before the command, the only position that parses; the meaning is unchanged"
+
+[[break]]
+document = "cli"
+subjects = ["package verify"]
+rule = "semantic"
+pointer = "/root/commands/15/commands/23"
+reason = "a Sigstore trust root that cannot be fetched, whose TUF host does not resolve or whose built-in root has expired exits 75 (trust_root_fetch_failed) instead of 78 (trust_root_load); a libc or os-feature mismatch exits 65 (feature_mismatch) instead of 79 (target_not_found); a mixed key and keyless signer set with the trust root unreachable verifies the key signers and warns on stderr instead of exiting 78 (81 offline); offline, publishers committed in the local index apply instead of exiting 64 without an identity flag"
+
+[[break]]
+document = "cli"
+subjects = ["package sbom"]
+rule = "semantic"
+pointer = "/root/commands/15/commands/17"
+reason = "a Sigstore trust root that cannot be fetched, whose TUF host does not resolve or whose built-in root has expired exits 75 (trust_root_fetch_failed) instead of 78 (trust_root_load); a mixed key and keyless signer set with the trust root unreachable verifies the key signers and warns on stderr instead of exiting 78 (81 offline)"
+
+[[break]]
+document = "cli"
+subjects = ["package sign"]
+rule = "semantic"
+pointer = "/root/commands/15/commands/20"
+reason = "a libc or os-feature mismatch exits 65 (feature_mismatch) instead of 79 (target_not_found)"
+
+[[break]]
+document = "cli"
+subjects = ["exec"]
+rule = "semantic"
+pointer = "/root/commands/19"
+reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0"
+
+[[break]]
+document = "cli"
+subjects = ["package exec"]
+rule = "semantic"
+pointer = "/root/commands/15/commands/24"
+reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0"
+
+[[break]]
+document = "cli"
+subjects = ["pull"]
+rule = "semantic"
+pointer = "/root/commands/17"
+reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0"
+
+[[break]]
+document = "cli"
+subjects = ["package pull"]
+rule = "semantic"
+pointer = "/root/commands/15/commands/14"
+reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0"
+
+[[break]]
+document = "cli"
+subjects = ["package install"]
+rule = "semantic"
+pointer = "/root/commands/15/commands/12"
+reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0"
+
+[[break]]
+document = "cli"
+subjects = ["env"]
+rule = "semantic"
+pointer = "/root/commands/0"
+reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0"
+
+[[break]]
+document = "cli"
+subjects = ["package env"]
+rule = "semantic"
+pointer = "/root/commands/15/commands/8"
+reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0"

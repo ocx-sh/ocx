@@ -209,6 +209,7 @@ fn pick_wheel<'a>(
             target: target_label.to_string(),
             variant: variant_label.to_string(),
             available_tags: available.into_iter().collect(),
+            wheel_priority: wheel_priority.to_vec(),
         }),
     }
 }
@@ -338,13 +339,22 @@ fn model_error(context: &str, source: impl std::error::Error + Send + Sync + 'st
     }
 }
 
+/// The Display suffix naming an active wheel filter; empty when there is none.
+fn wheel_filter_note(wheel_priority: &[String]) -> String {
+    if wheel_priority.is_empty() {
+        return String::new();
+    }
+    format!("; wheel filter {wheel_priority:?} is in effect and excludes every wheel that matches none of its prefixes")
+}
+
 /// Errors from wheel selection.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum SelectError {
     /// No wheel for an applicable package intersects the target tag set.
     #[error(
-        "no compatible wheel for package '{package}' on target '{target}' (variant '{variant}'); available tags: {available_tags:?}"
+        "no compatible wheel for package '{package}' on target '{target}' (variant '{variant}'); available tags: {available_tags:?}{}",
+        wheel_filter_note(.wheel_priority)
     )]
     NoCompatibleWheel {
         /// The package with no compatible wheel.
@@ -355,6 +365,8 @@ pub enum SelectError {
         variant: String,
         /// The platform tags present on the package's candidate wheels.
         available_tags: Vec<String>,
+        /// The variant's `wheel_priority` filter; empty when none is set.
+        wheel_priority: Vec<String>,
     },
     /// A selected binary wheel's ABI is inconsistent with the interpreter pin.
     #[error("wheel '{filename}' ABI '{wheel_abi}' is incompatible with interpreter ABI '{interpreter_abi}'")]
@@ -745,6 +757,45 @@ mod tests {
             }
             other => panic!("expected NoCompatibleWheel, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn no_compatible_wheel_display_names_the_wheel_filter_only_when_set() {
+        let lock = lock_of(vec![package(
+            "numpy",
+            "2.1.3",
+            None,
+            vec![wheel("numpy-2.1.3-cp313-cp313-manylinux_2_28_x86_64.whl", "bbbb")],
+        )]);
+
+        let unfiltered = select_wheels(&lock, &linux_amd64()).expect("no filter admits the manylinux wheel");
+        assert_eq!(unfiltered.len(), 1);
+        let mut target = linux_amd64();
+        target.variant.wheel_priority = Some(vec!["any".to_string()]);
+        let filtered = select_wheels(&lock, &target).expect_err("filter excludes the only wheel");
+        let text = filtered.to_string();
+        assert!(
+            text.ends_with(
+                "; wheel filter [\"any\"] is in effect and excludes every wheel that matches none of its prefixes"
+            ),
+            "got {text}"
+        );
+        assert!(
+            text.contains("available tags: [\"manylinux_2_28_x86_64\"]"),
+            "got {text}"
+        );
+
+        let bare = SelectError::NoCompatibleWheel {
+            package: "numpy".to_string(),
+            target: "linux/amd64".to_string(),
+            variant: "v".to_string(),
+            available_tags: vec!["any".to_string()],
+            wheel_priority: Vec::new(),
+        };
+        assert_eq!(
+            bare.to_string(),
+            "no compatible wheel for package 'numpy' on target 'linux/amd64' (variant 'v'); available tags: [\"any\"]"
+        );
     }
 
     #[test]

@@ -703,18 +703,11 @@ impl Index {
         let result = match ocx_oci::select_best(platform, &candidates) {
             ocx_oci::Selection::Found(id) => SelectResult::Found(id),
             ocx_oci::Selection::Ambiguous(ids) => SelectResult::Ambiguous(ids),
-            ocx_oci::Selection::None => match host_os_features(platform) {
-                Some(host_features) => {
-                    let available = candidates_sharing_host_os_arch(platform, &candidates);
-                    if available.is_empty() {
-                        SelectResult::NotFound
-                    } else {
-                        SelectResult::FeatureMismatch {
-                            host_features,
-                            available,
-                        }
-                    }
-                }
+            ocx_oci::Selection::None => match ocx_oci::platform::feature_mismatch(platform, &candidates) {
+                Some((host_features, available)) => SelectResult::FeatureMismatch {
+                    host_features,
+                    available,
+                },
                 None => SelectResult::NotFound,
             },
         };
@@ -754,15 +747,6 @@ impl Clone for Index {
     }
 }
 
-/// The requested platform's `os_features` when `Specific` and non-empty: the signal that a
-/// no-match is a feature mismatch rather than a plain not-found.
-fn host_os_features(platform: &ocx_oci::Platform) -> Option<Vec<String>> {
-    match platform {
-        ocx_oci::Platform::Specific { os_features, .. } if !os_features.is_empty() => Some(os_features.clone()),
-        _ => None,
-    }
-}
-
 /// Parses a root's `repository` pointer (`oci://host/path`), refusing with
 /// [`Error::MalformedPhysicalRef`](error::Error::MalformedPhysicalRef).
 ///
@@ -771,35 +755,6 @@ fn parse_repository_pointer(value: &str) -> Result<ocx_oci::OciIdentifier> {
     ocx_oci::OciIdentifier::parse_repository_pointer(value).map_err(|_| error::Error::MalformedPhysicalRef {
         value: value.to_string(),
     })
-}
-
-/// Candidate platforms sharing os+arch with the `Specific` request, sorted by display string
-/// for deterministic error output.
-fn candidates_sharing_host_os_arch(
-    platform: &ocx_oci::Platform,
-    candidates: &[(ocx_oci::PackageRef, ocx_oci::Platform)],
-) -> Vec<ocx_oci::Platform> {
-    let ocx_oci::Platform::Specific {
-        os: host_os,
-        arch: host_arch,
-        ..
-    } = platform
-    else {
-        return Vec::new();
-    };
-
-    let mut matched: Vec<ocx_oci::Platform> = candidates
-        .iter()
-        .filter_map(|(_, candidate)| match candidate {
-            ocx_oci::Platform::Specific { os, arch, .. } if os == host_os && arch == host_arch => {
-                Some(candidate.clone())
-            }
-            _ => None,
-        })
-        .collect();
-    matched.sort_by_key(|platform| platform.to_string());
-    matched.dedup();
-    matched
 }
 
 /// Test-only sources for tests **outside** this crate: [`index_impl::IndexImpl`]

@@ -33,7 +33,7 @@ Every path field of the `vendor` object obeys these rules, enforced when the man
 | `env` | object[] | The project's composed `[env]` rows, as in the inspect report. Reported, not applied: see [Environment](#vendor-manifest-env). |
 | `vendor` | object | What the run wrote to disk. Absent after `--manifest-only`, because nothing is on disk. |
 
-After `--manifest-only` the document equals the `ocx inspect --resolve --closure --format json` report for the same selection, with `schema_version` added.
+After `--manifest-only` the document equals the `ocx --format json inspect --resolve --closure` report for the same selection, with `schema_version` added.
 
 ## Environment {#vendor-manifest-env}
 

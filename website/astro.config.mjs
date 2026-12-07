@@ -105,6 +105,7 @@ export default defineConfig({
           group('Troubleshooting', true, [
             page('Shell problems', '/troubleshooting/shell/'),
             page('Platform problems', '/troubleshooting/platforms/'),
+            page('Platform selection problems', '/troubleshooting/platform-selection/'),
             page('Telemetry problems', '/troubleshooting/telemetry/'),
           ]),
         ]),

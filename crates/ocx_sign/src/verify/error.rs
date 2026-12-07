@@ -68,13 +68,40 @@ pub enum VerifyErrorKind {
     /// The identifier did not resolve to a manifest for the requested platform.
     ///
     /// Exit 79 (`NotFound`), with its own slug: "unsigned" and "not here" must never read alike.
-    #[error("no manifest for platform {platform}")]
+    #[error(
+        "no manifest for platform {platform}{}",
+        ocx_oci::resolve_target::available_platforms_suffix(available)
+    )]
     #[exit(
         NotFound,
         slug = "target_not_found",
         summary = "The reference resolves to no manifest for the requested platform"
     )]
-    TargetNotFound { platform: String },
+    TargetNotFound {
+        platform: String,
+        /// Every candidate platform, sorted by `Display` and deduplicated; empty when the reference resolved to nothing.
+        available: Vec<ocx_oci::Platform>,
+    },
+
+    /// No candidate sharing the host's os+arch has `os.features` the host provides. Exit 65 (`DataError`).
+    ///
+    /// Same slug and text as the install-side mismatch.
+    #[error(
+        "feature mismatch: host provides {}; available platforms: {}; pass --platform <os/arch[+features]> to override",
+        host_features.join(", "),
+        available.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ")
+    )]
+    #[exit(
+        DataError,
+        slug = "feature_mismatch",
+        summary = "The package needs a platform feature this host lacks"
+    )]
+    FeatureMismatch {
+        /// The `os.features` values the host reported.
+        host_features: Vec<String>,
+        /// The candidates sharing the host os+arch.
+        available: Vec<ocx_oci::Platform>,
+    },
 
     /// `--platform` was given but the reference resolved to a single manifest. Exit 79 (`NotFound`), own slug.
     #[error("--platform {platform} was given but the reference resolved to a single manifest, not an index")]
@@ -277,7 +304,8 @@ pub enum VerifyErrorKind {
 
     /// Trust material failed to load, for the reason given. Exit 78 (`ConfigError`) unless the reason says otherwise.
     #[error("trust root load failed: {0}")]
-    // The operator-named file read is an I/O fault (74); every other load failure is configuration (78).
+    // The operator-named file read is an I/O fault (74), a failed or timed-out TUF fetch may succeed on retry (75),
+    // every other load failure is configuration (78).
     #[exit(
         with = trust_root_load_row,
         rows(
@@ -290,6 +318,11 @@ pub enum VerifyErrorKind {
                 ConfigError,
                 slug = "trust_root_load",
                 summary = "Trust material failed to load"
+            ),
+            (
+                TempFail,
+                slug = "trust_root_fetch_failed",
+                summary = "The Sigstore trust root could not be fetched"
             ),
         )
     )]
@@ -668,10 +701,14 @@ pub enum VerifyErrorKind {
     Internal(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
-/// The row a failed trust-root load answers with: an operator-named file read is I/O, the rest is configuration.
-fn trust_root_load_row(error: &VerifyErrorKind, rows: [Row; 2]) -> Pick<'_> {
+/// The row a failed trust-root load answers with: an operator-named file read is I/O, a TUF fetch fault is
+/// transient, the rest is configuration.
+fn trust_root_load_row(error: &VerifyErrorKind, rows: [Row; 3]) -> Pick<'_> {
     match error {
         VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TrustRootUnreadable { .. }) => Pick::row(rows[0]),
+        VerifyErrorKind::TrustRootLoad(
+            TrustRootLoadReason::TufFetchFailed { .. } | TrustRootLoadReason::TufFetchTimeout,
+        ) => Pick::row(rows[2]),
         _ => Pick::row(rows[1]),
     }
 }
@@ -703,6 +740,18 @@ fn narrow_by_type_hint(predicate_types: &[String]) -> String {
     }
 }
 
+impl VerifyErrorKind {
+    /// Whether the Sigstore trust root could not be reached (TUF fetch failed or timed out, or offline with no
+    /// pinned log key), the one failure a key-only verification may carry on past. A config fault is not one.
+    pub fn is_trust_root_unreachable(&self) -> bool {
+        matches!(
+            self,
+            Self::TrustRootLoad(TrustRootLoadReason::TufFetchFailed { .. } | TrustRootLoadReason::TufFetchTimeout)
+                | Self::OfflineNoPinnedRekorKey
+        )
+    }
+}
+
 /// Typed discriminant for [`VerifyErrorKind::TrustRootLoad`], one remediation per variant.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -730,15 +779,15 @@ pub enum TrustRootLoadReason {
         source: Box<dyn std::error::Error + Send + Sync>,
     },
 
-    /// TUF fetch returned a non-2xx HTTP status.
-    #[error("TUF fetch failed: HTTP {status}")]
+    /// The Sigstore TUF fetch failed. Exit 75 (`TempFail`): a retry may succeed.
+    #[error("Sigstore trust-root fetch failed: {detail}")]
     TufFetchFailed {
-        /// HTTP status code returned by the TUF endpoint.
-        status: u16,
+        /// What the fetch raised.
+        detail: String,
     },
 
-    /// TUF fetch did not complete within the configured deadline.
-    #[error("TUF fetch timed out")]
+    /// The Sigstore TUF fetch did not complete within the configured deadline. Exit 75 (`TempFail`).
+    #[error("Sigstore trust-root fetch timed out")]
     TufFetchTimeout,
 
     /// PEM bytes parsed but did not yield a valid certificate body.
@@ -837,6 +886,15 @@ mod tests {
             let msg = format!("{kind}");
             assert!(!msg.ends_with('.'), "trailing period on: {msg}");
         }
+    }
+
+    #[test]
+    fn only_an_unreachable_trust_root_lets_a_key_signer_carry_on() {
+        assert!(VerifyErrorKind::OfflineNoPinnedRekorKey.is_trust_root_unreachable());
+        assert!(VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TufFetchTimeout).is_trust_root_unreachable());
+        // A config fault must fail closed, not weaken verification to key-only.
+        assert!(!VerifyErrorKind::TrustRootUnavailable.is_trust_root_unreachable());
+        assert!(!VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::EmbeddedAssetMissing).is_trust_root_unreachable());
     }
 
     #[test]

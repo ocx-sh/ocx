@@ -3705,7 +3705,7 @@ pub enum ErrorDetail {
     IndexPackageNotInCatalog,
     /// A local index path is invalid
     IndexPathInvalid,
-    /// The index catalog is signed by a signer that is not trusted
+    /// The index catalog is not signed by a signer that index_publishers lists
     IndexPublisherMismatch,
     /// An index_publishers entry is malformed
     IndexPublishersInvalid,
@@ -3737,6 +3737,8 @@ pub enum ErrorDetail {
     IndexSourceFailed,
     /// The registry is not a published index source, so it has no catalog to regenerate
     IndexSourceNotPublished,
+    /// The index catalog signature could not be checked: no trust root
+    IndexTrustRootUnavailable,
     /// An integration key is invalid
     IntegrationNamespaceInvalid,
     /// An integrations payload exceeds its size limit
@@ -4404,6 +4406,8 @@ pub enum ErrorDetail {
     TraversalLimitExceeded,
     /// A trust policy entry is malformed
     TrustPolicyInvalid,
+    /// The Sigstore trust root could not be fetched
+    TrustRootFetchFailed,
     /// Trust material failed to load
     TrustRootLoad,
     /// The trust root could not be loaded
@@ -4702,6 +4706,7 @@ impl ErrorDetail {
             Self::IndexSingleflightFailed => "index_singleflight_failed",
             Self::IndexSourceFailed => "index_source_failed",
             Self::IndexSourceNotPublished => "index_source_not_published",
+            Self::IndexTrustRootUnavailable => "index_trust_root_unavailable",
             Self::IntegrationNamespaceInvalid => "integration_namespace_invalid",
             Self::IntegrationTooLarge => "integration_too_large",
             Self::IntegrationsTooLarge => "integrations_too_large",
@@ -5033,6 +5038,7 @@ impl ErrorDetail {
             Self::TransparencyLogUnreachable => "transparency_log_unreachable",
             Self::TraversalLimitExceeded => "traversal_limit_exceeded",
             Self::TrustPolicyInvalid => "trust_policy_invalid",
+            Self::TrustRootFetchFailed => "trust_root_fetch_failed",
             Self::TrustRootLoad => "trust_root_load",
             Self::TrustRootUnavailable => "trust_root_unavailable",
             Self::TrustRootUnreadable => "trust_root_unreadable",
@@ -5287,6 +5293,7 @@ impl ErrorDetail {
             "index_singleflight_failed" => Self::IndexSingleflightFailed,
             "index_source_failed" => Self::IndexSourceFailed,
             "index_source_not_published" => Self::IndexSourceNotPublished,
+            "index_trust_root_unavailable" => Self::IndexTrustRootUnavailable,
             "integration_namespace_invalid" => Self::IntegrationNamespaceInvalid,
             "integration_too_large" => Self::IntegrationTooLarge,
             "integrations_too_large" => Self::IntegrationsTooLarge,
@@ -5618,6 +5625,7 @@ impl ErrorDetail {
             "transparency_log_unreachable" => Self::TransparencyLogUnreachable,
             "traversal_limit_exceeded" => Self::TraversalLimitExceeded,
             "trust_policy_invalid" => Self::TrustPolicyInvalid,
+            "trust_root_fetch_failed" => Self::TrustRootFetchFailed,
             "trust_root_load" => Self::TrustRootLoad,
             "trust_root_unavailable" => Self::TrustRootUnavailable,
             "trust_root_unreadable" => Self::TrustRootUnreadable,

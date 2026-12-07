@@ -18,7 +18,9 @@ one.
 
 from __future__ import annotations
 
+import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -26,6 +28,7 @@ import pytest
 
 from src import OcxRunner, make_package, registry_dir
 from src.assertions import assert_symlink_exists
+from tests.fixtures.sigstore_stack import SigstoreStack
 
 pytestmark = pytest.mark.command("install", "about", "version")
 
@@ -333,6 +336,56 @@ def test_install_errors_when_no_compatible_entry(
     )
     assert "feature mismatch:" in proc.stderr, (
         f"expected 'feature mismatch:' in stderr; got: {proc.stderr}"
+    )
+
+
+def test_verify_names_the_offered_platforms_on_a_libc_mismatch(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, sigstore_stack: SigstoreStack
+) -> None:
+    """``package verify -p linux/amd64+libc.musl`` against a glibc-only
+    index exits 65 ``feature_mismatch`` and the message lists the offered
+    platform; an absent platform stays ``target_not_found`` (79) with the list.
+
+    Verify resolves the target before any trust work, so nothing is signed; the Sigstore
+    stack only supplies the trust options the command line is given.
+    """
+    pkg = make_package(
+        ocx, unique_repo, "1.0.0", tmp_path,
+        platform="linux/amd64+libc.glibc", cascade=False,
+    )
+
+    def verify(platform: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                str(ocx.binary), "--format", "json", "package", "verify",
+                "--platform", platform,
+                "--rekor-url", sigstore_stack.rekor_url,
+                "--sigstore-trusted-root", str(sigstore_stack.trust_root),
+                "--certificate-identity", "anyone@example.com",
+                "--certificate-oidc-issuer", "https://anywhere.example",
+                pkg.short,
+            ],
+            capture_output=True, text=True, env=ocx.env, check=False,
+        )
+
+    mismatch = verify("linux/amd64+libc.musl")
+    assert mismatch.returncode == 65, (
+        f"expected 65 (DataError); got {mismatch.returncode}\nstderr: {mismatch.stderr.strip()}"
+    )
+    error = json.loads(mismatch.stdout)["error"]
+    assert error["detail"] == "feature_mismatch", error
+    assert "linux/amd64+libc.glibc" in error["message"], (
+        f"the offered platform must be listed; got {error['message']!r}"
+    )
+
+    absent = verify("windows/arm64")
+    assert absent.returncode == 79, (
+        f"expected 79 (NotFound); got {absent.returncode}\nstderr: {absent.stderr.strip()}"
+    )
+    error = json.loads(absent.stdout)["error"]
+    assert error["detail"] == "target_not_found", error
+    assert "; available platforms: linux/amd64+libc.glibc" in error["message"], (
+        f"the offered platform must be listed; got {error['message']!r}"
     )
 
 

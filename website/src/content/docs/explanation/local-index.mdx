@@ -40,7 +40,7 @@ An explicit [`ocx index update`][cmd-index-update] is the deliberate way to move
 
 The same holds for the `repository` field. The pointer that decides which physical registry a package is fetched from is part of what a copy pins. It is not refreshed in passing.
 
-Resolution stays silent about all of this. Once something is committed locally, resolving it makes no network request and says nothing about the remote, because there is nothing it could act on. Updates surface where you asked for them, in [`ocx index catalog --remote`][cmd-index-catalog]. They never appear as a warning from a command that was doing something else.
+Resolution stays silent about all of this. Once something is committed locally, resolving it makes no network request and says nothing about the remote, because there is nothing it could act on. Updates surface where you asked for them, in [`ocx --remote index catalog`][cmd-index-catalog]. They never appear as a warning from a command that was doing something else.
 
 :::note[Similar to APT's package lists]
 [`apt-get update`][apt-repo-format] downloads a `Packages` index from each configured mirror. The index lists the filename and checksum of every `.deb`. `apt-get install` then reads that local index and verifies the downloaded file against the recorded checksum.
@@ -183,7 +183,7 @@ Naming is also about *who*. The index pins only packages that the user named dir
 
 Tag-scoped mode is ideal for lock file workflows where the local index should hold only explicitly requested tags. Packages not listed are not touched. This covers their tag pins and their `repository` pointer. Nothing is fetched about them either. An update requests the roots and dispatch objects of the named packages, and stops.
 
-To ask what the source has today, ask the source. [`ocx index catalog --remote`][cmd-index-catalog] lists what it publishes. [`ocx index list --remote`][cmd-index-list] lists the tags of one package. Without `--remote`, both answer from the local copy, which is the index you maintain.
+To ask what the source has today, ask the source. [`ocx --remote index catalog`][cmd-index-catalog] lists what it publishes. [`ocx --remote index list`][cmd-index-list] lists the tags of one package. Without `--remote`, both answer from the local copy, which is the index you maintain.
 
 "Am I behind?" is a question about the remote, so it is asked out loud. It is not tracked in local shadow state.
 

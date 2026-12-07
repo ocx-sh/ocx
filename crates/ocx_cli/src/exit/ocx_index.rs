@@ -58,6 +58,45 @@ mod tests {
         assert_eq!(error.classify(), Some(ExitCode::TempFail));
     }
 
+    /// Reds on: the carrier hiding its source from the chain walk, and the missing `VerifyErrorKind` rung.
+    #[test]
+    fn an_unavailable_trust_root_takes_the_code_and_slug_of_its_source() {
+        use crate::exit::tests::assert_detail;
+        use ocx_index::{error::SourceError, trust_error::IndexTrustError};
+        use ocx_sign::verify::{TrustRootLoadReason, VerifyErrorKind};
+
+        let fetch = VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TufFetchFailed {
+            detail: "connection refused".to_string(),
+        });
+        let error = IndexTrustError::TrustRootUnavailable {
+            source: SourceError::new(fetch),
+        };
+        assert_eq!(crate::exit::classify_library_error(&error), ExitCode::TempFail);
+        assert_detail(&error, "trust_root_fetch_failed");
+
+        let opaque = IndexTrustError::TrustRootUnavailable {
+            source: SourceError::new(std::io::Error::other("no idea")),
+        };
+        assert_eq!(crate::exit::classify_library_error(&opaque), ExitCode::Failure);
+        assert_detail(&opaque, "index_trust_root_unavailable");
+    }
+
+    /// Reds on: the cause walk starting at the carrier, which skips the held error and leaves exit 1.
+    #[test]
+    fn an_unavailable_trust_root_holding_a_config_fault_exits_78() {
+        use crate::exit::tests::assert_detail;
+        use ocx_index::{error::SourceError, trust_error::IndexTrustError};
+        use ocx_sign::verify::VerifyErrorKind;
+
+        let error = IndexTrustError::TrustRootUnavailable {
+            source: SourceError::new(VerifyErrorKind::SigstoreTrustedRootMissing {
+                authority: "fulcio.corp.example".into(),
+            }),
+        };
+        assert_eq!(crate::exit::classify_library_error(&error), ExitCode::ConfigError);
+        assert_detail(&error, "sigstore_trusted_root_missing");
+    }
+
     /// Reds on: an index slug, delegated or walked, naming another cause than the exit code does,
     /// and a waiter reporting another slug than its leader.
     #[test]

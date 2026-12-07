@@ -307,7 +307,7 @@ mod tests {
         let value = serde_json::to_value(VersionData::enriched("1.0.0", "1.0.0")).unwrap();
         let contract = &value["contract"];
         assert_eq!(contract["errors"], crate::error_document::ERRORS_SCHEMA_VERSION);
-        assert_eq!(contract["commands"]["package sign"], 1);
+        assert_eq!(contract["commands"]["package sign"], 2);
         assert_eq!(
             contract["commands"].as_object().map(serde_json::Map::len),
             Some(crate::command::CONTRACT.len())

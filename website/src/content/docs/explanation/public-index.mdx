@@ -86,7 +86,7 @@ Only a config file that the operator controls suppresses the default. Neither th
 |---|---|---|
 | `p/<ns>/<pkg>.json` root | Volatile. The `repository` pointer can move by maintainer PR and tags are curated. | Copy-first. Never auto-refreshed under the default mode. A live re-fetch happens only on an explicit [`ocx index update`][cmd-index-update] or a [`--remote`][arg-remote] resolve. That re-fetch rewrites the local copy and bumps `observed`. |
 | `o/<algo>/<hex>.json`, the OCI image index this tag resolved to, verbatim | Immutable | Fetched once, verified against its own SHA-256 filename and cached forever. |
-| `c/index.json` catalog | Volatile | **Never copied.** The local `c/index.json` is authored. Each entry is the hash of the local root document beside it, written in the same step that writes that root. The catalog of the site is fetched live only when you ask for it (`ocx index catalog --remote`), and nothing from it is stored. The local tree stays free of per-machine bookkeeping, so there is no record of remote state in it to go stale. |
+| `c/index.json` catalog | Volatile | **Never copied.** The local `c/index.json` is authored. Each entry is the hash of the local root document beside it, written in the same step that writes that root. The catalog of the site is fetched live only when you ask for it (`ocx --remote index catalog`), and nothing from it is stored. The local tree stays free of per-machine bookkeeping, so there is no record of remote state in it to go stale. |
 
 A registry tag can drift between announces. The registry-side digest then moves past what the index still has committed. The first row above is built to tolerate this case.
 

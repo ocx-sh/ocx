@@ -331,6 +331,7 @@ mod tests {
                 "target_not_found",
                 TargetNotFound {
                     platform: "linux/amd64".into(),
+                    available: Vec::new(),
                 },
             ),
             (
@@ -470,6 +471,7 @@ mod tests {
             VerifyErrorKind::NoUsableBundle,
             VerifyErrorKind::TargetNotFound {
                 platform: "linux/amd64".into(),
+                available: Vec::new(),
             },
             VerifyErrorKind::TargetNotAnIndex {
                 platform: "linux/amd64".into(),
@@ -709,19 +711,10 @@ mod tests {
         assert_eq!(kind.exit_code(), ExitCode::UsageError);
     }
 
+    /// A trust-root load failure that is neither an operator-named file read nor a TUF fetch fault is
+    /// configuration: exit 78. `AssetReadFailed` stays here, since it names no fetch fault.
     #[test]
     fn trust_root_load_maps_to_config_error() {
-        // Every TrustRootLoadReason variant EXCEPT `TrustRootUnreadable` produces
-        // ConfigError. ADR §C-S1-2: trust root failures are configuration-layer,
-        // not runtime faults — but a path the operator typed is a filesystem
-        // failure, which is the carve-out the sibling test below pins.
-        //
-        // The list is the whole enum minus that one variant, deliberately: the
-        // comment used to say "every" over a list that was missing two, so a
-        // variant added without an arm would have been invisible here.
-        //
-        // Asset-read failures carry a boxed source — construct one via a synthetic
-        // io::Error so the source-carrying branch is also covered.
         let asset_read_source: Box<dyn std::error::Error + Send + Sync> =
             Box::new(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "synthetic"));
         let reasons: Vec<TrustRootLoadReason> = vec![
@@ -729,8 +722,6 @@ mod tests {
             TrustRootLoadReason::AssetReadFailed {
                 source: asset_read_source,
             },
-            TrustRootLoadReason::TufFetchFailed { status: 503 },
-            TrustRootLoadReason::TufFetchTimeout,
             TrustRootLoadReason::PemParseFailed {
                 detail: "unexpected block label".into(),
             },
@@ -741,7 +732,40 @@ mod tests {
         for reason in reasons {
             let kind = VerifyErrorKind::TrustRootLoad(reason);
             assert_eq!(kind.exit_code(), ExitCode::ConfigError, "variant: {kind:?}");
+            assert_kind_detail(&kind, "trust_root_load");
         }
+    }
+
+    /// A TUF fetch that failed or timed out may succeed on retry: exit 75 with its own slug, never 78.
+    #[test]
+    fn a_failed_or_timed_out_tuf_fetch_maps_to_temp_fail_with_its_own_slug() {
+        for reason in [
+            TrustRootLoadReason::TufFetchFailed {
+                detail: "connection refused".into(),
+            },
+            TrustRootLoadReason::TufFetchTimeout,
+        ] {
+            let kind = VerifyErrorKind::TrustRootLoad(reason);
+            assert_eq!(kind.exit_code(), ExitCode::TempFail, "variant: {kind:?}");
+            assert_kind_detail(&kind, "trust_root_fetch_failed");
+        }
+    }
+
+    /// `FeatureMismatch` is a data fault (65) with the install slug, on both sides.
+    #[test]
+    fn feature_mismatch_maps_to_data_error_with_the_install_slug_on_both_sides() {
+        let verify = VerifyErrorKind::FeatureMismatch {
+            host_features: vec!["libc.glibc".into()],
+            available: vec!["linux/amd64+libc.musl".parse().expect("platform parses")],
+        };
+        assert_eq!(verify.exit_code(), ExitCode::DataError);
+        assert_kind_detail(&verify, "feature_mismatch");
+        let sign = SignErrorKind::FeatureMismatch {
+            host_features: vec!["libc.glibc".into()],
+            available: vec!["linux/amd64+libc.musl".parse().expect("platform parses")],
+        };
+        assert_eq!(sign.exit_code(), ExitCode::DataError);
+        assert_kind_detail(&sign, "feature_mismatch");
     }
 
     /// A private Sigstore instance with no trusted root is a configuration fault: exit 78 with its own slug.
@@ -754,17 +778,12 @@ mod tests {
         assert_kind_detail(&kind, "sigstore_trusted_root_missing");
     }
 
-    /// C-012/C-013. A trust-root path the operator typed exits 74, matching
-    /// `--key file:<missing>`; the two sites that are not file reads keep 78.
+    /// A trust-root path the operator typed exits 74, matching `--key file:<missing>`;
+    /// `AssetReadFailed`, which opens no file the operator named, keeps 78.
     ///
-    /// Both halves in one test, because the interesting failure is not "74 is
-    /// wrong" but "both are 78 again" — a regression that a 74-only assertion
-    /// catches and a 78-only assertion does not, and vice versa. The 78 half is
-    /// `AssetReadFailed`, raised by `TrustRoot::load_embedded` when the TUF
-    /// fetch produces no root and by `Verifier::new` when the assembled root is
-    /// unusable. Neither opens a file the operator named.
+    /// Both halves in one test: the failure to catch is "both are 78 again" as much as "74 is wrong".
     #[test]
-    fn an_unreadable_trust_root_file_maps_to_io_error_while_the_tuf_sites_keep_config_error() {
+    fn an_unreadable_trust_root_file_maps_to_io_error_while_an_asset_read_keeps_config_error() {
         let missing: Box<dyn std::error::Error + Send + Sync> =
             Box::new(std::io::Error::new(std::io::ErrorKind::NotFound, "no such file"));
         let unreadable = VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TrustRootUnreadable { source: missing });
@@ -1217,6 +1236,7 @@ mod tests {
                 "target_not_found",
                 TargetNotFound {
                     platform: "linux/amd64".into(),
+                    available: Vec::new(),
                 },
             ),
             (

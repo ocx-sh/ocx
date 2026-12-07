@@ -180,6 +180,8 @@ impl PackageSbom {
             refuse_tty_output(destination, std::io::stdout().is_terminal())?;
         }
 
+        // One warning per command, however many passes or closure members skip their keyless signers.
+        let warned = std::sync::Once::new();
         let root = Box::pin(self.scan_package(
             &context,
             &identifier,
@@ -187,6 +189,7 @@ impl PackageSbom {
             signature_format,
             key.as_ref(),
             None,
+            &warned,
         ))
         .await?;
         let verification = root.verification;
@@ -216,7 +219,7 @@ impl PackageSbom {
                 if self.dependencies.enabled(false) {
                     let dependencies = self.closure_dependencies(&context, &identifier).await?;
                     let scanned = scan_dependencies(dependencies, |dependency| {
-                        let (context, key) = (&context, key.as_ref());
+                        let (context, key, warned) = (&context, key.as_ref(), &warned);
                         async move {
                             // A closure member is a concrete platform manifest, so no platform narrows it.
                             let scan = Box::pin(self.scan_package(
@@ -226,6 +229,7 @@ impl PackageSbom {
                                 signature_format,
                                 key,
                                 Some(verification),
+                                warned,
                             ))
                             .await?;
                             Ok(scan.report)
@@ -267,6 +271,10 @@ impl PackageSbom {
     /// Scans one package under its own signer set: its rekor endpoint, trust root and publisher rounds.
     ///
     /// `inherited` is the mode the root resolved, so a closure is never listed half verified and half not.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one argument per input the root resolved once; a struct would only rename them"
+    )]
     async fn scan_package(
         &self,
         context: &crate::app::Context,
@@ -275,6 +283,7 @@ impl PackageSbom {
         signature_format: Option<ocx_sign::sign::SignatureFormat>,
         key: Option<&ocx_trust::key_ref::KeyRef>,
         inherited: Option<VerificationMode>,
+        warned: &std::sync::Once,
     ) -> anyhow::Result<PackageScan> {
         let instance = self.sigstore.instance();
         // SSRF-checked (CWE-918) through `verify`'s ladder, or the two disagree on the Rekor keying their
@@ -308,10 +317,10 @@ impl PackageSbom {
                 selected_override.as_deref(),
             )?;
             // `TrustRoot::default()` has no anchors, so leaked into a signed pass it fails closed (`NoCtLogKey`).
-            let (trust_root, transparency) = match verification {
-                VerificationMode::Permissive => (TrustRoot::default(), Transparency::Verify),
+            let (trust_root, transparency, skipped) = match verification {
+                VerificationMode::Permissive => (TrustRoot::default(), Transparency::Verify, None),
                 VerificationMode::Demand => {
-                    Box::pin(package_sign_common::trust_for_rounds(
+                    let pass_trust = Box::pin(package_sign_common::trust_for_rounds(
                         context,
                         identifier,
                         &rounds,
@@ -320,9 +329,20 @@ impl PackageSbom {
                         offline,
                         pass_override,
                     ))
-                    .await?
+                    .await?;
+                    if let Some(skipped) = &pass_trust.skipped {
+                        warned.call_once(|| {
+                            context
+                                .ui()
+                                .warn(package_sign_common::keyless_skipped_warning(&skipped.reason));
+                        });
+                    }
+                    (pass_trust.root, pass_trust.transparency, pass_trust.skipped)
                 }
             };
+            let pass_rounds = skipped
+                .as_ref()
+                .map_or(rounds.as_slice(), |skipped| skipped.rounds.as_slice());
 
             let options = SbomOptions {
                 policies: &[],
@@ -341,7 +361,7 @@ impl PackageSbom {
             // (`each_verify_kind_keeps_its_own_exit_code_through_the_wrapper`).
             match context
                 .manager()
-                .sbom_rounds(identifier, platform, &rounds, options)
+                .sbom_rounds(identifier, platform, pass_rounds, options)
                 .await
             {
                 Ok(report) => return Ok(PackageScan { verification, report }),

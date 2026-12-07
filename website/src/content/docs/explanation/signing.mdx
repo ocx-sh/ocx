@@ -35,7 +35,7 @@ Against a self-hosted stack the material has to come from somewhere you control.
 5. **The trust-root cache.** A successful online verify writes the Fulcio CA, the CT log keys and the Rekor key it used to `$OCX_HOME/state/trust_root/<rekor-authority>.json`, with a 24-hour TTL. A later verify against the same Rekor instance reuses them, including under [`--offline`][env-offline]. See [Air-gapped verification][guide-verify-offline].
 6. **The public-good root over TUF.** For the public instance only: with no override, no configured root and no cache, OCX fetches and verifies the [Sigstore TUF][sigstore-tuf] trust root. It uses the `tough`-backed client in [sigstore-rs][sigstore-rs], dialed over OCX's shared Sigstore HTTP client with extra CA roots. The TUF metadata caches under `$OCX_HOME/state/tuf/`. This is the default for public Sigstore, and it needs network, so `--offline` never reaches it.
 
-A private instance with none of steps 1 to 5 fails with exit 78 (`sigstore_trusted_root_missing`). The flag and the variable replace only the root of the instance the run selected: the instance `--sigstore` names, else the public instance.
+A TUF fetch that fails on the network or times out exits 75 (`trust_root_fetch_failed`), which is retryable. The same exit applies when the built-in root has expired and a fresh root has to come from the network. A private instance with none of steps 1 to 5 fails with exit 78 (`sigstore_trusted_root_missing`). The flag and the variable replace only the root of the instance the run selected: the instance `--sigstore` names, else the public instance.
 
 Every other path starts at step 3: install-time verification, policy roots and the index catalog check. Each takes a Sigstore instance's root from that instance's `[sigstore."<fulcio host>"]` table, its convention file, the cache, then TUF for the public instance. An air-gapped host puts the root in the convention file or a table, and that serves installs and the index check alike.
 
@@ -98,7 +98,7 @@ Signing is keyless unless you pass `--key`. The command takes the signing flags 
 
 When a command reads a catalog or a package root from a remote index, OCX fetches the signature and checks four things:
 
-- the signature is valid and its signer is on the signer list.
+- the signature is valid and its signer is on the signer list. A signature by anyone else exits 77 (`index_publisher_mismatch`): the catalog is not signed by a signer that `index_publishers` lists.
 - the catalog has not expired.
 - the catalog's `expires` is not lower than one already verified for that source.
 - each root's sha256 digest equals the one the catalog lists for that package.
@@ -119,7 +119,7 @@ The `index_signature` key of `[registries."<registry>"]` selects the mode:
 | `warn` | One warning per source per process, and the command continues |
 | `enforce` | The command fails with the slug of the failure |
 
-Under `enforce`, an absent signature or catalog exits 79 (`index_signature_not_found`). An oversized signature exits 65 (`index_signature_invalid`). An oversized catalog exits 69 (`index_http_failed`). Under `warn`, a catalog that could not be fetched keeps the transport's exit, for example 75 (`index_http_transient`) for a transient failure.
+Under `enforce`, a check that cannot get a Sigstore trust root takes the exit code and slug of its cause: 75 (`trust_root_fetch_failed`) when the TUF fetch failed or timed out, 78 (`sigstore_trusted_root_missing`) when a private instance has no root. A cause with no code of its own exits 1 (`index_trust_root_unavailable`). Under `enforce`, an absent signature or catalog exits 79 (`index_signature_not_found`). An oversized signature exits 65 (`index_signature_invalid`). An oversized catalog exits 69 (`index_http_failed`). Under `warn`, an unavailable trust root warns, like any failed check. Under `warn`, a catalog that could not be fetched keeps the transport's exit, for example 75 (`index_http_transient`) for a transient failure.
 
 The signer list is `index_publishers` when set, and it replaces the built-in list. The default mode is `warn` when a list exists and `off` otherwise, so `ocx.sh` defaults to `warn` and other registries to `off`. `enforce` is opt-in. `enforce` with no list fails with exit 78 (`index_publishers_missing`). An entry in `index_publishers` takes the same fields as a keyless or key signer, `sigstore` included.
 
@@ -133,7 +133,7 @@ Each failure maps to a slug: `index_catalog_expired` exits 81, `index_signature_
 
 For the registry `ocx.sh`, OCX carries one signer: the `render-deploy.yml` workflow of the `ocx-sh/index` repository on `refs/heads/main`, issued by GitHub Actions. It applies to `ocx.sh` whatever index URL the registry is routed to, so a mirror is never a trust point. The default mode for `ocx.sh` is `warn`.
 
-A registry-role mirror for `ocx.sh` (`[mirrors."ocx.sh"] registry = ...`) does not use the compiled-in index, so the catalog is not checked. Under `warn` a warning says so. Under `enforce` the first read of that registry's index refuses with exit 78 (`index_catalog_through_mirror`). Examples are `ocx index sync`, `ocx index catalog --remote`, and a resolve of a package not yet in the local index.
+A registry-role mirror for `ocx.sh` (`[mirrors."ocx.sh"] registry = ...`) does not use the compiled-in index, so the catalog is not checked. Under `warn` a warning says so. Under `enforce` the first read of that registry's index refuses with exit 78 (`index_catalog_through_mirror`). Examples are `ocx index sync`, `ocx --remote index catalog`, and a resolve of a package not yet in the local index.
 
 Commands that read no index are not refused, such as running an installed package, `ocx clean` and `ocx self activate`. The flag `--no-verify` or `OCX_NO_VERIFY` clears the refusal.
 

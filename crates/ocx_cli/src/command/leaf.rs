@@ -222,7 +222,7 @@ impl Leaf {
             ),
             Self::DirenvExport => (1, &[ShellStream]),
             Self::DirenvInit => (1, &[Empty]),
-            Self::Env => (1, const { &[OutputMode::report::<data::env::EnvVars>(), ShellStream] }),
+            Self::Env => (2, const { &[OutputMode::report::<data::env::EnvVars>(), ShellStream] }),
             Self::Exec => (2, &[Passthrough]),
             Self::Export => (1, const { &[OutputMode::report::<data::export::ExportReport>()] }),
             Self::Import => (1, const { &[OutputMode::report::<data::import::ImportReport>()] }),
@@ -312,7 +312,7 @@ impl Leaf {
             ),
             Self::PackageDescriptionPush => (1, &[Empty]),
             Self::PackageDeselect => (1, const { &[OutputMode::report::<data::removed::Removed>()] }),
-            Self::PackageEnv => (1, const { &[OutputMode::report::<data::env::EnvVars>(), ShellStream] }),
+            Self::PackageEnv => (2, const { &[OutputMode::report::<data::env::EnvVars>(), ShellStream] }),
             Self::PackageExec => (2, &[Passthrough]),
             Self::PackageExport => (1, const { &[OutputMode::report::<data::export::ExportReport>()] }),
             Self::PackageImport => (1, const { &[OutputMode::report::<data::import::ImportReport>()] }),
@@ -325,7 +325,7 @@ impl Leaf {
                     ]
                 },
             ),
-            Self::PackageInstall => (1, const { &[OutputMode::report::<data::install::Installs>()] }),
+            Self::PackageInstall => (2, const { &[OutputMode::report::<data::install::Installs>()] }),
             Self::PackagePrune => (
                 1,
                 const {
@@ -335,7 +335,7 @@ impl Leaf {
                     ]
                 },
             ),
-            Self::PackagePull => (1, const { &[OutputMode::report::<data::paths::Paths>()] }),
+            Self::PackagePull => (2, const { &[OutputMode::report::<data::paths::Paths>()] }),
             Self::PackagePush => (
                 3,
                 const {
@@ -361,7 +361,7 @@ impl Leaf {
             ),
             Self::PackageSelect => (1, const { &[OutputMode::report::<data::install::Installs>()] }),
             Self::PackageSign => (
-                1,
+                2,
                 const {
                     &[
                         OutputMode::report::<data::signature::SignatureReport>(),
@@ -384,7 +384,7 @@ impl Leaf {
             Self::PackageUninstall => (1, const { &[OutputMode::report::<data::removed::Removed>()] }),
             Self::PackageVendor => (1, const { &[OutputMode::report::<data::vendor::VendorReport>()] }),
             Self::PackageVerify => (
-                2,
+                3,
                 const { &[OutputMode::report::<data::verification::VerificationReport>()] },
             ),
             Self::PackageWhich => (1, const { &[OutputMode::report::<data::paths::LocatedPaths>()] }),
@@ -419,7 +419,7 @@ impl Leaf {
             ),
             Self::PatchWhy => (1, const { &[OutputMode::report::<data::patch_why::PatchWhyReport>()] }),
             Self::Pull => (
-                1,
+                2,
                 const {
                     &[
                         OutputMode::report::<data::warmed_paths::WarmedPaths>(),

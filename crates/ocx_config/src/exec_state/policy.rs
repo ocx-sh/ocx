@@ -35,7 +35,7 @@ pub fn check_blob_dir_count(list: &'static str, count: usize) -> Result<()> {
 ///
 /// # Errors
 /// [`Error::Io`] when the path is relative and the working directory cannot be read.
-fn absolutize(path: &Path) -> Result<PathBuf> {
+pub(crate) fn absolutize(path: &Path) -> Result<PathBuf> {
     anchor_in(path, ocx_env::current_dir)
 }
 

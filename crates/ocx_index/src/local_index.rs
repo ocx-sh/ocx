@@ -717,7 +717,7 @@ impl LocalIndex {
 impl LocalIndex {
     /// Provenance an import gives `registry`: `SourceKind::Published` when configuration names an index for
     /// it, else `SourceKind::Derived`. Reads no source, so it holds offline.
-    pub fn source_kind_for_import(&self, registry: &str) -> SourceKind {
+    pub fn configured_source_kind(&self, registry: &str) -> SourceKind {
         if self.is_index_namespace(registry) {
             SourceKind::Published
         } else {
@@ -5105,9 +5105,9 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let index = make_index(&dir).with_index_namespaces(HashSet::from(["configured.test".to_owned()]));
 
-        assert_eq!(index.source_kind_for_import("configured.test"), SourceKind::Published);
+        assert_eq!(index.configured_source_kind("configured.test"), SourceKind::Published);
         assert_eq!(
-            index.source_kind_for_import("other.test"),
+            index.configured_source_kind("other.test"),
             SourceKind::Derived,
             "a registry no configured index serves is Derived, as it resolves"
         );

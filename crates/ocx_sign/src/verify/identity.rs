@@ -83,8 +83,9 @@ pub(crate) fn claims_match(cert: &Certificate, claims: &[ocx_trust::CompiledClai
 ///
 /// # Errors
 ///
-/// [`VerifyErrorKind::IssuerMismatch`] when an identity matched under the wrong issuer, otherwise
-/// [`VerifyErrorKind::IdentityMismatch`]; a certificate with no usable SAN or issuer fails closed.
+/// [`VerifyErrorKind::IssuerMismatch`] only when some entry's identity and claims matched and its issuer differed,
+/// otherwise [`VerifyErrorKind::IdentityMismatch`] (a failed claim is never an issuer problem); a certificate with no
+/// usable SAN or issuer fails closed.
 pub fn matching_policies<'a>(
     cert_der: &[u8],
     policies: &'a [ocx_trust::CompiledPolicy],
@@ -100,7 +101,7 @@ pub fn matching_policies<'a>(
     }
 
     let mut matched = Vec::new();
-    let mut any_identity_matched = false;
+    let mut any_issuer_mismatched = false;
     for policy in policies {
         // Exhaustive, no `_`: a third `PolicyBackend` variant must break the build, not skip as "not keyless".
         let mut policy_matched = false;
@@ -114,16 +115,19 @@ pub fn matching_policies<'a>(
                 Some(rule) => san.as_deref().is_some_and(|san| rule.matches(san)),
                 None => true,
             };
-            any_identity_matched |= identity_ok;
             let claims_ok = keyless.claims.is_empty() || claims_match(&cert, &keyless.claims);
-            policy_matched |= identity_ok && claims_ok && issuer.as_deref() == Some(keyless.issuer.as_str());
+            if identity_ok && claims_ok {
+                let issuer_ok = issuer.as_deref() == Some(keyless.issuer.as_str());
+                policy_matched |= issuer_ok;
+                any_issuer_mismatched |= !issuer_ok;
+            }
         }
         if policy_matched {
             matched.push(policy);
         }
     }
     if matched.is_empty() {
-        return Err(if any_identity_matched {
+        return Err(if any_issuer_mismatched {
             VerifyErrorKind::IssuerMismatch
         } else {
             VerifyErrorKind::IdentityMismatch
@@ -252,7 +256,7 @@ mod tests {
 
     // ── Backend sets (WP9a) ──────────────────────────────────────────────────
 
-    /// The real Fulcio leaf G0 captured: SAN `ocx-test@example.com`, issuer
+    /// The real Fulcio leaf, captured from the golden keyless bundle: SAN `ocx-test@example.com`, issuer
     /// `http://dex:5556/dex`. Used rather than a synthesized certificate so the
     /// assertions below are about policy matching, not about cert construction.
     const GOLDEN_KEYLESS_BUNDLE: &str = include_str!("../../../../test/tests/fixtures/golden/keyless_bundle.json");
@@ -345,7 +349,7 @@ mod tests {
         );
     }
 
-    /// **Spec D5, falling out of the type rather than being restated.** A policy
+    /// **Falls out of the type rather than being restated.** A policy
     /// whose signers are all `kind = "key"` names nobody who signs with a
     /// certificate, so a keyless artifact must not match it — a key backend
     /// contributes nothing here and must never be read as "no objection".
@@ -441,7 +445,7 @@ mod tests {
         assert!(matches!(error, VerifyErrorKind::SignatureInvalid), "got {error:?}");
     }
 
-    /// Spec D5 in the key direction: a policy set naming only keyless signers
+    /// The key direction of the same rule: a policy set naming only keyless signers
     /// never reaches `verify_signature`, so nothing was measured about the
     /// signature and calling it invalid would assert a corruption never
     /// observed. The verdict is the identity one, and it is decided on the
@@ -486,6 +490,54 @@ mod tests {
             &cert,
             &[golden_claim(8, GOLDEN_ISSUER), golden_claim(9, "x")]
         ));
+    }
+
+    fn claims_only_policy(issuer: &str, claims: Vec<ocx_trust::CompiledClaim>) -> ocx_trust::CompiledPolicy {
+        ocx_trust::CompiledPolicy {
+            builder: None,
+            backends: vec![ocx_trust::PolicyBackend::Keyless(ocx_trust::CompiledKeyless {
+                instance: ocx_trust::SigstoreAuthority::public(),
+                identity: None,
+                issuer: issuer.to_string(),
+                claims,
+            })],
+        }
+    }
+
+    /// A claims-only entry whose claims fail while the issuer matches is a plain identity mismatch; the
+    /// issuer was never the problem.
+    #[test]
+    fn a_failed_claim_under_the_right_issuer_is_an_identity_mismatch() {
+        let policies = [claims_only_policy(GOLDEN_ISSUER, vec![golden_claim(9, "absent")])];
+        let error = matching_policies(&golden_leaf_der(), &policies, &public()).expect_err("the claim fails");
+        assert!(matches!(error, VerifyErrorKind::IdentityMismatch), "got {error:?}");
+    }
+
+    /// The same entry with its claims satisfied but the wrong issuer is the issuer mismatch.
+    #[test]
+    fn satisfied_claims_under_the_wrong_issuer_are_an_issuer_mismatch() {
+        let policies = [claims_only_policy(
+            "https://elsewhere.example",
+            vec![golden_claim(8, GOLDEN_ISSUER)],
+        )];
+        let error = matching_policies(&golden_leaf_der(), &policies, &public()).expect_err("the issuer differs");
+        assert!(matches!(error, VerifyErrorKind::IssuerMismatch), "got {error:?}");
+    }
+
+    /// An identity that matches but whose claims fail is an identity mismatch, even under the right issuer.
+    #[test]
+    fn a_matching_identity_with_failed_claims_is_an_identity_mismatch() {
+        let policies = [ocx_trust::CompiledPolicy {
+            builder: None,
+            backends: vec![ocx_trust::PolicyBackend::Keyless(ocx_trust::CompiledKeyless {
+                instance: ocx_trust::SigstoreAuthority::public(),
+                identity: Some(ocx_trust::IdentityRule::Exact(GOLDEN_IDENTITY.to_string())),
+                issuer: GOLDEN_ISSUER.to_string(),
+                claims: vec![golden_claim(9, "absent")],
+            })],
+        }];
+        let error = matching_policies(&golden_leaf_der(), &policies, &public()).expect_err("the claim fails");
+        assert!(matches!(error, VerifyErrorKind::IdentityMismatch), "got {error:?}");
     }
 
     // ── claim decoding, one red and one green per rule ─────────────────

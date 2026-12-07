@@ -220,6 +220,7 @@ pub fn sign_target_from_resolution(
     let Some((resolved_digest, manifest)) = resolved else {
         return Err(SignErrorKind::TargetNotFound {
             platform: Platform::display_or_any(platform),
+            available: Vec::new(),
         });
     };
     let target = SignTarget::from_resolved(resolved_digest, manifest, platform).map_err(map_resolve_target_error)?;
@@ -237,9 +238,20 @@ pub fn sign_target_from_resolution(
 pub(crate) fn map_resolve_target_error(error: ResolveTargetError) -> SignErrorKind {
     match error {
         ResolveTargetError::NotAnIndex { platform } => SignErrorKind::TargetNotAnIndex { platform },
-        ResolveTargetError::PlatformNotFound { platform } | ResolveTargetError::AmbiguousPlatform { platform } => {
-            SignErrorKind::TargetNotFound { platform }
+        ResolveTargetError::PlatformNotFound { platform, available } => {
+            SignErrorKind::TargetNotFound { platform, available }
         }
+        ResolveTargetError::AmbiguousPlatform { platform } => SignErrorKind::TargetNotFound {
+            platform,
+            available: Vec::new(),
+        },
+        ResolveTargetError::FeatureMismatch {
+            host_features,
+            available,
+        } => SignErrorKind::FeatureMismatch {
+            host_features,
+            available,
+        },
     }
 }
 
@@ -710,13 +722,37 @@ mod platform_narrowing_tests {
     fn an_unresolvable_reference_labels_the_absent_platform_as_any() {
         let error = sign_target_from_resolution(None, None).expect_err("nothing resolved");
         assert!(
-            matches!(&error, SignErrorKind::TargetNotFound { platform } if platform == "any"),
+            matches!(&error, SignErrorKind::TargetNotFound { platform, .. } if platform == "any"),
             "expected the `any` label, got {error:?}"
         );
         let named = sign_target_from_resolution(None, Some(&platform("linux/amd64"))).expect_err("nothing resolved");
         assert!(
-            matches!(&named, SignErrorKind::TargetNotFound { platform } if platform == "linux/amd64"),
+            matches!(&named, SignErrorKind::TargetNotFound { platform, .. } if platform == "linux/amd64"),
             "expected the requested platform, got {named:?}"
+        );
+    }
+
+    /// `FeatureMismatch` and a `PlatformNotFound` carrying a list map one to one, lists intact.
+    #[test]
+    fn map_resolve_target_error_carries_the_platform_lists() {
+        let available = vec![platform("linux/amd64+libc.musl")];
+        let mapped = map_resolve_target_error(ResolveTargetError::FeatureMismatch {
+            host_features: vec!["libc.glibc".into()],
+            available: available.clone(),
+        });
+        assert!(
+            matches!(&mapped, SignErrorKind::FeatureMismatch { host_features, available: listed }
+                if host_features == &["libc.glibc".to_owned()] && listed == &available),
+            "expected FeatureMismatch with its lists, got {mapped:?}"
+        );
+        let mapped = map_resolve_target_error(ResolveTargetError::PlatformNotFound {
+            platform: "windows/amd64".into(),
+            available: available.clone(),
+        });
+        assert!(
+            matches!(&mapped, SignErrorKind::TargetNotFound { platform, available: listed }
+                if platform == "windows/amd64" && listed == &available),
+            "expected TargetNotFound with its list, got {mapped:?}"
         );
     }
 }

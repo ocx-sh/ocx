@@ -5,13 +5,14 @@
 
 /// Declares the classification ladder and the detail registry from one list of types.
 ///
-/// Invoke once, in the binary, as `families!(path::TypeA, TypeB: rows_only, ...)`. It generates, as `pub` items:
-/// `try_classify` (an exact `downcast_ref` per type; the first whose `classify` answers wins, so order is not
-/// precedence) and `detail_registry` (every type's `DETAILS` in list order, so the first family's description wins
+/// Invoke once, in the binary, as `families!(path::TypeA, TypeB: rows_only, TypeC: rung_only, ...)`.
+/// It generates, as `pub` items: `try_classify` (an exact `downcast_ref` per type; the first whose `classify`
+/// answers wins, so order is not precedence) and `detail_registry` (every type's `DETAILS` in list order, so the first family's description wins
 /// for a shared slug).
 ///
 /// `: rows_only` lists a type for its rows alone: for a kind only its wrapper's chain reaches, or a type the
-/// binary classifies in a pass of its own. A listed type missing either trait does not compile:
+/// binary classifies in a pass of its own. `: rung_only` is its mirror: a rung with no rows, for a kind a
+/// wrapper's rows already list, reached bare through a carrier. A listed type missing either trait does not compile:
 /// ```compile_fail
 /// #[derive(Debug)]
 /// struct Unarmed;
@@ -36,6 +37,18 @@
 ///
 /// ocx_exit::families!(Unarmed: rows_only);
 /// ```
+/// ```compile_fail
+/// #[derive(Debug)]
+/// struct Unarmed;
+/// impl std::fmt::Display for Unarmed {
+///     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+///         f.write_str("unarmed")
+///     }
+/// }
+/// impl std::error::Error for Unarmed {}
+///
+/// ocx_exit::families!(Unarmed: rung_only);
+/// ```
 #[macro_export]
 macro_rules! families {
     ($($family:ty $(: $role:ident)?),* $(,)?) => {
@@ -48,9 +61,19 @@ macro_rules! families {
         /// Every listed family's `error.detail` rows, in list order.
         pub fn detail_registry() -> ::std::vec::Vec<&'static $crate::DetailEntry> {
             let mut rows = ::std::vec::Vec::new();
-            $(rows.extend(<$family as $crate::ClassifyErrorKind>::DETAILS.iter());)*
+            $($crate::__family_rows!(rows, $family $(: $role)?);)*
             rows
         }
+    };
+}
+
+/// One type's rows for `detail_registry`; a `: rung_only` type adds none.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __family_rows {
+    ($rows:ident, $family:ty : rung_only) => {};
+    ($rows:ident, $family:ty $(: $role:ident)?) => {
+        $rows.extend(<$family as $crate::ClassifyErrorKind>::DETAILS.iter());
     };
 }
 
@@ -64,7 +87,7 @@ macro_rules! __family_rung {
             armed::<$family>();
         };
     };
-    ($cause:ident, $family:ty) => {
+    ($cause:ident, $family:ty $(: rung_only)?) => {
         if let ::std::option::Option::Some(error) = $cause.downcast_ref::<$family>()
             && let ::std::option::Option::Some(code) = $crate::ClassifyExitCode::classify(error)
         {
@@ -206,6 +229,38 @@ mod tests {
         }
     }
 
+    const DELTA_ROW: DetailEntry = DetailEntry {
+        slug: "delta_gone",
+        exit_code: ExitCode::NotFound,
+        family: "Delta",
+        summary: "Delta is gone",
+    };
+
+    /// Listed `: rung_only`: a rung whose rows a wrapper already lists.
+    #[derive(Debug)]
+    struct Delta;
+
+    impl fmt::Display for Delta {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("delta")
+        }
+    }
+    impl std::error::Error for Delta {}
+
+    impl ClassifyExitCode for Delta {
+        fn classify(&self) -> Option<ExitCode> {
+            Some(ExitCode::NotFound)
+        }
+    }
+
+    impl ClassifyErrorKind for Delta {
+        const DETAILS: &'static [DetailEntry] = &[DELTA_ROW];
+
+        fn kind_detail(&self) -> Detail<'_> {
+            Detail::Fixed(&DELTA_ROW)
+        }
+    }
+
     /// A type outside the list, to prove the ladder downcasts exactly.
     #[derive(Debug)]
     struct Unlisted;
@@ -222,7 +277,7 @@ mod tests {
         reason = "the macro emits `pub` items for a reachable module; this private test module reaches nobody"
     )]
     mod ladder {
-        crate::families!(super::Alpha, super::Beta, super::Gamma: rows_only);
+        crate::families!(super::Alpha, super::Beta, super::Gamma: rows_only, super::Delta: rung_only);
     }
     use ladder::{detail_registry, try_classify};
 
@@ -235,6 +290,16 @@ mod tests {
     fn ladder_answers_each_listed_type_with_its_own_code_and_slug() {
         assert_eq!(decide(&Alpha::Bad), Some((ExitCode::DataError, "alpha_bad")));
         assert_eq!(decide(&Beta), Some((ExitCode::NotFound, "beta_gone")));
+    }
+
+    /// Reds on: a `rung_only` type that is no rung, or one whose rows reach the registry a second time.
+    #[test]
+    fn a_rung_only_type_classifies_and_adds_no_rows() {
+        assert_eq!(decide(&Delta), Some((ExitCode::NotFound, "delta_gone")));
+        assert!(
+            detail_registry().iter().all(|row| row.slug != "delta_gone"),
+            "a rung-only type's rows are listed by its wrapper"
+        );
     }
 
     /// Reds on: a type that defers (`classify` is `None`) being reported as classified.

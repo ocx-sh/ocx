@@ -53,6 +53,7 @@ The command failed and no more specific code applies.
 | `index_root_parse` | The committed root document is not valid JSON |
 | `index_singleflight_failed` | A shared index operation failed with an unclassified cause |
 | `index_source_failed` | An index source failed with an unclassified cause |
+| `index_trust_root_unavailable` | The index catalog signature could not be checked: no trust root |
 | `internal` | A failure no classifier recognises |
 | `internal_path_invalid` | An internal store path has an unexpected structure |
 | `launch_spawn_failed` | The resolved command could not be started |
@@ -455,6 +456,7 @@ A transient failure; the same command may succeed on retry.
 | `singleflight_capacity_exceeded` | Too many distinct operations were in flight at once |
 | `singleflight_timeout` | Waiting for shared in-flight work timed out |
 | `transparency_log_unavailable` | The transparency log is unavailable |
+| `trust_root_fetch_failed` | The Sigstore trust root could not be fetched |
 
 ## `77` PermissionDenied {#exit-77}
 
@@ -468,7 +470,7 @@ The operation was refused for lack of permission.
 | `forge_push_refused` | The forge refused the push |
 | `identity_mismatch` | The certificate identity does not match the required signer |
 | `identity_token_file_permissive` | The identity token file is readable by group or other |
-| `index_publisher_mismatch` | The index catalog is signed by a signer that is not trusted |
+| `index_publisher_mismatch` | The index catalog is not signed by a signer that index_publishers lists |
 | `issuer_mismatch` | The certificate OIDC issuer does not match the required issuer |
 | `oidc_pre_check_failed` | The OIDC token failed a client-side check before reaching the certificate authority |
 | `permission_denied` | The operating system refused access to a file or directory |

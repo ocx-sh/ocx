@@ -40,7 +40,7 @@ the code is identical by construction rather than by coincidence.
 
 ## The transparency-log split is a contract, not a category
 
-A transient transparency-log failure (`transparency_log_unavailable`, exit 75 `TempFail`, the one retry code) and the trust/policy refusals (82, 81, 78, 64) are
+A transient failure (`transparency_log_unavailable` or `trust_root_fetch_failed`, both exit 75 `TempFail`, the one retry code) and the trust/policy refusals (82, 81, 78, 64) are
 distinguished so a CI script can retry the first and never the second. A change
 that folds a log-availability failure into a policy refusal, or the reverse,
 changes what every caller's `case $?` does. `exit/ocx_sign.rs`'s tests pin each

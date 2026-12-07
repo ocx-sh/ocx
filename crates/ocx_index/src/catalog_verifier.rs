@@ -15,7 +15,7 @@ use chrono::{DateTime, Utc};
 use ocx_config::IndexSignatureMode;
 use serde::{Deserialize, Serialize};
 
-use crate::error::{ArcError, Error};
+use crate::error::{ArcError, Error, SourceError};
 use crate::trust_error::IndexTrustError;
 use crate::wire::CatalogDocument;
 
@@ -32,8 +32,10 @@ pub enum CatalogVerdict {
     Unsigned,
     /// A signature is present and does not hold; `reason` is for a human.
     Invalid(String),
-    /// The signature is genuine and its signer is not on the trusted list.
+    /// The catalog's signer is not on the trusted list.
     PublisherMismatch,
+    /// No Sigstore trust root was available to check the signature against; the held error says why.
+    TrustRootUnavailable(SourceError),
     /// The signature holds and its validity window has ended, or it names no end.
     Expired { expires: Option<DateTime<Utc>> },
     /// The signer list holds no entry this build understands.
@@ -61,6 +63,7 @@ pub(crate) enum TrustFailure {
     },
     Invalid(String),
     PublisherMismatch,
+    TrustRootUnavailable(SourceError),
     Expired(Option<DateTime<Utc>>),
     Unrecognized,
     Rollback {
@@ -84,7 +87,11 @@ impl TrustFailure {
     pub(crate) fn refetchable(&self) -> bool {
         !matches!(
             self,
-            Self::Unsigned | Self::Unfetched { .. } | Self::Expired(_) | Self::Unrecognized
+            Self::Unsigned
+                | Self::Unfetched { .. }
+                | Self::TrustRootUnavailable(_)
+                | Self::Expired(_)
+                | Self::Unrecognized
         )
     }
 
@@ -95,6 +102,10 @@ impl TrustFailure {
                 "the {what} could not be fetched: {}",
                 error.as_error().short_transport_cause()
             ),
+            // The error's own Display stops before its cause, which is the whole reason a warn line exists.
+            Self::TrustRootUnavailable(source) => {
+                format!("the index catalog signature could not be checked: {source}")
+            }
             other => other.clone().into_error(registry).to_string(),
         }
     }
@@ -106,6 +117,7 @@ impl TrustFailure {
             Self::Unsigned | Self::Unfetched { .. } => IndexTrustError::SignatureNotFound { registry },
             Self::Invalid(reason) => IndexTrustError::SignatureInvalid { registry, reason },
             Self::PublisherMismatch => IndexTrustError::PublisherMismatch { registry },
+            Self::TrustRootUnavailable(source) => IndexTrustError::TrustRootUnavailable { source },
             Self::Expired(expires) => IndexTrustError::CatalogExpired { registry, expires },
             Self::Unrecognized => IndexTrustError::PublishersUnrecognized { registry },
             Self::Rollback { served, recorded } => IndexTrustError::CatalogRollback {
@@ -285,6 +297,7 @@ impl CatalogCheck {
             CatalogVerdict::Unsigned => (None, Some(TrustFailure::Unsigned)),
             CatalogVerdict::Invalid(reason) => (None, Some(TrustFailure::Invalid(reason))),
             CatalogVerdict::PublisherMismatch => (None, Some(TrustFailure::PublisherMismatch)),
+            CatalogVerdict::TrustRootUnavailable(source) => (None, Some(TrustFailure::TrustRootUnavailable(source))),
             CatalogVerdict::Expired { expires } => (None, Some(TrustFailure::Expired(expires))),
             CatalogVerdict::Unrecognized => (None, Some(TrustFailure::Unrecognized)),
         };
@@ -1240,6 +1253,7 @@ mod tests {
             IndexTrustError::SignatureNotFound { .. } => "index_signature_not_found",
             IndexTrustError::SignatureInvalid { .. } => "index_signature_invalid",
             IndexTrustError::PublisherMismatch { .. } => "index_publisher_mismatch",
+            IndexTrustError::TrustRootUnavailable { .. } => "index_trust_root_unavailable",
             IndexTrustError::PublishersUnrecognized { .. } => "index_publishers_unrecognized",
             IndexTrustError::CatalogExpired { .. } => "index_catalog_expired",
             IndexTrustError::CatalogRollback { .. } => "index_catalog_rollback",
@@ -1263,6 +1277,64 @@ mod tests {
             let refused = source.fetch_root_document(&package(&repositories[0])).await;
             assert_eq!(slug(&trust(refused.expect_err("refused"))), expected);
         }
+    }
+
+    fn unavailable_trust_root() -> CatalogVerdict {
+        CatalogVerdict::TrustRootUnavailable(crate::error::SourceError::new(std::io::Error::other(
+            "tuf fetch failed",
+        )))
+    }
+
+    #[tokio::test]
+    async fn enforce_refuses_an_unavailable_trust_root_with_its_own_slug_and_no_second_read() {
+        let wire = CountingTransport::default();
+        let repositories = serve_roots(&wire, 1);
+        let verifier = FakeVerifier::script([unavailable_trust_root()]);
+        let source = source(&wire, verifier.clone(), IndexSignatureMode::Enforce);
+
+        let refused = source.fetch_root_document(&package(&repositories[0])).await;
+        match trust(refused.expect_err("refused")) {
+            IndexTrustError::TrustRootUnavailable { source } => {
+                assert_eq!(source.to_string(), "tuf fetch failed");
+            }
+            other => panic!("expected TrustRootUnavailable, got {other:?}"),
+        }
+        assert_eq!(
+            verifier.calls(),
+            1,
+            "a missing trust root is not cured by a second read"
+        );
+    }
+
+    #[tokio::test]
+    async fn warn_warns_once_and_writes_no_mark_for_an_unavailable_trust_root_and_a_publisher_mismatch() {
+        for verdict in [unavailable_trust_root(), CatalogVerdict::PublisherMismatch] {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("index_catalog/source.json");
+            let wire = CountingTransport::default();
+            let repository = serve_expiring(&wire, LATER);
+            let verifier = FakeVerifier::script([verdict.clone(), verdict]);
+            let source = with_mark(&wire, verifier.clone(), IndexSignatureMode::Warn, &path);
+
+            let read = source.fetch_root_document(&package(&repository)).await;
+            assert!(read.expect("warn carries on").is_some());
+            assert_eq!(source.check.as_ref().unwrap().warnings(), 1);
+            assert!(!path.exists(), "an unverified catalog must not move the mark");
+        }
+    }
+
+    #[tokio::test]
+    async fn warn_takes_no_second_read_for_an_unavailable_trust_root() {
+        let wire = CountingTransport::default();
+        let repositories = serve_roots(&wire, 1);
+        let verifier = FakeVerifier::script([unavailable_trust_root()]);
+        let source = source(&wire, verifier.clone(), IndexSignatureMode::Warn);
+
+        source
+            .fetch_root_document(&package(&repositories[0]))
+            .await
+            .expect("warn carries on");
+        assert_eq!(verifier.calls(), 1);
     }
 
     #[tokio::test]

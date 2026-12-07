@@ -272,7 +272,10 @@ acceptance_suite(
         # (`tests/fixtures/cosign.py`), which reads the root `ocx.toml` and its lock.
         "tests/test_attest.py": _PROJECT_TOOLCHAIN,
         "tests/test_index_sign.py": _PROJECT_TOOLCHAIN,
-        "tests/test_offline_verify.py": _PROJECT_TOOLCHAIN,
+        "tests/test_offline_verify.py": [
+            "tests/test_publisher_trust.py",
+            "tests/test_attest.py",
+        ] + _PROJECT_TOOLCHAIN,
         "tests/test_push.py": _PROJECT_TOOLCHAIN,
         "tests/test_sign_platforms.py": _PROJECT_TOOLCHAIN,
         "tests/test_sigstore_instances.py": _PROJECT_TOOLCHAIN,

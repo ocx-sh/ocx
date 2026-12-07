@@ -5,6 +5,8 @@
 
 use chrono::{DateTime, Utc};
 
+use crate::error::SourceError;
+
 /// A refusal under `index_signature = "enforce"`.
 #[derive(Debug, thiserror::Error, ocx_exit::Classify)]
 pub enum IndexTrustError {
@@ -26,14 +28,31 @@ pub enum IndexTrustError {
     )]
     SignatureInvalid { registry: String, reason: String },
 
-    /// The signature is genuine and its signer is not trusted for this registry.
-    #[error("{registry} catalog is signed by a signer that index_publishers does not list")]
+    /// The catalog's signer is not on `index_publishers` for this registry.
+    #[error("{registry} catalog is not signed by a signer that index_publishers lists")]
     #[exit(
         PermissionDenied,
         slug = "index_publisher_mismatch",
-        summary = "The index catalog is signed by a signer that is not trusted"
+        summary = "The index catalog is not signed by a signer that index_publishers lists"
     )]
     PublisherMismatch { registry: String },
+
+    /// The signature could not be checked because no Sigstore trust root was available.
+    ///
+    /// Classified as its source is, so a failed TUF fetch exits as the retryable fetch fault it is.
+    #[error("index catalog signature could not be checked")]
+    #[exit(
+        with = source_cause,
+        rows((
+            Failure,
+            slug = "index_trust_root_unavailable",
+            summary = "The index catalog signature could not be checked: no trust root"
+        ))
+    )]
+    TrustRootUnavailable {
+        #[source]
+        source: SourceError,
+    },
 
     /// Every `index_publishers` entry is of a kind this build does not know.
     #[error("no index_publishers entry for {registry} is of a kind this ocx understands")]
@@ -95,4 +114,34 @@ pub enum IndexTrustError {
         summary = "A package the signed catalog lists is not served"
     )]
     RootNotFound { registry: String, package: String },
+}
+
+/// Starts the cause walk at the held error: [`SourceError::source`] skips it, so a chain over the field would lose
+/// its verdict.
+fn source_cause(error: &IndexTrustError, [row]: [ocx_exit::Row; 1]) -> ocx_exit::Pick<'_> {
+    match error {
+        IndexTrustError::TrustRootUnavailable { source } => ocx_exit::Pick::chain(source.as_error(), row),
+        _ => ocx_exit::Pick::row(row),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reds on: the carrier both displaying its cause and returning it from `source()`.
+    #[test]
+    fn an_unavailable_trust_root_prints_its_cause_once() {
+        let error = IndexTrustError::TrustRootUnavailable {
+            source: SourceError::new(std::io::Error::other("no trusted root for localhost:5555")),
+        };
+        let mut chain = vec![error.to_string()];
+        let mut next = std::error::Error::source(&error);
+        while let Some(cause) = next {
+            chain.push(cause.to_string());
+            next = cause.source();
+        }
+        let text = chain.join(": ");
+        assert_eq!(text.matches("no trusted root for localhost:5555").count(), 1, "{text}");
+    }
 }

@@ -145,6 +145,8 @@ extra_ca_unreadable	IoError	The extra CA bundle cannot be read
 extra_ca_value_invalid	ConfigError	The configured extra CA bundle value holds no usable certificate
 extra_ca_value_too_large	ConfigError	The configured extra CA bundle value exceeds the allowed size
 feature_mismatch	DataError	The package needs a platform feature this host lacks
+feature_mismatch	DataError	The package needs a platform feature this host lacks
+feature_mismatch	DataError	The package needs a platform feature this host lacks
 file_io	IoError	Reading or writing an internal file failed
 forbidden_registry_target	ConfigError	The rewritten registry resolves into a forbidden address range
 forbidden_registry_target	ConfigError	The rewritten registry resolves into a forbidden address range
@@ -198,7 +200,7 @@ index_manifest_not_found	NotFound	The registry has no manifest for a tag the ind
 index_named_by_digest	UsageError	The source names an image index by digest, which cannot merge into the target
 index_package_not_in_catalog	NotFound	The signed catalog lists no entry for the package
 index_path_invalid	Failure	A local index path is invalid
-index_publisher_mismatch	PermissionDenied	The index catalog is signed by a signer that is not trusted
+index_publisher_mismatch	PermissionDenied	The index catalog is not signed by a signer that index_publishers lists
 index_publishers_invalid	ConfigError	An index_publishers entry is malformed
 index_publishers_missing	ConfigError	Index signature enforcement is on with no publishers to check against
 index_publishers_unrecognized	Unsupported	No index publisher entry is of a kind this build understands
@@ -214,6 +216,7 @@ index_signature_not_found	NotFound	The index serves no signature for its catalog
 index_singleflight_failed	Failure	A shared index operation failed with an unclassified cause
 index_source_failed	Failure	An index source failed with an unclassified cause
 index_source_not_published	ConfigError	The registry is not a published index source, so it has no catalog to regenerate
+index_trust_root_unavailable	Failure	The index catalog signature could not be checked: no trust root
 integration_namespace_invalid	DataError	An integration key is invalid
 integration_too_large	DataError	An integrations payload exceeds its size limit
 integrations_too_large	DataError	A package's integrations exceed the per-package size limit
@@ -570,6 +573,7 @@ transparency_log_unavailable	TempFail	The transparency log is unavailable
 transparency_log_unreachable	Unavailable	The transparency log cannot be reached and a rerun will not change that
 traversal_limit_exceeded	DataError	Copying a manifest graph exceeded a traversal limit
 trust_policy_invalid	ConfigError	A trust policy entry is malformed
+trust_root_fetch_failed	TempFail	The Sigstore trust root could not be fetched
 trust_root_load	ConfigError	Trust material failed to load
 trust_root_unavailable	ConfigError	The trust root could not be loaded
 trust_root_unreadable	IoError	A trust root file named by the operator could not be read

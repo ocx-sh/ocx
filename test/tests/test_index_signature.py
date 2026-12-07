@@ -219,7 +219,8 @@ def test_the_trusted_root_variable_does_not_supply_the_root_of_the_catalog_check
     """The variable alone cannot satisfy the catalog check; a table root or the convention file can.
 
     1. Catalog signed by the private instance, whose table carries no root, with the stack's root in
-       `OCX_SIGSTORE_TRUSTED_ROOT` only: refused 65 `index_signature_invalid`, byte-identical to the run with it unset.
+       `OCX_SIGSTORE_TRUSTED_ROOT` only: refused 78 `sigstore_trusted_root_missing`, the code of the missing
+       root, byte-identical to the run with it unset.
     2. Positive control: the same root in the instance's `trusted_root` makes the update pass, so the
        root itself is good.
     3. The root at the instance's convention path, bare table, variable unset: the update passes.
@@ -238,10 +239,10 @@ def test_the_trusted_root_variable_does_not_supply_the_root_of_the_catalog_check
     variable = {"OCX_SIGSTORE_TRUSTED_ROOT": str(sigstore_stack.trusted_root_json)}
 
     without_root = update(ocx, repositories)
-    assert_refused(without_root, 65, "index_signature_invalid")
+    assert_refused(without_root, 78, "sigstore_trusted_root_missing")
     assert f"no trusted root for Sigstore instance `{name}`" in without_root.stdout, without_root.stdout
     with_variable = update(ocx, repositories, env=variable)
-    assert_refused(with_variable, 65, "index_signature_invalid")
+    assert_refused(with_variable, 78, "sigstore_trusted_root_missing")
     assert with_variable.stdout == without_root.stdout, "the variable must change nothing about the refusal"
 
     configure_index(

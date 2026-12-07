@@ -8,8 +8,8 @@ ceiling updates its row in the same commit.
 
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
-| `macos` | 555 | 4 | `verify-deep.yml` run 47491753329, `Acceptance (macOS) / merged`: 5266 cases, 555 skipped, 3 xfailed |
-| `windows` | 2099 | 2 | `verify-deep.yml` run 47733605998, `Acceptance (Windows) / merged`: 5372 cases, 2099 skipped, 2 xfailed |
+| `macos` | 564 | 4 | `verify-deep.yml` run 47758044937, `Acceptance (macOS) / merged`: 564 skipped |
+| `windows` | 2108 | 2 | `verify-deep.yml` runs 47733605998 and 47758044937, `Acceptance (Windows) / merged`: 2099 skipped plus the nine cases below |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -20,3 +20,9 @@ The head of run 47733605998 is `8b4fe2de`, the second push of the fleet guides b
 them skip on `win32` because their modules skip there as a whole: 25 doc scripts in `tests/test_doc_scripts.py`, 14
 harness cases in `tests/test_doc_scripts_executor.py` and 5 cases of the new fixture state in
 `tests/test_state_providers.py`. No case that ran before skips now.
+
+The head of run 47758044937 is `f94b14af`, the first push of the verify trust fixes branch, which predates the fleet
+guides cases. Nine new cases skip on both hosts: the runners have no Docker, and each case takes the `sigstore_stack`
+fixture, which skips on `OCX_TEST_NO_DOCKER=1` (eight in `test_publisher_trust.py`,
+`test_verify_names_the_offered_platforms_on_a_libc_mismatch` in `test_install_libc.py`). That run measured 2064 on
+Windows, against 2055 before it. No case that ran before skips now.

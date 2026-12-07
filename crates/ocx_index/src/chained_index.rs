@@ -199,8 +199,8 @@ impl ChainedIndex {
         self
     }
 
-    /// Provenance of the configured source owning `registry`, or [`SourceKind::Derived`] when none does
-    /// (e.g. `--offline`).
+    /// Provenance of the configured source owning `registry`; with none built (e.g. `--offline`) the
+    /// config-derived kind, so a committed root keeps its publishers offline.
     ///
     /// Keyed on the registry, not the name: per-name jurisdiction would flip a name the index grammar
     /// cannot express to `Derived` and silently drop the published root's catalog cross-check.
@@ -209,7 +209,7 @@ impl ChainedIndex {
             .iter()
             .find(|source| source.serves_registry(registry))
             .map(Index::source_kind)
-            .unwrap_or(SourceKind::Derived)
+            .unwrap_or_else(|| self.local_index.configured_source_kind(registry))
     }
 
     fn kind_for(&self, identifier: &ocx_oci::PackageRef) -> SourceKind {
@@ -1131,11 +1131,7 @@ impl index_impl::IndexImpl for ChainedIndex {
     }
 
     fn source_kind_for(&self, registry: &str) -> SourceKind {
-        self.sources
-            .iter()
-            .find(|source| source.serves_registry(registry))
-            .map(Index::source_kind)
-            .unwrap_or_else(|| self.local_index.source_kind_for_import(registry))
+        self.kind_for_registry(registry)
     }
 
     fn set_blob_lookup(&mut self, lookup: Arc<ocx_oci::blob_lookup::BlobLookup>) {
@@ -3176,15 +3172,53 @@ mod chain_refs_tests {
         assert_eq!(requests, 0);
     }
 
-    #[tokio::test]
-    async fn declared_publishers_is_none_for_a_derived_source() {
-        let dir = TempDir::new().unwrap();
-        let chained = Index::from_chained(make_local_index(&dir), Vec::new(), ChainMode::Default);
-        let declared = chained
-            .declared_publishers(&PackageRef::new_registry(REPO, REGISTRY))
+    /// A chain with no source (`--offline`) over a local index that names `namespaces` as index-owned,
+    /// holding a committed root declaring one key publisher.
+    async fn offline_chain(dir: &TempDir, namespaces: &[&str], sources: Vec<Index>) -> Index {
+        index_store(dir)
+            .write_root_document(REGISTRY, REPO, &root_declaring(r#"[{"kind":"key","key_pem":"a"}]"#))
             .await
             .unwrap();
-        assert_eq!(declared, DeclaredPublishers::Undeclared);
+        let local = make_local_index(dir)
+            .with_index_namespaces(namespaces.iter().map(|namespace| (*namespace).to_owned()).collect());
+        Index::from_chained(local, sources, ChainMode::Default)
+    }
+
+    fn declared_key_a() -> DeclaredPublishers {
+        DeclaredPublishers::Declared(serde_json::json!([key("a")]))
+    }
+
+    #[tokio::test]
+    async fn publishers_are_declared_offline_for_an_index_namespace() {
+        let dir = TempDir::new().unwrap();
+        let chained = offline_chain(&dir, &[REGISTRY], Vec::new()).await;
+        let name = PackageRef::new_registry(REPO, REGISTRY);
+        assert_eq!(chained.declared_publishers(&name).await.unwrap(), declared_key_a());
+        assert_eq!(chained.committed_publishers(&name).await.unwrap(), declared_key_a());
+    }
+
+    #[tokio::test]
+    async fn publishers_are_undeclared_offline_outside_the_index_namespaces() {
+        let dir = TempDir::new().unwrap();
+        let chained = offline_chain(&dir, &["other.test"], Vec::new()).await;
+        let name = PackageRef::new_registry(REPO, REGISTRY);
+        assert_eq!(
+            chained.declared_publishers(&name).await.unwrap(),
+            DeclaredPublishers::Undeclared
+        );
+        assert_eq!(
+            chained.committed_publishers(&name).await.unwrap(),
+            DeclaredPublishers::Undeclared
+        );
+    }
+
+    #[tokio::test]
+    async fn publishers_are_declared_when_only_a_refused_source_serves_the_registry() {
+        let dir = TempDir::new().unwrap();
+        let refused = Index::from_impl(super::super::refused_source::RefusedSource::new(REGISTRY.to_owned()));
+        let chained = offline_chain(&dir, &[REGISTRY], vec![refused]).await;
+        let name = PackageRef::new_registry(REPO, REGISTRY);
+        assert_eq!(chained.committed_publishers(&name).await.unwrap(), declared_key_a());
     }
 
     // ── provenance is per REGISTRY, never per name (R3) ──────────────────────
