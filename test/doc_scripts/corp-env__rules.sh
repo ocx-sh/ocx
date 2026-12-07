@@ -14,7 +14,7 @@ name = "corp-ca"
 mode = "strict"
 packages = ["registry.corp/ocx/companions/corp-ca:1"]
 when = [
-  { on = "package:identifier", match = "glob", values = "*" },
+  { match = "always" },
 ]
 # endregion cast
 TOML

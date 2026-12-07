@@ -14,7 +14,7 @@ name = "ca-bundle"
 mode = "strict"
 packages = ["registry.corp.example/infra/ca-bundle:latest"]
 when = [
-  { on = "package:identifier", match = "glob", values = "*" },
+  { match = "always" },
 ]
 
 [[rule]]

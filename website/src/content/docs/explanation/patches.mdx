@@ -33,7 +33,7 @@ A rule decides from the subject and nothing else. A rule matches a package if it
 | `annotation:<key>` | annotations of that platform manifest, saved at install time |
 | `fact:<name>` | the `[facts]` of the host's configuration |
 
-Matching therefore needs no network. A tag is advisory, since tags move. A rule that must always apply matches the repository, an annotation or a digest instead. Nothing is carried over from an image index.
+Matching therefore needs no network. A tag is advisory, since tags move. A rule that must not depend on which tag was used matches the repository, an annotation or a digest instead. Nothing is carried over from an image index.
 
 `ocx package push` writes the `org.opencontainers.image.version` annotation on the platform manifest, without the variant. Packages published before that default have no version annotation, so version matchers answer no for them.
 
@@ -237,7 +237,7 @@ when the JDK is the package being run. A JDK pulled in as a dependency receives 
 through its interface alone. See [Appending option lists][authoring-env-surface-lists] for when
 to reach for `list` in your own packages.
 
-A catch-all rule, one whose only `when` matcher is a `glob` of `*` on `package:identifier`, matches every root and every dependency. Under
+A catch-all rule, one whose only `when` matcher is `always`, matches every root and every dependency. Under
 `--self` and in launchers it composes the union of the private and interface surfaces.
 Consumers take the interface surface only.
 

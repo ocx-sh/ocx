@@ -99,11 +99,11 @@
       ]
     },
     "Condition": {
-      "description": "One condition of a rule: a field, a kind and values, or a script.",
+      "description": "One condition of a rule: a field, a kind and values; a script; or `always`.",
       "type": "object",
       "properties": {
         "on": {
-          "description": "The field the condition reads: `package:identifier`, `package:digest`, `annotation:<key>` or `fact:<name>`.\n\nRequired for every kind except `script`.",
+          "description": "The field the condition reads: `package:identifier`, `package:digest`, `annotation:<key>` or `fact:<name>`.\n\nRequired for every kind except `always` and `script`.",
           "type": [
             "string",
             "null"
@@ -116,7 +116,7 @@
           "$ref": "#/$defs/ConditionKind"
         },
         "values": {
-          "description": "The values to compare with; a list means any of. At most 256 entries of at most 512 bytes each.\n\nRequired for `literal`, `glob` and `version`; forbidden for `present` and `script`.\n\nOn `package:digest` only `literal` is allowed, with `sha256`, `sha384` or `sha512` and the full-length\nlowercase hex: `sha256:` plus 64 digits, `sha384:` plus 96, `sha512:` plus 128. In a `glob`, `?`\nmatches one character and `[set]` matches one character of the set.",
+          "description": "The values to compare with; a list means any of. At most 256 entries of at most 512 bytes each.\n\nRequired for `literal`, `glob` and `version`; forbidden for `present`, `always` and `script`.\n\nOn `package:digest` only `literal` is allowed, with `sha256`, `sha384` or `sha512` and the full-length\nlowercase hex: `sha256:` plus 64 digits, `sha384:` plus 96, `sha512:` plus 128. In a `glob`, `?`\nmatches one character and `[set]` matches one character of the set.",
           "anyOf": [
             {
               "$ref": "#/$defs/ConditionValues"
@@ -170,6 +170,11 @@
           "description": "The field exists, whatever its value.",
           "type": "string",
           "const": "present"
+        },
+        {
+          "description": "Holds for every package.",
+          "type": "string",
+          "const": "always"
         },
         {
           "description": "A Starlark `match(ctx)` function decides.",

@@ -2653,7 +2653,7 @@
       "matcher",
       "matchers"
     ],
-    "definition": "One entry of a patch rule's `when` or `unless` list: a field, a kind and values, or a script.",
+    "definition": "One entry of a patch rule's `when` or `unless` list: a field, a kind and values; a script; or `always`.",
     "learnMore": "explanation/patches/#patches-matchers",
     "category": "ocx"
   },

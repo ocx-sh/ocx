@@ -19,7 +19,7 @@ use super::{Matcher, Mode, Rule, RuleSet, SUPPORTED_API};
 
 /// Names the reader that wrote a form. Bump the trailing number with any change to how [`super::read_published`]
 /// turns a document into a [`RuleSet`], or an old form keeps answering for the new reader.
-const GENERATION: &str = concat!(env!("CARGO_PKG_VERSION"), "/3");
+const GENERATION: &str = concat!(env!("CARGO_PKG_VERSION"), "/4");
 
 #[derive(Serialize, Deserialize)]
 struct Stored {
@@ -56,6 +56,7 @@ enum StoredMatcher {
         mark: StoredMark,
         detail: String,
     },
+    Always,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -258,6 +259,7 @@ impl From<&Matcher> for StoredMatcher {
                 display_name: display_name.clone(),
                 source: source.clone(),
             },
+            Matcher::Always => Self::Always,
             Matcher::Invalid { mark, detail } => Self::Invalid {
                 mark: match mark {
                     Unevaluable::UnknownKind => StoredMark::UnknownKind,
@@ -301,6 +303,7 @@ impl From<StoredMatcher> for Matcher {
                 compiled: CompiledMatcher::from_plan(plan.into()),
             },
             StoredMatcher::Script { display_name, source } => Matcher::Script { display_name, source },
+            StoredMatcher::Always => Matcher::Always,
             StoredMatcher::Invalid { mark, detail } => Matcher::Invalid {
                 mark: match mark {
                     StoredMark::UnknownKind => Unevaluable::UnknownKind,
@@ -365,6 +368,14 @@ script = "m.star"
 script_source = "def match(ctx):\n    return yes('ok')\n"
 
 [[rule]]
+name = "everywhere"
+packages = ["ocx.sh/jdk:21"]
+[[rule.when]]
+match = "always"
+[[rule.unless]]
+match = "always"
+
+[[rule]]
 name = "unknown-kind"
 packages = ["ocx.sh/jdk:21"]
 [[rule.when]]
@@ -396,6 +407,10 @@ packages = ["ocx.sh/jdk:21"]
     #[test]
     fn a_form_reads_back_the_rule_set_it_was_written_from() {
         let rule_set = read_published(CORPUS.as_bytes(), SUPPORTED_API).unwrap();
+        assert!(
+            rule_set.rules.iter().any(|rule| rule.when == [Matcher::Always]),
+            "the corpus must carry an always matcher"
+        );
         let bytes = encode(&document(), &rule_set).expect("the corpus must round-trip");
         assert_eq!(decode(&bytes, &document()), Some(rule_set));
     }

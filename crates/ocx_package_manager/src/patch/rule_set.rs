@@ -69,6 +69,8 @@ pub enum Matcher {
         /// The script text.
         source: String,
     },
+    /// Holds for every package; reads no field and takes no values.
+    Always,
     /// Something this ocx cannot read; evaluates to a cannot-evaluate mark, never to an error.
     Invalid {
         /// The mark reported.
@@ -236,6 +238,13 @@ fn read_matcher(table: &toml::Table, scripts: &mut usize) -> Result<Matcher, Rul
             "match is missing or not a string",
         ));
     };
+    if kind_text == "always" {
+        return Ok(if table.len() == 1 {
+            Matcher::Always
+        } else {
+            unreadable(Unevaluable::InvalidValue, "an always matcher takes no other key")
+        });
+    }
     if kind_text == "script" {
         let source = table.get("script_source");
         // Counted before any early return, so unreadable script matchers still hit the cap.
@@ -501,6 +510,12 @@ fn validate_matcher(
         .and_then(toml::Value::as_str)
         .ok_or_else(|| invalid(format!("{label}: match is missing or not a string")))?
         .to_owned();
+    if kind_text == "always" {
+        if table.len() != 1 {
+            return Err(invalid(format!("{label}: an always matcher takes no other key")));
+        }
+        return Ok((None, kind_text));
+    }
     if kind_text == "script" {
         if table.contains_key("on") || table.contains_key("values") || table.contains_key("script_source") {
             return Err(invalid(format!("{label}: a script matcher takes only script")));
@@ -564,6 +579,15 @@ fn name_ok(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
 
+/// The way to say "every package" in a required `when`; empty for any other list.
+fn always_remedy(key: &str) -> &'static str {
+    if key == "when" {
+        "; a rule for every package says when = [{ match = \"always\" }]"
+    } else {
+        ""
+    }
+}
+
 fn matcher_list<'a>(
     rule: &'a mut toml::Table,
     key: &str,
@@ -572,7 +596,7 @@ fn matcher_list<'a>(
 ) -> Result<Vec<&'a mut toml::Table>, RuleSetError> {
     let Some(value) = rule.get_mut(key) else {
         return if required {
-            Err(invalid(format!("{label}: {key} is missing")))
+            Err(invalid(format!("{label}: {key} is missing{}", always_remedy(key))))
         } else {
             Ok(Vec::new())
         };
@@ -584,7 +608,7 @@ fn matcher_list<'a>(
         return Err(invalid(format!("{label}: more than {MAX_MATCHERS} {key} matchers")));
     }
     if required && items.is_empty() {
-        return Err(invalid(format!("{label}: {key} is empty")));
+        return Err(invalid(format!("{label}: {key} is empty{}", always_remedy(key))));
     }
     items
         .iter_mut()
@@ -650,13 +674,22 @@ fn validate_rule(
         }
     }
     let mut unguarded = BTreeSet::new();
+    let mut always_in_unless = false;
     for matcher in matcher_list(rule, "unless", &label, false)? {
-        if let (Some(on), _) = validate_matcher(&label, matcher, base_dir, scripts)?
-            && (on.starts_with("annotation:") || on.starts_with("fact:"))
-            && !guarded.contains(&on)
-        {
-            unguarded.insert(on);
+        match validate_matcher(&label, matcher, base_dir, scripts)? {
+            (None, kind) => always_in_unless |= kind == "always",
+            (Some(on), _) if (on.starts_with("annotation:") || on.starts_with("fact:")) && !guarded.contains(&on) => {
+                unguarded.insert(on);
+            }
+            _ => {}
         }
+    }
+    if always_in_unless {
+        lints.push(Lint {
+            code: "always_in_unless",
+            rule: name.clone(),
+            message: format!("{label}: unless holds an always matcher, so the rule can never apply"),
+        });
     }
     for on in unguarded {
         lints.push(Lint {
@@ -1006,6 +1039,69 @@ mod tests {
         )
         .unwrap();
         assert!(lints.is_empty(), "{lints:?}");
+    }
+
+    fn always_doc(extra_when: &str, unless: &str) -> String {
+        format!(
+            "api = 1\n[[rule]]\nname = \"r\"\npackages = [\"{C}\"]\n[[rule.when]]\nmatch = \"always\"\n{extra_when}{unless}"
+        )
+    }
+
+    #[test]
+    fn always_reads_as_its_own_matcher() {
+        let set = read(&always_doc("", ""));
+        assert_eq!(set.rules[0].when, [Matcher::Always]);
+        assert!(invalid_marks(&set.rules[0]).is_empty());
+        assert!(unsupported_rules(&set).is_empty());
+    }
+
+    #[test]
+    fn always_with_another_key_is_invalid_for_that_matcher() {
+        for extra in ["on = \"fact:a\"\n", "values = \"x\"\n", "script = \"x.star\"\n"] {
+            let set = read(&always_doc(extra, ""));
+            assert_eq!(invalid_marks(&set.rules[0]), [Unevaluable::InvalidValue], "{extra}");
+        }
+    }
+
+    #[test]
+    fn publish_accepts_always_and_it_reads_back() {
+        let (bytes, lints) = publish(always_doc("", "").as_bytes(), dir().path()).unwrap();
+        assert!(lints.is_empty(), "{lints:?}");
+        assert_eq!(read_published(&bytes, 1).unwrap().rules[0].when, [Matcher::Always]);
+    }
+
+    #[test]
+    fn publish_lints_always_in_unless_only() {
+        let unless = "[[rule.unless]]\nmatch = \"always\"\n";
+        let (_, lints) = publish(always_doc("", unless).as_bytes(), dir().path()).unwrap();
+        assert_eq!(lints.len(), 1, "{lints:?}");
+        assert_eq!(lints[0].code, "always_in_unless");
+        assert_eq!(lints[0].rule, "r");
+        let (_, lints) = publish(always_doc("", "").as_bytes(), dir().path()).unwrap();
+        assert!(lints.iter().all(|l| l.code != "always_in_unless"));
+    }
+
+    #[test]
+    fn publish_refuses_always_with_another_key() {
+        for extra in ["on = \"fact:a\"\n", "values = \"x\"\n"] {
+            let err = publish(always_doc(extra, "").as_bytes(), dir().path()).unwrap_err();
+            assert!(
+                err.to_string().contains("an always matcher takes no other key"),
+                "{err}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_or_empty_when_names_the_always_remedy() {
+        let head = format!("api = 1\n[[rule]]\nname = \"r\"\npackages = [\"{C}\"]\n");
+        for (extra, cause) in [("", "when is missing"), ("when = []\n", "when is empty")] {
+            let err = publish(format!("{head}{extra}").as_bytes(), dir().path())
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(cause), "{err}");
+            assert!(err.contains("when = [{ match = \"always\" }]"), "{err}");
+        }
     }
 
     #[test]

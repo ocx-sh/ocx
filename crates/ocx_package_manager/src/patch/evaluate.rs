@@ -199,6 +199,7 @@ fn answer(
             values,
             compiled,
         } => from_verdict(compiled.decide(field, *kind, values, subject)),
+        Matcher::Always => Answer::Yes("always".to_owned()),
         Matcher::Invalid { mark, detail } => Answer::Cannot(*mark, render_reason(detail, 128)),
         // A script in `unless` counts as no: the sync fetches more, never less, and "yes" there would exclude.
         Matcher::Script { .. } if policy == ScriptPolicy::CountAsYes => match side {
@@ -698,6 +699,41 @@ mod tests {
         )
     }
 
+    fn evaluate_matchers(when: Vec<Matcher>, unless: Vec<Matcher>) -> RuleOutcome {
+        let rule = rule("r", Mode::Required, &["registry.corp/c/a:1"], when, unless);
+        evaluate_rule(
+            &rule,
+            &subject("registry.corp/temurin"),
+            &mut ScriptCache::default(),
+            ScriptPolicy::Run,
+        )
+    }
+
+    #[test]
+    fn always_matches_alone_and_yields_to_other_conditions() {
+        assert!(matches!(
+            evaluate_matchers(vec![Matcher::Always], vec![]),
+            RuleOutcome::Matched { .. }
+        ));
+        assert!(matches!(
+            evaluate_matchers(vec![Matcher::Always, matcher(State::No)], vec![]),
+            RuleOutcome::NotMatched { .. }
+        ));
+        assert!(matches!(
+            evaluate_matchers(vec![Matcher::Always, matcher(State::Cannot)], vec![]),
+            RuleOutcome::CannotEvaluate { .. }
+        ));
+    }
+
+    #[test]
+    fn always_in_unless_excludes_with_its_reason() {
+        let outcome = evaluate_matchers(vec![matcher(State::Yes)], vec![Matcher::Always]);
+        let RuleOutcome::Excluded { reason, .. } = outcome else {
+            panic!("expected excluded, got {outcome:?}");
+        };
+        assert_eq!(reason, "always");
+    }
+
     #[test]
     fn rule_outcome_precedence() {
         let all = sequences(3);
@@ -1147,7 +1183,7 @@ mod tests {
     fn random_matcher(rng: &mut Rng) -> Matcher {
         use ocx_script::matching::{Field, Kind};
         let identifier = |kind, values: Vec<String>| Matcher::declared(Field::PackageIdentifier, kind, values);
-        match rng.below(10) {
+        match rng.below(11) {
             0 | 1 => {
                 let count = 1 + rng.below(3);
                 identifier(
@@ -1171,6 +1207,7 @@ mod tests {
                 display_name: "m.star".to_owned(),
                 source: "def match(ctx):\n    return yes('ok')\n".to_owned(),
             },
+            9 => Matcher::Always,
             _ => Matcher::declared(
                 Field::PackageDigest,
                 Kind::Literal,

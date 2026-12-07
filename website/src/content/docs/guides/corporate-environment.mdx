@@ -80,7 +80,7 @@ A rule set is a small TOML file of rules. A rule names the companions it applies
 
 - Line 1 is the mode. `strict` means the command fails rather than run a tool without the CA. That holds when OCX cannot decide the rule and when it cannot fetch the companion.
 - Line 2 names the companion by its rolling tag.
-- Line 3 is the one condition in `when`: a `glob` of `*` on `package:identifier` matches every package. A tool you add to any project later gets the CA with no further change.
+- Line 3 is the one condition in `when`: `always` holds for every package. A tool you add to any project later gets the CA with no further change.
 
 A catch-all rule does not loop. OCX evaluates rules for the packages a command runs and their dependencies. A companion joins its target once and is not evaluated again.
 
@@ -110,7 +110,7 @@ The `Source` column names the companion and the rule that set each variable. Not
 
 ```text
 Identifier                            Digest                                                                   Tags          Keep Tags  Layers
-registry.corp/ocx/patches/corp:1.0.0  sha256:842b60e8c3c543646cb93a3359e7842324cf49409d0b6be528481e56890bc491  1.0,1,latest  0          mounted=0,uploaded=0,verified=0
+registry.corp/ocx/patches/corp:1.0.0  sha256:901793e5d0eca1f18a2bc398b4fa69dd68fd8940af220e6745616b56bbcbc80a  1.0,1,latest  0          mounted=0,uploaded=0,verified=0
 ```
 
 </ShellSession>
@@ -220,7 +220,7 @@ Push the rule set as a new version, from the fleet directory:
 
 ```text
 Identifier                            Digest                                                                   Tags          Keep Tags  Layers
-registry.corp/ocx/patches/corp:1.1.0  sha256:58c110fe4c149b3ecc295aa211423efb8700d8c1ac97e42888d42c030cf372dc  1.1,1,latest  0          mounted=0,uploaded=0,verified=0
+registry.corp/ocx/patches/corp:1.1.0  sha256:f564772d9e5ec24725de9d9da90a732b8d56b6bc804304e92af5955a21e71f0c  1.1,1,latest  0          mounted=0,uploaded=0,verified=0
 ```
 
 </ShellSession>
