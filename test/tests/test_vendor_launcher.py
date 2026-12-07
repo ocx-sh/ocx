@@ -323,6 +323,42 @@ def test_moved_vendored_directory_runs_without_ocx(
     )
 
 
+@posix_only
+def test_default_env_row_applies_only_when_the_caller_has_no_value(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    entry = {
+        "key": "ACME_LICENSE_FILE",
+        "type": "default",
+        "value": "${installPath}/license/site.lic",
+        "visibility": "public",
+    }
+    pkg = _script_package(
+        ocx,
+        unique_repo,
+        tmp_path / "pkg",
+        {"tool": 'echo "lic:${ACME_LICENSE_FILE-unset}"'},
+        env=[PATH_ENTRY, entry],
+    )
+    out, manifest = _vendor_project(ocx, tmp_path / "proj", {"tool": pkg})
+    launcher = _launcher(out, manifest, "tool")
+
+    unset = _run([str(launcher)], cwd="/", env={"PATH": CLEAN_PATH})
+    assert unset.returncode == 0, unset.stderr
+    assert unset.stdout.strip().startswith("lic:/"), unset.stdout
+    assert unset.stdout.strip().endswith("/license/site.lic"), unset.stdout
+
+    for value in ("/mine/site.lic", ""):
+        # The empty string counts as set.
+        given = _run(
+            [str(launcher)],
+            cwd="/",
+            env={"PATH": CLEAN_PATH, "ACME_LICENSE_FILE": value},
+        )
+        assert given.returncode == 0, given.stderr
+        assert given.stdout.strip() == f"lic:{value}"
+
+
 # ---------------------------------------------------------------------------
 # Lookup is bound to the started image and the record
 # ---------------------------------------------------------------------------

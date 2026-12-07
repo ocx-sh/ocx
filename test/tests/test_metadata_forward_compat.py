@@ -22,9 +22,11 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
 import tarfile
 from pathlib import Path
 
+from src import previous_release
 from src.helpers import make_package
 from src.registry import fetch_platform_manifest_digest, push_raw_package
 from src.runner import OcxRunner, current_platform
@@ -45,7 +47,7 @@ REMEDY_METADATA = f"declares unknown type '{UNKNOWN_TYPE}'; upgrade ocx to use t
 # verbatim by both the `ocx.toml` (78) and `--env` (64) surfaces.
 REMEDY_PARSE = (
     f"unknown modifier type '{UNKNOWN_TYPE}'; "
-    "expected `path`, `constant` or `list` (a newer ocx may support it)"
+    "expected `path`, `constant`, `list` or `default` (a newer ocx may support it)"
 )
 
 # The lenient `ocx package deps` read-site warning (`command/deps.rs`).
@@ -265,3 +267,52 @@ def test_deps_skips_installed_dependency_with_unknown_env_modifier_type(
         "the unknown-modifier dependency must be skipped from the tree, not fatal to it: "
         f"{tree['items'][0]}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Scenario 5 — the previous published release refuses the `default` type
+# ---------------------------------------------------------------------------
+
+
+def _run_previous(ocx: OcxRunner, args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    """Run the previous-release ocx against the same registry and home as ``ocx``."""
+    return subprocess.run(
+        [str(previous_release.resolve()), *args],
+        cwd=cwd, capture_output=True, text=True, env=dict(ocx.env),
+        stdin=subprocess.DEVNULL, timeout=120, check=False,
+    )
+
+
+def test_previous_release_refuses_a_package_with_a_default_env_row(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """A package whose metadata has a ``default`` row is refused by the previous
+    release at exit 65, with an error that names the variable and the type."""
+    var_name = f"T_{unique_repo.upper().replace('-', '_')}_LICENSE_FILE"
+    pkg = make_package(
+        ocx, unique_repo, "1.0.0", tmp_path, cascade=False,
+        env=[{"key": var_name, "type": "default", "value": "/opt/license.dat", "visibility": "public"}],
+    )
+
+    result = _run_previous(ocx, ["package", "install", "-p", pkg.platform, pkg.fq])
+
+    assert result.returncode == EXIT_DATA_ERR, f"rc={result.returncode}\nstderr: {result.stderr}"
+    assert f"env var '{var_name}' declares unknown type 'default'; upgrade ocx to use this package" in result.stderr, (
+        result.stderr
+    )
+
+
+def test_previous_release_refuses_a_default_env_table_in_ocx_toml(ocx: OcxRunner, tmp_path: Path) -> None:
+    """An ``ocx.toml`` ``[env]`` table with a ``default`` entry is a config error (78)
+    for the previous release."""
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "ocx.toml").write_text(
+        '[env]\nSOMEVAR = { type = "default", value = "x" }\n', encoding="utf-8"
+    )
+
+    result = _run_previous(ocx, ["env"], cwd=project)
+
+    assert result.returncode == EXIT_CONFIG_ERROR, f"rc={result.returncode}\nstderr: {result.stderr}"
+    # The previous release's own wording, which predates `default` in its list of types.
+    assert "[env] key 'SOMEVAR': unknown modifier type 'default'" in result.stderr, result.stderr

@@ -143,7 +143,9 @@ SUITE = REPO_ROOT / "test"
 #: skipped 159 -> 161: two new telemetry cases skip on `win32` from the start: the trace-context case in
 #: `test_exec_layering.py` reads the child through a POSIX shell helper, and the `ocx package test` case in
 #: `test_telemetry_commands.py` runs the POSIX `true` command as its child.
-PINNED = {"tests": 3806, "skipped": 161, "xfailed": 2, "parametrized": 268}
+#: skipped 161 -> 172: eleven `skipif` markers in `test_exec_modes.py` for the `default` env modifier cases, which
+#: skip on `win32` from the start because each reads the child through a POSIX `sh` probe.
+PINNED = {"tests": 3806, "skipped": 172, "xfailed": 2, "parametrized": 268}
 
 #: Which way each number may move on its own. DEC-38 pinned all four to
 #: equality for the duration of the crate split, so that a refactor could not

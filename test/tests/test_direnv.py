@@ -131,11 +131,13 @@ def test_bare_direnv_defaults_to_init(ocx: OcxRunner, tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _make_locked_unpulled_project(ocx: OcxRunner, tmp_path: Path, label: str) -> Path:
-    """Publish a package and create a locked-but-NOT-pulled project dir."""
+def _make_locked_unpulled_project(
+    ocx: OcxRunner, tmp_path: Path, label: str, env: list[dict[str, str]] | None = None
+) -> Path:
+    """Publish a package (with optional ``env`` rows) and create a locked-but-NOT-pulled project dir."""
     short = uuid4().hex[:8]
     repo = f"t_{short}_{label}"
-    make_package(ocx, repo, "1.0.0", tmp_path, cascade=False, bins=["tool"])
+    make_package(ocx, repo, "1.0.0", tmp_path, cascade=False, bins=["tool"], env=env)
     fq = f"{ocx.registry}/{repo}:1.0.0"
 
     project = tmp_path / f"proj_{label}"
@@ -153,14 +155,16 @@ def _make_locked_unpulled_project(ocx: OcxRunner, tmp_path: Path, label: str) ->
     return project
 
 
-def _run_export(ocx: OcxRunner, cwd: Path, *extra: str) -> subprocess.CompletedProcess[str]:
+def _run_export(
+    ocx: OcxRunner, cwd: Path, *extra: str, env_extra: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     """Run ``ocx direnv export`` from ``cwd`` (reads the nearest ocx.toml)."""
     return subprocess.run(
         [str(ocx.binary), "direnv", "export", *extra],
         cwd=cwd,
         capture_output=True,
         text=True,
-        env=ocx.env, check=False,
+        env={**ocx.env, **(env_extra or {})}, check=False,
     )
 
 
@@ -331,3 +335,28 @@ def test_toolchain_add_fails_cleanly_not_panic_on_broken_ocx_index(
     assert result.returncode != 101, f"must not panic; stderr:\n{result.stderr}"
     assert "panicked" not in result.stderr.lower(), result.stderr
     assert result.stderr.strip(), "a clean failure must leave a diagnosable message on stderr"
+
+
+def test_direnv_export_default_applies_only_when_the_variable_is_unset(
+    ocx: OcxRunner, tmp_path: Path, unique_repo: str
+) -> None:
+    """A package ``default`` env row is exported with its declared value when the
+    variable is unset in the ocx process env; a caller value, even the empty
+    string, leaves no line for it."""
+    var_name = f"T_{unique_repo.upper().replace('-', '_')}_LICENSE_FILE"
+    project = _make_locked_unpulled_project(
+        ocx, tmp_path, "direnv_default",
+        env=[{"key": var_name, "type": "default", "value": "/opt/license.dat", "visibility": "public"}],
+    )
+
+    unset = _run_export(ocx, project)
+    assert unset.returncode == 0, f"expected exit 0; stderr:\n{unset.stderr}"
+    lines = [line for line in unset.stdout.splitlines() if line.startswith(f"export {var_name}=")]
+    assert len(lines) == 1 and "/opt/license.dat" in lines[0], unset.stdout
+
+    for caller_value in ("caller", ""):
+        blocked = _run_export(ocx, project, env_extra={var_name: caller_value})
+        assert blocked.returncode == 0, f"expected exit 0; stderr:\n{blocked.stderr}"
+        assert var_name not in blocked.stdout, (
+            f"a caller value {caller_value!r} must block the default:\n{blocked.stdout}"
+        )

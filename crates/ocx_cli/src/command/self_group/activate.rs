@@ -474,6 +474,8 @@ impl SelfActivate {
         outcome
             .messages
             .extend(activation::truncation_notice(state.truncated, None));
+        // A default the live shell already answers stays out of the plan; a value this hook wrote earlier does not block its refresh.
+        outcome.settle_defaults(&state, &Env::new());
         // Before planning: an entry the shell cannot spell is never written, so it is never recorded either.
         outcome.retain_spellable(shell);
 
@@ -730,7 +732,7 @@ fn set_line(shell: Shell, entry: &ocx_package::metadata::env::entry::Entry) -> O
             }
             line
         }
-        ModifierKind::Constant => shell.export_constant(&entry.key, &entry.value),
+        ModifierKind::Constant | ModifierKind::Default => shell.export_constant(&entry.key, &entry.value),
         ModifierKind::List => shell.export_list(
             &entry.key,
             &entry.value,

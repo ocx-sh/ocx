@@ -34,7 +34,7 @@ Nothing else enters either crate without the measurement above and a reason `whi
 
 - **No `ocx_*` edge in `ocx_launch`.** It sits below every `ocx_*` crate that links it; `scripts/crate_map.toml` is the edge table, `workspace_structure` enforces it. Anything needing `ocx_config`, `ocx_package` or `ocx_store` types stays in the caller.
 - **No logging in the launcher.** No logging channel: errors are an exit code and one line on stderr. Behaviour `ocx exec` reports through a log warning (the fallback warning of `resolve_test_command`) is not reproduced.
-- **The composer decides, the launcher replays.** Which packages and variables apply, and order, is fixed when the record is written. Launcher never re-derives package content, visibility or order.
+- **The composer decides, the launcher replays.** Which packages and variables apply, and order, is fixed when the record is written. Launcher never re-derives package content, visibility or order. The one launch-time decision is `settle_defaults` over `default` rows, which the record keeps raw.
 
 ## Lookup
 

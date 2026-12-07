@@ -9456,7 +9456,7 @@ mod c036_reserved_key_gate {
             .iter()
             .filter_map(|entry| match entry.kind {
                 ModifierKind::Path => shell.export_path(&entry.key, &entry.value),
-                ModifierKind::Constant => shell.export_constant(&entry.key, &entry.value),
+                ModifierKind::Constant | ModifierKind::Default => shell.export_constant(&entry.key, &entry.value),
                 ModifierKind::List => shell.export_list(
                     &entry.key,
                     &entry.value,

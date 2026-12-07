@@ -2244,6 +2244,10 @@
         {
           "value": "list",
           "description": "Appended to any existing value of the variable, joined by its separator."
+        },
+        {
+          "value": "default",
+          "description": "Sets the variable only when it has no existing value."
         }
       ]
     },
@@ -2961,6 +2965,20 @@
           "description": "A constant variable replaces any existing value of the environment variable."
         },
         {
+          "$ref": "#/$defs/DefaultValue",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "default"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "A default variable supplies its value only when the caller has not set the environment variable."
+        },
+        {
           "$ref": "#/$defs/List",
           "type": "object",
           "properties": {
@@ -2987,6 +3005,7 @@
                 "enum": [
                   "path",
                   "constant",
+                  "default",
                   "list"
                 ]
               }
@@ -3026,6 +3045,19 @@
         "value"
       ],
       "description": "A constant-type environment variable.\n\nConstant variables replace any existing value of the environment variable.\nInterpolation tokens in `value` are replaced at resolution time."
+    },
+    "DefaultValue": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "description": "The value template, used only when the variable is unset; an empty value counts as set. `${self.installPath}`, or its\nalias `${installPath}`, is this package's content directory, `${deps.NAME.installPath}` a declared\ndependency's, and `${self.env.KEY}` the resolved value of a variable declared earlier in this same\nlist. Append `:native` or `:posix` to pick the path style. Every other `${...}` is rejected; write\n`$${` for a literal `${`."
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "description": "A default-type environment variable.\n\nA default variable supplies a value only when the variable is unset; an\nempty value counts as set. Interpolation tokens in `value` are replaced at\nresolution time."
     },
     "List": {
       "type": "object",

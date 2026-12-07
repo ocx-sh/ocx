@@ -71,7 +71,7 @@ where
         kind: &entry.kind,
         separator: match entry.kind {
             ModifierKind::List => Some(effective_separator(entry)),
-            ModifierKind::Path | ModifierKind::Constant => None,
+            ModifierKind::Path | ModifierKind::Constant | ModifierKind::Default => None,
         },
     }))
 }
@@ -203,7 +203,7 @@ fn apply_set(emittable: &[&Entry], constant_applied: impl Fn(&Entry) -> bool, cu
     emittable
         .iter()
         .filter(|entry| match entry.kind {
-            ModifierKind::Constant => !constant_applied(entry),
+            ModifierKind::Constant | ModifierKind::Default => !constant_applied(entry),
             ModifierKind::Path | ModifierKind::List => !settled.contains(&key_norm(&entry.key)),
         })
         .map(|entry| (*entry).clone())
@@ -219,7 +219,7 @@ fn settled_keys(emittable: &[&Entry], current: &Env) -> HashSet<String> {
     for entry in emittable {
         let norm = key_norm(&entry.key);
         match entry.kind {
-            ModifierKind::Constant => {
+            ModifierKind::Constant | ModifierKind::Default => {
                 constants.insert(norm);
             }
             ModifierKind::Path | ModifierKind::List => {
@@ -262,7 +262,7 @@ fn value_settled(folded: Option<&OsStr>, live: Option<&OsStr>, kind: &ModifierKi
         (None, Some(_)) | (Some(_), None) => false,
         (Some(folded), Some(live)) => match kind {
             ModifierKind::Path => path_segments_eq(folded, live),
-            ModifierKind::List | ModifierKind::Constant => folded == live,
+            ModifierKind::List | ModifierKind::Constant | ModifierKind::Default => folded == live,
         },
     }
 }
@@ -597,7 +597,7 @@ impl RecordGuard {
     /// Whether writing `entry` would overwrite what an `Invocation` record owns.
     fn invocation_owns(&self, entry: &Entry) -> bool {
         match entry.kind {
-            ModifierKind::Constant => self.invoked_keys.contains(&key_norm(&entry.key)),
+            ModifierKind::Constant | ModifierKind::Default => self.invoked_keys.contains(&key_norm(&entry.key)),
             ModifierKind::Path | ModifierKind::List => self
                 .invoked_elements
                 .contains(&(key_norm(&entry.key), element_norm(&entry.value, &entry.kind))),
@@ -641,7 +641,7 @@ fn retire_session_element(
     }
     let separator = match current {
         Some(current) => match current.kind {
-            ModifierKind::Constant => return None,
+            ModifierKind::Constant | ModifierKind::Default => return None,
             ModifierKind::Path => None,
             ModifierKind::List => Some(effective_separator(current)),
         },

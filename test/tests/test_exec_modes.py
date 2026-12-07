@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from src.helpers import dep_entry, make_package, make_package_with_entrypoints
+from src.launcher_fixtures import launcher_env, only_generation, run_launcher
 from src.runner import OcxRunner, PackageInfo
 
 pytestmark = pytest.mark.command("exec", "env")
@@ -780,3 +781,235 @@ def test_package_exec_modes_differ_in_what_the_parent_environment_contributes(
     assert path.split(":")[0] != own_entry, (
         f"the composition goes in front of the parent's entries, never behind: {path!r}"
     )
+
+
+# ---------------------------------------------------------------------------
+# The `default` env modifier: set a variable only when the caller has not
+# ---------------------------------------------------------------------------
+
+_DEFAULT_KEY = "ACME_LICENSE_FILE"
+
+
+def _default_row(value: str = "/pkg/license") -> dict:
+    return {"key": _DEFAULT_KEY, "type": "default", "value": value, "visibility": "public"}
+
+
+def _probe_default(
+    ocx: OcxRunner, pkgs: list[PackageInfo], *flags: str, caller: str | None = None
+) -> str:
+    """Print `ACME_LICENSE_FILE` as the child of `ocx package exec` sees it (`unset` when absent)."""
+    for pkg in pkgs:
+        ocx.plain("package", "install", pkg.short)
+    overlay = {} if caller is None else {_DEFAULT_KEY: caller}
+    result = ocx.plain(
+        "package",
+        "exec",
+        *flags,
+        *[pkg.short for pkg in pkgs],
+        "--",
+        "/bin/sh",
+        "-c",
+        f'printf "%s" "${{{_DEFAULT_KEY}-unset}}"',
+        env_overlay=overlay,
+    )
+    return result.stdout
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the child is probed through POSIX `sh`")
+def test_default_applies_when_caller_has_no_value(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path, env=[_default_row()])
+    assert _probe_default(ocx, [pkg]) == "/pkg/license"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the child is probed through POSIX `sh`")
+@pytest.mark.parametrize("caller", ["/caller/license", ""], ids=["value", "empty"])
+def test_default_yields_to_caller_value_even_empty(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, caller: str
+) -> None:
+    pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path, env=[_default_row()])
+    assert _probe_default(ocx, [pkg], caller=caller) == caller
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the child is probed through POSIX `sh`")
+def test_default_applies_under_clean_even_when_caller_has_value(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path, env=[_default_row()])
+    assert _probe_default(ocx, [pkg], "--clean", caller="/caller/license") == "/pkg/license"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the child is probed through POSIX `sh`")
+def test_default_loses_to_constant_in_a_second_package(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    with_default = make_package(
+        ocx, f"{unique_repo}_d", "1.0.0", tmp_path / "d", env=[_default_row()]
+    )
+    constant = make_package(
+        ocx,
+        f"{unique_repo}_c",
+        "1.0.0",
+        tmp_path / "c",
+        env=[{"key": _DEFAULT_KEY, "type": "constant", "value": "/pkg/constant", "visibility": "public"}],
+    )
+    for order in ([with_default, constant], [constant, with_default]):
+        assert _probe_default(ocx, order) == "/pkg/constant"
+        assert _probe_default(ocx, order, caller="/caller/license") == "/pkg/constant"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the child is probed through POSIX `sh`")
+@pytest.mark.parametrize("constant_first", [False, True], ids=["default-first", "constant-first"])
+@pytest.mark.parametrize("caller", [None, "/caller/license"], ids=["no-caller", "caller"])
+def test_default_loses_to_constant_in_the_same_package(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, constant_first: bool, caller: str | None
+) -> None:
+    rows = [
+        _default_row(),
+        _constant_row("/pkg/constant"),
+    ]
+    pkg = make_package(
+        ocx,
+        unique_repo,
+        "1.0.0",
+        tmp_path,
+        env=rows[::-1] if constant_first else rows,
+    )
+    assert _probe_default(ocx, [pkg], caller=caller) == "/pkg/constant"
+
+
+def _constant_row(value: str) -> dict:
+    return {"key": _DEFAULT_KEY, "type": "constant", "value": value, "visibility": "public"}
+
+
+def _unrelated_package(ocx: OcxRunner, unique_repo: str, tmp_path: Path) -> PackageInfo:
+    """A package that composes something, but nothing for `ACME_LICENSE_FILE`."""
+    return make_package(
+        ocx,
+        f"{unique_repo}_n",
+        "1.0.0",
+        tmp_path / "n",
+        env=[{"key": "ACME_UNRELATED", "type": "constant", "value": "x", "visibility": "public"}],
+    )
+
+
+_FLAG_DEFAULT = ("--env", f"{_DEFAULT_KEY}:default=/flag/license")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the child is probed through POSIX `sh`")
+def test_env_flag_default_applies_when_caller_has_no_value(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    pkg = _unrelated_package(ocx, unique_repo, tmp_path)
+    assert _probe_default(ocx, [pkg], *_FLAG_DEFAULT) == "/flag/license"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the child is probed through POSIX `sh`")
+@pytest.mark.parametrize("caller", ["/caller/license", ""], ids=["value", "empty"])
+def test_env_flag_default_yields_to_caller_value_even_empty(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, caller: str
+) -> None:
+    pkg = _unrelated_package(ocx, unique_repo, tmp_path)
+    assert _probe_default(ocx, [pkg], *_FLAG_DEFAULT, caller=caller) == caller
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the child is probed through POSIX `sh`")
+@pytest.mark.parametrize("caller", [None, "/caller/license"], ids=["no-caller", "caller"])
+def test_env_flag_default_beats_a_package_default(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, caller: str | None
+) -> None:
+    """The flag is declared after every package row, so its default is the last one."""
+    pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path, env=[_default_row()])
+    expected = "/flag/license" if caller is None else caller
+    assert _probe_default(ocx, [pkg], *_FLAG_DEFAULT, caller=caller) == expected
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the child is probed through POSIX `sh`")
+@pytest.mark.parametrize("caller", [None, "/caller/license"], ids=["no-caller", "caller"])
+def test_env_flag_default_loses_to_a_package_constant(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, caller: str | None
+) -> None:
+    pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path, env=[_constant_row("/pkg/constant")])
+    assert _probe_default(ocx, [pkg], *_FLAG_DEFAULT, caller=caller) == "/pkg/constant"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the child is probed through POSIX `sh`")
+@pytest.mark.parametrize(
+    "inner_flags, expected",
+    [
+        pytest.param((), "/outer/value", id="layer-keeps-outer-value"),
+        pytest.param(("--isolate",), "/inner/default", id="isolate-reverts-outer-value"),
+    ],
+)
+def test_default_in_a_nested_exec_yields_to_the_outer_layer_unless_isolated(
+    ocx: OcxRunner,
+    unique_repo: str,
+    tmp_path: Path,
+    inner_flags: tuple[str, ...],
+    expected: str,
+) -> None:
+    """Any present value blocks a default, an outer ocx layer's included; `--isolate` removes it first."""
+    outer = make_package(
+        ocx, f"{unique_repo}_o", "1.0.0", tmp_path / "o", env=[_constant_row("/outer/value")]
+    )
+    inner = make_package(
+        ocx, f"{unique_repo}_i", "1.0.0", tmp_path / "i", env=[_default_row("/inner/default")]
+    )
+    for pkg in (outer, inner):
+        ocx.plain("package", "install", pkg.short)
+    result = ocx.plain(
+        "package",
+        "exec",
+        outer.short,
+        "--",
+        str(ocx.binary),
+        "package",
+        "exec",
+        *inner_flags,
+        inner.short,
+        "--",
+        "/bin/sh",
+        "-c",
+        f'printf "%s" "${{{_DEFAULT_KEY}-unset}}"',
+    )
+    assert result.stdout == expected
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the launched probe is a POSIX `sh` script")
+@pytest.mark.parametrize("caller", [None, "/caller/license"], ids=["no-caller", "caller"])
+def test_launcher_re_entry_sees_the_value_a_direct_exec_gives(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, caller: str | None
+) -> None:
+    """The launcher re-enters ocx; the program it starts sees what `ocx package exec` of the package gives."""
+    pkg = make_package_with_entrypoints(
+        ocx,
+        unique_repo,
+        tmp_path,
+        entrypoints=["probe"],
+        bins=["probe"],
+        env=[
+            {"key": "PATH", "type": "path", "required": True, "value": "${installPath}/bin"},
+            _default_row(),
+        ],
+        extra_files={"bin/probe": f'#!/bin/sh\nprintf "%s" "${{{_DEFAULT_KEY}-unset}}"\n'},
+    )
+    ocx.plain("package", "install", "--select", pkg.short)
+    root = Path(ocx.json("package", "which", pkg.short)["paths"][pkg.short]["path"])
+    launcher = only_generation(root / "launchers") / "probe"
+    assert launcher.is_file(), f"the package must publish a launcher at {launcher}"
+
+    direct = ocx.plain(
+        "package",
+        "exec",
+        pkg.short,
+        "--",
+        "probe",
+        env_overlay={} if caller is None else {_DEFAULT_KEY: caller},
+    )
+    launched = run_launcher(
+        launcher, env=launcher_env(ocx, OCX_BINARY_PIN=str(ocx.binary), **{_DEFAULT_KEY: caller})
+    )
+
+    assert launched.returncode == 0, launched.stderr
+    assert launched.stdout == direct.stdout == (caller or "/pkg/license")

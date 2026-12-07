@@ -98,6 +98,20 @@
           ]
         },
         {
+          "description": "A default variable supplies its value only when the caller has not set the environment variable.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "default"
+            }
+          },
+          "$ref": "#/$defs/DefaultValue",
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "A list variable is appended to any existing value of the environment\nvariable, joined by its own separator, with earlier occurrences of the\nsame contribution removed.",
           "type": "object",
           "properties": {
@@ -137,6 +151,19 @@
       "properties": {
         "value": {
           "description": "The value template. `${self.installPath}` — or its alias `${installPath}` — is this package's\ncontent directory, `${deps.NAME.installPath}` a declared dependency's, and `${self.env.KEY}` the\nresolved value of a variable declared earlier in this same list. Append `:native` or `:posix` to\npick the path style. Every other `${...}` is rejected; write `$${` for a literal `${`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "DefaultValue": {
+      "description": "A default-type environment variable.\n\nA default variable supplies a value only when the variable is unset; an\nempty value counts as set. Interpolation tokens in `value` are replaced at\nresolution time.",
+      "type": "object",
+      "properties": {
+        "value": {
+          "description": "The value template, used only when the variable is unset; an empty value counts as set. `${self.installPath}`, or its\nalias `${installPath}`, is this package's content directory, `${deps.NAME.installPath}` a declared\ndependency's, and `${self.env.KEY}` the resolved value of a variable declared earlier in this same\nlist. Append `:native` or `:posix` to pick the path style. Every other `${...}` is rejected; write\n`$${` for a literal `${`.",
           "type": "string"
         }
       },

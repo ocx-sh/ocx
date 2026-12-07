@@ -100,27 +100,27 @@ mod tests {
     const RECORDED_SHA256: [(&str, &str); 6] = [
         (
             "x86_64-unknown-linux-musl",
-            "2e4aecf00cde07c58da09ef764445e2d19f7d576ec2574c6f5d3c60caff90e4b",
+            "71e02ee0141892f8d67fa238a400080d5a22ce26af85e6e1f8345b7becb5a082",
         ),
         (
             "aarch64-unknown-linux-musl",
-            "0acd8974dc5cc1617eac3310fac92b493fd0e36a0f9a0489542f866fea74d353",
+            "ed109b7d32c16c8b25410beefadc1f50a203ca18e8bbf7c65688102ac629a98b",
         ),
         (
             "x86_64-apple-darwin",
-            "d505282750cec41e0ac61fd40182fe071fd60428cc4e89cbeb1067289fd77029",
+            "0c916d6ca3318e867d449daeb0df5e634a3d4a863aa98c5e4a97dff2948bad9f",
         ),
         (
             "aarch64-apple-darwin",
-            "aa699dadfe48117b7be73db46bd6ccafc1f2882cf7abfe62e6ab73ee3c93efac",
+            "d7d7f501dc660e6c6e0ca7d28fc1c306db85847e99a4d613716d5b5f4507a2c9",
         ),
         (
             "x86_64-pc-windows-gnullvm",
-            "61c8a4a3910571f362abb51b3735ae940f9c4faf49bf1a2a2abf8145f59c79a8",
+            "82b43e157e48ed56a9bf2779b83809964fa99ccb68c6a3f1ada9d1baa76d26cb",
         ),
         (
             "aarch64-pc-windows-gnullvm",
-            "c49bd98d6a03f171d57e6bcc4bda571bc5e3cb8c64d601952a7d8e9b138220ae",
+            "79f8d95b256796882a0cba48ce0a2a9dcb563ff5d5a2966e843a2fdd3814fec1",
         ),
     ];
 

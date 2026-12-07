@@ -331,7 +331,7 @@ pub enum ProjectErrorKind {
     /// An `[env]` `type` outside the modifier vocabulary. Worded as `--env` is:
     /// a newer ocx's type is a version gap, not a typo.
     #[error(
-        "[{scope}] key '{key}': unknown modifier type '{found}'; expected `path`, `constant` or `list` (a newer ocx may support it)"
+        "[{scope}] key '{key}': unknown modifier type '{found}'; expected `path`, `constant`, `list` or `default` (a newer ocx may support it)"
     )]
     #[exit(
         ConfigError,

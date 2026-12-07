@@ -11,7 +11,7 @@ use ocx_shell::shell::Shell;
 
 /// Print the resolved environment variables for one or more installed packages.
 ///
-/// Plain format: aligned table with Key, Value, and Type columns where Type is `constant` or `path`.
+/// Plain format: aligned table with Key, Value, and Type columns where Type is `constant`, `path` or `list`.
 /// JSON format:  `{"items": [{"key": "...", "value": "...", "kind": "constant"|"path"|"list"}, ...], …}`.
 /// External tools (Python scripts, Bazel rules, CI steps) use it to configure
 /// child process environments without going through `ocx exec`.

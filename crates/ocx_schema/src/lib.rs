@@ -420,7 +420,7 @@ mod tests {
             .collect();
         assert_eq!(
             tags,
-            vec!["path", "constant", "list"],
+            vec!["path", "constant", "default", "list"],
             "the published modifier vocabulary must be exactly the executable types"
         );
 

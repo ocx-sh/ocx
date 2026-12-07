@@ -11,6 +11,7 @@ use super::list;
 use super::modifier::ModifierKind;
 use ocx_config::env::{Env, EnvKey};
 use ocx_config::exec_state::{ComposedValue, ValueKind};
+use ocx_launch::{KeyFold, settle_defaults};
 
 /// Folding resolved [`Entry`] vectors onto an [`Env`].
 pub trait EnvEntriesExt {
@@ -22,24 +23,35 @@ impl EnvEntriesExt for Env {
     /// Applies resolved environment entries, noting each composed `PATH`
     /// directory via [`Env::note_package_path`].
     ///
+    /// `default` rows are settled against this env first, so a key it already holds is left alone.
+    ///
     /// Reserved `OCX_*` keys are filtered upstream at `resolve_env*`, not here,
     /// because `emit_lines` feeds an eval'd shell stream from the same vector.
     fn apply_entries(&mut self, entries: &[Entry]) {
-        let path_key = EnvKey::new("PATH");
-        for entry in entries {
-            match entry.kind {
-                ModifierKind::Path => {
-                    // Before the note, which derives from the value already on `PATH`.
-                    self.add_path(&entry.key, &entry.value);
-                    if EnvKey::new(entry.key.as_str()) == path_key {
-                        self.note_package_path(OsStr::new(entry.value.as_str()));
-                    }
+        if entries.iter().any(|entry| entry.kind == ModifierKind::Default) {
+            let settled = settle_entries(entries.to_vec(), |key| self.get(key).is_some());
+            fold_entries(self, &settled);
+        } else {
+            fold_entries(self, entries);
+        }
+    }
+}
+
+fn fold_entries(env: &mut Env, entries: &[Entry]) {
+    let path_key = EnvKey::new("PATH");
+    for entry in entries {
+        match entry.kind {
+            ModifierKind::Path => {
+                // Before the note, which derives from the value already on `PATH`.
+                env.add_path(&entry.key, &entry.value);
+                if EnvKey::new(entry.key.as_str()) == path_key {
+                    env.note_package_path(OsStr::new(entry.value.as_str()));
                 }
-                ModifierKind::Constant => self.set(&entry.key, &entry.value),
-                ModifierKind::List => {
-                    let separator = entry.separator.as_deref().unwrap_or(list::DEFAULT_SEPARATOR);
-                    self.add_list(&entry.key, &entry.value, separator);
-                }
+            }
+            ModifierKind::Constant | ModifierKind::Default => env.set(&entry.key, &entry.value),
+            ModifierKind::List => {
+                let separator = entry.separator.as_deref().unwrap_or(list::DEFAULT_SEPARATOR);
+                env.add_list(&entry.key, &entry.value, separator);
             }
         }
     }
@@ -138,13 +150,63 @@ pub fn reconcile_list_separators<'a>(
     Ok(())
 }
 
+/// Settles the `default` rows of a composed entry list: a default the caller already sets, or a `constant`
+/// overrides, is dropped; the last survivor per key becomes a `constant`. Each dropped row is logged at
+/// `debug` with its key and declaring package. The result holds no `default` entry.
+#[must_use]
+pub fn settle_entries(entries: Vec<Entry>, caller_has: impl Fn(&str) -> bool) -> Vec<Entry> {
+    let tagged = entries.into_iter().map(|entry| (entry, ())).collect();
+    settle_tagged(tagged, caller_has)
+        .into_iter()
+        .map(|(entry, ())| entry)
+        .collect()
+}
+
+/// [`settle_entries`] over rows that carry a tag, which travels with its row when settling drops or moves rows.
+#[must_use]
+pub fn settle_tagged<T>(rows: Vec<(Entry, T)>, caller_has: impl Fn(&str) -> bool) -> Vec<(Entry, T)> {
+    let fold = if cfg!(windows) {
+        KeyFold::AsciiCaseInsensitive
+    } else {
+        KeyFold::Exact
+    };
+    let settled = settle_defaults(rows.into_iter().map(TaggedEntry).collect(), fold, caller_has);
+    for TaggedEntry((entry, _)) in &settled.blocked {
+        match &entry.package {
+            Some(package) => log::debug!(
+                "default for '{}' from {package} not applied: the variable is already set",
+                entry.key
+            ),
+            None => log::debug!("default for '{}' not applied: the variable is already set", entry.key),
+        }
+    }
+    settled.rows.into_iter().map(|TaggedEntry(row)| row).collect()
+}
+
+/// A tuple cannot implement the foreign [`ocx_launch::EnvRow`].
+struct TaggedEntry<T>((Entry, T));
+
+impl<T> ocx_launch::EnvRow for TaggedEntry<T> {
+    fn key(&self) -> &str {
+        &self.0.0.key
+    }
+
+    fn kind(&self) -> ModifierKind {
+        self.0.0.kind
+    }
+
+    fn set_kind(&mut self, kind: ModifierKind) {
+        self.0.0.kind = kind;
+    }
+}
+
 /// The execution-state kind of a modifier kind; a free function because both types are foreign to this crate.
 #[must_use]
 pub fn value_kind(kind: ModifierKind) -> ValueKind {
     match kind {
         ModifierKind::Path => ValueKind::Path,
         ModifierKind::List => ValueKind::List,
-        ModifierKind::Constant => ValueKind::Constant,
+        ModifierKind::Constant | ModifierKind::Default => ValueKind::Constant,
     }
 }
 
@@ -991,6 +1053,106 @@ mod tests {
             separator: separator.map(str::to_owned),
             package: None,
         }
+    }
+
+    fn row(key: &str, value: &str, kind: ModifierKind) -> Entry {
+        Entry {
+            key: key.to_owned(),
+            value: value.to_owned(),
+            kind,
+            separator: None,
+            package: None,
+        }
+    }
+
+    #[test]
+    fn apply_entries_settles_defaults() {
+        let mut env = Env::clean();
+        env.set("K", "caller");
+        env.apply_entries(&[
+            row("K", "default", ModifierKind::Default),
+            row("FREE", "default", ModifierKind::Default),
+        ]);
+        assert_eq!(env.get("K").unwrap(), "caller");
+        assert_eq!(env.get("FREE").unwrap(), "default");
+    }
+
+    #[test]
+    fn apply_entries_default_with_empty_caller_value_is_blocked() {
+        let mut env = Env::clean();
+        env.set("K", "");
+        env.apply_entries(&[row("K", "default", ModifierKind::Default)]);
+        assert_eq!(env.get("K").unwrap(), "");
+    }
+
+    #[test]
+    fn apply_entries_default_plus_path() {
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        let entries = [
+            row("P", "default", ModifierKind::Default),
+            row("P", "pkg", ModifierKind::Path),
+        ];
+        let mut unset = Env::clean();
+        unset.apply_entries(&entries);
+        assert_eq!(unset.get("P").unwrap(), format!("pkg{sep}default").as_str());
+
+        let mut set = Env::clean();
+        set.set("P", "caller");
+        set.apply_entries(&entries);
+        assert_eq!(set.get("P").unwrap(), format!("pkg{sep}caller").as_str());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn apply_entries_default_is_blocked_by_a_differently_cased_key_on_windows() {
+        let mut env = Env::clean();
+        env.set("KEY", "caller");
+        env.apply_entries(&[row("Key", "default", ModifierKind::Default)]);
+        assert_eq!(env.get("KEY").unwrap(), "caller");
+    }
+
+    #[test]
+    fn apply_entries_constant_beats_default_in_either_order() {
+        for entries in [
+            [
+                row("K", "default", ModifierKind::Default),
+                row("K", "const", ModifierKind::Constant),
+            ],
+            [
+                row("K", "const", ModifierKind::Constant),
+                row("K", "default", ModifierKind::Default),
+            ],
+        ] {
+            let mut env = Env::clean();
+            env.apply_entries(&entries);
+            assert_eq!(env.get("K").unwrap(), "const");
+        }
+    }
+
+    #[test]
+    fn settle_entries_drops_blocked_default_and_lowers_winner() {
+        let entries = vec![
+            row("BLOCKED", "d1", ModifierKind::Default),
+            row("FREE", "d2", ModifierKind::Default),
+        ];
+        let settled = settle_entries(entries, |key| key == "BLOCKED");
+        assert_eq!(settled.len(), 1);
+        assert_eq!(settled[0].key, "FREE");
+        assert_eq!(settled[0].kind, ModifierKind::Constant);
+    }
+
+    #[test]
+    fn settle_tagged_keeps_each_tag_on_its_row() {
+        let rows = vec![
+            (row("K", "d", ModifierKind::Default), "blocked"),
+            (row("A", "a", ModifierKind::Constant), "base"),
+            (row("W", "w", ModifierKind::Default), "winner"),
+            (row("B", "b", ModifierKind::Path), "companion"),
+        ];
+        let settled = settle_tagged(rows, |key| key == "K");
+        let pairs: Vec<_> = settled.iter().map(|(e, t)| (e.key.as_str(), *t)).collect();
+        assert_eq!(pairs, [("A", "base"), ("W", "winner"), ("B", "companion")]);
+        assert_eq!(settled[1].0.kind, ModifierKind::Constant);
     }
 
     #[test]

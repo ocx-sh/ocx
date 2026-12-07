@@ -554,3 +554,20 @@ def test_inspect_resolve_chain_is_the_same_on_a_cold_and_a_warm_home(
 
     assert cold_report["resolution"]["chain"] == warm_report["resolution"]["chain"]
     assert "size" in cold_report["resolution"]["chain"][0], cold_report["resolution"]["chain"][0]
+
+
+def test_inspect_resolve_reports_a_default_env_row_with_type_default(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """A package's ``default`` env row keeps its declared type in the metadata report."""
+    var_name = f"T_{unique_repo.upper().replace('-', '_')}_LICENSE_FILE"
+    pkg = make_package(
+        ocx, unique_repo, "1.0.0", tmp_path, cascade=False,
+        env=[{"key": var_name, "type": "default", "value": "/opt/license.dat", "visibility": "public"}],
+    )
+
+    data = inspect_entry(ocx.json("package", "inspect", "--resolve", pkg.short), pkg.short)
+
+    rows = [v for v in data["metadata"]["env"] if v["key"] == var_name]
+    assert [r["type"] for r in rows] == ["default"], rows
+    assert rows[0]["value"] == "/opt/license.dat"

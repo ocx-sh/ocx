@@ -48,13 +48,14 @@ It must be non-empty and free of `=`, newline and carriage return. A separator o
 
 ## `env.<name>.type` {#project-env-type}
 
-`constant` replaces the variable's value; `path` prepends to it; `list` appends to it.
+`constant` replaces the variable's value; `path` prepends to it; `list` appends to it; `default` sets the variable only when it is unset; an empty value counts as set.
 
 - Type: `string`
 - Values:
   - `path`: Prepended to any existing value of the variable.
   - `constant`: Replaces any existing value of the variable.
   - `list`: Appended to any existing value of the variable, joined by its separator.
+  - `default`: Sets the variable only when it has no existing value.
 - See: [Environments](../explanation/environments.mdx)
 
 ## `env.<name>.value` {#project-env-value}
@@ -98,13 +99,14 @@ It must be non-empty and free of `=`, newline and carriage return. A separator o
 
 ## `group.<name>.env.<name>.type` {#project-group-env-type}
 
-`constant` replaces the variable's value; `path` prepends to it; `list` appends to it.
+`constant` replaces the variable's value; `path` prepends to it; `list` appends to it; `default` sets the variable only when it is unset; an empty value counts as set.
 
 - Type: `string`
 - Values:
   - `path`: Prepended to any existing value of the variable.
   - `constant`: Replaces any existing value of the variable.
   - `list`: Appended to any existing value of the variable, joined by its separator.
+  - `default`: Sets the variable only when it has no existing value.
 - See: [Project groups](../explanation/project-groups.mdx)
 
 ## `group.<name>.env.<name>.value` {#project-group-env-value}

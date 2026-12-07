@@ -10,10 +10,13 @@
 //! CI = "1"                                            # constant
 //! JAVA_OPTS = { type = "constant", value = "-Xmx2g" } # same, explicit
 //! PATH = { type = "path", value = "node_modules/.bin" }
+//! GOFLAGS = { type = "default", value = "-mod=vendor" }
+//! GODEBUG = { type = "list", separator = ",", value = "gctrace=1" }
 //! ```
 //!
 //! `constant` replaces, `path` prepends (a relative value resolves against the
-//! project root). Values are literal, never interpolated.
+//! project root), `list` appends, and `default` sets the variable only when the
+//! caller has not set it. Values are literal, never interpolated.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map;
@@ -134,7 +137,7 @@ impl ProjectEnv {
                 key: key.clone(),
                 value: match declared.kind {
                     // Literal text: the root anchors directories, not option strings.
-                    ModifierKind::Constant | ModifierKind::List => declared.value.clone(),
+                    ModifierKind::Constant | ModifierKind::Default | ModifierKind::List => declared.value.clone(),
                     // `join`, not an `is_absolute` check: a Windows rooted
                     // driveless `/opt/bin` must anchor to the project's drive.
                     ModifierKind::Path => project_root.join(&declared.value).to_string_lossy().into_owned(),
@@ -267,7 +270,7 @@ impl serde::Serialize for ProjectEnv {
         for (key, declared) in &self.entries {
             match declared.kind {
                 ModifierKind::Constant => map.serialize_entry(key, &declared.value)?,
-                ModifierKind::Path | ModifierKind::List => map.serialize_entry(
+                ModifierKind::Path | ModifierKind::Default | ModifierKind::List => map.serialize_entry(
                     key,
                     &TableForm {
                         kind: &declared.kind,
@@ -303,7 +306,7 @@ impl schemars::JsonSchema for ProjectEnv {
         modifier_kind.ensure_object().insert(
             "description".to_owned(),
             serde_json::Value::String(
-                "`constant` replaces the variable's value; `path` prepends to it; `list` appends to it.".to_owned(),
+                "`constant` replaces the variable's value; `path` prepends to it; `list` appends to it; `default` sets the variable only when it is unset; an empty value counts as set.".to_owned(),
             ),
         );
         let modifier_kind = modifier_kind.to_value();
@@ -474,6 +477,51 @@ mod tests {
                 "the message must name the type that admits it; got: {message}"
             );
         }
+    }
+
+    #[test]
+    fn default_table_form_parses() {
+        let table: toml::Table =
+            toml::from_str(r#"X = { type = "default", value = "rel/path" }"#).expect("fixture TOML must parse");
+        let env = ProjectEnv::from_table(DEFAULT_ENV_SCOPE, &table).expect("default table must parse");
+        let declared = env.get("X").expect("X declared");
+        assert_eq!(declared.kind, ModifierKind::Default);
+        assert_eq!(declared.separator, None);
+        let entries = env.to_entries(Path::new("/project"));
+        assert_eq!(
+            entries[0].value, "rel/path",
+            "a default value is literal, never anchored"
+        );
+    }
+
+    #[test]
+    fn separator_on_default_refused() {
+        let table: toml::Table = toml::from_str(r#"X = { type = "default", separator = ",", value = "v" }"#)
+            .expect("fixture TOML must parse");
+        let err = ProjectEnv::from_table(DEFAULT_ENV_SCOPE, &table).expect_err("separator on default must be refused");
+        assert!(matches!(
+            err,
+            ProjectErrorKind::EnvSeparatorOnNonList {
+                kind: ModifierKind::Default,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn default_serializes_back_in_the_table_form() {
+        let table: toml::Table =
+            toml::from_str(r#"X = { type = "default", value = "v" }"#).expect("fixture TOML must parse");
+        let env = ProjectEnv::from_table(DEFAULT_ENV_SCOPE, &table).expect("fixture must parse");
+        let emitted = toml::Value::try_from(&env).expect("ProjectEnv serializes");
+        let x = emitted
+            .as_table()
+            .and_then(|t| t.get("X"))
+            .and_then(toml::Value::as_table)
+            .expect("a default must be written as a table");
+        assert_eq!(x.get("type").and_then(toml::Value::as_str), Some("default"));
+        assert_eq!(x.get("value").and_then(toml::Value::as_str), Some("v"));
+        assert!(!x.contains_key("separator"));
     }
 
     /// The two separator predicates are the shared ones, folded into this

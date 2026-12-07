@@ -257,13 +257,39 @@ See [Project and group `[env]`][in-depth-project-env].
 | 1 (lowest) | Ambient inherited env | The caller's environment; minus what earlier OCX layers applied under `--isolate`, and skipped entirely under [`--clean`][cmd-run] |
 | 2 | Package-composed env | [Composition order](#composition-order) above — group-selection order, then alphabetical by binding name |
 | 3 | Patch-companion overlay | [`[patches]`][config-patches] — each companion var on the surfaces of the package it matched; applied after all package env, before stages 4-6 |
-| 4 | Project [`[env]`][config-project-env] | Constants replace; `path` entries prepend; `list` entries append |
+| 4 | Project [`[env]`][config-project-env] | Constants replace; `path` entries prepend; `list` entries append; `default` entries set only what the caller has not set |
 | 5 | Group [`[group.<name>.env]`][config-project-env] | In `-g` selection order — a group listed later wins |
-| 6 (highest) | [`--env NAME` or `--env KEY[:TYPE[:SEP]]=VALUE`][cmd-run] | Repeatable; `constant` (default) replaces, `path` prepends, `list` appends; a relative `path` value anchors to the current directory, not the project root stages 4-5 use. The bare `NAME` form carries the invoking process's own value of `NAME` in at this stage, and contributes nothing when `NAME` is unset there |
+| 6 (highest) | [`--env NAME` or `--env KEY[:TYPE[:SEP]]=VALUE`][cmd-run] | Repeatable; `constant` (default) replaces, `path` prepends, `list` appends, `default` sets only an unset variable; a relative `path` value anchors to the current directory, not the project root stages 4-5 use. The bare `NAME` form carries the invoking process's own value of `NAME` in at this stage, and contributes nothing when `NAME` is unset there |
 
 - `path` across stages: every `path` application is [idempotent with move-to-front semantics](#strict-isolation-idempotent). So a stage 4, 5 or 6 `path` entry lands ahead of a stage 2 package `path` entry for the same key
 - `list` across stages: a stage 4, 5 or 6 `list` entry lands behind a stage 2 package `list` entry for the same key, in the same append zone. See [List Variables](#composition-order-list)
 - Shadowing: a project constant that shadows a package-declared constant of the same key logs at `debug`, never `warn`
+
+### Defaults and the caller {#project-env-default}
+
+A [`default`][metadata-env-default] entry sets a variable only when it is unset in the caller's environment. The empty string counts as set.
+
+- Per variable: a `constant` from any stage wins over the caller's value, and the caller's value wins over a `default`
+- Among several defaults the last one declared wins: package, then patch companion, then project `[env]`, then `[group.<name>.env]`, then `--env`
+
+| Rows for `K` | `K` is unset | `K` is set |
+|---|---|---|
+| `default` V | V | the caller's value |
+| several `default` rows | the last declared | the caller's value |
+| `default` V and `constant` C, any order | C | C |
+| `default` V and `path` p | `p<pathsep>V` | `p<pathsep>caller` |
+| `default` V and `list` l | `V<sep>l` | `caller<sep>l` |
+
+The caller is whoever holds the environment when the composition is applied:
+
+- [`ocx exec`][cmd-run], [`ocx package exec`][cmd-package-exec]: the calling environment. With `--isolate`, that environment after OCX reverted the values it applied earlier. With `--clean`, nothing, so a default always applies.
+- [`ocx env`][cmd-env-root], [`ocx package env`][cmd-package-env], [`ocx direnv export`][cmd-direnv-export], also with `--shell` or `--ci`: the environment OCX runs in. A default that environment already satisfies is left out, so nothing is exported for that variable. A default that applies is reported and exported as a `constant` row.
+- The shell hook of an activated project: the live shell. A value the hook wrote on an earlier prompt does not block a refreshed default, so a lock change updates it. A value the user exported after activation wins and stays. Leaving the project unsets a value the hook wrote.
+- A vendored launcher: the environment at launch time.
+
+- Nested layers: any present value blocks, including one an outer OCX layer wrote. Inside an activated shell, a nested `ocx exec` or a launcher keeps the shell's value for a default, and `--isolate` is the way out
+- Re-evaluated output: a shell that already evaluated `ocx env --shell` output keeps the first value when it evaluates later output
+- `${self.env.K}`: reads the declared value of a `default` row, not the caller's value
 
 ### Where `--env` lives {#project-env-flag-surfaces}
 
@@ -316,6 +342,7 @@ See [Project and group `[env]`][in-depth-project-env].
 
 <!-- metadata -->
 [metadata-env-list]: ./metadata/env.md#env-list
+[metadata-env-default]: ./metadata/env.md#env-default
 [metadata-env-list-separator]: ./metadata/env.md#env-list-separator
 [metadata-env-interpolation]: ./metadata/env.md#env-interpolation
 [metadata-env-self-env]: ./metadata/env.md#env-interpolation-self-env

@@ -7777,6 +7777,8 @@ pub enum ModifierKind {
     Constant,
     /// Appended to any existing value of the variable, joined by its separator.
     List,
+    /// Sets the variable only when it has no existing value.
+    Default,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -7788,6 +7790,7 @@ impl ModifierKind {
             Self::Path => "path",
             Self::Constant => "constant",
             Self::List => "list",
+            Self::Default => "default",
             Self::Unknown(value) => value,
         }
     }
@@ -7798,6 +7801,7 @@ impl ModifierKind {
             "path" => Self::Path,
             "constant" => Self::Constant,
             "list" => Self::List,
+            "default" => Self::Default,
             _ => Self::Unknown(value),
         }
     }
@@ -13224,6 +13228,22 @@ pub enum Var {
         /// Append `:native` or `:posix` to pick the path style.
         value: String,
     },
+    /// A default variable supplies its value only when the caller has not set the environment
+    /// variable.
+    Default {
+        /// The environment variable name (e.g. `PATH`, `JAVA_HOME`).
+        key: String,
+        /// Visibility on the entry axis — controls which exec surface (interface vs private) sees
+        /// this entry. Defaults to `private` — publishers explicitly mark contract entries as
+        /// `public` or `interface` to expose them to consumers. `"sealed"` is rejected at parse
+        /// time.
+        visibility: VarVisibility,
+        /// The value template, used only when the variable is unset; an empty value counts as set.
+        /// `${self.installPath}`, or its alias `${installPath}`, is this package's content
+        /// directory, `${deps.NAME.installPath}` a declared dependency's, and `${self.env.KEY}` the
+        /// resolved value of a variable declared earlier in this same list.
+        value: String,
+    },
     /// A list variable is appended to any existing value of the environment variable, joined by its
     /// own separator, with earlier occurrences of the same contribution removed.
     List {
@@ -13271,6 +13291,18 @@ impl Serialize for Var {
             } => {
                 let mut object = serializer.serialize_map(None)?;
                 object.serialize_entry("type", "constant")?;
+                object.serialize_entry("key", field_0)?;
+                object.serialize_entry("visibility", field_1)?;
+                object.serialize_entry("value", field_2)?;
+                object.end()
+            }
+            Self::Default {
+                key: field_0,
+                visibility: field_1,
+                value: field_2,
+            } => {
+                let mut object = serializer.serialize_map(None)?;
+                object.serialize_entry("type", "default")?;
                 object.serialize_entry("key", field_0)?;
                 object.serialize_entry("visibility", field_1)?;
                 object.serialize_entry("value", field_2)?;
@@ -13332,6 +13364,20 @@ impl<'de> Deserialize<'de> for Var {
                     value: fields.value,
                 })
             }
+            "default" => {
+                #[derive(Deserialize)]
+                struct Fields {
+                    key: String,
+                    visibility: VarVisibility,
+                    value: String,
+                }
+                let fields = payload::<Fields, D::Error>("default", value)?;
+                Ok(Self::Default {
+                    key: fields.key,
+                    visibility: fields.visibility,
+                    value: fields.value,
+                })
+            }
             "list" => {
                 #[derive(Deserialize)]
                 struct Fields {
@@ -13368,6 +13414,15 @@ impl Unknowns for Var {
                 field(pointer, out, "value", field_3);
             }
             Self::Constant {
+                key: field_0,
+                visibility: field_1,
+                value: field_2,
+            } => {
+                field(pointer, out, "key", field_0);
+                field(pointer, out, "visibility", field_1);
+                field(pointer, out, "value", field_2);
+            }
+            Self::Default {
                 key: field_0,
                 visibility: field_1,
                 value: field_2,

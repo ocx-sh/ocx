@@ -105,7 +105,7 @@
             "type": "object",
             "properties": {
               "type": {
-                "description": "`constant` replaces the variable's value; `path` prepends to it; `list` appends to it.",
+                "description": "`constant` replaces the variable's value; `path` prepends to it; `list` appends to it; `default` sets the variable only when it is unset; an empty value counts as set.",
                 "$ref": "#/$defs/ModifierKind"
               },
               "separator": {
@@ -143,6 +143,11 @@
           "description": "Appended to any existing value of the variable, joined by its separator.",
           "type": "string",
           "const": "list"
+        },
+        {
+          "description": "Sets the variable only when it has no existing value.",
+          "type": "string",
+          "const": "default"
         }
       ]
     },

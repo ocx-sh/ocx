@@ -32,6 +32,7 @@ W7: direnv byte-stability (kept, written Phase 2)
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -39,6 +40,7 @@ from uuid import uuid4
 
 import pytest
 
+from src import shell_matrix as matrix
 from src.helpers import bash_executable, make_package, write_ocx_toml
 from src.runner import OcxRunner
 from src.shell_eval import (
@@ -794,3 +796,141 @@ def test_direnv_export_byte_stability_after_emit_lines_extraction(
         "output changed between the first and second invocation.\n"
         f"Expected:\n{baseline!r}\nGot:\n{second.stdout!r}"
     )
+
+
+# `default` modifier: the per-prompt hook settles it against the live shell. A value the hook
+# wrote on an earlier prompt must not block a refreshed default; one the user exported must.
+# Driven through bash: the settling happens in the binary, not in the shell syntax.
+
+_DEFAULT_KEY = "ACME_LICENSE_FILE"
+
+
+def _default_block(value: str) -> str:
+    return f'{_DEFAULT_KEY} = {{ type = "default", value = "{value}" }}\n'
+
+
+class _HookArena:
+    """One test's private home, project root and script directory."""
+
+    def __init__(self, root: Path, ocx: Path) -> None:
+        self.ocx = ocx
+        self.home = root / "home"
+        self.ocx_home = self.home / ".ocx"
+        self.scripts = root / "scripts"
+        self.projects = root / "projects"
+        for directory in (self.home, self.scripts, self.projects):
+            directory.mkdir(parents=True)
+        candidate = self.ocx_home / "symlinks/ocx.sh/ocx/cli/current/content/bin" / self.ocx.name
+        candidate.parent.mkdir(parents=True)
+        matrix.seed_binary(self.ocx, candidate)
+        self.bash = shutil.which("bash") or "/bin/bash"
+
+    def env(self) -> dict[str, str]:
+        return matrix.clean_env(self.home, self.bash, ocx_home=self.ocx_home)
+
+    def project(self, name: str, value: str) -> Path:
+        """Write (or rewrite) a project whose `[env]` declares the default, then lock it."""
+        directory = self.projects / name
+        matrix.write_project(directory, _default_block(value))
+        done = matrix.run_lock(self.ocx, directory, self.env())
+        assert done.returncode == 0, f"ocx lock must succeed for the fixture; stderr:\n{done.stderr}"
+        return directory
+
+    def session(self, fragments: list[str]) -> dict[str, str]:
+        body = "\n".join([matrix.header("bash", self.ocx), *fragments])
+        done = matrix.run_script(
+            "bash", self.bash, body, cwd=self.projects, env=self.env(), script_dir=self.scripts
+        )
+        assert done.returncode == 0, f"session must exit 0\nstdout:\n{done.stdout}\nstderr:\n{done.stderr}"
+        return matrix.probes(done.stdout)
+
+
+@pytest.fixture
+def hook_arena(tmp_path: Path, ocx_binary: Path) -> _HookArena:
+    if sys.platform == "win32":
+        pytest.skip("the hook cases drive bash, which needs a POSIX host")
+    return _HookArena(tmp_path, ocx_binary)
+
+
+def test_default_declaration_change_refreshes(hook_arena: _HookArena) -> None:
+    """A default the hook wrote follows the project when `ocx.toml` is rewritten with a new value."""
+    project = hook_arena.project("alpha", "v1")
+    first = [matrix.cd_to("bash", project), matrix.prompt("bash"), matrix.probe("bash", "first", _DEFAULT_KEY)]
+    # Rewrite the declaration under the running session, then run the next prompt.
+    bump = (
+        f"printf '[env]\\n{_DEFAULT_KEY} = {{ type = \"default\", value = \"v2\" }}\\n' > "
+        f"{matrix.quote('bash', str(project / 'ocx.toml'))}"
+    )
+    seen = hook_arena.session(
+        [*first, bump, matrix.prompt("bash"), matrix.probe("bash", "second", _DEFAULT_KEY)]
+    )
+    assert seen["first"] == "v1"
+    assert seen["second"] == "v2", "the hook's own earlier value must not block the refreshed default"
+
+
+def test_user_export_wins(hook_arena: _HookArena) -> None:
+    """A value the user exports after activation survives every later prompt, and the leave."""
+    project = hook_arena.project("alpha", "v1")
+    outside = hook_arena.projects / "outside"
+    outside.mkdir()
+    bump = (
+        f"printf '[env]\\n{_DEFAULT_KEY} = {{ type = \"default\", value = \"v2\" }}\\n' > "
+        f"{matrix.quote('bash', str(project / 'ocx.toml'))}"
+    )
+    seen = hook_arena.session(
+        [
+            matrix.cd_to("bash", project),
+            matrix.prompt("bash"),
+            matrix.set_var("bash", _DEFAULT_KEY, "mine"),
+            matrix.prompt("bash"),
+            matrix.probe("bash", "after_prompt", _DEFAULT_KEY),
+            bump,
+            matrix.prompt("bash"),
+            matrix.probe("bash", "after_bump", _DEFAULT_KEY),
+            matrix.cd_to("bash", outside),
+            matrix.prompt("bash"),
+            matrix.probe("bash", "after_leave", _DEFAULT_KEY),
+        ]
+    )
+    assert seen["after_prompt"] == "mine"
+    assert seen["after_bump"] == "mine", "a later declaration change must not overwrite the user's value"
+    assert seen["after_leave"] == "mine", "the retired record neither restores nor unsets the user's value"
+
+
+def test_value_set_before_first_prompt_survives(hook_arena: _HookArena) -> None:
+    """A value exported before the hook ever ran blocks the default, inside the project and after the leave."""
+    project = hook_arena.project("alpha", "v1")
+    outside = hook_arena.projects / "outside"
+    outside.mkdir()
+    seen = hook_arena.session(
+        [
+            matrix.set_var("bash", _DEFAULT_KEY, "pre"),
+            matrix.cd_to("bash", project),
+            matrix.prompt("bash"),
+            matrix.probe("bash", "inside", _DEFAULT_KEY),
+            matrix.cd_to("bash", outside),
+            matrix.prompt("bash"),
+            matrix.probe("bash", "outside", _DEFAULT_KEY),
+        ]
+    )
+    assert seen["inside"] == "pre", "the first prompt must not overwrite a value the user already held"
+    assert seen["outside"] == "pre", "the leave must not unset a value the hook never wrote"
+
+
+def test_leave_unsets(hook_arena: _HookArena) -> None:
+    """Leaving the project unsets the variable while it still holds the value the hook wrote."""
+    project = hook_arena.project("alpha", "v1")
+    outside = hook_arena.projects / "outside"
+    outside.mkdir()
+    seen = hook_arena.session(
+        [
+            matrix.cd_to("bash", project),
+            matrix.prompt("bash"),
+            matrix.probe("bash", "inside", _DEFAULT_KEY),
+            matrix.cd_to("bash", outside),
+            matrix.prompt("bash"),
+            matrix.probe("bash", "outside", _DEFAULT_KEY),
+        ]
+    )
+    assert seen["inside"] == "v1"
+    assert seen["outside"] == matrix.ABSENT

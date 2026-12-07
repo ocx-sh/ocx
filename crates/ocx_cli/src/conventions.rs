@@ -217,7 +217,7 @@ fn emit_line(shell: Shell, entry: &Entry) -> Result<String, String> {
 
     let line = match entry.kind {
         ModifierKind::Path => shell.export_path(&entry.key, &entry.value),
-        ModifierKind::Constant => shell.export_constant(&entry.key, &entry.value),
+        ModifierKind::Constant | ModifierKind::Default => shell.export_constant(&entry.key, &entry.value),
         // A `None` surviving compose-time reconciliation means nothing established a separator for this key.
         ModifierKind::List => shell.export_list(
             &entry.key,
@@ -491,6 +491,22 @@ pub const fn not_eval_safe_advisory(is_json: bool, stdout_is_terminal: bool) -> 
     Some("default output is not eval-safe; use --shell=bash to activate")
 }
 
+/// Settles `default` rows with each row's label (looked up by its pre-settle index) travelling along.
+fn settle_labelled<T>(
+    entries: Vec<Entry>,
+    label_for: impl Fn(usize) -> Option<T>,
+    caller_has: impl Fn(&str) -> bool,
+) -> (Vec<Entry>, Vec<Option<T>>) {
+    let tagged = entries
+        .into_iter()
+        .enumerate()
+        .map(|(i, entry)| (entry, label_for(i)))
+        .collect();
+    ocx_package::metadata::env::apply::settle_tagged(tagged, caller_has)
+        .into_iter()
+        .unzip()
+}
+
 /// Emits the composed environment the way `ocx env` and `ocx package env` end: `--ci` export, `--shell` lines, else the report.
 ///
 /// `patch_start` and `provenance` label companion-overlay entries (the middle region), shown only under `show_patches`.
@@ -507,6 +523,16 @@ pub fn emit_env(
     export_file: Option<std::path::PathBuf>,
     show_patches: bool,
 ) -> anyhow::Result<()> {
+    // A default the caller's env already answers must not reach any output form.
+    let process_env = ocx_config::env::Env::new();
+    // The bound-checked accessor keeps an override from being labelled a companion's.
+    let overlay = ocx_package_manager::PatchOverlay::new(patch_start, &provenance);
+    let (entries, labels) = settle_labelled(
+        entries,
+        |i| overlay.provenance_for(i),
+        |key| process_env.get(key).is_some(),
+    );
+
     // `--ci` wins over `--shell`; an explicit `--ci=github` outside GitHub Actions fails here.
     if let Some(provider) = ci {
         return export_ci(provider, export_file, &entries);
@@ -516,18 +542,16 @@ pub fn emit_env(
         return Ok(());
     }
 
-    // The bound-checked accessor keeps an override from being labelled a companion's.
-    let overlay = ocx_package_manager::PatchOverlay::new(patch_start, &provenance);
     let all_entries: Vec<ocx_package::report::EnvEntry> = entries
         .into_iter()
-        .enumerate()
-        .map(|(i, e)| {
-            let source = show_patches.then(|| overlay.provenance_for(i)).flatten().map(|prov| {
-                ocx_package::report::EntrySource::Patch {
+        .zip(labels)
+        .map(|(e, prov)| {
+            let source = prov
+                .filter(|_| show_patches)
+                .map(|prov| ocx_package::report::EntrySource::Patch {
                     rule: prov.rule_match.clone(),
                     companion: prov.companion.to_string(),
-                }
-            });
+                });
             ocx_package::report::EnvEntry {
                 key: e.key,
                 value: e.value,
@@ -596,6 +620,57 @@ mod tests {
     use ocx_project::lazy::LazyMode;
     use ocx_shell::ci::CiFlavor;
     use ocx_shell::shell::Shell;
+
+    // ── Settling keeps labels on their rows ──────────────────────────────────
+
+    fn env_row(key: &str, kind: ModifierKind) -> Entry {
+        Entry {
+            key: key.to_string(),
+            value: format!("{key}-value"),
+            kind,
+            separator: None,
+            package: None,
+        }
+    }
+
+    #[test]
+    fn a_blocked_default_does_not_shift_labels_onto_the_wrong_row() {
+        let entries = vec![
+            env_row("K", ModifierKind::Default),
+            env_row("A", ModifierKind::Constant),
+            env_row("B", ModifierKind::Path),
+        ];
+        let label = |i: usize| (i == 2).then_some("P");
+        let (settled, labels) = super::settle_labelled(entries, label, |key| key == "K");
+        let keys: Vec<_> = settled.iter().map(|e| e.key.as_str()).collect();
+        assert_eq!(keys, ["A", "B"]);
+        assert_eq!(labels, [None, Some("P")]);
+    }
+
+    #[test]
+    fn a_winning_default_keeps_its_own_label_after_it_moves() {
+        let entries = vec![
+            env_row("A", ModifierKind::Constant),
+            env_row("W", ModifierKind::Default),
+            env_row("W", ModifierKind::Path),
+        ];
+        let label = |i: usize| match i {
+            1 => Some("default"),
+            2 => Some("path"),
+            _ => None,
+        };
+        let (settled, labels) = super::settle_labelled(entries, label, |_| false);
+        let rows: Vec<_> = settled.iter().map(|e| (e.key.as_str(), e.kind)).collect();
+        assert_eq!(
+            rows,
+            [
+                ("A", ModifierKind::Constant),
+                ("W", ModifierKind::Constant),
+                ("W", ModifierKind::Path)
+            ]
+        );
+        assert_eq!(labels, [None, Some("default"), Some("path")]);
+    }
 
     // ── The "not eval-safe" advisory fires only where the footgun is ─────────
 

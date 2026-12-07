@@ -16,8 +16,10 @@ use ocx_config::exec_state::{
 mod assemble;
 use ocx_env::Propagation;
 use ocx_package::launch::LaunchIdentities;
+use ocx_package::metadata::env::apply::settle_tagged;
 use ocx_package::metadata::env::entry::Entry;
 use ocx_package::metadata::env::list::DEFAULT_SEPARATOR;
+use ocx_package::metadata::env::modifier::ModifierKind;
 
 /// How a spawn treats the calling environment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,8 +177,44 @@ impl std::fmt::Display for ProjectionWarning {
 /// What is composed never depends on `inherited`'s scopes: an explicit exec composes everything it was
 /// asked for, whatever an outer frame already loaded. The inherited state decides only what Isolate reverts.
 pub fn compose(inherited: &Inherited, spawn: &Spawn<'_>) -> Projected {
+    let rows = spawn
+        .composed
+        .iter()
+        .map(|value| (value, RowOrigin::Composed))
+        .chain(spawn.invocation.iter().map(|value| (value, RowOrigin::Invocation)));
+    compose_rows(inherited, spawn, start_env(inherited, spawn.mode), rows)
+}
+
+/// Which input list a row was declared in; decides the record owner, whatever position settling gave the row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RowOrigin {
+    Composed,
+    Invocation,
+}
+
+/// [`compose`] over rows already in application order and a start environment built by the caller.
+///
+/// `spawn.composed` and `spawn.invocation` are not read: `rows` replace them.
+fn compose_rows<'a>(
+    inherited: &Inherited,
+    spawn: &Spawn<'_>,
+    (mut env, warnings): (Env, Vec<ProjectionWarning>),
+    rows: impl IntoIterator<Item = (&'a ComposedValue, RowOrigin)>,
+) -> Projected {
+    let records = apply_composition(&mut env, spawn, rows);
+    set_binary_pin(&mut env, spawn.binary_pin);
+
+    let state = assemble::state(inherited, spawn, records);
+    Projected { env, state, warnings }
+}
+
+/// The environment a spawn composes on top of, and what building it warned about.
+///
+/// Layer starts from the process environment, Isolate from it with the inherited records reverted, Clean
+/// from the clean baseline. Never forwarded variables are already removed.
+fn start_env(inherited: &Inherited, mode: ExecMode) -> (Env, Vec<ProjectionWarning>) {
     let mut warnings = Vec::new();
-    let mut env = match spawn.mode {
+    let mut env = match mode {
         ExecMode::Clean => {
             let mut env = Env::clean();
             if cfg!(windows) {
@@ -197,20 +235,15 @@ pub fn compose(inherited: &Inherited, spawn: &Spawn<'_>) -> Projected {
             reason: *reason,
         });
     }
-    if spawn.mode == ExecMode::Isolate {
+    if mode == ExecMode::Isolate {
         match inherited {
             Inherited::Readable(state) => warnings.extend(isolate(&mut env, state)),
             Inherited::Unreadable { .. } => warnings.push(ProjectionWarning::CannotIsolate),
             Inherited::Absent => {}
         }
     }
-
     remove_unforwarded(&mut env);
-    let records = apply_composition(&mut env, spawn);
-    set_binary_pin(&mut env, spawn.binary_pin);
-
-    let state = assemble::state(inherited, spawn, records);
-    Projected { env, state, warnings }
+    (env, warnings)
 }
 
 /// Reverts every recorded value of `state`, newest first, and reports what could not be undone.
@@ -269,11 +302,15 @@ fn set_binary_pin(env: &mut Env, pin: Option<&Path>) {
     }
 }
 
-/// Applies the composed and invocation values to `env` in order; returns what to record.
+/// Applies `rows` to `env` in order; returns what to record, each record owned by its row's origin.
 ///
 /// Priors and `pre_existing` are read from the environment as it was before any composition, so a record
 /// describes what it replaced and not what an earlier value of the same spawn left behind.
-fn apply_composition(env: &mut Env, spawn: &Spawn<'_>) -> Vec<AppliedValue> {
+fn apply_composition<'a>(
+    env: &mut Env,
+    spawn: &Spawn<'_>,
+    rows: impl IntoIterator<Item = (&'a ComposedValue, RowOrigin)>,
+) -> Vec<AppliedValue> {
     let start = env.clone();
     let invocation_owner = match &spawn.composed_owner {
         Owner::Session { scope, .. } => Owner::Session {
@@ -283,12 +320,11 @@ fn apply_composition(env: &mut Env, spawn: &Spawn<'_>) -> Vec<AppliedValue> {
         Owner::Inherited => Owner::Inherited,
     };
     let mut applied: Vec<AppliedValue> = Vec::new();
-    let values = spawn
-        .composed
-        .iter()
-        .map(|value| (value, &spawn.composed_owner))
-        .chain(spawn.invocation.iter().map(|value| (value, &invocation_owner)));
-    for (value, owner) in values {
+    for (value, origin) in rows {
+        let owner = match origin {
+            RowOrigin::Composed => &spawn.composed_owner,
+            RowOrigin::Invocation => &invocation_owner,
+        };
         apply_value(env, value);
         if let Some(record) = record_of(&start, value, owner) {
             fold_into(&mut applied, record);
@@ -438,11 +474,15 @@ fn fold_into(applied: &mut Vec<AppliedValue>, record: AppliedValue) {
 /// none under Clean, so the rung the encoder reports is sticky exactly where the mode table says. A rung
 /// beyond what the state already carried is the spawn's own and is reported once.
 pub fn project(inherited: &Inherited, spawn: &Spawn<'_>) -> ChildEnvironment {
+    encode_projected(compose(inherited, spawn))
+}
+
+fn encode_projected(projected: Projected) -> ChildEnvironment {
     let Projected {
         mut env,
         state,
         mut warnings,
-    } = compose(inherited, spawn);
+    } = projected;
     let encoded = encode(&state);
     match encoded.value {
         Some(value) => env.set(ocx_env::__OCX_ENV_STATE.name, value),
@@ -476,9 +516,27 @@ pub struct ChildEnvInputs<'a> {
 ///
 /// A spawn site runs the child with `env_clear().envs(child.env)`.
 pub fn apply_child_env(inherited: &Inherited, inputs: &ChildEnvInputs<'_>) -> ChildEnvironment {
-    let composed: Vec<ComposedValue> = inputs.composed.iter().map(ComposedValue::from).collect();
-    let invocation: Vec<ComposedValue> = inputs.invocation.iter().map(ComposedValue::from).collect();
-    let replay_env: Vec<ComposedValue> = inputs.replay_env.iter().map(ComposedValue::from).collect();
+    let any_default = inputs
+        .composed
+        .iter()
+        .chain(inputs.invocation)
+        .any(|entry| entry.kind == ModifierKind::Default);
+    // A settled list is applied from `rows`, so the spawn's own lists stay empty on that path.
+    let (composed, invocation): (Vec<ComposedValue>, Vec<ComposedValue>) = if any_default {
+        (Vec::new(), Vec::new())
+    } else {
+        (
+            inputs.composed.iter().map(composed_value).collect(),
+            inputs.invocation.iter().map(composed_value).collect(),
+        )
+    };
+    // The child env already holds the outer result; a replayed default would beat a package constant at re-entry.
+    let replay_env: Vec<ComposedValue> = inputs
+        .replay_env
+        .iter()
+        .filter(|entry| entry.kind != ModifierKind::Default)
+        .map(ComposedValue::from)
+        .collect();
     let launch_identities = launch_identities_of(inputs.identities);
     let spawn = Spawn {
         mode: inputs.mode,
@@ -492,7 +550,43 @@ pub fn apply_child_env(inherited: &Inherited, inputs: &ChildEnvInputs<'_>) -> Ch
         launch_identities: &launch_identities,
         selection: inputs.selection.clone(),
     };
-    project(inherited, &spawn)
+    if !any_default {
+        return project(inherited, &spawn);
+    }
+
+    // One start environment serves both the settle and the compose.
+    let (start, warnings) = start_env(inherited, inputs.mode);
+    let tagged = inputs
+        .composed
+        .iter()
+        .map(|entry| (entry.clone(), RowOrigin::Composed))
+        .chain(
+            inputs
+                .invocation
+                .iter()
+                .map(|entry| (entry.clone(), RowOrigin::Invocation)),
+        )
+        .collect();
+    let settled = settle_tagged(tagged, |key| start.get(key).is_some());
+    let rows: Vec<(ComposedValue, RowOrigin)> = settled
+        .iter()
+        .map(|(entry, origin)| (composed_value(entry), *origin))
+        .collect();
+    let projected = compose_rows(
+        inherited,
+        &spawn,
+        (start, warnings),
+        rows.iter().map(|(value, origin)| (value, *origin)),
+    );
+    encode_projected(projected)
+}
+
+fn composed_value(entry: &Entry) -> ComposedValue {
+    debug_assert!(
+        entry.kind != ModifierKind::Default,
+        "a default row is settled before it becomes a value"
+    );
+    ComposedValue::from(entry)
 }
 
 /// The identities a spawn composed, as the projection takes them; none when the site composes none.
