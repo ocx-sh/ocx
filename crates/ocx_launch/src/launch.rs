@@ -785,7 +785,7 @@ impl DirectRecord {
 }
 
 /// Whether two environment keys name the same variable under `fold`.
-fn key_eq(left: &str, right: &str, fold: KeyFold) -> bool {
+pub(crate) fn key_eq(left: &str, right: &str, fold: KeyFold) -> bool {
     match fold {
         KeyFold::Exact => left == right,
         KeyFold::AsciiCaseInsensitive => left.eq_ignore_ascii_case(right),

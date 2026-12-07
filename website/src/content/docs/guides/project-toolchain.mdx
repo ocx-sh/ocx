@@ -305,6 +305,7 @@ Each entry is either a bare string or a table with an explicit `type`. A bare st
 | `constant` (implicit for the bare string) | Replaces any earlier value for the key |
 | `path` | Prepends to the key (typically `PATH`). A relative `value` resolves against the project root, and an absolute one passes through unchanged |
 | `list` | Appends to the key, joined by `separator`, removing any earlier occurrence of the same contribution first |
+| `default` | Sets the key only when it is unset in the caller's environment. An empty value counts as set. See [Defaults and the caller][env-composition-default] |
 
 ```toml title="ocx.toml"
 [env]
@@ -316,7 +317,9 @@ PATH = { type = "path", value = "node_modules/.bin" }
 
 A relative `path` value resolves against the **project root**, the directory holding `ocx.toml`, and not the shell's current directory. `ocx exec` finds `node_modules/.bin` the same way from the repo root or a subdirectory.
 
-`separator` is valid only alongside `list`. A `separator` next to `constant` or `path` is rejected (exit 78). When given, it must be non-empty and must not contain `=`, a newline or a carriage return. The error names the field and not a byte offset.
+`separator` is valid only alongside `list`. A `separator` next to `constant`, `path` or `default` is rejected (exit 78). When given, it must be non-empty and must not contain `=`, a newline or a carriage return. The error names the field and not a byte offset.
+
+A `default` yields to any value already present, including one an outer `ocx` layer wrote. Inside an activated shell, a nested `ocx exec` therefore keeps the shell's value. `--isolate` starts from the environment without OCX's earlier values. See [Defaults and the caller][env-composition-default].
 
 Omit `separator` to inherit whatever separator another contributor to the same key already declared. That contributor can be a package's own `list` entry, another group's, or [`--env`][cmd-run]. A single space applies only when nothing established one. The per-key agreement rule is in [Environment composition][env-composition-list].
 
@@ -337,7 +340,7 @@ Without that rejection, a checked-in `ocx.toml` could set `OCX_DEFAULT_REGISTRY`
 
 ### One-off override \{#project-env-flag\}
 
-For an override that should not go in the committed file, `--env KEY[:TYPE[:SEP]]=VALUE` wins over everything else. `TYPE` is `constant` (the default), `path` or `list`, the same three kinds `[env]` supports. So `--env PATH:path=node_modules/.bin` prepends instead of replacing.
+For an override that should not go in the committed file, `--env KEY[:TYPE[:SEP]]=VALUE` wins over everything else. `TYPE` is `constant`, `path`, `list` or `default`, the same four kinds `[env]` supports. `constant` is the type used when `TYPE` is omitted. So `--env PATH:path=node_modules/.bin` prepends instead of replacing.
 
 A relative `path` value in the flag resolves against the **current directory**. A checked-in file must mean the same thing from any subdirectory. A flag is composed by whatever script invokes `ocx`, and the current directory is the one base that script can compute.
 
@@ -457,6 +460,7 @@ The strict-POSIX shells (`ash`, `dash`, `ksh`) and Windows Batch have no append-
 [env-ocx-toolchain_dir]: ../reference/environment.md#ocx-toolchain_dir
 [in-depth-configuration-managed-publish]: ../explanation/managed-configuration.md#managed-publish
 [env-composition-list]: ../reference/env-composition.md#composition-order-list
+[env-composition-default]: ../reference/env-composition.md#project-env-default
 [storage-toolchain]: ../explanation/toolchain-tree.mdx#toolchain
 [patches-guide]: ./patch-packages.mdx
 [patches-no-patches]: ./patch-packages.mdx#patches-no-patches

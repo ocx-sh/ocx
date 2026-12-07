@@ -111,10 +111,11 @@ A template fault anywhere in a package's `env` can fail the whole composition, b
 
 ## Last-Wins Scalar Semantics \{#last-wins\}
 
-Three composition types:
+Four composition types:
 
 - **`path` entries** (e.g. `PATH`, `LD_LIBRARY_PATH`) — **prepended**. Each dep's `bin/` directory is inserted before the existing value. Because root contributions come after TC entries, the root's `bin/` wins lookup over any transitive dep's `bin/`.
 - **`constant` entries** (e.g. `JAVA_HOME`) — **last-writer-wins**. The last package in topological order that sets a constant variable determines the final value. Root is always last for its own env-var declarations. When two unrelated TC entries both set the same constant, the later one wins silently (see [conflicting scalars][ug-conflicts]).
+- **[`default`][env-composition-default] entries** (e.g. `ACME_LICENSE_FILE`) **set only when unset**. The variable takes the value only when the caller holds none, and an empty value counts as set. A `constant` for the same key wins over it. See [Defaults and the caller][env-composition-default].
 - **[`list`][metadata-env-list] entries** (e.g. `JDK_JAVA_OPTIONS`, `GODEBUG`) — **appended**, joined by the key's agreed separator, with any earlier occurrence of the same contribution removed first. The iteration order is the same as for `path` (TC entries first, root's own declarations last). The fold direction is the opposite: a dep's contribution lands *after* the existing value instead of before it. The root's own `list` declarations, applied last, therefore end up at the very end rather than the very front. Most option-list variables resolve duplicate options last-wins, so the root's flags take effect over a dependency's ([Appending Option Lists][authoring-env-surface-lists] documents the exceptions).
 
 ### Rendering list variables \{#last-wins-lists\}
@@ -365,6 +366,7 @@ Example: a package that sets `JAVA_HOME` with default (`private`) visibility wil
 
 [entry-points]: ./entry-points.mdx
 [env-composition-self-referencing]: #self-referencing
+[env-composition-default]: ../reference/env-composition.md#project-env-default
 [authoring-env-surface-lists]: ../publishing/env-surface.mdx#lists
 [env-ocx-env-state]: ../reference/environment.md#ocx-env-state
 [ug-conflicts]: ../guides/run-with-dependencies.mdx#conflict-warnings

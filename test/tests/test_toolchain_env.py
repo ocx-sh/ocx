@@ -2331,3 +2331,169 @@ def test_bash_project_toolchain_path_round_trip(ocx: OcxRunner, tmp_path: Path) 
     assert probes.get("stable") == "yes", f"a second prompt inside the project must not change PATH\n{detail}"
     assert probes.get("out") == "no", f"leaving the project must remove its tool directory from PATH\n{detail}"
     assert probes.get("same") == "yes", f"leaving must restore PATH to the pre-entry value, order included\n{detail}"
+
+
+@pytest.mark.parametrize("surface", ["plain", "json", "shell", "ci"])
+def test_default_respects_caller(ocx: OcxRunner, tmp_path: Path, unique_repo: str, surface: str) -> None:
+    """A ``default`` env row sets its variable only when the caller has not: with the
+    variable unset the output carries the package value as a ``constant``; with it set
+    (even empty) no row or export line for the key appears on any output form."""
+    var_name = f"T_{unique_repo.upper().replace('-', '_')}_LICENSE_FILE"
+    make_package(
+        ocx, unique_repo, "1.0.0", tmp_path, cascade=False,
+        env=[{"key": var_name, "type": "default", "value": "/opt/license.dat", "visibility": "public"}],
+    )
+    fq = f"{ocx.registry}/{unique_repo}:1.0.0"
+    project = tmp_path / "proj_default"
+    project.mkdir()
+    write_ocx_toml(project, f'[tools]\ntool = "{fq}"\n')
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
+
+    github_path = tmp_path / "default_github_path"
+    github_env = tmp_path / "default_github_env"
+
+    def run(caller_value: str | None) -> tuple[subprocess.CompletedProcess[str], str]:
+        github_path.write_text("")
+        github_env.write_text("")
+        env_extra = {"GITHUB_ACTIONS": "true", "GITHUB_PATH": str(github_path), "GITHUB_ENV": str(github_env)}
+        if caller_value is not None:
+            env_extra[var_name] = caller_value
+        args = {
+            "plain": ["env"],
+            "json": ["--format", "json", "env"],
+            "shell": ["env", "--shell=bash"],
+            "ci": ["env", "--ci=github"],
+        }[surface]
+        result = run_in(ocx, project, *args, env_extra=env_extra)
+        assert result.returncode == EXIT_SUCCESS, result.stderr
+        output = github_env.read_text() if surface == "ci" else result.stdout
+        return result, output
+
+    _, unset_output = run(None)
+    assert var_name in unset_output, f"the default must apply when the caller has no value:\n{unset_output}"
+    assert "/opt/license.dat" in unset_output, f"the declared value must be carried:\n{unset_output}"
+    if surface == "shell":
+        exports = [ln for ln in unset_output.splitlines() if ln.startswith(f"export {var_name}=")]
+        assert len(exports) == 1 and "/opt/license.dat" in exports[0], unset_output
+    if surface == "json":
+        rows = [e for e in json.loads(unset_output)["items"] if e["key"] == var_name]
+        assert [e["kind"] for e in rows] == ["constant"], rows
+        assert rows[0]["value"] == "/opt/license.dat"
+
+    for caller_value in ("caller", ""):
+        _, set_output = run(caller_value)
+        assert var_name not in set_output, (
+            f"a caller-set variable (value {caller_value!r}) must block the default:\n{set_output}"
+        )
+
+
+def test_default_precedence_project_over_package_and_constant_over_both(
+    ocx: OcxRunner, tmp_path: Path, unique_repo: str
+) -> None:
+    """Per key: a package ``constant`` beats every default, and a project ``[env]``
+    default (declared after the package) beats the package's default."""
+    prefix = f"T_{unique_repo.upper().replace('-', '_')}"
+    contested, pinned = f"{prefix}_CONTESTED", f"{prefix}_PINNED"
+    make_package(
+        ocx, unique_repo, "1.0.0", tmp_path, cascade=False,
+        env=[
+            {"key": contested, "type": "default", "value": "package", "visibility": "public"},
+            {"key": pinned, "type": "constant", "value": "constant", "visibility": "public"},
+        ],
+    )
+    fq = f"{ocx.registry}/{unique_repo}:1.0.0"
+    project = tmp_path / "proj_default_precedence"
+    project.mkdir()
+    write_ocx_toml(
+        project,
+        f'[tools]\ntool = "{fq}"\n\n[env]\n'
+        f'{contested} = {{ type = "default", value = "project" }}\n'
+        f'{pinned} = {{ type = "default", value = "project" }}\n',
+    )
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
+
+    result = run_in(ocx, project, "--format", "json", "env")
+    assert result.returncode == EXIT_SUCCESS, result.stderr
+    rows = json.loads(result.stdout)["items"]
+    values = {key: [e["value"] for e in rows if e["key"] == key] for key in (contested, pinned)}
+    assert values[contested] == ["project"], rows
+    assert values[pinned] == ["constant"], rows
+
+
+def test_env_flag_default_with_a_separator_exits_usage(ocx: OcxRunner, tmp_path: Path) -> None:
+    """``--env K:default:,=v`` is refused: a default takes no separator."""
+    project, _ = _make_project(ocx, tmp_path, "default_sep_flag")
+    result = run_in(ocx, project, "env", "--env", "K:default:,=v")
+    assert result.returncode == EXIT_USAGE, f"rc={result.returncode}\nstderr:\n{result.stderr}"
+
+
+def test_project_env_default_with_a_separator_exits_config(ocx: OcxRunner, tmp_path: Path) -> None:
+    """An ``ocx.toml`` ``[env]`` default carrying a ``separator`` is a config fault (78)."""
+    project = tmp_path / "proj_default_sep_toml"
+    project.mkdir()
+    write_ocx_toml(project, '[env]\nK = { type = "default", value = "v", separator = "," }\n')
+    result = run_in(ocx, project, "env")
+    assert result.returncode == 78, f"rc={result.returncode}\nstderr:\n{result.stderr}"
+
+
+def test_group_env_default_applies_when_the_group_is_selected(
+    ocx: OcxRunner, tmp_path: Path, unique_repo: str
+) -> None:
+    """A ``default`` in ``[group.<name>.env]`` applies when that group is selected and
+    the caller has no value; a caller value blocks it."""
+    var_name = f"T_{unique_repo.upper().replace('-', '_')}_GROUP_DEFAULT"
+    make_package(ocx, unique_repo, "1.0.0", tmp_path, cascade=False, bins=["tool"])
+    project = tmp_path / "proj_group_default"
+    project.mkdir()
+    write_ocx_toml(
+        project,
+        f'[tools]\n\n[group.ci.tools]\ntool = "{ocx.registry}/{unique_repo}:1.0.0"\n\n'
+        f'[group.ci.env]\n{var_name} = {{ type = "default", value = "grp" }}\n',
+    )
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull", "-g", "ci").returncode == EXIT_SUCCESS
+
+    unset = run_in(ocx, project, "--format", "json", "env", "-g", "ci")
+    assert unset.returncode == EXIT_SUCCESS, unset.stderr
+    rows = [e for e in json.loads(unset.stdout)["items"] if e["key"] == var_name]
+    assert [e["value"] for e in rows] == ["grp"], rows
+
+    blocked = run_in(ocx, project, "--format", "json", "env", "-g", "ci", env_extra={var_name: "caller"})
+    assert blocked.returncode == EXIT_SUCCESS, blocked.stderr
+    assert var_name not in blocked.stdout, blocked.stdout
+
+
+def test_default_project_constant_beats_package_default_and_later_package_default_wins(
+    ocx: OcxRunner, tmp_path: Path, unique_repo: str
+) -> None:
+    """A project ``constant`` beats a package ``default``; of two packages that each
+    declare a ``default`` for one key, the later-declared package wins."""
+    prefix = f"T_{unique_repo.upper().replace('-', '_')}"
+    pinned, shared = f"{prefix}_PINNED", f"{prefix}_SHARED"
+    repo_a, repo_b = f"{unique_repo}_a", f"{unique_repo}_b"
+    for repo, tag in ((repo_a, "first"), (repo_b, "second")):
+        make_package(
+            ocx, repo, "1.0.0", tmp_path, cascade=False,
+            env=[
+                {"key": pinned, "type": "default", "value": tag, "visibility": "public"},
+                {"key": shared, "type": "default", "value": tag, "visibility": "public"},
+            ],
+        )
+    project = tmp_path / "proj_default_two_packages"
+    project.mkdir()
+    write_ocx_toml(
+        project,
+        f'[tools]\na = "{ocx.registry}/{repo_a}:1.0.0"\nb = "{ocx.registry}/{repo_b}:1.0.0"\n\n'
+        f'[env]\n{pinned} = "project"\n',
+    )
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
+
+    result = run_in(ocx, project, "--format", "json", "env")
+    assert result.returncode == EXIT_SUCCESS, result.stderr
+    rows = json.loads(result.stdout)["items"]
+    values = {key: [e["value"] for e in rows if e["key"] == key] for key in (pinned, shared)}
+    assert values[pinned] == ["project"], rows
+    assert values[shared] == ["second"], rows

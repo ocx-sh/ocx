@@ -473,3 +473,36 @@ def test_env_flag_list_value_edged_by_the_inherited_separator_exits_data_error(
     )
     expected = 'env var \'GODEBUG\' has a list value starting or ending with its separator ",": ",edge"'
     assert expected in result.stderr, result.stderr
+
+
+def test_default_then_list(ocx: OcxRunner, unique_repo: str, tmp_path: Path) -> None:
+    """A `default` V and a `list` l on one key yield `V<sep>l` when the caller has no
+    value and `caller<sep>l` when it has one, as `--ci=github` folds them into `$GITHUB_ENV`."""
+    key = f"T_{unique_repo.upper().replace('-', '_')}_OPTS"
+    pkg = make_package(
+        ocx, unique_repo, "1.0.0", tmp_path,
+        env=[
+            {"key": key, "type": "default", "value": "base", "visibility": "public"},
+            _list_entry(key, "extra", ","),
+        ],
+    )
+
+    def exported(caller: str | None) -> list[str]:
+        github_path = tmp_path / "github_path"
+        github_env = tmp_path / "github_env"
+        github_path.write_text("")
+        github_env.write_text("")
+        env = dict(ocx.env)
+        env.pop(key, None)
+        env.update({"GITHUB_ACTIONS": "true", "GITHUB_PATH": str(github_path), "GITHUB_ENV": str(github_env)})
+        if caller is not None:
+            env[key] = caller
+        result = subprocess.run(
+            [str(ocx.binary), "package", "env", pkg.short, "--ci=github"],
+            capture_output=True, text=True, env=env, check=False,
+        )
+        assert result.returncode == EXIT_SUCCESS, result.stderr
+        return [ln for ln in github_env.read_text().splitlines() if ln.startswith(f"{key}=")]
+
+    assert exported(None) == [f"{key}=base,extra"]
+    assert exported("caller") == [f"{key}=caller,extra"]

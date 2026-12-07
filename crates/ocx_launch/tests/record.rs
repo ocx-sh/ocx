@@ -70,6 +70,16 @@ fn list_row_keeps_its_separator_in_the_wire_order() {
 }
 
 #[test]
+fn default_row_decodes_validates_and_round_trips() {
+    let example = cmake_example().replace(
+        r#"{"key":"CMAKE_ROOT","kind":"constant","#,
+        r#"{"key":"CMAKE_ROOT","kind":"default","#,
+    );
+    assert!(example.contains(r#""kind":"default""#));
+    assert_round_trips(&example);
+}
+
+#[test]
 fn examples_also_decode_for_a_windows_platform() {
     assert!(LaunchRecord::decode(cmake_example().as_bytes(), true).is_ok());
     assert!(LaunchRecord::decode(npm_example().as_bytes(), true).is_ok());
@@ -121,6 +131,22 @@ fn assert_refused(mutate: impl FnOnce(&mut Value)) {
 fn baseline_decodes_and_reencodes_through_the_same_struct() {
     let record = decode(&baseline()).expect("baseline decodes");
     assert_eq!(LaunchRecord::decode(&record.encode(), false), Ok(record));
+}
+
+#[test]
+fn default_row_on_a_reserved_key_is_refused_like_a_constant_row() {
+    for kind in ["constant", "default"] {
+        let mut value = baseline();
+        value["env"]
+            .as_array_mut()
+            .expect("env is an array")
+            .push(json!({ "key": "OCX_BINARY_PIN", "kind": kind, "package": ICU, "value": "x" }));
+        assert!(
+            matches!(decode(&value), Err(RecordError::ReservedKey(_))),
+            "{kind}: {:?}",
+            decode(&value)
+        );
+    }
 }
 
 #[test]

@@ -256,6 +256,26 @@ mod tests {
         Ok(resolver.resolve(var, &SelfEnvScope::new())?.map(|entry| entry.value))
     }
 
+    /// A default's value resolves templates as a constant's does.
+    #[test]
+    fn default_value_resolves_install_path_template() {
+        let dir = TempDir::new().unwrap();
+        let ctxs: HashMap<DependencyName, DependencyContext> = HashMap::new();
+        let var = Var {
+            key: "K".to_string(),
+            modifier: Modifier::Default(crate::metadata::env::default_value::DefaultValue {
+                value: "${installPath}/x".to_string(),
+            }),
+            visibility: crate::metadata::visibility::Visibility::PRIVATE,
+        };
+        let entry = EnvResolver::new(dir.path(), &ctxs)
+            .resolve(&var, &SelfEnvScope::new())
+            .unwrap()
+            .unwrap();
+        assert_eq!(entry.kind, ModifierKind::Default);
+        assert!(entry.value.ends_with("x") && entry.value.contains(&*dir.path().to_string_lossy()));
+    }
+
     /// `${deps.NAME.installPath}` expands against the matching context.
     #[test]
     fn dep_install_path_expands() {

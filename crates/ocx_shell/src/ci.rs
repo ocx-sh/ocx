@@ -55,12 +55,16 @@ impl CiFlavor {
 /// [`move_to_front`](ocx_launch::move_to_front) `ocx exec` uses, so CI precedence matches it.
 /// A declared secret reads as absent, so its value never reaches the export file.
 fn prepend_existing(key: &str, values: &[String]) -> String {
+    prepend_onto(ocx_env::dynamic(key).unwrap_or_default(), values)
+}
+
+/// [`prepend_existing`] on an explicit seed: a constant declared earlier for the same key.
+fn prepend_onto(seed: String, values: &[String]) -> String {
     use std::ffi::{OsStr, OsString};
 
     use ocx_launch::move_to_front;
 
-    let existing = ocx_env::dynamic(key).unwrap_or_default();
-    let mut result = OsString::from(existing);
+    let mut result = OsString::from(seed);
     for value in values {
         result = move_to_front(&result, OsStr::new(value));
     }
@@ -71,9 +75,14 @@ fn prepend_existing(key: &str, values: &[String]) -> String {
 /// [`append_unique`](ocx_launch::append_unique) `ocx exec` uses, so CI precedence matches it.
 /// A declared secret reads as absent, so its value never reaches the export file.
 fn append_existing(key: &str, values: &[String], separator: &str) -> String {
+    append_onto(ocx_env::dynamic(key).unwrap_or_default(), values, separator)
+}
+
+/// [`append_existing`] on an explicit seed: a constant declared earlier for the same key.
+fn append_onto(seed: String, values: &[String], separator: &str) -> String {
     use ocx_launch::append_unique;
 
-    let mut result = ocx_env::dynamic(key).unwrap_or_default();
+    let mut result = seed;
     for value in values {
         result = append_unique(&result, value, separator);
     }

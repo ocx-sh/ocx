@@ -76,10 +76,12 @@ pub fn classify_lazy_advisories(package: &ocx_oci::PinnedPackageRef, metadata: &
                 package: package.clone(),
                 key: var.key.clone(),
             },
-            Modifier::Constant(_) | Modifier::List(_) => LazyAdvisory::InstallPathRootedNonPathVar {
-                package: package.clone(),
-                key: var.key.clone(),
-            },
+            Modifier::Constant(_) | Modifier::Default(_) | Modifier::List(_) => {
+                LazyAdvisory::InstallPathRootedNonPathVar {
+                    package: package.clone(),
+                    key: var.key.clone(),
+                }
+            }
             // Unreachable (`value()` is `None`); no wildcard, so a new modifier must be classified here.
             Modifier::Unknown { .. } => continue,
         };

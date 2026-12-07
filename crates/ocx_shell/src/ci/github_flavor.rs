@@ -59,11 +59,17 @@ impl GitHubFlavor {
             append_line(&self.path_file, &entry)?;
         }
         for (key, values) in self.buffered_paths.drain(..) {
-            let full = super::prepend_existing(&key, &values);
+            let full = match self.buffered_constants.shift_remove(&key) {
+                Some(seed) => super::prepend_onto(seed, &values),
+                None => super::prepend_existing(&key, &values),
+            };
             append_env_var(&self.env_file, &key, &full)?;
         }
         for (key, (separator, values)) in self.buffered_lists.drain(..) {
-            let full = super::append_existing(&key, &values, &separator);
+            let full = match self.buffered_constants.shift_remove(&key) {
+                Some(seed) => super::append_onto(seed, &values, &separator),
+                None => super::append_existing(&key, &values, &separator),
+            };
             append_env_var(&self.env_file, &key, &full)?;
         }
         for (key, value) in self.buffered_constants.drain(..) {
@@ -101,10 +107,13 @@ impl Flavor for GitHubFlavor {
                     .or_default()
                     .push(value.to_string());
             }
-            ModifierKind::Constant => {
+            ModifierKind::Constant | ModifierKind::Default => {
                 if let Some(conflict) = self.constants.track("", key, value) {
                     warn!("{}", conflict);
                 }
+                // A constant replaces what came before for the key; later path/list rows fold onto it.
+                self.buffered_paths.shift_remove(key);
+                self.buffered_lists.shift_remove(key);
                 self.buffered_constants.insert(key.to_string(), value.to_string());
             }
             ModifierKind::List => {
@@ -652,34 +661,103 @@ mod tests {
     }
 
     #[test]
-    fn mixed_kind_same_key_bucket_order_not_call_order() {
-        // Accepted gap (`adr_env_modifier_types.md` Consequences, extending the
-        // pre-existing path/constant precedent to `list`): each kind buffers
-        // into its own bucket, and `flush_inner` drains buckets in a FIXED
-        // order (paths, then lists, then constants) — so when two entries for
-        // the SAME key carry DIFFERENT kinds, which line lands last in
-        // `$GITHUB_ENV` (and therefore wins when the file is sourced) depends
-        // on bucket order, not on the entries' actual call order. Here the
-        // constant is written FIRST and the list SECOND, but the constant
-        // bucket flushes last, so the constant's line wins anyway — the
-        // inverse of call order. Documented, not fixed.
+    fn a_key_with_path_and_list_rows_is_written_per_kind() {
+        // A key with both path and list rows still writes paths before lists, not in call order.
         let env = ocx_env::overrides::lock();
         let tmp = tempfile::tempdir().unwrap();
         let mut targets = setup_github_env(&env, &tmp);
-        env.remove_raw("OPTS");
-
-        targets
-            .write_entry("OPTS", "constant-value", &ModifierKind::Constant, None)
-            .unwrap();
-        targets
-            .write_entry("OPTS", "-ea", &ModifierKind::List, Some(" "))
-            .unwrap();
-        targets.flush().unwrap();
-
-        assert_eq!(
-            read(&targets.env_file),
-            "OPTS=-ea\nOPTS=constant-value\n",
-            "bucket order decides which line is last, regardless of call order"
+        env.remove_raw("K");
+        entries(
+            &mut targets,
+            &[
+                ("K", "l", ModifierKind::List, Some(",")),
+                ("K", "p", ModifierKind::Path, None),
+            ],
         );
+        assert_eq!(read(&targets.env_file), "K=p\nK=l\n");
+    }
+
+    // ── constant then list/path on one key folds in declaration order ───────
+
+    fn entries(targets: &mut super::GitHubFlavor, rows: &[(&str, &str, ModifierKind, Option<&str>)]) {
+        for (key, value, kind, separator) in rows {
+            targets.write_entry(key, value, kind, *separator).unwrap();
+        }
+        targets.flush().unwrap();
+    }
+
+    #[test]
+    fn constant_then_list_folds_onto_the_constant() {
+        let env = ocx_env::overrides::lock();
+        let tmp = tempfile::tempdir().unwrap();
+        let mut targets = setup_github_env(&env, &tmp);
+        env.remove_raw("K");
+        entries(
+            &mut targets,
+            &[
+                ("K", "C", ModifierKind::Constant, None),
+                ("K", "l", ModifierKind::List, Some(",")),
+            ],
+        );
+        assert_eq!(read(&targets.env_file), "K=C,l\n");
+    }
+
+    #[test]
+    fn list_then_constant_keeps_only_the_constant() {
+        let env = ocx_env::overrides::lock();
+        let tmp = tempfile::tempdir().unwrap();
+        let mut targets = setup_github_env(&env, &tmp);
+        env.remove_raw("K");
+        entries(
+            &mut targets,
+            &[
+                ("K", "l", ModifierKind::List, Some(",")),
+                ("K", "C", ModifierKind::Constant, None),
+            ],
+        );
+        assert_eq!(read(&targets.env_file), "K=C\n");
+    }
+
+    #[test]
+    fn constant_then_path_folds_onto_the_constant() {
+        let env = ocx_env::overrides::lock();
+        let tmp = tempfile::tempdir().unwrap();
+        let mut targets = setup_github_env(&env, &tmp);
+        env.remove_raw("K");
+        entries(
+            &mut targets,
+            &[
+                ("K", "C", ModifierKind::Constant, None),
+                ("K", "p", ModifierKind::Path, None),
+            ],
+        );
+        assert_eq!(read(&targets.env_file), format!("K=p{}C\n", ocx_launch::PATH_SEPARATOR));
+    }
+
+    #[test]
+    fn list_constant_list_drops_the_list_before_the_constant() {
+        let env = ocx_env::overrides::lock();
+        let tmp = tempfile::tempdir().unwrap();
+        let mut targets = setup_github_env(&env, &tmp);
+        env.remove_raw("K");
+        entries(
+            &mut targets,
+            &[
+                ("K", "l1", ModifierKind::List, Some(",")),
+                ("K", "C", ModifierKind::Constant, None),
+                ("K", "l2", ModifierKind::List, Some(",")),
+            ],
+        );
+        assert_eq!(read(&targets.env_file), "K=C,l2\n");
+    }
+
+    #[test]
+    fn list_alone_still_folds_onto_the_process_value() {
+        let env = ocx_env::overrides::lock();
+        let tmp = tempfile::tempdir().unwrap();
+        let mut targets = setup_github_env(&env, &tmp);
+        env.set_raw("K", "proc");
+        entries(&mut targets, &[("K", "l", ModifierKind::List, Some(","))]);
+        assert_eq!(read(&targets.env_file), "K=proc,l\n");
     }
 }

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 pub mod apply;
 pub mod conflict;
 pub mod constant;
+pub mod default_value;
 pub mod dep_context;
 pub mod entry;
 pub mod list;

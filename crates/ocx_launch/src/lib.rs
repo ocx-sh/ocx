@@ -12,6 +12,7 @@ pub mod windows_path;
 
 use std::ffi::{OsStr, OsString};
 
+use crate::launch::key_eq;
 use serde::{Deserialize, Serialize};
 
 /// The host's `PATH` list separator: `;` on Windows, `:` elsewhere.
@@ -35,6 +36,8 @@ pub enum ApplyKind {
     Constant,
     /// Appended to any existing value of the variable, joined by its separator.
     List,
+    /// Sets the variable only when it has no existing value.
+    Default,
 }
 
 impl std::fmt::Display for ApplyKind {
@@ -43,6 +46,7 @@ impl std::fmt::Display for ApplyKind {
             ApplyKind::Path => "path",
             ApplyKind::Constant => "constant",
             ApplyKind::List => "list",
+            ApplyKind::Default => "default",
         })
     }
 }
@@ -57,7 +61,7 @@ impl std::fmt::Display for ParseModifierKindError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "unknown modifier type '{}'; expected `path`, `constant` or `list` (a newer ocx may support it)",
+            "unknown modifier type '{}'; expected `path`, `constant`, `list` or `default` (a newer ocx may support it)",
             self.found
         )
     }
@@ -74,6 +78,7 @@ impl std::str::FromStr for ApplyKind {
             "path" => Ok(ApplyKind::Path),
             "constant" => Ok(ApplyKind::Constant),
             "list" => Ok(ApplyKind::List),
+            "default" => Ok(ApplyKind::Default),
             found => Err(ParseModifierKindError {
                 found: found.to_owned(),
             }),
@@ -109,6 +114,7 @@ pub fn apply_one(
 ) -> OsString {
     match kind {
         ApplyKind::Constant => value.to_owned(),
+        ApplyKind::Default => existing.unwrap_or(value).to_owned(),
         ApplyKind::Path => match existing {
             Some(existing) => move_to_front_with(existing, value, fold == KeyFold::AsciiCaseInsensitive),
             None => value.to_owned(),
@@ -289,6 +295,86 @@ pub fn append_unique(existing: &str, value: &str, separator: &str) -> String {
     }
 }
 
+/// One environment row as [`settle_defaults`] sees it: a variable key and its apply kind.
+pub trait EnvRow {
+    fn key(&self) -> &str;
+    fn kind(&self) -> ApplyKind;
+    fn set_kind(&mut self, kind: ApplyKind);
+}
+
+/// The result of [`settle_defaults`]: `rows` holds no [`ApplyKind::Default`]; `blocked` holds the defaults the caller's own value beat.
+#[must_use]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settled<R> {
+    pub rows: Vec<R>,
+    pub blocked: Vec<R>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fate {
+    Keep,
+    Drop,
+    Block,
+}
+
+/// Resolves every [`ApplyKind::Default`] row to a [`ApplyKind::Constant`] or drops it.
+///
+/// Any `Constant` row of a key drops that key's defaults silently. Otherwise a default yields to the caller's value
+/// (reported in `blocked`), else the last default per key survives as a `Constant`, hoisted to the key's first row so
+/// a later `Path` or `List` row applies on top of it. A record keeps `default` rows raw: each boundary settles once,
+/// against its own caller. Runs in `O(n log n)` and asks `caller_has` once per key.
+pub fn settle_defaults<R: EnvRow>(rows: Vec<R>, fold: KeyFold, caller_has: impl Fn(&str) -> bool) -> Settled<R> {
+    if rows.iter().all(|row| row.kind() != ApplyKind::Default) {
+        return Settled {
+            rows,
+            blocked: Vec::new(),
+        };
+    }
+    // Stable sort by folded key: a key's rows become one run, still in row order.
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    order.sort_by(|&left, &right| match fold {
+        KeyFold::Exact => rows[left].key().cmp(rows[right].key()),
+        KeyFold::AsciiCaseInsensitive => {
+            let lower = |index: usize| rows[index].key().bytes().map(|byte| byte.to_ascii_lowercase());
+            lower(left).cmp(lower(right))
+        }
+    });
+    let mut fates = vec![Fate::Keep; rows.len()];
+    // Index of the promoted default to emit before row `first` (the first row of its key).
+    let mut hoist: Vec<Option<usize>> = vec![None; rows.len()];
+    for run in order.chunk_by(|&left, &right| key_eq(rows[left].key(), rows[right].key(), fold)) {
+        let is_default = |index: &usize| rows[*index].kind() == ApplyKind::Default;
+        let Some(&winner) = run.iter().rfind(|index| is_default(index)) else {
+            continue;
+        };
+        let constant = run.iter().any(|&index| rows[index].kind() == ApplyKind::Constant);
+        let blocked = !constant && caller_has(rows[winner].key());
+        for &index in run.iter().filter(|index| is_default(index)) {
+            fates[index] = if blocked { Fate::Block } else { Fate::Drop };
+        }
+        if !constant && !blocked {
+            hoist[run[0]] = Some(winner);
+        }
+    }
+    let mut slots: Vec<Option<R>> = rows.into_iter().map(Some).collect();
+    let (mut settled, mut blocked) = (Vec::new(), Vec::new());
+    for index in 0..slots.len() {
+        if let Some(promoted) = hoist[index]
+            && let Some(mut row) = slots[promoted].take()
+        {
+            row.set_kind(ApplyKind::Constant);
+            settled.push(row);
+        }
+        let Some(row) = slots[index].take() else { continue };
+        match fates[index] {
+            Fate::Keep => settled.push(row),
+            Fate::Block => blocked.push(row),
+            Fate::Drop => {}
+        }
+    }
+    Settled { rows: settled, blocked }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -301,7 +387,8 @@ mod tests {
 
     use super::PATH_SEPARATOR as SEP;
     use super::{
-        ApplyKind, KeyFold, append_unique, apply_one, move_to_front, path_element_eq, path_element_norm, remove_segment,
+        ApplyKind, EnvRow, KeyFold, Settled, append_unique, apply_one, move_to_front, path_element_eq,
+        path_element_norm, remove_segment, settle_defaults,
     };
     use std::ffi::{OsStr, OsString};
 
@@ -340,6 +427,182 @@ mod tests {
     fn apply_one_absent_existing_yields_value() {
         let got = apply_one(None, ApplyKind::Path, OsStr::new("/a"), None, KeyFold::Exact);
         assert_eq!(got, OsString::from("/a"));
+    }
+
+    #[test]
+    fn apply_one_default_sets_only_absent() {
+        let got = |existing| apply_one(existing, ApplyKind::Default, OsStr::new("v"), None, KeyFold::Exact);
+        assert_eq!(got(None), OsString::from("v"));
+        assert_eq!(got(Some(OsStr::new("old"))), OsString::from("old"));
+    }
+
+    #[test]
+    fn modifier_kind_round_trips_default() {
+        assert_eq!(ApplyKind::Default.to_string(), "default");
+        assert_eq!("default".parse::<ApplyKind>(), Ok(ApplyKind::Default));
+        assert_eq!(serde_json::to_string(&ApplyKind::Default).unwrap(), "\"default\"");
+        assert_eq!(
+            serde_json::from_str::<ApplyKind>("\"default\"").unwrap(),
+            ApplyKind::Default
+        );
+        let text = "x".parse::<ApplyKind>().unwrap_err().to_string();
+        assert!(text.contains("`path`, `constant`, `list` or `default`"), "{text}");
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct Row(&'static str, ApplyKind, &'static str);
+
+    impl EnvRow for Row {
+        fn key(&self) -> &str {
+            self.0
+        }
+        fn kind(&self) -> ApplyKind {
+            self.1
+        }
+        fn set_kind(&mut self, kind: ApplyKind) {
+            self.1 = kind;
+        }
+    }
+
+    const P: ApplyKind = ApplyKind::Path;
+    const C: ApplyKind = ApplyKind::Constant;
+    const D: ApplyKind = ApplyKind::Default;
+
+    fn settle(rows: Vec<Row>, fold: KeyFold, caller: &[&str]) -> Settled<Row> {
+        settle_defaults(rows, fold, |key| caller.contains(&key))
+    }
+
+    #[test]
+    fn settle_drops_default_when_caller_set() {
+        let out = settle(vec![Row("K", D, "d"), Row("O", C, "o")], KeyFold::Exact, &["K"]);
+        assert_eq!(out.rows, vec![Row("O", C, "o")]);
+        assert_eq!(out.blocked, vec![Row("K", D, "d")]);
+    }
+
+    #[test]
+    fn settle_drops_default_under_constant_anywhere() {
+        for rows in [
+            vec![Row("K", C, "c"), Row("K", D, "d")],
+            vec![Row("K", D, "d"), Row("K", C, "c")],
+        ] {
+            let out = settle(rows, KeyFold::Exact, &[]);
+            assert_eq!(out.rows, vec![Row("K", C, "c")]);
+            assert!(out.blocked.is_empty());
+        }
+    }
+
+    #[test]
+    fn settle_last_default_wins() {
+        let out = settle(vec![Row("K", D, "1"), Row("K", D, "2")], KeyFold::Exact, &[]);
+        assert_eq!(out.rows, vec![Row("K", C, "2")]);
+        assert!(out.blocked.is_empty());
+    }
+
+    #[test]
+    fn settle_hoists_before_path() {
+        let rows = vec![Row("A", C, "a"), Row("K", P, "p"), Row("B", C, "b"), Row("K", D, "d")];
+        let out = settle(rows, KeyFold::Exact, &[]);
+        assert_eq!(
+            out.rows,
+            vec![Row("A", C, "a"), Row("K", C, "d"), Row("K", P, "p"), Row("B", C, "b")]
+        );
+    }
+
+    #[test]
+    fn settle_is_idempotent() {
+        let rows = vec![Row("K", P, "p"), Row("K", D, "d"), Row("J", D, "j"), Row("J", D, "k")];
+        let once = settle(rows, KeyFold::Exact, &[]);
+        let twice = settle(once.rows.clone(), KeyFold::Exact, &[]);
+        assert_eq!(once.rows, twice.rows);
+        assert!(twice.blocked.is_empty());
+        assert!(once.rows.iter().all(|row| row.1 != D));
+    }
+
+    #[test]
+    fn settle_folds_key_case() {
+        let rows = || vec![Row("Path", P, "p"), Row("PATH", D, "d")];
+        let folded = settle(rows(), KeyFold::AsciiCaseInsensitive, &[]);
+        assert_eq!(folded.rows, vec![Row("PATH", C, "d"), Row("Path", P, "p")]);
+        let exact = settle(rows(), KeyFold::Exact, &[]);
+        assert_eq!(exact.rows, vec![Row("Path", P, "p"), Row("PATH", C, "d")]);
+    }
+
+    #[test]
+    fn settle_constant_decides_before_the_caller() {
+        let out = settle(
+            vec![Row("K", D, "d"), Row("K", C, "c"), Row("O", D, "o")],
+            KeyFold::Exact,
+            &["K", "O"],
+        );
+        assert_eq!(out.rows, vec![Row("K", C, "c")]);
+        assert_eq!(
+            out.blocked,
+            vec![Row("O", D, "o")],
+            "only the caller-blocked default is reported"
+        );
+    }
+
+    #[test]
+    fn settle_keeps_other_rows_in_order_and_hoists_each_winner_to_its_key() {
+        let rows = vec![
+            Row("A", D, "a1"),
+            Row("B", P, "b1"),
+            Row("A", P, "a2"),
+            Row("B", D, "b2"),
+            Row("A", D, "a3"),
+            Row("Z", C, "z"),
+        ];
+        let out = settle(rows, KeyFold::Exact, &[]);
+        assert_eq!(
+            out.rows,
+            vec![
+                Row("A", C, "a3"),
+                Row("B", C, "b2"),
+                Row("B", P, "b1"),
+                Row("A", P, "a2"),
+                Row("Z", C, "z"),
+            ]
+        );
+        assert!(out.blocked.is_empty());
+    }
+
+    #[test]
+    fn settle_constant_under_another_case_suppresses_the_default_when_folding() {
+        let rows = || vec![Row("Path", C, "c"), Row("PATH", D, "d")];
+        let folded = settle(rows(), KeyFold::AsciiCaseInsensitive, &[]);
+        assert_eq!(folded.rows, vec![Row("Path", C, "c")]);
+        assert!(folded.blocked.is_empty());
+        let exact = settle(rows(), KeyFold::Exact, &[]);
+        assert_eq!(exact.rows, vec![Row("Path", C, "c"), Row("PATH", C, "d")]);
+    }
+
+    #[test]
+    fn settle_asks_the_caller_once_per_distinct_key() {
+        let calls = std::cell::Cell::new(0_usize);
+        let rows = vec![
+            Row("K", D, "1"),
+            Row("K", D, "2"),
+            Row("K", P, "3"),
+            Row("J", D, "4"),
+            Row("J", D, "5"),
+        ];
+        let _settled = settle_defaults(rows, KeyFold::AsciiCaseInsensitive, |_| {
+            calls.set(calls.get() + 1);
+            false
+        });
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn settle_handles_twenty_thousand_distinct_default_keys() {
+        let keys: Vec<&'static str> = (0..20_000)
+            .map(|n| &*Box::leak(format!("K{n}").into_boxed_str()))
+            .collect();
+        let rows: Vec<Row> = keys.iter().map(|key| Row(key, D, "v")).collect();
+        let out = settle(rows, KeyFold::Exact, &[keys[7]]);
+        assert_eq!(out.rows.len(), 19_999);
+        assert!(out.rows.iter().all(|row| row.1 == C));
+        assert_eq!(out.blocked, vec![Row(keys[7], D, "v")]);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{constant, list, path};
+use super::{constant, default_value, list, path};
 
 /// Determines how an environment variable value is resolved at install time.
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -13,6 +13,8 @@ pub enum Modifier {
     Path(path::Path),
     /// A constant variable replaces any existing value of the environment variable.
     Constant(constant::Constant),
+    /// A default variable supplies its value only when the caller has not set the environment variable.
+    Default(default_value::DefaultValue),
     /// A list variable is appended to any existing value of the environment
     /// variable, joined by its own separator, with earlier occurrences of the
     /// same contribution removed.
@@ -37,6 +39,7 @@ impl<'de> Deserialize<'de> for Modifier {
         enum Known {
             Path(path::Path),
             Constant(constant::Constant),
+            Default(default_value::DefaultValue),
             List(list::List),
         }
 
@@ -52,6 +55,7 @@ impl<'de> Deserialize<'de> for Modifier {
         match Known::deserialize(buffered).map_err(serde::de::Error::custom)? {
             Known::Path(value) => Ok(Modifier::Path(value)),
             Known::Constant(value) => Ok(Modifier::Constant(value)),
+            Known::Default(value) => Ok(Modifier::Default(value)),
             Known::List(value) => Ok(Modifier::List(value)),
         }
     }
@@ -72,6 +76,7 @@ impl TryFrom<&Modifier> for ModifierKind {
         match modifier {
             Modifier::Path(_) => Ok(ModifierKind::Path),
             Modifier::Constant(_) => Ok(ModifierKind::Constant),
+            Modifier::Default(_) => Ok(ModifierKind::Default),
             Modifier::List(_) => Ok(ModifierKind::List),
             Modifier::Unknown { .. } => Err(UnknownModifierError),
         }
@@ -88,7 +93,12 @@ mod tests {
     /// keeps a future variant from landing with only one half implemented.
     #[test]
     fn modifier_kind_display_and_from_str_round_trip() {
-        for kind in [ModifierKind::Path, ModifierKind::Constant, ModifierKind::List] {
+        for kind in [
+            ModifierKind::Path,
+            ModifierKind::Constant,
+            ModifierKind::Default,
+            ModifierKind::List,
+        ] {
             let spelled = kind.to_string();
             assert_eq!(
                 spelled.parse::<ModifierKind>(),
@@ -117,7 +127,7 @@ mod tests {
 
     /// The shared `FromStr` error must offer the version remedy, not just the
     /// accepted spellings. A user who typed a type a newer ocx defines reads
-    /// "expected `path`, `constant` or `list`" as "you made a typo" — the wrong
+    /// "expected `path`, `constant`, `list` or `default`" as "you made a typo" — the wrong
     /// repair. Surfaces as 78 from `ocx.toml` and 64 from `--env`; both carry
     /// this text.
     #[test]
@@ -223,6 +233,26 @@ mod tests {
             error.to_string().contains("cannot be serialized"),
             "serialization must refuse explicitly; got: {error}"
         );
+    }
+
+    /// The `default` type parses and serializes back to the same wire form.
+    #[test]
+    fn default_modifier_round_trips_wire() {
+        let json = r#"{"key":"K","type":"default","value":"v"}"#;
+        let var: Var = serde_json::from_str(json).expect("default parses");
+        assert!(matches!(var.modifier, Modifier::Default(_)));
+        assert_eq!(ModifierKind::try_from(&var.modifier), Ok(ModifierKind::Default));
+        let emitted: serde_json::Value = serde_json::to_value(&var).expect("default serializes");
+        assert_eq!(emitted["type"], "default");
+        assert_eq!(emitted["key"], "K");
+        assert_eq!(emitted["value"], "v");
+    }
+
+    /// A made-up tag is still `Unknown`, not an error.
+    #[test]
+    fn unknown_type_tag_still_parses_to_unknown() {
+        let var: Var = serde_json::from_str(r#"{"key":"K","type":"fallback","value":"v"}"#).expect("parses");
+        assert!(matches!(var.modifier, Modifier::Unknown { ref type_name } if type_name == "fallback"));
     }
 
     /// Known types round-trip unchanged.

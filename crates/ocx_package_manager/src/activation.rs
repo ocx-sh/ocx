@@ -18,7 +18,7 @@ use ocx_config::env::Env;
 use ocx_config::exec_state::{self, ExecState, Owner, PinnedTier, Selection, SessionCache, SessionToken};
 use ocx_config::shell::{ShellConsent, effective_consent};
 use ocx_package::launch::LaunchIdentities;
-use ocx_package::metadata::env::apply::{EnvEntriesExt, ListSeparatorError, reconcile_list_separators};
+use ocx_package::metadata::env::apply::{EnvEntriesExt, ListSeparatorError, reconcile_list_separators, settle_entries};
 use ocx_package::metadata::env::entry::Entry;
 use ocx_package::metadata::env::modifier::ModifierKind;
 use ocx_project::consent::{self, ConsentStamp, Decision};
@@ -268,6 +268,36 @@ impl Outcome {
                 .filter(|entry| shell.spells_path_entry(entry))
                 .collect(),
             None => entries,
+        }
+    }
+
+    /// Settles every `default` entry against what the caller holds, so nothing downstream sees one.
+    ///
+    /// The caller is `live` minus what an earlier prompt's hook wrote: each record `previous` holds for a
+    /// scope this outcome recomposes is reverted first, and a revert acts only while the live value still
+    /// equals the recorded one, so a value the user exported since stays and blocks the default.
+    /// Global entries settle before project entries; each scope is applied to the working env before the next.
+    pub fn settle_defaults(&mut self, previous: &ExecState, live: &Env) {
+        use exec_state::ScopeId;
+
+        // The hook runs every prompt: copy and revert only when there is a default to settle.
+        let has_default = |entries: &[Entry]| entries.iter().any(|entry| entry.kind == ModifierKind::Default);
+        if !has_default(&self.global) && !has_default(&self.project) {
+            return;
+        }
+        let kept = keeps_pinned_layer(&previous.selection, self);
+        let mut caller = live.clone();
+        for record in previous.applied.iter().rev() {
+            let recomposed = composed_scope(&record.owner).is_some_and(|scope| scope == ScopeId::Global || !kept);
+            if recomposed {
+                exec_state::revert(&mut caller, record);
+            }
+        }
+        // `self.session` (`PATH` only today) is not applied between the passes, unlike the scratch env `next_state` builds.
+        for entries in [&mut self.global, &mut self.project] {
+            let settled = settle_entries(std::mem::take(entries), |key| caller.get(key).is_some());
+            caller.apply_entries(&settled);
+            *entries = settled;
         }
     }
 
@@ -1440,6 +1470,10 @@ fn session_records(
         previous.applied.iter().filter(|record| record.owner == owner).collect();
     let mut records: Vec<exec_state::AppliedValue> = Vec::new();
     for entry in entries {
+        debug_assert!(
+            entry.kind != ModifierKind::Default,
+            "an unsettled default reached the session records"
+        );
         let value = exec_state::ComposedValue::from(entry);
         if let Some(record) = session_record(scratch, &value, &owner, &earlier) {
             fold_record(&mut records, record);
@@ -2804,6 +2838,212 @@ mod session_path_tests {
             project < global && global < install,
             "C-060: `none → bin` inserts in front of the pair; got {path_after:#?}"
         );
+    }
+}
+
+/// `default` modifiers settled against the live shell, across prompts.
+#[cfg(test)]
+mod settle_defaults_tests {
+    use std::path::PathBuf;
+
+    use ocx_config::env::Env;
+    use ocx_config::exec_state::{ExecState, Pinned, PinnedTier, Selection};
+    use ocx_package::metadata::env::apply::EnvEntriesExt;
+    use ocx_package::metadata::env::entry::Entry;
+    use ocx_package::metadata::env::modifier::ModifierKind;
+
+    use super::{Outcome, ProjectIdentity, SessionPath, next_state, plan_for_state, session_desired};
+
+    const OCX_HOME: &str = "/tmp/ocx-home";
+    const KEY: &str = "ACME_LICENSE_FILE";
+
+    fn entry(kind: ModifierKind, value: &str) -> Entry {
+        Entry {
+            key: KEY.to_owned(),
+            value: value.to_owned(),
+            kind,
+            separator: None,
+            package: None,
+        }
+    }
+
+    fn outcome(global: Vec<Entry>, project: Vec<Entry>) -> Outcome {
+        Outcome {
+            session: SessionPath {
+                global_bin: PathBuf::from(OCX_HOME).join("toolchain/bin"),
+                project_bin: None,
+                install_bin: PathBuf::from(OCX_HOME).join("symlinks/ocx.sh/ocx/cli/current/content/bin"),
+            },
+            session_enforced: true,
+            global,
+            project,
+            global_identities: None,
+            project_identities: None,
+            owned_home: None,
+            resolved: true,
+            slot: Some(ProjectIdentity {
+                config_path: PathBuf::from("/work/acme/ocx.toml"),
+                dir: PathBuf::from("/work/acme"),
+                key: "a1b2c3d4e5f60718".to_owned(),
+            }),
+            inert: false,
+            spelled_for: None,
+            messages: Vec::new(),
+        }
+    }
+
+    /// One prompt: settle, plan against `live`, record, and return the shell the plan leaves behind.
+    fn prompt(state: &ExecState, mut out: Outcome, live: &Env) -> (ExecState, Env, Outcome) {
+        out.settle_defaults(state, live);
+        let next = next_state(state, &out, live, "fp");
+        let mut after = live.clone();
+        after.apply_entries(&super::session_desired(&out));
+        (next, after, out)
+    }
+
+    fn project_values(out: &Outcome) -> Vec<(ModifierKind, String)> {
+        out.project
+            .iter()
+            .filter(|entry| entry.key == KEY)
+            .map(|entry| (entry.kind, entry.value.clone()))
+            .collect()
+    }
+
+    fn first_prompt() -> (ExecState, Env) {
+        let (state, live, out) = prompt(
+            &ExecState::default(),
+            outcome(Vec::new(), vec![entry(ModifierKind::Default, "v1")]),
+            &Env::clean(),
+        );
+        assert_eq!(project_values(&out), vec![(ModifierKind::Constant, "v1".to_owned())]);
+        assert_eq!(live.get(KEY).and_then(|v| v.to_str()), Some("v1"));
+        (state, live)
+    }
+
+    #[test]
+    fn settle_outcome_rolls_back_own_live_record() {
+        let (state, live) = first_prompt();
+        let mut next = outcome(Vec::new(), vec![entry(ModifierKind::Default, "v2")]);
+        next.settle_defaults(&state, &live);
+        assert_eq!(project_values(&next), vec![(ModifierKind::Constant, "v2".to_owned())]);
+        let plan = plan_for_state(&state, &next, &[std::path::Path::new(OCX_HOME)], &live);
+        assert!(
+            plan.sets.iter().any(|set| set.key == KEY && set.value == "v2"),
+            "the refreshed default is written over the value the hook wrote: {:?}",
+            plan.sets
+        );
+    }
+
+    /// Red state: drop the `settle_defaults` call and the plan overwrites `mine` with the default.
+    #[test]
+    fn user_export_blocks_refresh() {
+        let (state, mut live) = first_prompt();
+        live.set(KEY, "mine");
+        for refreshed in ["v2", "v3"] {
+            let mut next = outcome(Vec::new(), vec![entry(ModifierKind::Default, refreshed)]);
+            next.settle_defaults(&state, &live);
+            assert!(project_values(&next).is_empty(), "the user's value blocks the default");
+            let plan = plan_for_state(&state, &next, &[std::path::Path::new(OCX_HOME)], &live);
+            // The planner retires a record whose live value moved on without touching the variable.
+            assert!(!plan.sets.iter().any(|set| set.key == KEY), "no write: {:?}", plan.sets);
+            assert!(
+                plan.restores.iter().all(|(key, _)| key != KEY),
+                "no restore: {:?}",
+                plan.restores
+            );
+            assert!(plan.removes.iter().all(|(key, _, _)| key != KEY));
+            let recorded = next_state(&state, &next, &live, "fp");
+            assert!(
+                recorded.applied.iter().all(|record| record.key != KEY),
+                "the old record retires"
+            );
+        }
+    }
+
+    #[test]
+    fn leaving_the_project_unsets_the_value_the_hook_wrote() {
+        let (state, live) = first_prompt();
+        let gone = outcome(Vec::new(), Vec::new());
+        let plan = plan_for_state(&state, &gone, &[std::path::Path::new(OCX_HOME)], &live);
+        assert_eq!(plan.restores, vec![(KEY.to_owned(), None)]);
+    }
+
+    #[test]
+    fn global_blocks_project_default() {
+        let mut out = outcome(
+            vec![entry(ModifierKind::Constant, "from-global")],
+            vec![entry(ModifierKind::Default, "from-project")],
+        );
+        out.settle_defaults(&ExecState::default(), &Env::clean());
+        assert!(project_values(&out).is_empty());
+        assert_eq!(out.global.len(), 1);
+    }
+
+    /// Named residual: without a ledger a stale value is indistinguishable from the user's.
+    #[test]
+    fn lost_ledger_keeps_stale() {
+        let mut live = Env::clean();
+        live.set(KEY, "stale");
+        let mut out = outcome(Vec::new(), vec![entry(ModifierKind::Default, "v1")]);
+        out.settle_defaults(&ExecState::default(), &live);
+        assert!(project_values(&out).is_empty());
+    }
+
+    /// The hook runs every prompt: with no default the settle changes nothing, in any order.
+    #[test]
+    fn no_default_leaves_outcome_untouched() {
+        let (state, live) = first_prompt();
+        let mut out = outcome(
+            vec![entry(ModifierKind::Constant, "g2"), entry(ModifierKind::Constant, "g1")],
+            vec![entry(ModifierKind::Constant, "p")],
+        );
+        let before = format!("{:?} {:?}", out.global, out.project);
+        out.settle_defaults(&state, &live);
+        out.settle_defaults(&state, &live);
+        assert_eq!(format!("{:?} {:?}", out.global, out.project), before);
+    }
+
+    /// A kept pinned project layer is not rebuilt, so its record stays and the global default stays blocked.
+    /// Red state: drop the `!kept` guard and the record reverts, `K` is unset, and the default applies.
+    #[test]
+    fn kept_pinned_project_record_blocks_global_default() {
+        let (mut state, live) = first_prompt();
+        state.selection = Selection::Pinned(Pinned {
+            tier: PinnedTier::Project {
+                dir: PathBuf::from("/work/acme"),
+            },
+            groups: Vec::new(),
+            with_names: Vec::new(),
+            env_keys: Vec::new(),
+            invocation_digest: "0".repeat(64),
+            pinned_paths: None,
+        });
+        let mut out = outcome(vec![entry(ModifierKind::Default, "from-global")], Vec::new());
+        out.slot = None;
+        out.settle_defaults(&state, &live);
+        assert!(
+            out.global.is_empty(),
+            "the kept project value blocks the global default"
+        );
+    }
+
+    #[test]
+    fn settling_is_idempotent_across_prompts() {
+        let (first, live) = first_prompt();
+        let (second, live_again, out) = prompt(
+            &first,
+            outcome(Vec::new(), vec![entry(ModifierKind::Default, "v1")]),
+            &live,
+        );
+        assert_eq!(second, first);
+        assert_eq!(live_again.get(KEY), live.get(KEY));
+        let (third, _, _) = prompt(
+            &second,
+            outcome(Vec::new(), vec![entry(ModifierKind::Default, "v1")]),
+            &live_again,
+        );
+        assert_eq!(third, second);
+        assert_eq!(session_desired(&out).iter().filter(|e| e.key == KEY).count(), 1);
     }
 }
 

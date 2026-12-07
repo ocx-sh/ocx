@@ -10,7 +10,7 @@ use ocx_shell::shell;
 
 use crate::conventions::emit_lines;
 use crate::options;
-use ocx_package::metadata::env::apply::reconcile_list_separators;
+use ocx_package::metadata::env::apply::{reconcile_list_separators, settle_entries};
 
 /// Prints stateless shell export statements for the project toolchain.
 ///
@@ -203,6 +203,9 @@ impl DirenvExport {
         // A package's explicit separator must be what `None`-separator contributors (`[env]`, `--env`)
         // inherit, not the fold's default; nothing is forwarded, so one pass suffices.
         reconcile_list_separators(entries.iter_mut())?;
+        // A default the caller's env already answers must not be exported.
+        let process_env = ocx_config::env::Env::new();
+        let entries = settle_entries(entries, |key| process_env.get(key).is_some());
 
         emit_lines(shell, &entries);
 

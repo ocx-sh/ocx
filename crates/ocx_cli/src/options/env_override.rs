@@ -15,11 +15,11 @@ pub struct EnvOverride {
     /// Repeatable; a later `--env` for the same key wins. Applied last, so it overrides package variables and, for the
     /// project toolchain, the project and group `[env]` tables. Splits on the FIRST `=` (`--env FOO=a=b` sets `FOO` to
     /// `a=b`); values are literal. A bare `--env NAME` copies this process's own `NAME` into the child (skipped if
-    /// unset) -- the way an allowlist survives `--clean`. `TYPE` is `constant` (replace, default), `path` (prepend,
-    /// resolved against the current directory) or `list` (append, joined by `SEP`); `PATH` without `:path` replaces the
-    /// composed `PATH`, dropping every package directory. `OCX_*`/`__OCX_*` keys and a qualified key with no value are
-    /// rejected; every failure exits 64. Full grammar, including the `SEP` default:
-    /// <https://ocx.sh/docs/reference/command-line/commands/#exec>
+    /// unset) -- the way an allowlist survives `--clean`. `TYPE` is `constant` (replace; the default), `path` (prepend,
+    /// resolved against the current directory), `list` (append, joined by `SEP`) or `default` (set only when unset; an
+    /// empty value counts as set); `PATH` without `:path` replaces the composed `PATH`, dropping every package
+    /// directory. `OCX_*`/`__OCX_*` keys and a qualified key with no value are rejected; every failure exits 64. Full
+    /// grammar, including the `SEP` default: <https://ocx.sh/docs/reference/command-line/commands/#exec>
     #[arg(long = "env", value_name = "NAME|KEY[:TYPE[:SEP]]=VALUE")]
     env: Vec<String>,
 }
@@ -108,7 +108,7 @@ impl EnvOverride {
                 key: key.to_owned(),
                 value: match kind {
                     // Literal: the cwd anchors directories, not option strings.
-                    ModifierKind::Constant | ModifierKind::List => value.to_owned(),
+                    ModifierKind::Constant | ModifierKind::Default | ModifierKind::List => value.to_owned(),
                     // The same `join` resolution the file form uses.
                     ModifierKind::Path => cwd.join(value).to_string_lossy().into_owned(),
                 },
@@ -592,6 +592,19 @@ mod tests {
                 "the error must echo the offending argument; got: {message}"
             );
         }
+    }
+
+    #[test]
+    fn env_override_default_qualifier() {
+        let parsed = parse_one("GOFLAGS:default=-mod=vendor").expect("a :default qualifier must parse");
+        assert_eq!(
+            parsed[0].kind,
+            ocx_package::metadata::env::modifier::ModifierKind::Default
+        );
+        assert_eq!(parsed[0].value, "-mod=vendor", "a default value is literal");
+        assert_eq!(parsed[0].separator, None);
+        let error = parse_one("GOFLAGS:default:,=x").expect_err("a separator on :default must be rejected");
+        assert!(error.to_string().contains("`list`"), "got: {error}");
     }
 
     /// A value edged by its own separator makes the append fold ambiguous —

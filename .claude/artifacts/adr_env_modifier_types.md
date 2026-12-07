@@ -196,6 +196,71 @@ owner decision at merge/release time. Either way the publisher-side guidance is
 unchanged: adopting `list` raises a package's effective minimum ocx, so publishers wait
 for their fleet floor before using it.
 
+### D5 — `default`: set only what the caller has not set
+
+Request: [ocx-sh/ocx#690](https://github.com/ocx-sh/ocx/issues/690). A package or patch
+companion ships a site default such as `ACME_LICENSE_FILE`; a value the developer, the
+machine or the CI job already set must win. Prior art: nix `--set-default` (direnv has no
+`env_default`). Per D3 it is a new tag, `type: "default"`, with `value` and `visibility`
+and no `separator`; value templates resolve as on `constant`. Project `[env]` accepts it
+in the table form, `--env` as `KEY:default=VALUE`.
+
+Semantics, per variable:
+
+- A `constant` (any package, patch companion, project or `--env`) wins over the caller's
+  value, and the caller's value wins over a `default`. Among several defaults the last
+  declared wins (package, patch companion, project `[env]`, `--env`).
+- The empty string counts as set.
+- With `path` the pair composes as `p<pathsep>V` (no caller value) or `p<pathsep>caller`;
+  with `list` as `V<sep>l` or `caller<sep>l`.
+- The `--ci` export folds a path or list row onto a constant (or settled default)
+  declared before it on the same key, and a constant declared after replaces them; mixed
+  path and list rows on one key remain per kind.
+- `${self.env.K}` reads the declared value of a `default` row, not the caller's value.
+- Who the caller is depends on the boundary: the calling environment for `exec` (after
+  the revert of earlier ocx values under `--isolate`, nothing under `--clean`); the
+  environment ocx runs in for `env`, `package env` and `direnv export`; the live shell for
+  the shell hook, where a value the hook wrote earlier does not block a refreshed default;
+  the launch-time environment for a vendored launcher.
+
+Owner rulings, 2026-12-06:
+
+1. "`constant` always wins." A `default` never beats a `constant`, in either order.
+2. "Any present value blocks, no `__OCX_ENV_STATE` wire change." A value an outer ocx
+   layer wrote blocks a default like any other, so a nested `ocx exec` keeps the shell's
+   value and `--isolate` is the way out.
+
+Mechanism: one decision function, `ocx_launch::settle_defaults`, called once per
+boundary (in-process fold, exec spawn, exporters, shell hook, vendored launcher). A
+settled list holds no `default` kind. The launch record keeps defaults raw and its schema
+version stays 1. Exec state records an applied default as an ordinary constant with prior
+unset.
+
+An older launcher refuses a record that carries a `default` row (the unknown kind fails
+decode), so a vendored directory with defaults needs launchers built from this change on.
+
+Residuals, named and accepted:
+
+1. A shell that lost its ledger keeps a stale value.
+2. A user export equal to the value the hook wrote is indistinguishable from the hook's
+   own write and is refreshed on the next change.
+3. After `unset K` in an activated shell the hook does not set `K` again until the
+   declared value changes, the same as for a constant (read from the planner, not pinned
+   by a test).
+4. In an activated shell a global-scope row for a key blocks a project-scope default for
+   that key: ruling 2 applied across scopes. A plain `ocx exec` outside an activated
+   shell has no such outer value.
+5. Output of `ocx env --shell` evaluated twice keeps the first value.
+
+Deferred:
+
+- A structured "default skipped" row in `ocx env --format json`.
+- Nested-layer precision (telling an outer ocx value from a user value), which would need
+  a state-wire kind.
+
+Reading: an ocx that does not know the tag refuses the package (exit 65) or `ocx.toml`
+(exit 78) naming the type, as D4 specifies for every new tag.
+
 ## Alternatives Rejected
 
 - **`map` type** (`pair_sep`/`kv_sep`, GODEBUG/RUST_LOG-style): observably identical to
@@ -207,9 +272,6 @@ for their fleet floor before using it.
   "don't own non-domain wire formats" Block-tier. Last-wins consumers make it unnecessary.
 - **`position: prepend|append` field on `list`**: violates D3 (semantics in a field — old
   ocx silently inverts precedence); no mainstream first-wins non-pathsep consumer found.
-- **`default` (set-if-absent) type**: real prior art (nix `--set-default`; direnv
-  `env_default` does **not** exist — stale citation corrected), no concrete ocx request.
-  Parked; would be a new tag per D3.
 - **Warn-and-skip on unknown types**: an env entry is part of the package's execution
   contract; skipping runs the package in a state the publisher never published, failing
   un-attributably downstream (npm `engines` precedent). Managed-config fail-closed
@@ -245,8 +307,10 @@ for their fleet floor before using it.
   additive output-contract change across `env`, `status`, `patch test`, and the inspect
   closure surfaces (changelog subject).
 - CI exporters need an append-direction sibling of `ci::prepend_existing`, and the
-  `Flavor::write_entry` trait signature grows the separator; the documented A3
-  bucket-order gap extends to list entries (accepted, documented, unfixed — precedent).
+  `Flavor::write_entry` trait signature grows the separator. The `--ci` export folds a
+  path or list row onto a constant (or settled default) declared before it on the same
+  key; a constant declared after replaces them. A key with both path and list rows is
+  still written per kind (paths before lists), not in call order.
 - Docs must scope honestly per [research][research]: RUST_LOG is "layer,
   most-specific-wins"; NODE_OPTIONS values must not contain whitespace (no escape exists);
   `-I`/`-L` are first-wins. JDK quoting is handled by the JVM, not by ocx.

@@ -9,12 +9,12 @@
 use super::ShimError;
 use super::core;
 use ocx_launch::launch::{
-    DirectRecord, LaunchKind, LaunchRecord, MAX_RECORD_BYTES, PackageRow, RECORD_EXTENSION, is_absolute_any_host,
-    is_fully_qualified, record_path_for,
+    DirectRecord, EnvVarAttribution, LaunchKind, LaunchRecord, MAX_RECORD_BYTES, PackageRow, RECORD_EXTENSION,
+    is_absolute_any_host, is_fully_qualified, record_path_for,
 };
 use ocx_launch::lookup::{LookupInput, resolve_command, sibling_record_kind};
 use ocx_launch::template::{Key, Segment, render_path, scan};
-use ocx_launch::{ApplyKind, KeyFold, apply_one, entrypoints_path, path_element_norm};
+use ocx_launch::{ApplyKind, EnvRow, KeyFold, apply_one, entrypoints_path, path_element_norm, settle_defaults};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
@@ -861,6 +861,26 @@ fn render(text: &str, package: Option<&PackageRow>, located: &Located, windows: 
     Ok(rendered)
 }
 
+/// One `env` row as `settle_defaults` reads it; `declared_default` tells a promoted default from a declared constant.
+struct EnvSlot<'a> {
+    index: usize,
+    key: &'a str,
+    kind: ApplyKind,
+    declared_default: bool,
+}
+
+impl EnvRow for EnvSlot<'_> {
+    fn key(&self) -> &str {
+        self.key
+    }
+    fn kind(&self) -> ApplyKind {
+        self.kind
+    }
+    fn set_kind(&mut self, kind: ApplyKind) {
+        self.kind = kind;
+    }
+}
+
 /// The child environment: `inherited` minus every `unset` key, then per package in `packages` order its `env` rows,
 /// then its entry-point directory when `entrypoints` names it, and last the launcher depth `depth`.
 ///
@@ -889,6 +909,26 @@ fn build_env(
     for key in &record.unset {
         env.remove(&folded(OsStr::new(key)));
     }
+    // The caller's value is known only now, so the record keeps `default` rows raw and they settle here.
+    let winners: Vec<EnvSlot> = settle_defaults(
+        record
+            .env
+            .iter()
+            .enumerate()
+            .map(|(index, row)| EnvSlot {
+                index,
+                key: &row.key,
+                kind: row.kind,
+                declared_default: row.kind == ApplyKind::Default,
+            })
+            .collect(),
+        fold,
+        |key| env.contains_key(&folded(OsStr::new(key))),
+    )
+    .rows
+    .into_iter()
+    .filter(|slot| slot.declared_default)
+    .collect();
     let mut apply = |key: &str, kind: ApplyKind, value: &str, separator: Option<&str>| {
         let slot = folded(OsStr::new(key));
         let existing = env.get(&slot);
@@ -902,9 +942,29 @@ fn build_env(
         let spelling = existing.map_or_else(|| OsString::from(key), |(spelling, _)| spelling.clone());
         env.insert(slot, (spelling, value));
     };
+    let render_row = |row: &EnvVarAttribution| -> Result<String, ShimError> {
+        let package = record
+            .packages
+            .iter()
+            .find(|package| row.package.as_deref() == Some(package.identifier.as_str()));
+        render(
+            row.value.as_deref().ok_or_else(unrenderable)?,
+            package,
+            located,
+            windows,
+        )
+    };
+    for slot in winners {
+        let row = &record.env[slot.index];
+        apply(&row.key, ApplyKind::Constant, &render_row(row)?, None);
+    }
     for package in &record.packages {
         let owned = |row: Option<&str>| row == Some(package.identifier.as_str());
-        for row in record.env.iter().filter(|row| owned(row.package.as_deref())) {
+        for row in record
+            .env
+            .iter()
+            .filter(|row| row.kind != ApplyKind::Default && owned(row.package.as_deref()))
+        {
             let value = render(
                 row.value.as_deref().ok_or_else(unrenderable)?,
                 Some(package),
@@ -2862,6 +2922,138 @@ mod tests {
         )
         .unwrap();
         assert_eq!(launch.env, pairs(&[("KEEP", "k"), ("LATE", "v"), DEPTH]));
+    }
+
+    fn plan_env(env: &str, unset: &str, inherited: &[(&str, &str)], windows: bool) -> Vec<(OsString, OsString)> {
+        let located = located(&sidecar_with("[]", unset, env), "/v");
+        plan_launch(&located, pairs(inherited), Vec::new(), windows)
+            .unwrap()
+            .env
+    }
+
+    #[test]
+    fn default_row_seeds_when_launch_env_lacks_key() {
+        let env = r#"[{"key":"LIC","value":"${installPath}/site.lic","kind":"default"}]"#;
+        let got = plan_env(env, "[]", &[("KEEP", "k")], false);
+        assert_eq!(got, pairs(&[("KEEP", "k"), ("LIC", "/v/p/c/site.lic"), DEPTH]));
+    }
+
+    #[test]
+    fn default_row_yields_to_launch_env_value() {
+        let env = r#"[{"key":"LIC","value":"/pkg","kind":"default"}]"#;
+        for value in ["/mine", ""] {
+            let got = plan_env(env, "[]", &[("LIC", value)], false);
+            assert_eq!(got, pairs(&[("LIC", value), DEPTH]), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn default_row_yields_to_constant_row_in_either_order() {
+        let default = r#"{"key":"LIC","value":"/d","kind":"default"}"#;
+        let constant = r#"{"key":"LIC","value":"/c","kind":"constant"}"#;
+        for env in [format!("[{default},{constant}]"), format!("[{constant},{default}]")] {
+            assert_eq!(
+                plan_env(&env, "[]", &[], false),
+                pairs(&[("LIC", "/c"), DEPTH]),
+                "{env}"
+            );
+        }
+    }
+
+    #[test]
+    fn last_default_row_wins() {
+        let env = r#"[{"key":"LIC","value":"/one","kind":"default"},{"key":"LIC","value":"/two","kind":"default"}]"#;
+        assert_eq!(plan_env(env, "[]", &[], false), pairs(&[("LIC", "/two"), DEPTH]));
+    }
+
+    #[test]
+    fn default_then_path_row_builds_on_the_default() {
+        let env = r#"[{"key":"P","value":"/d","kind":"default"},{"key":"P","value":"/p","kind":"path"}]"#;
+        let host_list = |segments: &[&str]| std::env::join_paths(segments).unwrap().into_string().unwrap();
+        let expected = host_list(&["/p", "/d"]);
+        assert_eq!(
+            plan_env(env, "[]", &[], false),
+            pairs(&[("P", expected.as_str()), DEPTH])
+        );
+        // A path row declared before the default still builds on it.
+        let early = r#"[{"key":"P","value":"/p","kind":"path"},{"key":"P","value":"/d","kind":"default"}]"#;
+        assert_eq!(
+            plan_env(early, "[]", &[], false),
+            pairs(&[("P", expected.as_str()), DEPTH])
+        );
+    }
+
+    #[test]
+    fn default_settles_against_the_environment_left_after_unset_keys_are_removed() {
+        let env = r#"[{"key":"LIC","value":"/pkg","kind":"default"}]"#;
+        let mut located = located(&sidecar_with("[]", "[]", env), "/v");
+        // Hand-built: the decoder refuses a key in both `unset` and `env`.
+        located.sidecar.unset.push("LIC".to_owned());
+        let launch = plan_launch(&located, pairs(&[("LIC", "inherited")]), Vec::new(), false).unwrap();
+        assert_eq!(launch.env, pairs(&[("LIC", "/pkg"), DEPTH]));
+    }
+
+    #[test]
+    fn default_then_list_row_builds_on_the_default() {
+        let default = r#"{"key":"V","value":"V","kind":"default"}"#;
+        let list = r#"{"key":"V","value":"l","kind":"list","separator":"|"}"#;
+        for env in [format!("[{default},{list}]"), format!("[{list},{default}]")] {
+            assert_eq!(plan_env(&env, "[]", &[], false), pairs(&[("V", "V|l"), DEPTH]), "{env}");
+        }
+    }
+
+    const SECOND_PACKAGE: &str =
+        "ocx.sh/other/tool:1.0@sha256:2a3b4c5d6e7f80912a3b4c5d6e7f80912a3b4c5d6e7f80912a3b4c5d6e7f8091";
+
+    /// Two packages `p/a` (first, owns `self`) and `p/b`; `first` and `second` are the `env` rows each owns.
+    fn plan_two_packages(first: &str, second: &str) -> Vec<(OsString, OsString)> {
+        let own =
+            |rows: &str, identifier: &str| rows.replace(r#""key""#, &format!(r#""package":"{identifier}","key""#));
+        let (first, second) = (own(first, PACKAGE), own(second, SECOND_PACKAGE));
+        let rows = [first, second]
+            .into_iter()
+            .filter(|rows| !rows.is_empty())
+            .collect::<Vec<_>>()
+            .join(",");
+        let json = format!(
+            r#"{{"kind":"direct","schema_version":1,"platform":{{"architecture":"{ARCH_A}","os":"linux"}},"self":"p/a/e/cmake","command":"${{installPath}}/bin/cmake","args":[],"unset":[],"packages":[{{"identifier":"{PACKAGE}","content_dir":"p/a","entrypoints_dir":"p/a/e","dependencies":[]}},{{"identifier":"{SECOND_PACKAGE}","content_dir":"p/b","dependencies":[]}}],"env":[{rows}],"entrypoints":[]}}"#
+        );
+        plan_launch(&located(&json, "/v"), Vec::new(), Vec::new(), false)
+            .unwrap()
+            .env
+    }
+
+    #[test]
+    fn a_seeded_default_renders_with_its_owning_package() {
+        let host_list = |segments: &[&str]| std::env::join_paths(segments).unwrap().into_string().unwrap();
+        let path = r#"{"key":"K","value":"${installPath}/bin","kind":"path"}"#;
+        let default = r#"{"key":"K","value":"${installPath}/x","kind":"default"}"#;
+        let expected = host_list(&["/v/p/a/bin", "/v/p/b/x"]);
+        assert_eq!(
+            plan_two_packages(path, default),
+            pairs(&[("K", expected.as_str()), DEPTH])
+        );
+    }
+
+    #[test]
+    fn a_constant_in_the_other_package_beats_a_default_in_either_order() {
+        let constant = r#"{"key":"K","value":"${installPath}/c","kind":"constant"}"#;
+        let default = r#"{"key":"K","value":"${installPath}/d","kind":"default"}"#;
+        assert_eq!(plan_two_packages(constant, default), pairs(&[("K", "/v/p/a/c"), DEPTH]));
+        assert_eq!(plan_two_packages(default, constant), pairs(&[("K", "/v/p/b/c"), DEPTH]));
+    }
+
+    #[test]
+    fn v73_windows_default_yields_to_a_differently_cased_launch_key() {
+        let env = r#"[{"key":"LIC","value":"/pkg","kind":"default"}]"#;
+        let got = plan_env(env, "[]", &[("Lic", "mine")], true);
+        assert_eq!(got, pairs(&[("Lic", "mine"), DEPTH]));
+        let unix = plan_env(env, "[]", &[("Lic", "mine")], false);
+        assert_eq!(
+            unix,
+            pairs(&[("LIC", "/pkg"), ("Lic", "mine"), DEPTH]),
+            "Unix compares byte-exact"
+        );
     }
 
     /// The depth guard of the home launchers: the child carries one more, the limit refuses, a record cannot drop it.

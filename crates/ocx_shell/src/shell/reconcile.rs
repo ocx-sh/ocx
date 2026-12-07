@@ -68,7 +68,7 @@ fn element_eq_as(left: &str, right: &str, kind: &ModifierKind, windows: bool) ->
             std::ffi::OsStr::new(ocx_launch::strip_one_quote_pair(right)),
             windows,
         ),
-        ModifierKind::Constant => {
+        ModifierKind::Constant | ModifierKind::Default => {
             let (left, right) = (
                 ocx_launch::strip_one_quote_pair(left),
                 ocx_launch::strip_one_quote_pair(right),
@@ -91,7 +91,7 @@ fn element_norm_as(value: &str, kind: &ModifierKind, windows: bool) -> String {
     match kind {
         ModifierKind::List => value.to_owned(),
         ModifierKind::Path => ocx_launch::path_element_norm(ocx_launch::strip_one_quote_pair(value), windows),
-        ModifierKind::Constant => {
+        ModifierKind::Constant | ModifierKind::Default => {
             let value = ocx_launch::strip_one_quote_pair(value);
             if windows {
                 value.to_ascii_lowercase()

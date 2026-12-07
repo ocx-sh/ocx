@@ -13,7 +13,7 @@ By the end of this page the `env` block of your `metadata.json` declares every v
 
 Most entries are one of two shapes. A **path** variable prepends a directory onto a PATH-like list. A **constant** variable replaces the value outright. Path entries from several packages stack, so every package's `bin/` ends up on the consumer's PATH. Constants do not stack, and when two packages declare `JAVA_HOME`, the [last one in dependency order wins][in-depth-environments-last-wins].
 
-Pick `path` for directory lists such as `PATH`, `MANPATH`, `LD_LIBRARY_PATH` and `PKG_CONFIG_PATH`. Pick `constant` for prefix variables such as `JAVA_HOME` and `CARGO_HOME`, and for version markers. Neither shape fits an option-list variable, so use [`list`](#lists) for those.
+Pick `path` for directory lists such as `PATH`, `MANPATH`, `LD_LIBRARY_PATH` and `PKG_CONFIG_PATH`. Pick `constant` for prefix variables such as `JAVA_HOME` and `CARGO_HOME`, and for version markers. Neither shape fits an option-list variable, so use [`list`](#lists) for those. Use [`default`](#defaults) for a value the consumer may legitimately override.
 
 ## Append to option lists \{#lists\}
 
@@ -48,6 +48,23 @@ The `list` type appends. Whether the last contribution wins depends on how the c
 :::
 
 `JDK_JAVA_OPTIONS` has no such problem, because [the JVM launcher defines a quote grammar][jdk-java-options]. Single or double quotes wrap an argument that contains whitespace, and the launcher strips the pair. Quote a contribution the way you would on a command line. OCX's dedup never parses list elements, so a quoted value passes through intact.
+
+## Offer overridable defaults \{#defaults\}
+
+Some values are a site setting the package ships a starting point for. Examples are license files, proxies and cache directories. A `constant` entry replaces whatever the developer, the machine or the CI job already set, so their value is lost.
+
+The `default` type sets the variable only when the caller has not set it. A value the caller holds, including the empty string, wins.
+
+```json title="metadata.json"
+{
+  "key": "ACME_LICENSE_FILE",
+  "type": "default",
+  "value": "${self.installPath}/license/site.lic",
+  "visibility": "public"
+}
+```
+
+Choose `constant` when the package breaks with any other value, as with `JAVA_HOME`. A `constant` from any package or project still wins over a `default` for the same key. See [Default Variables][reference-env-default] for the combination rules and who counts as the caller.
 
 ## Reference install paths with tokens \{#templates\}
 
@@ -150,6 +167,7 @@ If your package declares [`entrypoints`][authoring-entry-points], OCX prepends e
 
 {/* reference */}
 [reference-env]: ../reference/metadata/env.md#env
+[reference-env-default]: ../reference/metadata/env.md#env-default
 [reference-env-list-separator]: ../reference/metadata/env.md#env-list-separator
 [reference-deps-visibility]: ../reference/metadata/dependencies.md#dependencies-visibility
 [reference-env-interpolation]: ../reference/metadata/env.md#env-interpolation

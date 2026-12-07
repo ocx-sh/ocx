@@ -7,7 +7,7 @@ The `env` array of [`metadata.json`](./index.md#format) declares the environment
 
 ## Environment Variables {#env}
 
-The `env` array feeds [`ocx package exec`][cmd-exec] and [`ocx env`][cmd-env-root]. Each entry is an object with a `key`, a `type` (`path`, `constant` or `list`) and a `value` template that OCX resolves when it composes the environment.
+The `env` array feeds [`ocx package exec`][cmd-exec] and [`ocx env`][cmd-env-root]. Each entry is an object with a `key`, a `type` (`path`, `constant`, `list` or `default`) and a `value` template that OCX resolves when it composes the environment.
 
 ### Interpolation Tokens {#env-interpolation}
 
@@ -127,6 +127,40 @@ Constant variables replace any existing value of the environment variable.
 }
 ```
 
+### Default Variables {#env-default}
+
+Default variables set a value only when the variable is unset in the caller's environment. A value the caller already holds wins, and the empty string counts as set.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key` | string | Yes | Environment variable name. |
+| `type` | string | Yes | Must be `"default"`. |
+| `value` | string | Yes | Value template, resolved as on `constant`; see [Interpolation Tokens](#env-interpolation). |
+| `visibility` | string | No | Entry visibility; see [Entry Visibility](#env-entry-visibility). Default: `"private"`. |
+
+```json title="metadata.json"
+{
+  "key": "ACME_LICENSE_FILE",
+  "type": "default",
+  "value": "${installPath}/license/site.lic"
+}
+```
+
+- No `separator`: a `default` entry has no separator field.
+- Several `default` rows for one key: the last one declared wins, in the order package, patch companion, project `[env]`, `[group.<name>.env]`, `--env`.
+- `${self.env.KEY}` on a `default` row reads the declared value, not the caller's value.
+- `constant` wins over the caller's value, and the caller's value wins over `default`.
+
+| Rows for `K` | `K` is unset | `K` is set |
+|---|---|---|
+| `default` V | V | the caller's value |
+| several `default` rows | the last declared | the caller's value |
+| `default` V and `constant` C, any order | C | C |
+| `default` V and `path` p | `p<pathsep>V` | `p<pathsep>caller` |
+| `default` V and `list` l | `V<sep>l` | `caller<sep>l` |
+
+See [Defaults and the caller][env-composition-default] for who the caller is on each command.
+
 ### List Variables {#env-list}
 
 List variables are appended to any existing value of the environment variable, joined by `separator`. Any earlier occurrence of the same contribution is removed first, so re-declaring a value moves it to the back instead of duplicating it.
@@ -191,6 +225,7 @@ See [Environment composition][env-composition] for how entry values interact wit
 <!-- reference -->
 [config-project-env]: ../../guides/project-toolchain.mdx#project-env
 [env-composition-list]: ../env-composition.md#composition-order-list
+[env-composition-default]: ../env-composition.md#project-env-default
 
 <!-- guides -->
 [env-composition]: ../../explanation/environments.mdx
