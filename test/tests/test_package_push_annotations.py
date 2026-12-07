@@ -780,6 +780,36 @@ def test_patch_push_warns_for_unresolvable_companion(
     assert fetch_manifest_digest(ocx.registry, rule_set_repo.repo, "1.0.0")
 
 
+def test_patch_push_resolves_a_companion_behind_a_host_mirror(
+    ocx: OcxRunner, unique_repo: str, rule_set_repo, tmp_path: Path
+) -> None:
+    """The check reads the way a pull on this host does: a mirrored companion resolves, a missing one still warns."""
+    companion = make_package(ocx, f"{unique_repo}_comp", "1.0.0", tmp_path, index=False)
+    config_path = Path(ocx.env["OCX_HOME"]) / "config.toml"
+    config_path.write_text(f'[mirrors]\n"registry.corp" = "http://{ocx.registry}"\n')
+    ocx.env["OCX_INSECURE_REGISTRIES"] = ocx.registry
+
+    def push(name: str, tag: str):
+        toml = documents.rule_set(
+            documents.rule(
+                "r",
+                [f"registry.corp/{name}:1.0.0"],
+                [documents.condition("package:identifier", "glob", "*")],
+            )
+        )
+        return documents.push_rule_set(
+            ocx, rule_set_repo.ref(tag), toml, rule_set_repo.directory
+        )
+
+    reachable = push(companion.repo, "1.0.0")
+    missing = push(f"{unique_repo}_ghost", "2.0.0")
+
+    assert reachable.returncode == 0, reachable.stderr
+    assert "does not resolve" not in reachable.stderr, reachable.stderr
+    assert missing.returncode == 0, missing.stderr
+    assert "does not resolve" in missing.stderr, missing.stderr
+
+
 @pytest.mark.parametrize("layers", ["none", "empty"])
 @pytest.mark.parametrize("target", ["zot", "registry:2"])
 def test_zero_layer_and_empty_descriptor_documents_both_read(

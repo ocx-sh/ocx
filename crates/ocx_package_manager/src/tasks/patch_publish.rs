@@ -243,11 +243,13 @@ impl PackageManager {
         let parsed = crate::patch::rule_set::read_published(&published, crate::patch::rule_set::SUPPORTED_API)?;
         let mut unresolvable_companions = Vec::new();
         for companion in crate::patch::rule_set::named_companions(&parsed) {
-            // A companion is an ordinary package: dial where the index routes it.
+            // A companion is an ordinary package: dial where the index routes it, read as a pull on this host does.
             let present = match self.index().route_for_dial(&companion).await {
                 Ok(routed) => matches!(
-                    client.probe_manifest_canonical(&routed).await,
-                    Ok(ocx_oci::client::ManifestPresence::Present(_))
+                    client
+                        .probe_manifest_digest_addressed(&routed, ReadAddressing::Mirrored)
+                        .await,
+                    Ok(Some(_))
                 ),
                 Err(_) => false,
             };
@@ -634,6 +636,33 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(report.unresolvable_companions, vec![COMPANION.to_string()]);
+    }
+
+    /// A companion served only by a host-local mirror resolves for a pull, so the publish check must not warn.
+    #[tokio::test]
+    async fn push_rule_set_companion_behind_a_mirror_is_not_unresolvable() {
+        let data = capturing(&[]);
+        let mirrored_reference = "mirror.invalid/upstream/ocx/companions/c:1";
+        data.write().manifests.insert(
+            mirrored_reference.to_string(),
+            (b"{}".to_vec(), format!("sha256:{}", "a".repeat(64))),
+        );
+        let tmp = TempDir::new().unwrap();
+        let client = stub_client(&data).with_test_mirror("registry.corp", "mirror.invalid", "upstream");
+        let manager = crate::test_support::manager(tmp.path(), "localhost:5000", Some(client));
+        let report = manager
+            .push_rule_set(&request("1.0.0", rule_doc(""), false))
+            .await
+            .unwrap();
+        assert!(
+            report.unresolvable_companions.is_empty(),
+            "{:?}",
+            report.unresolvable_companions
+        );
+        assert!(
+            data.read().calls.iter().any(|c| c == "fetch_manifest_digest"),
+            "the companion probe must have reached the transport"
+        );
     }
 
     #[tokio::test]

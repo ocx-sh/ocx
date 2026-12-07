@@ -138,7 +138,7 @@ ocx patch push -i registry.corp/ocx/patches/payments:1.2.0 --cascade ./rules.tom
 
 {/* doc-example: end no-run */}
 
-The push resolves every companion reference and warns about one that does not resolve. A mistyped companion fails every host whose `strict` or `mode = "required"` rule names it. `--offline` skips that check.
+The push resolves every companion reference the way a pull on this host would, mirrors included, and warns about one that does not resolve. A mistyped companion fails every host whose `strict` or `mode = "required"` rule names it. `--offline` skips that check.
 
 The command refuses a tag that starts with `__ocx.` with exit 64, and a repository that holds another kind of artifact with exit 81. A document that fails validation exits 65, and so does a matcher script that does not compile. `ocx patch test` reports such a script as `cannot_evaluate` instead of refusing it. The `--cascade` flag writes the rolling tags after signing succeeds, as `ocx package push` does.
 
