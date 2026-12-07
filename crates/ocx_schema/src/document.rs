@@ -112,12 +112,12 @@ pub enum RuleMode {
     Strict,
 }
 
-/// One condition of a rule: a field, a kind and values, or a script.
+/// One condition of a rule: a field, a kind and values; a script; or `always`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct Condition {
     /// The field the condition reads: `package:identifier`, `package:digest`, `annotation:<key>` or `fact:<name>`.
     ///
-    /// Required for every kind except `script`.
+    /// Required for every kind except `always` and `script`.
     #[serde(default)]
     #[schemars(regex(
         pattern = r"^(package:identifier|package:digest|annotation:.{1,256}|fact:[a-z][a-z0-9_]{0,63})$"
@@ -130,7 +130,7 @@ pub struct Condition {
 
     /// The values to compare with; a list means any of. At most 256 entries of at most 512 bytes each.
     ///
-    /// Required for `literal`, `glob` and `version`; forbidden for `present` and `script`.
+    /// Required for `literal`, `glob` and `version`; forbidden for `present`, `always` and `script`.
     ///
     /// On `package:digest` only `literal` is allowed, with `sha256`, `sha384` or `sha512` and the full-length
     /// lowercase hex: `sha256:` plus 64 digits, `sha384:` plus 96, `sha512:` plus 128. In a `glob`, `?`
@@ -164,6 +164,8 @@ pub enum ConditionKind {
     Version,
     /// The field exists, whatever its value.
     Present,
+    /// Holds for every package.
+    Always,
     /// A Starlark `match(ctx)` function decides.
     Script,
 }

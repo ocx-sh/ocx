@@ -48,7 +48,7 @@ The owner chose the outcome shape: a new managed-config artifact type `config.v2
 | D3 | The config document is today's `Config` TOML plus three frozen header keys (`requires`, `extends`, `[[successor]]`) and two new keys (`[facts]`, `patches.sources`). Today's keys keep their names. `patches.sources` appends across layers and tiers, one entry per repository, the nearer reference winning; facts set by the system tier are locked. | 7.2 |
 | D4 | `extends` resolves on the machine: each source loads once, bases before extenders, first-seen position. A version mismatch between two paths is refused; an ancestor that names the repository in its own `extends` pins it for its whole subtree, the outermost pin winning. A repository on the current path, the document's own included, is a cycle. Pure function, table-tested. | 7.7 |
 | D5 | The old package line names its successor with `[[successor]]` (a `config.v2` reference). A new binary offers it at `ocx config update`; `ocx config upgrade` moves the host by recording the move in host state; the seed is never rewritten. `requires = { ocx = "<range>" }` anywhere in the successor's chain gates the offer and every load. | 7.8 |
-| D6 | A rule set is one rule document in the config blob. Rules hold `when` matchers (all must hold) and `unless` matchers (any removes the package). Matcher kinds: `literal`, `glob`, `version`, `present`, `script`. Fields: `package:identifier`, `package:digest`, `annotation:<key>`, `fact:<name>`. | 7.3, 7.4 |
+| D6 | A rule set is one rule document in the config blob. Rules hold `when` matchers (all must hold) and `unless` matchers (any removes the package). Matcher kinds: `literal`, `glob`, `version`, `present`, `always`, `script`. Fields: `package:identifier`, `package:digest`, `annotation:<key>`, `fact:<name>`. | 7.3, 7.4 |
 | D7 | A matcher answers yes or no with a reason. A missing value on a readable subject, or an unparseable value, is an ordinary no. A matcher the binary cannot evaluate, or a subject it cannot read whole, is a no carrying a *cannot-evaluate* mark; only `mode = "strict"` turns that into an error, each mark mapped to one slug. | 7.4 |
 | D8 | The version matcher compares on the components the bound states, in its own order (prerelease before release, bare release before its builds, natural order for prerelease and build text). The `requires` gate uses the same comparison. Raw `Version::Ord` is never used for either. | 7.5 |
 | D9 | The Starlark matcher ships: inline `script_source`, entry point `match(ctx)`, pure globals only, a deterministic tick budget plus heap and call-stack caps per call, builtins that call the same Rust functions as the declarative kinds. Commands that recover a host never compose patches. | 7.6 |
@@ -399,9 +399,9 @@ when = [
 | `packages` | rule | array of companion references | yes, 1–64 | Companions applied when the rule matches. Literal; never computed. |
 | `[[rule.when]]` | rule | array of conditions | ≥ 1 | All must hold. ≤ 32. |
 | `[[rule.unless]]` | rule | array of conditions | no | Any hit removes the package. ≤ 32. |
-| `on` | condition | `package:identifier` \| `package:digest` \| `annotation:<key>` \| `fact:<name>` | yes except `script` | The field. `<key>` 1–256 bytes. |
-| `match` | condition | `literal` \| `glob` \| `version` \| `present` \| `script` | yes | The kind. |
-| `values` | condition | string or array of strings | yes for `literal`, `glob`, `version`; forbidden for `present`, `script` | A list means any of. Empty list invalid. ≤ 256 entries; each ≤ 512 bytes. |
+| `on` | condition | `package:identifier` \| `package:digest` \| `annotation:<key>` \| `fact:<name>` | yes except `always`, `script` | The field. `<key>` 1–256 bytes. |
+| `match` | condition | `literal` \| `glob` \| `version` \| `present` \| `always` \| `script` | yes | The kind. |
+| `values` | condition | string or array of strings | yes for `literal`, `glob`, `version`; forbidden for `present`, `always`, `script` | A list means any of. Empty list invalid. ≤ 256 entries; each ≤ 512 bytes. |
 | `script` | condition (`script`) | plain file name: no `/`, `\`, `:`, NUL or `..`; not a symlink; resolved inside the document's directory | authored form | The file the publish step inlines. |
 | `script_source` | condition (`script`) | string ≤ 16 KiB UTF-8 | published form | The script text evaluated. |
 
@@ -409,7 +409,7 @@ Additional rules:
 
 - `package:digest` accepts only `literal`, with entries `<algorithm>:<lowercase hex>`; `ocx patch push` refuses other spellings, and at compose they are ordinary byte comparisons.
 - `package:identifier` is `registry/repository` of the logical identifier: no tag, no digest, no mirror rewrite.
-- `present` and `version` accept only `annotation:*` and `fact:*`; `on` on a `script` matcher is invalid.
+- `present` and `version` accept only `annotation:*` and `fact:*`; `on` on a `script` matcher is invalid. An `always` matcher takes no other key.
 - ≤ 32 `script` matchers per document.
 - **Unknown input never widens a rule.** An unknown key, field, kind or a malformed value makes the smallest enclosing unit *cannot-evaluate*: a matcher's unknown key → that matcher; an unknown rule-level key → that rule; an unknown top-level key → every rule. `ocx patch push` refuses all of them.
 - Undefined inputs, each cannot-evaluate (`invalid_value` unless stated): `api` missing, zero or not an integer (every rule); an unknown `mode` string (`unknown_parameter`; the rule takes the default `required` — an author who needs older binaries to fail uses `strict` with a known kind); any combination refused in the bullets above.
@@ -441,6 +441,7 @@ Nothing is carried over from an image index. A rule matches if it matches under 
 | `glob` | all except `package:digest` | value matches any entry under today's dialect (`*` spans any run incl. `/ : @`, `?`, `[set]`, `[!set]`, case-sensitive, `**` = `*`) | `identifier "ocx.sh/java" does not match "*/temurin"` |
 | `version` | `annotation:*`, `fact:*` | value parses as an OCX version and any entry admits it (§ 7.5) | `annotation org.opencontainers.image.version absent`; `"8u412-b08" is not an OCX version` |
 | `present` | `annotation:*`, `fact:*` | key exists (any value, empty included) | `annotation com.corp.flavor absent` |
+| `always` | — | always; no field, no values; valid in `when` and `unless` | — |
 | `script` | — | script returns `yes(...)` | the script's reason |
 
 A missing value on a readable subject, or an unparseable value, is an ordinary no (owner decision). Reasons quote observed values escaped per § 12.6, truncated on a character boundary to 128 bytes after escaping.
@@ -2299,3 +2300,4 @@ None.
 | 2026-12-04 | architect worker (`/hex-architect` xhigh) | Four revision passes after the design panel and its re-validations (Appendix A, first paragraph) |
 | 2026-12-04 | architecture review before planning | Verification moved to the boundary; verdicts, evidence, the heal step, high-water marks, the copy commands, the SSRF guard and the env `default` modifier removed; one patch-world rule; code claims checked against the 0.6.x tags and the released 0.6.8 binary; plan-time checks listed (§ 20.2, Appendix A) |
 | 2026-12-04 | `/hex-plan` (xhigh) | Accepted under goal-loop authority; plan-time corrections (Appendix A, last table) |
+| 2026-12-07 | owner decision | The `always` matcher kind was added before the first release of rule sets, so it is part of `api = 1`. A missing or empty `when` stays refused. A `never` kind was rejected: an `always` matcher in `unless` switches a rule off, and `ocx patch push` lints it |

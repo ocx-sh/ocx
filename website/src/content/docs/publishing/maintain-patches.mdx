@@ -22,7 +22,7 @@ Create a TOML file with an `api` key and one or more `[[rule]]` tables:
 - Line 3 names the companions the rule applies in `packages`.
 - Line 4 and line 5 hold the matchers that decide when, in the `when` and `unless` lists. Every `when` matcher must hold, and any `unless` hit removes the package.
 
-A matcher names a field in `on`, a kind in `match` and the entries in `values`. A list means any of. The fields are `package:identifier`, `package:digest`, `annotation:<key>` and `fact:<name>`. The kinds are `literal`, `glob`, `version`, `present` and `script`.
+A matcher names a field in `on`, a kind in `match` and the entries in `values`. A list means any of. The fields are `package:identifier`, `package:digest`, `annotation:<key>` and `fact:<name>`. The kinds are `literal`, `glob`, `version`, `present`, `always` and `script`.
 
 | Kind | Notes |
 |---|---|
@@ -30,6 +30,7 @@ A matcher names a field in `on`, a kind in `match` and the entries in `values`. 
 | `glob` | `*` spans any run of characters, including `/` and `:`. Not valid on `package:digest`. |
 | `version` | a version line such as `17`, or a range such as `>=21 <25`. A space between comparators means AND. Only `annotation:*` and `fact:*`. |
 | `present` | the key exists. No `values`. Only `annotation:*` and `fact:*`. |
+| `always` | holds for every package. No `on`, no `values`. |
 | `script` | a Starlark file. No `on`, no `values`. |
 
 `package:digest` accepts only `literal`, with entries of the form `<algorithm>:<lowercase hex>`. The [rule reference][ref-rule-document] lists every key, the size caps and the version test vectors.
@@ -40,7 +41,7 @@ A package without the annotation answers no to every matcher on it, including on
 
 \<\<\< @/_scripts/patch-rules/maintain-present.sh\{toml title="rules.toml"\}
 
-`ocx patch push` prints a lint for an `unless` matcher on an annotation or fact with no `present` matcher on the same field. A lint is a warning and never refuses the push.
+`ocx patch push` prints a lint for an `unless` matcher on an annotation or fact with no `present` matcher on the same field. A lint is a warning and never refuses the push. It prints a second lint for an `always` matcher in `unless`, because such a rule never applies.
 
 ### Match with a script \{#patches-maintainer-script\}
 
@@ -74,7 +75,7 @@ ocx patch test \
 
 {/* doc-example: end no-run */}
 
-The command runs in the composed environment of the matched companions, so `printenv` shows what the companion contributes. `printenv` itself comes from the host `PATH`, so the command warns about that once. It prints the same `present` lint as `ocx patch push`.
+The command runs in the composed environment of the matched companions, so `printenv` shows what the companion contributes. `printenv` itself comes from the host `PATH`, so the command warns about that once. It prints the same lints as `ocx patch push`.
 
 With `--format json`, the report lists each rule with its `outcome` and `reason`, and lists base packages that carry no version annotation under `unannotated[]`. Run it once with a host fact that should match and once with one that should not. The `--descriptor` flag and `--rules` are mutually exclusive, and one of them is required. The other flags of `ocx patch test` work as they do for descriptors.
 

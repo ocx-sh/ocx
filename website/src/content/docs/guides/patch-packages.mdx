@@ -131,7 +131,7 @@ A rule set holds ordered rules. Each rule names the companions to apply, and the
 
 Line 1 selects every Temurin JDK. Line 2 limits it to the 17 version line and 21 through 24. Line 3, the `present` matcher, keeps hosts with no `site` fact out. Line 4 excludes lab hosts.
 
-Every `when` matcher must hold. Any `unless` hit removes the package from the rule. A matcher reads one field of the package:
+Every `when` matcher must hold. Any `unless` hit removes the package from the rule. A matcher reads one field of the package; `always` and `script` read none:
 
 | Field | Value |
 |---|---|
@@ -148,6 +148,7 @@ The kind decides how the field is compared:
 | `glob` | the value matches one entry. `*` spans any run of characters, including `/` and `:`. |
 | `version` | the value is an OCX version that one entry admits |
 | `present` | the key exists, with any value |
+| `always` | in every case, for every package. It takes no `on` and no `values`. |
 | `script` | a [matcher script](../reference/script-host-api.md#patch-matcher-scripts) returns `yes` |
 
 A missing value on a readable manifest is an ordinary no, in `unless` as well as `when`. A list of entries means any of them.

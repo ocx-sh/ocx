@@ -69,6 +69,7 @@ How the field is compared with `values`.
   - `glob`: The field matches one of the glob patterns.
   - `version`: The field, read as an OCX version, is admitted by one of the version lines or ranges.
   - `present`: The field exists, whatever its value.
+  - `always`: Holds for every package.
   - `script`: A Starlark `match(ctx)` function decides.
 - See: [Patch packages for your infrastructure](../guides/patch-packages.mdx)
 
@@ -76,7 +77,7 @@ How the field is compared with `values`.
 
 The field the condition reads: `package:identifier`, `package:digest`, `annotation:<key>` or `fact:<name>`.
 
-Required for every kind except `script`.
+Required for every kind except `always` and `script`.
 
 - Type: `string`
 - Default: unset
@@ -106,7 +107,7 @@ The script text, as the published form stores it.
 
 The values to compare with; a list means any of. At most 256 entries of at most 512 bytes each.
 
-Required for `literal`, `glob` and `version`; forbidden for `present` and `script`.
+Required for `literal`, `glob` and `version`; forbidden for `present`, `always` and `script`.
 
 On `package:digest` only `literal` is allowed, with `sha256`, `sha384` or `sha512` and the full-length
 lowercase hex: `sha256:` plus 64 digits, `sha384:` plus 96, `sha512:` plus 128. In a `glob`, `?`

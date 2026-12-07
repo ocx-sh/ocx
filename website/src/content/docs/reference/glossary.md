@@ -80,7 +80,7 @@ See [Launcher frames in records](/docs/explanation/records-launcher-frames/).
 
 ### matcher {#matcher}
 
-One entry of a patch rule's `when` or `unless` list: a field, a kind and values, or a script.
+One entry of a patch rule's `when` or `unless` list: a field, a kind and values; a script; or `always`.
 
 See [Patches](/docs/explanation/patches/#patches-matchers).
 

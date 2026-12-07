@@ -294,6 +294,24 @@ def test_patch_push_lints_unless_without_present_guard(rig: Rig) -> None:
     assert has_tag(rig, "1.0.0"), "a lint is a warning, never a refusal"
 
 
+def test_patch_push_lints_always_in_unless(rig: Rig) -> None:
+    companion = rig.companion("a")
+    toml = rule_set(
+        rule(
+            "never",
+            [companion],
+            [condition("package:identifier", "glob", "*")],
+            unless=[condition(None, "always")],
+        )
+    )
+
+    report = json.loads(rig.push(toml).stdout)
+
+    assert [lint["rule"] for lint in report["lints"]] == ["never"]
+    assert "always" in report["lints"][0]["message"]
+    assert has_tag(rig, "1.0.0"), "a lint is a warning, never a refusal"
+
+
 def test_patch_push_guarded_unless_has_no_lint(rig: Rig) -> None:
     companion = rig.companion("a")
     toml = rule_set(
@@ -356,6 +374,10 @@ def test_patch_push_refuses_tag_holding_a_package_81(
         pytest.param(
             lambda c: rule_set(rule("r", [c], [condition("fact:x", "fuzzy", "a")])),
             id="unknown-kind",
+        ),
+        pytest.param(
+            lambda c: rule_set(rule("r", [c], [condition("fact:x", "always")])),
+            id="always-with-on",
         ),
         pytest.param(
             lambda c: rule_set(
@@ -1103,6 +1125,16 @@ def test_rule_matches_under_any_identity_and_unions_companions(rig: Rig) -> None
     rig.use(rig.rules.ref())
 
     assert {"CMP_A", "CMP_B"} <= set(rig.env(base))
+
+
+def test_always_matcher_applies_the_companion_to_every_package(rig: Rig) -> None:
+    a = rig.companion("a")
+    base = rig.base()
+    rig.rules.push(rule_set(rule("everywhere", [a], [condition(None, "always")])))
+    rig.use(rig.rules.ref())
+
+    assert applies(rig, base, "a")
+    assert rule_named(rig.why(base), "everywhere")["outcome"] == "matched"
 
 
 # ---------------------------------------------------------------------------
