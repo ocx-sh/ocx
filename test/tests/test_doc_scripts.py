@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from src.doc_scripts import discover_doc_scripts, run_doc_script
+from src.doc_scripts import chain_groups, discover_doc_scripts, run_doc_script
 from src.helpers import PROJECT_ROOT
 from src.runner import OcxRunner
 
@@ -69,7 +69,7 @@ DOC_SCRIPTS_DIR: Path = PROJECT_ROOT / "test" / "doc_scripts"
 
 # Scripts naming a compiled `__OCX_TESTING_*` seam; release bytes skip them one by one.
 # `test/lint/test_testing_marker.py` holds this set equal to the scripts that do.
-SEAM_SCRIPTS = {"user-guide__managed-config-setup.sh"}
+SEAM_SCRIPTS = {"fleet__fresh-machine.sh"}
 
 
 SHARED_SLOT_GROUPS: dict[str, str] = {
@@ -97,10 +97,7 @@ SHARED_SLOT_GROUPS: dict[str, str] = {
     # Fixed identifiers under `ocx/config-v2/` and `ocx/config/ber` — the config.v2 pages'
     # on-screen repositories. Scripts overlap on the same repos, so one group serializes them.
     "user-guide__config-v2-conflict.sh": "config_v2_corp_slot",
-    "user-guide__config-v2-leaf.sh": "config_v2_corp_slot",
     "user-guide__config-v2-pin.sh": "config_v2_corp_slot",
-    "user-guide__config-v2-push.sh": "config_v2_corp_slot",
-    "user-guide__config-v2-unit.sh": "config_v2_corp_slot",
     "user-guide__config-v2-update-check.sh": "config_v2_corp_slot",
     "user-guide__config-v2-why.sh": "config_v2_corp_slot",
     "user-guide__document-sign-key.sh": "config_v2_corp_slot",
@@ -108,6 +105,21 @@ SHARED_SLOT_GROUPS: dict[str, str] = {
     "user-guide__move-legacy-push.sh": "config_v2_corp_slot",
     "user-guide__move-upgrade-check.sh": "config_v2_corp_slot",
     "user-guide__move-upgrade.sh": "config_v2_corp_slot",
+    # Fixed identifiers under `ocx/config/{org,ci,workstation}`: the fleet guide's chain. A chain runs
+    # once per worker and every member joins its group (`chain_group_of`), so these entries only keep
+    # the publishers listed for `test_fixed_repo_publishers_are_slot_grouped`.
+    "fleet__org-push.sh": "fleet_corp_slot",
+    "fleet__ci-push.sh": "fleet_corp_slot",
+    "fleet__workstation-push.sh": "fleet_corp_slot",
+    # Fixed identifiers under `ocx/companions/{corp-ca,deno-otel}`, `ocx/patches/corp` and, again,
+    # `ocx/config/org`: the corporate-environment guide's chain, which continues the fleet chain.
+    # Every publisher shares the fleet group.
+    "corp-env__companion-push.sh": "fleet_corp_slot",
+    "corp-env__rules-push.sh": "fleet_corp_slot",
+    "corp-env__wire-push.sh": "fleet_corp_slot",
+    "corp-env__telemetry-push.sh": "fleet_corp_slot",
+    "corp-env__telemetry-rules-push.sh": "fleet_corp_slot",
+    "corp-env__rotate-push.sh": "fleet_corp_slot",
 }
 """Doc scripts that touch a registry resource no per-worker prefix isolates.
 
@@ -157,6 +169,30 @@ def test_fixed_repo_publishers_are_slot_grouped() -> None:
     )
 
 
+def chain_group_of(scripts_dir: Path) -> dict[Path, str]:
+    """xdist group per member of a multi-step chain: one group per chain, so one worker runs its one run.
+
+    A chain whose members name a slot group in `SHARED_SLOT_GROUPS` takes that name, which keeps
+    other scripts of the slot on the same worker; otherwise `chain_<root stem>`.
+    """
+    groups: dict[Path, str] = {}
+    for root, members in chain_groups(scripts_dir).items():
+        slots = {SHARED_SLOT_GROUPS[m.name] for m in members if m.name in SHARED_SLOT_GROUPS}
+        name = min(slots) if slots else f"chain_{root.stem}"
+        groups.update({m: name for m in members})
+    return groups
+
+
+def test_chain_members_share_one_slot_group() -> None:
+    """A chain runs on one worker, so its members cannot name two different slot groups."""
+    split = {
+        root.name: sorted({SHARED_SLOT_GROUPS[m.name] for m in members if m.name in SHARED_SLOT_GROUPS})
+        for root, members in chain_groups(DOC_SCRIPTS_DIR).items()
+    }
+    assert not {r: g for r, g in split.items() if len(g) > 1}, f"chains naming several slot groups: {split}"
+    assert chain_group_of(DOC_SCRIPTS_DIR), "no chain found under doc_scripts/: the grouping reads nothing"
+
+
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     """Parametrize ``test_doc_script`` over every ``.sh`` file under ``DOC_SCRIPTS_DIR``.
 
@@ -168,12 +204,17 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     """
     if "script" in metafunc.fixturenames:
         scripts = discover_doc_scripts(DOC_SCRIPTS_DIR)
+        chain_group = chain_group_of(DOC_SCRIPTS_DIR)
         ids = [str(p.relative_to(DOC_SCRIPTS_DIR)) for p in scripts]
         params = [
             pytest.param(
                 script,
                 marks=[
-                    *([pytest.mark.xdist_group(SHARED_SLOT_GROUPS[script.name])] if script.name in SHARED_SLOT_GROUPS else []),
+                    *(
+                        [pytest.mark.xdist_group(group)]
+                        if (group := chain_group.get(script, SHARED_SLOT_GROUPS.get(script.name)))
+                        else []
+                    ),
                     *([pytest.mark.requires_testing_build] if script.name in SEAM_SCRIPTS else []),
                 ],
             )

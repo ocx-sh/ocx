@@ -369,30 +369,21 @@ api = 1
 name = "temurin-cacerts"
 mode = "strict"
 packages = ["registry.corp/ocx/companions/temurin-cacerts:2"]
-
-  [[rule.when]]                       # every `when` must hold (AND)
-  on = "package:identifier"
-  match = "glob"
-  values = "*/temurin"
-
-  [[rule.when]]
-  on = "annotation:org.opencontainers.image.version"
-  match = "version"
-  values = ["17", ">=21 <25"]         # a list means any of
-
-  [[rule.unless]]                     # any `unless` hit removes the package
-  on = "fact:site"
-  match = "literal"
-  values = ["lab", "sandbox"]
+when = [
+  { on = "package:identifier", match = "glob", values = "*/temurin" }, # every `when` must hold (AND)
+  { on = "annotation:org.opencontainers.image.version", match = "version", values = ["17", ">=21 <25"] }, # a list means any of
+]
+unless = [
+  { on = "fact:site", match = "literal", values = ["lab", "sandbox"] }, # any `unless` hit removes the package
+]
 
 [[rule]]
 name = "jdk-proxy"
 mode = "optional"
 packages = ["registry.corp/ocx/companions/corp-proxy:1"]
-
-  [[rule.when]]
-  match = "script"
-  script = "jdk_proxy.star"           # authored; publish inlines `script_source`
+when = [
+  { match = "script", script = "jdk_proxy.star" }, # authored; publish inlines `script_source`
+]
 ```
 
 `ocx patch push` reads `jdk_proxy.star` beside the document and writes `script_source = """…"""` in its place, keeping `script` as a display name. The stored document is the published TOML (not byte-identical to the authored file).

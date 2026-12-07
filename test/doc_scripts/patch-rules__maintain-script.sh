@@ -22,10 +22,9 @@ api = 1
 name = "jdk-proxy"
 mode = "optional"
 packages = ["registry.corp/ocx/companions/corp-proxy:1"]
-
-  [[rule.when]]
-  match = "script"
-  script = "jdk_proxy.star"
+when = [
+  { match = "script", script = "jdk_proxy.star" },
+]
 # endregion cast
 TOML
 

@@ -67,6 +67,21 @@ REAL_PACKAGES: dict[str, dict] = {
             },
         ),
     },
+    "denoland/deno": {
+        "bin": 'deno', "args": '--version',
+        "repository": 'ghcr.io/ocx-contrib/denoland/deno',
+        "tags": _tags(
+            """
+            2 2.9 2.9.2 2.9.2_20260804 2.9.3 2.9.3_20260804 2.9.4 2.9.4_20260804 2.9.5 2.9.5_20260806 2.9.6
+            2.9.6_20260828 2.9.7 2.9.7_20260917 2.9.8 2.9.8_20261021 latest
+            """,
+            {
+                '2': 'deno 2.9.8 (stable, release, x86_64-unknown-linux-gnu)\nv8 15.0.245.2-rusty\ntypescript 6.0.3',
+                '2.9.8': 'deno 2.9.8 (stable, release, x86_64-unknown-linux-gnu)\nv8 15.0.245.2-rusty\ntypescript 6.0.3',
+                'latest': 'deno 2.9.8 (stable, release, x86_64-unknown-linux-gnu)\nv8 15.0.245.2-rusty\ntypescript 6.0.3',
+            },
+        ),
+    },
     "astral-sh/python-build-standalone": {
         "bin": 'python3', "args": '--version',
         "repository": 'ghcr.io/ocx-contrib/astral-sh/python-build-standalone',

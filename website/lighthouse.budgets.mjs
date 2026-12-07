@@ -1,6 +1,6 @@
 // Lighthouse budgets and page discovery for `pnpm run lighthouse` (scripts/lighthouse.mjs).
-// Values are the `content` class of ocx-sh/website tests/budgets.mjs and never go above it;
-// the docs are plain pages, so there is one class.
+// Two classes. `content` values come from the class of that name in ocx-sh/website tests/budgets.mjs and never go above it.
+// `guide` is docs-only, for long task pages under /guides/: DOM limit 2,400 by owner decision, every other value as `content`.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -12,6 +12,14 @@ export const BASE = '/docs/';
 
 /** Bytes, gzip of the response body, except `domElements`. */
 export const BUDGET = { preJsGz: 11 * KB, totalBytes: 147 * KB, domElements: 900 };
+
+/** The class of a route: pages under /guides/ are `guide`, everything else `content`. */
+export const classOf = (route) => (route.startsWith('/guides/') ? 'guide' : 'content');
+
+const BUDGETS = { content: BUDGET, guide: { ...BUDGET, domElements: 2400 } };
+
+/** The budget a route is held to. */
+export const budgetOf = (route) => BUDGETS[classOf(route)];
 
 /** Gzipped HTML must fit two simulated round trips (30 TCP segments, 43.8 KB on the wire): one costs ~1355 ms LCP, two ~1505 ms,
  * both score 100 (theme 0.4.0, measured to 31.6 KB); a third is unmeasured and predicted at ~1655 ms, no margin. */

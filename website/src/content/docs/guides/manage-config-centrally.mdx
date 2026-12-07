@@ -5,100 +5,166 @@ description: "Publish layered configuration to every host and adopt it on a host
 {/* doc_type: how-to */}
 {/* doc_tier: integration */}
 
+Publish OCX configuration to a fleet as layered documents, then adopt it on a workstation and a CI runner. The fleet has an organization layer that carries the company CA, and a CI layer and a workstation layer below it. [Roll out configuration changes][guide-roll-out] covers staging and rollback.<a id="managed-config"></a>
+
+Baking a config file into a base image forces a re-image of every host whenever it changes. The [`[managed]`][config-managed] tier avoids that: you publish configuration as OCI artifacts, and every host converges to it on its own schedule.
+
+A published configuration is a `config.v2` document that can name others in `extends`. A fleet is a small tree of **config layers**, and a change to one reaches every host below it.
+
 import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
 
-Publish OCX configuration to every host in your organization as layered documents and adopt it on a host. [Roll out configuration changes](./roll-out-config-changes.mdx) covers staging, rollback and checks.<a id="managed-config"></a>
+## Publish the layers \{#managed-config-publish\}
 
-Baking a config file into a base image forces a re-image of every workstation and CI runner whenever the mirror map changes. The [`[managed]`][config-managed] tier avoids that. You publish configuration as OCI artifacts, and every host converges to it on its own schedule. It gets what your packages have: versioned tags, rolling cascades, digest pins and rollbacks.
+The operator publishes with [`ocx config push`][cmd-config-push], which needs push access to the registry that hosts the documents. The examples use the registry host `registry.corp` and the repositories `ocx/config/org`, `ocx/config/ci` and `ocx/config/workstation`.
 
-A published configuration is a `config.v2` document that can name other documents in `extends`. A fleet is then a small tree of **config layers**: organization, business unit, environment. A change to a config layer reaches every host below it. [The resolution rules][in-depth-chain] are in the explanation.
+Start with the organization layer, which holds what OCX itself needs on every host. Here that is three things. One is a floor for the OCX version. One is the CA of the company's TLS-intercepting proxy, a PEM file named `corp-ca.pem` beside `org.toml`. The last is the endpoint for OCX's own usage telemetry:
 
-## Publish an organization, a unit and an environment \{#managed-config-publish\}
+\<\<\< @/_scripts/fleet/org.sh\{toml title="org.toml"\}
 
-The operator publishes with [`ocx config push`][cmd-config-push]. This needs push access to the registry that hosts the documents. Start with the organization layer, which holds what every host shares:
+Check the file before you push it. [`ocx config test`][cmd-config-test] runs the validator the push runs, and [Test a draft before you publish][roll-out-test] shows what it reports. It does not check `[telemetry]`, which this `org.toml` sets. [Managed config][guide-telemetry-managed] shows a check for that section:
 
-\<\<\< @/_scripts/user-guide/config-v2-org.sh\{toml title="org.toml"\}
+<ShellSession title="Check the draft">
 
-A unit layer names the organization layer in `extends` and adds its own settings. Here it adds a rule source, which [Patch packages](./patch-packages.mdx) explains. Publish the rule set it names before a host refreshes. `ocx config update` only warns about a missing rule set, so the refresh succeeds. Patching from it starts once the rule set exists and `ocx patch sync` has run. [Maintain patch companions](../publishing/maintain-patches.mdx) shows how to publish it:
+\<\<\< @/_scripts/fleet/org-test.sh\{sh\}
 
-\<\<\< @/_scripts/user-guide/config-v2-unit.sh\{toml title="unit-payments.toml"\}
-
-The environment layer is the one a host adopts. It names the unit layer and describes the machines below it with [facts][guide-facts]:
-
-\<\<\< @/_scripts/user-guide/config-v2-leaf.sh\{toml title="leaf-ber.toml"\}
-
-Push each file with `--cascade`, bases first. The tag in `-i` must be a version:
-
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/config-v2-push.sh\{sh\}
+```text
+Field       Value
+Candidate   org.toml
+Registries  ocx.sh
+```
 
 </ShellSession>
 
-`--cascade` gives each document the same rolling-tag algebra your packages already use. Pushing `org:1.0.1` also advances `org:1.0` and `org:1`, and `latest` when it is the highest version. The report lists the tags it wrote in `tags_written`, and its `kind` reads `config_v2`.
+Push it with `--cascade`. The tag in `-i` must be a version:
 
-Two pushes to one line race on the rolling tags, as with `ocx package push --cascade`: the last writer wins, so a slower, older push can leave `1.0` and `1` on the older version. Serialize pushes to one line. To repair, re-run the newest push.
+<ShellSession title="Push the organization layer">
 
-A registry that refuses to overwrite existing tags stops the push at the first rolling tag it cannot move and exits 81. The error lists the tags written and not written. Move the remaining tags with the registry's own tooling, then re-run the same push. A tag that already holds the same document counts as written.
+\<\<\< @/_scripts/fleet/org-push.sh\{sh\}
+
+```text
+Identifier                          Digest                                                                   Tags          Keep Tags  Layers
+registry.corp/ocx/config/org:1.0.0  sha256:77b7c1ac07d01f693c3ace51053d7047839f81a20ab1997e631cf10e1d46fb78  1.0,1,latest  0          mounted=0,uploaded=0,verified=0
+```
+
+</ShellSession>
+
+`--cascade` gives the document the rolling tags your packages use. The push of `org:1.0.0` wrote `1.0`, `1` and `latest` as well, and the report lists them. A layer that extends `org:1` follows every later `1.x` push. The push also rewrote the path in `extra_ca_certs` to `extra_ca_certs_pem`, the certificate text itself, because a path on the operator's machine means nothing on a consumer's disk.
+
+This fleet uses public packages straight from the public registry, so `org.toml` sets no `[mirrors]`. [Use a corporate mirror][guide-mirror] covers that. The layer carries the telemetry endpoint as [Send usage telemetry][guide-telemetry-managed] describes, with no header or token.
+
+The environment layers extend the organization layer and each set one fact. Push each file, bases first:
+
+\<\<\< @/_scripts/fleet/ci.sh\{toml title="ci.toml"\}
+
+\<\<\< @/_scripts/fleet/workstation.sh\{toml title="workstation.toml"\}
+
+<ShellSession title="Push the environment layers">
+
+\<\<\< @/_scripts/fleet/ci-push.sh\{sh\}
+
+```text
+Identifier                         Digest                                                                   Tags          Keep Tags  Layers
+registry.corp/ocx/config/ci:1.0.0  sha256:062cbc642791b5cd4095f4a81efdcae42fff6cd418be80db8df31c4b62605285  1.0,1,latest  0          mounted=0,uploaded=0,verified=0
+```
+
+\<\<\< @/_scripts/fleet/workstation-push.sh\{sh\}
+
+```text
+Identifier                                  Digest                                                                   Tags          Keep Tags  Layers
+registry.corp/ocx/config/workstation:1.0.0  sha256:08ce1b5ec153b232f76fff76c96908074f73b3719c3eba5f90a94c6357aa059a  1.0,1,latest  0          mounted=0,uploaded=0,verified=0
+```
+
+</ShellSession>
+
+A layer between the organization and the environment, such as one per business unit, is the same mechanism. Its document extends the organization layer, and the environment layers extend it. [How a chain resolves][in-depth-chain] covers load order and version conflicts.
+
+Two pushes to one line race on the rolling tags, as with `ocx package push --cascade`. The last writer wins, so serialize pushes to one line and re-run the push that lost. A registry that refuses to overwrite tags stops the push at the first rolling tag it cannot move. The push exits 81 and lists the tags written and not written. Move the rest with the registry's tooling, then re-run the push.
 
 The push resolves the whole chain of the document before it writes anything. It refuses these cases:
 
 - A non-version primary tag with `--cascade` exits 65.
 - A tag that starts with `__ocx.` exits 64.
 - A tag that already holds a package exits 81.
-- A chain whose bases disagree on a version exits 65. [Settle a version conflict](./roll-out-config-changes.mdx#managed-config-conflict) shows the fix.
+- A chain whose bases disagree on a version exits 65. [Settle a version conflict][roll-out-conflict] shows the fix.
 
-The payload must stay within 64 KiB and must not contain a `[managed]` section. OCX rewrites a value that names something on the operator's machine at publish time. A path-form `trusted_root` becomes `trusted_root_json`, and a path-form `extra_ca_certs` becomes `extra_ca_certs_pem`. A `kind = "key"` trust signer given by path is refused (exit 78) until you inline it with `key_pem`.
+The payload must stay within 64 KiB and must not contain a `[managed]` section. A path-form `trusted_root` becomes `trusted_root_json` the way the CA path did. A `kind = "key"` trust signer given by path is refused (exit 78) until you inline it with `key_pem`. The push also prints notices with exit 0, and `--deny-notices` makes a scripted push exit 81 on any of them. To sign a document, add `--sign`, as [Trust signers with a policy][guide-signers] describes.
 
-The push also prints notices, with exit 0. It names a base that has a successor, and it reports a changed `requires`. Pass `--deny-notices` to make a scripted push exit 81 on any notice.
+## Adopt a layer on a host \{#managed-config-adopt\}
 
-Check each file with [`ocx config test`](./roll-out-config-changes.mdx#managed-config-test) before you push it. A unit or leaf exits 79 until the bases it extends are in the registry, so push and test in order: base first. To sign a document, add `--sign`, as [Pin signer identity](./pin-signer-identity.mdx) describes.
+A workstation adopts the layer that describes it. [`ocx config setup`][cmd-config-setup] resolves the reference, fetches the whole chain and verifies it. Only then does it write the `[managed]` seed into `$OCX_HOME/config.toml`, so a network failure leaves no partial state:
 
-## Adopt the environment layer on a host \{#managed-config-adopt\}
+<ShellSession title="Adopt the workstation layer">
 
-On a fresh machine, adoption is one line right after the [binary download][install-bare-binary]. A workstation that already has `ocx` on its `PATH` uses the same command. Here `--no-modify-path` only skips the unrelated PATH wiring, meaning the profile blocks and the session-level registration:
+\<\<\< @/_scripts/fleet/adopt.sh\{sh\}
 
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/managed-config-setup.sh\{sh\}
-
-</ShellSession>
-
-This resolves the reference, fetches the whole chain and verifies it. Only then does it write the `[managed]` seed into `$OCX_HOME/config.toml`. A network failure during onboarding leaves no partial state. The reported `digest` is the digest of the leaf document only, not of the layers it extends. Record it once at onboarding (trust-on-first-use) and compare any later `ocx config update --check` against what the operator says they published.
-
-A machine that needs only the configuration, such as an automation host or CI image, adopts with [`ocx config setup`][cmd-config-setup] instead. It runs the identical adoption sequence with no binary bootstrap and no profile writes:
-
-<ShellSession>
-
-\<\<\< @/_scripts/user-guide/config-setup.sh\{sh\}
+```text
+Field           Value
+Managed config  adopted (sha256:08ce1b5ec153b232f76fff76c96908074f73b3719c3eba5f90a94c6357aa059a)
+```
 
 </ShellSession>
 
-A bare re-run of either command, with no `--managed-config` flag, re-resolves and re-syncs whatever source is already active. It repairs a wiped or mismatched copy, and it pulls forward changed documents without a separate `ocx config update`. Once a synced copy exists, a fetch failure warns and keeps what is on disk (exit 0).
+The digest names the workstation layer only, not the layers it extends, so it stays the same when a base layer moves. It matches the digest the push reported. Record it once at onboarding (trust-on-first-use) and compare any later `ocx config update --check` against what the operator says they published.
 
-CI runners skip the seed. Set the org-level environment variable and sync once at the top of the job:
+A layer's CA never secures the client that fetches the layers. That client trusts only the local config tiers and `OCX_EXTRA_CA_CERTS`. A host behind the proxy therefore needs the CA locally before its first fetch, and for every later one. [Roll it out to a fleet][proxy-ca-fleet] has the details. The delivered CA covers ordinary registry traffic after that.
 
-<ShellSession>
+[`ocx config why`][cmd-config-why] proves that the layers decide the keys. Ask it for the telemetry endpoint:
 
-\<\<\< @/_scripts/user-guide/managed-config-ci.sh\{sh\}
+<ShellSession title="Where a key came from">
+
+\<\<\< @/_scripts/fleet/why.sh\{sh\}
+
+```text
+Key                 Value                            From
+telemetry.endpoint  "https://otel.corp.example.com"  registry.corp/ocx/config/org:1
+```
 
 </ShellSession>
 
-[`OCX_MANAGED_CONFIG`][env-ocx-managed-config] is invocation-only. It overrides `[managed] source` for that process and everything it spawns, and OCX never writes it back to disk.
+The last column names the layer that set the key: the organization layer, which the workstation layer extends. The CA key answers the same way. [See why a host got a value][roll-out-why] covers the full report.
 
-The seed is a four-key `[managed]` table (`source`, `required`, `refresh`, `interval`) that names the environment layer. [The seed fields][in-depth-configuration-managed-fields] describes each key. From then on, every ordinary command reads the last-synced config layers with zero network access.
+A bare re-run of `ocx config setup`, with no `--managed-config` flag, re-resolves and re-syncs the source that is already active. It repairs a wiped or mismatched copy and pulls forward changed documents. Once a synced copy exists, a fetch failure warns and keeps what is on disk (exit 0).
+
+CI runners skip the seed. Set [`OCX_MANAGED_CONFIG`][env-ocx-managed-config] and sync once at the top of the job. The variable is invocation-only: it overrides `[managed] source` for that process and everything it spawns, and OCX never writes it back to disk.
+
+<ShellSession title="Sync on a CI runner">
+
+\<\<\< @/_scripts/fleet/ci-run.sh\{sh\}
+
+```text
+Field   Value
+Status  updated
+Source  registry.corp/ocx/config/ci:1
+Digest  sha256:062cbc642791b5cd4095f4a81efdcae42fff6cd418be80db8df31c4b62605285
+Policy  notify
+Tag     1
+```
+
+</ShellSession>
+
+On a fresh machine, adoption is one line right after the [binary download][install-bare-binary]. `ocx self setup --managed-config` takes the same reference as `ocx config setup`. Here `--no-modify-path` only skips the unrelated PATH wiring:
+
+<ShellSession>
+
+\<\<\< @/_scripts/fleet/fresh-machine.sh\{sh\}
+
+</ShellSession>
+
+The seed is a four-key `[managed]` table (`source`, `required`, `refresh`, `interval`) that names the layer. [The seed fields][in-depth-configuration-managed-fields] describes each key. From then on, every ordinary command reads the last-synced config layers with zero network access.
 
 ## Describe a host with facts \{#managed-config-facts\}
 
-A `[facts]` table in any config layer sets a default fact for every host below it. A host overrides a fact in its own files, because a fact describes the machine and the machine is the authority. A fact set in the system tier cannot be overridden by another tier. [Describe hosts with facts][guide-facts] has the rules, and [Patch packages](./patch-packages.mdx) shows how a rule matches on a fact.
+The workstation layer sets `environment = "workstation"` and the CI layer sets `environment = "ci"`. A fact describes the machine, and a patch rule can match on it, so one rule set can treat a runner and a workstation differently. [Patch packages][guide-patches] shows how a rule matches on a fact. [The next guide][guide-corp-env] builds on this fleet.
+
+A host overrides a fact in its own files, because a fact describes the machine and the machine is the authority. A fact set in the system tier cannot be overridden by another tier. [Describe the host with facts][guide-facts] has the rules.
 
 ## Trust scope \{#managed-config-trust\}
 
-The trust anchor for a config layer is the operator's own registry, the same trust boundary [`[mirrors]`][config-mirrors] and [`[patches]`][config-patches] already rely on. OCX verifies a document by digest, so it rejects a tampered or truncated fetch. A signature on a document is optional, and `signatures = "required"` makes a host refuse a config layer that has none. [Pin signer identity](./pin-signer-identity.mdx) shows how to sign and require.
+The trust anchor for a config layer is the operator's own registry, the same trust boundary [`[mirrors]`][config-mirrors] and [`[patches]`][config-patches] rely on. OCX verifies a document by digest, so it rejects a tampered or truncated fetch. A signature is optional, and `signatures = "required"` makes a host refuse a config layer that has none.
 
-Every config layer folds with the power of the seed over the keys it sets. An author who extends a base delegates that power to whoever can move the base's tag. [Power of a chain document][in-depth-power] lists the two key classes that a config layer that is not verified cannot set.
+Every config layer folds with the power of the seed over the keys it sets. An author who extends a base delegates that power to whoever can move the base's tag. [Power of a chain document][in-depth-power] lists the two key classes that a layer that is not verified cannot set.
 
-A document may carry a [`[telemetry]`][config-telemetry] section with `headers`. Anyone who can pull the artifact can read a token stored there. Keep a token there only when the registry restricts pull access as tightly as the token itself. [Keep tokens safe][guide-telemetry-tokens] covers the alternatives, such as the `OCX_TELEMETRY_HEADERS` credential.
+A document may carry a [`[telemetry]`][config-telemetry] section with `headers`. Anyone who can pull the artifact can read a token stored there. [Keep tokens safe][guide-telemetry-tokens] covers the alternatives.
 
 Treat write access to the registry that hosts your config layers the way you treat write access to your `[mirrors]` and `[patches]` registries. A compromise there can redirect mirrors, patches and configuration fleet-wide.
 
@@ -110,21 +176,35 @@ One redirection path is closed by construction. A fetch of a config layer, rule 
 [`[managed]` reference][config-managed]: every field, type, default.
 [`ocx config push` reference][cmd-config-push]: payload validation, cascade tags, exit codes.
 [`ocx config update` reference][cmd-config-update]: VERSION pins, `--pause`/`--resume`, `--check`, exit codes, JSON shape.
-[Roll out configuration changes](./roll-out-config-changes.mdx): test a draft, stage a rollout, roll back, pause, require a minimum OCX version.
+[Roll out configuration changes][guide-roll-out]: test a draft, stage a rollout, roll back, pause, require a minimum OCX version.
 :::
 
 [cmd-config-setup]: ../reference/command-line/config.md#config-setup
 [cmd-config-update]: ../reference/command-line/config.md#config-update
 [cmd-config-push]: ../reference/command-line/config.md#config-push
+[cmd-config-test]: ../reference/command-line/config.md#config-test
+[cmd-config-why]: ../reference/command-line/config.md#config-why
+
 [config-mirrors]: ../reference/configuration.md#keys-mirrors
 [config-patches]: ../reference/configuration.md#keys-patches
 [config-managed]: ../reference/configuration.md#keys-managed
 [config-telemetry]: ../reference/configuration.md#keys-telemetry
-[guide-telemetry-tokens]: ./telemetry.mdx#telemetry-tokens
-[guide-facts]: ./configure-ocx.mdx#configuration-facts
 [env-ocx-managed-config]: ../reference/environment.md#ocx-managed-config
+
+[guide-roll-out]: ./roll-out-config-changes.mdx
+[guide-telemetry-tokens]: ./telemetry.mdx#telemetry-tokens
+[guide-telemetry-managed]: ./telemetry.mdx#telemetry-managed
+[guide-facts]: ./configure-ocx.mdx#configuration-facts
+[proxy-ca-fleet]: ../integration/proxy-and-ca.mdx#ca-fleet
 [install-bare-binary]: ../getting-started/install-ocx.mdx#manual
 [in-depth-configuration-managed]: ../explanation/configuration.mdx#managed
 [in-depth-configuration-managed-fields]: ../explanation/managed-configuration.md#managed-fields
 [in-depth-chain]: ../explanation/managed-configuration.md#managed-chain
 [in-depth-power]: ../explanation/managed-configuration.md#managed-power
+[guide-mirror]: ./corporate-mirror.mdx
+[guide-patches]: ./patch-packages.mdx
+[guide-corp-env]: ./corporate-environment.mdx
+[guide-signers]: ./pin-signer-identity.mdx
+[roll-out-conflict]: ./roll-out-config-changes.mdx#managed-config-conflict
+[roll-out-test]: ./roll-out-config-changes.mdx#managed-config-test
+[roll-out-why]: ./roll-out-config-changes.mdx#managed-config-why

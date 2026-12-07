@@ -229,6 +229,8 @@ Unlike `trusted_root_json`, `extra_ca_certs_pem` from a managed payload is honor
 
 One client is deliberately excluded from all of this. The client that fetches the `[managed]` snapshot itself trusts only the local tiers (system, user, `$OCX_HOME`, `OCX_CONFIG` or `--config`) and `OCX_EXTRA_CA_CERTS`. It trusts no CA from the managed payload it is about to fetch. The refresh channel can never be secured by material it delivers.
 
+These keys deliver the CA to OCX. The tools OCX runs read their own settings, and [Make public packages work in your environment][guide-corp-env] delivers the CA to them as a patch.
+
 ### A CA the host cannot load \{#ca-fleet-unloadable\}
 
 [`ocx config push`][cmd-config-push] proves the bundle on the publisher's platform, and every consumer re-runs the same check with its own TLS verifier before it persists a snapshot. A published `extra_ca_certs_pem` this host cannot load is refused there: [`ocx config update`][cmd-config-update] exits `78` naming the block, and the background refresh warns. The previous snapshot stays in force, so every command keeps running and a corrected payload is one more push away.
@@ -297,3 +299,4 @@ After inlining, the payload's total size is re-checked against the 64 KiB manage
 
 {/* guides */}
 [install-ocx]: ../getting-started/install-ocx.mdx
+[guide-corp-env]: ../guides/corporate-environment.mdx

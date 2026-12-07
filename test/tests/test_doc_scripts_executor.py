@@ -27,12 +27,15 @@ Contract coverage:
 """
 from __future__ import annotations
 
+import os
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
 
+from src import doc_scripts
 from src.doc_scripts import DocScriptParseError, discover_doc_scripts, run_doc_script
 from src.runner import OcxRunner
 
@@ -566,3 +569,257 @@ def test_discovery_yields_one_case_per_sh(tmp_path: Path) -> None:
     for p in scripts:
         assert p.suffix == ".sh"
         assert p.parent == root
+
+
+# ===========================================================================
+# Chained scripts: ``# state: after:<slug>`` runs in one shell
+# ===========================================================================
+
+
+@pytest.fixture(autouse=True)
+def _fresh_chain_cache() -> None:
+    """pytest reuses a passed test's tmp dir name, so a run cached under its path must not outlive the test."""
+    doc_scripts._CHAIN_RUNS.clear()
+
+
+def _chain(tmp_path: Path, second_body: str) -> Path:
+    """Two-step chain in a temp dir; returns the second script."""
+    _write_script(
+        tmp_path,
+        "one.sh",
+        """\
+        # state: setup:basic
+        # doc: chain/one
+        greet() { echo "hello $1"; }
+        echo from-one > shared.txt
+        """,
+    )
+    return _write_script(
+        tmp_path,
+        "two.sh",
+        f"# state: after:chain/one\n# doc: chain/two\n{second_body}\n",
+    )
+
+
+def test_chain_shares_shell_and_work_dir(ocx: OcxRunner, tmp_path: Path) -> None:
+    two = _chain(tmp_path, 'greet world | grep -q "hello world"\ngrep -q from-one shared.txt')
+    run_doc_script(two, ocx, tmp_path, scripts_root=two.parent)
+
+
+def test_chain_failure_names_failing_step(ocx: OcxRunner, tmp_path: Path) -> None:
+    two = _chain(tmp_path, "echo boom >&2\nexit 3")
+    with pytest.raises(AssertionError) as err:
+        run_doc_script(two, ocx, tmp_path, scripts_root=two.parent)
+    assert "### step chain/two" in str(err.value)
+    assert "boom" in str(err.value)
+
+
+def test_chain_trace_prints_both_markers_in_order(
+    ocx: OcxRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    two = _chain(tmp_path, "echo second-out")
+    monkeypatch.setenv("OCX_DOC_SCRIPT_TRACE", "1")
+    run_doc_script(two, ocx, tmp_path, scripts_root=two.parent)
+    out = capsys.readouterr().out
+    assert out.index("### step chain/one") < out.index("### step chain/two") < out.index("second-out")
+
+
+# ---------------------------------------------------------------------------
+# One run per chain: each case is judged from the chain's single run
+# ---------------------------------------------------------------------------
+
+
+def _steps(tmp_path: Path, bodies: list[str]) -> tuple[list[Path], Path]:
+    """Chain ``s1 <- s2 <- ...``; each body is followed by an append to a counter file."""
+    counter = tmp_path / "counter.txt"
+    scripts: list[Path] = []
+    for i, body in enumerate(bodies, start=1):
+        header = "# state: setup:basic\n" if i == 1 else f"# state: after:cx/s{i - 1}\n"
+        scripts.append(
+            _write_script(tmp_path, f"s{i}.sh", f"{header}# doc: cx/s{i}\n{body}\necho s{i} >> {counter}\n")
+        )
+    return scripts, counter
+
+
+def test_chain_runs_each_body_once_across_its_cases(ocx: OcxRunner, tmp_path: Path) -> None:
+    scripts, counter = _steps(tmp_path, ["true", "true", "true"])
+    for script in scripts:
+        run_doc_script(script, ocx, tmp_path, scripts_root=script.parent)
+    assert counter.read_text().split() == ["s1", "s2", "s3"]
+
+
+def test_chain_cases_after_a_failure_fail_naming_the_failing_step(ocx: OcxRunner, tmp_path: Path) -> None:
+    scripts, counter = _steps(tmp_path, ["true", "echo boom >&2\nexit 3", "true"])
+    run_doc_script(scripts[0], ocx, tmp_path, scripts_root=scripts[0].parent)
+    with pytest.raises(AssertionError) as second:
+        run_doc_script(scripts[1], ocx, tmp_path, scripts_root=scripts[1].parent)
+    assert "boom" in str(second.value)
+    assert "rc=3" in str(second.value)
+    assert str(scripts[1]) in str(second.value)
+    with pytest.raises(AssertionError) as third:
+        run_doc_script(scripts[2], ocx, tmp_path, scripts_root=scripts[2].parent)
+    assert "stopped at step cx/s2" in str(third.value)
+    assert counter.read_text().split() == ["s1"]
+
+
+def test_chain_step_without_marker_in_a_successful_run_fails(ocx: OcxRunner, tmp_path: Path) -> None:
+    # `exec true` replaces the shell: the run succeeds, but step 3 never printed its marker.
+    scripts, _ = _steps(tmp_path, ["true", "exec true", "true"])
+    for script in scripts[:2]:
+        run_doc_script(script, ocx, tmp_path, scripts_root=script.parent)
+    with pytest.raises(AssertionError, match="### step cx/s3"):
+        run_doc_script(scripts[2], ocx, tmp_path, scripts_root=scripts[2].parent)
+
+
+def _fork(tmp_path: Path, leaf_bodies: dict[str, str]) -> tuple[list[Path], Path]:
+    """Chain ``r <- a`` and ``r <- b``; returns ``[r, a, b]`` and the counter file.
+
+    The root fails on its second execution, so the leaf whose run comes second shows
+    it: the case judged from that run fails at the root, naming it.
+    """
+    counter = tmp_path / "counter.txt"
+    second = tmp_path / "second-run"
+    root = _write_script(
+        tmp_path,
+        "r.sh",
+        f"# state: setup:basic\n# doc: fk/r\necho r >> {counter}\n"
+        f"if [ -e {second} ]; then echo root-again >&2; exit 7; fi\ntouch {second}\n",
+    )
+    leaves = [
+        _write_script(
+            tmp_path, f"{n}.sh", f"# state: after:fk/r\n# doc: fk/{n}\n{body}\necho {n} >> {counter}\n"
+        )
+        for n, body in leaf_bodies.items()
+    ]
+    return [root, *leaves], counter
+
+
+def _outcomes(scripts: list[Path], ocx: OcxRunner, tmp_path: Path) -> dict[str, str]:
+    """Run each script's case in order; the value is ``pass`` or the failure message."""
+    outcomes: dict[str, str] = {}
+    for script in scripts:
+        try:
+            run_doc_script(script, ocx, tmp_path, scripts_root=script.parent)
+            outcomes[script.stem] = "pass"
+        except AssertionError as err:
+            outcomes[script.stem] = str(err)
+    return outcomes
+
+
+def test_chain_fork_judges_the_root_by_the_first_leaf_when_that_leaf_fails(ocx: OcxRunner, tmp_path: Path) -> None:
+    scripts, counter = _fork(tmp_path, {"a": "echo a-boom >&2\nexit 1", "b": "true"})
+    out = _outcomes(scripts, ocx, tmp_path)
+    assert out["r"] == "pass"
+    assert "a-boom" in out["a"]
+    assert "rc=1" in out["a"]
+    assert "stopped at step fk/r" in out["b"]
+    assert counter.read_text().split() == ["r", "r"]
+
+
+def test_chain_fork_judges_the_root_by_the_first_leaf_when_only_the_second_fails(
+    ocx: OcxRunner, tmp_path: Path
+) -> None:
+    scripts, counter = _fork(tmp_path, {"a": "true", "b": "exit 1"})
+    out = _outcomes(scripts, ocx, tmp_path)
+    assert out["r"] == "pass"
+    assert out["a"] == "pass"
+    assert "stopped at step fk/r" in out["b"]
+    assert counter.read_text().split() == ["r", "a", "r"]
+
+
+def test_chain_fork_runs_once_per_leaf(ocx: OcxRunner, tmp_path: Path) -> None:
+    counter = tmp_path / "counter.txt"
+    root = _write_script(tmp_path, "r.sh", f"# state: setup:basic\n# doc: fk/r\necho r >> {counter}\n")
+    leaves = [
+        _write_script(tmp_path, f"{n}.sh", f"# state: after:fk/r\n# doc: fk/{n}\necho {n} >> {counter}\n")
+        for n in ("a", "b")
+    ]
+    for script in (root, *leaves):
+        run_doc_script(script, ocx, tmp_path, scripts_root=root.parent)
+    assert counter.read_text().split() == ["r", "a", "r", "b"]
+
+
+def test_chain_root_with_expect_and_followers_is_refused(ocx: OcxRunner, tmp_path: Path) -> None:
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "out.txt").write_text("x\n")
+    root = _write_script(tmp_path, "r.sh", "# state: setup:basic\n# doc: ex/r\n# expect: out.txt\necho x\n")
+    _write_script(tmp_path, "f.sh", "# state: after:ex/r\n# doc: ex/f\ntrue\n")
+    with pytest.raises(AssertionError, match="# expect: is not supported on a script that is part of a chain"):
+        run_doc_script(root, ocx, tmp_path, scripts_root=root.parent)
+
+
+def test_chain_provisioning_failure_is_cached_and_fails_every_case(
+    ocx: OcxRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+
+    class _Broken:
+        def provision(self, *_: object) -> None:
+            calls.append(1)
+            raise RuntimeError("registry exploded")
+
+    monkeypatch.setattr("src.state_providers.resolve_state", lambda _state: _Broken())
+    scripts, _ = _steps(tmp_path, ["true", "true", "true"])
+    for script in scripts:
+        with pytest.raises(AssertionError, match="registry exploded") as err:
+            run_doc_script(script, ocx, tmp_path, scripts_root=script.parent)
+        assert str(scripts[0]) in str(err.value)
+    assert len(calls) == 1
+
+
+def _fast_timeouts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(doc_scripts, "_STEP_TIMEOUT_SECONDS", 1)
+    monkeypatch.setattr(doc_scripts, "_TIMEOUT_FLOOR_SECONDS", 0)
+
+
+def test_chain_timeout_fails_the_hung_step_and_the_ones_after_it(
+    ocx: OcxRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fast_timeouts(monkeypatch)
+    pidfile = tmp_path / "grandchild.pid"
+    scripts, _ = _steps(tmp_path, ["true", f"echo before-hang\nsleep 20 >/dev/null 2>&1 &\necho $! > {pidfile}\nwait", "true"])
+    run_doc_script(scripts[0], ocx, tmp_path, scripts_root=scripts[0].parent)
+    with pytest.raises(AssertionError, match="timed out") as hung:
+        run_doc_script(scripts[1], ocx, tmp_path, scripts_root=scripts[1].parent)
+    assert "last step marker seen: ### step cx/s2" in str(hung.value)
+    assert "before-hang" in str(hung.value)
+    assert "doc: cx/s2" in str(hung.value)
+    with pytest.raises(AssertionError, match="stopped at step cx/s2"):
+        run_doc_script(scripts[2], ocx, tmp_path, scripts_root=scripts[2].parent)
+    # The whole process group is killed, not only the shell: the background sleep (off the pipes, so
+    # only a group kill can end it before its 20 s) is gone.
+    pid = int(pidfile.read_text())
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        os.kill(pid, 9)
+        pytest.fail("the timed-out chain left its background child running")
+
+
+def test_unchained_script_timeout_fails_with_its_output(
+    ocx: OcxRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fast_timeouts(monkeypatch)
+    script = _write_script(tmp_path, "hang.sh", "# state: setup:basic\n# doc: solo/hang\necho before-hang\nsleep 20\n")
+    with pytest.raises(AssertionError, match="timed out") as err:
+        run_doc_script(script, ocx, tmp_path, scripts_root=script.parent)
+    assert "before-hang" in str(err.value)
+    assert "doc: solo/hang" in str(err.value)
+
+
+def test_unchained_script_runs_on_every_call(ocx: OcxRunner, tmp_path: Path) -> None:
+    counter = tmp_path / "counter.txt"
+    script = _write_script(tmp_path, "solo.sh", f"# state: setup:basic\n# doc: solo/one\necho x >> {counter}\n")
+    run_doc_script(script, ocx, tmp_path, scripts_root=script.parent)
+    run_doc_script(script, ocx, tmp_path, scripts_root=script.parent)
+    assert counter.read_text().split() == ["x", "x"]
+    failing = _write_script(tmp_path, "bad.sh", "# state: setup:basic\n# doc: solo/bad\necho oops >&2\nexit 4\n")
+    with pytest.raises(AssertionError, match="rc=4") as err:
+        run_doc_script(failing, ocx, tmp_path, scripts_root=failing.parent)
+    assert "oops" in str(err.value)
+    assert "### step" not in str(err.value)

@@ -34,10 +34,13 @@ from src.doc_binding import (
 )
 from src.doc_scripts import (
     SLUG_RE,
+    DocScriptMeta,
     DocScriptParseError,
+    chain_groups,
     discover_doc_scripts,
     doc_scripts_export,
     parse_doc_header,
+    root_state,
     strip_ansi,
 )
 
@@ -1525,3 +1528,98 @@ class _DocScriptExportEntry(TypedDict):
             f"DE5 negative: error message must name the differing key "
             f"'extra_canonical_only_field'; got:\n{full_message}"
         )
+
+
+# ===========================================================================
+# Chained scripts: ``# state: after:<slug>``
+# ===========================================================================
+
+
+def _chain_dir(tmp_path: Path) -> Path:
+    _write_script(tmp_path, "a.sh", "#!/usr/bin/env bash\n# state: setup:basic\n# doc: g/a\ntrue\n")
+    _write_script(tmp_path, "b.sh", "#!/usr/bin/env bash\n# state: after:g/a\n# doc: g/b\ntrue\n")
+    _write_script(tmp_path, "c.sh", "#!/usr/bin/env bash\n# state: after:g/b\ntrue\n")
+    return tmp_path
+
+
+def _metas(root: Path) -> list[DocScriptMeta]:
+    return [parse_doc_header(p) for p in discover_doc_scripts(root)]
+
+
+def test_after_state_accepted_and_kept_verbatim(tmp_path: Path) -> None:
+    meta = parse_doc_header(_write_script(tmp_path, "b.sh", "# state: after:g/a\ntrue\n"))
+    assert meta.state == "after:g/a"
+
+
+def test_after_with_cast_true_refused(tmp_path: Path) -> None:
+    script = _write_script(
+        tmp_path, "b.sh", "# state: after:g/a\n# cast: true\n# region cast\ntrue\n# endregion cast\n"
+    )
+    with pytest.raises(DocScriptParseError, match=r"after: script cannot set cast: true"):
+        parse_doc_header(script)
+
+
+def test_after_with_expect_refused(tmp_path: Path) -> None:
+    script = _write_script(tmp_path, "b.sh", "# state: after:g/a\n# expect: b.txt\ntrue\n")
+    with pytest.raises(DocScriptParseError, match=r"after: script cannot set expect:"):
+        parse_doc_header(script)
+
+
+def test_after_with_bad_slug_refused(tmp_path: Path) -> None:
+    script = _write_script(tmp_path, "b.sh", "# state: after:Not A Slug\ntrue\n")
+    with pytest.raises(DocScriptParseError, match="slug"):
+        parse_doc_header(script)
+
+
+def test_chain_order_is_root_first(tmp_path: Path) -> None:
+    metas = _metas(_chain_dir(tmp_path))
+    c = next(m for m in metas if m.path.name == "c.sh")
+    state, chain = root_state(c, metas)
+    assert state == "setup:basic"
+    assert [m.path.name for m in chain] == ["a.sh", "b.sh", "c.sh"]
+
+
+def test_plain_script_is_its_own_chain(tmp_path: Path) -> None:
+    metas = _metas(_chain_dir(tmp_path))
+    a = next(m for m in metas if m.path.name == "a.sh")
+    assert root_state(a, metas) == ("setup:basic", [a])
+
+
+def test_chain_cycle_refused(tmp_path: Path) -> None:
+    _write_script(tmp_path, "x.sh", "# state: after:g/y\n# doc: g/x\ntrue\n")
+    _write_script(tmp_path, "y.sh", "# state: after:g/x\n# doc: g/y\ntrue\n")
+    metas = _metas(tmp_path)
+    with pytest.raises(ValueError, match=r"cycle.*g/x|g/x.*cycle"):
+        root_state(metas[0], metas)
+
+
+def test_chain_missing_slug_refused(tmp_path: Path) -> None:
+    _write_script(tmp_path, "x.sh", "# state: after:g/nowhere\ntrue\n")
+    metas = _metas(tmp_path)
+    with pytest.raises(ValueError, match="g/nowhere"):
+        root_state(metas[0], metas)
+
+
+def test_chain_duplicate_slug_refused_naming_both_scripts(tmp_path: Path) -> None:
+    first = _write_script(tmp_path, "a.sh", "# state: setup:basic\n# doc: g/a\ntrue\n")
+    second = _write_script(tmp_path, "a2.sh", "# state: setup:basic\n# doc: g/a\ntrue\n")
+    follower = _write_script(tmp_path, "b.sh", "# state: after:g/a\n# doc: g/b\ntrue\n")
+    metas = _metas(tmp_path)
+    with pytest.raises(ValueError, match="more than one script") as err:
+        root_state(next(m for m in metas if m.path == follower), metas)
+    assert str(first) in str(err.value)
+    assert str(second) in str(err.value)
+
+
+def test_export_reports_root_state_for_chained_script(tmp_path: Path) -> None:
+    entries = {Path(e["path"]).name: e for e in doc_scripts_export(_chain_dir(tmp_path))}
+    assert entries["c.sh"]["state"] == "setup:basic"
+    assert entries["c.sh"]["display_env"] == entries["a.sh"]["display_env"]
+
+
+def test_chain_groups_lists_chain_members_by_root_and_skips_plain_scripts(tmp_path: Path) -> None:
+    _write_script(tmp_path, "plain.sh", "# state: setup:basic\n# doc: g/plain\ntrue\n")
+    groups = chain_groups(_chain_dir(tmp_path))
+    assert {root.name: sorted(p.name for p in members) for root, members in groups.items()} == {
+        "a.sh": ["a.sh", "b.sh", "c.sh"]
+    }

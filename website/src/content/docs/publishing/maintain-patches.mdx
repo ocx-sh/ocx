@@ -9,15 +9,18 @@ import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
 
 Write, test, publish and freeze a patch rule set and the companion packages it names.<a id="patches-maintainer"></a>
 
-An operator is the person who authors and publishes rule sets. The work is a loop of write, test and publish, followed by a freeze and a refresh step for the machines that consume the result. [Patches][patches-how] explains what a companion does once published. Consumers apply it as described in [Patch packages for your infrastructure][patch-packages].
+An operator is the person who authors and publishes rule sets. The work is a loop of write, test and publish, followed by a freeze and a refresh step for the machines that consume the result. [Patches][patches-how] explains what a companion does once published. Consumers apply it as described in [Patch packages for your infrastructure][patch-packages]. [Make public packages work in your environment][guide-corp-env] runs write, test and publish once, with a CA companion.
 
 ## Write a rule document \{#patches-maintainer-rules\}
 
-Create a TOML file with an `api` key and one or more `[[rule]]` tables. A rule names the companions it applies in `packages`, and the matchers that decide when in `[[rule.when]]` and `[[rule.unless]]`.
+Create a TOML file with an `api` key and one or more `[[rule]]` tables:
 
-\<\<\< @/_scripts/patch-rules/maintain-basic.sh\{toml title="rules.toml"\}
+\<\<\< @/_scripts/patch-rules/maintain-basic.sh\{toml title="rules.toml" \{"1"\:4\} \{"2"\:5\} \{"3"\:6\} \{"4"\:7\} \{"5"\:12\}\}
 
-Every `when` matcher must hold, and any `unless` hit removes the package. A `name` is unique inside the document and appears in `ocx patch why`. The `mode` key chooses what happens when a host cannot decide the rule: `strict` fails the command, `mode = "required"` skips with a warning, and `optional` skips silently. [Patches][patches-modes] explains the choice. Use `strict` for CA bundles and proxy settings, where running without the companion is unsafe.
+- Line 1 is the `name`. A `name` is unique inside the document and appears in `ocx patch why`.
+- Line 2 is the `mode`. It chooses what happens when a host cannot decide the rule: `strict` fails the command, `mode = "required"` skips with a warning, and `optional` skips silently. [Patches][patches-modes] explains the choice. Use `strict` for CA bundles and proxy settings, where running without the companion is unsafe.
+- Line 3 names the companions the rule applies in `packages`.
+- Line 4 and line 5 hold the matchers that decide when, in the `when` and `unless` lists. Every `when` matcher must hold, and any `unless` hit removes the package.
 
 A matcher names a field in `on`, a kind in `match` and the entries in `values`. A list means any of. The fields are `package:identifier`, `package:digest`, `annotation:<key>` and `fact:<name>`. The kinds are `literal`, `glob`, `version`, `present` and `script`.
 
@@ -292,6 +295,7 @@ The [move guide][move-to-v2] translates descriptors to rules and covers the mixe
 [patches-how]: ../explanation/patches.mdx#patches-how
 [patches-modes]: ../explanation/patches.mdx#patches-modes
 [patch-packages]: ../guides/patch-packages.mdx
+[guide-corp-env]: ../guides/corporate-environment.mdx
 [ref-rule-document]: ../reference/rule-document.md
 [script-matchers]: ../reference/script-host-api.md#patch-matcher-scripts
 [pin-signer-identity]: ../guides/pin-signer-identity.mdx

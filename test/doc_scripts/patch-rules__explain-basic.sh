@@ -13,25 +13,17 @@ api = 1
 name = "ca-bundle"
 mode = "strict"
 packages = ["registry.corp.example/infra/ca-bundle:latest"]
-
-  [[rule.when]]
-  on = "package:identifier"
-  match = "glob"
-  values = "*"
+when = [
+  { on = "package:identifier", match = "glob", values = "*" },
+]
 
 [[rule]]
 name = "jdk-truststore"
 packages = ["registry.corp.example/infra/jdk-truststore:1.0"]
-
-  [[rule.when]]
-  on = "package:identifier"
-  match = "glob"
-  values = "ocx.sh/adoptium/temurin"
-
-  [[rule.when]]
-  on = "annotation:org.opencontainers.image.version"
-  match = "version"
-  values = ">=17"
+when = [
+  { on = "package:identifier", match = "glob", values = "ocx.sh/adoptium/temurin" },
+  { on = "annotation:org.opencontainers.image.version", match = "version", values = ">=17" },
+]
 # endregion cast
 TOML
 ocx patch push -i "$REGISTRY/d$$r$RANDOM/rules:1.0.0" rules.toml >/dev/null

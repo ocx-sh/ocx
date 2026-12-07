@@ -878,7 +878,8 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | user-guide.mdx | guides/work-offline.mdx | how-to | everyday | everyday | settings |
 | — | guides/export-and-import.mdx | how-to | everyday | everyday | settings |
 | user-guide.mdx | guides/corporate-mirror.mdx | how-to | everyday | everyday | settings |
-| user-guide.mdx | guides/manage-config-centrally.mdx | how-to | everyday | everyday | settings |
+| user-guide.mdx | guides/manage-config-centrally.mdx | how-to | integration | everyday | settings |
+| — | guides/corporate-environment.mdx | tutorial | integration | everyday | settings |
 | — | guides/move-to-config-v2.mdx | how-to | everyday | everyday | settings |
 | — | guides/roll-out-config-changes.mdx | how-to | everyday | everyday | settings |
 | user-guide.mdx | guides/verify-installs.mdx | how-to | everyday | everyday | settings |
@@ -1331,7 +1332,7 @@ Order inside each group is the order in the lists below (the inventory table is 
 
 **Projects** (`projects`): `guides/project-toolchain.md`, `guides/run-project-tools.md`, `guides/lock-and-reproduce.md`, `guides/update-tools.md`, `guides/global-toolchain.md`.
 
-**Settings and trust** (`settings`): `guides/configure-ocx.md`, `guides/authenticate.md`, `guides/work-offline.md`, `guides/corporate-mirror.md`, `guides/manage-config-centrally.md`, `guides/roll-out-config-changes.md`, `guides/verify-installs.md`, `guides/pin-signer-identity.md`, `guides/declare-publishers.md`, `guides/self-hosted-sigstore.md`.
+**Settings and trust** (`settings`): `guides/configure-ocx.md`, `guides/authenticate.md`, `guides/work-offline.md`, `guides/corporate-mirror.md`, `guides/manage-config-centrally.md`, `guides/corporate-environment.md`, `guides/roll-out-config-changes.md`, `guides/verify-installs.md`, `guides/pin-signer-identity.md`, `guides/declare-publishers.md`, `guides/self-hosted-sigstore.md`.
 
 **Troubleshooting** (`troubleshooting`): `troubleshooting/shell.md`, `troubleshooting/platforms.md`.
 

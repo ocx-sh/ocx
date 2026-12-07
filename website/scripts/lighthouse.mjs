@@ -11,7 +11,7 @@ import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { BASE, CATEGORIES, assertions, oversizedHtml, pages, pathOf } from '../lighthouse.budgets.mjs';
+import { BASE, CATEGORIES, assertions, budgetOf, oversizedHtml, pages, pathOf } from '../lighthouse.budgets.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DIST = process.env.LH_DIST || `${ROOT}dist/docs`;
@@ -62,7 +62,8 @@ function summary(out) {
 }
 
 /** lhci collect + assert for one URL in its own directory (lhci writes `.lighthouseci` under its cwd). */
-async function audit(url, runs, chrome) {
+async function audit(route, runs, chrome) {
+  const url = `http://localhost:${PORT}${pathOf(route)}`;
   const dir = `${OUT}/${new URL(url).pathname.replace(/[^a-z0-9]+/gi, '_')}${runs}`;
   mkdirSync(dir, { recursive: true });
   const rc = `${dir}/rc.json`;
@@ -70,7 +71,7 @@ async function audit(url, runs, chrome) {
     ci: {
       collect: { url: [url], numberOfRuns: runs, chromePath: chrome,
         settings: { chromeFlags: '--headless=new --no-sandbox', disableFullPageScreenshot: true } },
-      assert: { assertions: assertions() },
+      assert: { assertions: assertions(budgetOf(route)) },
     },
   }));
   const lhci = (cmd) => run('pnpm', ['exec', 'lhci', cmd, `--config=${rc}`], dir, NO_WSL);
@@ -119,14 +120,13 @@ const server = createServer((req, res) => {
 }).listen(Number(PORT), '127.0.0.1');
 try {
   await waitFor(`http://localhost:${PORT}${BASE}`);
-  const urlOf = (r) => `http://localhost:${PORT}${pathOf(r)}`;
   const queue = [...routes];
   const failed = [];
   const lane = async () => {
-    for (let r; (r = queue.shift()) !== undefined; ) if (!(await audit(urlOf(r), 1, chrome))) failed.push(r);
+    for (let r; (r = queue.shift()) !== undefined; ) if (!(await audit(r, 1, chrome))) failed.push(r);
   };
   await Promise.all(Array.from({ length: Math.min(LANES, routes.length) }, lane));
-  for (const r of failed) if (!(await audit(urlOf(r), 3, chrome))) bad.push(`${r}: Lighthouse failed`);
+  for (const r of failed) if (!(await audit(r, 3, chrome))) bad.push(`${r}: Lighthouse failed`);
 } finally {
   server.close();
   server.closeAllConnections();

@@ -1,34 +1,34 @@
 api = 1
 
 [[rule]]
-name = "temurin-cacerts"
 mode = "strict"
+name = "temurin-cacerts"
 packages = ["registry.corp/ocx/companions/temurin-cacerts:2"]
 
-  [[rule.when]]                       # every `when` must hold (AND)
-  on = "package:identifier"
-  match = "glob"
-  values = "*/temurin"
+[[rule.unless]]
+match = "literal"
+on = "fact:site"
+values = ["lab", "sandbox"]
 
-  [[rule.when]]
-  on = "annotation:org.opencontainers.image.version"
-  match = "version"
-  values = ["17", ">=21 <25"]         # a list means any of
+[[rule.when]]
+match = "glob"
+on = "package:identifier"
+values = "*/temurin"
 
-  [[rule.unless]]                     # any `unless` hit removes the package
-  on = "fact:site"
-  match = "literal"
-  values = ["lab", "sandbox"]
+[[rule.when]]
+match = "version"
+on = "annotation:org.opencontainers.image.version"
+values = ["17", ">=21 <25"]
 
 [[rule]]
-name = "jdk-proxy"
 mode = "optional"
+name = "jdk-proxy"
 packages = ["registry.corp/ocx/companions/corp-proxy:1"]
 
-  [[rule.when]]
-  match = "script"
-  script = "jdk_proxy.star"
-  script_source = """
+[[rule.when]]
+match = "script"
+script = "jdk_proxy.star"
+script_source = """
 # Fixture matcher script for rules/valid.toml: matches JDK packages only.
 def match(ctx):
     return ctx.package.identifier.endswith("/temurin")

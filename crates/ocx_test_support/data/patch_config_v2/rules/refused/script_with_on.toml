@@ -3,8 +3,6 @@ api = 1
 [[rule]]
 name = "r"
 packages = ["registry.corp/ocx/companions/c:1"]
-
-  [[rule.when]]
-  on = "fact:site"
-  match = "script"
-  script = "x.star"
+when = [
+  { on = "fact:site", match = "script", script = "x.star" },
+]

@@ -23,10 +23,9 @@ api = 1
 name = "jdk-proxy"
 mode = "optional"
 packages = ["registry.corp/ocx/companions/corp-proxy:1"]
-
-  [[rule.when]]
-  match = "script"
-  script = "jdk_proxy.star"
+when = [
+  { match = "script", script = "jdk_proxy.star" },
+]
 TOML
 report=$(ocx --format json patch test --rules rules.toml --fact site=ber "$PKG_ASTRAL_SH_UV")
 grep -q '"outcome": "not_matched"' <<<"$report"

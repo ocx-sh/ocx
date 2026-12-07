@@ -82,11 +82,11 @@ pytestmark = pytest.mark.command(
 
 
 def test_setups_registry_has_all_expected_keys() -> None:
-    """SETUPS must contain the 15 canonical setup names."""
+    """SETUPS must contain the 16 canonical setup names."""
     expected = {
         "basic", "multi-version", "node-versions", "full-catalog", "variants", "dependencies",
         "deps-visibility", "publisher", "patches-consumer", "patches-maintainer",
-        "managed-config-onboard", "managed-config-ci", "signing", "promotion",
+        "managed-config-onboard", "managed-config-ci", "corp-fleet", "signing", "promotion",
         "cosign-parity",
     }
     assert set(SETUPS.keys()) == expected, (

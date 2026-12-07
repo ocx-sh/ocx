@@ -3,8 +3,6 @@ api = 1
 [[rule]]
 name = "r"
 packages = ["registry.corp/ocx/companions/c:1"]
-
-  [[rule.when]]
-  on = "package:digest"
-  match = "glob"
-  values = "sha256:*"
+when = [
+  { on = "package:digest", match = "glob", values = "sha256:*" },
+]

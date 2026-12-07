@@ -13,25 +13,14 @@ api = 1
 name = "temurin-cacerts"
 mode = "strict"
 packages = ["registry.corp/ocx/companions/temurin-cacerts:2"]
-
-  [[rule.when]]
-  on = "package:identifier"
-  match = "glob"
-  values = "*/temurin"
-
-  [[rule.when]]
-  on = "annotation:org.opencontainers.image.version"
-  match = "version"
-  values = ["17", ">=21 <25"]
-
-  [[rule.when]]
-  on = "fact:site"
-  match = "present"
-
-  [[rule.unless]]
-  on = "fact:site"
-  match = "literal"
-  values = ["lab", "sandbox"]
+when = [
+  { on = "package:identifier", match = "glob", values = "*/temurin" },
+  { on = "annotation:org.opencontainers.image.version", match = "version", values = ["17", ">=21 <25"] },
+  { on = "fact:site", match = "present" },
+]
+unless = [
+  { on = "fact:site", match = "literal", values = ["lab", "sandbox"] },
+]
 # endregion cast
 TOML
 

@@ -98,8 +98,8 @@ tasks:
       # Links, old URLs and the built-site tests: a pull request that drops an anchor `old-urls.txt` lists
       # reds here, not in deploy-docs after the merge.
       - task: :website:check
-      # ponytail: audits only the 74 pages that met every budget on the 2026-12-04 full build with theme 0.6.0
-      # (of 120 built pages, redirect stubs excluded). The rest miss the DOM budget (more than 900 elements);
+      # ponytail: audits only the 87 pages that met every budget: the 2026-12-04 full build with theme 0.6.0, plus every
+      # guide since the 2026-12-07 run under the `guide` class limit. The rest miss the 900-element DOM budget;
       # HTML bytes no longer decide it (ceiling: lighthouse.budgets.mjs). A page joins once it passes;
       # drop the list once the docs backlog is empty (ocx-sh/ocx#641).
       - task: :website:lighthouse
@@ -129,17 +129,29 @@ tasks:
             --page /guides/choose-versions/
             --page /guides/clean-up/
             --page /guides/configure-ocx/
+            --page /guides/corporate-environment/
+            --page /guides/corporate-mirror/
             --page /guides/declare-publishers/
             --page /guides/export-and-import/
             --page /guides/find-packages/
+            --page /guides/global-toolchain/
+            --page /guides/install-options/
             --page /guides/lock-and-reproduce/
             --page /guides/manage-config-centrally/
+            --page /guides/move-to-config-v2/
+            --page /guides/patch-packages/
+            --page /guides/pin-signer-identity/
+            --page /guides/project-toolchain/
             --page /guides/roll-out-config-changes/
             --page /guides/run-project-tools/
             --page /guides/run-with-dependencies/
+            --page /guides/self-hosted-sigstore/
             --page /guides/serve-an-index/
             --page /guides/stable-paths/
             --page /guides/telemetry/
+            --page /guides/telemetry-analyze/
+            --page /guides/telemetry-ci-join/
+            --page /guides/telemetry-collector/
             --page /guides/update-ocx/
             --page /guides/update-tools/
             --page /guides/vendor/
