@@ -1,0 +1,376 @@
+---
+title: "Make public packages work in your environment"
+description: "Apply the company CA to every public package and send Deno telemetry from CI runners only, without touching the open-source repository."
+---
+{/* doc_type: tutorial */}
+{/* doc_tier: integration */}
+
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro'
+
+By the end of this page, every public package on your fleet runs with the company CA. [Deno][deno] reports telemetry on CI runners only. The open-source repository that uses both stays untouched.
+
+It starts from the fleet of [Manage configuration for a fleet][guide-fleet]: an organization layer, a workstation layer and a CI layer. The host is the workstation that adopted the workstation layer there. You also need push access to two more repository prefixes on `registry.corp`: `ocx/companions/` and `ocx/patches/`.
+
+Behind a TLS-intercepting proxy, public tools fail on the proxy's certificate. Mirroring or forking every public package would fix that, and it would make you maintain copies. A patch fixes it from outside: the company publishes the CA once, and OCX applies it to the packages that need it.
+
+## Start from a public project \{#corp-env-project\}
+
+Use a clone of a public repository that pins its tools with OCX. This page calls it `oss-app`. Clone it into the fleet directory, the one that holds `org.toml` and `corp-ca.pem`. The `ocx.toml` of the clone names [Node.js][nodejs] and [Deno][deno]:
+
+\<\<\< @/_scripts/corp-env/project-file.sh\{toml title="ocx.toml"\}
+
+The repository commits `ocx.toml` and `ocx.lock`. [`ocx exec`][cmd-exec] runs a locked tool:
+
+<ShellSession title="Run Node.js">
+
+\<\<\< @/_scripts/corp-env/project-run.sh\{sh\}
+
+```text
+v24.22.3
+```
+
+</ShellSession>
+
+Behind the proxy, [Node.js][nodejs] and [Deno][deno] do not trust the proxy's CA. A request from either tool to a public HTTPS host fails.
+
+The usual fixes live in the repository: a CI variable, a wrapper script, a note in the README. The repository belongs to other people, so none of them is yours to add. The next steps keep the CA outside it.
+
+## Package the CA \{#corp-env-companion\}
+
+A companion is an ordinary package whose environment entries OCX adds to the packages a rule matches. This one carries the CA file and two variables that point at it.
+
+Leave the repository and work in the fleet directory. Make a directory `ca-companion` there. Copy `corp-ca.pem` into a `corp-ca` folder inside it. This is the certificate file the organization layer already carries for OCX itself, so one CA file feeds both. Change into `ca-companion` and write `metadata.json` beside the folder:
+
+\<\<\< @/_scripts/corp-env/companion-metadata.sh\{json title="metadata.json" \{"1"\:6\} \{"2"\:12\} \{"3"\:8\} \{"4"\:9\}\}
+
+- Line 1 sets [`NODE_EXTRA_CA_CERTS`][node-extra-ca-certs], which adds the CA to the built-in roots of [Node.js][nodejs].
+- Line 2 sets [`DENO_CERT`][deno-env], which adds the CA to the default store of [Deno][deno].
+- Line 3 is a `path` into `${installPath}`, the directory where OCX unpacks the companion. The path stays right wherever the package lands.
+- Line 4 makes the variable `public`. A `public` variable reaches the launchers of the patched package and everything that consumes it. A variable with no `visibility` is `private`, and `printenv` would print nothing for it. Both entries use the same path and both are `public`.
+
+Create the package and push it once. A companion with no native code takes `-p any`, so every platform finds it. `--cascade` also writes the rolling tags `1.0`, `1` and `latest`:
+
+<ShellSession title="Package and push the CA" collapsed>
+
+\<\<\< @/_scripts/corp-env/companion-push.sh\{sh\}
+
+```text
+Creating package bundle from corp-ca with compression level Default
+Created package bundle from corp-ca at corp-ca.tar.xz
+deploying package with 1 layer(s) and metadata corp-ca-metadata.json
+staging package registry.corp/ocx/companions/corp-ca:1.0.0 (platform any)
+publishing package registry.corp/ocx/companions/corp-ca:1.0.0 (cascade, platform any)
+Refreshing tags for identifier 'registry.corp/ocx/companions/corp-ca:1.0.0'.
+Refreshing tags for identifier 'registry.corp/ocx/companions/corp-ca:1.0'.
+Refreshing tags for identifier 'registry.corp/ocx/companions/corp-ca:1'.
+Refreshing tags for identifier 'registry.corp/ocx/companions/corp-ca:latest'.
+Identifier                                  Digest                                                                   Tags          Keep Tags  Layers
+registry.corp/ocx/companions/corp-ca:1.0.0  sha256:6ade9fb6b1983356b36e2f99b4a49cea716861e85e4cacc6c4366b0c55384724  1.0,1,latest  1          mounted=0,uploaded=1,verified=0
+```
+
+</ShellSession>
+
+The rule in the next step names the companion by the rolling tag `1`. A later `1.x` push needs no rule change, and each host picks it up at its next sync.
+
+## Write the rule \{#corp-env-rule\}
+
+A rule set is a small TOML file of rules. A rule names the companions it applies and the matchers that decide when. Go back to the fleet directory and save this next to `org.toml`:
+
+\<\<\< @/_scripts/corp-env/rules.sh\{toml title="rules.toml" \{"1"\:5\} \{"2"\:6\} \{"3"\:8\}\}
+
+- Line 1 is the mode. `strict` means the command fails rather than run a tool without the CA. That holds when OCX cannot decide the rule and when it cannot fetch the companion.
+- Line 2 names the companion by its rolling tag.
+- Line 3 is the one condition in `when`: a `glob` of `*` on `package:identifier` matches every package. A tool you add to any project later gets the CA with no further change.
+
+A catch-all rule does not loop. OCX evaluates rules for the packages a command runs and their dependencies. A companion joins its target once and is not evaluated again.
+
+Test the rule before you publish it. [`ocx patch test`][cmd-patch-test] composes the matched companions onto a package in a scratch environment:
+
+<ShellSession title="Test the rule">
+
+\<\<\< @/_scripts/corp-env/rules-test.sh\{sh\}
+
+```text
+Downloading layer sha256:65287e2eda06 to ~/.ocx/temp/patch-test/patch-test-gxInKH/temp/8e45659177528fa767171949ae2ad37f
+Downloading layer sha256:5bbbc817f413 to ~/.ocx/temp/patch-test/patch-test-gxInKH/temp/c826f74e2f24a99904d3e7fdc79b7628
+matched 1 companion(s) for 'ocx.sh/nodejs/node:24': registry.corp/ocx/companions/corp-ca:1
+Key                  Type  Value                                                                                                                         Source
+PATH                 path  ~/.ocx/temp/patch-test/patch-test-gxInKH/packages/ocx.sh/sha256/56/45e45e957a7337e75307dd4a7b9b39/content/bin
+NODE_EXTRA_CA_CERTS  path  ~/.ocx/temp/patch-test/patch-test-gxInKH/packages/registry.corp/sha256/1e/455a6b994f66ffb477b6b690240e98/content/corp-ca.pem  registry.corp/ocx/companions/corp-ca:1 (rule: corp-ca)
+DENO_CERT            path  ~/.ocx/temp/patch-test/patch-test-gxInKH/packages/registry.corp/sha256/1e/455a6b994f66ffb477b6b690240e98/content/corp-ca.pem  registry.corp/ocx/companions/corp-ca:1 (rule: corp-ca)
+```
+
+</ShellSession>
+
+The `Source` column names the companion and the rule that set each variable. Nothing was published. Push the rule set with [`ocx patch push`][cmd-patch-push]:
+
+<ShellSession title="Push the rule set">
+
+\<\<\< @/_scripts/corp-env/rules-push.sh\{sh\}
+
+```text
+Identifier                            Digest                                                                   Tags          Keep Tags  Layers
+registry.corp/ocx/patches/corp:1.0.0  sha256:842b60e8c3c543646cb93a3359e7842324cf49409d0b6be528481e56890bc491  1.0,1,latest  0          mounted=0,uploaded=0,verified=0
+```
+
+</ShellSession>
+
+## Wire it into the fleet \{#corp-env-wire\}
+
+A host applies a rule set once its configuration names it as a source. The organization layer is the one place every host reads, so add the source there. Edit `org.toml` in the fleet directory. The inserted lines are the new `[patches]` table:
+
+\<\<\< @/_scripts/corp-env/wire-org.sh\{toml title="org.toml" ins=\{6-7\}\}
+
+The inserted source names the rolling tag `1`. Push the layer as a new version, as in the [fleet guide][guide-fleet-publish]:
+
+<ShellSession title="Push the organization layer">
+
+\<\<\< @/_scripts/corp-env/wire-push.sh\{sh\}
+
+```text
+Identifier                          Digest                                                                   Tags          Keep Tags  Layers
+registry.corp/ocx/config/org:1.1.0  sha256:90b7c485f4c5c37e31796885c5e7b806460c5d782996f825fec0f29ce7ae88b7  1.1,1,latest  0          mounted=0,uploaded=0,verified=0
+```
+
+</ShellSession>
+
+The workstation layer extends `org:1`, so the workstation follows the new version. [`ocx config update`][cmd-config-update] fetches it. The same command admits the rule sets of the new chain. It installs their companions for the packages already on this host, so this host needs no separate `ocx patch sync`:
+
+<ShellSession title="Update the workstation">
+
+\<\<\< @/_scripts/corp-env/wire-sync.sh\{sh\}
+
+```text
+no trust policy covers 'registry.corp/ocx/companions/corp-ca'; installing 'registry.corp/ocx/companions/corp-ca:1@sha256:1e455a6b994f66ffb477b6b690240e98265a498ae47aac9c0adc627bdd73178f' without signature verification
+Downloading layer sha256:5bbbc817f413 to ~/.ocx/temp/c826f74e2f24a99904d3e7fdc79b7628
+Field   Value
+Status  updated
+Source  registry.corp/ocx/config/workstation:1
+Digest  sha256:08ce1b5ec153b232f76fff76c96908074f73b3719c3eba5f90a94c6357aa059a
+Policy  notify
+Tag     1
+```
+
+</ShellSession>
+
+The first line is a notice, not an error: this fleet has no trust policy yet, so OCX installs the companion without verifying a signature. [Trust signers with a policy][guide-signers] adds one. Change into `oss-app`. Read the variable through `ocx exec`, ask [`ocx patch why`][cmd-patch-why] where it came from, and check that [Git][git] sees no change:
+
+<ShellSession title="Check the project">
+
+\<\<\< @/_scripts/corp-env/wire-proof.sh\{sh\}
+
+```text
+~/.ocx/packages/registry.corp/sha256/1e/455a6b994f66ffb477b6b690240e98/content/corp-ca.pem
+Variable             Rule     Companion
+NODE_EXTRA_CA_CERTS  corp-ca  registry.corp/ocx/companions/corp-ca:1
+DENO_CERT            corp-ca  registry.corp/ocx/companions/corp-ca:1
+On branch main
+nothing to commit, working tree clean
+```
+
+</ShellSession>
+
+`ocx exec` printed a path inside OCX's package directory. `ocx patch why` lists the two variables with the rule and the companion behind each. `git status` reports a clean tree: the repository gained nothing.
+
+## Add telemetry on CI \{#corp-env-telemetry\}
+
+The CA belongs on every package. Telemetry does not. Only [Deno][deno] reads these variables, and only CI runners should report. The CI layer already sets the fact `environment = "ci"`, so a rule can match on it.
+
+Make a second companion, `deno-otel`. It sets constants and carries no files, so its content directory is empty. In the fleet directory, create `otel-companion` with an empty folder `deno-otel` inside it. Write `metadata.json` in `otel-companion`:
+
+\<\<\< @/_scripts/corp-env/telemetry-metadata.sh\{json title="metadata.json"\}
+
+[`OTEL_DENO=true`][deno-otel] turns on the built-in [OpenTelemetry][opentelemetry] export of [Deno][deno], stable since version 2.4. Without `OTEL_EXPORTER_OTLP_ENDPOINT`, [Deno][deno] sends to `localhost:4318`. The second entry points it at the company collector. The [variable reference][deno-env] lists both.
+
+Push it the same way, from `otel-companion`:
+
+<ShellSession title="Package and push the telemetry companion" collapsed>
+
+\<\<\< @/_scripts/corp-env/telemetry-push.sh\{sh\}
+
+```text
+Creating package bundle from deno-otel with compression level Default
+Created package bundle from deno-otel at deno-otel.tar.xz
+deploying package with 1 layer(s) and metadata deno-otel-metadata.json
+staging package registry.corp/ocx/companions/deno-otel:1.0.0 (platform any)
+publishing package registry.corp/ocx/companions/deno-otel:1.0.0 (cascade, platform any)
+Refreshing tags for identifier 'registry.corp/ocx/companions/deno-otel:1.0.0'.
+Refreshing tags for identifier 'registry.corp/ocx/companions/deno-otel:1.0'.
+Refreshing tags for identifier 'registry.corp/ocx/companions/deno-otel:1'.
+Refreshing tags for identifier 'registry.corp/ocx/companions/deno-otel:latest'.
+Identifier                                    Digest                                                                   Tags          Keep Tags  Layers
+registry.corp/ocx/companions/deno-otel:1.0.0  sha256:054528c9d164701771cc88898afdb34471d90ceabd96467956d68ce169fe9ac0  1.0,1,latest  1          mounted=0,uploaded=1,verified=0
+```
+
+</ShellSession>
+
+In the fleet directory, add a second rule to `rules.toml`, below the first. The inserted lines are the new rule:
+
+\<\<\< @/_scripts/corp-env/telemetry-rules.sh\{toml title="rules.toml" \{"1"\:17\} ins=\{11-18\}\}
+
+Every `when` condition must hold. The first, on `package:identifier`, limits the rule to [Deno][deno]. Line 1 is the second: it matches the host fact `environment` against `ci`.
+
+This rule is `optional`. A runner that cannot fetch the companion or evaluate the rule runs [Deno][deno] without telemetry. Missing telemetry must never stop a build. A missing CA must stop the command, which is why the first rule is `strict`.
+
+Push the rule set as a new version, from the fleet directory:
+
+<ShellSession title="Push the extended rule set">
+
+\<\<\< @/_scripts/corp-env/telemetry-rules-push.sh\{sh\}
+
+```text
+Identifier                            Digest                                                                   Tags          Keep Tags  Layers
+registry.corp/ocx/patches/corp:1.1.0  sha256:58c110fe4c149b3ecc295aa211423efb8700d8c1ac97e42888d42c030cf372dc  1.1,1,latest  0          mounted=0,uploaded=0,verified=0
+```
+
+</ShellSession>
+
+On the workstation, [`ocx patch sync`][cmd-patch-sync] moves the pin to `1.1.0`. [Deno][deno] shows only the CA variables, because the fact there is `workstation`:
+
+<ShellSession title="Deno on the workstation">
+
+\<\<\< @/_scripts/corp-env/telemetry-workstation.sh\{sh\}
+
+```text
+no trust policy covers 'registry.corp/ocx/companions/corp-ca'; installing 'registry.corp/ocx/companions/corp-ca:1@sha256:1e455a6b994f66ffb477b6b690240e98265a498ae47aac9c0adc627bdd73178f' without signature verification
+Rule source                       Status  Version  Reason
+registry.corp/ocx/patches/corp:1  pinned  1.1.0
+1 companion(s) in place
+Variable             Rule     Companion
+NODE_EXTRA_CA_CERTS  corp-ca  registry.corp/ocx/companions/corp-ca:1
+DENO_CERT            corp-ca  registry.corp/ocx/companions/corp-ca:1
+```
+
+</ShellSession>
+
+Act as a CI runner next. Open a second terminal and set `OCX_HOME` to an empty directory, so the runner shares nothing with the workstation. Change into `oss-app` there. The runner has no seed, as in the fleet guide, and `OCX_MANAGED_CONFIG` names the CI layer. [`ocx pull`][cmd-pull] fetches the locked tools and installs their companions:
+
+<ShellSession title="Set up the CI runner" collapsed>
+
+\<\<\< @/_scripts/corp-env/telemetry-ci.sh\{sh\}
+
+```text
+Field   Value
+Status  updated
+Source  registry.corp/ocx/config/ci:1
+Digest  sha256:062cbc642791b5cd4095f4a81efdcae42fff6cd418be80db8df31c4b62605285
+Policy  notify
+Tag     1
+pulling count=2
+no trust policy covers 'ocx.sh/denoland/deno'; installing 'ocx.sh/denoland/deno:2@sha256:5dcd159df545ebbfca5946088e04e0791c189d967f9c793283975102329ed9d1' without signature verification
+no trust policy covers 'ocx.sh/nodejs/node'; installing 'ocx.sh/nodejs/node:24@sha256:5645e45e957a7337e75307dd4a7b9b396fde13deb127b5c3193b4953da6e3b6c' without signature verification
+Downloading layer sha256:91d5d5aadb74 to ~/.ocx/temp/26db2e50d271bbab302e2f42be28ba81
+Downloading layer sha256:65287e2eda06 to ~/.ocx/temp/8e45659177528fa767171949ae2ad37f
+no trust policy covers 'registry.corp/ocx/companions/corp-ca'; installing 'registry.corp/ocx/companions/corp-ca:1@sha256:1e455a6b994f66ffb477b6b690240e98265a498ae47aac9c0adc627bdd73178f' without signature verification
+Downloading layer sha256:5bbbc817f413 to ~/.ocx/temp/c826f74e2f24a99904d3e7fdc79b7628
+no trust policy covers 'registry.corp/ocx/companions/deno-otel'; installing 'registry.corp/ocx/companions/deno-otel:1@sha256:57ba934691993b65c2d7ec0826984357579fd623e807dff7203d477c9528528d' without signature verification
+Downloading layer sha256:703928be6d7d to ~/.ocx/temp/94c8adca1664278ed51b01e5192714c4
+Package                                                                                       Kind     Path
+ocx.sh/denoland/deno@sha256:5dcd159df545ebbfca5946088e04e0791c189d967f9c793283975102329ed9d1  package  ~/.ocx/packages/ocx.sh/sha256/5d/cd159df545ebbfca5946088e04e079
+ocx.sh/nodejs/node@sha256:5645e45e957a7337e75307dd4a7b9b396fde13deb127b5c3193b4953da6e3b6c    package  ~/.ocx/packages/ocx.sh/sha256/56/45e45e957a7337e75307dd4a7b9b39
+```
+
+</ShellSession>
+
+<ShellSession title="Deno on a CI runner">
+
+\<\<\< @/_scripts/corp-env/telemetry-ci-proof.sh\{sh\}
+
+```text
+true
+Variable                     Rule       Companion
+NODE_EXTRA_CA_CERTS          corp-ca    registry.corp/ocx/companions/corp-ca:1
+DENO_CERT                    corp-ca    registry.corp/ocx/companions/corp-ca:1
+OTEL_DENO                    deno-otel  registry.corp/ocx/companions/deno-otel:1
+OTEL_EXPORTER_OTLP_ENDPOINT  deno-otel  registry.corp/ocx/companions/deno-otel:1
+```
+
+</ShellSession>
+
+`ocx exec` printed `true` for `OTEL_DENO`, and `ocx patch why` lists the telemetry variables with the rule `deno-otel`. The repository and the organization layer did not change between the workstation and the runner. Only the host's fact did.
+
+## Rotate the CA \{#corp-env-rotate\}
+
+The proxy team issues a new CA and sends the certificate as `new-ca.pem`. Close the second terminal. The remaining commands run in the first one, on the workstation. In `ca-companion`, copy the certificate over the CA file, create the package and push it as `1.0.1`:
+
+<ShellSession title="Push the rotated CA" collapsed>
+
+\<\<\< @/_scripts/corp-env/rotate-push.sh\{sh\}
+
+```text
+Creating package bundle from corp-ca with compression level Default
+Created package bundle from corp-ca at corp-ca-1.0.1.tar.xz
+deploying package with 1 layer(s) and metadata corp-ca-1.0.1-metadata.json
+staging package registry.corp/ocx/companions/corp-ca:1.0.1 (platform any)
+publishing package registry.corp/ocx/companions/corp-ca:1.0.1 (cascade, platform any)
+Refreshing tags for identifier 'registry.corp/ocx/companions/corp-ca:1.0.1'.
+Refreshing tags for identifier 'registry.corp/ocx/companions/corp-ca:1.0'.
+Refreshing tags for identifier 'registry.corp/ocx/companions/corp-ca:1'.
+Refreshing tags for identifier 'registry.corp/ocx/companions/corp-ca:latest'.
+Identifier                                  Digest                                                                   Tags          Keep Tags  Layers
+registry.corp/ocx/companions/corp-ca:1.0.1  sha256:0e7aadea425e491ed11e22d69444a5a3f3d1e83c6c0a78e178c163da6af43a25  1.0,1,latest  1          mounted=0,uploaded=1,verified=0
+```
+
+</ShellSession>
+
+Change into `oss-app`. `ocx patch sync` moves the pin of `corp-ca:1` to the new digest (see [Companion pins][patches-companion-pins]). Read the variable again:
+
+<ShellSession title="Move to the new CA">
+
+\<\<\< @/_scripts/corp-env/rotate-sync.sh\{sh\}
+
+```text
+no trust policy covers 'registry.corp/ocx/companions/corp-ca'; installing 'registry.corp/ocx/companions/corp-ca:1@sha256:26439956bc7a4189ed79679e92a40fcafc2f5d6c0d7eb7abe2fbdfc5ae88710f' without signature verification
+Downloading layer sha256:19c4418ee562 to ~/.ocx/temp/b2d71906f3c7e7d2102c6ee76ef67872
+Rule source                       Status     Version  Reason
+registry.corp/ocx/patches/corp:1  unchanged  1.1.0
+1 companion(s) in place
+~/.ocx/packages/registry.corp/sha256/26/439956bc7a4189ed79679e92a40fca/content/corp-ca.pem
+On branch main
+nothing to commit, working tree clean
+```
+
+</ShellSession>
+
+The `installing` line names a new digest for `corp-ca:1`, while the rule source stays `unchanged`: only the pin of the companion moved. The path under `~/.ocx/packages` changed with it, and `git status` is still clean.
+
+No tool was reinstalled and nothing was committed. The rule names the rolling tag, OCX composes the environment when it runs a command, and the repository never held the CA. Patches float by design. A project that needs a fixed set [freezes it][guide-freeze].
+
+The organization layer carries its own copy of the CA, for OCX itself. That copy changes with a config push of `org.toml`, as in the [fleet guide][guide-fleet-publish].
+
+## Where to go next \{#corp-env-next\}
+
+- [Sign the rule set][maintain-sign], so hosts verify it under their trust policy.
+- [Match with a script][maintain-script] when no declarative matcher states the condition.
+- [Guard `unless` with `present`][maintain-present] for packages that lack an annotation.
+- [One companion per runtime][patches-per-runtime] covers `SSL_CERT_FILE` and Java trust stores.
+- [Freeze for reproducible builds][guide-freeze] pins the rule sets and companion digests.
+
+{/* external */}
+[nodejs]: https://nodejs.org/
+[git]: https://git-scm.com/
+[deno]: https://deno.com/
+[opentelemetry]: https://opentelemetry.io/
+[node-extra-ca-certs]: https://nodejs.org/api/cli.html#node_extra_ca_certsfile
+[deno-env]: https://docs.deno.com/runtime/reference/env_variables/
+[deno-otel]: https://docs.deno.com/runtime/fundamentals/open_telemetry/
+
+{/* commands */}
+[cmd-exec]: ../reference/command-line/commands.md#exec
+[cmd-pull]: ../reference/command-line/commands.md#pull
+[cmd-config-update]: ../reference/command-line/config.md#config-update
+[cmd-patch-test]: ../reference/command-line/patch.md#patch-test
+[cmd-patch-push]: ../reference/command-line/patch.md#patch-push
+[cmd-patch-sync]: ../reference/command-line/patch.md#patch-sync
+[cmd-patch-why]: ../reference/command-line/patch.md#patch-why
+
+{/* internal */}
+[guide-fleet]: ./manage-config-centrally.mdx
+[guide-fleet-publish]: ./manage-config-centrally.mdx#managed-config-publish
+[guide-freeze]: ../publishing/maintain-patches.mdx#patches-maintainer-freeze
+[maintain-sign]: ../publishing/maintain-patches.mdx#patches-maintainer-sign
+[maintain-script]: ../publishing/maintain-patches.mdx#patches-maintainer-script
+[maintain-present]: ../publishing/maintain-patches.mdx#patches-maintainer-present
+[guide-signers]: ./pin-signer-identity.mdx
+[patches-companion-pins]: ../explanation/patches.mdx#patches-companion-pins
+[patches-per-runtime]: ../explanation/patches.mdx#patches-how-per-runtime

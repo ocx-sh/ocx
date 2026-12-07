@@ -8,13 +8,26 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ocxRedirects } from '../plugins/redirects.mjs';
-import { BUDGET, CATEGORIES, HTML_GZ_MAX, assertions, oversizedHtml, pages, pathOf } from '../lighthouse.budgets.mjs';
+import { BUDGET, CATEGORIES, HTML_GZ_MAX, assertions, budgetOf, classOf, oversizedHtml, pages, pathOf } from '../lighthouse.budgets.mjs';
 
 // ocx-sh/website tests/budgets.mjs `content` class: ceilings, never exceeded here.
 const WEBSITE = { preJsGz: 11 * 1024, totalBytes: 147 * 1024, domElements: 900 };
 
 test('budgets stay at or under the website ceilings', () => {
   for (const k of Object.keys(WEBSITE)) assert.ok(BUDGET[k] <= WEBSITE[k], k);
+});
+
+test('classOf: guides are their own class, every other route is content', () => {
+  assert.equal(classOf('/guides/x/'), 'guide');
+  assert.equal(classOf('/explanation/x/'), 'content');
+  assert.equal(classOf('/'), 'content');
+});
+
+test('budgetOf: guide differs from content in the DOM limit only', () => {
+  assert.deepEqual(budgetOf('/guides/x/'), { ...BUDGET, domElements: 2400 });
+  assert.deepEqual(budgetOf('/reference/x/'), BUDGET);
+  assert.equal(assertions(budgetOf('/guides/x/'))['dom-size'][1].maxNumericValue, 2400);
+  assert.equal(assertions(budgetOf('/reference/x/'))['dom-size'][1].maxNumericValue, 900);
 });
 
 test('assertions: 100 per category, budgets, median run', () => {

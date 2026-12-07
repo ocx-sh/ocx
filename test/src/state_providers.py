@@ -263,6 +263,11 @@ DECLARED_PACKAGES: dict[str, dict[str, str]] = {
         # versions[0].short — "first version wins" (DE6 guards ordering)
         "nodejs/node": "nodejs/node:22",
     },
+    "setup:corp-fleet": {
+        "nodejs/node": "nodejs/node:24",
+        "denoland/deno": "denoland/deno:2",
+        "self": "ocx/cli:0.6.8",
+    },
     "setup:full-catalog": {
         "astral-sh/uv": "astral-sh/uv:0.12.5",
         "amazon/corretto": "amazon/corretto:21",

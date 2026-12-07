@@ -100,6 +100,7 @@ Mechanics (output fold, badges, imports, budget pages) → `.claude/skills/docs/
 - `website/tests/shell-session.test.mjs` enforces all of it: untagged fence, shell fence or include outside a session, non-shell fence or include without `title=`, and a non-shell, non-`text` child in command position inside a session.
 - Fences alternate command, output by position; a command-only session is **one** fence. Never write the `$` yourself.
 - A tested doc-script include that is a command stays an include, never replaced by an inline fence. `text`-tagged `ocx` fences exist on pages with includes because NC1 (`test/lint/test_doc_binding.py`) scans only `sh` and `bash`.
+- A rule document writes `when` and `unless` as an inline array, one condition per line, never as indented `[[rule.when]]` sub-tables.
 - Never invent output (DOC-EX-12): a command without shown output stays a command-only fence.
 - A `#` comment or blank line inside a command fence draws no prompt and may stay. One that explains a command may become a numbered badge plus a prose legend; never a marker without a legend.
 

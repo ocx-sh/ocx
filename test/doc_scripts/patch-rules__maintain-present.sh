@@ -13,15 +13,12 @@ api = 1
 name = "corp-proxy"
 mode = "optional"
 packages = ["registry.corp/ocx/companions/corp-proxy:1"]
-
-  [[rule.when]]
-  on = "annotation:com.corp.flavor"
-  match = "present"
-
-  [[rule.unless]]
-  on = "annotation:com.corp.flavor"
-  match = "literal"
-  values = "airgapped"
+when = [
+  { on = "annotation:com.corp.flavor", match = "present" },
+]
+unless = [
+  { on = "annotation:com.corp.flavor", match = "literal", values = "airgapped" },
+]
 # endregion cast
 TOML
 

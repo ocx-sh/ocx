@@ -4,27 +4,22 @@ api = 1
 name = "temurin-cacerts"
 mode = "strict"
 packages = ["registry.corp/ocx/companions/temurin-cacerts:2"]
-
-  [[rule.when]]                       # every `when` must hold (AND)
-  on = "package:identifier"
-  match = "glob"
-  values = "*/temurin"
-
-  [[rule.when]]
-  on = "annotation:org.opencontainers.image.version"
-  match = "version"
-  values = ["17", ">=21 <25"]         # a list means any of
-
-  [[rule.unless]]                     # any `unless` hit removes the package
-  on = "fact:site"
-  match = "literal"
-  values = ["lab", "sandbox"]
+when = [
+  # every `when` must hold (AND)
+  { on = "package:identifier", match = "glob", values = "*/temurin" },
+  # a list means any of
+  { on = "annotation:org.opencontainers.image.version", match = "version", values = ["17", ">=21 <25"] },
+]
+unless = [
+  # any `unless` hit removes the package
+  { on = "fact:site", match = "literal", values = ["lab", "sandbox"] },
+]
 
 [[rule]]
 name = "jdk-proxy"
 mode = "optional"
 packages = ["registry.corp/ocx/companions/corp-proxy:1"]
-
-  [[rule.when]]
-  match = "script"
-  script = "jdk_proxy.star"           # authored; publish inlines `script_source`
+when = [
+  # authored; publish inlines `script_source`
+  { match = "script", script = "jdk_proxy.star" },
+]

@@ -17,7 +17,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from src.doc_scripts import parse_doc_header
+from src.doc_scripts import discover_doc_scripts, parse_doc_header, root_state
 from src.helpers import PROJECT_ROOT, env_key
 from src.real_packages import PLACEHOLDER_NAMESPACES, REAL_PACKAGES
 from src.state_providers import DECLARED_PACKAGES
@@ -51,7 +51,6 @@ _REPOSITORY_PATHS = frozenset(
 # Findings that predate the table, generated from the test's own output; this set may only shrink.
 BASELINE: frozenset[str] = frozenset(
     {
-        'test/src/state_providers.py: ocx/cli:0.0.1 (setup:managed-config-onboard): unknown tag 0.0.1',
         'test/src/state_providers.py: ocx/cli:0.1.0 (setup:full-catalog): unknown tag 0.1.0',
         'website/src/content/docs/explanation/dependencies.mdx: ocx.sh/java:21: ocx.sh names two segments, namespace and package',
         'website/src/content/docs/explanation/environments.mdx: ocx.sh/a:1: ocx.sh names two segments, namespace and package',
@@ -238,11 +237,12 @@ def current_findings() -> set[str]:
     assert len(files) >= 150, f"git ls-files found only {len(files)} files to scan"
     found: set[str] = set()
     declared_states: set[str] = set()
+    metas = [parse_doc_header(p) for p in discover_doc_scripts(PROJECT_ROOT / "test" / "doc_scripts")]
     for rel in files:
         text = (PROJECT_ROOT / rel).read_text(encoding="utf-8")
         found |= findings_in_text(rel, text)
         if rel.startswith("test/doc_scripts/"):
-            state = parse_doc_header(PROJECT_ROOT / rel).state
+            state, _ = root_state(parse_doc_header(PROJECT_ROOT / rel), metas)
             declared_states.add(state)
             found |= repo_tag_findings(rel, state, text)
     for state in sorted(declared_states):

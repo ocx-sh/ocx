@@ -3,7 +3,7 @@ title: "Rule document"
 ---
 <!-- doc_type: reference -->
 
-A rule document is the TOML content of a `patch.v2` rule set. Each `[[rule]]` names companion packages and the conditions under which they apply, and a `[[rule.unless]]` entry takes the same fields as `[[rule.when]]`.
+A rule document is the TOML content of a `patch.v2` rule set. Each `[[rule]]` names companion packages and the conditions under which they apply, and its `when` and `unless` are lists of conditions that take the same fields.
 
 ## `api` {#rule-document-api}
 

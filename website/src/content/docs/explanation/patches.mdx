@@ -285,7 +285,7 @@ A companion is a package a rule named on the operator's behalf, not one you aske
 - [`ocx index update`][cmd-index-update] can never make a companion resolvable.
 - [`--frozen`][arg-frozen] freezes that index and does not reach a companion at all.
 
-Patches float by design. A companion's pin advances only on [`ocx patch sync`][cmd-patch-sync], including for a rolling tag a rule keeps naming. Composition records one only when a required companion has none, and it never advances an existing pin. Under a patch snapshot no command records a pin, including install, pull and lock.
+Patches float by design. A companion's pin advances only on [`ocx patch sync`][cmd-patch-sync] or on the sync that `ocx config update` runs for a managed chain, including for a rolling tag a rule keeps naming. Composition records one only when a required companion has none, and it never advances an existing pin. Under a patch snapshot no command records a pin, including install, pull and lock.
 
 To pick up a changed rule set or a new companion, run `ocx patch sync` while online. Then freeze again, as described in [Freeze for reproducible builds][patches-maintainer-freeze].
 

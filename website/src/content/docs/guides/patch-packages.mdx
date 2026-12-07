@@ -41,6 +41,8 @@ Three limits apply to discovery:
 - `ocx pull` discovers only the tools it pulls eagerly.
 - `ocx exec` resolves required companions only (see [Work offline][patches-offline]).
 
+To see discovery at work, [Make public packages work in your environment][guide-corp-env] walks one setup from a public project to a rotated CA.
+
 ### See what a patch adds \{#patches-consumer-env\}
 
 Show the composed environment with `--show-patches`:
@@ -100,7 +102,7 @@ An administrator names rule sources in a `config.toml` tier, or in a published c
 
 `[facts]` are named values that describe this host. Rules read them as `fact:<name>`, so one rule set can treat Berlin and a lab differently. A fact the system tier sets is locked too. A name matches `[a-z][a-z0-9_]{0,63}` and a value holds at most 1 KiB.
 
-Run `ocx patch sync` once after you add a source. It fetches each rule set, verifies it under your signature policy and records a pin.
+Run `ocx patch sync` once after you add a source. It fetches each rule set, verifies it under your signature policy and records a pin. For a managed chain, `ocx config update` runs the same sync.
 
 {/* doc-example: no-run, the commands need a registry, rule sources and a host with patches, which a docs test has none of */}
 <ShellSession>
@@ -123,9 +125,11 @@ A companion variable reaches your tools only when its `visibility` is `public` o
 
 ## How rules match a package \{#patches-match\}
 
-A rule set holds ordered rules. Each rule names the companions to apply, and the matchers that decide when. The operator writes the rules, as [Maintain patch companions][maintain-patches] shows, and you read them through `ocx patch why`. This rule gives every Temurin JDK on the 17 version line, and 21 through 24, a CA bundle, except on lab hosts. The `present` matcher keeps hosts with no `site` fact out:
+A rule set holds ordered rules. Each rule names the companions to apply, and the matchers that decide when. The operator writes the rules, as [Maintain patch companions][maintain-patches] shows, and you read them through `ocx patch why`. This rule gives every Temurin JDK on the 17 version line, and 21 through 24, a CA bundle, except on lab hosts:
 
-\<\<\< @/_scripts/patch-rules/temurin-cacerts.sh\{toml title="rules.toml"\}
+\<\<\< @/_scripts/patch-rules/temurin-cacerts.sh\{toml title="rules.toml" \{"1"\:8\} \{"2"\:9\} \{"3"\:10\} \{"4"\:13\}\}
+
+Line 1 selects every Temurin JDK. Line 2 limits it to the 17 version line and 21 through 24. Line 3, the `present` matcher, keeps hosts with no `site` fact out. Line 4 excludes lab hosts.
 
 Every `when` matcher must hold. Any `unless` hit removes the package from the rule. A matcher reads one field of the package:
 
@@ -258,3 +262,4 @@ The [move guide][move-to-v2] covers translating descriptors to rules, the mixed-
 [maintain-patches]: ../publishing/maintain-patches.mdx
 [patches-maintainer-freeze]: ../publishing/maintain-patches.mdx#patches-maintainer-freeze
 [move-to-v2]: ./move-to-config-v2.mdx
+[guide-corp-env]: ./corporate-environment.mdx

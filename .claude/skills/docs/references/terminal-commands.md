@@ -43,6 +43,8 @@ nodejs/node:22  ocx.sh/nodejs/node:22  ~/.ocx/symlinks/ocx.sh/nodejs/node/candid
 - A badge carries no meaning alone: write the legend as prose directly under the frame ("Line 1 promotes dev to staging. Line 2 ..."). Never a marker without a legend.
 - A `#` comment or blank line inside a command fence draws no prompt and may stay. To turn a comment into a legend instead: drop it from the fence, badge the commands, and make the comment text the legend.
 - Keep numbered lines short: the badge sits at the line's end.
+- Markers also work on a file include outside a session. Escape every brace and the colon of a label in `.mdx`: `\<\<\< @/_scripts/x.sh\{toml title="rules.toml" \{"1"\:3\} ins=\{7-9\}\}`. An unescaped colon silently drops the include, so check the built HTML for a literal `<<<` line.
+- Outside a session the badge sits at the start of the line, its number is the label (not the line number), and `ins={7-9}` marks inserted lines. Line numbers count the published snippet from 1. One label fits a line.
 
 ## Imports and word-count lints
 

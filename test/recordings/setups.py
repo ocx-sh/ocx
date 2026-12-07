@@ -85,6 +85,45 @@ def node_versions(ocx: OcxRunner, tmp_path: Path, prefix: str = "") -> dict[str,
     }
 
 
+def _stand_in_self_image(ocx: OcxRunner, tmp_path: Path, prefix: str, version: str = "0.0.1") -> PackageInfo:
+    """Stand-in ``ocx`` release for the ``__OCX_TESTING_SELF_IMAGE`` bootstrap seam.
+
+    ``ocx self setup`` always probes the seam (mirrors
+    ``test_managed_config.py::_publish_self_image``).
+    """
+    return make_package(
+        ocx, f"{prefix}ocx/cli", version, tmp_path, cascade=False, bins=["ocx"],
+        outputs={"ocx": {"--format json version": json.dumps({"version": version})}},
+    )
+
+
+def corp_fleet(ocx: OcxRunner, tmp_path: Path, prefix: str = "") -> dict[str, list[PackageInfo]]:
+    """Node.js and Deno by major version, for the fleet guides' project-tool scripts.
+
+    Also the stand-in ``ocx/cli`` release (``$PKG_SELF``) that ``ocx self setup`` bootstraps from.
+    """
+    path_env = [
+        {"key": "PATH", "type": "path", "required": True, "value": "${installPath}/bin",
+         "visibility": "public"},
+    ]
+    return {
+        "nodejs/node": [
+            make_package(
+                ocx, f"{prefix}nodejs/node", "24", tmp_path, bins=["node"], env=path_env,
+                outputs=stub_outputs("nodejs/node", "24"),
+            ),
+        ],
+        "denoland/deno": [
+            make_package(
+                ocx, f"{prefix}denoland/deno", "2", tmp_path, bins=["deno"], env=path_env,
+                outputs=stub_outputs("denoland/deno", "2"),
+            ),
+        ],
+        # A published ocx/cli tag, so the real-package table has nothing to baseline.
+        "self": [_stand_in_self_image(ocx, tmp_path, prefix, "0.6.8")],
+    }
+
+
 def full_catalog(ocx: OcxRunner, tmp_path: Path, prefix: str = "") -> dict[str, list[PackageInfo]]:
     """Multiple packages for index/catalog demos."""
     uv_env = [
@@ -607,10 +646,7 @@ def managed_config_onboard(ocx: OcxRunner, tmp_path: Path, prefix: str = "") -> 
     (``internal.company.com``) to the local test registry so the on-screen
     ``--managed-config`` ref matches what an operator actually types.
     """
-    self_pkg = make_package(
-        ocx, f"{prefix}ocx/cli", "0.0.1", tmp_path, cascade=False, bins=["ocx"],
-        outputs={"ocx": {"--format json version": json.dumps({"version": "0.0.1"})}},
-    )
+    self_pkg = _stand_in_self_image(ocx, tmp_path, prefix)
 
     path_prefix = prefix.rstrip("_")
     push_raw_config_package(
@@ -916,6 +952,7 @@ SETUPS: dict[str, SetupFn] = {
     "basic": basic,
     "multi-version": multi_version,
     "node-versions": node_versions,
+    "corp-fleet": corp_fleet,
     "full-catalog": full_catalog,
     "variants": variants,
     "dependencies": dependencies,

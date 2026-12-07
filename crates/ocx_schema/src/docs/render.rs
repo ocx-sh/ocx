@@ -1126,7 +1126,7 @@ fn rule_document_page(keys: &[KeyEntry], vectors: &[VersionVector]) -> Page {
         &KeysPage {
             path: "reference/rule-document.md",
             title: "Rule document",
-            intro: "A rule document is the TOML content of a `patch.v2` rule set. Each `[[rule]]` names companion packages and the conditions under which they apply, and a `[[rule.unless]]` entry takes the same fields as `[[rule.when]]`.",
+            intro: "A rule document is the TOML content of a `patch.v2` rule set. Each `[[rule]]` names companion packages and the conditions under which they apply, and its `when` and `unless` are lists of conditions that take the same fields.",
             prefix: "rule-document",
             overrides: &[],
             see: &[(
