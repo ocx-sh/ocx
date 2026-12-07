@@ -622,11 +622,13 @@ Independent of `--frozen`; `ocx clean` roots the snapshot's companions and rule 
 
 Path to an explicit project `ocx.toml`. Mirrors `--project`.
 
-A file loads directly and a directory resolves to `<dir>/ocx.toml`. Precedence: `--project`,
-this variable, the CWD walk; `OCX_NO_PROJECT` prunes the last two.
+A file loads directly and a directory resolves to `<dir>/ocx.toml`. Precedence: `--project`, this variable, the CWD walk; `OCX_NO_PROJECT` prunes the last two.
+
+Empty is unset.
 
 A path that does not exist exits 79, a directory with no `ocx.toml` exits 64, an unreadable
-one exits 74. Empty is unset.
+one exits 74. A relative value joins onto the working directory with no component
+collapsed, so child processes read the same file from any directory.
 
 Explicit paths follow symlinks; the CWD walk rejects a symlinked `ocx.toml`.
 

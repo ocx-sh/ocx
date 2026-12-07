@@ -58,7 +58,7 @@ The translation starts from a [PEP 751][pep-751] `pylock.toml`. `ocx-mirror` run
 4. It checks that no two wheels write the same file.
 5. It builds the environment package: the layers, the interpreter dependency, the environment variables and the entry points.
 
-Selection fails closed. A compiled wheel whose ABI tag does not match the target is an error. So is a lock that names a wheel the platform cannot use. A wheel layer is shared across the applications that use the same wheel.
+Selection fails closed. A compiled wheel whose ABI tag does not match the target is an error. So is a lock that names a wheel the platform cannot use. When a `wheels` filter is set, the error ends with `; wheel filter ["any"] is in effect and excludes every wheel that matches none of its prefixes`, naming your own filter, so an over-narrow filter shows up as the cause. A wheel layer is shared across the applications that use the same wheel.
 
 ### Mirror an application \{#python-mirror\}
 

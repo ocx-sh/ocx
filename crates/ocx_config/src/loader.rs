@@ -1543,7 +1543,11 @@ impl ConfigLoader {
     /// `ocx.toml`, where none is `Ok(None)` (no project), not `FileNotFound`.
     ///
     /// Requiring a regular file would fail `--project .` and every toolchain trampoline.
+    ///
+    /// The result is anchored at the working directory, never collapsed: a child process reads the
+    /// path from its own working directory, where a relative spelling names another file or none.
     async fn resolve_explicit_project_path(path: &Path) -> std::result::Result<Option<PathBuf>, crate::error::Error> {
+        let path = &crate::exec_state::policy::absolutize(path)?;
         match tokio::fs::metadata(path).await {
             Ok(meta) if meta.file_type().is_file() => Ok(Some(path.to_path_buf())),
             Ok(meta) if meta.is_dir() => {
@@ -3705,6 +3709,55 @@ mod tests {
         assert_eq!(resolved, Some(path));
     }
 
+    /// A relative file, a relative directory and `link/../ocx.toml` behind a symlinked
+    /// directory each resolve to the working directory joined with the path as written.
+    #[tokio::test]
+    async fn project_path_explicit_relative_is_anchored_at_the_working_directory() {
+        let env = ocx_env::overrides::lock();
+        env.remove(&ocx_env::OCX_PROJECT);
+        env.remove(&ocx_env::OCX_NO_PROJECT);
+        env.remove(&ocx_env::OCX_CEILING_PATH);
+        let dir = TempDir::new().unwrap();
+        let cwd = dir.path().to_path_buf();
+        env.hermetic(&cwd);
+        write_file(&cwd.join("ocx.toml"), "");
+        std::fs::create_dir(cwd.join("sub")).unwrap();
+        write_file(&cwd.join("sub").join("ocx.toml"), "");
+
+        for given in ["ocx.toml", "sub", "sub/ocx.toml", "./ocx.toml"] {
+            let resolved = ConfigLoader::project_path(None, Some(Path::new(given)))
+                .await
+                .expect("relative path should resolve");
+            let expected = if given == "sub" || given == "sub/ocx.toml" {
+                cwd.join("sub").join("ocx.toml")
+            } else {
+                cwd.join(given)
+            };
+            assert_eq!(resolved, Some(expected), "given {given}");
+        }
+    }
+
+    /// `..` behind a symlink is not collapsed lexically, which would name a different file.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn project_path_explicit_relative_keeps_dot_dot_behind_a_symlink() {
+        let env = ocx_env::overrides::lock();
+        env.remove(&ocx_env::OCX_PROJECT);
+        env.remove(&ocx_env::OCX_NO_PROJECT);
+        env.remove(&ocx_env::OCX_CEILING_PATH);
+        let dir = TempDir::new().unwrap();
+        let cwd = dir.path().to_path_buf();
+        env.hermetic(&cwd);
+        std::fs::create_dir_all(cwd.join("a").join("b")).unwrap();
+        write_file(&cwd.join("a").join("ocx.toml"), "");
+        std::os::unix::fs::symlink(cwd.join("a").join("b"), cwd.join("link")).unwrap();
+
+        let resolved = ConfigLoader::project_path(None, Some(Path::new("link/../ocx.toml")))
+            .await
+            .expect("symlinked `..` should resolve");
+        assert_eq!(resolved, Some(cwd.join("link/../ocx.toml")));
+    }
+
     /// Plan bullet: `--project <missing>` → `NotFound` (79).
     #[tokio::test]
     async fn project_path_explicit_flag_missing_returns_not_found() {
@@ -3712,7 +3765,8 @@ mod tests {
         env.remove(&ocx_env::OCX_PROJECT);
         env.remove(&ocx_env::OCX_NO_PROJECT);
         env.remove(&ocx_env::OCX_CEILING_PATH);
-        let missing = PathBuf::from("/tmp/ocx-project-path-test-missing-explicit.toml");
+        let dir = TempDir::new().unwrap();
+        let missing = dir.path().join("missing.toml");
         let err = ConfigLoader::project_path(None, Some(&missing))
             .await
             .expect_err("missing explicit path should be FileNotFound");
@@ -3832,7 +3886,7 @@ mod tests {
         assert_eq!(resolved, Some(path));
     }
 
-    /// ADR G3: `OCX_NO_PROJECT=1` prunes `OCX_PROJECT` (stricter than
+    /// `OCX_NO_PROJECT=1` prunes `OCX_PROJECT` (stricter than
     /// `OCX_NO_CONFIG`, which leaves `OCX_CONFIG` intact). Only `--project`
     /// escapes the kill switch — the env var does not.
     #[tokio::test]
@@ -4096,8 +4150,7 @@ mod tests {
     }
 
     /// EC-FS-010, half two of two: a **symlinked** `.git` counts exactly like a
-    /// real directory and a worktree linkfile (D3:166 — "any `.git` entry
-    /// counts").
+    /// real directory and a worktree linkfile (any `.git` entry counts).
     ///
     /// Both spellings are asserted in one walk each, and both are
     /// discriminating under a different mutation of [`ConfigLoader::has_git_dir`]:
@@ -4240,7 +4293,7 @@ mod tests {
     }
 
     /// A path that is neither a regular file nor a directory still surfaces as
-    /// `Error::Io` (exit 74, ADR G9).
+    /// `Error::Io` (exit 74).
     ///
     /// Kept as its own case because a named directory no longer reaches this arm,
     /// and a character device is the remaining reachable input for it — without
@@ -4286,14 +4339,15 @@ mod tests {
 
     /// Max-tier edge case: `OCX_PROJECT=<missing>` → `NotFound`.
     ///
-    /// Plan line 69 + Amendment G7 — symmetry with `--project <missing>`.
-    /// Plan bullets only test the valid env-var path explicitly.
+    /// Symmetric with `--project <missing>`; the valid env-var path is tested
+    /// elsewhere.
     #[tokio::test]
     async fn project_path_env_var_missing_file_returns_not_found() {
         let env = ocx_env::overrides::lock();
         env.remove(&ocx_env::OCX_NO_PROJECT);
         env.remove(&ocx_env::OCX_CEILING_PATH);
-        let missing = PathBuf::from("/tmp/ocx-project-path-test-missing-env.toml");
+        let dir = TempDir::new().unwrap();
+        let missing = dir.path().join("missing.toml");
         env.set(&ocx_env::OCX_PROJECT, missing.to_str().unwrap());
         let err = ConfigLoader::project_path(None, None)
             .await
@@ -4534,7 +4588,7 @@ mod tests {
     /// EC-FS-012 half two of two: an `ocx.toml` **at** the ceiling still
     /// resolves.
     ///
-    /// D3:166 pins the order — the candidate probe runs first and the ceiling
+    /// The order is pinned: the candidate probe runs first and the ceiling
     /// gate only prevents ascending *above* the ceiling, so pointing
     /// `OCX_CEILING_PATH` exactly at a workspace root is a supported way to
     /// pin discovery to it rather than a way to disable it. Move the gate above

@@ -86,6 +86,11 @@ impl IndexImpl for RefusedSource {
         Ok(DeclaredPublishers::Undeclared)
     }
 
+    // Published, so the local index's committed publishers still apply; every read refuses before a root could be written.
+    fn source_kind(&self) -> super::local_index::SourceKind {
+        super::local_index::SourceKind::Published
+    }
+
     fn jurisdiction(&self, identifier: &ocx_oci::PackageRef) -> Jurisdiction {
         if identifier.registry() == self.namespace {
             Jurisdiction::Authoritative

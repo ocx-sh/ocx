@@ -483,7 +483,7 @@
         "path": [
           "env"
         ],
-        "version": 1,
+        "version": 2,
         "summary": "Compose and print the toolchain environment",
         "hidden": false,
         "external_subcommands": false,
@@ -7467,7 +7467,7 @@
               "package",
               "env"
             ],
-            "version": 1,
+            "version": 2,
             "summary": "Print the resolved environment variables for one or more installed packages",
             "hidden": false,
             "external_subcommands": false,
@@ -8319,7 +8319,7 @@
               "package",
               "install"
             ],
-            "version": 1,
+            "version": 2,
             "summary": "Install packages from a local or remote index (no `ocx.toml` touched)",
             "hidden": false,
             "external_subcommands": false,
@@ -8765,7 +8765,7 @@
               "package",
               "pull"
             ],
-            "version": 1,
+            "version": 2,
             "summary": "Downloads packages into the local object store without creating install symlinks",
             "hidden": false,
             "external_subcommands": false,
@@ -10212,7 +10212,7 @@
               "package",
               "sign"
             ],
-            "version": 1,
+            "version": 2,
             "summary": "Sign a published package's manifest (keyless Sigstore, via OCI Referrers)",
             "hidden": false,
             "external_subcommands": false,
@@ -11293,7 +11293,7 @@
               "package",
               "verify"
             ],
-            "version": 2,
+            "version": 3,
             "summary": "Verify a published package's Sigstore signature (keyless, via OCI Referrers)",
             "hidden": false,
             "external_subcommands": false,
@@ -13521,7 +13521,7 @@
         "path": [
           "pull"
         ],
-        "version": 1,
+        "version": 2,
         "summary": "Pre-warm the object store, then render the project toolchain",
         "hidden": false,
         "external_subcommands": false,

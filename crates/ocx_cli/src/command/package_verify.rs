@@ -192,6 +192,8 @@ impl PackageVerify {
         // One pass per instance a keyless entry names; the flag and the variable override the selected one only.
         let mut verified = None;
         let mut first_refusal = None;
+        // Once per command, printed when the first pass skips so a later pass that errors still carries it.
+        let mut warned = false;
         for pass_instance in package_sign_common::round_instances(&rounds, &instance) {
             let (pass_rekor, pass_override) = package_sign_common::pass_endpoint(
                 &context,
@@ -202,7 +204,7 @@ impl PackageVerify {
                 selected_override.as_deref(),
             )?;
             // A key-only run needs no Sigstore trust root, so it must not resolve (or fetch) one.
-            let (trust_root, transparency) = Box::pin(package_sign_common::trust_for_rounds(
+            let pass_trust = Box::pin(package_sign_common::trust_for_rounds(
                 &context,
                 &identifier,
                 &rounds,
@@ -212,6 +214,21 @@ impl PackageVerify {
                 pass_override,
             ))
             .await?;
+            let package_sign_common::PassTrust {
+                root: trust_root,
+                transparency,
+                skipped,
+            } = pass_trust;
+            if let Some(skipped) = &skipped
+                && !std::mem::replace(&mut warned, true)
+            {
+                context
+                    .ui()
+                    .warn(package_sign_common::keyless_skipped_warning(&skipped.reason));
+            }
+            let pass_rounds = skipped
+                .as_ref()
+                .map_or(rounds.as_slice(), |skipped| skipped.rounds.as_slice());
 
             let options = VerifyOptions {
                 policies: &[],
@@ -231,7 +248,7 @@ impl PackageVerify {
             // A signature counts only when it verifies in every round (matched by referrer digest).
             match context
                 .manager()
-                .verify_rounds(&identifier, self.platform.as_ref(), &rounds, options)
+                .verify_rounds(&identifier, self.platform.as_ref(), pass_rounds, options)
                 .await
             {
                 Ok(report) => {

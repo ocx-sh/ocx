@@ -1169,11 +1169,16 @@ mod tests {
         let other = TempDir::new().unwrap();
         let target = offline_manager(other.path());
         target
-            .import(crate::tasks::import::ImportRequest {
-                input: archive,
-                packages: Vec::new(),
-                platforms: vec![linux_amd64()],
-            })
+            .import(
+                crate::tasks::import::ImportRequest {
+                    input: archive,
+                    packages: Vec::new(),
+                    platforms: vec![linux_amd64()],
+                },
+                ocx_index::LocalIndex::new(ocx_index::LocalConfig {
+                    index_store: target.effective_index_store(),
+                }),
+            )
             .await
             .unwrap();
         let pinned = target

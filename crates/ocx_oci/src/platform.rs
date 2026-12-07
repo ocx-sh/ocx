@@ -340,6 +340,39 @@ pub fn select_best<T: Clone>(required: &Platform, candidates: &[(T, Platform)]) 
     }
 }
 
+/// A no-match that is a host-feature mismatch rather than a plain not-found.
+///
+/// `Some((host_features, available))` iff `requested` is `Specific` with non-empty `os_features`
+/// and a candidate is `Specific` with the same os and arch; `available` holds those candidates
+/// sorted by `Display` and deduplicated. Install and sign/verify share this one decision.
+pub fn feature_mismatch<T>(requested: &Platform, candidates: &[(T, Platform)]) -> Option<(Vec<String>, Vec<Platform>)> {
+    let Platform::Specific {
+        os: host_os,
+        arch: host_arch,
+        os_features,
+        ..
+    } = requested
+    else {
+        return None;
+    };
+    if os_features.is_empty() {
+        return None;
+    }
+    let mut available: Vec<Platform> = candidates
+        .iter()
+        .filter_map(|(_, candidate)| match candidate {
+            Platform::Specific { os, arch, .. } if os == host_os && arch == host_arch => Some(candidate.clone()),
+            _ => None,
+        })
+        .collect();
+    if available.is_empty() {
+        return None;
+    }
+    available.sort_by_key(ToString::to_string);
+    available.dedup();
+    Some((os_features.clone(), available))
+}
+
 impl std::fmt::Display for Platform {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

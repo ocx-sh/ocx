@@ -76,6 +76,38 @@ impl std::error::Error for ArcError {
     }
 }
 
+/// A shared, clonable handle on an error this tier cannot name, for a verdict that must stay `Clone`.
+///
+/// Displays the held error and returns its source, so a chain print shows the cause once; a cause walk that
+/// must classify the held error starts at [`as_error`](Self::as_error). Holds a `dyn Error` because `ocx_index`
+/// must not depend on `ocx_sign`.
+#[derive(Debug, Clone)]
+pub struct SourceError(std::sync::Arc<dyn std::error::Error + Send + Sync>);
+
+impl SourceError {
+    /// Wraps `error` so the chain walk reaches it.
+    pub fn new(error: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(error))
+    }
+
+    /// The held error, for a cause walk that starts at it.
+    pub fn as_error(&self) -> &(dyn std::error::Error + 'static) {
+        &*self.0
+    }
+}
+
+impl std::fmt::Display for SourceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&*self.0, f)
+    }
+}
+
+impl std::error::Error for SourceError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.0.source()
+    }
+}
+
 /// The index tier's own result alias.
 pub type Result<T> = std::result::Result<T, Error>;
 

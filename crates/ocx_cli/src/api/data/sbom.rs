@@ -109,7 +109,7 @@ pub struct SbomEntry {
     /// `sha256-<hex>.att` sidecar tag (one layer is one document), where
     /// `GET /v2/<name>/manifests/<digest>` 404s. This row carries no
     /// discriminator: to address the digest, read the same subject through
-    /// `ocx package verify --attestation --format json`, whose `signatures[]`
+    /// `ocx --format json package verify --attestation`, whose `signatures[]`
     /// rows carry `signature_format`.
     // Only the `.att` reader yields a layer digest here: an SBOM scan never enables `discover_simplesigning`.
     pub referrer_digest: ocx_oci::Digest,

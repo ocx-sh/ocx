@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The OCX Authors
+# ruff: noqa: F811  (a fixture imported for registration is named again as a test parameter)
 """Acceptance tests for offline / air-gapped ``ocx package verify`` (#196).
 
 Contract source: ``.claude/artifacts/adr_offline_verify_trust_cache.md``.
@@ -32,6 +33,15 @@ from src.runner import OcxRunner, PackageInfo, current_platform
 from tests.fixtures import adversarial
 from tests.fixtures.sigstore_stack import SigstoreStack
 from tests.fixtures.tcp_relay import TcpRelay
+from tests.test_publisher_trust import (  # noqa: F401  (the fixtures register by import)
+    Key,
+    index_server,
+    install,
+    key_a,
+    key_b,
+    publish,
+    sign_key,
+)
 
 
 def _sign(ocx: OcxRunner, stack: SigstoreStack, token: Path, pkg: PackageInfo) -> None:
@@ -359,3 +369,122 @@ def test_trusted_root_offline_air_gapped_verify(
 
 def test_the_retired_trust_sigstore_spelling_is_refused_by_verify(ocx: OcxRunner) -> None:
     assert_retired_table_refused(ocx)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Publishers committed in the local index apply with no source built
+# ──────────────────────────────────────────────────────────────────────────────
+
+_HELLO_MARKER = "marker-"
+
+
+def _committed_declared_package(ocx: OcxRunner, unique_repo: str, tmp_path: Path, server, key: Key, signer: Key):
+    """A package whose root lists `key`, signed by `signer`, with the root committed by an install."""
+    d = publish(ocx, unique_repo, tmp_path, server, [key.entry])
+    sign_key(ocx, signer, d.pkg)
+    return d
+
+
+def test_offline_verify_reads_the_committed_publishers(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, key_a: Key,
+) -> None:
+    d = _committed_declared_package(ocx, unique_repo, tmp_path, index_server, key_a, key_a)
+    installed = install(ocx, d.logical)
+    assert installed.returncode == 0, f"setup: the install must commit the root: {installed.stderr}"
+    online_list = ocx.plain("index", "list", d.logical)
+    online_catalog = ocx.plain("index", "catalog")
+
+    verify = ("package", "verify", "-p", current_platform(), d.logical)
+    via_env = ocx.plain(*verify, check=False, env_overlay={"OCX_OFFLINE": "1"})
+    assert via_env.returncode == 0, via_env.stderr
+    via_flag = ocx.plain("--offline", *verify, check=False)
+    assert via_flag.returncode == 0, via_flag.stderr
+
+    offline = {"OCX_OFFLINE": "1"}
+    assert ocx.plain("index", "list", d.logical, env_overlay=offline).stdout == online_list.stdout
+    assert ocx.plain("index", "catalog", env_overlay=offline).stdout == online_catalog.stdout
+
+
+def test_a_registry_outside_the_index_namespaces_still_needs_an_identity(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, key_a: Key,
+) -> None:
+    d = _committed_declared_package(ocx, unique_repo, tmp_path, index_server, key_a, key_a)
+
+    result = ocx.plain(
+        "package", "verify", "-p", current_platform(), d.pkg.short, check=False, env_overlay={"OCX_OFFLINE": "1"},
+    )
+    assert result.returncode == 64, result.stderr
+
+
+def _exec_hello_offline(ocx: OcxRunner, ref: str) -> subprocess.CompletedProcess[str]:
+    return ocx.plain(
+        "package", "exec", "-p", current_platform(), ref, "--", "hello", check=False, env_overlay={"OCX_OFFLINE": "1"},
+    )
+
+
+def test_offline_exec_refuses_content_installed_unverified_with_an_unlisted_signer(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, key_a: Key, key_b: Key,
+) -> None:
+    d = _committed_declared_package(ocx, unique_repo, tmp_path, index_server, key_a, key_b)
+    installed = install(ocx, d.logical, flags=("--no-verify",))
+    assert installed.returncode == 0, installed.stderr
+
+    result = _exec_hello_offline(ocx, d.logical)
+    assert result.returncode == 77, result.stderr
+    assert _HELLO_MARKER not in result.stdout, "the tool must not run"
+
+
+def test_offline_exec_verifies_content_signed_by_the_listed_signer(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, key_a: Key,
+) -> None:
+    d = _committed_declared_package(ocx, unique_repo, tmp_path, index_server, key_a, key_a)
+    installed = install(ocx, d.logical, flags=("--no-verify",))
+    assert installed.returncode == 0, installed.stderr
+
+    result = _exec_hello_offline(ocx, d.logical)
+    assert result.returncode == 0, result.stderr
+    assert _HELLO_MARKER in result.stdout
+    markers = [p for p in (ocx.ocx_home / "packages").rglob("*") if p.parent.name == "verified" and p.is_file()]
+    assert markers, "a verified run leaves a verified marker"
+
+
+def _env_no_pull_in_project(
+    ocx: OcxRunner, tmp_path: Path, d, *, flags: tuple[str, ...],
+) -> subprocess.CompletedProcess[str]:
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "ocx.toml").write_text(f'[tools]\nhello = "{d.logical}"\n')
+
+    def run(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(ocx.binary), *args], cwd=project, capture_output=True, text=True,
+            env=ocx.env, stdin=subprocess.DEVNULL, check=False,
+        )
+
+    locked = run("lock", "--no-pull")
+    assert locked.returncode == 0, locked.stderr
+    installed = install(ocx, d.logical, flags=flags)
+    assert installed.returncode == 0, installed.stderr
+    return run("env", "--no-pull")
+
+
+def test_env_no_pull_does_not_count_unverified_declared_content_as_installed(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, key_a: Key,
+) -> None:
+    d = _committed_declared_package(ocx, unique_repo, tmp_path, index_server, key_a, key_a)
+
+    result = _env_no_pull_in_project(ocx, tmp_path, d, flags=("--no-verify",))
+    assert result.returncode == 0, result.stderr
+    assert "hello not installed; run `ocx pull` to fetch or drop --no-pull" in result.stderr, result.stderr
+    assert "links/default/hello" not in result.stdout.replace("\\", "/"), f"unverified content composed:\n{result.stdout}"
+
+
+def test_env_no_pull_composes_verified_declared_content(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, key_a: Key,
+) -> None:
+    d = _committed_declared_package(ocx, unique_repo, tmp_path, index_server, key_a, key_a)
+
+    result = _env_no_pull_in_project(ocx, tmp_path, d, flags=())
+    assert result.returncode == 0, result.stderr
+    assert "not installed" not in result.stderr, result.stderr
+    assert "links/default/hello" in result.stdout.replace("\\", "/"), result.stdout

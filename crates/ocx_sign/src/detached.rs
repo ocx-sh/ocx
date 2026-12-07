@@ -9,10 +9,12 @@ use ocx_oci::Algorithm;
 use ocx_trust::key_ref::KeyBackendKind;
 use ocx_trust::{CompiledPolicy, PolicyBackend};
 use serde::Deserialize;
+use sigstore_protobuf_specs::dev::sigstore::bundle::v1::verification_material;
 use url::Url;
 
 use crate::attest::predicate::PredicateType;
 use crate::attest::statement;
+use crate::sign::bundle::{MAX_BUNDLE_SIZE_BYTES, parse_bundle};
 use crate::sign::pipeline::guard_dialed_endpoints;
 use crate::sign::{OidcToken, SignErrorKind, Signer, SignerIdentity};
 use crate::verify::pipeline::verify_detached_statement;
@@ -175,7 +177,7 @@ pub enum CatalogJudgement {
     },
     /// The signature, the signed statement or the catalog does not hold; `reason` is for a human.
     Invalid { reason: String },
-    /// The signature is genuine and its signer is not on the list.
+    /// The catalog's signer is not on the list.
     PublisherMismatch,
     /// The signature holds and its validity window has ended, or it names no end.
     Expired { expires: Option<DateTime<Utc>> },
@@ -274,6 +276,15 @@ async fn verify_against_roots(
     policy: &CompiledPolicy,
     trust_roots: &[TrustRoot],
 ) -> Result<(String, usize), CatalogJudgement> {
+    // A certificate-carrying bundle is a keyless signature; with no keyless entry on the list its signer cannot
+    // be listed, so say so before a root is chosen, rather than let a keys-only policy fail on the empty root.
+    let has_keyless = policy
+        .backends
+        .iter()
+        .any(|backend| matches!(backend, PolicyBackend::Keyless(_)));
+    if !has_keyless && bundle_carries_certificate(signature) {
+        return Err(CatalogJudgement::PublisherMismatch);
+    }
     let keyless_only = !policy
         .backends
         .iter()
@@ -347,6 +358,20 @@ async fn verify_against_roots(
         }
     }
     Err(failure.unwrap_or(CatalogJudgement::PublisherMismatch))
+}
+
+/// Whether the bundle's verification material is a certificate; a bundle that does not parse is not.
+fn bundle_carries_certificate(signature: &[u8]) -> bool {
+    parse_bundle(signature, MAX_BUNDLE_SIZE_BYTES)
+        .and_then(|bundle| bundle.verification_material)
+        .and_then(|material| material.content)
+        .is_some_and(|content| {
+            matches!(
+                content,
+                verification_material::Content::Certificate(_)
+                    | verification_material::Content::X509CertificateChain(_)
+            )
+        })
 }
 
 /// A display description of a signer: its certificate identity and issuer, or its key hint.
@@ -884,6 +909,30 @@ mod tests {
         let keyless = ocx_trust::parse_publishers(&list).compile().expect("compiles");
         let judgement = judged(&payload, &bundle, &[keyless], &[], CatalogExpiry::Check).await;
         assert_eq!(judgement, CatalogJudgement::PublisherMismatch);
+    }
+
+    #[tokio::test]
+    async fn judge_reports_a_certificate_bundle_against_keys_only_policy_as_a_publisher_mismatch() {
+        let payload = catalog(Some("2026-07-01T00:00:00Z"));
+        let bundle = golden_sign(
+            &payload,
+            serde_json::json!({ "registry": "ocx.sh" }),
+            INDEX_CATALOG_PREDICATE_TYPE,
+        )
+        .await;
+        let keyless: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../test/tests/fixtures/golden/keyless_bundle.json"
+        ))
+        .expect("the keyless fixture is JSON");
+        let mut swapped: serde_json::Value = serde_json::from_slice(&bundle).expect("a bundle is JSON");
+        swapped["verificationMaterial"] = keyless["verificationMaterial"].clone();
+        let swapped = serde_json::to_vec(&swapped).expect("a bundle serializes");
+        let keys = [key_policy_from_pem(GOLDEN_PUBLIC_KEY_PEM)];
+        let judgement = judged(&payload, &swapped, &keys, &[], CatalogExpiry::Check).await;
+        assert_eq!(judgement, CatalogJudgement::PublisherMismatch);
+        // An unparseable bundle stays Invalid, not a mismatch.
+        let garbled = judged(&payload, b"not a bundle", &keys, &[], CatalogExpiry::Check).await;
+        assert!(matches!(garbled, CatalogJudgement::Invalid { .. }), "{garbled:?}");
     }
 
     #[tokio::test]

@@ -6,6 +6,7 @@
 //! Nothing here may read a clock: the golden keyless fixtures carry an
 //! already-expired Fulcio certificate, so a wall-clock check reds them every run.
 
+use crate::platform::feature_mismatch;
 use crate::{Digest, Manifest, OciIdentifier, Platform, Selection, select_best};
 
 /// What a sign, attest or verify run acts on.
@@ -25,8 +26,9 @@ pub struct SignTarget {
 ///
 /// # Errors
 /// [`ResolveTargetError::NotAnIndex`] when a platform was requested and the
-/// resolved object is a bare manifest; [`ResolveTargetError::PlatformNotFound`]
-/// when no child is compatible; [`ResolveTargetError::AmbiguousPlatform`] when
+/// resolved object is a bare manifest; [`ResolveTargetError::FeatureMismatch`]
+/// when a child shares the host os and arch but not its features;
+/// [`ResolveTargetError::PlatformNotFound`] (listing every child) otherwise; [`ResolveTargetError::AmbiguousPlatform`] when
 /// more than one child is equally best.
 pub fn resolve_sign_target(
     resolved_digest: &Digest,
@@ -56,8 +58,20 @@ pub fn resolve_sign_target(
         Selection::Ambiguous(_) => Err(ResolveTargetError::AmbiguousPlatform {
             platform: platform.to_string(),
         }),
-        Selection::None => Err(ResolveTargetError::PlatformNotFound {
-            platform: platform.to_string(),
+        Selection::None => Err(match feature_mismatch(platform, &candidates) {
+            Some((host_features, available)) => ResolveTargetError::FeatureMismatch {
+                host_features,
+                available,
+            },
+            None => {
+                let mut available: Vec<Platform> = candidates.into_iter().map(|(_, offered)| offered).collect();
+                available.sort_by_key(ToString::to_string);
+                available.dedup();
+                ResolveTargetError::PlatformNotFound {
+                    platform: platform.to_string(),
+                    available,
+                }
+            }
         }),
     }
 }
@@ -115,6 +129,16 @@ pub fn index_members(manifest: &Manifest) -> Vec<Digest> {
     }
 }
 
+/// `; available platforms: a, b` for a non-empty list, empty otherwise: the tail of every platform-not-found message.
+#[must_use]
+pub fn available_platforms_suffix(available: &[Platform]) -> String {
+    if available.is_empty() {
+        return String::new();
+    }
+    let listed: Vec<String> = available.iter().map(ToString::to_string).collect();
+    format!("; available platforms: {}", listed.join(", "))
+}
+
 /// Why the `--platform` narrowing could not name a single object.
 // Not `#[non_exhaustive]`: sign and verify match it exhaustively, and a `_` arm
 // would silently swallow a new variant.
@@ -122,8 +146,22 @@ pub fn index_members(manifest: &Manifest) -> Vec<Digest> {
 pub enum ResolveTargetError {
     #[error("--platform {platform} was given but the reference resolved to a single manifest, not an index")]
     NotAnIndex { platform: String },
-    #[error("no manifest for platform {platform}")]
-    PlatformNotFound { platform: String },
+    #[error("no manifest for platform {platform}{}", available_platforms_suffix(available))]
+    PlatformNotFound {
+        platform: String,
+        /// Every candidate platform, sorted by `Display` and deduplicated.
+        available: Vec<Platform>,
+    },
+    #[error(
+        "feature mismatch: host provides {}; available platforms: {}; pass --platform <os/arch[+features]> to override",
+        host_features.join(", "),
+        available.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ")
+    )]
+    FeatureMismatch {
+        host_features: Vec<String>,
+        /// The candidates sharing the host os+arch.
+        available: Vec<Platform>,
+    },
     #[error("platform {platform} matches more than one manifest")]
     AmbiguousPlatform { platform: String },
 }
@@ -187,6 +225,11 @@ mod tests {
         });
         let not_found = Err(ResolveTargetError::PlatformNotFound {
             platform: "linux/amd64".into(),
+            available: Vec::new(),
+        });
+        let not_found_listing_foreign = Err(ResolveTargetError::PlatformNotFound {
+            platform: "linux/amd64".into(),
+            available: vec![platform("windows/amd64")],
         });
 
         let rows: [Row<'_>; 9] = [
@@ -239,7 +282,7 @@ mod tests {
                 "tag -> index with no compatible child, platform",
                 Some(&foreign),
                 Some(platform("linux/amd64")),
-                not_found.clone(),
+                not_found_listing_foreign.clone(),
             ),
             (
                 "tag -> index with two equally best children, platform",
@@ -284,6 +327,59 @@ mod tests {
                 subject_digest: child,
                 enclosing_index: Some(resolved),
             })
+        );
+    }
+
+    /// The producer names what the index offers. Each row is red on a
+    /// producer that passes an empty list.
+    #[test]
+    fn a_missing_platform_names_the_offered_platforms() {
+        let resolved = digest(0xaa);
+        let glibc = platform("linux/amd64+libc.glibc");
+        let musl = platform("linux/amd64+libc.musl");
+        let arm = platform("linux/arm64");
+
+        // Same os and arch, another libc: a feature mismatch with the host's features.
+        let offered = [(glibc.clone(), digest(0x01))];
+        assert_eq!(
+            resolve_sign_target(&resolved, Some(&offered), Some(&musl)),
+            Err(ResolveTargetError::FeatureMismatch {
+                host_features: vec!["libc.musl".into()],
+                available: vec![glibc.clone()],
+            }),
+            "same os/arch, other libc"
+        );
+
+        // Absent platform, non-empty index: every candidate, sorted by Display, deduplicated.
+        let offered = [
+            (platform("linux/arm64"), digest(0x01)),
+            (glibc.clone(), digest(0x02)),
+            (platform("linux/arm64"), digest(0x03)),
+        ];
+        assert_eq!(
+            resolve_sign_target(&resolved, Some(&offered), Some(&platform("windows/arm64"))),
+            Err(ResolveTargetError::PlatformNotFound {
+                platform: "windows/arm64".into(),
+                available: vec![glibc.clone(), arm.clone()],
+            }),
+            "absent platform lists every candidate"
+        );
+
+        // A feature-less request never becomes a feature mismatch.
+        assert!(matches!(
+            resolve_sign_target(&resolved, Some(&offered), Some(&platform("darwin/arm64"))),
+            Err(ResolveTargetError::PlatformNotFound { .. })
+        ));
+
+        // Empty index: nothing to list, and a featured request is a plain not-found.
+        let empty: [(Platform, Digest); 0] = [];
+        assert_eq!(
+            resolve_sign_target(&resolved, Some(&empty), Some(&musl)),
+            Err(ResolveTargetError::PlatformNotFound {
+                platform: musl.to_string(),
+                available: Vec::new(),
+            }),
+            "empty index"
         );
     }
 

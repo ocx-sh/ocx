@@ -43,6 +43,9 @@ sigstore = { workspace = true, features = [
   "sigstore-trust-root",
 ] }
 sigstore_protobuf_specs.workspace = true
+# The typed TUF error `sigstore` wraps: `verify/trust_root.rs` downcasts an expired root to report it as a fetch
+# failure. Already in the graph through `sigstore-trust-root`, so no new crate.
+tough = { version = "0.22", default-features = false }
 pki-types.workspace = true
 p256.workspace = true
 x509-cert.workspace = true
@@ -94,6 +97,8 @@ ocx_test_support.workspace = true
 # purpose: the runtime error surface is `thiserror` (quality-rust-errors.md),
 # and a dev-dependency makes any runtime `use anyhow` a compile error.
 anyhow.workspace = true
+# Test-only: `tough::error::Error` variants carry a `snafu::Backtrace`.
+snafu = "0.8"
 tempfile.workspace = true
 
 [lints]

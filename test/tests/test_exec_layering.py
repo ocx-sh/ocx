@@ -22,10 +22,12 @@ import pytest
 from src.helpers import make_package, make_package_with_entrypoints
 from src.runner import OcxRunner
 from src.telemetry_helpers import armed
+from src.toolchain_fixtures import run_in
 
 pytestmark = pytest.mark.command("exec")
 
 EXIT_USAGE = 64
+EXIT_CONFIG = 78
 
 _POSIX_ONLY = "the hook shell and the `--clean` child are driven through POSIX tools"
 
@@ -520,3 +522,57 @@ def test_launcher_inside_a_clean_exec_finds_ocx_and_the_home(
         f"the launcher must run under --clean: {result.stderr}"
     )
     assert pkg.marker in result.stdout
+
+
+# ---------------------------------------------------------------------------
+# A relative project path survives a nested ocx
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    ["env", "flag", "flag-dot-slash", "flag-dot-dot"],
+)
+def test_a_relative_project_path_works_through_a_nested_ocx_with_empty_stderr(
+    ocx: OcxRunner, tmp_path: Path, spelling: str
+) -> None:
+    """The child re-reads the path from its own working directory, so it must arrive absolute."""
+    project = _project(ocx, tmp_path / "p", "[tools]\n")
+    (project / "sub").mkdir()
+    ocx_bin = str(ocx.binary)
+    noop = [sys.executable, "-c", "pass"]
+    flag = {
+        "env": [],
+        "flag": ["--project", "ocx.toml"],
+        "flag-dot-slash": ["--project", "./ocx.toml"],
+        "flag-dot-dot": ["--project", "sub/../ocx.toml"],
+    }[spelling]
+    result = run_in(
+        ocx,
+        project,
+        *flag,
+        "exec",
+        "--",
+        ocx_bin,
+        "exec",
+        "--",
+        *noop,
+        env_extra={"OCX_PROJECT": "ocx.toml"} if spelling == "env" else None,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == "", f"stderr must be empty: {result.stderr!r}"
+
+
+def test_a_relative_project_path_without_a_lock_is_reported_absolute(
+    ocx: OcxRunner, tmp_path: Path
+) -> None:
+    """The error names the lock where it was looked for, not a path relative to the caller."""
+    project = tmp_path / "unlocked"
+    project.mkdir()
+    (project / "ocx.toml").write_text("[tools]\n", encoding="utf-8")
+
+    result = run_in(ocx, project, "--project", "ocx.toml", "exec", "--", *_dump_command())
+
+    assert result.returncode == EXIT_CONFIG, result.stderr
+    assert f"ocx.lock not found at {project / 'ocx.lock'}" in result.stderr, result.stderr

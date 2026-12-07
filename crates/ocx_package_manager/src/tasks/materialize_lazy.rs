@@ -23,6 +23,9 @@ impl PackageManager {
     /// is fetched, so an unclaimed name never downloads and nothing is written under `index/`, `shims/` or any
     /// launcher directory.
     ///
+    /// `local_index` is the invocation's own (namespaces, trusted hosts, yanked opt-in): a fresh one would judge a
+    /// root the configuration trusts by the bare defaults and refuse it.
+    ///
     /// # Errors
     ///
     /// [`Error::FindFailed`] when the metadata is not readable locally (a blob removed by hand): the refusal
@@ -32,11 +35,9 @@ impl PackageManager {
         &self,
         package: &ocx_oci::PinnedPackageRef,
         platform: ocx_oci::Platform,
+        local_index: ocx_index::LocalIndex,
     ) -> crate::Result<BTreeSet<BinaryName>> {
-        let local = ocx_index::LocalIndex::new(ocx_index::LocalConfig {
-            index_store: self.effective_index_store(),
-        });
-        let view = self.offline_view(local).read_only_view();
+        let view = self.offline_view(local_index).read_only_view();
         declared_names(&view, package, platform).await.map_err(|kind| {
             // The same exit and slug, plus the `ocx install` remedy the bare variant lacks.
             let kind = match kind {
@@ -211,6 +212,12 @@ mod tests {
 
     const HOST: &str = "linux/amd64";
 
+    fn plain_local_index(file_structure: &FileStructure) -> LocalIndex {
+        LocalIndex::new(LocalConfig {
+            index_store: ocx_index::IndexStore::machine_local(file_structure),
+        })
+    }
+
     /// Stages a single-platform package the way a pull leaves it in the blob store: an image index naming one
     /// leaf, the leaf manifest and its metadata config blob. Returns the leaf's pinned identifier.
     async fn stage_package(file_structure: &FileStructure, metadata: &str) -> ocx_oci::PinnedPackageRef {
@@ -257,7 +264,11 @@ mod tests {
         .await;
 
         let claimed = manager
-            .claimed_shim_names(&package, HOST.parse().expect("platform"))
+            .claimed_shim_names(
+                &package,
+                HOST.parse().expect("platform"),
+                plain_local_index(&file_structure),
+            )
             .await
             .expect("the metadata blobs are in the store");
         let names: Vec<&str> = claimed.iter().map(BinaryName::as_str).collect();
@@ -295,7 +306,11 @@ mod tests {
         }
 
         let claimed = manager
-            .claimed_shim_names(&package, HOST.parse().expect("platform"))
+            .claimed_shim_names(
+                &package,
+                HOST.parse().expect("platform"),
+                plain_local_index(&file_structure),
+            )
             .await
             .expect("the metadata blobs are in the store");
         let names: Vec<&str> = claimed.iter().map(BinaryName::as_str).collect();
@@ -312,9 +327,47 @@ mod tests {
         let package = pinned(&ocx_oci::Algorithm::Sha256.hash(b"content"));
 
         let error = manager
-            .claimed_shim_names(&package, HOST.parse().expect("platform"))
+            .claimed_shim_names(
+                &package,
+                HOST.parse().expect("platform"),
+                plain_local_index(&file_structure),
+            )
             .await
             .expect_err("nothing is staged for this digest");
         assert!(matches!(error, Error::FindFailed(_)), "{error:?}");
+    }
+
+    /// A committed root routing the package to a loopback physical host is judged by the invocation's
+    /// `trusted_hosts`: the configured local index reads the names, a bare one is refused by the SSRF floor.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn claims_honor_the_trusted_hosts_of_the_callers_local_index() {
+        let tmp = TempDir::new().unwrap();
+        let file_structure = FileStructure::with_root(tmp.path().to_path_buf());
+        let manager = manager_for(&file_structure);
+        let package = stage_package(&file_structure, r#"{"type":"bundle","version":1,"binaries":["cmake"]}"#).await;
+        ocx_index::IndexStore::machine_local(&file_structure)
+            .write_root_document(
+                "ocx.sh",
+                "tool/cmake",
+                br#"{"repository":"oci://127.0.0.1:5000/cmake","tags":{}}"#,
+            )
+            .await
+            .expect("commit the routing root");
+        let platform: ocx_oci::Platform = HOST.parse().expect("platform");
+
+        let configured = plain_local_index(&file_structure).with_trusted_hosts(std::collections::HashMap::from([(
+            "ocx.sh".to_string(),
+            vec!["127.0.0.1".to_string()],
+        )]));
+        let claimed = manager
+            .claimed_shim_names(&package, platform.clone(), configured)
+            .await
+            .expect("the configured exemption admits the loopback pointer");
+        assert_eq!(claimed.iter().map(BinaryName::as_str).collect::<Vec<_>>(), ["cmake"]);
+
+        manager
+            .claimed_shim_names(&package, platform, plain_local_index(&file_structure))
+            .await
+            .expect_err("a local index without the exemption refuses the loopback pointer");
     }
 }

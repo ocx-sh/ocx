@@ -879,3 +879,141 @@ def test_a_failed_index_resolve_refuses_sbom_instead_of_reading_without_publishe
     # Control: the same command once the origin answers.
     served = _sbom_cmd(ocx, d, sigstore_stack, tmp_path / "served.json")
     assert served.returncode == 0, served.stdout + served.stderr
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Key publishers still count when the Sigstore trust root cannot be had
+# ──────────────────────────────────────────────────────────────────────────────
+
+# `keyless_skipped_warning` in `package_sign_common.rs`: `<prefix><reason><suffix>`.
+KEYLESS_SKIPPED_PREFIX = "warning: the Sigstore trust root is unavailable ("
+KEYLESS_SKIPPED = "); keyless signers were not checked"
+
+
+def _keyless_policy(scope: str, stack: SigstoreStack) -> str:
+    return (
+        f'\n[[trust.policy]]\nscope = "{scope}"\n'
+        f'signers = [{{ kind = "keyless", identity = "{stack.identity}", oidc_issuer = "{stack.issuer}" }}]\n'
+    )
+
+
+def _verify_unreachable(
+    ocx: OcxRunner, ref: str, *, env: dict[str, str] | None = None, fmt: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """No `seed_root`, no `OCX_SIGSTORE_TRUSTED_ROOT`: the Sigstore trust root cannot be had."""
+    return ocx.run(
+        "package", "verify", "-p", current_platform(), ref,
+        format=fmt, check=False, env_overlay={**SIGSTORE_UNREACHABLE, **(env or {})},
+    )
+
+
+def _assert_one_skip_warning(result: subprocess.CompletedProcess[str]) -> None:
+    assert result.stderr.count(KEYLESS_SKIPPED) == 1, f"expected one skip warning, stderr:\n{result.stderr}"
+    assert KEYLESS_SKIPPED_PREFIX in result.stderr, result.stderr
+
+
+def test_verify_counts_the_key_publisher_when_sigstore_is_unreachable(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, sigstore_stack, key_a: Key,
+) -> None:
+    d = publish(ocx, unique_repo, tmp_path, index_server, [keyless(sigstore_stack), key_a.entry])
+    sign_key(ocx, key_a, d.pkg)
+
+    result = _verify_unreachable(ocx, d.logical, fmt="json")
+    assert result.returncode == 0, result.stdout + result.stderr
+    _assert_one_skip_warning(result)
+    assert "signatures" in json.loads(result.stdout), "stdout is the report and nothing else"
+
+
+def test_a_key_the_root_does_not_list_is_refused_with_one_warning(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, sigstore_stack, key_a: Key, key_b: Key,
+) -> None:
+    d = publish(ocx, unique_repo, tmp_path, index_server, [keyless(sigstore_stack), key_a.entry])
+    sign_key(ocx, key_b, d.pkg)
+
+    result = _verify_unreachable(ocx, d.logical)
+    assert result.returncode == 77, result.stdout + result.stderr
+    assert result.stderr.count(KEYLESS_SKIPPED) == 1, result.stderr
+
+
+def test_a_keyless_only_signature_fails_like_a_key_only_root(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, sigstore_stack, identity_token: Path, key_a: Key,
+) -> None:
+    d = publish(ocx, unique_repo, tmp_path, index_server, [keyless(sigstore_stack), key_a.entry])
+    sign_keyless(ocx, sigstore_stack, identity_token, d.pkg)
+    control = write_root(index_server, f"{d.repository}-keyonly", d.pkg, ocx, d.leaf_digest, [key_a.entry])
+
+    result = _verify_unreachable(ocx, d.logical)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert result.stderr.count(KEYLESS_SKIPPED) == 1, result.stderr
+    baseline = _verify_unreachable(ocx, control.logical_id)
+    assert result.returncode == baseline.returncode, (result.stderr, baseline.stderr)
+
+
+def test_a_keyless_only_operator_policy_gets_no_fallback(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, sigstore_stack, key_a: Key,
+) -> None:
+    scope = f"ocx.sh/{unique_repo}/pkg"
+    d = publish(
+        ocx, unique_repo, tmp_path, index_server, [keyless(sigstore_stack), key_a.entry],
+        policy=_keyless_policy(scope, sigstore_stack),
+    )
+    sign_key(ocx, key_a, d.pkg)
+
+    result = _verify_unreachable(ocx, d.logical)
+    assert result.returncode == 75, result.stdout + result.stderr
+    assert KEYLESS_SKIPPED_PREFIX not in result.stderr
+
+
+def test_the_fallback_holds_offline(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, sigstore_stack, key_a: Key,
+) -> None:
+    d = publish(ocx, unique_repo, tmp_path, index_server, [keyless(sigstore_stack), key_a.entry])
+    sign_key(ocx, key_a, d.pkg)
+    ocx.plain("index", "update", f"ocx.sh/{d.repository}")  # offline refuses an unpinned reference without it
+
+    result = _verify_unreachable(ocx, d.logical, env={"OCX_OFFLINE": "1"})
+    assert result.returncode == 0, result.stdout + result.stderr
+    _assert_one_skip_warning(result)
+
+
+def test_sbom_counts_the_key_attestation_when_sigstore_is_unreachable(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, sigstore_stack, key_a: Key,
+) -> None:
+    d = publish(ocx, unique_repo, tmp_path, index_server, [keyless(sigstore_stack), key_a.entry])
+    attest_key(ocx, key_a, d.pkg, _sbom(tmp_path, "a.json", 1))
+
+    out = tmp_path / "out.json"
+    result = ocx.run(
+        "package", "sbom", "-p", current_platform(), "--type", "cyclonedx", "--output", str(out), d.logical,
+        check=False, env_overlay=SIGSTORE_UNREACHABLE,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    _assert_one_skip_warning(result)
+    assert json.loads(out.read_text())["version"] == 1
+
+
+def test_sbom_with_a_keyless_only_operator_policy_gets_no_fallback(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, sigstore_stack, key_a: Key,
+) -> None:
+    scope = f"ocx.sh/{unique_repo}/pkg"
+    d = publish(
+        ocx, unique_repo, tmp_path, index_server, [keyless(sigstore_stack), key_a.entry],
+        policy=_keyless_policy(scope, sigstore_stack),
+    )
+    attest_key(ocx, key_a, d.pkg, _sbom(tmp_path, "a.json", 1))
+
+    result = ocx.run(
+        "package", "sbom", "-p", current_platform(), "--type", "cyclonedx", "--output", str(tmp_path / "out.json"),
+        d.logical, check=False, env_overlay=SIGSTORE_UNREACHABLE,
+    )
+    assert result.returncode == 75, result.stdout + result.stderr
+
+
+def test_a_keyless_only_root_reports_the_trust_root_fetch_failure(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, sigstore_stack,
+) -> None:
+    d = publish(ocx, unique_repo, tmp_path, index_server, [keyless(sigstore_stack)])
+
+    result = _verify_unreachable(ocx, d.logical, fmt="json")
+    assert_refused(result, 75, "trust_root_fetch_failed")
+    assert "trust root" in json.loads(result.stdout)["error"]["message"].lower()

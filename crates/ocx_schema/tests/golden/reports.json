@@ -255,7 +255,7 @@
         "libc",
         "home"
       ],
-      "description": "System information about the ocx installation.\n\nThe build-provenance blocks are absent on a local `cargo build` without\ngit, as in `ocx version --format json`."
+      "description": "System information about the ocx installation.\n\nThe build-provenance blocks are absent on a local `cargo build` without\ngit, as in `ocx --format json version`."
     },
     "RegistryHost": {
       "type": "string",
@@ -5921,7 +5921,7 @@
         },
         "referrer_digest": {
           "$ref": "#/$defs/Digest",
-          "description": "What carried the document — **not always a manifest**.\n\nAlmost always the OCI referrer manifest's digest; the **layer** blob's\ndigest in exactly one case, a verified attestation read off a cosign\n`sha256-<hex>.att` sidecar tag (one layer is one document), where\n`GET /v2/<name>/manifests/<digest>` 404s. This row carries no\ndiscriminator: to address the digest, read the same subject through\n`ocx package verify --attestation --format json`, whose `signatures[]`\nrows carry `signature_format`."
+          "description": "What carried the document — **not always a manifest**.\n\nAlmost always the OCI referrer manifest's digest; the **layer** blob's\ndigest in exactly one case, a verified attestation read off a cosign\n`sha256-<hex>.att` sidecar tag (one layer is one document), where\n`GET /v2/<name>/manifests/<digest>` 404s. This row carries no\ndiscriminator: to address the digest, read the same subject through\n`ocx --format json package verify --attestation`, whose `signatures[]`\nrows carry `signature_format`."
         },
         "certificate_identity": {
           "type": "string",
@@ -9237,7 +9237,7 @@
         "libc",
         "home"
       ],
-      "description": "System information about the ocx installation.\n\nThe build-provenance blocks are absent on a local `cargo build` without\ngit, as in `ocx version --format json`."
+      "description": "System information about the ocx installation.\n\nThe build-provenance blocks are absent on a local `cargo build` without\ngit, as in `ocx --format json version`."
     },
     "AnnounceReportRoot": {
       "type": "object",

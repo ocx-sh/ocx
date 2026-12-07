@@ -1,0 +1,27 @@
+---
+title: "Platform selection problems"
+description: "Find why a package offers no platform that matches the host or the --platform you passed, and pick one that fits."
+---
+{/* doc_type: troubleshooting */}
+
+Use this page when a command refuses a package because none of its platforms fits the request. For a failure that depends on the host itself, such as libc selection, see [Platform problems](/docs/troubleshooting/platforms/).
+
+## Error: feature mismatch (exit 65) or no manifest for platform (exit 79) \{#platform-not-found\}
+
+This issue occurs when a package offers platforms, but none of them is the one the command asked for. A package, or a `package verify` and `package sign` target, resolves against the platform you pass with `--platform` or, by default, against the host. The two refusals differ in what is missing.
+
+**`feature_mismatch` (exit 65).** The package has an entry for the host's operating system and architecture, but every such entry needs a platform feature the host does not provide. The message names the host's features and every platform the package offers:
+
+```text
+feature mismatch: host provides libc.musl; available platforms: linux/amd64+libc.glibc; pass --platform <os/arch[+features]> to override
+```
+
+Pick an offered platform with `--platform`, as in [the gcompat case](/docs/troubleshooting/platforms/#linux-gcompat), or ask the publisher for a build that matches the host.
+
+**`target_not_found` (exit 79).** No entry shares the requested operating system and architecture. The message lists every platform the package offers:
+
+```text
+no manifest for platform windows/arm64; available platforms: linux/amd64+libc.glibc, linux/arm64+libc.glibc
+```
+
+When the package offers no platform at all, the list is omitted. `ocx package verify` and `ocx package sign` print both messages in this form.

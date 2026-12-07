@@ -137,6 +137,7 @@ ocx_exit::families!(
     ::ocx_setup::session_path::SessionPathError: rows_only,
     // ocx_sign
     ::ocx_sign::verify::VerifyError,
+    ::ocx_sign::verify::VerifyErrorKind: rung_only,
     ::ocx_sign::sign::SignError,
     // the CLI-local pass answers these before the ladder is reached
     ProjectContextError: rows_only,

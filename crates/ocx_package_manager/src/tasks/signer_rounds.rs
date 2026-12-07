@@ -215,6 +215,36 @@ impl SignerRounds {
     }
 }
 
+/// Strips the keyless backends from every round; `false` (rounds untouched) when a policy would be left with no
+/// backend. Never removes a policy or a round.
+#[must_use]
+pub fn keep_key_backends(rounds: &mut [Round]) -> bool {
+    let mut stripped = Vec::with_capacity(rounds.len());
+    for round in rounds.iter() {
+        let mut policies = Vec::with_capacity(round.policies.len());
+        for policy in &round.policies {
+            let backends: Vec<_> = policy
+                .backends
+                .iter()
+                .filter(|backend| matches!(backend, ocx_trust::PolicyBackend::Key(_)))
+                .cloned()
+                .collect();
+            if backends.is_empty() {
+                return false;
+            }
+            policies.push(CompiledPolicy {
+                builder: policy.builder.clone(),
+                backends,
+            });
+        }
+        stripped.push(policies);
+    }
+    for (round, policies) in rounds.iter_mut().zip(stripped) {
+        round.policies = policies;
+    }
+    true
+}
+
 /// `round`'s failure as the caller sees it: only a [`RoundKind::Publisher`] round remaps.
 pub(super) fn remap_round_failure(round: &Round, err: PackageError) -> PackageError {
     match round.kind {
@@ -982,5 +1012,76 @@ mod tests {
             })
             .collect();
         assert_eq!(instances, ["fulcio.sigstore.dev", "localhost:5555"]);
+    }
+
+    const KEY_PEM: &str = include_str!("../../../../test/tests/fixtures/golden/keys/cosign.pub");
+
+    fn keyless_only() -> CompiledPolicy {
+        CompiledPolicy::exact("you@example.com".into(), "https://example.com".into())
+    }
+
+    fn key_and_keyless() -> CompiledPolicy {
+        let mut policy = key_only();
+        policy.backends.extend(keyless_only().backends);
+        policy
+    }
+
+    fn key_only() -> CompiledPolicy {
+        TrustPolicy {
+            scope: None,
+            builder: None,
+            signers: vec![ocx_trust::SignerSpec::Key(ocx_trust::KeyMatcher {
+                key: None,
+                key_pem: Some(KEY_PEM.to_string()),
+                sigstore: None,
+            })],
+            system_locked: false,
+        }
+        .compile()
+        .expect("the golden key compiles")
+    }
+
+    fn is_key_only(policy: &CompiledPolicy) -> bool {
+        policy
+            .backends
+            .iter()
+            .all(|backend| matches!(backend, ocx_trust::PolicyBackend::Key(_)))
+    }
+
+    fn round(kind: RoundKind, policies: Vec<CompiledPolicy>) -> Round {
+        Round { kind, policies }
+    }
+
+    #[test]
+    fn keep_key_backends_strips_keyless_and_keeps_every_round_and_policy() {
+        let mut rounds = vec![
+            round(RoundKind::Publisher, vec![key_and_keyless()]),
+            round(RoundKind::Operator, vec![key_only(), key_and_keyless()]),
+        ];
+        assert!(keep_key_backends(&mut rounds));
+        assert_eq!(rounds.len(), 2);
+        assert_eq!(rounds[0].policies.len(), 1);
+        assert_eq!(rounds[1].policies.len(), 2);
+        assert!(rounds.iter().flat_map(|r| &r.policies).all(is_key_only));
+    }
+
+    #[test]
+    fn keep_key_backends_leaves_rounds_untouched_when_a_policy_has_no_key() {
+        let mut rounds = vec![
+            round(RoundKind::Publisher, vec![key_and_keyless()]),
+            round(RoundKind::Operator, vec![keyless_only(), key_only()]),
+        ];
+        assert!(!keep_key_backends(&mut rounds));
+        assert_eq!(
+            rounds[0].policies[0].backends.len(),
+            2,
+            "publisher round must be untouched"
+        );
+        assert_eq!(rounds[1].policies.len(), 2);
+        assert_eq!(rounds[1].policies[0].backends.len(), 1);
+        assert!(matches!(
+            rounds[1].policies[0].backends[0],
+            ocx_trust::PolicyBackend::Keyless(_)
+        ));
     }
 }

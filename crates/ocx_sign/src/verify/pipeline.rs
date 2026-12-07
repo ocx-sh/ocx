@@ -2469,6 +2469,7 @@ pub fn verify_target_from_resolution(
     let Some((resolved_digest, manifest)) = resolved else {
         return Err(VerifyErrorKind::TargetNotFound {
             platform: Platform::display_or_any(platform),
+            available: Vec::new(),
         });
     };
     let members = ocx_oci::resolve_target::index_members(manifest);
@@ -2480,9 +2481,20 @@ pub fn verify_target_from_resolution(
 fn map_resolve_target_error(error: ResolveTargetError) -> VerifyErrorKind {
     match error {
         ResolveTargetError::NotAnIndex { platform } => VerifyErrorKind::TargetNotAnIndex { platform },
-        ResolveTargetError::PlatformNotFound { platform } | ResolveTargetError::AmbiguousPlatform { platform } => {
-            VerifyErrorKind::TargetNotFound { platform }
+        ResolveTargetError::PlatformNotFound { platform, available } => {
+            VerifyErrorKind::TargetNotFound { platform, available }
         }
+        ResolveTargetError::AmbiguousPlatform { platform } => VerifyErrorKind::TargetNotFound {
+            platform,
+            available: Vec::new(),
+        },
+        ResolveTargetError::FeatureMismatch {
+            host_features,
+            available,
+        } => VerifyErrorKind::FeatureMismatch {
+            host_features,
+            available,
+        },
     }
 }
 
@@ -9056,6 +9068,30 @@ mod tests {
         assert!(
             matches!(outcome, VerifyErrorKind::TargetNotFound { .. }),
             "expected the unresolved verdict, got: {outcome:?}",
+        );
+    }
+
+    /// `FeatureMismatch` and a `PlatformNotFound` carrying a list map one to one, lists intact.
+    #[test]
+    fn map_resolve_target_error_carries_the_platform_lists() {
+        let available: Vec<Platform> = vec!["linux/amd64+libc.musl".parse().expect("test platform parses")];
+        let mapped = map_resolve_target_error(ResolveTargetError::FeatureMismatch {
+            host_features: vec!["libc.glibc".into()],
+            available: available.clone(),
+        });
+        assert!(
+            matches!(&mapped, VerifyErrorKind::FeatureMismatch { host_features, available: listed }
+                if host_features == &["libc.glibc".to_owned()] && listed == &available),
+            "expected FeatureMismatch with its lists, got {mapped:?}"
+        );
+        let mapped = map_resolve_target_error(ResolveTargetError::PlatformNotFound {
+            platform: "windows/amd64".into(),
+            available: available.clone(),
+        });
+        assert!(
+            matches!(&mapped, VerifyErrorKind::TargetNotFound { platform, available: listed }
+                if platform == "windows/amd64" && listed == &available),
+            "expected TargetNotFound with its list, got {mapped:?}"
         );
     }
 

@@ -2107,7 +2107,8 @@ bad = "ocx.sh/CMAKE:3.28"
         env.remove(&ocx_env::OCX_NO_PROJECT);
         env.remove(&ocx_env::OCX_PROJECT);
         env.remove(&ocx_env::OCX_CEILING_PATH);
-        let missing = PathBuf::from("/tmp/ocx-resolve-test-nonexistent-explicit.toml");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let missing = dir.path().join("missing.toml");
         let err = ProjectConfig::resolve(None, Some(&missing), None, false)
             .await
             .expect_err("missing explicit path must be FileNotFound");

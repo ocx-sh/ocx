@@ -10,12 +10,14 @@ use std::path::Path;
 use std::time::Duration;
 
 use pki_types::CertificateDer;
+use sigstore::errors::SigstoreError;
 use sigstore::trust::TrustRoot as SigstoreTrustRootTrait;
 use sigstore::trust::sigstore::SigstoreTrustRoot;
 use url::Url;
 
 use super::error::{TrustRootLoadReason, VerifyErrorKind};
 use ocx_oci::endpoint::{resolve_sigstore_url, sigstore_http_client};
+use ocx_oci::ssrf::SsrfError;
 use ocx_trust::SigstoreAuthority;
 
 /// The public-good Sigstore TUF repository.
@@ -45,11 +47,85 @@ async fn with_deadline<T>(
     }
 }
 
-/// Report a failure anywhere in the TUF chain, SSRF guard included, as [`TrustRootLoadReason::AssetReadFailed`].
-fn tuf_fetch_failed(error: impl std::fmt::Display) -> VerifyErrorKind {
+/// Report a refusal that never reached the network (URL parse, SSRF guard) as [`TrustRootLoadReason::AssetReadFailed`].
+fn asset_read_failed(error: impl std::fmt::Display) -> VerifyErrorKind {
     VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::AssetReadFailed {
         source: Box::new(std::io::Error::other(format!("TUF trust-root fetch failed: {error}"))),
     })
+}
+
+/// Report an SSRF-guard failure on the TUF host: a refused target is [`TrustRootLoadReason::AssetReadFailed`], a
+/// resolution failure [`TrustRootLoadReason::TufFetchFailed`] (a DNS outage is transient and may clear on retry).
+fn ssrf_failure(error: SsrfError) -> VerifyErrorKind {
+    match error {
+        SsrfError::Resolution { .. } => VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TufFetchFailed {
+            detail: format!("TUF trust-root fetch failed: {error}"),
+        }),
+        SsrfError::ForbiddenTarget { .. } => asset_read_failed(error),
+    }
+}
+
+/// Report a failure of the TUF fetch itself: [`TrustRootLoadReason::TufFetchFailed`] when its source chain holds a
+/// connect or timeout `reqwest::Error` or a network-kind `std::io::Error` (a retry may succeed), or when `tough`
+/// reports the embedded root expired (see [`is_expired_root`]), else [`TrustRootLoadReason::AssetReadFailed`].
+fn tuf_fetch_failed(error: &(dyn std::error::Error + 'static)) -> VerifyErrorKind {
+    if std::iter::successors(Some(error), |e| e.source()).any(is_expired_root) {
+        return VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TufFetchFailed {
+            detail: format!(
+                "the built-in Sigstore root has expired and no newer root was fetched from the TUF repository: {error}; to proceed without the network, pin a root with --sigstore-trusted-root (or OCX_SIGSTORE_TRUSTED_ROOT)"
+            ),
+        });
+    }
+    let transport = std::iter::successors(Some(error), |e| e.source()).any(|e| {
+        e.downcast_ref::<reqwest::Error>()
+            .is_some_and(|r| r.is_connect() || r.is_timeout())
+            || e.downcast_ref::<std::io::Error>().is_some_and(is_network_io)
+    });
+    if transport {
+        VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TufFetchFailed {
+            detail: error.to_string(),
+        })
+    } else {
+        asset_read_failed(error)
+    }
+}
+
+/// Whether `error` is a network fault a retry may clear; a local cache-dir fault (EACCES, ENOSPC) is not.
+fn is_network_io(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::*;
+    matches!(
+        error.kind(),
+        ConnectionRefused
+            | ConnectionReset
+            | ConnectionAborted
+            | NotConnected
+            | TimedOut
+            | BrokenPipe
+            | UnexpectedEof
+            | HostUnreachable
+            | NetworkUnreachable
+            | NetworkDown
+            | AddrNotAvailable
+    )
+}
+
+/// Whether `error` is `tough`'s expired-root failure, bare or wrapped by `sigstore`. `tough` treats any failure
+/// fetching the next root as the end of the chain, so an unreachable repository surfaces as the embedded root being
+/// expired rather than as a transport error.
+fn is_expired_root(error: &(dyn std::error::Error + 'static)) -> bool {
+    let expired = |e: &tough::error::Error| {
+        matches!(
+            e,
+            tough::error::Error::ExpiredMetadata {
+                role: tough::schema::RoleType::Root,
+                ..
+            }
+        )
+    };
+    match error.downcast_ref::<SigstoreError>() {
+        Some(SigstoreError::TufError(e)) => expired(e),
+        _ => error.downcast_ref::<tough::error::Error>().is_some_and(expired),
+    }
 }
 
 /// Sigstore trust material: Fulcio CAs, CTFE log keys, Rekor log keys (DER SPKI keyed by `logId` hex).
@@ -86,15 +162,16 @@ impl TrustRoot {
     ///
     /// # Errors
     /// [`VerifyErrorKind::TrustRootLoad`] with [`TrustRootLoadReason::AssetReadFailed`] when the repository host
-    /// is refused or unresolvable or TUF yields no trusted root, or [`TrustRootLoadReason::TufFetchTimeout`].
+    /// is refused or TUF yields no trusted root, [`TrustRootLoadReason::TufFetchFailed`] when the host does not
+    /// resolve or the fetch fails on a transport cause, or [`TrustRootLoadReason::TufFetchTimeout`].
     pub async fn load_embedded(cache_dir: &Path) -> Result<Self, VerifyErrorKind> {
         // Best-effort: sigstore falls back to its embedded resources and the network.
         let _ = tokio::fs::create_dir_all(cache_dir).await;
         with_deadline(TUF_FETCH_DEADLINE, async {
-            let tuf = Url::parse(SIGSTORE_TUF_URL).map_err(tuf_fetch_failed)?;
+            let tuf = Url::parse(SIGSTORE_TUF_URL).map_err(asset_read_failed)?;
             // No `trusted_hosts`: the public CDN never resolves privately, so admitting any would only lower the SSRF
             // floor.
-            resolve_sigstore_url(&tuf, &[]).await.map_err(tuf_fetch_failed)?;
+            resolve_sigstore_url(&tuf, &[]).await.map_err(ssrf_failure)?;
             Self::fetch_with(cache_dir, sigstore_http_client().clone()).await
         })
         .await
@@ -104,7 +181,7 @@ impl TrustRoot {
     async fn fetch_with(cache_dir: &Path, client: reqwest::Client) -> Result<Self, VerifyErrorKind> {
         let root = SigstoreTrustRoot::new_with_client(Some(cache_dir), client)
             .await
-            .map_err(tuf_fetch_failed)?;
+            .map_err(|e| tuf_fetch_failed(&e))?;
         Self::harvest(&root)
     }
 
@@ -511,6 +588,223 @@ mod tests {
         }
     }
 
+    /// A `reqwest::Error` that `is_connect()`, from a client whose resolver refuses every name.
+    async fn connect_error() -> reqwest::Error {
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .dns_resolver(Arc::new(RecordingResolver(Arc::default())))
+            .build()
+            .expect("a client with a custom resolver builds");
+        let error = client
+            .get("http://tuf.invalid/")
+            .send()
+            .await
+            .expect_err("the resolver refuses every name");
+        assert!(error.is_connect(), "fixture must be a connect failure: {error:?}");
+        error
+    }
+
+    /// An error wrapper that exposes its cause only through `source()`, like `tough`'s transport error.
+    #[derive(Debug)]
+    struct Wrapper(Box<dyn std::error::Error + 'static>);
+
+    impl std::fmt::Display for Wrapper {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("wrapper")
+        }
+    }
+
+    impl std::error::Error for Wrapper {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            Some(self.0.as_ref())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_connect_failure_deep_in_the_chain_is_a_fetch_failure() {
+        let error = Wrapper(Box::new(Wrapper(Box::new(connect_error().await))));
+        assert!(
+            matches!(
+                tuf_fetch_failed(&error),
+                VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TufFetchFailed { .. })
+            ),
+            "a connect failure in the source chain must classify as TufFetchFailed"
+        );
+    }
+
+    #[test]
+    fn a_local_io_fault_stays_asset_read_failed() {
+        let error = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(matches!(
+            tuf_fetch_failed(&error),
+            VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::AssetReadFailed { .. })
+        ));
+    }
+
+    #[test]
+    fn a_network_io_fault_is_a_fetch_failure() {
+        let error = std::io::Error::from(std::io::ErrorKind::ConnectionRefused);
+        assert!(matches!(
+            tuf_fetch_failed(&error),
+            VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TufFetchFailed { .. })
+        ));
+    }
+
+    /// What `sigstore` raises when the embedded root has expired and `tough` found no newer one.
+    fn expired(role: tough::schema::RoleType) -> SigstoreError {
+        use snafu::GenerateImplicitData;
+        SigstoreError::TufError(Box::new(tough::error::Error::ExpiredMetadata {
+            role,
+            backtrace: snafu::Backtrace::generate(),
+        }))
+    }
+
+    #[test]
+    fn an_expired_root_is_a_fetch_failure() {
+        let kind = tuf_fetch_failed(&expired(tough::schema::RoleType::Root));
+        assert!(
+            matches!(
+                kind,
+                VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TufFetchFailed { .. })
+            ),
+            "an expired root means no newer root was fetched; got {kind:?}"
+        );
+        assert!(
+            kind.to_string().contains("expired"),
+            "the cause must stay visible: {kind}"
+        );
+        assert!(
+            kind.to_string().contains("--sigstore-trusted-root"),
+            "the offline way out must be named: {kind}"
+        );
+    }
+
+    #[test]
+    fn an_expired_timestamp_stays_asset_read_failed() {
+        assert!(matches!(
+            tuf_fetch_failed(&expired(tough::schema::RoleType::Timestamp)),
+            VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::AssetReadFailed { .. })
+        ));
+    }
+
+    /// Tampered TUF metadata is a refusal, never a retryable outage: a 75 here would invite a retry loop on forged
+    /// roots and let verify fall back to key-only trust.
+    #[test]
+    fn a_root_that_fails_verification_stays_asset_read_failed() {
+        use snafu::GenerateImplicitData;
+        let tampered = tough::error::Error::VerifyMetadata {
+            role: tough::schema::RoleType::Root,
+            source: tough::schema::Error::SignatureThreshold {
+                role: tough::schema::RoleType::Root,
+                threshold: 3,
+                valid: 1,
+                backtrace: snafu::Backtrace::generate(),
+            },
+            backtrace: snafu::Backtrace::generate(),
+        };
+        let wrapped = SigstoreError::TufError(Box::new(tampered));
+        assert!(matches!(
+            tuf_fetch_failed(&wrapped),
+            VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::AssetReadFailed { .. })
+        ));
+    }
+
+    #[test]
+    fn a_target_hash_mismatch_stays_asset_read_failed() {
+        use snafu::GenerateImplicitData;
+        let mismatch = || tough::error::Error::HashMismatch {
+            context: "trusted_root.json".to_owned(),
+            calculated: "aa".to_owned(),
+            expected: "bb".to_owned(),
+            backtrace: snafu::Backtrace::generate(),
+        };
+        assert!(matches!(
+            tuf_fetch_failed(&mismatch()),
+            VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::AssetReadFailed { .. })
+        ));
+        let wrapped = Wrapper(Box::new(SigstoreError::TufError(Box::new(mismatch()))));
+        assert!(matches!(
+            tuf_fetch_failed(&wrapped),
+            VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::AssetReadFailed { .. })
+        ));
+    }
+
+    #[test]
+    fn a_non_tough_sigstore_error_stays_asset_read_failed() {
+        assert!(matches!(
+            tuf_fetch_failed(&SigstoreError::UnexpectedError("x".to_owned())),
+            VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::AssetReadFailed { .. })
+        ));
+    }
+
+    #[test]
+    fn an_io_error_in_the_chain_is_a_fetch_failure() {
+        let error = Wrapper(Box::new(std::io::Error::from(std::io::ErrorKind::ConnectionReset)));
+        assert!(matches!(
+            tuf_fetch_failed(&error),
+            VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TufFetchFailed { .. })
+        ));
+    }
+
+    #[test]
+    fn an_error_with_no_transport_cause_stays_asset_read_failed() {
+        // A reqwest error that is neither connect nor timeout, under a wrapper with no other cause.
+        let builder_error = reqwest::Client::new()
+            .get("http://[bad")
+            .build()
+            .expect_err("an unparseable URL does not build");
+        assert!(!builder_error.is_connect() && !builder_error.is_timeout());
+        for error in [Wrapper(Box::new(builder_error)), Wrapper(Box::new(std::fmt::Error))] {
+            assert!(
+                matches!(
+                    tuf_fetch_failed(&error),
+                    VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::AssetReadFailed { .. })
+                ),
+                "no transport cause must stay AssetReadFailed: {error:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_repository_host_stays_asset_read_failed() {
+        let refused = Url::parse("https://10.0.0.1/").expect("literal URL");
+        let error = resolve_sigstore_url(&refused, &[])
+            .await
+            .expect_err("the SSRF guard refuses a private target");
+        assert!(matches!(
+            asset_read_failed(error),
+            VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::AssetReadFailed { .. })
+        ));
+    }
+
+    #[test]
+    fn a_dns_failure_on_the_repository_host_is_a_fetch_failure() {
+        let error = SsrfError::Resolution {
+            host: "tuf.invalid".to_owned(),
+            source: std::io::Error::other("no such host"),
+        };
+        let kind = ssrf_failure(error);
+        assert!(
+            matches!(
+                kind,
+                VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TufFetchFailed { .. })
+            ),
+            "a resolution failure is a transient outage; got {kind:?}"
+        );
+    }
+
+    #[test]
+    fn a_forbidden_repository_target_stays_asset_read_failed() {
+        let error = SsrfError::ForbiddenTarget {
+            host: "tuf.example".to_owned(),
+            ip: "10.0.0.1".parse().expect("literal IP"),
+        };
+        assert!(matches!(
+            ssrf_failure(error),
+            VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::AssetReadFailed { .. })
+        ));
+    }
+
     /// The seam itself: the TUF fetch dials through the client it is handed,
     /// and what it dials is the host [`SIGSTORE_TUF_URL`] names.
     ///
@@ -532,8 +826,8 @@ mod tests {
         let cache = tempfile::tempdir().expect("temp cache dir");
 
         match TrustRoot::fetch_with(cache.path(), client).await {
-            Err(VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::AssetReadFailed { .. })) => {}
-            other => panic!("expected AssetReadFailed from a refused dial, got: {other:?}"),
+            Err(VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TufFetchFailed { .. })) => {}
+            other => panic!("expected TufFetchFailed from a refused dial, got: {other:?}"),
         }
 
         let expected = Url::parse(SIGSTORE_TUF_URL)

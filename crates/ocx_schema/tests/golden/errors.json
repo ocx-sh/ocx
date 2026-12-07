@@ -1175,7 +1175,7 @@
         },
         {
           "value": "index_publisher_mismatch",
-          "description": "The index catalog is signed by a signer that is not trusted",
+          "description": "The index catalog is not signed by a signer that index_publishers lists",
           "exit_code": 77
         },
         {
@@ -1252,6 +1252,11 @@
           "value": "index_source_not_published",
           "description": "The registry is not a published index source, so it has no catalog to regenerate",
           "exit_code": 78
+        },
+        {
+          "value": "index_trust_root_unavailable",
+          "description": "The index catalog signature could not be checked: no trust root",
+          "exit_code": 1
         },
         {
           "value": "integration_namespace_invalid",
@@ -2907,6 +2912,11 @@
           "value": "trust_policy_invalid",
           "description": "A trust policy entry is malformed",
           "exit_code": 78
+        },
+        {
+          "value": "trust_root_fetch_failed",
+          "description": "The Sigstore trust root could not be fetched",
+          "exit_code": 75
         },
         {
           "value": "trust_root_load",

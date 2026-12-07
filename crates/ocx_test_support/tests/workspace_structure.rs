@@ -2895,13 +2895,6 @@ const UNARMED_AT_THE_BOUNDARY: &[(&str, &str, &str)] = &[
          the Kind",
     ),
     (
-        "ocx_sign/src/detached.rs",
-        "VerifyErrorKind",
-        "`verify_statement`'s error. Its one production caller, `IndexTrust::check`, maps it onto a \
-         `CatalogVerdict` (a mismatch or an invalid signature), which `ocx_index` raises as the armed \
-         `IndexTrustError`",
-    ),
-    (
         "ocx_trust/src/instance.rs",
         "SigstoreAuthorityError",
         "`SigstoreAuthority::parse` and `from_url`. It reaches the CLI as the `#[source]` of \
@@ -3007,12 +3000,11 @@ const UNARMED_AT_THE_BOUNDARY: &[(&str, &str, &str)] = &[
          and every one of the five callers in `ocx_module.rs` does `.map_err(|e| e.to_string())` at \
          the call; no value of this type leaves the crate, let alone reaches the CLI",
     ),
-    // The `ocx_sign` rows, WP-31. `SignError` and `VerifyError` are armed;
-    // `SignErrorKind` and `VerifyErrorKind` are what they carry, and
-    // The Kinds derive `Classify` themselves —
-    // so a Kind's exit code is already decided there and is reached *through*
-    // the armed wrapper. A `families!` rung on the Kind would register a second
-    // entry for a value that already has one, which is the DEC-23 hazard.
+    // The `ocx_sign` rows. `SignError` and `VerifyError` are armed; `SignErrorKind`
+    // is what the first carries and derives `Classify` itself, so its exit code is
+    // reached *through* the armed wrapper. A full `families!` entry on it would
+    // register its rows a second time. `VerifyErrorKind` is armed `: rung_only`
+    // (a rung, no rows), because an index trust-root error carries it bare.
     //
     // Three routes carry a bare Kind out of this crate, and none of them is an
     // unclassified one:
@@ -3034,13 +3026,6 @@ const UNARMED_AT_THE_BOUNDARY: &[(&str, &str, &str)] = &[
     //   impl the armed wrapper delegates to — so the code is identical either
     //   way, by construction rather than by coincidence.
     (
-        "ocx_sign/src/attest/dsse.rs",
-        "VerifyErrorKind",
-        "WP-31: `DsseEnvelope::parse`. Reached only from `verify::dsse::verify_envelope` and \
-         `attestation_sidecar::verify_layer`, both of which return the same Kind; the outermost \
-         caller either wraps into `VerifyError` or records the value as a `RefusedCandidate` reason",
-    ),
-    (
         "ocx_sign/src/attest/predicate.rs",
         "serde_json::Error",
         "WP-31: `PredicateType::wrap` hands the serializer's error through verbatim (ADR 1.18 shape). \
@@ -3053,13 +3038,6 @@ const UNARMED_AT_THE_BOUNDARY: &[(&str, &str, &str)] = &[
         "SignErrorKind",
         "WP-31: `Statement::build`. One production caller, `attest::pipeline`, `?`s it into a \
          function whose `run` wraps with `SignError::new(identifier, kind)`",
-    ),
-    (
-        "ocx_sign/src/attest/statement.rs",
-        "VerifyErrorKind",
-        "WP-31: `Statement::parse` and `binds_subject`, the same file and a different type, so a \
-         separate decision. Both are reached from `verify::dsse::verify_envelope`, whose Err becomes \
-         a `RefusedCandidate` reason on a scan and a `VerifyError` on a single-candidate verify",
     ),
     (
         "ocx_sign/src/sbom/cyclonedx.rs",
@@ -3127,64 +3105,6 @@ const UNARMED_AT_THE_BOUNDARY: &[(&str, &str, &str)] = &[
          `--signature-format both` run that leg's failure reaches `leg_exit_code`, whose `Internal` \
          arm hands the boxed cause to `classify_library_error` — no arm matches a `serde_json::Error` \
          and the walk ends at exit 1, which is what `Internal` means",
-    ),
-    (
-        "ocx_sign/src/verify/attestation_sidecar.rs",
-        "VerifyErrorKind",
-        "WP-31: `read_attestation_sidecar_tag`. Its `AttestationSidecarScan` carries \
-         `refused: Vec<RefusedCandidate>`, the success-path route above; the Err arm is matched by \
-         `verify::pipeline`",
-    ),
-    (
-        "ocx_sign/src/verify/dsse.rs",
-        "VerifyErrorKind",
-        "WP-31: `verify_envelope`, `verify_tlog_binding` and `enforce_builder_pin` — the DSSE \
-         candidate checks. Every caller either records the Err as a `RefusedCandidate` reason or \
-         `?`s it into a function the pipeline wraps",
-    ),
-    (
-        "ocx_sign/src/verify/identity.rs",
-        "VerifyErrorKind",
-        "WP-31: `parse_certificate`, `matching_policies` and `matching_key_policies`. Same two \
-         destinations; `candidates.rs` additionally discards the Err with a `let .. else`, which \
-         classifies nothing",
-    ),
-    (
-        "ocx_sign/src/verify/pipeline.rs",
-        "VerifyErrorKind",
-        "WP-31: `RekorKeyMemo::resolve`, `fetch_rekor_public_key_pem`, `pull_blob_capped` and \
-         `verify_target_from_resolution`. Two cross the crate boundary bare — auto-verify's \
-         `get_or_try_init` closure and the `VerifySubjectResolver` alias — and `ocx_lib` wraps both \
-         with `VerifyError::new` at `tasks/{auto_verify,verify}.rs`",
-    ),
-    (
-        "ocx_sign/src/verify/simplesigning_read.rs",
-        "VerifyErrorKind",
-        "WP-31: the sidecar reader — `read_sidecar_tag`, `read_sidecar_manifest`, `verify_layer`, \
-         `logged_entry`, `layer_certificate`, `layer_chain`. `verify_layer` is the direct producer \
-         of `SidecarScan.refused`, so this file is where the success-path route starts",
-    ),
-    (
-        "ocx_sign/src/verify/tlog.rs",
-        "VerifyErrorKind",
-        "WP-31: `rekor_key`, `verify_set`, `verify_inclusion` and \
-         `verify_integrated_time_within_certificate`. All four are per-candidate checks reached \
-         from the sidecar reader and the pipeline, and land in the same two destinations",
-    ),
-    (
-        "ocx_sign/src/verify/trust_resolve.rs",
-        "VerifyErrorKind",
-        "WP-31: `resolve_trust_root`. Two callers take the bare Kind outside this crate — \
-         `ocx_lib`'s auto-verify closure, and `command/package_sign_common.rs:587`, which names it \
-         `kind` and wraps it with `VerifyError::new` on the same line",
-    ),
-    (
-        "ocx_sign/src/verify/trust_root.rs",
-        "VerifyErrorKind",
-        "WP-31: `TrustRoot::{load_embedded, load_trusted_root_json, with_rekor_key_pem}`. \
-         `managed_config/publish.rs` is the one caller that does not wrap: it renders the Kind with \
-         `Display` into `ManagedConfigPublishError::TrustedRootInvalid`, which is itself armed, so \
-         the classification is that type's, deliberately",
     ),
     // WP-33 put `ocx_project` on the derived boundary, and all three reaches are
     // REVELATION: every signature below is byte-identical to the one at
@@ -3813,13 +3733,15 @@ fn families_entries(invocation: &syn::Macro) -> Vec<(Vec<String>, bool)> {
                     }
                     input.parse::<syn::Token![:]>()?;
                     let role: syn::Ident = input.parse()?;
-                    if role != "rows_only" {
-                        return Err(syn::Error::new(
+                    // A `: rung_only` entry is a rung like a bare one; only `: rows_only` is not.
+                    match role.to_string().as_str() {
+                        "rows_only" => Ok((ty, true)),
+                        "rung_only" => Ok((ty, false)),
+                        _ => Err(syn::Error::new(
                             role.span(),
-                            "the one role a `families!` entry takes is `rows_only`",
-                        ));
+                            "a `families!` entry takes the role `rows_only` or `rung_only`",
+                        )),
                     }
-                    Ok((ty, true))
                 },
             )
         })
@@ -3838,7 +3760,8 @@ fn families_entries(invocation: &syn::Macro) -> Vec<(Vec<String>, bool)> {
         .collect()
 }
 
-/// The path of every type a `families!` list gives a rung: all of them but the `: rows_only` entries.
+/// The path of every type a `families!` list gives a rung: all of them, `: rung_only` included, but the `: rows_only`
+/// entries.
 ///
 /// A `: rows_only` type is registered for its rows and downcast by nothing, so it arms no boundary reach.
 fn families_rungs(invocation: &syn::Macro) -> Vec<Vec<String>> {

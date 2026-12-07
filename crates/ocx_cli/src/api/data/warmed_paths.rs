@@ -121,7 +121,7 @@ mod tests {
         );
     }
 
-    /// `ocx pull --lazy-mode always --format json` serializes the
+    /// `ocx --format json pull --lazy-mode always` serializes the
     /// advisories it raises, in the same projection and under the same key as
     /// `ocx env`. Without the field `jq '.advisories'` answers `null` while the
     /// identical advisory for the identical package is readable off `ocx env`.

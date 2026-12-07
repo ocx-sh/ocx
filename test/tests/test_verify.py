@@ -247,6 +247,12 @@ def test_verify_absent_platform_reports_target_not_found(
     assert envelope["error"]["detail"] == "target_not_found", (
         f"an absent platform is not an unsigned package; got {envelope['error']}"
     )
+    # The message names what the package does ship, so a typo reads as a typo.
+    message = envelope["error"]["message"]
+    assert "no manifest for platform windows/arm64" in message, message
+    assert f"; available platforms: {current_platform()}" in message, (
+        f"the offered platform must be listed; got {message!r}"
+    )
 
 
 # ──────────────────────────────────────────────────────────────────────────────

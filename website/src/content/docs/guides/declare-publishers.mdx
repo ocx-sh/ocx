@@ -68,7 +68,7 @@ An unknown value behaves as `required` and logs one warning.
 
 An operator `[[trust.policy]]` signer takes the same `claims` table, under the same rules.
 
-When no listed publisher signed the release, the install fails with `publisher_mismatch` (exit 77). Install a release a listed publisher signed, run [`ocx index update <package>`][cmd-index-update] to refresh the root, or pass `--no-verify`.
+When no listed publisher signed the release, the install fails with `publisher_mismatch` (exit 77) and the message `no publisher listed by the index signed <package>`, followed by the reason. When the locally committed and the fetched publisher lists share no entry, the message reads `the locally committed and the fetched publisher lists share no entry for <package>`. Install a release a listed publisher signed, run [`ocx index update <package>`][cmd-index-update] to refresh the root, or pass `--no-verify`.
 
 The other refusals have their own remedies. `publishers_required` is cleared by loosening `signatures` or passing `--no-verify`. `publishers_unrecognized` is cleared by upgrading OCX or setting `signatures = "off"`. A `publishers_invalid` refusal is a defect in the index entry for its publishers to fix.
 

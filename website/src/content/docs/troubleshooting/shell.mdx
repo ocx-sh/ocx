@@ -169,7 +169,7 @@ The gesture is silent by construction. OCX cannot distinguish a deliberately cle
 
 **Elvish.** Elvish registers its reconcile on `$edit:before-readline` and cannot compare file mtimes, because `os:stat` in elvish 0.21 exposes no timestamps. Its guard has two terms: the private carrier [`__OCX_ENV_STATE`][env-ocx-env-state] being empty, and the current directory differing from the last reconciled one. The `ocx` wrapper clears the recorded directory after every `ocx` command run in that same shell, so the next prompt reconciles.
 
-Anything that changes by neither route waits for the next `cd` or the next `ocx` command in that shell. Examples are a hand edit of `ocx.toml` or `ocx.lock`, an `ocx add --global` in another terminal, a `git checkout` that swaps `ocx.lock`, a hand-edited config file, and `ocx self update` run elsewhere. Another case is an `ocx patch sync` or `ocx config update` run elsewhere that changes a patch record.
+Anything that changes by neither route waits for the next `cd` or the next `ocx` command in that shell. Examples are a hand edit of `ocx.toml` or `ocx.lock`, an `ocx --global add` in another terminal, a `git checkout` that swaps `ocx.lock`, a hand-edited config file, and `ocx self update` run elsewhere. Another case is an `ocx patch sync` or `ocx config update` run elsewhere that changes a patch record.
 
 The guard of bash, zsh, fish and PowerShell compares file mtimes directly and also checks that each watched file still exists. They notice all of these, and a deleted `ocx.toml` or `ocx.lock`, at the very next prompt. An external `test -nt` would add a process spawn to every quiet prompt, which is the cost this design avoids.
 

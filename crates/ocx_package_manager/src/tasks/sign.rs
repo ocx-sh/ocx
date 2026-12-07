@@ -234,6 +234,7 @@ impl PackageManager {
                     identifier.clone(),
                     ocx_sign::sign::SignErrorKind::TargetNotFound {
                         platform: "any".to_string(),
+                        available: Vec::new(),
                     },
                 ),
             )),

@@ -64,7 +64,9 @@ impl LauncherShim {
             .split_first()
             .expect("clap `required = true, num_args = 1..` guarantees at least one argv element");
         let platform = ocx_oci::Platform::host_or_any();
-        let claimed = manager.claimed_shim_names(&self.identifier, platform.clone()).await?;
+        let claimed = manager
+            .claimed_shim_names(&self.identifier, platform.clone(), context.local_index().clone())
+            .await?;
         let name = validate_argv0(argv0, &self.identifier, &claimed).map_err(anyhow::Error::new)?;
 
         // Folded before the download, so a malformed name template fails before a large transfer.

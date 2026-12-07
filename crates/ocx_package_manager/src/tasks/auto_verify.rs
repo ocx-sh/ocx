@@ -28,8 +28,8 @@ use ocx_trust::{CompiledPolicy, PolicyBackend, SigstoreAuthority, TrustPolicy};
 
 use super::super::PackageManager;
 use super::signer_rounds::{
-    RoundsDecision, RoundsError, SignerRounds, SignerRoundsInput, note_keyless_skipped, publisher_round_error,
-    signer_rounds, signer_rounds_for_pinned,
+    RoundKind, RoundsDecision, RoundsError, SignerRounds, SignerRoundsInput, keep_key_backends, note_keyless_skipped,
+    publisher_round_error, signer_rounds, signer_rounds_for_pinned,
 };
 use super::verify::VerifyOptions;
 use ocx_sign::verify::VerifyContentMode;
@@ -82,6 +82,8 @@ pub struct AutoVerify {
     instance_trust_roots: Arc<Mutex<HashMap<SigstoreAuthority, Arc<OnceCell<TrustRoot>>>>>,
     /// WARN-once latch, shared across a batch install.
     warned: Arc<AtomicBool>,
+    /// WARN-once latch for dropped keyless signers, shared across a batch install.
+    keyless_skipped_warned: Arc<AtomicBool>,
     /// Whether each logical repository declares publishers, memoized per batch for the origin gate.
     declarations: Arc<Mutex<HashMap<DeclarationKey, Arc<OnceCell<bool>>>>>,
     /// Where referrers come from; [`ReferrerSource::Registry`] unless an import narrows it.
@@ -138,6 +140,7 @@ impl AutoVerify {
             local_trust_root: Arc::new(OnceCell::new()),
             instance_trust_roots: Arc::new(Mutex::new(HashMap::new())),
             warned: Arc::new(AtomicBool::new(false)),
+            keyless_skipped_warned: Arc::new(AtomicBool::new(false)),
             declarations: Arc::new(Mutex::new(HashMap::new())),
             referrer_source: ReferrerSource::default(),
             overlay_clients: Arc::new(Mutex::new(HashMap::new())),
@@ -514,17 +517,31 @@ impl PackageManager {
                 // Every named instance lacks a table: no keyless candidate can match, and the local root below
                 // lets the key candidates, if any, still count.
                 Ok(_) => {}
-                Err(error) if has_key => {
+                Err(error) if has_key && is_trust_root_unreachable(&error) => {
                     // A keyless candidate on a root that cannot check it aborts the scan, so it is dropped from
                     // the rounds instead; a round left with no key to try keeps the resolution error.
                     log::debug!(
                         "full trust root unavailable, verifying key candidates only: {chain}",
                         chain = ocx_util::error::render_chain(&error)
                     );
-                    if !keep_key_backends(rounds) {
+                    let mut ordered = rounds.ordered();
+                    if !keep_key_backends(&mut ordered) {
                         return Err(error);
                     }
+                    for round in ordered {
+                        match round.kind {
+                            RoundKind::Publisher => rounds.publishers = round.policies.into_iter().next(),
+                            RoundKind::Operator => rounds.operator = round.policies,
+                            RoundKind::Flags => {}
+                        }
+                    }
                     keyless_skipped = true;
+                    if !auto_verify.keyless_skipped_warned.swap(true, Ordering::Relaxed) {
+                        log::warn!(
+                            "the Sigstore trust root is unavailable ({reason}); keyless signers were not checked",
+                            reason = ocx_util::error::render_chain(&error)
+                        );
+                    }
                 }
                 Err(error) => return Err(error),
             }
@@ -723,28 +740,12 @@ impl PackageManager {
     }
 }
 
-/// Strips the keyless backends from every round; `false` (rounds untouched) when a round would be left empty.
-fn keep_key_backends(rounds: &mut SignerRounds) -> bool {
-    fn key_only(policy: &CompiledPolicy) -> Option<CompiledPolicy> {
-        let backends: Vec<_> = policy
-            .backends
-            .iter()
-            .filter(|backend| matches!(backend, ocx_trust::PolicyBackend::Key(_)))
-            .cloned()
-            .collect();
-        (!backends.is_empty()).then(|| CompiledPolicy {
-            builder: policy.builder.clone(),
-            backends,
-        })
-    }
-    let publishers = rounds.publishers.as_ref().map(key_only);
-    let operator: Vec<_> = rounds.operator.iter().map(key_only).collect();
-    if matches!(publishers, Some(None)) || operator.iter().any(Option::is_none) {
-        return false;
-    }
-    rounds.publishers = publishers.flatten();
-    rounds.operator = operator.into_iter().flatten().collect();
-    true
+/// Whether `error` is the failure to reach the Sigstore trust root that a key signer does not need.
+fn is_trust_root_unreachable(error: &PackageErrorKind) -> bool {
+    matches!(
+        error,
+        PackageErrorKind::Internal(crate::Error::Verify(verify)) if verify.kind.is_trust_root_unreachable()
+    )
 }
 
 /// Wrap a [`VerifyErrorKind`] as a package-manager error, keeping the verify exit code.
@@ -2330,6 +2331,43 @@ mod tests {
         ]))))
         .await
         .expect("the key candidate passes while the keyless one fails alone");
+    }
+
+    /// The install-path fallback warns once per batch, not silently.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn dropping_keyless_signers_warns_once_per_batch() {
+        let (subject, target) = golden_subject();
+        let root = TempDir::new().unwrap();
+        let scenario = GoldenScenario::new(Some(serde_json::json!([
+            golden_keyless_publisher(GOLDEN_IDENTITY),
+            golden_key_publisher()
+        ])));
+        let manager = golden_manager(root.path(), golden_transport_data(&subject), scenario);
+        let latch = manager.auto_verify().expect("attached").keyless_skipped_warned.clone();
+        assert!(!latch.load(Ordering::Relaxed));
+        manager
+            .maybe_auto_verify(&target)
+            .await
+            .expect("the key candidate passes");
+        assert!(latch.load(Ordering::Relaxed), "the fallback raised its warning");
+    }
+
+    /// A fault that is not "unreachable" (here a private instance whose table holds an unparseable root) must fail
+    /// closed instead of silently weakening the pass to key-only.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_trust_root_config_fault_does_not_fall_back_to_key_only() {
+        let broken: ocx_trust::SigstoreInstances =
+            toml::from_str("[\"localhost:5555\"]\ntrusted_root_json = 'not a trusted root'\n").unwrap();
+        let error = verify_golden_with(GoldenScenario {
+            sigstore_trust: Some(broken),
+            ..GoldenScenario::new(Some(serde_json::json!([
+                keyless_publisher_on("localhost:5555"),
+                golden_key_publisher()
+            ])))
+        })
+        .await
+        .expect_err("a config fault must not drop the keyless signers");
+        assert!(matches!(verify_kind_of(error), VerifyErrorKind::TrustRootLoad(_)));
     }
 
     /// A mismatch raised after the keyless publishers were dropped says so; one raised with the full root does not.

@@ -96,16 +96,20 @@ impl PackageManager {
     /// [`crate::Error::ExportDirInvalid`] for a missing marker, an unmapped directory or a root that
     /// disagrees with its catalog; [`crate::Error::ExportNotFound`] for a registry, package, tag, platform or
     /// blob the export lacks; verification and I/O failures.
-    pub async fn import(&self, request: ImportRequest) -> Result<ImportOutcome> {
+    ///
+    /// `local_index` is the invocation's own (namespaces, trusted hosts, yanked opt-in), reading the home's
+    /// index store: a bare one reports a configured registry as unpublished and drops its declared publishers
+    /// from verification.
+    pub async fn import(&self, request: ImportRequest, local_index: LocalIndex) -> Result<ImportOutcome> {
         let staged = stage_archive(self.file_structure(), &request.input).await?;
         let Some(staged) = staged else {
-            return self.import_dir(&request, &request.input).await;
+            return self.import_dir(&request, &request.input, &local_index).await;
         };
         let directory = ImportRequest {
             input: staged.path().to_path_buf(),
             ..request.clone()
         };
-        self.import_dir(&directory, &request.input).await
+        self.import_dir(&directory, &request.input, &local_index).await
     }
 
     /// Assembles a project's locked tools from an export directory (or an archive file of one) and registers the
@@ -115,22 +119,31 @@ impl PackageManager {
     ///
     /// As [`Self::import`]; a pin whose registry the export's marker does not name is
     /// [`crate::Error::ExportNotFound`].
-    pub async fn import_project(&self, request: ProjectImportRequest) -> Result<ImportOutcome> {
+    pub async fn import_project(
+        &self,
+        request: ProjectImportRequest,
+        local_index: LocalIndex,
+    ) -> Result<ImportOutcome> {
         let staged = stage_archive(self.file_structure(), &request.input).await?;
         let Some(staged) = staged else {
-            return self.import_project_dir(&request, &request.input).await;
+            return self.import_project_dir(&request, &request.input, &local_index).await;
         };
         let directory = ProjectImportRequest {
             input: staged.path().to_path_buf(),
             ..request.clone()
         };
-        self.import_project_dir(&directory, &request.input).await
+        self.import_project_dir(&directory, &request.input, &local_index).await
     }
 }
 
 impl PackageManager {
     /// `shown` is the path errors name: the archive file the caller passed, not the scratch directory it unpacked to.
-    async fn import_dir(&self, request: &ImportRequest, shown: &Path) -> Result<ImportOutcome> {
+    async fn import_dir(
+        &self,
+        request: &ImportRequest,
+        shown: &Path,
+        local_index: &LocalIndex,
+    ) -> Result<ImportOutcome> {
         let export = ExportDir::open(&request.input, shown).await?;
         let plans = export.plan(&request.packages)?;
         let platforms = if request.platforms.is_empty() {
@@ -143,12 +156,17 @@ impl PackageManager {
         for plan in plans {
             outcome
                 .items
-                .push(self.import_package(&export, plan, &platforms).await?);
+                .push(self.import_package(&export, plan, &platforms, local_index).await?);
         }
         Ok(outcome)
     }
 
-    async fn import_project_dir(&self, request: &ProjectImportRequest, shown: &Path) -> Result<ImportOutcome> {
+    async fn import_project_dir(
+        &self,
+        request: &ProjectImportRequest,
+        shown: &Path,
+        local_index: &LocalIndex,
+    ) -> Result<ImportOutcome> {
         let export = ExportDir::open(&request.input, shown).await?;
         let mut pins: Vec<&LockPin> = Vec::with_capacity(request.lock_pins.len());
         for pin in &request.lock_pins {
@@ -167,7 +185,7 @@ impl PackageManager {
         let mut outcome = ImportOutcome::default();
         for pin in pins {
             let identifier = PackageRef::from(pin.identifier.clone());
-            let view = self.import_view(&export.dir, identifier.registry());
+            let view = self.import_view(local_index, &export.dir, identifier.registry());
             let leaf = self
                 .import_leaf(&export, &view, &identifier, pin.platform.clone())
                 .await?;
@@ -178,7 +196,7 @@ impl PackageManager {
             });
         }
 
-        self.import_snapshot(&export, &outcome).await?;
+        self.import_snapshot(&export, &outcome, local_index).await?;
         if self.patch_snapshot().is_none() && self.snapshot_rule_sets().is_empty() {
             let dir = export.dir.clone();
             if tokio::task::spawn_blocking(move || export_carries_patch_objects(&dir))
@@ -206,7 +224,12 @@ impl PackageManager {
 impl PackageManager {
     /// Assembles the companions and copies the descriptors an active patch snapshot pins, so the composed
     /// environment resolves them from the home once the export is gone.
-    async fn import_snapshot(&self, export: &ExportDir, imported: &ImportOutcome) -> Result<()> {
+    async fn import_snapshot(
+        &self,
+        export: &ExportDir,
+        imported: &ImportOutcome,
+        local_index: &LocalIndex,
+    ) -> Result<()> {
         let rule_sets = self.snapshot_rule_sets();
         if let Some(first) = rule_sets.first() {
             let (trust, delegations) = self.rule_set_admission().ok_or_else(|| {
@@ -215,7 +238,8 @@ impl PackageManager {
                     "the receiving host's trust policy is not loaded",
                 )
             })?;
-            self.import_rule_sets(export, rule_sets, &trust, &delegations).await?;
+            self.import_rule_sets(export, rule_sets, &trust, &delegations, local_index)
+                .await?;
         }
         let snapshot = self.patch_snapshot();
         let mut platforms: Vec<Platform> = Vec::new();
@@ -234,7 +258,7 @@ impl PackageManager {
             .chain(self.snapshot_v3_companions());
         for (identifier, digest) in companions {
             let pinned = identifier.clone_with_digest(digest.clone());
-            let view = self.import_view(&export.dir, pinned.registry());
+            let view = self.import_view(local_index, &export.dir, pinned.registry());
             let fetched = view
                 .index()
                 .fetch_manifest_raw_bytes_with_origin(&pinned)
@@ -266,7 +290,10 @@ impl PackageManager {
             let Some((registry, _)) = key.split_once('/') else {
                 continue;
             };
-            let lookup = self.import_view(&export.dir, registry).blob_lookup().clone();
+            let lookup = self
+                .import_view(local_index, &export.dir, registry)
+                .blob_lookup()
+                .clone();
             let missing = || export.not_found(format!("patch descriptor {digest} of '{key}'"));
             let manifest_bytes = lookup
                 .read_metadata(registry, digest, MAX_REFERRER_BYTES)
@@ -657,11 +684,12 @@ impl PackageManager {
         rule_sets: &[SnapshotRuleSet],
         trust: &TrustInputs,
         delegations: &ChainDelegations,
+        local_index: &LocalIndex,
     ) -> Result<()> {
         for entry in rule_sets {
             let source = parse_source(&entry.source, self.default_registry())?;
             let registry = source.registry();
-            let mut view = self.import_view(&export.dir, registry);
+            let mut view = self.import_view(local_index, &export.dir, registry);
             // The admission fetch reads through the view's lookup-only client, so it never dials the registry.
             view.managed_config_client = view.client.clone();
             let referrers = ReferrerSource::LookupOnly(Arc::clone(&view.blob_lookup));
@@ -682,7 +710,7 @@ impl PackageManager {
 
     /// A manager that reads blobs from `DIR/blobs` and the configured lookup and never from `registry`'s
     /// network, writing nothing into the index; verification reads referrers from the same lookup.
-    fn import_view(&self, input: &Path, registry: &str) -> Self {
+    fn import_view(&self, local_index: &LocalIndex, input: &Path, registry: &str) -> Self {
         let lookup = Arc::new(self.blob_lookup().with_leading_dir(input.join("blobs")));
         let client = self
             .client()
@@ -698,9 +726,7 @@ impl PackageManager {
         Self {
             // No source and Offline mode: a leaf the export lacks fails here, never over the network.
             index: ocx_index::Index::from_chained_with_content_store(
-                ocx_index::LocalIndex::new(ocx_index::LocalConfig {
-                    index_store: self.effective_index_store(),
-                }),
+                local_index.clone(),
                 Vec::new(),
                 ocx_index::ChainMode::Offline,
                 self.file_structure().blobs.clone(),
@@ -721,9 +747,10 @@ impl PackageManager {
         export: &ExportDir,
         plan: PackagePlan,
         platforms: &[Platform],
+        local_index: &LocalIndex,
     ) -> Result<ImportedPackage> {
         let registry = plan.identifier.registry().to_owned();
-        let view = self.import_view(&export.dir, &registry);
+        let view = self.import_view(local_index, &export.dir, &registry);
 
         let home = match plan.digest {
             Some(_) => BTreeMap::new(),
@@ -1135,6 +1162,30 @@ mod tests {
         Package, REGISTRY, REPO, linux_amd64, offline_manager, online_manager, tagged,
     };
 
+    /// A local index with no configuration over the manager's index store.
+    fn bare_local_index(manager: &PackageManager) -> LocalIndex {
+        LocalIndex::new(LocalConfig {
+            index_store: manager.effective_index_store(),
+        })
+    }
+
+    /// Auto-verify reads declared publishers off the view's index, and only a registry the configuration serves with
+    /// an index reads as published: a view over a bare local index drops the publisher round.
+    #[test]
+    fn the_import_view_keeps_the_callers_configured_index_namespaces() {
+        let home = TempDir::new().unwrap();
+        let export = TempDir::new().unwrap();
+        let manager = offline_manager(home.path());
+        let configured =
+            bare_local_index(&manager).with_index_namespaces(std::collections::HashSet::from([REGISTRY.to_owned()]));
+
+        let view = manager.import_view(&configured, export.path(), REGISTRY);
+        assert_eq!(view.index().source_kind_for(REGISTRY), ocx_index::SourceKind::Published);
+
+        let bare = manager.import_view(&bare_local_index(&manager), export.path(), REGISTRY);
+        assert_eq!(bare.index().source_kind_for(REGISTRY), ocx_index::SourceKind::Derived);
+    }
+
     fn request(dir: &std::path::Path, packages: Vec<PackageRef>) -> ImportRequest {
         ImportRequest {
             input: dir.to_path_buf(),
@@ -1193,7 +1244,10 @@ mod tests {
         let export = TempDir::new().unwrap();
 
         let error = offline_manager(home.path())
-            .import(request(export.path(), Vec::new()))
+            .import(
+                request(export.path(), Vec::new()),
+                bare_local_index(&offline_manager(home.path())),
+            )
             .await
             .expect_err("a directory without ocx-export.json is not an export");
 
@@ -1218,7 +1272,10 @@ mod tests {
         std::fs::write(&root, bytes).unwrap();
 
         let error = offline_manager(home.path())
-            .import(request(export.path(), Vec::new()))
+            .import(
+                request(export.path(), Vec::new()),
+                bare_local_index(&offline_manager(home.path())),
+            )
             .await
             .expect_err("the root no longer hashes to its catalog entry");
 
@@ -1235,7 +1292,7 @@ mod tests {
         arm.platforms = vec!["linux/arm64".parse().unwrap()];
 
         let error = offline_manager(home.path())
-            .import(arm)
+            .import(arm, bare_local_index(&offline_manager(home.path())))
             .await
             .expect_err("the export holds linux/amd64 only");
 
@@ -1254,7 +1311,10 @@ mod tests {
         Package::layerless().write_export_dir(export.path(), false).await;
         let (manager, dialled) = dialling_home(home.path());
 
-        let outcome = manager.import(request(export.path(), Vec::new())).await.unwrap();
+        let outcome = manager
+            .import(request(export.path(), Vec::new()), bare_local_index(&manager))
+            .await
+            .unwrap();
 
         assert_eq!(outcome.items.len(), 1);
         assert!(
@@ -1271,7 +1331,10 @@ mod tests {
         Package::layerless().write_export_dir(export.path(), false).await;
         let (manager, dialled) = dialling_home(home.path());
 
-        manager.import(request(export.path(), Vec::new())).await.unwrap();
+        manager
+            .import(request(export.path(), Vec::new()), bare_local_index(&manager))
+            .await
+            .unwrap();
 
         let routed = manager.index().route(&tagged()).await.unwrap();
         assert_eq!(
@@ -1299,7 +1362,10 @@ mod tests {
         let archive = archive_of(work.path(), &package, "bundle.tar").await;
         let manager = offline_manager(home.path());
 
-        let outcome = manager.import(request(&archive, Vec::new())).await.unwrap();
+        let outcome = manager
+            .import(request(&archive, Vec::new()), bare_local_index(&manager))
+            .await
+            .unwrap();
 
         assert_eq!(outcome.items.len(), 1);
         assert_eq!(pinned_in_home(&manager).await, Some(package.dispatch));
@@ -1321,7 +1387,7 @@ mod tests {
 
         let manager = offline_manager(home.path());
         let error = manager
-            .import(request(&archive, Vec::new()))
+            .import(request(&archive, Vec::new()), bare_local_index(&manager))
             .await
             .expect_err("an archive without ocx-export.json is not an export");
 
@@ -1365,7 +1431,10 @@ mod tests {
         std::fs::write(&garbage, b"this is not a tar archive at all, just text").unwrap();
 
         let error = offline_manager(home.path())
-            .import(request(&garbage, Vec::new()))
+            .import(
+                request(&garbage, Vec::new()),
+                bare_local_index(&offline_manager(home.path())),
+            )
             .await
             .expect_err("garbage bytes are not an export");
 
@@ -1389,7 +1458,10 @@ mod tests {
         let manager = offline_manager(home.path());
 
         let error = manager
-            .import_project(project_request(&garbage, &Package::layerless(), None))
+            .import_project(
+                project_request(&garbage, &Package::layerless(), None),
+                bare_local_index(&manager),
+            )
             .await
             .expect_err("garbage bytes are not an export");
 
@@ -1410,7 +1482,10 @@ mod tests {
         let absent = PackageRef::new_registry(REPO, "other.example").clone_with_tag("1");
 
         let error = offline_manager(home.path())
-            .import(request(&archive, vec![absent]))
+            .import(
+                request(&archive, vec![absent]),
+                bare_local_index(&offline_manager(home.path())),
+            )
             .await
             .expect_err("the export holds no such registry");
 
@@ -1428,7 +1503,10 @@ mod tests {
         Package::new().write_export_dir(export.path(), false).await;
 
         let error = offline_manager(home.path())
-            .import(request(export.path(), Vec::new()))
+            .import(
+                request(export.path(), Vec::new()),
+                bare_local_index(&offline_manager(home.path())),
+            )
             .await
             .expect_err("a blob no source holds");
 
@@ -1449,7 +1527,10 @@ mod tests {
         std::fs::write(&config, b"corrupt").unwrap();
 
         let error = offline_manager(home.path())
-            .import(request(export.path(), Vec::new()))
+            .import(
+                request(export.path(), Vec::new()),
+                bare_local_index(&offline_manager(home.path())),
+            )
             .await
             .expect_err("a corrupt blob directory copy with no clean copy anywhere");
 
@@ -1478,7 +1559,10 @@ mod tests {
         Package::layerless().write_export_dir(export.path(), false).await;
 
         let outcome = offline_manager(home.path())
-            .import(request(export.path(), Vec::new()))
+            .import(
+                request(export.path(), Vec::new()),
+                bare_local_index(&offline_manager(home.path())),
+            )
             .await
             .expect("a conflict is a report row, not an error");
 
@@ -1505,7 +1589,10 @@ mod tests {
         let named = PackageRef::new_registry(REPO, REGISTRY);
 
         let outcome = offline_manager(home.path())
-            .import(request(export.path(), vec![named]))
+            .import(
+                request(export.path(), vec![named]),
+                bare_local_index(&offline_manager(home.path())),
+            )
             .await
             .unwrap();
 
@@ -1530,7 +1617,10 @@ mod tests {
         std::fs::write(planted.join(format!("sha256-{}", "e".repeat(64))), b"").unwrap();
         let manager = offline_manager(home.path());
 
-        manager.import(request(export.path(), Vec::new())).await.unwrap();
+        manager
+            .import(request(export.path(), Vec::new()), bare_local_index(&manager))
+            .await
+            .unwrap();
 
         let home_blobs = manager.file_structure().blobs.root().to_path_buf();
         assert!(
@@ -1772,7 +1862,10 @@ mod tests {
         std::os::unix::fs::symlink(&outside, &stray).unwrap();
 
         let error = offline_manager(home.path())
-            .import(request(export.path(), Vec::new()))
+            .import(
+                request(export.path(), Vec::new()),
+                bare_local_index(&offline_manager(home.path())),
+            )
             .await
             .expect_err("a linked index entry is refused");
 
@@ -1825,7 +1918,10 @@ mod tests {
             .unwrap();
 
         let error = offline_manager(home.path())
-            .import(request(export.path(), Vec::new()))
+            .import(
+                request(export.path(), Vec::new()),
+                bare_local_index(&offline_manager(home.path())),
+            )
             .await
             .expect_err("a dispatch object over the index-document cap is refused unread");
 
@@ -1851,7 +1947,12 @@ mod tests {
 
         let plan = opened.plan(&[]).unwrap().remove(0);
         let error = offline_manager(home.path())
-            .import_package(&opened, plan, &[linux_amd64()])
+            .import_package(
+                &opened,
+                plan,
+                &[linux_amd64()],
+                &bare_local_index(&offline_manager(home.path())),
+            )
             .await
             .expect_err("a dispatch object swapped for a link after the walk is refused");
 
@@ -1898,7 +1999,7 @@ mod tests {
         let opened = ExportDir::open(export.path(), export.path()).await.unwrap();
 
         let error = manager
-            .import_snapshot(&opened, &ImportOutcome::default())
+            .import_snapshot(&opened, &ImportOutcome::default(), &bare_local_index(&manager))
             .await
             .expect_err("a layer that fails its digest check");
 
@@ -1915,7 +2016,7 @@ mod tests {
         let opened = ExportDir::open(export.path(), export.path()).await.unwrap();
 
         let error = manager
-            .import_snapshot(&opened, &ImportOutcome::default())
+            .import_snapshot(&opened, &ImportOutcome::default(), &bare_local_index(&manager))
             .await
             .expect_err("a layer no source holds");
 
@@ -1965,7 +2066,7 @@ mod tests {
         };
 
         let error = manager
-            .import_snapshot(&opened, &imported)
+            .import_snapshot(&opened, &imported, &bare_local_index(&manager))
             .await
             .expect_err("a companion layer that fails its digest check");
 
@@ -2048,7 +2149,10 @@ mod tests {
         let project = project_with_lock(home.path());
 
         offline_manager(home.path())
-            .import_project(project_request(export.path(), &package, Some(project.clone())))
+            .import_project(
+                project_request(export.path(), &package, Some(project.clone())),
+                bare_local_index(&offline_manager(home.path())),
+            )
             .await
             .unwrap();
 
@@ -2072,7 +2176,10 @@ mod tests {
         package.write_export_dir(export.path(), false).await;
 
         offline_manager(home.path())
-            .import_project(project_request(export.path(), &package, None))
+            .import_project(
+                project_request(export.path(), &package, None),
+                bare_local_index(&offline_manager(home.path())),
+            )
             .await
             .unwrap();
 
@@ -2185,6 +2292,7 @@ mod tests {
                 std::slice::from_ref(&entry),
                 &trust(false),
                 &ChainDelegations::default(),
+                &bare_local_index(&manager),
             )
             .await
             .expect("a policy that does not require signatures admits the carried rule set");
@@ -2220,6 +2328,7 @@ mod tests {
                 std::slice::from_ref(&entry),
                 &trust(true),
                 &ChainDelegations::default(),
+                &bare_local_index(&manager),
             )
             .await
             .expect_err("signatures are required and none verifies");

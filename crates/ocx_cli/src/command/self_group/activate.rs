@@ -2671,7 +2671,7 @@ mod reconcile_tests {
     }
 
     /// R1 end to end, through the shipped producer and planner: the global tier
-    /// stops declaring a constant (`ocx remove --global <pkg>`) and the user's
+    /// stops declaring a constant (`ocx --global remove <pkg>`) and the user's
     /// own value comes back into the shell.
     ///
     /// The reconciler-side unit hand-builds its ledger; this one only ever

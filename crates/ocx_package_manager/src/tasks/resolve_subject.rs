@@ -236,7 +236,7 @@ mod tests {
             .await
             .expect_err("EmptyIndex resolves to nothing");
         assert!(
-            matches!(&error, SignErrorKind::TargetNotFound { platform } if platform == "any"),
+            matches!(&error, SignErrorKind::TargetNotFound { platform, .. } if platform == "any"),
             "expected TargetNotFound from the index, got {error:?}"
         );
     }

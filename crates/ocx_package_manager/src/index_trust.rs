@@ -9,6 +9,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use ocx_config::{IndexExpiryMode, IndexSignatureMode, RegistryConfig};
+use ocx_index::error::SourceError;
 use ocx_index::{CatalogDocument, CatalogVerdict, CatalogVerifier};
 use ocx_sign::detached::{CatalogExpiry, CatalogJudgement, judge_catalog};
 use ocx_sign::sign::state::SigningStatePaths;
@@ -155,7 +156,7 @@ impl IndexTrust {
                 let Some(from) = self.roots_from.clone() else {
                     return Ok(Vec::new());
                 };
-                // Unwrapped: the verdict prints this error's own text, and a wrapper would hide a missing root.
+                // Unwrapped: `SourceError` carries this error itself, so its exit code and slug survive to the caller.
                 resolve_policy_trust_roots(
                     &self.signers,
                     Some(&self.instances),
@@ -180,7 +181,7 @@ impl IndexTrust {
         };
         let resolved = match self.trust_roots().await {
             Ok(roots) => roots,
-            Err(error) => return CatalogVerdict::Invalid(error.to_string()),
+            Err(error) => return CatalogVerdict::TrustRootUnavailable(SourceError::new(error)),
         };
         let roots: Vec<_> = resolved.iter().map(|resolved| resolved.root.clone()).collect();
         let expiry = match self.expiry {
@@ -343,6 +344,7 @@ mod tests {
             CatalogVerdict::Unsigned => "unsigned",
             CatalogVerdict::Invalid(_) => "invalid",
             CatalogVerdict::PublisherMismatch => "mismatch",
+            CatalogVerdict::TrustRootUnavailable(_) => "unavailable",
             CatalogVerdict::Expired { .. } => "expired",
             CatalogVerdict::Unrecognized => "unrecognized",
         }
@@ -572,6 +574,31 @@ mod tests {
             .await;
             assert_eq!(verdict_name(&verdict), "mismatch", "{authority:?}");
         }
+    }
+
+    /// A trust root that cannot be resolved is a verdict of its own, and it carries the `VerifyErrorKind` itself:
+    /// the exit code and slug are read off that type by the classifier (`an_unavailable_trust_root_takes_the_code_and_slug_of_its_source`
+    /// in `ocx_cli`), so a stringified error would fall to the fallback row. Offline with no pinned Rekor key is the one
+    /// failure `resolve_policy_trust_roots` yields without a network dial.
+    #[tokio::test]
+    async fn an_unresolvable_trust_root_is_unavailable_and_carries_its_error() {
+        let tmp = tempfile::tempdir().expect("temp state dir");
+        let payload = catalog(Some("2026-07-01T00:00:00Z"));
+        let bundle = sign_catalog(&payload).await;
+        let verifier = trust(keyless_policy(None), IndexExpiryMode::Check).with_trust_roots(IndexTrustRoots {
+            home_root_of: Box::new(|_| None),
+            state: SigningStatePaths::new(tmp.path().join("state")),
+            rekor_cache_key: "rekor.example".to_owned(),
+            offline: true,
+        });
+        let CatalogVerdict::TrustRootUnavailable(source) = judge(&verifier, &payload, Some(&bundle)).await else {
+            panic!("an unresolvable trust root must be TrustRootUnavailable");
+        };
+        let held = source.as_error();
+        assert!(
+            held.downcast_ref::<VerifyErrorKind>().is_some(),
+            "the verdict must hold the VerifyErrorKind itself, got: {held:?}"
+        );
     }
 
     /// `(expires, mode, expected)` against `now()` = 2026-06-01T00:00:00Z.

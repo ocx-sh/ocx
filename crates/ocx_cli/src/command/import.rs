@@ -51,12 +51,15 @@ impl Import {
             .unwrap_or_else(|| conventions::platform_or_default(None));
         let outcome = context
             .manager()
-            .import_project(ProjectImportRequest {
-                input: conventions::absolute_dir(&self.input)?,
-                lock_pins,
-                platforms,
-                project_dir,
-            })
+            .import_project(
+                ProjectImportRequest {
+                    input: conventions::absolute_dir(&self.input)?,
+                    lock_pins,
+                    platforms,
+                    project_dir,
+                },
+                context.local_index().clone(),
+            )
             .await?;
         // After the import, as a pull renders after its lock re-save.
         super::pull::render_and_warn(&context, &project, &groups, &render_platform, false).await;

@@ -34,11 +34,14 @@ impl PackageImport {
         options::Identifier::reject_duplicate_references(&packages)?;
         let outcome = context
             .manager()
-            .import(ImportRequest {
-                input: conventions::absolute_dir(&self.input)?,
-                packages,
-                platforms: self.platforms.clone(),
-            })
+            .import(
+                ImportRequest {
+                    input: conventions::absolute_dir(&self.input)?,
+                    packages,
+                    platforms: self.platforms.clone(),
+                },
+                context.local_index().clone(),
+            )
             .await?;
         context.api().report(&ImportReport::from_outcome(outcome))?;
         Ok(ExitCode::SUCCESS)

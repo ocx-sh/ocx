@@ -892,6 +892,7 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | in-depth/shell-integration.mdx | troubleshooting/shell.mdx | troubleshooting | — | explanation | troubleshooting |
 | faq.mdx | troubleshooting/platforms.mdx | troubleshooting | — | misc | troubleshooting |
 | — | troubleshooting/telemetry.mdx | troubleshooting | — | misc | troubleshooting |
+| — | troubleshooting/platform-selection.mdx | troubleshooting | — | misc | troubleshooting |
 | authoring/index.mdx | publishing/index.mdx | landing | everyday | publishing | publishing |
 | authoring/bundle-anatomy.mdx | publishing/bundle-anatomy.mdx | how-to | everyday | publishing | publishing |
 | authoring/dependencies.md | publishing/declare-dependencies.mdx | how-to | everyday | publishing | publishing |

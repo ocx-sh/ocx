@@ -124,7 +124,7 @@ With `--format json`, the report holds a `successor` object. Its `status` reads 
 |---|---|
 | `offered` | A candidate resolved, verified and passed `requires`. |
 | `blocked` | Every candidate needs a higher OCX version. `reason` says which version. |
-| `unreadable` | No candidate could be read, or the trust policy refused its signature. `ocx config upgrade --check --format json` gives the `reason`. |
+| `unreadable` | No candidate could be read, or the trust policy refused its signature. `ocx --format json config upgrade --check` gives the `reason`. |
 | `none` | The line names no successor. |
 
 A binary below the gate gets no notice. The JSON field is how fleet inventory finds hosts that need a higher OCX version.
