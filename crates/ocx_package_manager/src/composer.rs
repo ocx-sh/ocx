@@ -1531,6 +1531,7 @@ impl PackageManager {
 fn unavailable_locally(kind: &PackageErrorKind) -> bool {
     match kind {
         PackageErrorKind::NotFound
+        | PackageErrorKind::NoBuildForPlatform { .. }
         | PackageErrorKind::NotInstalled(_)
         | PackageErrorKind::OfflineManifestMissing(_) => true,
         PackageErrorKind::Internal(crate::Error::OfflineMode) => true,
@@ -1589,6 +1590,16 @@ mod tests {
     };
 
     const REGISTRY: &str = "example.com";
+
+    #[test]
+    fn a_platform_miss_is_unavailable_locally_like_an_absent_package() {
+        let miss = PackageErrorKind::NoBuildForPlatform {
+            platform: "linux/arm64".into(),
+            available: Vec::new(),
+        };
+        assert!(super::unavailable_locally(&PackageErrorKind::NotFound));
+        assert!(super::unavailable_locally(&miss));
+    }
 
     // ── Fixture helpers (adapted from visible.rs::tests) ──────────────────────
 

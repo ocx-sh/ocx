@@ -549,7 +549,7 @@ pub(super) fn tolerate_discovery_error(
     }
     log::warn!(
         "patch discovery for '{base}' failed (patch tier not required): {chain}; continuing without companions",
-        chain = ocx_util::error::render_chain(&error)
+        chain = super::common::terminal_safe(&ocx_util::error::render_chain(&error))
     );
     Ok(())
 }
@@ -760,6 +760,7 @@ fn name_platform(kind: PackageErrorKind, platform: &ocx_oci::Platform) -> Packag
     match kind {
         PackageErrorKind::NotFound => PackageErrorKind::NoBuildForPlatform {
             platform: platform.to_string(),
+            available: Vec::new(),
         },
         other => other,
     }
@@ -1077,12 +1078,15 @@ async fn discover_from(
                         });
                     } else if mode == PatchDiscoveryMode::Lazy {
                         // Debug, not warn: a compose goes without an optional companion by design.
-                        log::debug!("patch discovery: optional companion '{companion_id}' skipped: {kind}");
+                        log::debug!(
+                            "patch discovery: optional companion '{companion_id}' skipped: {}",
+                            super::common::terminal_safe(&kind)
+                        );
                     } else {
                         log::warn!(
                             "patch discovery: optional companion '{}' failed (skipping): {}",
                             companion_id,
-                            kind
+                            super::common::terminal_safe(&kind)
                         );
                     }
                 }
@@ -2413,7 +2417,7 @@ impl PackageManager {
                 }
                 // A multi-platform prefetch must not fail for a platform the companion does not ship: the gap is
                 // one only when the companion resolves for a sibling platform, else it is missing outright.
-                Err(PackageErrorKind::NotFound)
+                Err(PackageErrorKind::NotFound | PackageErrorKind::NoBuildForPlatform { .. })
                     if self
                         .companion_ships_elsewhere(&companion, platform, siblings, mode)
                         .await =>
@@ -2431,7 +2435,7 @@ impl PackageManager {
                 }
                 Err(kind) => log::warn!(
                     "optional patch companion '{companion}' was not installed: {}",
-                    name_platform(kind, platform)
+                    super::common::terminal_safe(&name_platform(kind, platform))
                 ),
             }
         }

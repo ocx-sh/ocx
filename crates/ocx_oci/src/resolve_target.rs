@@ -6,7 +6,7 @@
 //! Nothing here may read a clock: the golden keyless fixtures carry an
 //! already-expired Fulcio certificate, so a wall-clock check reds them every run.
 
-use crate::platform::feature_mismatch;
+use crate::platform::{feature_mismatch, offered_platforms};
 use crate::{Digest, Manifest, OciIdentifier, Platform, Selection, select_best};
 
 /// What a sign, attest or verify run acts on.
@@ -63,15 +63,10 @@ pub fn resolve_sign_target(
                 host_features,
                 available,
             },
-            None => {
-                let mut available: Vec<Platform> = candidates.into_iter().map(|(_, offered)| offered).collect();
-                available.sort_by_key(ToString::to_string);
-                available.dedup();
-                ResolveTargetError::PlatformNotFound {
-                    platform: platform.to_string(),
-                    available,
-                }
-            }
+            None => ResolveTargetError::PlatformNotFound {
+                platform: platform.to_string(),
+                available: offered_platforms(&candidates),
+            },
         }),
     }
 }
@@ -397,6 +392,33 @@ mod tests {
         assert!(
             message.contains("not an index"),
             "message must name the reason: {message}"
+        );
+    }
+
+    /// An offer differing from the request only by variant is a platform that is not
+    /// offered; a libc mismatch among variant-compatible offers stays a feature mismatch.
+    #[test]
+    fn variant_only_miss_is_platform_not_found_and_libc_miss_is_feature_mismatch() {
+        let resolved = digest(0xaa);
+        let variant_offer = [(platform("linux/arm64/v8"), digest(0x01))];
+        let actual = resolve_sign_target(
+            &resolved,
+            Some(&variant_offer),
+            Some(&platform("linux/arm64+libc.glibc")),
+        );
+        assert_eq!(
+            actual,
+            Err(ResolveTargetError::PlatformNotFound {
+                platform: "linux/arm64+libc.glibc".into(),
+                available: vec![platform("linux/arm64/v8")],
+            })
+        );
+
+        let libc_offer = [(platform("linux/amd64+libc.musl"), digest(0x02))];
+        let actual = resolve_sign_target(&resolved, Some(&libc_offer), Some(&platform("linux/amd64+libc.glibc")));
+        assert!(
+            matches!(actual, Err(ResolveTargetError::FeatureMismatch { .. })),
+            "libc mismatch must stay FeatureMismatch, got {actual:?}"
         );
     }
 }

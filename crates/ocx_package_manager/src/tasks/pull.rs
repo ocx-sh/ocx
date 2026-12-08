@@ -215,7 +215,7 @@ async fn walk_uninstalled_closure(
         Ok(deps) => network_leaves.extend(deps),
         Err(error) => log::debug!(
             "Credential prefetch for '{package}' stopped early: {chain}",
-            chain = ocx_util::error::render_chain(&error)
+            chain = super::common::terminal_safe(&ocx_util::error::render_chain(&error))
         ),
     }
     Ok(network_leaves)

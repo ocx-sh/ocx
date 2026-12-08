@@ -669,13 +669,14 @@ impl PackageManager {
                 Err(err) if pass.scope == PatchDescriptorScope::GlobalOnly => {
                     log::warn!(
                         "patch sync: global descriptor check failed: {chain}; continuing",
-                        chain = ocx_util::error::render_chain(&err)
+                        chain = super::common::terminal_safe(&ocx_util::error::render_chain(&err))
                     );
                 }
                 Err(err) => {
                     log::warn!(
-                        "patch sync: descriptor check for '{}' failed: {err}; continuing",
-                        pass.base
+                        "patch sync: descriptor check for '{}' failed: {}; continuing",
+                        pass.base,
+                        super::common::terminal_safe(&err)
                     );
                 }
             }

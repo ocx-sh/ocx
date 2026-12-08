@@ -1176,15 +1176,17 @@ impl PackageManager {
                                 // holds the outcome for every later base.
                                 if pin.is_some() {
                                     log::warn!(
-                                        "site-patch-set: optional companion '{}' is pinned but not installed for '{}': {kind}; skipping",
+                                        "site-patch-set: optional companion '{}' is pinned but not installed for '{}': {}; skipping",
                                         companion_id,
-                                        admitted_id
+                                        admitted_id,
+                                        super::common::terminal_safe(&kind)
                                     );
                                 } else {
                                     log::debug!(
-                                        "site-patch-set: optional companion '{}' not installed for '{}': {kind}; skipping",
+                                        "site-patch-set: optional companion '{}' not installed for '{}': {}; skipping",
                                         companion_id,
-                                        admitted_id
+                                        admitted_id,
+                                        super::common::terminal_safe(&kind)
                                     );
                                 }
                                 continue;
@@ -1367,7 +1369,7 @@ impl PackageManager {
                 (_, ocx_oci::Manifest::ImageIndex(_)) => {
                     let selected_id = match local_index.select(&top_id, platform, IndexOperation::Query).await? {
                         SelectResult::Found(id) => id,
-                        SelectResult::NotFound => return Ok(None),
+                        SelectResult::NotFound | SelectResult::PlatformNotFound { .. } => return Ok(None),
                         SelectResult::Ambiguous(_) => return Ok(None),
                         SelectResult::FeatureMismatch { .. } => return Ok(None),
                     };
@@ -2215,7 +2217,12 @@ async fn resolve_companion_pinned(
                 .await
             {
                 Ok(SelectResult::Found(id)) => id,
-                Ok(SelectResult::NotFound | SelectResult::Ambiguous(_) | SelectResult::FeatureMismatch { .. }) => {
+                Ok(
+                    SelectResult::NotFound
+                    | SelectResult::PlatformNotFound { .. }
+                    | SelectResult::Ambiguous(_)
+                    | SelectResult::FeatureMismatch { .. },
+                ) => {
                     log::debug!(
                         "resolve-site-patch-roots: could not select platform for companion '{}'; skipping",
                         companion_id

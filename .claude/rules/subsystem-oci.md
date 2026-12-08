@@ -186,15 +186,16 @@ Key methods: `list_tags()`, `fetch_manifest()`, `fetch_candidates()`, `select(id
 pub enum SelectResult {
     Found(PackageRef),           // Exactly one match
     Ambiguous(Vec<PackageRef>),  // Multiple matches
-    NotFound,                    // No candidates (no os/arch match, or package absent)
-    FeatureMismatch {            // os/arch present, but no candidate's os_features ⊆ host
+    NotFound,                    // Package absent
+    PlatformNotFound { available: Vec<Platform> }, // Candidates exist, none offers the platform (os, arch or variant); `available` sorted, deduped
+    FeatureMismatch {            // os/arch present and variant-compatible, but no candidate's os_features ⊆ host
         host_features: Vec<String>,
         available: Vec<Platform>,
     },
 }
 ```
 
-`FeatureMismatch` ≠ `NotFound`: the package ships for this os/arch but only under `os.features` the host does not satisfy (e.g. different libc). Package-manager layer maps it to `PackageErrorKind::FeatureMismatch` → `ExitCode::DataError` (65); `available` lists platforms the user can `--platform`-override to.
+`PlatformNotFound` maps to `PackageErrorKind::NoBuildForPlatform` (exit 79, slug `package_not_found`), message listing `available`. `FeatureMismatch` ≠ `PlatformNotFound`: the package ships for this os/arch but only under `os.features` the host does not satisfy (e.g. different libc). Package-manager layer maps it to `PackageErrorKind::FeatureMismatch` → `ExitCode::DataError` (65); `available` lists platforms the user can `--platform`-override to.
 
 ### IndexImpl Trait (private)
 

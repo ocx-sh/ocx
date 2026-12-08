@@ -154,7 +154,10 @@ impl DirenvExport {
                     composed.advisories.extend(installed.advisories);
                     composed.omitted = installed.omitted;
                 }
-                Err(err) => eprintln!("# ocx: pull failed ({err}); using locally available packages"),
+                Err(err) => eprintln!(
+                    "# ocx: pull failed ({}); using locally available packages",
+                    crate::api::data::sanitize_for_terminal(&err.to_string())
+                ),
             }
         }
 
