@@ -339,9 +339,11 @@ impl Run {
             let pinned = identifier.clone_with_digest(digest.clone());
             let targets = match resolve_targets(&read_only, &pinned, platforms).await {
                 Ok(targets) => targets,
-                Err(kind @ (PackageErrorKind::NotFound | PackageErrorKind::OfflineManifestMissing(_)))
-                    if identifier.tag().is_some() =>
-                {
+                Err(
+                    kind @ (PackageErrorKind::NotFound
+                    | PackageErrorKind::NoBuildForPlatform { .. }
+                    | PackageErrorKind::OfflineManifestMissing(_)),
+                ) if identifier.tag().is_some() => {
                     // Some sources serve only the advisory tag; accepted only while it still names the pinned digest.
                     let by_tag = identifier.clone_with_tag(identifier.tag_or_latest());
                     stage_index_by_tag(&read_only, &by_tag, &digest).await?;
@@ -894,7 +896,9 @@ fn resolve_error(manager: &PackageManager, package: &PackageRef, kind: PackageEr
     if manager.is_offline()
         && matches!(
             kind,
-            PackageErrorKind::NotFound | PackageErrorKind::OfflineManifestMissing(_)
+            PackageErrorKind::NotFound
+                | PackageErrorKind::NoBuildForPlatform { .. }
+                | PackageErrorKind::OfflineManifestMissing(_)
         )
     {
         return Error::OfflineMode;

@@ -418,10 +418,17 @@ pub enum PackageErrorKind {
     #[error("package not found")]
     #[exit(NotFound, slug = "package_not_found", summary = "The package does not exist")]
     NotFound,
-    /// A companion has no build for the requested platform.
-    #[error("no build for {platform}")]
+    /// The package has no build for the requested platform.
+    #[error(
+        "no build for {platform}{}",
+        ocx_oci::resolve_target::available_platforms_suffix(available)
+    )]
     #[exit(NotFound, slug = "package_not_found", summary = "The package does not exist")]
-    NoBuildForPlatform { platform: String },
+    NoBuildForPlatform {
+        platform: String,
+        /// Every platform the package offers, sorted by `Display` and deduplicated; empty when unknown.
+        available: Vec<ocx_oci::Platform>,
+    },
     /// The reference resolves, but its package is not in the object store.
     #[error("resolves to {} but is not installed; run `ocx install {}`", _0.digest, _0.identifier)]
     #[exit(NotFound, slug = "package_not_found", summary = "The package does not exist")]
@@ -688,6 +695,27 @@ mod tests {
         for kind in [std::io::ErrorKind::Other, std::io::ErrorKind::ReadOnlyFilesystem] {
             assert_eq!(verdict(kind), (ExitCode::IoError, "package_manager_internal_file"));
         }
+    }
+
+    #[test]
+    fn no_build_for_platform_lists_the_offered_platforms() {
+        let kind = PackageErrorKind::NoBuildForPlatform {
+            platform: "linux/arm64+libc.glibc".into(),
+            available: vec!["linux/amd64".parse().unwrap(), "linux/arm64/v8".parse().unwrap()],
+        };
+        assert_eq!(
+            kind.to_string(),
+            "no build for linux/arm64+libc.glibc; available platforms: linux/amd64, linux/arm64/v8"
+        );
+    }
+
+    #[test]
+    fn no_build_for_platform_without_a_list_names_only_the_platform() {
+        let kind = PackageErrorKind::NoBuildForPlatform {
+            platform: "linux/arm64".into(),
+            available: Vec::new(),
+        };
+        assert_eq!(kind.to_string(), "no build for linux/arm64");
     }
 
     #[test]

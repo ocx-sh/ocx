@@ -8,8 +8,8 @@ ceiling updates its row in the same commit.
 
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
-| `macos` | 569 | 4 | `verify-deep.yml` run 47758044937, `Acceptance (macOS) / merged`: 564 skipped |
-| `windows` | 2138 | 2 | `verify-deep.yml` runs 47733605998, 47758044937 and 47802074899, `Acceptance (Windows) / merged`: 2099 skipped plus the nine and the 25 cases below |
+| `macos` | 570 | 4 | `verify-deep.yml` run 47758044937, `Acceptance (macOS) / merged`: 564 skipped |
+| `windows` | 2139 | 2 | `verify-deep.yml` runs 47733605998, 47758044937 and 47802074899, `Acceptance (Windows) / merged`: 2099 skipped plus the nine and the 25 cases below |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -36,3 +36,6 @@ rose by the same 25 and is not measured by that run.
 The five cases added to `test_sigstore_instances.py` for the Sigstore instance fallback take the `sigstore_stack`
 fixture, so they skip on every Docker-less profile. The `macos`, `macos-release`, `windows` and `windows-release`
 ceilings each rose by five for them.
+
+`test_verify_reports_a_variant_mismatch_as_not_offered` in `test_install_libc.py` takes the same fixture. The same
+four ceilings each rose by one for it.

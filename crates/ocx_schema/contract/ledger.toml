@@ -515,46 +515,46 @@ document = "cli"
 subjects = ["exec"]
 rule = "semantic"
 pointer = "/root/commands/19"
-reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0"
+reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0; an architecture-variant mismatch exits 79 (package_not_found) instead of 65 (feature_mismatch)"
 
 [[break]]
 document = "cli"
 subjects = ["package exec"]
 rule = "semantic"
 pointer = "/root/commands/15/commands/24"
-reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0"
+reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0; an architecture-variant mismatch exits 79 (package_not_found) instead of 65 (feature_mismatch)"
 
 [[break]]
 document = "cli"
 subjects = ["pull"]
 rule = "semantic"
 pointer = "/root/commands/17"
-reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0"
+reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0; an architecture-variant mismatch exits 79 (package_not_found) instead of 65 (feature_mismatch)"
 
 [[break]]
 document = "cli"
 subjects = ["package pull"]
 rule = "semantic"
 pointer = "/root/commands/15/commands/14"
-reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0"
+reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0; an architecture-variant mismatch exits 79 (package_not_found) instead of 65 (feature_mismatch)"
 
 [[break]]
 document = "cli"
 subjects = ["package install"]
 rule = "semantic"
 pointer = "/root/commands/15/commands/12"
-reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0"
+reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0; an architecture-variant mismatch exits 79 (package_not_found) instead of 65 (feature_mismatch)"
 
 [[break]]
 document = "cli"
 subjects = ["env"]
 rule = "semantic"
 pointer = "/root/commands/0"
-reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0"
+reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0; an architecture-variant mismatch exits 79 (package_not_found) instead of 65 (feature_mismatch)"
 
 [[break]]
 document = "cli"
 subjects = ["package env"]
 rule = "semantic"
 pointer = "/root/commands/15/commands/8"
-reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0"
+reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0; an architecture-variant mismatch exits 79 (package_not_found) instead of 65 (feature_mismatch)"

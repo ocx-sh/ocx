@@ -349,6 +349,12 @@ mod tests {
             entry(PackageErrorKind::SymlinkRequiresTag),
         ];
         assert_detail(&PackageManagerError::InspectFailed(batch), "package_not_found");
+        let platform_miss = PackageManagerError::InstallFailed(vec![entry(PackageErrorKind::NoBuildForPlatform {
+            platform: "linux/arm64+libc.glibc".into(),
+            available: vec!["linux/arm64/v8".parse().unwrap()],
+        })]);
+        assert_eq!(platform_miss.classify(), Some(ExitCode::NotFound));
+        assert_detail(&platform_miss, "package_not_found");
         let traversal = || ocx_util::archive::Error::SymlinkEscape {
             link: PathBuf::from("escape"),
             target: PathBuf::from("../../../../etc"),

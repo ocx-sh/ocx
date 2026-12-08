@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from src import OcxRunner, PackageInfo, registry_dir
+from src import OcxRunner, PackageInfo, make_package, registry_dir
 
 pytestmark = pytest.mark.command("which")
 
@@ -75,6 +75,26 @@ def test_find_fails_when_not_installed(
     pkg = published_package
     result = ocx.plain("package", "which", pkg.short, check=False)
     assert result.returncode != 0
+
+
+def test_find_reports_a_variant_mismatch_as_not_found(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+):
+    """A cached index offering only ``linux/arm64/v8`` has no build for a
+    ``linux/arm64+libc.glibc`` request: ``which`` reports the plain not-found
+    outcome (exit 79), not the platform-miss error ``install`` prints."""
+    make_package(
+        ocx, unique_repo, "1.0.0", tmp_path,
+        platform="linux/arm64/v8", cascade=False,
+    )
+    short = f"{unique_repo}:1.0.0"
+    # Caches the index so `which` resolves the tag offline and reaches the platform check.
+    ocx.plain("package", "install", "-p", "linux/arm64/v8", short)
+
+    result = ocx.plain("package", "which", "-p", "linux/arm64+libc.glibc", short, check=False)
+
+    assert result.returncode == 79, result.stderr
+    assert "no build for" not in result.stderr, result.stderr
 
 
 def test_find_returns_package_path_not_layer(

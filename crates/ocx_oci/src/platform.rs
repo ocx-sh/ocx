@@ -276,13 +276,18 @@ pub fn is_compatible(required: &Platform, offered: &Platform) -> bool {
         return false;
     }
 
-    if offered_variant.is_some() && offered_variant != required_variant {
+    if !variant_gate(required_variant.as_deref(), offered_variant.as_deref()) {
         return false;
     }
 
     offered_os_features
         .iter()
         .all(|feature| required_os_features.contains(feature))
+}
+
+/// An offer with a variant matches only a request with the same variant; an offer without one matches any request.
+fn variant_gate(required: Option<&str>, offered: Option<&str>) -> bool {
+    offered.is_none() || offered == required
 }
 
 /// Lexicographic score `(is_specific, refinements, os_features)`, higher wins; only meaningful for an [`is_compatible`] offer.
@@ -343,14 +348,15 @@ pub fn select_best<T: Clone>(required: &Platform, candidates: &[(T, Platform)]) 
 /// A no-match that is a host-feature mismatch rather than a plain not-found.
 ///
 /// `Some((host_features, available))` iff `requested` is `Specific` with non-empty `os_features`
-/// and a candidate is `Specific` with the same os and arch; `available` holds those candidates
-/// sorted by `Display` and deduplicated. Install and sign/verify share this one decision.
+/// and a candidate is `Specific` with the same os and arch that passes the variant gate (a miss the
+/// variant alone explains is not a feature mismatch); `available` holds every candidate with the
+/// same os and arch, sorted by `Display` and deduplicated. Install and sign/verify share this one decision.
 pub fn feature_mismatch<T>(requested: &Platform, candidates: &[(T, Platform)]) -> Option<(Vec<String>, Vec<Platform>)> {
     let Platform::Specific {
         os: host_os,
         arch: host_arch,
+        variant: host_variant,
         os_features,
-        ..
     } = requested
     else {
         return None;
@@ -365,12 +371,24 @@ pub fn feature_mismatch<T>(requested: &Platform, candidates: &[(T, Platform)]) -
             _ => None,
         })
         .collect();
-    if available.is_empty() {
+    let variant_passes = available.iter().any(|candidate| match candidate {
+        Platform::Specific { variant, .. } => variant_gate(host_variant.as_deref(), variant.as_deref()),
+        Platform::Any => false,
+    });
+    if !variant_passes {
         return None;
     }
     available.sort_by_key(ToString::to_string);
     available.dedup();
     Some((os_features.clone(), available))
+}
+
+/// Every candidate platform, sorted by `Display` and deduplicated: what a platform miss lists as offered.
+pub fn offered_platforms<T>(candidates: &[(T, Platform)]) -> Vec<Platform> {
+    let mut available: Vec<Platform> = candidates.iter().map(|(_, offered)| offered.clone()).collect();
+    available.sort_by_key(ToString::to_string);
+    available.dedup();
+    available
 }
 
 impl std::fmt::Display for Platform {
@@ -950,6 +968,49 @@ mod tests {
                 "truth-table row #{row}: is_compatible({required}, {offered})"
             );
         }
+    }
+
+    /// One case per row of the `feature_mismatch` table: a miss counts as a feature
+    /// mismatch only when an offer passes the variant gate and the features differ.
+    #[test]
+    fn feature_mismatch_requires_an_offer_that_passes_the_variant_gate() {
+        // (request, offers, expected `available` or `None`)
+        type Row<'a> = (&'a str, &'a [&'a str], Option<&'a [&'a str]>);
+        let cases: &[Row] = &[
+            ("linux/arm64+libc.glibc", &["linux/arm64/v8"], None),
+            ("linux/arm64/v7+libc.glibc", &["linux/arm64/v8+libc.glibc"], None),
+            (
+                "linux/arm64/v8+libc.glibc",
+                &["linux/arm64/v8+libc.musl"],
+                Some(&["linux/arm64/v8+libc.musl"]),
+            ),
+            (
+                "linux/arm64+libc.glibc",
+                &["linux/arm64/v8+libc.musl", "linux/arm64+libc.musl"],
+                Some(&["linux/arm64+libc.musl", "linux/arm64/v8+libc.musl"]),
+            ),
+            (
+                "linux/amd64+libc.glibc",
+                &["linux/amd64+libc.musl"],
+                Some(&["linux/amd64+libc.musl"]),
+            ),
+            ("linux/arm64", &["linux/arm64/v8"], None),
+        ];
+        let mut wrong_rows = Vec::new();
+        for (index, (request, offers, expected)) in cases.iter().enumerate() {
+            let request: Platform = request.parse().unwrap();
+            let candidates: Vec<((), Platform)> = offers.iter().map(|offer| ((), offer.parse().unwrap())).collect();
+            let actual = feature_mismatch(&request, &candidates)
+                .map(|(_, available)| available.iter().map(ToString::to_string).collect::<Vec<_>>());
+            let expected = expected.map(|list| list.iter().map(ToString::to_string).collect::<Vec<_>>());
+            if actual != expected {
+                wrong_rows.push(format!(
+                    "row #{}: {request} vs {offers:?}: got {actual:?}, want {expected:?}",
+                    index + 1
+                ));
+            }
+        }
+        assert!(wrong_rows.is_empty(), "feature_mismatch: {wrong_rows:#?}");
     }
 
     #[test]

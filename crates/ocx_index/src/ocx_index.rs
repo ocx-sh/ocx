@@ -1857,6 +1857,9 @@ mod tests {
             ),
             super::super::SelectResult::Ambiguous(_) => panic!("expected Found(glibc leaf), got Ambiguous"),
             super::super::SelectResult::NotFound => panic!("expected Found(glibc leaf), got NotFound"),
+            super::super::SelectResult::PlatformNotFound { available } => {
+                panic!("expected Found(glibc leaf), got PlatformNotFound({available:?})")
+            }
             super::super::SelectResult::FeatureMismatch { .. } => {
                 panic!("expected Found(glibc leaf), got FeatureMismatch")
             }

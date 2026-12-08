@@ -137,8 +137,11 @@ pub enum SelectResult {
     Found(ocx_oci::PackageRef),
     /// Multiple candidates matched; the caller decides.
     Ambiguous(Vec<ocx_oci::PackageRef>),
-    /// No candidate matched the platform, or the package is absent.
+    /// The package is absent.
     NotFound,
+    /// The package exists but no candidate offers the requested platform; `available` lists
+    /// every candidate platform, sorted by `Display` and deduplicated.
+    PlatformNotFound { available: Vec<ocx_oci::Platform> },
     /// Candidates share the host's os+arch but none satisfies its `os.features` (e.g. a
     /// different libc); `available` lists the platforms a `--platform` override could target.
     FeatureMismatch {
@@ -708,7 +711,9 @@ impl Index {
                     host_features,
                     available,
                 },
-                None => SelectResult::NotFound,
+                None => SelectResult::PlatformNotFound {
+                    available: ocx_oci::platform::offered_platforms(&candidates),
+                },
             },
         };
 
@@ -717,7 +722,7 @@ impl Index {
             SelectResult::Ambiguous(ids) => {
                 log::debug!("Selection ambiguous for '{}': {} candidates.", identifier, ids.len())
             }
-            SelectResult::NotFound => log::debug!(
+            SelectResult::NotFound | SelectResult::PlatformNotFound { .. } => log::debug!(
                 "No matching platform for '{}' among {} candidate(s).",
                 identifier,
                 candidates.len()
@@ -1201,7 +1206,9 @@ mod tests {
                     "glibc host must select the libc.glibc index entry"
                 );
             }
-            SelectResult::NotFound => panic!("glibc host should find a matching entry"),
+            SelectResult::NotFound | SelectResult::PlatformNotFound { .. } => {
+                panic!("glibc host should find a matching entry")
+            }
             SelectResult::Ambiguous(candidates) => panic!("expected single match, got ambiguous: {:?}", candidates),
             SelectResult::FeatureMismatch {
                 host_features,
@@ -1233,7 +1240,9 @@ mod tests {
                     "musl host must select the libc.musl index entry"
                 );
             }
-            SelectResult::NotFound => panic!("musl host should find a matching entry"),
+            SelectResult::NotFound | SelectResult::PlatformNotFound { .. } => {
+                panic!("musl host should find a matching entry")
+            }
             SelectResult::Ambiguous(candidates) => panic!("expected single match, got ambiguous: {:?}", candidates),
             SelectResult::FeatureMismatch {
                 host_features,
@@ -1265,7 +1274,9 @@ mod tests {
                     "host with no libc must select the un-tagged (empty os.features) entry"
                 );
             }
-            SelectResult::NotFound => panic!("no-libc host should find the untagged entry"),
+            SelectResult::NotFound | SelectResult::PlatformNotFound { .. } => {
+                panic!("no-libc host should find the untagged entry")
+            }
             SelectResult::Ambiguous(candidates) => panic!("expected single match, got ambiguous: {:?}", candidates),
             SelectResult::FeatureMismatch {
                 host_features,
@@ -1323,7 +1334,9 @@ mod tests {
                 );
             }
             SelectResult::Found(id) => panic!("expected ambiguity between glibc+musl entries, got single: {id}"),
-            SelectResult::NotFound => panic!("dual-libc host must match the tagged entries"),
+            SelectResult::NotFound | SelectResult::PlatformNotFound { .. } => {
+                panic!("dual-libc host must match the tagged entries")
+            }
             SelectResult::FeatureMismatch {
                 host_features,
                 available,
@@ -1525,6 +1538,11 @@ mod tests {
             SelectResult::NotFound => {
                 panic!("expected FeatureMismatch (index has linux/amd64+musl, host is glibc), got NotFound")
             }
+            SelectResult::PlatformNotFound { available } => {
+                panic!(
+                    "expected FeatureMismatch (index has linux/amd64+musl, host is glibc), got PlatformNotFound({available:?})"
+                )
+            }
             SelectResult::Found(id) => panic!("expected FeatureMismatch, got Found({id})"),
             SelectResult::Ambiguous(ids) => panic!("expected FeatureMismatch, got Ambiguous({ids:?})"),
         }
@@ -1561,6 +1579,9 @@ mod tests {
                 );
             }
             SelectResult::NotFound => panic!("expected Found(musl entry), got NotFound"),
+            SelectResult::PlatformNotFound { available } => {
+                panic!("expected Found(musl entry), got PlatformNotFound({available:?})")
+            }
             SelectResult::Ambiguous(ids) => panic!("expected Found(musl entry), got Ambiguous({ids:?})"),
             SelectResult::FeatureMismatch {
                 host_features,
@@ -1620,7 +1641,7 @@ mod tests {
                     "glibc host must match untagged entry via subset semantics (empty ⊆ glibc-host)"
                 );
             }
-            SelectResult::NotFound => panic!(
+            SelectResult::NotFound | SelectResult::PlatformNotFound { .. } => panic!(
                 "glibc host failed to select untagged entry — strict equality rejected \
                  empty-set ⊆ {{libc.glibc}}; this test drives implementation of \
                  is_compatible() subset semantics"
@@ -1644,12 +1665,10 @@ mod tests {
     // tests below each pin one of those conditions independently of the other.
 
     /// A no-libc host (empty `os_features`, detection found nothing) must
-    /// surface a plain `NotFound` against a musl-only index — never
-    /// `FeatureMismatch`. `host_os_features()` returns `None` for an empty
-    /// `os_features` platform, so the `0`-match arm takes the `None` branch
-    /// straight to `NotFound` without ever computing `available`.
+    /// surface `PlatformNotFound` against a musl-only index, never
+    /// `FeatureMismatch`: a request without features cannot mismatch on them.
     #[tokio::test]
-    async fn select_no_libc_host_musl_only_index_returns_not_found() {
+    async fn select_no_libc_host_musl_only_index_returns_platform_not_found() {
         let index = Index::from_impl(MuslOnlyIndex::new());
 
         let result = index
@@ -1658,16 +1677,19 @@ mod tests {
             .unwrap();
 
         match result {
-            SelectResult::NotFound => {}
+            SelectResult::PlatformNotFound { available } => {
+                assert_eq!(available, vec!["linux/amd64+libc.musl".parse::<Platform>().unwrap()]);
+            }
             SelectResult::FeatureMismatch {
                 host_features,
                 available,
             } => panic!(
-                "no-libc host must yield NotFound (host_os_features is None), \
+                "no-libc host must yield PlatformNotFound, \
                  got FeatureMismatch: host {host_features:?}, available {available:?}"
             ),
-            SelectResult::Found(id) => panic!("expected NotFound, got Found({id})"),
-            SelectResult::Ambiguous(ids) => panic!("expected NotFound, got Ambiguous({ids:?})"),
+            SelectResult::NotFound => panic!("expected PlatformNotFound, got NotFound"),
+            SelectResult::Found(id) => panic!("expected PlatformNotFound, got Found({id})"),
+            SelectResult::Ambiguous(ids) => panic!("expected PlatformNotFound, got Ambiguous({ids:?})"),
         }
     }
 
@@ -1731,13 +1753,11 @@ mod tests {
         }
     }
 
-    /// A glibc host has non-empty `os_features` (`host_os_features()` returns
-    /// `Some`), but a windows/amd64-only index shares no os+arch with the
-    /// linux host — `candidates_sharing_host_os_arch` returns empty, so the
-    /// `available.is_empty()` sub-branch must still resolve to `NotFound`,
-    /// never `FeatureMismatch`.
+    /// A glibc host requests features, but a windows/amd64-only index shares no
+    /// os+arch with it: `PlatformNotFound` listing the foreign platform, never
+    /// `FeatureMismatch`.
     #[tokio::test]
-    async fn select_glibc_host_windows_only_index_returns_not_found() {
+    async fn select_glibc_host_windows_only_index_returns_platform_not_found() {
         let index = Index::from_impl(WindowsOnlyIndex::new());
 
         let result = index
@@ -1746,17 +1766,79 @@ mod tests {
             .unwrap();
 
         match result {
-            SelectResult::NotFound => {}
+            SelectResult::PlatformNotFound { available } => {
+                assert_eq!(available, vec!["windows/amd64".parse::<Platform>().unwrap()]);
+            }
             SelectResult::FeatureMismatch {
                 host_features,
                 available,
             } => panic!(
-                "no os+arch overlap must yield NotFound (available.is_empty()), \
+                "no os+arch overlap must yield PlatformNotFound, \
                  got FeatureMismatch: host {host_features:?}, available {available:?}"
             ),
-            SelectResult::Found(id) => panic!("expected NotFound, got Found({id})"),
-            SelectResult::Ambiguous(ids) => panic!("expected NotFound, got Ambiguous({ids:?})"),
+            SelectResult::NotFound => panic!("expected PlatformNotFound, got NotFound"),
+            SelectResult::Found(id) => panic!("expected PlatformNotFound, got Found({id})"),
+            SelectResult::Ambiguous(ids) => panic!("expected PlatformNotFound, got Ambiguous({ids:?})"),
         }
+    }
+
+    fn index_offering(platforms: &[&str]) -> Index {
+        let manifests = platforms
+            .iter()
+            .zip(['a', 'b', 'c', 'd'])
+            .map(|(offered, fill)| ocx_oci::ImageIndexEntry {
+                media_type: "application/vnd.oci.image.manifest.v1+json".to_string(),
+                digest: format!("sha256:{}", fill.to_string().repeat(64)),
+                size: 100,
+                platform: Some((&offered.parse::<Platform>().expect("test platform parses")).into()),
+                artifact_type: None,
+                annotations: None,
+            })
+            .collect();
+        Index::from_impl(MultiLibcIndex::from_manifest(ocx_oci::ImageIndex {
+            schema_version: ocx_oci::INDEX_SCHEMA_VERSION,
+            media_type: Some("application/vnd.oci.image.index.v1+json".to_string()),
+            artifact_type: None,
+            manifests,
+            annotations: None,
+        }))
+    }
+
+    /// An offer that differs from the request only by architecture variant is a
+    /// platform that is not offered, not a feature mismatch; the list is sorted.
+    #[tokio::test]
+    async fn select_variant_only_miss_returns_platform_not_found_with_sorted_list() {
+        let index = index_offering(&["linux/arm64/v8", "linux/amd64"]);
+        let request: Platform = "linux/arm64+libc.glibc".parse().unwrap();
+
+        let result = index.select(&test_id(), &request, IndexOperation::Query).await.unwrap();
+
+        match result {
+            SelectResult::PlatformNotFound { available } => {
+                let listed: Vec<String> = available.iter().map(ToString::to_string).collect();
+                assert_eq!(listed, vec!["linux/amd64", "linux/arm64/v8"]);
+            }
+            SelectResult::FeatureMismatch { .. } => panic!("a variant-only miss is not a feature mismatch"),
+            SelectResult::NotFound => panic!("expected PlatformNotFound, got NotFound"),
+            SelectResult::Found(id) => panic!("expected PlatformNotFound, got Found({id})"),
+            SelectResult::Ambiguous(ids) => panic!("expected PlatformNotFound, got Ambiguous({ids:?})"),
+        }
+    }
+
+    /// A package the source does not hold stays `NotFound`.
+    #[tokio::test]
+    async fn select_absent_package_returns_not_found() {
+        let index = Index::from_impl(UnfilteredTagSource);
+
+        let result = index
+            .select(&test_id(), &glibc_host_platform(), IndexOperation::Query)
+            .await
+            .unwrap();
+
+        assert!(
+            matches!(result, SelectResult::NotFound),
+            "absent package must be NotFound"
+        );
     }
 
     // ── N-2: descriptor eligibility at the SELECTION boundary ────────────────
@@ -1827,6 +1909,7 @@ mod tests {
                 match other {
                     SelectResult::Ambiguous(ids) => format!("Ambiguous({ids:?})"),
                     SelectResult::NotFound => "NotFound".to_string(),
+                    SelectResult::PlatformNotFound { .. } => "PlatformNotFound".to_string(),
                     _ => "FeatureMismatch".to_string(),
                 }
             ),

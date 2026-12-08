@@ -41,10 +41,12 @@ impl PackageManager {
         declared_names(&view, package, platform).await.map_err(|kind| {
             // The same exit and slug, plus the `ocx install` remedy the bare variant lacks.
             let kind = match kind {
-                PackageErrorKind::NotFound => PackageErrorKind::NotInstalled(Box::new(crate::error::NotInstalled {
-                    identifier: package.as_identifier().clone(),
-                    digest: package.digest(),
-                })),
+                PackageErrorKind::NotFound | PackageErrorKind::NoBuildForPlatform { .. } => {
+                    PackageErrorKind::NotInstalled(Box::new(crate::error::NotInstalled {
+                        identifier: package.as_identifier().clone(),
+                        digest: package.digest(),
+                    }))
+                }
                 other => other,
             };
             Error::FindFailed(vec![PackageError::new(package.as_identifier().clone(), kind)])
@@ -75,7 +77,11 @@ impl PackageManager {
                     arrival: Arrival::Cached,
                 });
             }
-            Err(PackageErrorKind::NotFound | PackageErrorKind::NotInstalled(_)) => {}
+            Err(
+                PackageErrorKind::NotFound
+                | PackageErrorKind::NoBuildForPlatform { .. }
+                | PackageErrorKind::NotInstalled(_),
+            ) => {}
             Err(kind) => return Err(Error::FindFailed(vec![PackageError::new(identifier, kind)])),
         }
 
@@ -315,6 +321,33 @@ mod tests {
             .expect("the metadata blobs are in the store");
         let names: Vec<&str> = claimed.iter().map(BinaryName::as_str).collect();
         assert_eq!(names, ["cmake", "ctest"], "no directory listing decides membership");
+    }
+
+    /// A platform the staged image index does not offer is a miss, reported as "not installed" with the install
+    /// remedy: the same exit and slug as an absent package.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_platform_miss_is_reported_as_not_installed() {
+        let tmp = TempDir::new().unwrap();
+        let file_structure = FileStructure::with_root(tmp.path().to_path_buf());
+        let manager = manager_for(&file_structure);
+        let package = stage_package(&file_structure, r#"{"type":"bundle","version":1,"binaries":["cmake"]}"#).await;
+
+        let error = manager
+            .claimed_shim_names(
+                &package,
+                "linux/arm64".parse().expect("platform"),
+                plain_local_index(&file_structure),
+            )
+            .await
+            .expect_err("the staged index offers linux/amd64 only");
+        let Error::FindFailed(failures) = &error else {
+            panic!("expected FindFailed, got {error:?}");
+        };
+        assert!(
+            matches!(failures[0].kind, PackageErrorKind::NotInstalled(_)),
+            "{:?}",
+            failures[0].kind
+        );
     }
 
     /// Metadata that is not in the store claims nothing and refuses with the manifest digest, never an empty set

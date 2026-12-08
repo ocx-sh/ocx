@@ -312,6 +312,10 @@ pub(crate) async fn select_platform(
         Ok(ocx_index::SelectResult::Found(id)) => Ok(id),
         Ok(ocx_index::SelectResult::Ambiguous(candidates)) => Err(PackageErrorKind::SelectionAmbiguous(candidates)),
         Ok(ocx_index::SelectResult::NotFound) => Err(PackageErrorKind::NotFound),
+        Ok(ocx_index::SelectResult::PlatformNotFound { available }) => Err(PackageErrorKind::NoBuildForPlatform {
+            platform: platform.to_string(),
+            available,
+        }),
         Ok(ocx_index::SelectResult::FeatureMismatch {
             host_features,
             available,
@@ -321,6 +325,14 @@ pub(crate) async fn select_platform(
         }),
         Err(error) => Err(PackageErrorKind::Internal(error.into())),
     }
+}
+
+/// `value`'s text with terminal control characters escaped, for a log line.
+///
+/// A package error can carry registry-supplied text (an offered platform variant); the boundary
+/// escapes the error it prints, but a `log` call does not.
+pub(crate) fn terminal_safe(value: &impl std::fmt::Display) -> String {
+    ocx_config::terminal::escape_for_terminal(&value.to_string()).into_owned()
 }
 
 /// Creates a [`ReferenceManager`] from a [`FileStructure`].
@@ -445,6 +457,29 @@ mod tests {
             .iter()
             .map(|name| ocx_oci::PackageRef::new_registry(*name, "example.com"))
             .collect()
+    }
+
+    /// An offered variant is registry text: the logged form of a platform miss must not carry its escape byte.
+    #[test]
+    fn terminal_safe_escapes_the_offered_variant_of_a_platform_miss() {
+        let mut offered: ocx_oci::Platform = "linux/arm64".parse().unwrap();
+        if let ocx_oci::Platform::Specific { variant, .. } = &mut offered {
+            *variant = Some("v8\u{1b}[2J".to_string());
+        }
+        let kind = crate::error::PackageErrorKind::NoBuildForPlatform {
+            platform: "linux/arm64+libc.glibc".into(),
+            available: vec![offered],
+        };
+        assert!(
+            kind.to_string().contains('\u{1b}'),
+            "the raw error text carries the byte"
+        );
+        let logged = super::terminal_safe(&kind);
+        assert!(
+            !logged.contains('\u{1b}'),
+            "logged text must not carry the byte: {logged:?}"
+        );
+        assert!(logged.contains("\\u{1b}"), "the byte is shown escaped: {logged:?}");
     }
 
     #[tokio::test]

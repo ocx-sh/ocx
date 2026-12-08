@@ -868,7 +868,9 @@ impl PackageManager {
             .map_err(|kind| Error::package(leaf.clone(), kind))?
             .is_some();
         view.pull(leaf, platform.clone()).await.map_err(|kind| match kind {
-            PackageErrorKind::NotFound => export.not_found(format!("platform {platform} of '{leaf}'")),
+            PackageErrorKind::NotFound | PackageErrorKind::NoBuildForPlatform { .. } => {
+                export.not_found(format!("platform {platform} of '{leaf}'"))
+            }
             kind => peel_missing(Error::package(leaf.clone(), kind)),
         })?;
         self.import_referrers(export, view, leaf.registry(), &digest).await?;

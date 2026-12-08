@@ -2295,6 +2295,56 @@ mod spec_tests {
         );
     }
 
+    /// Same shape as the libc case above, but the sole child differs from the
+    /// request only by architecture variant: that is a platform the package does
+    /// not offer (`NoBuildForPlatform`, exit 79), listing what it does offer.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn walk_closure_dep_image_index_variant_only_miss_is_no_build_for_platform() {
+        let dir = TempDir::new().unwrap();
+
+        let child_digest = digest(HEX_B);
+        let index_json = format!(
+            r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"{child_digest}","size":7,"platform":{{"os":"linux","architecture":"arm64","variant":"v8"}}}}]}}"#,
+        );
+        let depindex_digest = Algorithm::Sha256.hash(index_json.as_bytes());
+        let depindex_id = closure_pinned("depindex-variant", &depindex_digest);
+        let source = FakeManifestSource::default().with_digest(
+            &depindex_digest.to_string(),
+            index_json.as_bytes(),
+            depindex_digest.clone(),
+        );
+
+        let root_config = closure_config(
+            serde_json::json!([closure_edge(&depindex_id, "public", "depindex-variant")]),
+            None,
+            serde_json::json!({}),
+        );
+        let (mgr, root_pinned, root_metadata) = seed_and_load_root(&dir, source, &cdigest("1"), &root_config).await;
+
+        let request: ocx_oci::Platform = "linux/arm64+libc.glibc".parse().expect("valid platform grammar");
+
+        let err = super::walk_closure(
+            mgr.file_structure(),
+            mgr.index(),
+            mgr.is_offline(),
+            &root_pinned,
+            &root_metadata,
+            digest(HEX_D),
+            &request,
+        )
+        .await
+        .expect_err("a variant-only miss must surface an error");
+
+        match err {
+            PackageErrorKind::NoBuildForPlatform { platform, available } => {
+                assert_eq!(platform, "linux/arm64+libc.glibc");
+                let listed: Vec<String> = available.iter().map(ToString::to_string).collect();
+                assert_eq!(listed, vec!["linux/arm64/v8"]);
+            }
+            other => panic!("expected NoBuildForPlatform (exit 79), got {other:?}"),
+        }
+    }
+
     /// A dep pinned to an image index whose sole child platform-selects
     /// cleanly (matches the walk platform exactly), but the SELECTED CHILD's
     /// manifest bytes were never registered in the source — distinct failure

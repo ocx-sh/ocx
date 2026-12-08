@@ -28,6 +28,7 @@ import pytest
 
 from src import OcxRunner, make_package, registry_dir
 from src.assertions import assert_symlink_exists
+from src.registry import fetch_manifest_from_registry
 from tests.fixtures.sigstore_stack import SigstoreStack
 
 pytestmark = pytest.mark.command("install", "about", "version")
@@ -336,6 +337,74 @@ def test_install_errors_when_no_compatible_entry(
     )
     assert "feature mismatch:" in proc.stderr, (
         f"expected 'feature mismatch:' in stderr; got: {proc.stderr}"
+    )
+
+
+def test_install_reports_a_variant_mismatch_as_not_offered(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """A package offering only ``linux/arm64/v8`` has no build for a
+    ``linux/arm64+libc.glibc`` request: exit 79 ``package_not_found``, the
+    message lists the offered platform, and it never says ``feature mismatch``.
+
+    The explicit ``-p`` makes the request independent of the host.
+    """
+    make_package(
+        ocx, unique_repo, "1.0.0", tmp_path,
+        platform="linux/arm64/v8", cascade=False,
+    )
+
+    # Prove the publish recorded the variant, or the install below proves nothing.
+    manifest = fetch_manifest_from_registry(ocx.registry, unique_repo, "1.0.0")
+    variants = [entry["platform"].get("variant") for entry in manifest["manifests"]]
+    assert variants == ["v8"], f"the index must record the variant; got {manifest['manifests']}"
+
+    proc = ocx.run(
+        "package", "install", "-p", "linux/arm64+libc.glibc",
+        f"{unique_repo}:1.0.0",
+        format="json",
+        check=False,
+    )
+
+    assert proc.returncode == 79, (
+        f"a variant-only miss must exit 79 (NotFound); got {proc.returncode}\nstderr: {proc.stderr.strip()}"
+    )
+    error = json.loads(proc.stdout)["error"]
+    assert error["detail"] == "package_not_found", error
+    assert "no build for linux/arm64+libc.glibc; available platforms: linux/arm64/v8" in error["message"], error
+    assert "feature mismatch" not in proc.stderr, proc.stderr
+
+
+def test_verify_reports_a_variant_mismatch_as_not_offered(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, sigstore_stack: SigstoreStack
+) -> None:
+    """``package verify -p linux/arm64+libc.glibc`` against a package offering
+    only ``linux/arm64/v8`` exits 79 ``target_not_found`` and lists the offer."""
+    pkg = make_package(
+        ocx, unique_repo, "1.0.0", tmp_path,
+        platform="linux/arm64/v8", cascade=False,
+    )
+
+    proc = subprocess.run(
+        [
+            str(ocx.binary), "--format", "json", "package", "verify",
+            "--platform", "linux/arm64+libc.glibc",
+            "--rekor-url", sigstore_stack.rekor_url,
+            "--sigstore-trusted-root", str(sigstore_stack.trust_root),
+            "--certificate-identity", "anyone@example.com",
+            "--certificate-oidc-issuer", "https://anywhere.example",
+            pkg.short,
+        ],
+        capture_output=True, text=True, env=ocx.env, check=False,
+    )
+
+    assert proc.returncode == 79, (
+        f"a variant-only miss must exit 79 (NotFound); got {proc.returncode}\nstderr: {proc.stderr.strip()}"
+    )
+    error = json.loads(proc.stdout)["error"]
+    assert error["detail"] == "target_not_found", error
+    assert "; available platforms: linux/arm64/v8" in error["message"], (
+        f"the offered platform must be listed; got {error['message']!r}"
     )
 
 
