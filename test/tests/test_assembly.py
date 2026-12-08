@@ -51,8 +51,10 @@ from uuid import uuid4
 
 import pytest
 
-from src.helpers import resolved_metadata_path, rglob_no_links
+from src.helpers import build_archive, resolved_metadata_path, rglob_no_links
 from src.runner import OcxRunner, current_platform
+
+EXIT_IOERR = 74  # AssemblyError::LinkUnresolved
 
 # ---------------------------------------------------------------------------
 # Internal helpers (prefixed _ to signal test-file scope)
@@ -353,6 +355,101 @@ def test_versioned_symlink_chain_preserved_after_install(
         "libfoo.so chain must resolve to the original packaged content "
         f"({len(source_bytes)} bytes), got {len(resolved_bytes)} bytes"
     )
+
+
+def _install_archive_package(
+    ocx: OcxRunner,
+    unique_repo: str,
+    tmp_path: Path,
+    files: dict[str, tuple[str, int]],
+    symlinks: dict[str, str],
+) -> tuple[str, subprocess.CompletedProcess[str]]:
+    """Push a tar layer built with `build_archive` (no OS symlink privilege needed) and install it.
+
+    Returns the short identifier and the install result, which is not checked: the dangling-link
+    case asserts on a failing install.
+    """
+    archive = build_archive(tmp_path / "links.tar.gz", files, symlinks=symlinks)
+    metadata_path = tmp_path / "metadata-links.json"
+    _write_minimal_metadata(metadata_path)
+    ocx.plain(
+        "package", "push",
+        "-p", current_platform(),
+        "-m", str(metadata_path),
+        "-i", f"{ocx.registry}/{unique_repo}:1.0.0",
+        str(archive),
+    )
+    short = f"{unique_repo}:1.0.0"
+    ocx.plain("index", "update", short)
+    return short, ocx.plain("package", "install", short, check=False)
+
+
+def test_versioned_symlink_chain_after_install_per_platform(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """libfoo.so -> libfoo.so.1 -> libfoo.so.1.2.3 installs on every platform.
+
+    Unix keeps the links verbatim. Windows has no cheap link: each name becomes a
+    regular file hard-linked to the resolved file.
+    """
+    real_bytes = "x" * 8192
+    short, result = _install_archive_package(
+        ocx, unique_repo, tmp_path,
+        {"lib/libfoo.so.1.2.3": (real_bytes, 0o644)},
+        {"lib/libfoo.so.1": "libfoo.so.1.2.3", "lib/libfoo.so": "libfoo.so.1"},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    lib = _find_content_path(ocx, short) / "lib"
+
+    if sys.platform == "win32":
+        for name in ("libfoo.so", "libfoo.so.1"):
+            path = lib / name
+            assert not path.is_symlink() and not path.is_junction(), f"{name} is a link"
+            assert path.is_file(), f"{name} is not a regular file"
+            assert path.read_text() == real_bytes
+            assert os.stat(path).st_nlink >= 2, f"{name} is not hard-linked"
+    else:
+        assert os.readlink(lib / "libfoo.so.1") == "libfoo.so.1.2.3"
+        assert os.readlink(lib / "libfoo.so") == "libfoo.so.1"
+        assert (lib / "libfoo.so").read_text() == real_bytes
+
+
+def test_directory_symlink_after_install_per_platform(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """lib64 -> lib: a link on Unix, a real directory of hard-linked files on Windows."""
+    files = {"lib/a.so": ("aaaa", 0o644), "lib/sub/b.so": ("bbbb", 0o644)}
+    short, result = _install_archive_package(ocx, unique_repo, tmp_path, files, {"lib64": "lib"})
+    assert result.returncode == 0, result.stdout + result.stderr
+    content = _find_content_path(ocx, short)
+
+    if sys.platform == "win32":
+        lib64 = content / "lib64"
+        assert lib64.is_dir() and not lib64.is_symlink() and not lib64.is_junction()
+        for relative in ("a.so", "sub/b.so"):
+            assert (lib64 / relative).read_bytes() == (content / "lib" / relative).read_bytes()
+    else:
+        assert (content / "lib64").is_symlink()
+        assert os.readlink(content / "lib64") == "lib"
+
+
+def test_dangling_symlink_install_per_platform(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """A link to a missing target: refused on Windows (nothing to link to), kept as a link on Unix."""
+    short, result = _install_archive_package(
+        ocx, unique_repo, tmp_path,
+        {"bin/hello": ("hi", 0o755)},
+        {"lib/dangling": "missing.so"},
+    )
+    if sys.platform == "win32":
+        assert result.returncode == EXIT_IOERR, result.stdout + result.stderr
+        assert "cannot be installed" in result.stderr, result.stderr
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
+        link = _find_content_path(ocx, short) / "lib" / "dangling"
+        assert link.is_symlink() and os.readlink(link) == "missing.so"
+        assert not link.exists()
 
 
 # ---------------------------------------------------------------------------

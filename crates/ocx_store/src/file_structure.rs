@@ -17,7 +17,7 @@ mod vendor_layout;
 mod vendor_symlinks;
 
 pub use assemble::{
-    AssembleError, AssemblyError, AssemblyStats, assemble_from_layer, assemble_from_layers,
+    AssembleError, AssemblyError, AssemblyStats, RecordedLinks, assemble_from_layer, assemble_from_layers,
     assemble_from_layers_with_layouts, assemble_vendored_layers,
 };
 pub use blob_store::{BlobDir, BlobStore};

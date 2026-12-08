@@ -259,6 +259,7 @@ impl PackageCreate {
             Some(archive::ExtractOptions {
                 algorithm: None,
                 strip_components,
+                symlinks_to: None,
             }),
         )
         .await?;

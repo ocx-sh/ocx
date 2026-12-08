@@ -106,9 +106,9 @@ Key methods: `path(registry, digest)`, `data(registry, digest)`, `digest_file(re
 
 Layout: `{root}/layers/{registry_slug}/{algorithm}/{2hex}/{30hex}/content/`
 
-Layer dir: `content/` (extracted files), `digest`.
+Layer dir: `content/` (extracted files), `digest`, `symlinks.json` (Windows only, beside `content/`; written only when the layer has links).
 
-Key methods: `path(registry, digest)`, `content(registry, digest)`, `digest_file(registry, digest)`, `list_all() → Vec<LayerDir>`. `LayerDir` accessors: `content()`, `digest_file()`.
+Key methods: `path(registry, digest)`, `content(registry, digest)`, `digest_file(registry, digest)`, `list_all() → Vec<LayerDir>`. `LayerDir` accessors: `content()`, `digest_file()`, `symlinks_file()`.
 
 ### PackageStore — Assembled packages
 
@@ -294,4 +294,4 @@ Cross-device hardlinks fail with `io::ErrorKind::CrossesDevices`. `$OCX_HOME` mu
 
 **Vendor layout**: `file_structure::vendor_layout` owns the path math of an `ocx vendor` directory and `StagedTree` (`mkdtemp` 0700 directory beside `DIR`, renamed into place). The assembly walker takes `LinkMode::{Hardlink, Copy}`; vendoring uses `Copy`, writing data and the masked mode only and keeping the file mtime.
 
-**Assembly walker**: `file_structure::assemble_from_layer(source_content, dest_content)` mirrors a layer's `content/` tree into the package's `content/` dir — hardlinks regular files via `hardlink::create`, creates real subdirs, recreates intra-layer symlinks verbatim. `packages/{P}/content/` is a real dir, not a symlink into `layers/`. Fans out dir-level tasks through a semaphore-bounded `JoinSet`; per-task stats are returned and summed (no shared mutex). Windows layer symlinks return `io::ErrorKind::Unsupported`.
+**Assembly walker**: `file_structure::assemble_from_layer(source_content, dest_content)` mirrors a layer's `content/` tree into the package's `content/` dir — hardlinks regular files via `hardlink::create`, creates real subdirs, recreates intra-layer symlinks verbatim. `packages/{P}/content/` is a real dir, not a symlink into `layers/`. Fans out dir-level tasks through a semaphore-bounded `JoinSet`; per-task stats are returned and summed (no shared mutex). Windows: extraction records each symlink entry in `symlinks.json` (`{version: 1, links: [{path, target}]}`, sorted) instead of creating a junction; assembly resolves the records on the finished package tree after all layers are placed (a link may point into another layer) — file link → hard link to the resolved file, private copy if the hard link fails; directory link → real directory of hard links. No junctions (they bake the absolute package path in). Always on, no metadata field. Refusals: `AssemblyError::LinkUnresolved` (dangling, loop, absolute target, directory link containing itself, link cycle, directory copy over 8× package size; exit 74); root escape exits 65 as on Unix; `LegacyLayerLinks` (junction on disk, no sidecar, extracted by an older ocx; message names `ocx clean`); `WindowsSymlinksUnsupported` (`ocx vendor` only).

@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use super::backend::Backend;
 use super::error::{Error, Result};
+use super::symlink_record::Recorder;
 
 use super::LOG_INTERVAL;
 
@@ -178,11 +179,12 @@ pub(super) fn extract_returning_reader<R: std::io::Read>(
     reader: R,
     output: &std::path::Path,
     strip_components: usize,
+    symlinks_to: Option<&Path>,
 ) -> (Result<()>, R) {
     let mut archive = tar::Archive::new(reader);
     archive.set_preserve_permissions(true);
 
-    let result = extract_from_archive(&mut archive, output, strip_components);
+    let result = extract_from_archive(&mut archive, output, strip_components, symlinks_to);
 
     let reader = archive.into_inner();
     (result, reader)
@@ -192,6 +194,7 @@ fn extract_from_archive<R: std::io::Read>(
     archive: &mut tar::Archive<R>,
     output: &std::path::Path,
     strip_components: usize,
+    symlinks_to: Option<&Path>,
 ) -> Result<()> {
     let mut count = 0u64;
     // Before canonicalizing: a top-level file entry would create the root only lazily.
@@ -204,6 +207,9 @@ fn extract_from_archive<R: std::io::Read>(
         path: output.to_path_buf(),
         source: e,
     })?;
+    let mut recorder = symlinks_to
+        .map(|sidecar| Recorder::start(&canonical_root, sidecar))
+        .transpose()?;
     // One-slot parent cache: tar lists depth-first, and a whole-archive set would grow with attacker fan-out.
     let mut last_parent: Option<PathBuf> = None;
     for entry in archive.entries().map_err(Error::Tar)? {
@@ -229,6 +235,11 @@ fn extract_from_archive<R: std::io::Read>(
             continue;
         }
 
+        // Before any directory is created below a recorded link.
+        if let Some(recorder) = &recorder {
+            recorder.guard(&out)?;
+        }
+
         // Before creating anything (CWE-22): a planted symlink ancestor redirects `create_dir_all`/`unpack` outside.
         // `Some(canonical_root)` trusts the root's own ancestry, such as a symlinked `$OCX_HOME`.
         crate::fs::refuse_if_symlink_in_path_sync(&out, Some(&canonical_root)).map_err(|e| match e {
@@ -250,7 +261,10 @@ fn extract_from_archive<R: std::io::Read>(
         if entry.header().entry_type() == tar::EntryType::Symlink {
             if let Some(target) = entry.link_name().map_err(Error::Tar)? {
                 crate::fs::symlink::validate_target(&canonical_root, &dst, target.as_ref())?;
-                crate::fs::symlink::create(target.as_ref(), &dst)?;
+                match recorder.as_mut() {
+                    Some(recorder) => recorder.record(&dst, target.as_ref())?,
+                    None => crate::fs::symlink::create(target.as_ref(), &dst)?,
+                }
             }
         } else if entry.header().entry_type() == tar::EntryType::Link {
             let target = entry.link_name().map_err(Error::Tar)?.unwrap_or_default().into_owned();
@@ -302,6 +316,10 @@ fn extract_from_archive<R: std::io::Read>(
     }
     tracing::debug!("Extracted {count} entries total");
 
+    if let Some(recorder) = recorder {
+        recorder.finish()?;
+    }
+
     // Every hop exists now: re-judge each link against the finished tree.
     crate::archive::sweep_symlinks(&canonical_root)?;
 
@@ -327,6 +345,103 @@ fn resolve_hard_link_source(output: &Path, link_name: &Path, strip_components: u
 #[cfg(test)]
 mod tests {
     use crate::archive::{Archive, Error, Result};
+
+    /// A tar entry for the recording tests: a regular file or a symlink with its raw target.
+    enum Item {
+        File(&'static str),
+        Link(&'static str, &'static str),
+    }
+
+    /// Extracts `items` in record mode into `<scratch>/content`, the sidecar landing at `<scratch>/symlinks.json`.
+    fn extract_recording(scratch: &std::path::Path, items: &[Item]) -> Result<()> {
+        let mut builder = ::tar::Builder::new(Vec::new());
+        for item in items {
+            match item {
+                Item::File(name) => {
+                    let body = b"body";
+                    let mut header = ::tar::Header::new_gnu();
+                    header.set_size(body.len() as u64);
+                    header.set_mode(0o644);
+                    header.set_cksum();
+                    builder.append_data(&mut header, name, &body[..]).unwrap();
+                }
+                Item::Link(name, target) => {
+                    let mut header = ::tar::Header::new_gnu();
+                    header.set_entry_type(::tar::EntryType::Symlink);
+                    header.set_size(0);
+                    header.set_mode(0o777);
+                    builder.append_link(&mut header, name, target).unwrap();
+                }
+            }
+        }
+        let bytes = builder.into_inner().unwrap();
+        let sidecar = scratch.join(crate::archive::SYMLINKS_FILENAME);
+        super::extract_returning_reader(std::io::Cursor::new(bytes), &scratch.join("content"), 0, Some(&sidecar)).0
+    }
+
+    #[test]
+    fn recording_writes_a_sorted_sidecar_and_creates_no_link() {
+        let scratch = tempfile::tempdir().unwrap();
+        extract_recording(
+            scratch.path(),
+            &[
+                Item::File("bin/tool"),
+                Item::Link("lib/z-link", "../bin/tool"),
+                Item::Link("a-link", "bin"),
+            ],
+        )
+        .unwrap();
+
+        let content = scratch.path().join("content");
+        assert_eq!(std::fs::read(content.join("bin/tool")).unwrap(), b"body");
+        assert!(std::fs::symlink_metadata(content.join("a-link")).is_err());
+        assert!(std::fs::symlink_metadata(content.join("lib/z-link")).is_err());
+        let links =
+            crate::archive::read_recorded_links(&scratch.path().join(crate::archive::SYMLINKS_FILENAME)).unwrap();
+        assert_eq!(
+            links
+                .iter()
+                .map(|l| (l.path.as_str(), l.target.as_str()))
+                .collect::<Vec<_>>(),
+            [("a-link", "bin"), ("lib/z-link", "../bin/tool")]
+        );
+    }
+
+    #[test]
+    fn recording_without_a_link_writes_no_sidecar_and_removes_a_stale_one() {
+        let scratch = tempfile::tempdir().unwrap();
+        let sidecar = scratch.path().join(crate::archive::SYMLINKS_FILENAME);
+        std::fs::write(&sidecar, br#"{"version":1,"links":[{"path":"old","target":"x"}]}"#).unwrap();
+
+        extract_recording(scratch.path(), &[Item::File("f")]).unwrap();
+
+        assert!(!sidecar.exists());
+    }
+
+    #[test]
+    fn recording_refuses_an_entry_below_a_recorded_link() {
+        let scratch = tempfile::tempdir().unwrap();
+        let error = extract_recording(scratch.path(), &[Item::Link("a", "."), Item::File("a/evil")]).unwrap_err();
+
+        assert!(matches!(error, Error::EntryEscape(_)), "got {error}");
+        assert!(!scratch.path().join("content/a").exists());
+    }
+
+    #[test]
+    fn recording_refuses_an_absolute_target() {
+        let scratch = tempfile::tempdir().unwrap();
+        let error = extract_recording(scratch.path(), &[Item::Link("a", "/etc")]).unwrap_err();
+
+        assert!(matches!(error, Error::SymlinkEscape { .. }), "got {error}");
+    }
+
+    #[test]
+    fn recording_refuses_a_link_over_an_earlier_file() {
+        let scratch = tempfile::tempdir().unwrap();
+        let error = extract_recording(scratch.path(), &[Item::File("a"), Item::Link("a", "b")]).unwrap_err();
+
+        assert!(matches!(error, Error::EntryEscape(_)), "got {error}");
+    }
 
     /// Builds a tar containing `dir/original.txt` plus a hard-link entry
     /// `dir/alias.txt` whose link name is `link_target`, and extracts it.

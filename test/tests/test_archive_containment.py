@@ -42,7 +42,6 @@ from src.helpers import (
 from src.runner import OcxRunner
 
 EXIT_DATA_ERR = 65  # archive::Error::{EntryEscape, SymlinkEscape}
-EXIT_IOERR = 74  # assemble::Error::WindowsSymlinksUnsupported
 
 # Distinct stderr fragments per error kind, so a test that expects one refusal
 # cannot pass on the other. The path-traversal kinds report "escapes the
@@ -50,10 +49,6 @@ EXIT_IOERR = 74  # assemble::Error::WindowsSymlinksUnsupported
 # "escapes the root directory" (archive::Error::SymlinkEscape).
 ENTRY_ESCAPE = "escapes the extraction root"
 SYMLINK_ESCAPE = "escapes the root directory"
-# Windows installs refuse any layer that carries a link (assemble.rs
-# `WindowsSymlinksUnsupported`, exit 74), so a hostile-layer install ends there
-# whenever the extractor let the link through.
-WINDOWS_LAYER_LINKS = "layer symlinks are not supported on Windows"
 
 
 def _create(ocx: OcxRunner, source: Path, out: Path, *args: str):
@@ -295,13 +290,12 @@ def test_reverse_order_ladder_is_refused_on_the_registry_stream_route(
 
     layers = ocx.ocx_home / "layers"
     if sys.platform == "win32":
-        # The stream route extracts both links as in-root junctions and the
-        # install then stops at the layer-link refusal. What must hold is that
-        # no link of the finalized layer resolves outside `$OCX_HOME` (a junction
-        # substitute name is absolute, so it names the staging dir it was
-        # extracted in).
-        assert result.returncode == EXIT_IOERR, result.stdout + result.stderr
-        assert WINDOWS_LAYER_LINKS in result.stderr, result.stderr
+        # Extraction records both links in `symlinks.json` and accepts them, since each
+        # passes the lexical check. Assembly then resolves `e1 -> a/..` through `a -> .`,
+        # finds it leaves the package, and refuses it with the Unix escape error. No
+        # link of a finalized layer may resolve outside `$OCX_HOME`.
+        assert result.returncode == EXIT_DATA_ERR, result.stdout + result.stderr
+        assert SYMLINK_ESCAPE in result.stderr, result.stderr
         home = os.path.realpath(ocx.ocx_home)
         for link in rglob_no_links(layers, "*"):
             if link.is_junction() or link.is_symlink():

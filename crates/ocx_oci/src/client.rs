@@ -1906,6 +1906,8 @@ where
     // Extract verbatim (strip = 0): strip and prefix apply at assemble time, since
     // baking them in corrupts the shared layer store for packages reusing the blob.
     let content_path_clone = content_path.clone();
+    // Windows records links in a sidecar beside `content/` instead of creating junctions.
+    let symlinks_clone = cfg!(windows).then(|| output_dir.join(archive::SYMLINKS_FILENAME));
 
     // Occupancy budget of this blocking section: `subsystem-oci.md § Pull Path`.
     type PipelineResult = (archive::Result<()>, (crate::Digest, u64), bool);
@@ -1940,7 +1942,8 @@ where
             tokio::task::spawn_blocking(move || -> PipelineResult {
                 use std::io::Read as _;
                 let bridge = SyncIoBridge::new(decoder).take(cap_with_probe);
-                let (extract_result, bridge) = archive::extract_tar_from_reader(bridge, &content_path_clone, 0);
+                let (extract_result, bridge) =
+                    archive::extract_tar_from_reader(bridge, &content_path_clone, 0, symlinks_clone.as_deref());
                 let cap_exceeded = bridge.limit() == 0;
                 let buffered = bridge.into_inner().into_inner().into_inner();
                 let hashing_reader = drain_compressed_remainder(buffered, cap_exceeded)
@@ -1956,7 +1959,8 @@ where
             tokio::task::spawn_blocking(move || -> PipelineResult {
                 use std::io::Read as _;
                 let bridge = SyncIoBridge::new(decoder).take(cap_with_probe);
-                let (extract_result, bridge) = archive::extract_tar_from_reader(bridge, &content_path_clone, 0);
+                let (extract_result, bridge) =
+                    archive::extract_tar_from_reader(bridge, &content_path_clone, 0, symlinks_clone.as_deref());
                 let cap_exceeded = bridge.limit() == 0;
                 let buffered = bridge.into_inner().into_inner().into_inner();
                 let hashing_reader = drain_compressed_remainder(buffered, cap_exceeded)
@@ -1972,7 +1976,8 @@ where
             tokio::task::spawn_blocking(move || -> PipelineResult {
                 use std::io::Read as _;
                 let bridge = SyncIoBridge::new(decoder).take(cap_with_probe);
-                let (extract_result, bridge) = archive::extract_tar_from_reader(bridge, &content_path_clone, 0);
+                let (extract_result, bridge) =
+                    archive::extract_tar_from_reader(bridge, &content_path_clone, 0, symlinks_clone.as_deref());
                 let cap_exceeded = bridge.limit() == 0;
                 let buffered = bridge.into_inner().into_inner().into_inner();
                 let hashing_reader = drain_compressed_remainder(buffered, cap_exceeded)

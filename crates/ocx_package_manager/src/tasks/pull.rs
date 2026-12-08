@@ -939,9 +939,15 @@ async fn assemble_layers(
         .collect();
     let sources: Vec<&std::path::Path> = layer_contents.iter().map(AsRef::as_ref).collect();
     let placements = layer_placements(manifest, metadata)?;
-    ocx_store::file_structure::assemble_from_layers_with_layouts(&sources, &placements, content_dir, link_mode)
-        .await
-        .map_err(|error| PackageErrorKind::Internal(error.into()))?;
+    ocx_store::file_structure::assemble_from_layers_with_layouts(
+        &sources,
+        &placements,
+        content_dir,
+        link_mode,
+        ocx_store::file_structure::RecordedLinks::Materialize,
+    )
+    .await
+    .map_err(|error| PackageErrorKind::Internal(error.into()))?;
     Ok(())
 }
 
@@ -1368,12 +1374,16 @@ fn origin_label(origin: ocx_oci::blob_lookup::LookupOrigin) -> String {
 
 /// Removes what a failed extraction left, so the next source starts in an empty output directory.
 async fn reset_layer_output(output_dir: &std::path::Path) -> Result<(), PackageErrorKind> {
+    let internal = |error| PackageErrorKind::Internal(ocx_oci::client::error::ClientError::internal(error).into());
     match tokio::fs::remove_dir_all(output_dir.join("content")).await {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(internal(error)),
+    }
+    match tokio::fs::remove_file(output_dir.join(ocx_util::archive::SYMLINKS_FILENAME)).await {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(PackageErrorKind::Internal(
-            ocx_oci::client::error::ClientError::internal(error).into(),
-        )),
+        Err(error) => Err(internal(error)),
     }
 }
 

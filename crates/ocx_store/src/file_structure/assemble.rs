@@ -2,8 +2,13 @@
 // Copyright 2026 The OCX Authors
 
 //! Mirrors layer `content/` trees into a package with hardlinked files and verbatim Unix symlinks.
+//!
+//! Windows layers carry no links on disk: extraction records each link in a `symlinks.json` beside `content/`.
+//! With [`RecordedLinks::Materialize`] the recorded links are placed like entries, merged, and resolved
+//! once the whole tree exists, so a target may live in another layer. A file link becomes a hard link to
+//! the file it resolves to (a copy when the hard link fails), a directory link a directory of hard links.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,11 +17,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
+use ocx_util::archive::{RecordedLink, SYMLINKS_FILENAME};
 use ocx_util::error::FileError;
 use ocx_util::fs::path::LayerPlacement;
 
 use super::vendor_hardlinks::HardlinkIndex;
-use crate::hardlink::LinkMode;
+use super::vendor_symlinks::{
+    Budget, COPY_LIMIT_FACTOR, Copy, Probe, Unresolved, VendorLinkError, disk_probe, resolve_inside,
+};
+use crate::hardlink::{LinkMode, Placed};
 
 type Result<T> = std::result::Result<T, AssembleError>;
 
@@ -68,6 +77,15 @@ pub enum AssemblyError {
     #[error("layer symlinks are not supported on Windows")]
     WindowsSymlinksUnsupported,
 
+    #[error(
+        "layer was extracted by an older ocx and its links cannot be installed; run `ocx clean`, then install again"
+    )]
+    LegacyLayerLinks,
+
+    /// A recorded link cannot become a file or a directory; `link` is relative to the package content.
+    #[error("symbolic link '{}' cannot be installed: {reason}", link.display())]
+    LinkUnresolved { link: PathBuf, reason: String },
+
     #[error("layer placement arity mismatch: {placements} placements for {sources} sources")]
     LayoutArityMismatch { sources: usize, placements: usize },
 }
@@ -112,6 +130,17 @@ pub struct AssemblyStats {
     pub bytes_hardlinked: u64,
     /// Files and symlinks at depth ≤ `strip`, dropped because their path stripped to empty.
     pub entries_stripped_to_empty: usize,
+    /// Recorded links written as hard links, copies or directory trees.
+    pub symlinks_materialized: usize,
+}
+
+/// What assembly does with the links a layer's `symlinks.json` records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordedLinks {
+    /// Any recorded link fails the assembly.
+    Refuse,
+    /// Each recorded link becomes a file or a directory tree, resolved after the merge.
+    Materialize,
 }
 
 impl AssemblyStats {
@@ -121,6 +150,7 @@ impl AssemblyStats {
         self.dirs_created += other.dirs_created;
         self.bytes_hardlinked += other.bytes_hardlinked;
         self.entries_stripped_to_empty += other.entries_stripped_to_empty;
+        self.symlinks_materialized += other.symlinks_materialized;
     }
 }
 
@@ -152,14 +182,17 @@ pub async fn assemble_from_layers(sources: &[&Path], dest_content: &Path) -> Res
 ///
 /// # Errors
 ///
-/// As [`assemble_from_layers`], plus [`AssemblyError::LayoutArityMismatch`] when the slices differ in length.
+/// As [`assemble_from_layers`], plus [`AssemblyError::LayoutArityMismatch`] when the slices differ in length,
+/// [`AssemblyError::WindowsSymlinksUnsupported`] for a recorded link under [`RecordedLinks::Refuse`], and
+/// [`AssemblyError::LinkUnresolved`] or an archive `SymlinkEscape` for a recorded link that cannot resolve.
 pub async fn assemble_from_layers_with_layouts(
     sources: &[&Path],
     placements: &[LayerPlacement],
     dest_content: &Path,
     link_mode: LinkMode,
+    recorded_links: RecordedLinks,
 ) -> Result<AssemblyStats> {
-    assemble_with_index(sources, placements, dest_content, link_mode, None).await
+    assemble_with_index(sources, placements, dest_content, link_mode, None, recorded_links).await
 }
 
 /// Copies the layers into `dest_content`, a file with several names once and its other names as hard links to that
@@ -176,7 +209,15 @@ pub async fn assemble_vendored_layers(
     dest_content: &Path,
 ) -> Result<Arc<HardlinkIndex>> {
     let index = Arc::new(HardlinkIndex::default());
-    assemble_with_index(sources, placements, dest_content, LinkMode::Copy, Some(index.clone())).await?;
+    assemble_with_index(
+        sources,
+        placements,
+        dest_content,
+        LinkMode::Copy,
+        Some(index.clone()),
+        RecordedLinks::Refuse,
+    )
+    .await?;
     Ok(index)
 }
 
@@ -186,6 +227,7 @@ async fn assemble_with_index(
     dest_content: &Path,
     link_mode: LinkMode,
     index: Option<Arc<HardlinkIndex>>,
+    recorded_links: RecordedLinks,
 ) -> Result<AssemblyStats> {
     if placements.len() != sources.len() {
         return Err(file_error(
@@ -196,6 +238,9 @@ async fn assemble_with_index(
             }),
         ));
     }
+
+    // Before `prepare_destination`, so a refusal leaves nothing written.
+    let recorded = read_recorded(sources, recorded_links).await?;
 
     prepare_destination(sources, dest_content).await?;
 
@@ -208,6 +253,7 @@ async fn assemble_with_index(
     let entries_seen = Arc::new(AtomicUsize::new(0));
     let mut stats = AssemblyStats::default();
     let mut seed_roots: Vec<LayerSource> = Vec::new();
+    let mut placed_links: Vec<PlacedLink> = Vec::new();
 
     for (layer_idx, (src, placement)) in sources.iter().zip(placements).enumerate() {
         // Validated before anything is written: the prefix comes from an untrusted registry.
@@ -231,6 +277,18 @@ async fn assemble_with_index(
 
         let (roots, dropped) = expand(layer_idx, src, placement.strip, &entries_seen, max_entries).await?;
         stats.entries_stripped_to_empty += dropped;
+        for link in &recorded[layer_idx] {
+            if entries_seen.fetch_add(1, Ordering::Relaxed) + 1 > max_entries {
+                return Err(file_error(
+                    dest_content,
+                    std::io::Error::other(AssemblyError::EntryLimitExceeded),
+                ));
+            }
+            match place_recorded_link(link, layer_idx, placement, dest_content)? {
+                Some(placed) => placed_links.push(placed),
+                None => stats.entries_stripped_to_empty += 1,
+            }
+        }
         for (idx, path) in roots {
             seed_roots.push(LayerSource {
                 layer_idx: idx,
@@ -243,7 +301,92 @@ async fn assemble_with_index(
 
     let walk_stats = run_merge_walker(seed_roots, dest_content, entries_seen, max_entries, link_mode, index).await?;
     stats.merge(walk_stats);
+
+    if !placed_links.is_empty() {
+        let budget = Budget {
+            entries: (stats.files_hardlinked + stats.dirs_created + placed_links.len())
+                .saturating_mul(COPY_LIMIT_FACTOR),
+            bytes: stats.bytes_hardlinked.saturating_mul(COPY_LIMIT_FACTOR as u64),
+        };
+        let dest = dest_content.to_path_buf();
+        let materialized =
+            tokio::task::spawn_blocking(move || materialize_links(&dest, placed_links, link_mode, budget))
+                .await
+                .map_err(|e| file_error(dest_content, std::io::Error::other(AssemblyError::TaskPanicked(e))))??;
+        stats.symlinks_materialized += materialized;
+    }
     Ok(stats)
+}
+
+/// A recorded link after its layer's placement: `relative` is below the package content, `target` is the raw link text.
+struct PlacedLink {
+    layer_idx: usize,
+    strip: u8,
+    relative: PathBuf,
+    target: PathBuf,
+}
+
+/// Reads each layer's sidecar, one entry per source; under `Refuse` any recorded link is an error.
+async fn read_recorded(sources: &[&Path], recorded_links: RecordedLinks) -> Result<Vec<Vec<RecordedLink>>> {
+    let sidecars: Vec<Option<PathBuf>> = sources
+        .iter()
+        .map(|source| source.parent().map(|layer| layer.join(SYMLINKS_FILENAME)))
+        .collect();
+    let named = sidecars.clone();
+    let recorded = tokio::task::spawn_blocking(move || {
+        sidecars
+            .iter()
+            .map(|sidecar| match sidecar {
+                Some(sidecar) => ocx_util::archive::read_recorded_links(sidecar),
+                None => Ok(Vec::new()),
+            })
+            .collect::<std::result::Result<Vec<_>, _>>()
+    })
+    .await
+    .map_err(|e| {
+        file_error(
+            Path::new(SYMLINKS_FILENAME),
+            std::io::Error::other(AssemblyError::TaskPanicked(e)),
+        )
+    })??;
+    if recorded_links == RecordedLinks::Refuse
+        && let Some(index) = recorded.iter().position(|links| !links.is_empty())
+    {
+        let sidecar = named[index].clone().unwrap_or_default();
+        return Err(file_error(
+            sidecar,
+            std::io::Error::other(AssemblyError::WindowsSymlinksUnsupported),
+        ));
+    }
+    Ok(recorded)
+}
+
+/// Applies the layer's placement to a recorded link as `expand` does to a file: `None` when it strips to empty.
+fn place_recorded_link(
+    link: &RecordedLink,
+    layer_idx: usize,
+    placement: &LayerPlacement,
+    dest_content: &Path,
+) -> Result<Option<PlacedLink>> {
+    let escape = || AssembleError::Archive(ocx_util::archive::Error::EntryEscape(PathBuf::from(&link.path)));
+    // A sidecar this extractor did not write may hold names the recorder refuses.
+    ocx_util::archive::validate_recorded_path(&link.path)?;
+    let parts: Vec<&str> = link.path.split('/').collect();
+    let strip = usize::from(placement.strip);
+    if parts.len() <= strip {
+        return Ok(None);
+    }
+    let mut relative = placement.prefix.as_path().to_path_buf();
+    relative.extend(&parts[strip..]);
+    // Keyed on the verified, normalized path, not the spelling the sidecar used.
+    let joined = ocx_util::fs::path::join_under_root(dest_content, &relative).map_err(|_| escape())?;
+    let relative = joined.strip_prefix(dest_content).map_err(|_| escape())?.to_path_buf();
+    Ok(Some(PlacedLink {
+        layer_idx,
+        strip: placement.strip,
+        relative,
+        target: PathBuf::from(&link.target),
+    }))
 }
 
 /// Drops `strip` leading components of `src`, returning `(post_strip_roots, entries_stripped_to_empty)`.
@@ -333,6 +476,7 @@ async fn assemble_from_layers_with_cap(
     dest_content: &Path,
     max_entries: usize,
 ) -> Result<AssemblyStats> {
+    read_recorded(sources, RecordedLinks::Refuse).await?;
     prepare_destination(sources, dest_content).await?;
 
     if sources.is_empty() {
@@ -354,6 +498,229 @@ async fn assemble_from_layers_with_cap(
         None,
     )
     .await
+}
+
+/// Links one placement may be nested inside, each in the target directory of another; bounds the recursion.
+const MAX_LINK_NESTING: usize = 40;
+
+const LINK_COPY_LIMIT_TEXT: &str = "the copies of the package's directory links exceed 8 times the package's own size";
+
+/// Whether a link target is rooted. `Path::is_absolute` is false for `/etc/passwd` on Windows,
+/// which would let the resolver report the target as an escape instead.
+fn names_the_host(target: &Path) -> bool {
+    target
+        .components()
+        .any(|part| matches!(part, std::path::Component::RootDir | std::path::Component::Prefix(_)))
+}
+
+fn link_unresolved(link: &Path, reason: impl Into<String>) -> AssembleError {
+    file_error(
+        link,
+        std::io::Error::other(AssemblyError::LinkUnresolved {
+            link: link.to_path_buf(),
+            reason: reason.into(),
+        }),
+    )
+}
+
+/// The overlap of `link` with `other`, or with an entry of the merged tree when `other` is `None`.
+fn link_overlap(link: &PlacedLink, other: Option<&PlacedLink>) -> AssembleError {
+    let mut layer_indices = vec![link.layer_idx];
+    layer_indices.extend(other.map(|other| other.layer_idx));
+    layer_indices.sort_unstable();
+    layer_indices.dedup();
+    let kind = match layer_indices.as_slice() {
+        [layer_idx] if other.is_some() => LayerOverlapKind::IntraLayer {
+            layer_idx: *layer_idx,
+            strip: link.strip,
+        },
+        _ => LayerOverlapKind::CrossLayer { layer_indices },
+    };
+    file_error(&link.relative, std::io::Error::other(AssemblyError::LayerOverlap(kind)))
+}
+
+/// Writes each placed link as a file or a directory tree under `dest_content`, resolving through the links not yet written.
+///
+/// Blocking: call from `spawn_blocking`. Returns how many links were written.
+fn materialize_links(
+    dest_content: &Path,
+    links: Vec<PlacedLink>,
+    link_mode: LinkMode,
+    budget: Budget,
+) -> Result<usize> {
+    let root = dunce::canonicalize(dest_content).map_err(|e| file_error(dest_content, e))?;
+    let mut pass = LinkPass {
+        root,
+        pending: BTreeMap::new(),
+        in_progress: BTreeSet::new(),
+        link_mode,
+        budget,
+        materialized: 0,
+    };
+    for link in links {
+        let absolute = pass.root.join(&link.relative);
+        if let Some(other) = pass.pending.get(&absolute) {
+            return Err(link_overlap(&link, Some(other)));
+        }
+        pass.pending.insert(absolute, link);
+    }
+    for (path, link) in &pass.pending {
+        // A link below another link has no directory to live in.
+        if let Some(parent) = path.ancestors().skip(1).find_map(|ancestor| pass.pending.get(ancestor)) {
+            return Err(link_overlap(link, Some(parent)));
+        }
+        match std::fs::symlink_metadata(path) {
+            Ok(_) => return Err(link_overlap(link, None)),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) => {}
+            Err(e) => return Err(file_error(path, e)),
+        }
+    }
+    // A containment verdict must not depend on sort order or hide behind a lesser refusal of an earlier link.
+    for (path, link) in &pass.pending {
+        if let Err(Unresolved::Escapes) =
+            resolve_inside(&pass.root, path, |candidate| pass.probe_before_writes(candidate))
+        {
+            return Err(AssembleError::Archive(ocx_util::archive::Error::SymlinkEscape {
+                link: link.relative.clone(),
+                target: link.target.clone(),
+            }));
+        }
+    }
+    let paths: Vec<PathBuf> = pass.pending.keys().cloned().collect();
+    for path in paths {
+        pass.place(&path, 0)?;
+    }
+    Ok(pass.materialized)
+}
+
+/// The links still to write, and the state of writing them.
+struct LinkPass {
+    root: PathBuf,
+    /// Links not yet on disk, by absolute path; the resolver reads them as if they were.
+    pending: BTreeMap<PathBuf, PlacedLink>,
+    /// Links being written; meeting one again while writing it is a cycle.
+    in_progress: BTreeSet<PathBuf>,
+    link_mode: LinkMode,
+    budget: Budget,
+    materialized: usize,
+}
+
+impl LinkPass {
+    fn probe(&self, path: &Path) -> std::result::Result<Probe, FileError> {
+        match self.pending.get(path) {
+            Some(link) => Ok(Probe::Link(link.target.clone())),
+            None => disk_probe(path),
+        }
+    }
+
+    /// [`Self::probe`] as the first placement will see it, before any directory or link exists on disk.
+    ///
+    /// A directory only a pending link lives in counts as present, and an absolute link text answers as missing:
+    /// placement refuses it by name, so it must not surface here as an escape.
+    fn probe_before_writes(&self, path: &Path) -> std::result::Result<Probe, FileError> {
+        Ok(match self.probe(path)? {
+            Probe::Link(text) if names_the_host(&text) => Probe::Missing,
+            Probe::Missing
+                if self
+                    .pending
+                    .range(path.to_path_buf()..)
+                    .next()
+                    .is_some_and(|(other, _)| other.starts_with(path)) =>
+            {
+                Probe::Plain
+            }
+            other => other,
+        })
+    }
+
+    /// Writes the link at `path` after every link its target directory holds; a link already written is a no-op.
+    ///
+    /// `depth` counts the links being written around this one; past [`MAX_LINK_NESTING`] the recursion stops.
+    fn place(&mut self, path: &Path, depth: usize) -> Result<()> {
+        let Some(link) = self.pending.get(path) else {
+            return Ok(());
+        };
+        let (relative, target) = (link.relative.clone(), link.target.clone());
+        if depth > MAX_LINK_NESTING {
+            return Err(link_unresolved(
+                &relative,
+                format!("links nest more than {MAX_LINK_NESTING} deep"),
+            ));
+        }
+        if !self.in_progress.insert(path.to_path_buf()) {
+            return Err(link_unresolved(&relative, "it leads into a cycle of links"));
+        }
+        // An absolute target names the host, not the package; a layer cannot mean it on Windows.
+        if names_the_host(&target) {
+            return Err(link_unresolved(&relative, "its target is an absolute path"));
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| file_error(parent, e))?;
+        }
+        let resolved =
+            resolve_inside(&self.root, path, |candidate| self.probe(candidate)).map_err(|error| match error {
+                Unresolved::Escapes => AssembleError::Archive(ocx_util::archive::Error::SymlinkEscape {
+                    link: relative.clone(),
+                    target: target.clone(),
+                }),
+                Unresolved::Io(error) => AssembleError::File(error),
+                other => link_unresolved(&relative, other.into_text(path)),
+            })?;
+
+        let is_directory = std::fs::symlink_metadata(&resolved)
+            .map_err(|e| file_error(&resolved, e))?
+            .is_dir();
+        if is_directory {
+            if path.starts_with(&resolved) {
+                return Err(link_unresolved(&relative, "it points at a directory that contains it"));
+            }
+            // `Path` orders component-wise, so the links below `resolved` are contiguous from `resolved` on.
+            let inside: Vec<PathBuf> = self
+                .pending
+                .range(resolved.clone()..)
+                .map(|(other, _)| other)
+                .take_while(|other| other.starts_with(&resolved))
+                .cloned()
+                .collect();
+            for other in inside {
+                self.place(&other, depth + 1)?;
+            }
+            let row = relative.display().to_string();
+            let mut copy = Copy {
+                root: &self.root,
+                row_path: &row,
+                link_mode: self.link_mode,
+                limit_text: LINK_COPY_LIMIT_TEXT,
+                stack: BTreeSet::new(),
+                left: &mut self.budget,
+            };
+            copy.node(&resolved, path).map_err(|error| match error {
+                VendorLinkError::Refused { reason, .. } => link_unresolved(&relative, reason),
+                VendorLinkError::File(error) => AssembleError::File(error),
+            })?;
+        } else {
+            // A hard link costs no bytes; only a copy spends the budget the directory copies share.
+            let budget = &mut self.budget;
+            let placed = self.link_mode.place_or_copy(&resolved, path, |length| {
+                let admitted = length <= budget.bytes;
+                if admitted {
+                    budget.bytes -= length;
+                }
+                admitted
+            })?;
+            if placed == Placed::Declined {
+                return Err(link_unresolved(&relative, LINK_COPY_LIMIT_TEXT));
+            }
+        }
+        self.pending.remove(path);
+        self.in_progress.remove(path);
+        self.materialized += 1;
+        Ok(())
+    }
 }
 
 /// Semaphore-bounded, directory-parallel merge of `seed_roots` into `dest_content`.
@@ -702,7 +1069,8 @@ async fn process_directory(req: SpawnRequest, ctx: WalkContext) -> Result<Assemb
 
 /// Copies the target verbatim, never rewritten, or a target built from the temp path dangles after the rename into `packages/`.
 ///
-/// Refused on Windows: native symlinks need a privilege and junctions cannot hold a relative target.
+/// On Windows a link on disk is a junction an older ocx extracted, its relative text lost; current extraction
+/// records links in `symlinks.json` instead. Such a layer is refused until `ocx clean` drops it.
 #[cfg_attr(windows, allow(unused_variables))]
 async fn handle_symlink_entry(
     src_path: &Path,
@@ -727,7 +1095,7 @@ async fn handle_symlink_entry(
     {
         Err(file_error(
             src_path,
-            std::io::Error::other(AssemblyError::WindowsSymlinksUnsupported),
+            std::io::Error::other(AssemblyError::LegacyLayerLinks),
         ))
     }
 }
@@ -1630,12 +1998,12 @@ mod tests {
     }
 
     /// Windows: intra-layer file symlinks are currently unsupported and the
-    /// walker must surface `AssemblyError::WindowsSymlinksUnsupported` rather
+    /// walker must surface `AssemblyError::LegacyLayerLinks` rather
     /// than silently dereferencing the target into a regular-file copy (which
     /// would lose the dedup invariant and hide publisher intent).
     #[tokio::test]
     #[cfg(windows)]
-    async fn windows_file_symlink_errors_unsupported() {
+    async fn windows_legacy_file_symlink_names_ocx_clean() {
         let (_dir, root) = setup();
         let layer = make_dir(&root, "layer/content");
         let real = make_file(&layer, "real.dll", b"binary bytes");
@@ -1654,8 +2022,11 @@ mod tests {
         if let AssembleError::File(FileError { cause: io_err, .. }) = &err {
             let source = io_err.get_ref().expect("must have inner source");
             assert!(
-                source.downcast_ref::<AssemblyError>().is_some(),
-                "expected AssemblyError::WindowsSymlinksUnsupported, got {source:?}"
+                matches!(
+                    source.downcast_ref::<AssemblyError>(),
+                    Some(AssemblyError::LegacyLayerLinks)
+                ),
+                "expected AssemblyError::LegacyLayerLinks, got {source:?}"
             );
         } else {
             panic!("expected AssembleError::File wrapping AssemblyError");
@@ -1663,12 +2034,12 @@ mod tests {
     }
 
     /// Windows: intra-layer directory symlinks are unsupported — the walker
-    /// must surface `AssemblyError::WindowsSymlinksUnsupported` for the same
+    /// must surface `AssemblyError::LegacyLayerLinks` for the same
     /// reason as file symlinks (NTFS junctions cannot preserve the
     /// verbatim-target invariant the walker relies on).
     #[tokio::test]
     #[cfg(windows)]
-    async fn windows_directory_symlink_errors_unsupported() {
+    async fn windows_legacy_directory_symlink_names_ocx_clean() {
         let (_dir, root) = setup();
         let layer = make_dir(&root, "layer/content");
         let real_dir = make_dir(&layer, "real_dir");
@@ -1681,6 +2052,8 @@ mod tests {
             return;
         }
 
+        // Without the parent the walk stops at `DestinationParentMissing` and never reaches the link.
+        std::fs::create_dir_all(root.join("pkg")).unwrap();
         let dest = root.join("pkg/content");
         let result = assemble_from_layer(&layer, &dest).await;
 
@@ -1688,8 +2061,11 @@ mod tests {
         if let AssembleError::File(FileError { cause: io_err, .. }) = &err {
             let source = io_err.get_ref().expect("must have inner source");
             assert!(
-                source.downcast_ref::<AssemblyError>().is_some(),
-                "expected AssemblyError::WindowsSymlinksUnsupported, got {source:?}"
+                matches!(
+                    source.downcast_ref::<AssemblyError>(),
+                    Some(AssemblyError::LegacyLayerLinks)
+                ),
+                "expected AssemblyError::LegacyLayerLinks, got {source:?}"
             );
         } else {
             panic!("expected AssembleError::File wrapping AssemblyError");
@@ -3119,10 +3495,15 @@ mod tests {
         std::fs::create_dir_all(root.join("pkg")).unwrap();
         let dest = root.join("pkg/content");
 
-        let stats =
-            assemble_from_layers_with_layouts(&[src.as_path()], &uniform_strip(1, 1), &dest, LinkMode::Hardlink)
-                .await
-                .unwrap();
+        let stats = assemble_from_layers_with_layouts(
+            &[src.as_path()],
+            &uniform_strip(1, 1),
+            &dest,
+            LinkMode::Hardlink,
+            RecordedLinks::Refuse,
+        )
+        .await
+        .unwrap();
 
         assert_eq!(stats.files_hardlinked, 2, "both files under topdir must be placed");
         assert!(dest.join("bin/tool").is_file(), "bin/tool must be hoisted to dest root");
@@ -3153,10 +3534,15 @@ mod tests {
 
         std::fs::create_dir_all(root.join("pkg_strip0")).unwrap();
         let dest_strip0 = root.join("pkg_strip0/content");
-        let stats_strip0 =
-            assemble_from_layers_with_layouts(&[src.as_path()], &uniform_strip(1, 0), &dest_strip0, LinkMode::Hardlink)
-                .await
-                .unwrap();
+        let stats_strip0 = assemble_from_layers_with_layouts(
+            &[src.as_path()],
+            &uniform_strip(1, 0),
+            &dest_strip0,
+            LinkMode::Hardlink,
+            RecordedLinks::Refuse,
+        )
+        .await
+        .unwrap();
 
         assert_eq!(
             stats_strip0, stats_verbatim,
@@ -3182,10 +3568,15 @@ mod tests {
         std::fs::create_dir_all(root.join("pkg")).unwrap();
         let dest = root.join("pkg/content");
 
-        let stats =
-            assemble_from_layers_with_layouts(&[src.as_path()], &uniform_strip(1, 1), &dest, LinkMode::Hardlink)
-                .await
-                .unwrap();
+        let stats = assemble_from_layers_with_layouts(
+            &[src.as_path()],
+            &uniform_strip(1, 1),
+            &dest,
+            LinkMode::Hardlink,
+            RecordedLinks::Refuse,
+        )
+        .await
+        .unwrap();
 
         assert!(
             dest.join("bin/tool").is_file(),
@@ -3216,10 +3607,15 @@ mod tests {
         std::fs::create_dir_all(root.join("pkg")).unwrap();
         let dest = root.join("pkg/content");
 
-        let stats =
-            assemble_from_layers_with_layouts(&[src.as_path()], &uniform_strip(1, 1), &dest, LinkMode::Hardlink)
-                .await
-                .unwrap();
+        let stats = assemble_from_layers_with_layouts(
+            &[src.as_path()],
+            &uniform_strip(1, 1),
+            &dest,
+            LinkMode::Hardlink,
+            RecordedLinks::Refuse,
+        )
+        .await
+        .unwrap();
 
         assert!(
             dest.is_dir(),
@@ -3257,10 +3653,15 @@ mod tests {
         std::fs::create_dir_all(root.join("pkg")).unwrap();
         let dest = root.join("pkg/content");
 
-        let stats =
-            assemble_from_layers_with_layouts(&[src.as_path()], &uniform_strip(1, 1), &dest, LinkMode::Hardlink)
-                .await
-                .unwrap();
+        let stats = assemble_from_layers_with_layouts(
+            &[src.as_path()],
+            &uniform_strip(1, 1),
+            &dest,
+            LinkMode::Hardlink,
+            RecordedLinks::Refuse,
+        )
+        .await
+        .unwrap();
 
         let link = dest.join("lib/libfoo.so");
         assert!(link.is_symlink(), "the symlink must survive strip");
@@ -3291,9 +3692,15 @@ mod tests {
         std::fs::create_dir_all(root.join("pkg")).unwrap();
         let dest = root.join("pkg/content");
 
-        assemble_from_layers_with_layouts(&[src.as_path()], &uniform_strip(1, 1), &dest, LinkMode::Hardlink)
-            .await
-            .unwrap();
+        assemble_from_layers_with_layouts(
+            &[src.as_path()],
+            &uniform_strip(1, 1),
+            &dest,
+            LinkMode::Hardlink,
+            RecordedLinks::Refuse,
+        )
+        .await
+        .unwrap();
 
         let dest_tool = dest.join("bin/tool");
         assert_eq!(
@@ -3321,10 +3728,15 @@ mod tests {
         std::fs::create_dir_all(root.join("pkg")).unwrap();
         let dest = root.join("pkg/content");
 
-        let stats =
-            assemble_from_layers_with_layouts(&[src.as_path()], &uniform_strip(1, 1), &dest, LinkMode::Hardlink)
-                .await
-                .unwrap();
+        let stats = assemble_from_layers_with_layouts(
+            &[src.as_path()],
+            &uniform_strip(1, 1),
+            &dest,
+            LinkMode::Hardlink,
+            RecordedLinks::Refuse,
+        )
+        .await
+        .unwrap();
 
         let link = dest.join("lib/libfoo.so");
         assert!(link.is_symlink(), "libfoo.so must be a symlink after strip");
@@ -3358,9 +3770,15 @@ mod tests {
         std::fs::create_dir_all(root.join("pkg")).unwrap();
         let dest = root.join("pkg/content");
 
-        let err = assemble_from_layers_with_layouts(&[src.as_path()], &uniform_strip(1, 1), &dest, LinkMode::Hardlink)
-            .await
-            .expect_err("an intra-layer post-strip collision must fail closed");
+        let err = assemble_from_layers_with_layouts(
+            &[src.as_path()],
+            &uniform_strip(1, 1),
+            &dest,
+            LinkMode::Hardlink,
+            RecordedLinks::Refuse,
+        )
+        .await
+        .expect_err("an intra-layer post-strip collision must fail closed");
 
         let message = assembly_error_message(&err).to_lowercase();
         assert!(
@@ -3392,6 +3810,7 @@ mod tests {
             &uniform_strip(2, 1),
             &dest,
             LinkMode::Hardlink,
+            RecordedLinks::Refuse,
         )
         .await
         .expect_err("a cross-layer post-strip collision must fail closed");
@@ -3442,6 +3861,7 @@ mod tests {
             &placements,
             &dest,
             LinkMode::Hardlink,
+            RecordedLinks::Refuse,
         )
         .await
         .unwrap();
@@ -3484,6 +3904,7 @@ mod tests {
             &placements,
             &dest,
             LinkMode::Hardlink,
+            RecordedLinks::Refuse,
         )
         .await
         .expect_err("colliding transformed destinations must fail closed");
@@ -3515,9 +3936,15 @@ mod tests {
             strip: 0,
             prefix: rel("share/lib"),
         }];
-        assemble_from_layers_with_layouts(&[src_a.as_path()], &placements, &dest, LinkMode::Hardlink)
-            .await
-            .expect_err("a symlinked prefix ancestor must be refused");
+        assemble_from_layers_with_layouts(
+            &[src_a.as_path()],
+            &placements,
+            &dest,
+            LinkMode::Hardlink,
+            RecordedLinks::Refuse,
+        )
+        .await
+        .expect_err("a symlinked prefix ancestor must be refused");
 
         assert!(
             !outside.join("lib/tool").exists(),
@@ -3540,9 +3967,15 @@ mod tests {
         let dest = root.join("pkg/content");
 
         let placements = uniform_strip(1, 0);
-        assemble_from_layers_with_layouts(&[src_a.as_path()], &placements, &dest, LinkMode::Hardlink)
-            .await
-            .unwrap();
+        assemble_from_layers_with_layouts(
+            &[src_a.as_path()],
+            &placements,
+            &dest,
+            LinkMode::Hardlink,
+            RecordedLinks::Refuse,
+        )
+        .await
+        .unwrap();
 
         assert!(
             dest.join(".wh.deleted").is_file(),
@@ -3566,9 +3999,15 @@ mod tests {
 
         // One source, two placements.
         let placements = uniform_strip(2, 0);
-        let err = assemble_from_layers_with_layouts(&[src.as_path()], &placements, &dest, LinkMode::Hardlink)
-            .await
-            .expect_err("a placement/source arity mismatch must be rejected");
+        let err = assemble_from_layers_with_layouts(
+            &[src.as_path()],
+            &placements,
+            &dest,
+            LinkMode::Hardlink,
+            RecordedLinks::Refuse,
+        )
+        .await
+        .expect_err("a placement/source arity mismatch must be rejected");
         let message = assembly_error_message(&err).to_lowercase();
         assert!(
             message.contains("arity") || message.contains("placement"),
@@ -3600,6 +4039,7 @@ mod tests {
             &placements,
             &dest,
             LinkMode::Hardlink,
+            RecordedLinks::Refuse,
         )
         .await
         .unwrap();
@@ -3628,9 +4068,15 @@ mod tests {
         std::fs::create_dir_all(root.join("pkg")).unwrap();
         let dest = root.join("pkg/content");
 
-        assemble_from_layers_with_layouts(&[src.as_path()], &uniform_strip(1, 0), &dest, LinkMode::Copy)
-            .await
-            .unwrap();
+        assemble_from_layers_with_layouts(
+            &[src.as_path()],
+            &uniform_strip(1, 0),
+            &dest,
+            LinkMode::Copy,
+            RecordedLinks::Refuse,
+        )
+        .await
+        .unwrap();
 
         let placed = dest.join("bin/tool");
         assert_eq!(std::fs::read(&placed).unwrap(), b"tool bytes");
@@ -3638,5 +4084,691 @@ mod tests {
             std::fs::metadata(&placed).unwrap().ino(),
             std::fs::metadata(&source).unwrap().ino()
         );
+    }
+
+    // ── recorded links (symlinks.json) ──────────────────────────────────────
+
+    /// Writes the sidecar a Windows extraction leaves beside `<layer>/content`.
+    fn write_sidecar(layer: &Path, links: &[(&str, &str)]) {
+        let rows: Vec<String> = links
+            .iter()
+            .map(|(path, target)| {
+                format!(
+                    r#"{{"path":{},"target":{}}}"#,
+                    serde_json::to_string(path).unwrap(),
+                    serde_json::to_string(target).unwrap()
+                )
+            })
+            .collect();
+        let document = format!(r#"{{"version":1,"links":[{}]}}"#, rows.join(","));
+        std::fs::create_dir_all(layer).unwrap();
+        std::fs::write(layer.join("symlinks.json"), document).unwrap();
+    }
+
+    /// Assembles `layers` (directories holding `content/`) under `root/pkg/content`, materializing recorded links.
+    async fn assemble_recorded(root: &Path, layers: &[&str], link_mode: LinkMode) -> (PathBuf, Result<AssemblyStats>) {
+        let contents: Vec<PathBuf> = layers.iter().map(|layer| root.join(layer).join("content")).collect();
+        let sources: Vec<&Path> = contents.iter().map(PathBuf::as_path).collect();
+        std::fs::create_dir_all(root.join("pkg")).unwrap();
+        let dest = root.join("pkg/content");
+        let result = assemble_from_layers_with_layouts(
+            &sources,
+            &uniform_strip(layers.len(), 0),
+            &dest,
+            link_mode,
+            RecordedLinks::Materialize,
+        )
+        .await;
+        (dest, result)
+    }
+
+    fn assembly_error(error: &AssembleError) -> &AssemblyError {
+        match error {
+            AssembleError::File(FileError { cause, .. }) => cause
+                .get_ref()
+                .and_then(|source| source.downcast_ref::<AssemblyError>())
+                .expect("the io error wraps an AssemblyError"),
+            other => panic!("expected AssembleError::File, got {other:?}"),
+        }
+    }
+
+    /// The link and reason of a `LinkUnresolved` refusal.
+    fn unresolved(error: &AssembleError) -> (PathBuf, String) {
+        match assembly_error(error) {
+            AssemblyError::LinkUnresolved { link, reason } => (link.clone(), reason.clone()),
+            other => panic!("expected LinkUnresolved, got {other:?}"),
+        }
+    }
+
+    fn is_plain_file(path: &Path) -> bool {
+        let meta = std::fs::symlink_metadata(path).unwrap();
+        meta.is_file() && !meta.file_type().is_symlink()
+    }
+
+    #[tokio::test]
+    async fn recorded_file_link_becomes_a_hard_link() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/lib/libx.so.1", b"library bytes");
+        write_sidecar(&root.join("layer"), &[("lib/libx.so", "libx.so.1")]);
+
+        let (dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+        let stats = result.unwrap();
+
+        let link = dest.join("lib/libx.so");
+        assert!(is_plain_file(&link), "a file link is a regular file, not a link");
+        assert_eq!(std::fs::read(&link).unwrap(), b"library bytes");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(
+                std::fs::metadata(&link).unwrap().ino(),
+                std::fs::metadata(dest.join("lib/libx.so.1")).unwrap().ino(),
+                "the link shares the target's inode"
+            );
+        }
+        assert_eq!(stats.symlinks_materialized, 1);
+        assert_eq!(stats.symlinks_recreated, 0);
+    }
+
+    #[tokio::test]
+    async fn recorded_directory_link_becomes_a_directory_of_files() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/lib/a.so", b"a bytes");
+        make_file(&root, "layer/content/lib/sub/b.so", b"b bytes");
+        write_sidecar(&root.join("layer"), &[("lib64", "lib")]);
+
+        let (dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+        let stats = result.unwrap();
+
+        let copy = dest.join("lib64");
+        assert!(
+            copy.is_dir() && !std::fs::symlink_metadata(&copy).unwrap().file_type().is_symlink(),
+            "a directory link is a real directory"
+        );
+        assert_eq!(std::fs::read(copy.join("a.so")).unwrap(), b"a bytes");
+        assert_eq!(std::fs::read(copy.join("sub/b.so")).unwrap(), b"b bytes");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(
+                std::fs::metadata(copy.join("a.so")).unwrap().ino(),
+                std::fs::metadata(dest.join("lib/a.so")).unwrap().ino(),
+                "the files of the copy are hard links"
+            );
+        }
+        assert_eq!(stats.symlinks_materialized, 1);
+    }
+
+    #[tokio::test]
+    async fn recorded_links_in_copy_mode_write_private_files() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/real", b"bytes");
+        write_sidecar(&root.join("layer"), &[("alias", "real")]);
+
+        let (dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Copy).await;
+        result.unwrap();
+
+        assert!(is_plain_file(&dest.join("alias")));
+        assert_eq!(std::fs::read(dest.join("alias")).unwrap(), b"bytes");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_ne!(
+                std::fs::metadata(dest.join("alias")).unwrap().ino(),
+                std::fs::metadata(dest.join("real")).unwrap().ino()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn recorded_links_chain_through_each_other() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/lib/libfoo.so.1.2.3", b"foo");
+        make_file(&root, "layer/content/1.2.3/lib/libbar.so", b"bar");
+        write_sidecar(
+            &root.join("layer"),
+            &[
+                ("lib/libfoo.so.1", "libfoo.so.1.2.3"),
+                ("lib/libfoo.so", "libfoo.so.1"),
+                ("current", "1.2.3"),
+                ("lib64", "current/lib"),
+            ],
+        );
+
+        let (dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+        let stats = result.unwrap();
+
+        for file in ["lib/libfoo.so.1", "lib/libfoo.so"] {
+            assert!(is_plain_file(&dest.join(file)), "{file}");
+            assert_eq!(std::fs::read(dest.join(file)).unwrap(), b"foo", "{file}");
+        }
+        assert_eq!(std::fs::read(dest.join("current/lib/libbar.so")).unwrap(), b"bar");
+        assert_eq!(std::fs::read(dest.join("lib64/libbar.so")).unwrap(), b"bar");
+        assert!(is_plain_file(&dest.join("lib64/libbar.so")));
+        assert_eq!(stats.symlinks_materialized, 4);
+    }
+
+    #[tokio::test]
+    async fn recorded_link_may_target_another_layer() {
+        let (_dir, root) = setup();
+        make_dir(&root, "first/content");
+        write_sidecar(&root.join("first"), &[("bin/tool", "../libexec/real")]);
+        make_file(&root, "second/content/libexec/real", b"tool bytes");
+
+        let (dest, result) = assemble_recorded(&root, &["first", "second"], LinkMode::Hardlink).await;
+        result.unwrap();
+
+        assert_eq!(std::fs::read(dest.join("bin/tool")).unwrap(), b"tool bytes");
+    }
+
+    #[tokio::test]
+    async fn recorded_directory_link_may_target_a_directory_of_another_layer() {
+        let (_dir, root) = setup();
+        make_dir(&root, "first/content");
+        write_sidecar(&root.join("first"), &[("lib64", "lib")]);
+        make_file(&root, "second/content/lib/a.so", b"a bytes");
+        make_file(&root, "second/content/lib/sub/b.so", b"b bytes");
+
+        let (dest, result) = assemble_recorded(&root, &["first", "second"], LinkMode::Hardlink).await;
+        result.unwrap();
+
+        assert_eq!(std::fs::read(dest.join("lib64/a.so")).unwrap(), b"a bytes");
+        assert_eq!(std::fs::read(dest.join("lib64/sub/b.so")).unwrap(), b"b bytes");
+    }
+
+    #[tokio::test]
+    async fn recorded_link_at_or_below_the_strip_depth_is_dropped_and_counted() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/top/lib/real", b"real");
+        write_sidecar(&root.join("layer"), &[("toplink", "top"), ("top/lib/alias", "real")]);
+        std::fs::create_dir_all(root.join("pkg")).unwrap();
+        let dest = root.join("pkg/content");
+        let source = root.join("layer/content");
+
+        let stats = assemble_from_layers_with_layouts(
+            &[source.as_path()],
+            &uniform_strip(1, 1),
+            &dest,
+            LinkMode::Hardlink,
+            RecordedLinks::Materialize,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(stats.entries_stripped_to_empty, 1, "only `toplink` strips to empty");
+        assert_eq!(std::fs::read(dest.join("lib/alias")).unwrap(), b"real");
+        assert!(!dest.join("toplink").exists());
+        assert_eq!(stats.symlinks_materialized, 1);
+    }
+
+    #[tokio::test]
+    async fn recorded_link_lands_under_the_layer_prefix() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/lib/real", b"real");
+        write_sidecar(&root.join("layer"), &[("lib/alias", "real")]);
+        std::fs::create_dir_all(root.join("pkg")).unwrap();
+        let dest = root.join("pkg/content");
+        let source = root.join("layer/content");
+        let placement = LayerPlacement {
+            strip: 0,
+            prefix: rel("opt/pkg"),
+        };
+
+        assemble_from_layers_with_layouts(
+            &[source.as_path()],
+            &[placement],
+            &dest,
+            LinkMode::Hardlink,
+            RecordedLinks::Materialize,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(std::fs::read(dest.join("opt/pkg/lib/alias")).unwrap(), b"real");
+        assert!(!dest.join("lib/alias").exists());
+    }
+
+    #[tokio::test]
+    async fn recorded_link_to_nothing_is_refused() {
+        let (_dir, root) = setup();
+        make_dir(&root, "layer/content");
+        write_sidecar(&root.join("layer"), &[("gone", "missing")]);
+
+        let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        let (link, reason) = unresolved(&result.unwrap_err());
+        assert_eq!(link, Path::new("gone"));
+        assert!(reason.contains("does not resolve"), "{reason}");
+    }
+
+    #[tokio::test]
+    async fn recorded_link_out_of_the_package_is_a_symlink_escape() {
+        let (_dir, root) = setup();
+        make_dir(&root, "layer/content");
+        write_sidecar(&root.join("layer"), &[("up", "../../outside")]);
+
+        let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        match result.unwrap_err() {
+            AssembleError::Archive(ocx_util::archive::Error::SymlinkEscape { link, target }) => {
+                assert_eq!(link, Path::new("up"));
+                assert_eq!(target, Path::new("../../outside"));
+            }
+            other => panic!("expected SymlinkEscape, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn recorded_link_that_loops_is_refused() {
+        let (_dir, root) = setup();
+        make_dir(&root, "layer/content");
+        write_sidecar(&root.join("layer"), &[("loop", "loop")]);
+
+        let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        let (_link, reason) = unresolved(&result.unwrap_err());
+        assert!(reason.contains("more than"), "{reason}");
+    }
+
+    #[tokio::test]
+    async fn recorded_link_with_an_absolute_target_is_refused() {
+        let (_dir, root) = setup();
+        make_dir(&root, "layer/content");
+        write_sidecar(&root.join("layer"), &[("abs", "/etc/passwd")]);
+
+        let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        let (link, reason) = unresolved(&result.unwrap_err());
+        assert_eq!(link, Path::new("abs"));
+        assert!(reason.contains("absolute"), "{reason}");
+    }
+
+    #[tokio::test]
+    async fn recorded_directory_link_to_a_directory_holding_it_is_refused() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/d/file", b"x");
+        write_sidecar(&root.join("layer"), &[("d/up", "..")]);
+
+        let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        let (_link, reason) = unresolved(&result.unwrap_err());
+        assert!(reason.contains("contains it"), "{reason}");
+    }
+
+    #[tokio::test]
+    async fn recorded_directory_links_past_the_budget_are_refused() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/d/big", &[7u8; 100]);
+        let names: Vec<String> = (0..9).map(|n| format!("alias{n}")).collect();
+        let links: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "d")).collect();
+        write_sidecar(&root.join("layer"), &links);
+
+        let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        let (_link, reason) = unresolved(&result.unwrap_err());
+        assert!(reason.contains("exceed 8 times"), "{reason}");
+    }
+
+    #[tokio::test]
+    async fn recorded_link_over_a_file_of_another_layer_is_an_overlap() {
+        let (_dir, root) = setup();
+        make_file(&root, "first/content/x", b"file");
+        make_file(&root, "second/content/y", b"target");
+        write_sidecar(&root.join("second"), &[("x", "y")]);
+
+        let (_dest, result) = assemble_recorded(&root, &["first", "second"], LinkMode::Hardlink).await;
+
+        assert!(
+            matches!(
+                assembly_error(&result.unwrap_err()),
+                AssemblyError::LayerOverlap(LayerOverlapKind::CrossLayer { .. })
+            ),
+            "a link and a file at one path overlap"
+        );
+    }
+
+    #[tokio::test]
+    async fn two_recorded_links_at_one_path_are_an_overlap() {
+        let (_dir, root) = setup();
+        make_file(&root, "first/content/y", b"target");
+        write_sidecar(&root.join("first"), &[("x", "y")]);
+        make_dir(&root, "second/content");
+        write_sidecar(&root.join("second"), &[("x", "y")]);
+
+        let (_dest, result) = assemble_recorded(&root, &["first", "second"], LinkMode::Hardlink).await;
+
+        assert!(matches!(
+            assembly_error(&result.unwrap_err()),
+            AssemblyError::LayerOverlap(LayerOverlapKind::CrossLayer { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn refuse_rejects_a_recorded_link_before_anything_is_written() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/real", b"x");
+        write_sidecar(&root.join("layer"), &[("alias", "real")]);
+        std::fs::create_dir_all(root.join("pkg")).unwrap();
+        let dest = root.join("pkg/content");
+        let source = root.join("layer/content");
+
+        let result = assemble_from_layers_with_layouts(
+            &[source.as_path()],
+            &uniform_strip(1, 0),
+            &dest,
+            LinkMode::Hardlink,
+            RecordedLinks::Refuse,
+        )
+        .await;
+
+        assert!(matches!(
+            assembly_error(&result.unwrap_err()),
+            AssemblyError::WindowsSymlinksUnsupported
+        ));
+        assert!(!dest.exists(), "nothing is written to the destination");
+    }
+
+    #[tokio::test]
+    async fn plain_assembly_refuses_a_layer_with_recorded_links() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/real", b"x");
+        write_sidecar(&root.join("layer"), &[("alias", "real")]);
+        std::fs::create_dir_all(root.join("pkg")).unwrap();
+
+        let result = assemble_from_layer(&root.join("layer/content"), &root.join("pkg/content")).await;
+
+        assert!(matches!(
+            assembly_error(&result.unwrap_err()),
+            AssemblyError::WindowsSymlinksUnsupported
+        ));
+    }
+
+    #[tokio::test]
+    async fn recorded_directory_link_copies_the_links_inside_its_target() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/real/f", b"f bytes");
+        // `copy` sorts before `real/alias`, so it only sees `alias` if that link is placed first.
+        write_sidecar(&root.join("layer"), &[("copy", "real"), ("real/alias", "f")]);
+
+        let (dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+        result.unwrap();
+
+        assert_eq!(std::fs::read(dest.join("real/alias")).unwrap(), b"f bytes");
+        assert!(is_plain_file(&dest.join("copy/alias")));
+        assert_eq!(std::fs::read(dest.join("copy/alias")).unwrap(), b"f bytes");
+    }
+
+    #[tokio::test]
+    async fn recorded_directory_links_into_each_other_are_a_cycle() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/d/f", b"d");
+        make_file(&root, "layer/content/e/f", b"e");
+        write_sidecar(&root.join("layer"), &[("d/to_e", "../e"), ("e/to_d", "../d")]);
+
+        let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        let (_link, reason) = unresolved(&result.unwrap_err());
+        assert!(reason.contains("cycle"), "{reason}");
+    }
+
+    #[tokio::test]
+    async fn corrupt_sidecar_is_an_archive_error() {
+        let (_dir, root) = setup();
+        make_dir(&root, "layer/content");
+        std::fs::write(root.join("layer/symlinks.json"), b"not json").unwrap();
+
+        let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        assert!(matches!(
+            result.unwrap_err(),
+            AssembleError::Archive(ocx_util::archive::Error::Io { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn layer_without_a_sidecar_materializes_nothing() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/real", b"x");
+
+        let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        assert_eq!(result.unwrap().symlinks_materialized, 0);
+    }
+
+    /// `links` chained directories: `d<i>/n` links to `../d<i+1>`, so placing `d0/n` needs `d1/n` first, and so on.
+    fn write_nesting_chain(root: &Path, links: usize) {
+        for index in 0..=links {
+            make_dir(root, &format!("layer/content/d{index}"));
+        }
+        make_file(root, &format!("layer/content/d{links}/f"), b"end");
+        // Padding raises the entry budget so only the nesting bound can refuse the chain.
+        for pad in 0..600 {
+            make_file(root, &format!("layer/content/pad/p{pad}"), &[0u8; 64]);
+        }
+        let paths: Vec<String> = (0..links).map(|index| format!("d{index}/n")).collect();
+        let targets: Vec<String> = (0..links).map(|index| format!("../d{}", index + 1)).collect();
+        let rows: Vec<(&str, &str)> = paths
+            .iter()
+            .map(String::as_str)
+            .zip(targets.iter().map(String::as_str))
+            .collect();
+        write_sidecar(&root.join("layer"), &rows);
+    }
+
+    #[tokio::test]
+    async fn links_nested_exactly_to_the_cap_install() {
+        let (_dir, root) = setup();
+        write_nesting_chain(&root, MAX_LINK_NESTING + 1);
+
+        let (dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        assert_eq!(result.unwrap().symlinks_materialized, MAX_LINK_NESTING + 1);
+        assert!(dest.join(format!("d{}/n/f", MAX_LINK_NESTING)).exists());
+    }
+
+    #[tokio::test]
+    async fn links_nested_one_past_the_cap_are_refused() {
+        let (_dir, root) = setup();
+        write_nesting_chain(&root, MAX_LINK_NESTING + 2);
+
+        let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        let (_link, reason) = unresolved(&result.unwrap_err());
+        assert!(
+            reason.contains(&format!("more than {MAX_LINK_NESTING} deep")),
+            "{reason}"
+        );
+    }
+
+    #[tokio::test]
+    async fn copies_of_one_file_link_target_spend_the_shared_byte_budget() {
+        for (links, installs) in [(8, true), (9, false)] {
+            let (_dir, root) = setup();
+            make_file(&root, "layer/content/big", &[7u8; 100]);
+            let names: Vec<String> = (0..links).map(|n| format!("alias{n}")).collect();
+            let rows: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "big")).collect();
+            write_sidecar(&root.join("layer"), &rows);
+
+            // `Copy` makes every file link a copy, as a failed hard link does: 8 x 100 bytes = the 8x budget.
+            let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Copy).await;
+
+            if installs {
+                result.unwrap();
+            } else {
+                let (_link, reason) = unresolved(&result.unwrap_err());
+                assert!(reason.contains("exceed 8 times"), "{reason}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn hard_linked_file_links_spend_no_byte_budget() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/big", &[7u8; 100]);
+        let names: Vec<String> = (0..20).map(|n| format!("alias{n}")).collect();
+        let rows: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "big")).collect();
+        write_sidecar(&root.join("layer"), &rows);
+
+        let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        assert_eq!(result.unwrap().symlinks_materialized, 20);
+    }
+
+    #[tokio::test]
+    async fn recorded_paths_windows_cannot_hold_are_refused_at_assembly() {
+        for hostile in ["a\\b", "a:b", "a.", "a ", "d/a.", "a//b", "a/./b", "a/../b", ".."] {
+            let (_dir, root) = setup();
+            make_file(&root, "layer/content/real", b"x");
+            write_sidecar(&root.join("layer"), &[(hostile, "real")]);
+
+            let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+            assert!(
+                matches!(
+                    result.unwrap_err(),
+                    AssembleError::Archive(ocx_util::archive::Error::EntryEscape(_))
+                ),
+                "{hostile:?} must be refused"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn recorded_path_with_an_inner_dot_is_accepted() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/lib/libfoo.so.1.2", b"x");
+        write_sidecar(&root.join("layer"), &[("lib/libfoo.so.1", "libfoo.so.1.2")]);
+
+        let (dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+        result.unwrap();
+
+        assert_eq!(std::fs::read(dest.join("lib/libfoo.so.1")).unwrap(), b"x");
+    }
+
+    #[tokio::test]
+    async fn recorded_link_below_another_recorded_link_is_an_overlap() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/d/f", b"x");
+        make_file(&root, "layer/content/target", b"t");
+        write_sidecar(&root.join("layer"), &[("a", "d"), ("a/b", "../target")]);
+
+        let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        assert!(matches!(
+            assembly_error(&result.unwrap_err()),
+            AssemblyError::LayerOverlap(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn recorded_link_over_an_on_disk_directory_is_an_overlap() {
+        let (_dir, root) = setup();
+        make_file(&root, "first/content/lib/f", b"x");
+        make_file(&root, "second/content/real", b"r");
+        write_sidecar(&root.join("second"), &[("lib", "real")]);
+
+        let (_dest, result) = assemble_recorded(&root, &["first", "second"], LinkMode::Hardlink).await;
+
+        assert!(matches!(
+            assembly_error(&result.unwrap_err()),
+            AssemblyError::LayerOverlap(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn vendored_assembly_refuses_a_layer_with_recorded_links() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/real", b"x");
+        write_sidecar(&root.join("layer"), &[("alias", "real")]);
+        std::fs::create_dir_all(root.join("pkg")).unwrap();
+        let dest = root.join("pkg/content");
+        let source = root.join("layer/content");
+
+        let result = assemble_vendored_layers(&[source.as_path()], &uniform_strip(1, 0), &dest).await;
+
+        match result {
+            Err(error) => assert!(matches!(
+                assembly_error(&error),
+                AssemblyError::WindowsSymlinksUnsupported
+            )),
+            Ok(_) => panic!("a vendored layer with recorded links must be refused"),
+        }
+        assert!(!dest.exists());
+    }
+
+    /// `b -> .` then `a -> b/..`: through the virtual `b`, `..` climbs above the package. `a` sorts first, so it
+    /// is placed before the self-containing `b` is refused.
+    #[tokio::test]
+    async fn recorded_links_climbing_through_a_dot_link_escape() {
+        let (_dir, root) = setup();
+        make_dir(&root, "layer/content");
+        write_sidecar(&root.join("layer"), &[("b", "."), ("a", "b/..")]);
+
+        let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        assert!(matches!(
+            result.unwrap_err(),
+            AssembleError::Archive(ocx_util::archive::Error::SymlinkEscape { .. })
+        ));
+    }
+
+    /// Inside the layer `top/alias -> ../outside` stays in `content/`; strip 1 moves the link up and the target out.
+    #[tokio::test]
+    async fn strip_that_lifts_a_link_target_above_the_root_is_refused() {
+        let (_dir, root) = setup();
+        make_file(&root, "layer/content/outside", b"x");
+        make_dir(&root, "layer/content/top");
+        write_sidecar(&root.join("layer"), &[("top/alias", "../outside")]);
+        std::fs::create_dir_all(root.join("pkg")).unwrap();
+        let dest = root.join("pkg/content");
+        let source = root.join("layer/content");
+
+        let result = assemble_from_layers_with_layouts(
+            &[source.as_path()],
+            &uniform_strip(1, 1),
+            &dest,
+            LinkMode::Hardlink,
+            RecordedLinks::Materialize,
+        )
+        .await;
+
+        assert!(matches!(
+            result.unwrap_err(),
+            AssembleError::Archive(ocx_util::archive::Error::SymlinkEscape { .. })
+        ));
+        assert!(!root.join("pkg/alias").exists() && !dest.join("alias").exists());
+    }
+
+    /// `a -> .` sorts before `e1 -> a/..`; the escape through `e1` must not hide behind `a`'s self-containment.
+    #[tokio::test]
+    async fn an_escape_is_reported_whatever_link_sorts_first() {
+        let (_dir, root) = setup();
+        make_dir(&root, "layer/content");
+        write_sidecar(&root.join("layer"), &[("a", "."), ("e1", "a/..")]);
+
+        let (dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        assert!(matches!(
+            result.unwrap_err(),
+            AssembleError::Archive(ocx_util::archive::Error::SymlinkEscape { .. })
+        ));
+        assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 0, "no link was written");
+    }
+
+    #[tokio::test]
+    async fn an_escape_sorting_after_a_dangling_link_still_wins() {
+        let (_dir, root) = setup();
+        make_dir(&root, "layer/content");
+        write_sidecar(
+            &root.join("layer"),
+            &[("a_dangling", "missing"), ("z/escape", "../../out")],
+        );
+
+        let (_dest, result) = assemble_recorded(&root, &["layer"], LinkMode::Hardlink).await;
+
+        assert!(matches!(
+            result.unwrap_err(),
+            AssembleError::Archive(ocx_util::archive::Error::SymlinkEscape { .. })
+        ));
     }
 }
