@@ -529,9 +529,21 @@ def test_launcher_inside_a_clean_exec_finds_ocx_and_the_home(
 # ---------------------------------------------------------------------------
 
 
+_WINDOWS_ONLY = "a drive-relative path such as `C:ocx.toml` exists only on Windows"
+
+
 @pytest.mark.parametrize(
     "spelling",
-    ["env", "flag", "flag-dot-slash", "flag-dot-dot"],
+    [
+        "env",
+        "flag",
+        "flag-dot-slash",
+        "flag-dot-dot",
+        pytest.param(
+            "flag-drive-relative",
+            marks=pytest.mark.skipif(sys.platform != "win32", reason=_WINDOWS_ONLY),
+        ),
+    ],
 )
 def test_a_relative_project_path_works_through_a_nested_ocx_with_empty_stderr(
     ocx: OcxRunner, tmp_path: Path, spelling: str
@@ -546,6 +558,8 @@ def test_a_relative_project_path_works_through_a_nested_ocx_with_empty_stderr(
         "flag": ["--project", "ocx.toml"],
         "flag-dot-slash": ["--project", "./ocx.toml"],
         "flag-dot-dot": ["--project", "sub/../ocx.toml"],
+        # The test runs `ocx` in `project`, so the drive's current directory is `project`.
+        "flag-drive-relative": ["--project", f"{project.drive}ocx.toml"],
     }[spelling]
     result = run_in(
         ocx,

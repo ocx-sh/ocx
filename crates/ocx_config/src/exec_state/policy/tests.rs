@@ -477,3 +477,46 @@ fn a_relative_path_is_refused_when_the_working_directory_is_unreadable() {
     let anchored = super::anchor_in(std::path::Path::new("rel"), || Ok(abs.clone())).expect("anchors");
     assert_eq!(anchored, abs.join("rel"));
 }
+
+#[test]
+fn a_relative_path_with_a_parent_component_keeps_it_under_the_working_directory() {
+    let cwd = std::env::temp_dir();
+    let path = std::path::Path::new("link").join("..").join("ocx.toml");
+    let anchored = super::anchor_in(&path, || Ok(cwd.clone())).expect("anchors");
+    assert_eq!(anchored, cwd.join(&path));
+    assert!(
+        anchored
+            .components()
+            .any(|component| component == std::path::Component::ParentDir),
+        "the `..` component stays: {anchored:?}"
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_drive_relative_path_is_anchored_on_its_drive() {
+    use std::path::{Component, Path, Prefix};
+
+    let unreadable = || Err(std::io::Error::other("cwd must not be read"));
+    let anchored =
+        super::anchor_in(Path::new("C:ocx.toml"), unreadable).expect("anchors without the working directory");
+    assert!(anchored.is_absolute(), "got: {anchored:?}");
+    let Some(Component::Prefix(prefix)) = anchored.components().next() else {
+        panic!("no prefix: {anchored:?}");
+    };
+    assert!(
+        matches!(prefix.kind(), Prefix::Disk(letter) if letter.eq_ignore_ascii_case(&b'C')),
+        "got: {anchored:?}"
+    );
+    assert_eq!(anchored.file_name(), Some(std::ffi::OsStr::new("ocx.toml")));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_rooted_path_without_a_prefix_keeps_the_working_directory_drive() {
+    use std::path::{Path, PathBuf};
+
+    let anchored =
+        super::anchor_in(Path::new(r"\ocx.toml"), || Ok(PathBuf::from(r"D:\work"))).expect("anchors on the cwd drive");
+    assert_eq!(anchored, PathBuf::from(r"D:\ocx.toml"));
+}

@@ -44,11 +44,17 @@ fn anchor_in(path: &Path, cwd: impl FnOnce() -> std::io::Result<PathBuf>) -> Res
     if path.is_absolute() {
         return Ok(path.to_path_buf());
     }
-    cwd().map(|cwd| cwd.join(path)).map_err(|source| Error::Io {
+    let io_err = |source| Error::Io {
         path: path.to_path_buf(),
         tier: crate::error::ConfigSource::Config,
         source,
-    })
+    };
+    // `C:x` has a prefix and no root; joining it would replace the base, so the OS resolves it.
+    #[cfg(windows)]
+    if matches!(path.components().next(), Some(std::path::Component::Prefix(_))) && !path.has_root() {
+        return std::path::absolute(path).map_err(io_err);
+    }
+    cwd().map(|cwd| cwd.join(path)).map_err(io_err)
 }
 
 /// [`absolutize`] for the read-side slots that cannot fail; [`PolicyInputs::to_write`] refuses

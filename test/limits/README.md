@@ -8,8 +8,8 @@ ceiling updates its row in the same commit.
 
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
-| `macos` | 570 | 4 | `verify-deep.yml` run 47758044937, `Acceptance (macOS) / merged`: 564 skipped |
-| `windows` | 2139 | 2 | `verify-deep.yml` runs 47733605998, 47758044937 and 47802074899, `Acceptance (Windows) / merged`: 2099 skipped plus the nine and the 25 cases below |
+| `macos` | 571 | 4 | `verify-deep.yml` run 48155811313, `Acceptance (macOS) / merged`: 571 skipped |
+| `windows` | 2139 | 2 | `verify-deep.yml` run 48155811313, `Acceptance (Windows) / merged`: 2139 skipped |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -39,3 +39,8 @@ ceilings each rose by five for them.
 
 `test_verify_reports_a_variant_mismatch_as_not_offered` in `test_install_libc.py` takes the same fixture. The same
 four ceilings each rose by one for it.
+
+The `flag-drive-relative` case in `test_exec_layering.py` runs on Windows only, so the `macos` and `macos-release`
+ceilings rose by one more. The head of run 48155811313 is `04bac796`, the first push of the fix branch for issues
+839, 840 and 837. It measured 571 on macOS and 2139 on Windows. The two release ceilings rose by the same seven and
+six and are not measured by that run.

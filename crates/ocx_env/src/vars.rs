@@ -78,8 +78,8 @@ crate::env_vars! {
     ///
     /// A path that does not exist exits 79, a directory with no `ocx.toml` exits 64, an unreadable
     /// one exits 74. A relative value joins onto the working directory with no component
-    /// collapsed, so child processes read the same file from any directory.
-    ///
+    /// collapsed, so child processes read the same file from any directory. On Windows, a
+    /// drive-relative value such as `C:ocx.toml` resolves against that drive's current directory.
     /// Explicit paths follow symlinks; the CWD walk rejects a symlinked `ocx.toml`.
     pub OCX_PROJECT: Path, Public, propagation = UserInput;
     /// Boolean — skip the CWD walk and `OCX_PROJECT`; explicit `--project` paths still load.
