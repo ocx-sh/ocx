@@ -466,7 +466,8 @@ pub(super) fn rounds_need_trust_root(rounds: &[Round]) -> bool {
         .any(|backend| matches!(backend, ocx_trust::PolicyBackend::Keyless(_)))
 }
 
-/// The Sigstore instances the keyless entries of `rounds` name, public first; `selected` alone when none does.
+/// The Sigstore instances the keyless entries of `rounds` name, in lexicographic authority order; `selected` alone
+/// when none does.
 ///
 /// A policy-mode run judges each entry against its own instance's root, one pass per instance.
 pub(super) fn round_instances(rounds: &[Round], selected: &SigstoreAuthority) -> Vec<SigstoreAuthority> {
@@ -574,38 +575,37 @@ pub(super) async fn resolve_trust_root(
     .map_err(|kind| VerifyError::new(identifier.clone(), kind).into())
 }
 
-/// What one pass verifies with: the trust root, the transparency treatment, and, when the full root could not be
-/// had, the key-only rounds that replace the pass's rounds.
+/// What one pass verifies with: the trust root and the transparency treatment.
 pub(super) struct PassTrust {
     pub root: TrustRoot,
     pub transparency: ocx_sign::verify::Transparency,
-    /// Set when keyless signers were dropped for this pass.
-    pub skipped: Option<KeylessSkipped>,
 }
 
-/// A pass that dropped its keyless signers because the Sigstore trust root was unavailable.
-pub(super) struct KeylessSkipped {
-    /// The key-only rounds the pass runs.
+/// The outcome of resolving one instance's trust for a full pass.
+pub(super) enum InstanceTrust {
+    Ready(PassTrust),
+    /// The instance's trust root could not be reached; carries the original error.
+    Unreachable(anyhow::Error),
+}
+
+/// A pass restricted to key signers: the key-only rounds and the local-or-empty trust it runs against.
+pub(super) struct KeyOnlyPass {
     pub rounds: Vec<Round>,
-    /// Why the root was unavailable, for the one stderr warning.
-    pub reason: String,
+    pub trust: PassTrust,
 }
 
-/// The message of the one warning a command prints when any pass skipped its keyless signers; the
+/// The message of the one warning a command prints when it drops its keyless signers; the
 /// `warning:` prefix belongs to `UserInterface::warn`.
 pub(super) fn keyless_skipped_warning(reason: &str) -> String {
     format!("the Sigstore trust root is unavailable ({reason}); keyless signers were not checked")
 }
 
-/// The trust root and transparency treatment for `rounds`: the full root where a keyless candidate needs
-/// one, else whatever is already local with log evidence checked only where that root can check it.
+/// The trust root and transparency treatment of one instance's full pass: the full root where a keyless candidate
+/// needs one, else whatever is already local with log evidence checked only where that root can check it.
 ///
-/// When the full root is unavailable (see [`VerifyErrorKind::is_trust_root_unreachable`]) and every policy still holds a key, the pass
-/// runs on a key-only clone of `rounds` against the local-or-empty root; any other policy shape or error is returned.
-///
-/// Boxed at the call site: inlined, its future widens every command's, and the root `execute` overflows a test
-/// thread's stack in a debug build.
-pub(super) async fn trust_for_rounds(
+/// An unreachable root (see [`VerifyErrorKind::is_trust_root_unreachable`]) is [`InstanceTrust::Unreachable`]
+/// so the caller can try its other instances first; any other error is returned.
+pub(super) async fn instance_trust(
     context: &crate::app::Context,
     identifier: &ocx_oci::PackageRef,
     rounds: &[Round],
@@ -613,45 +613,168 @@ pub(super) async fn trust_for_rounds(
     rekor_cache_key: &str,
     offline: bool,
     trusted_root: Option<&std::path::Path>,
-) -> anyhow::Result<PassTrust> {
+) -> anyhow::Result<InstanceTrust> {
+    // A key-only run needs no Sigstore trust root, so it must not resolve (or fetch) one.
     if !rounds_need_trust_root(rounds) {
         let root =
             resolve_local_trust_root_or_empty(context, identifier, instance, rekor_cache_key, trusted_root).await?;
-        return Ok(PassTrust {
+        return Ok(InstanceTrust::Ready(PassTrust {
             root,
             transparency: ocx_sign::verify::Transparency::VerifyIfRootAvailable,
-            skipped: None,
-        });
+        }));
     }
     match resolve_trust_root(context, identifier, instance, rekor_cache_key, offline, trusted_root).await {
-        Ok(root) => Ok(PassTrust {
+        Ok(root) => Ok(InstanceTrust::Ready(PassTrust {
             root,
             transparency: ocx_sign::verify::Transparency::Verify,
-            skipped: None,
-        }),
+        })),
         Err(error) => {
-            let Some(verify_error) = error
+            let unreachable = error
                 .downcast_ref::<VerifyError>()
-                .filter(|e| e.kind.is_trust_root_unreachable())
-            else {
-                return Err(error);
-            };
-            let reason = verify_error.kind.to_string();
-            let mut stripped = rounds.to_vec();
-            if !ocx_package_manager::tasks::signer_rounds::keep_key_backends(&mut stripped) {
-                return Err(error);
+                .is_some_and(|e| e.kind.is_trust_root_unreachable());
+            if unreachable {
+                Ok(InstanceTrust::Unreachable(error))
+            } else {
+                Err(error)
             }
-            let root =
-                resolve_local_trust_root_or_empty(context, identifier, instance, rekor_cache_key, trusted_root).await?;
-            Ok(PassTrust {
-                root,
-                transparency: ocx_sign::verify::Transparency::VerifyIfRootAvailable,
-                skipped: Some(KeylessSkipped {
-                    rounds: stripped,
-                    reason,
-                }),
-            })
         }
+    }
+}
+
+/// The key-only pass for `instance`, or `None` when a policy holds no key and so has nothing to fall back to.
+///
+/// Runs against the local-or-empty root, so no Sigstore request is made.
+pub(super) async fn key_only_trust(
+    context: &crate::app::Context,
+    identifier: &ocx_oci::PackageRef,
+    rounds: &[Round],
+    instance: &SigstoreAuthority,
+    rekor_cache_key: &str,
+    trusted_root: Option<&std::path::Path>,
+) -> anyhow::Result<Option<KeyOnlyPass>> {
+    let mut key_rounds = rounds.to_vec();
+    if !ocx_package_manager::tasks::signer_rounds::keep_key_backends(&mut key_rounds) {
+        return Ok(None);
+    }
+    let root = resolve_local_trust_root_or_empty(context, identifier, instance, rekor_cache_key, trusted_root).await?;
+    Ok(Some(KeyOnlyPass {
+        rounds: key_rounds,
+        trust: PassTrust {
+            root,
+            transparency: ocx_sign::verify::Transparency::VerifyIfRootAvailable,
+        },
+    }))
+}
+
+/// One command's passes over the Sigstore instances its signer rounds name.
+pub(super) struct InstancePasses<'a> {
+    pub context: &'a crate::app::Context,
+    pub identifier: &'a ocx_oci::PackageRef,
+    pub rounds: &'a [Round],
+    pub selected: &'a SigstoreAuthority,
+    pub rekor_url: &'a Url,
+    pub selected_override: Option<&'a Path>,
+    pub offline: bool,
+    /// Guards the one key-fallback warning a command prints, across every package it scans.
+    pub warned: &'a std::sync::Once,
+}
+
+impl InstancePasses<'_> {
+    /// Runs `pass` once per instance and returns the first success.
+    ///
+    /// Every instance whose trust root is available gets its full pass first. Only when none had a root does the
+    /// command fall back to key signers, with one warning. The error is the fallback's refusal, else the first
+    /// unreachable-root error, else the first refusal.
+    ///
+    /// Callers `Box::pin` this future: inlined, it widens every command's, and the root `execute` overflows a
+    /// test thread's stack in a debug build.
+    pub(super) async fn run<T>(
+        &self,
+        mut pass: impl AsyncFnMut(&[Round], PassTrust, &Url) -> Result<T, PackageError>,
+    ) -> anyhow::Result<T> {
+        let mut first_refusal = None;
+        let mut first_unreachable: Option<anyhow::Error> = None;
+        let mut deferred = Vec::new();
+        let mut any_ready = false;
+        for instance in round_instances(self.rounds, self.selected) {
+            let (rekor, over) = pass_endpoint(
+                self.context,
+                self.identifier,
+                &instance,
+                self.selected,
+                self.rekor_url,
+                self.selected_override,
+            )?;
+            let cache_key = ocx_sign::verify::trust_cache::cache_key_for_rekor(&rekor);
+            let trust = Box::pin(instance_trust(
+                self.context,
+                self.identifier,
+                self.rounds,
+                &instance,
+                &cache_key,
+                self.offline,
+                over,
+            ))
+            .await?;
+            match trust {
+                InstanceTrust::Unreachable(error) => {
+                    first_unreachable.get_or_insert(error);
+                    deferred.push((instance, rekor, over));
+                }
+                InstanceTrust::Ready(trust) => {
+                    any_ready = true;
+                    match pass(self.rounds, trust, &rekor).await {
+                        Ok(done) => return Ok(done),
+                        Err(error) => {
+                            first_refusal.get_or_insert(error);
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut key_refusal = None;
+        if !any_ready && let Some(unreachable) = &first_unreachable {
+            let reason = unreachable
+                .downcast_ref::<VerifyError>()
+                .map_or_else(|| unreachable.to_string(), |e| e.kind.to_string());
+            for (instance, rekor, over) in deferred {
+                let cache_key = ocx_sign::verify::trust_cache::cache_key_for_rekor(&rekor);
+                let Some(key_only) = Box::pin(key_only_trust(
+                    self.context,
+                    self.identifier,
+                    self.rounds,
+                    &instance,
+                    &cache_key,
+                    over,
+                ))
+                .await?
+                else {
+                    break;
+                };
+                // Before the pass, or a key-only pass that refuses reports no skipped keyless signers.
+                self.warned
+                    .call_once(|| self.context.ui().warn(keyless_skipped_warning(&reason)));
+                match pass(&key_only.rounds, key_only.trust, &rekor).await {
+                    Ok(done) => return Ok(done),
+                    Err(error) => {
+                        key_refusal.get_or_insert(error);
+                    }
+                }
+            }
+        }
+
+        // Re-rooted on the bare `VerifyError` (`PackageError` has no `#[source]`), or every refusal exits 1.
+        if let Some(refusal) = key_refusal {
+            return Err(verify_error_into_anyhow(refusal));
+        }
+        if let Some(error) = first_unreachable {
+            return Err(error);
+        }
+        Err(first_refusal.map_or_else(
+            || VerifyError::new(self.identifier.clone(), VerifyErrorKind::TrustRootUnavailable).into(),
+            verify_error_into_anyhow,
+        ))
     }
 }
 

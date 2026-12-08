@@ -190,51 +190,23 @@ impl PackageVerify {
         }
 
         // One pass per instance a keyless entry names; the flag and the variable override the selected one only.
-        let mut verified = None;
-        let mut first_refusal = None;
-        // Once per command, printed when the first pass skips so a later pass that errors still carries it.
-        let mut warned = false;
-        for pass_instance in package_sign_common::round_instances(&rounds, &instance) {
-            let (pass_rekor, pass_override) = package_sign_common::pass_endpoint(
-                &context,
-                &identifier,
-                &pass_instance,
-                &instance,
-                &rekor_url,
-                selected_override.as_deref(),
-            )?;
-            // A key-only run needs no Sigstore trust root, so it must not resolve (or fetch) one.
-            let pass_trust = Box::pin(package_sign_common::trust_for_rounds(
-                &context,
-                &identifier,
-                &rounds,
-                &pass_instance,
-                &ocx_sign::verify::trust_cache::cache_key_for_rekor(&pass_rekor),
-                offline,
-                pass_override,
-            ))
-            .await?;
-            let package_sign_common::PassTrust {
-                root: trust_root,
-                transparency,
-                skipped,
-            } = pass_trust;
-            if let Some(skipped) = &skipped
-                && !std::mem::replace(&mut warned, true)
-            {
-                context
-                    .ui()
-                    .warn(package_sign_common::keyless_skipped_warning(&skipped.reason));
-            }
-            let pass_rounds = skipped
-                .as_ref()
-                .map_or(rounds.as_slice(), |skipped| skipped.rounds.as_slice());
-
+        let warned = std::sync::Once::new();
+        let passes = package_sign_common::InstancePasses {
+            context: &context,
+            identifier: &identifier,
+            rounds: &rounds,
+            selected: &instance,
+            rekor_url: &rekor_url,
+            selected_override: selected_override.as_deref(),
+            offline,
+            warned: &warned,
+        };
+        let verified = Box::pin(passes.run(async |pass_rounds, trust, pass_rekor| {
             let options = VerifyOptions {
                 policies: &[],
                 client,
-                trust_root: &trust_root,
-                rekor_url: &pass_rekor,
+                trust_root: &trust.root,
+                rekor_url: pass_rekor,
                 offline,
                 state: &context.file_structure().state,
                 no_cache: self.no_cache,
@@ -243,30 +215,16 @@ impl PackageVerify {
                 allow_unlogged_signature: self.allow_unlogged_signature,
                 // `signatures[]` reports every signature, so the scan must not stop at the first pass.
                 report_all: true,
-                transparency,
+                transparency: trust.transparency,
             };
             // A signature counts only when it verifies in every round (matched by referrer digest).
-            match context
+            context
                 .manager()
                 .verify_rounds(&identifier, self.platform.as_ref(), pass_rounds, options)
                 .await
-            {
-                Ok(report) => {
-                    verified = Some(report.signatures);
-                    break;
-                }
-                Err(error) => {
-                    first_refusal.get_or_insert(error);
-                }
-            }
-        }
-        let verified = match (verified, first_refusal) {
-            (Some(signatures), _) => signatures,
-            (None, Some(error)) => return Err(package_sign_common::verify_error_into_anyhow(error)),
-            (None, None) => {
-                return Err(VerifyError::new(identifier.clone(), VerifyErrorKind::TrustRootUnavailable).into());
-            }
-        };
+                .map(|report| report.signatures)
+        }))
+        .await?;
 
         // `VerifyPipeline::run` puts the passing verdict first.
         let mut signatures = verified.iter().map(Self::signature_entry);

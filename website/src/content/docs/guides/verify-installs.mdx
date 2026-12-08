@@ -132,7 +132,7 @@ A keyless signature needs the Sigstore trust root. When the root cannot be had b
 warning: the Sigstore trust root is unavailable (<reason>); keyless signers were not checked
 ```
 
-Stdout and the report are unchanged. A keyless-only policy has no key signer to fall back to, so it fails with exit 75 (`trust_root_fetch_failed`) or 81 (`offline_mode`) as before. A trust-root configuration fault, such as a private instance with no root (exit 78), never falls back.
+Stdout and the report are unchanged. With several Sigstore instances, each instance whose root is available is checked first, and the fallback applies only when none is. A keyless-only policy has no key signer to fall back to, so it fails with exit 75 (`trust_root_fetch_failed`) or 81 (`offline_mode`) as before. A trust-root configuration fault, such as a private instance with no root (exit 78), never falls back.
 
 An index catalog check that verified also seeds that cache. It writes only after the signature verified, only for the public root fetched over TUF, and only when that root pins one transparency-log key. It never writes offline.
 
