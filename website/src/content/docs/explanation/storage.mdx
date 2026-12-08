@@ -196,6 +196,8 @@ Layers enable a different kind of dedup than whole packages. A package directory
 
 Each package's `content/` is then assembled by hardlinking files from one or more layer directories. The package looks complete even though no bytes were copied.
 
+A symlink inside a layer is recreated as a symlink on Linux and macOS. On Windows it installs as a hard link to the file it points at, and a directory symlink installs as a directory of hard links. A link may point into another layer of the same package. A link that points outside the package is refused on every platform.
+
 :::note[Similar to Docker image layers and pnpm's content-addressable store]
 [Docker image layers][docker-layers] are the same concept at the registry level. An image is a stack of layers, each addressed by digest and downloaded only when missing from the local cache. OCX applies this to binary packages instead of containers. [pnpm][pnpm] uses a comparable trick on the install side. It stores every package version once in a content-addressed store and hardlinks them into individual `node_modules/` trees.
 :::

@@ -18,6 +18,11 @@ impl LayerDir {
     pub fn digest_file(&self) -> PathBuf {
         self.dir.join(super::cas_path::DIGEST_FILENAME)
     }
+
+    /// The sidecar of recorded links, beside `content/`; absent unless extraction recorded one.
+    pub fn symlinks_file(&self) -> PathBuf {
+        self.dir.join(ocx_util::archive::SYMLINKS_FILENAME)
+    }
 }
 
 /// Extracted layers at `{root}/{registry_slug}/{cas_shard_path}/`.
@@ -147,6 +152,10 @@ mod tests {
         };
         assert_eq!(layer.content(), PathBuf::from("/layers/reg/sha256/43/rest/content"));
         assert_eq!(layer.digest_file(), PathBuf::from("/layers/reg/sha256/43/rest/digest"));
+        assert_eq!(
+            layer.symlinks_file(),
+            PathBuf::from("/layers/reg/sha256/43/rest/symlinks.json")
+        );
     }
 
     // ---- list_all ---------------------------------------------------------
@@ -204,6 +213,27 @@ mod tests {
         let store = LayerStore::new(dir.path());
         let layers = store.list_all().await.unwrap();
         assert_eq!(layers.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn list_all_ignores_symlinks_sidecar() {
+        let dir = tempfile::tempdir().unwrap();
+        let with_sidecar = dir.path().join("example.com/sha256/43/567c07f1a6b07b5e8dc052108c9d4c");
+        std::fs::create_dir_all(with_sidecar.join("content")).unwrap();
+        std::fs::write(with_sidecar.join("symlinks.json"), br#"{"version":1,"links":[]}"#).unwrap();
+        let without_sidecar = dir.path().join("example.com/sha256/ab/cdef0123456789abcdef0123456789");
+        std::fs::create_dir_all(without_sidecar.join("content")).unwrap();
+
+        let store = LayerStore::new(dir.path());
+        let mut layers: Vec<PathBuf> = store
+            .list_all()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|layer| layer.dir)
+            .collect();
+        layers.sort();
+        assert_eq!(layers, [with_sidecar, without_sidecar]);
     }
 
     #[tokio::test]

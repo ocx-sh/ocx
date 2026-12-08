@@ -10,11 +10,13 @@ use crate::{compression, fs::path::validate_symlinks_in_dir};
 mod backend;
 mod error;
 mod extract_options;
+mod symlink_record;
 mod tar;
 mod zip;
 
 pub use error::{Error, Result};
 pub use extract_options::ExtractOptions;
+pub use symlink_record::{RecordedLink, SYMLINKS_FILENAME, read as read_recorded_links, validate_recorded_path};
 
 pub struct Archive {
     inner: Box<dyn backend::Backend>,
@@ -208,7 +210,13 @@ impl Archive {
 
         if is_zip(&archive) {
             return tokio::task::spawn_blocking(move || {
-                zip::extract(&archive, &output, options.strip_components, decompressed_cap)
+                zip::extract(
+                    &archive,
+                    &output,
+                    options.strip_components,
+                    decompressed_cap,
+                    options.symlinks_to.as_deref(),
+                )
             })
             .await
             .map_err(error::Error::internal)?;
@@ -236,7 +244,12 @@ impl Archive {
             use std::io::Read as _;
             // `limit() == 0` after `take(cap + 1)` is the bomb signal, reported ahead of the truncation error it causes.
             let capped = reader.take(decompressed_cap.saturating_add(1));
-            let (result, capped) = tar::extract_returning_reader(capped, &output, options.strip_components);
+            let (result, capped) = tar::extract_returning_reader(
+                capped,
+                &output,
+                options.strip_components,
+                options.symlinks_to.as_deref(),
+            );
             if capped.limit() == 0 {
                 return Err(error::Error::ExtractionCapExceeded { cap: decompressed_cap });
             }
@@ -274,8 +287,15 @@ impl Archive {
 /// Extracts a tar from a sync reader into `output`, returning the reader (partially consumed on error).
 ///
 /// The caller owns the `spawn_blocking` boundary, which [`Archive::extract_with_options`] cannot nest in.
-pub fn extract_tar_from_reader<R: std::io::Read>(reader: R, output: &Path, strip_components: usize) -> (Result<()>, R) {
-    tar::extract_returning_reader(reader, output, strip_components)
+///
+/// `symlinks_to` is where link entries are recorded instead of created, see [`ExtractOptions::symlinks_to`].
+pub fn extract_tar_from_reader<R: std::io::Read>(
+    reader: R,
+    output: &Path,
+    strip_components: usize,
+    symlinks_to: Option<&Path>,
+) -> (Result<()>, R) {
+    tar::extract_returning_reader(reader, output, strip_components, symlinks_to)
 }
 
 #[cfg(test)]
@@ -295,6 +315,7 @@ mod tests {
             Some(ExtractOptions {
                 algorithm: None,
                 strip_components: 2,
+                symlinks_to: None,
             }),
         )
         .await
@@ -377,6 +398,7 @@ mod tests {
             Some(ExtractOptions {
                 algorithm: None,
                 strip_components: 1,
+                symlinks_to: None,
             }),
         )
         .await

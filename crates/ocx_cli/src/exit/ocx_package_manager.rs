@@ -92,6 +92,33 @@ mod tests {
 
     // ── moved from ocx_package_manager::tasks::install with the impl ──
 
+    /// An install that refuses a recorded layer link (`LinkUnresolved`) rides inside `AssembleError::File`, so it
+    /// maps to `InternalFile` and exits 74; only an escape is a data error.
+    ///
+    /// Reds on: the variant gaining its own `Classify` arm or being wrapped as `Archive`.
+    #[test]
+    fn an_unresolved_recorded_link_flattens_to_internal_file_and_exits_74() {
+        use ocx_store::file_structure::{AssembleError, AssemblyError};
+
+        let refusal = AssembleError::File(ocx_util::error::FileError::new(
+            "gone",
+            std::io::Error::other(AssemblyError::LinkUnresolved {
+                link: PathBuf::from("gone"),
+                reason: "it does not resolve to anything".to_string(),
+            }),
+        ));
+        let error = PackageManagerError::from(refusal);
+        assert!(
+            matches!(error, PackageManagerError::InternalFile(_, _)),
+            "got {error:?}"
+        );
+        let boxed = anyhow::Error::from(PackageManagerError::InstallFailed(vec![PackageError::new(
+            ocx_oci::PackageRef::new_registry("cmake", "example.com").clone_with_tag("1.1.0"),
+            PackageErrorKind::Internal(error),
+        )]));
+        assert_eq!(crate::exit::classify_library_error(boxed.as_ref()), ExitCode::IoError);
+    }
+
     // ── moved from ocx_package_manager::tasks::patch_discovery with the impl ──
 
     // ── moved from ocx_package_manager::tasks::sbom with the impl ──

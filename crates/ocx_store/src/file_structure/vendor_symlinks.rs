@@ -13,7 +13,7 @@ use std::path::{Component, Path, PathBuf};
 use ocx_util::error::FileError;
 
 use super::vendor_layout::VendoredSymlink;
-use crate::hardlink;
+use crate::hardlink::LinkMode;
 
 /// Link hops one resolution may take, the bound of a symlink loop.
 const MAX_HOPS: usize = 40;
@@ -74,7 +74,7 @@ pub fn apply_symlink_mode(
             .to_str()
             .ok_or_else(|| refused(&path, "the link text is not UTF-8"))?
             .replace('\\', "/");
-        resolve_inside(&root, link).map_err(|reason| refused(&path, reason.into_text(link)))?;
+        resolve_inside(&root, link, disk_probe).map_err(|reason| refused(&path, reason.into_text(link)))?;
         rows.push(VendoredSymlink { path, target });
     }
 
@@ -143,7 +143,7 @@ fn scan_tree(dir: &Path, scan: &mut Scan) -> Result<(), FileError> {
 }
 
 /// Why a resolution failed.
-enum Unresolved {
+pub(super) enum Unresolved {
     Dangles,
     Escapes,
     Loops,
@@ -151,7 +151,7 @@ enum Unresolved {
 }
 
 impl Unresolved {
-    fn into_text(self, link: &Path) -> String {
+    pub(super) fn into_text(self, link: &Path) -> String {
         match self {
             Self::Dangles => "it does not resolve to anything".to_string(),
             Self::Escapes => "it resolves outside the package's content directory".to_string(),
@@ -173,9 +173,43 @@ impl From<Unresolved> for VendorLinkError {
     }
 }
 
-/// Resolves `path` (physical, below `root`) one component at a time, following every link, and returns the
-/// physical path it ends on. No step may leave `root`.
-fn resolve_inside(root: &Path, path: &Path) -> Result<PathBuf, Unresolved> {
+/// What a path holds, as a link lookup reports it.
+pub(super) enum Probe {
+    Missing,
+    Plain,
+    /// A link, with its raw text.
+    Link(PathBuf),
+}
+
+/// The link lookup of the disk: `symlink_metadata`, then `read_link` for a link.
+pub(super) fn disk_probe(path: &Path) -> Result<Probe, FileError> {
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(Probe::Missing);
+        }
+        Err(e) => return Err(FileError::new(path, e)),
+    };
+    if meta.file_type().is_symlink() {
+        let text = std::fs::read_link(path).map_err(|e| FileError::new(path, e))?;
+        Ok(Probe::Link(text))
+    } else {
+        Ok(Probe::Plain)
+    }
+}
+
+/// Resolves `path` (physical, below `root`) one component at a time, following every link `probe` reports, and
+/// returns the physical path it ends on. No step may leave `root`.
+pub(super) fn resolve_inside(
+    root: &Path,
+    path: &Path,
+    probe: impl Fn(&Path) -> Result<Probe, FileError>,
+) -> Result<PathBuf, Unresolved> {
     let relative = path.strip_prefix(root).map_err(|_| Unresolved::Escapes)?;
     let mut current = root.to_path_buf();
     let mut hops = 0usize;
@@ -192,38 +226,26 @@ fn resolve_inside(root: &Path, path: &Path) -> Result<PathBuf, Unresolved> {
             }
             Step::Name(name) => {
                 let candidate = current.join(&name);
-                let meta = match std::fs::symlink_metadata(&candidate) {
-                    Ok(meta) => meta,
-                    Err(e)
-                        if matches!(
-                            e.kind(),
-                            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-                        ) =>
-                    {
-                        return Err(Unresolved::Dangles);
+                match probe(&candidate).map_err(Unresolved::Io)? {
+                    Probe::Missing => return Err(Unresolved::Dangles),
+                    Probe::Link(text) => {
+                        hops += 1;
+                        if hops > MAX_HOPS {
+                            return Err(Unresolved::Loops);
+                        }
+                        let steps = if text.is_absolute() {
+                            // An absolute link is allowed only when it names a place inside `root` already.
+                            let inside = text.strip_prefix(root).map_err(|_| Unresolved::Escapes)?;
+                            current = root.to_path_buf();
+                            inside.components().map(Step::from_component).collect::<Vec<_>>()
+                        } else {
+                            text.components().map(Step::from_component).collect::<Vec<_>>()
+                        };
+                        for step in steps.into_iter().rev() {
+                            pending.push_front(step);
+                        }
                     }
-                    Err(e) => return Err(Unresolved::Io(FileError::new(&candidate, e))),
-                };
-                if meta.file_type().is_symlink() {
-                    hops += 1;
-                    if hops > MAX_HOPS {
-                        return Err(Unresolved::Loops);
-                    }
-                    let text =
-                        std::fs::read_link(&candidate).map_err(|e| Unresolved::Io(FileError::new(&candidate, e)))?;
-                    let steps = if text.is_absolute() {
-                        // An absolute link is allowed only when it names a place inside `root` already.
-                        let inside = text.strip_prefix(root).map_err(|_| Unresolved::Escapes)?;
-                        current = root.to_path_buf();
-                        inside.components().map(Step::from_component).collect::<Vec<_>>()
-                    } else {
-                        text.components().map(Step::from_component).collect::<Vec<_>>()
-                    };
-                    for step in steps.into_iter().rev() {
-                        pending.push_front(step);
-                    }
-                } else {
-                    current = candidate;
+                    Probe::Plain => current = candidate,
                 }
             }
             Step::Refused => return Err(Unresolved::Escapes),
@@ -253,20 +275,20 @@ impl Step {
 }
 
 /// How many times the package content's own entry count and byte total the copies of its links may reach.
-const COPY_LIMIT_FACTOR: usize = 8;
+pub(super) const COPY_LIMIT_FACTOR: usize = 8;
 
 const COPY_LIMIT_TEXT: &str =
     "the copies of the package's links exceed 8 times the package's own size; use --symlink-mode keep or skip";
 
 /// The entries and bytes still available to every link copy of one package, starting at 8 times its own totals.
-struct Budget {
-    entries: usize,
-    bytes: u64,
+pub(super) struct Budget {
+    pub(super) entries: usize,
+    pub(super) bytes: u64,
 }
 
 /// Replaces the link at `link` with what it resolves to, spending from `budget`.
 fn copy_link(root: &Path, link: &Path, row_path: &str, budget: &mut Budget) -> Result<(), VendorLinkError> {
-    let resolved = resolve_inside(root, link).map_err(|e| refused(row_path, e.into_text(link)))?;
+    let resolved = resolve_inside(root, link, disk_probe).map_err(|e| refused(row_path, e.into_text(link)))?;
     // A directory link to one of its own ancestors would contain its own copy.
     if link.starts_with(&resolved) {
         return Err(refused(row_path, "it points at a directory that contains it"));
@@ -275,30 +297,36 @@ fn copy_link(root: &Path, link: &Path, row_path: &str, budget: &mut Budget) -> R
     let mut copy = Copy {
         root,
         row_path,
+        link_mode: LinkMode::Copy,
+        limit_text: COPY_LIMIT_TEXT,
         stack: BTreeSet::new(),
         left: budget,
     };
     copy.node(&resolved, link)
 }
 
-struct Copy<'a> {
-    root: &'a Path,
-    row_path: &'a str,
+/// A tree copy that places each file through `link_mode`.
+pub(super) struct Copy<'a> {
+    pub(super) root: &'a Path,
+    pub(super) row_path: &'a str,
+    pub(super) link_mode: LinkMode,
+    /// The refusal text for a copy that outgrows its budget; it names a remedy only the caller knows.
+    pub(super) limit_text: &'a str,
     /// The directories being copied, outermost first; meeting one again is a cycle.
-    stack: BTreeSet<PathBuf>,
-    left: &'a mut Budget,
+    pub(super) stack: BTreeSet<PathBuf>,
+    pub(super) left: &'a mut Budget,
 }
 
 impl Copy<'_> {
-    fn node(&mut self, source: &Path, dest: &Path) -> Result<(), VendorLinkError> {
+    pub(super) fn node(&mut self, source: &Path, dest: &Path) -> Result<(), VendorLinkError> {
         let meta = std::fs::symlink_metadata(source).map_err(|e| FileError::new(source, e))?;
         if self.left.entries == 0 {
-            return Err(refused(self.row_path, COPY_LIMIT_TEXT));
+            return Err(refused(self.row_path, self.limit_text));
         }
         self.left.entries -= 1;
         if meta.file_type().is_symlink() {
-            let resolved =
-                resolve_inside(self.root, source).map_err(|e| refused(self.row_path, e.into_text(source)))?;
+            let resolved = resolve_inside(self.root, source, disk_probe)
+                .map_err(|e| refused(self.row_path, e.into_text(source)))?;
             return self.node(&resolved, dest);
         }
         if meta.is_dir() {
@@ -318,11 +346,86 @@ impl Copy<'_> {
             return Ok(());
         }
         if meta.len() > self.left.bytes {
-            return Err(refused(self.row_path, COPY_LIMIT_TEXT));
+            return Err(refused(self.row_path, self.limit_text));
         }
         self.left.bytes -= meta.len();
-        hardlink::copy_private(source, dest)?;
+        // The tree's bytes were charged to the budget above.
+        self.link_mode.place_or_copy(source, dest, |_| true)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod resolver_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    /// A link lookup over an in-memory map: `Some(text)` is a link, `None` a plain node, absent is missing.
+    fn virtual_probe(nodes: &BTreeMap<PathBuf, Option<&'static str>>) -> impl Fn(&Path) -> Result<Probe, FileError> {
+        move |path| {
+            Ok(match nodes.get(path) {
+                None => Probe::Missing,
+                Some(None) => Probe::Plain,
+                Some(Some(text)) => Probe::Link(PathBuf::from(text)),
+            })
+        }
+    }
+
+    fn nodes(entries: &[(&'static str, Option<&'static str>)]) -> BTreeMap<PathBuf, Option<&'static str>> {
+        entries
+            .iter()
+            .map(|(path, text)| (PathBuf::from(path), *text))
+            .collect()
+    }
+
+    fn resolve(entries: &[(&'static str, Option<&'static str>)], path: &str) -> Result<PathBuf, Unresolved> {
+        resolve_inside(Path::new("pkg"), Path::new(path), virtual_probe(&nodes(entries)))
+    }
+
+    #[test]
+    fn a_virtual_link_chain_resolves_to_its_plain_end() {
+        let entries = [
+            ("pkg/a", Some("b")),
+            ("pkg/b", Some("sub/c")),
+            ("pkg/sub", None),
+            ("pkg/sub/c", None),
+        ];
+        match resolve(&entries, "pkg/a") {
+            Ok(end) => assert_eq!(end, Path::new("pkg").join("sub").join("c")),
+            Err(_) => panic!("a chain of virtual links must resolve"),
+        }
+    }
+
+    #[test]
+    fn a_virtual_link_to_nothing_dangles() {
+        assert!(matches!(
+            resolve(&[("pkg/a", Some("missing"))], "pkg/a"),
+            Err(Unresolved::Dangles)
+        ));
+    }
+
+    #[test]
+    fn a_virtual_link_above_the_root_escapes() {
+        assert!(matches!(
+            resolve(&[("pkg/up", Some("../x"))], "pkg/up"),
+            Err(Unresolved::Escapes)
+        ));
+    }
+
+    #[test]
+    fn a_virtual_link_to_itself_loops() {
+        assert!(matches!(
+            resolve(&[("pkg/l", Some("l"))], "pkg/l"),
+            Err(Unresolved::Loops)
+        ));
+    }
+
+    #[test]
+    fn an_absolute_virtual_link_outside_the_root_escapes() {
+        assert!(matches!(
+            resolve(&[("pkg/abs", Some("/etc/passwd"))], "pkg/abs"),
+            Err(Unresolved::Escapes)
+        ));
     }
 }
 

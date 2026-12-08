@@ -30,6 +30,44 @@ impl LinkMode {
             Self::Copy => copy_private(source.as_ref(), dest.as_ref()),
         }
     }
+
+    /// [`Self::place_in_existing_parent`] where a failed hard link falls back to a private copy.
+    ///
+    /// Any hard-link failure falls back (a filesystem without links, NTFS' 1023-link ceiling): the copy is
+    /// always valid, and its own error is the one that surfaces. `admit_copy` gets the source length and answers
+    /// whether a copy of that size may be written, so a caller can charge a size budget before any bytes exist;
+    /// it never runs for a hard link, and `false` yields [`Placed::Declined`] with nothing written.
+    pub(crate) fn place_or_copy(
+        self,
+        source: impl AsRef<std::path::Path>,
+        dest: impl AsRef<std::path::Path>,
+        admit_copy: impl FnOnce(u64) -> bool,
+    ) -> Result<Placed> {
+        let (source, dest) = (source.as_ref(), dest.as_ref());
+        if self == Self::Hardlink {
+            match create_in_existing_parent(source, dest) {
+                Ok(()) => return Ok(Placed::Linked),
+                Err(error) => log::debug!("hard link failed, copying instead: {error}"),
+            }
+        }
+        let length = std::fs::metadata(source)
+            .map_err(|error| FileError::new(source, error))?
+            .len();
+        if !admit_copy(length) {
+            return Ok(Placed::Declined);
+        }
+        copy_private(source, dest)?;
+        Ok(Placed::Copied)
+    }
+}
+
+/// How [`LinkMode::place_or_copy`] placed a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Placed {
+    Linked,
+    Copied,
+    /// The hard link failed and `admit_copy` refused the copy.
+    Declined,
 }
 
 /// Writes `dest` as new bytes with the source mtime and a masked mode.
@@ -179,6 +217,66 @@ mod tests {
         let err = LinkMode::Copy.place_in_existing_parent(&source, &dest).unwrap_err();
         assert_eq!(err.cause.kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read(&victim).unwrap(), b"untouched");
+    }
+
+    // ── LinkMode::place_or_copy ──────────────────────────────────────────────
+
+    #[test]
+    fn place_or_copy_hard_links_when_it_can() {
+        let (_dir, root) = setup();
+        let source = make_file(&root, "source", b"payload");
+        let dest = root.join("dest");
+        let placed = LinkMode::Hardlink
+            .place_or_copy(&source, &dest, |_| panic!("a hard link spends no budget"))
+            .unwrap();
+        assert_eq!(placed, Placed::Linked);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(
+                std::fs::metadata(&dest).unwrap().ino(),
+                std::fs::metadata(&source).unwrap().ino()
+            );
+        }
+        assert_eq!(std::fs::read(&dest).unwrap(), b"payload");
+    }
+
+    /// A source on another volume cannot be hard linked; the copy still lands, and `admit_copy` can refuse it.
+    ///
+    /// Returns early, and counts as a pass, where `/dev/shm` is missing or shares the temp directory's device.
+    #[cfg(unix)]
+    #[test]
+    fn place_or_copy_copies_across_volumes() {
+        use std::os::unix::fs::MetadataExt;
+        let (_dir, root) = setup();
+        let Ok(other) = tempfile::tempdir_in("/dev/shm") else {
+            eprintln!("skipping: no /dev/shm");
+            return;
+        };
+        if std::fs::metadata(other.path()).unwrap().dev() == std::fs::metadata(&root).unwrap().dev() {
+            eprintln!("skipping: /dev/shm shares the temp directory's device");
+            return;
+        }
+        let source = other.path().join("source");
+        std::fs::write(&source, b"payload").unwrap();
+        let dest = root.join("dest");
+        assert!(create_in_existing_parent(&source, &dest).is_err(), "the volumes differ");
+        let refused = LinkMode::Hardlink.place_or_copy(&source, &dest, |_| false).unwrap();
+        assert_eq!(refused, Placed::Declined);
+        assert!(!dest.exists(), "a refused copy writes nothing");
+        let mut charged = 0;
+        let placed = LinkMode::Hardlink
+            .place_or_copy(&source, &dest, |length| {
+                charged = length;
+                true
+            })
+            .unwrap();
+        assert_eq!((placed, charged), (Placed::Copied, 7));
+        assert_eq!(std::fs::read(&dest).unwrap(), b"payload");
+        assert_ne!(
+            std::fs::metadata(&dest).unwrap().ino(),
+            std::fs::metadata(&source).unwrap().ino()
+        );
     }
 
     // ── create: happy path ───────────────────────────────────────────────────

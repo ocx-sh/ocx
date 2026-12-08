@@ -426,6 +426,8 @@ async fn extract_archive_to_temp(
     let extract_options = archive::ExtractOptions {
         strip_components: 0,
         algorithm: None,
+        // Windows records links beside `content/` for the assemble step, instead of creating junctions.
+        symlinks_to: cfg!(windows).then(|| temp_extract.join(archive::SYMLINKS_FILENAME)),
     };
     archive::Archive::extract_with_options(src, &content_in_temp, Some(extract_options))
         .await

@@ -11,6 +11,7 @@ use crate::compression;
 
 use super::backend::Backend;
 use super::error::{Error, Result};
+use super::symlink_record::Recorder;
 
 use super::LOG_INTERVAL;
 
@@ -226,7 +227,13 @@ fn file_options_with_permissions(options: SimpleFileOptions, _file: &Path) -> Si
 /// Per-entry charge against the decompression cap: a tar header's size, so both backends share one ceiling.
 const ENTRY_FLOOR_BYTES: u64 = 512;
 
-pub(super) fn extract(archive: &Path, output: &Path, strip_components: usize, decompressed_cap: u64) -> Result<()> {
+pub(super) fn extract(
+    archive: &Path,
+    output: &Path,
+    strip_components: usize,
+    decompressed_cap: u64,
+    symlinks_to: Option<&Path>,
+) -> Result<()> {
     use std::io::Read as _;
 
     let file = std::fs::File::open(archive).map_err(|e| Error::Io {
@@ -243,6 +250,10 @@ pub(super) fn extract(archive: &Path, output: &Path, strip_components: usize, de
         path: output.to_path_buf(),
         source: e,
     })?;
+
+    let mut recorder = symlinks_to
+        .map(|sidecar| Recorder::start(&canonical_root, sidecar))
+        .transpose()?;
 
     let mut count = 0u64;
     let mut total_written: u64 = 0;
@@ -271,6 +282,11 @@ pub(super) fn extract(archive: &Path, output: &Path, strip_components: usize, de
         // A `.` entry is the root itself: skip it, its parent is legitimately outside.
         if out == canonical_root {
             continue;
+        }
+
+        // Before any directory is created below a recorded link.
+        if let Some(recorder) = &recorder {
+            recorder.guard(&out)?;
         }
 
         // Before creating anything (CWE-22): a planted symlink ancestor redirects `create_dir_all` and the write outside.
@@ -305,7 +321,10 @@ pub(super) fn extract(archive: &Path, output: &Path, strip_components: usize, de
                 return Err(Error::ExtractionCapExceeded { cap: decompressed_cap });
             }
             crate::fs::symlink::validate_target(&canonical_root, &dst, Path::new(&target))?;
-            crate::fs::symlink::create(Path::new(&target), &dst)?;
+            match recorder.as_mut() {
+                Some(recorder) => recorder.record(&dst, Path::new(&target))?,
+                None => crate::fs::symlink::create(Path::new(&target), &dst)?,
+            }
         } else {
             // `create_new` never follows a planted symlink at `dst`; an occupant is replaced, never written through.
             let mut outfile = match std::fs::OpenOptions::new().write(true).create_new(true).open(&dst) {
@@ -365,6 +384,10 @@ pub(super) fn extract(archive: &Path, output: &Path, strip_components: usize, de
         }
     }
     tracing::debug!("Extracted {count} entries total");
+
+    if let Some(recorder) = recorder {
+        recorder.finish()?;
+    }
 
     // Every hop exists now: re-judge each link against the finished tree.
     crate::archive::sweep_symlinks(&canonical_root)?;
@@ -449,7 +472,7 @@ mod tests {
         let archive = zip_with_modes(dir.path(), &[("wide.sh", 0o777), ("sticky.txt", 0o666)]);
         let output = dir.path().join("out");
 
-        extract(&archive, &output, 0, TEST_CAP).unwrap();
+        extract(&archive, &output, 0, TEST_CAP, None).unwrap();
 
         assert_eq!(extracted_mode(&output, "wide.sh"), 0o755);
         assert_eq!(extracted_mode(&output, "sticky.txt"), 0o644);
@@ -468,7 +491,7 @@ mod tests {
             let archive = zip_with_external_mode(dir.path(), "tool", full);
             let output = dir.path().join("out");
 
-            extract(&archive, &output, 0, TEST_CAP).unwrap();
+            extract(&archive, &output, 0, TEST_CAP, None).unwrap();
 
             assert_eq!(
                 extracted_full_mode(&output, "tool"),
@@ -490,7 +513,7 @@ mod tests {
         );
         let output = dir.path().join("out");
 
-        extract(&archive, &output, 0, TEST_CAP).unwrap();
+        extract(&archive, &output, 0, TEST_CAP, None).unwrap();
 
         assert_eq!(extracted_mode(&output, "tool"), 0o755);
         assert_eq!(extracted_mode(&output, "data.txt"), 0o644);
@@ -520,7 +543,7 @@ mod tests {
         let archive = zip_with_raw_name(dir.path(), "../evil");
         let output = dir.path().join("out");
 
-        let error = extract(&archive, &output, 0, TEST_CAP).unwrap_err();
+        let error = extract(&archive, &output, 0, TEST_CAP, None).unwrap_err();
 
         assert!(
             matches!(error, Error::EntryEscape(_)),
@@ -541,7 +564,7 @@ mod tests {
         let archive = zip_with_modes(dir.path(), &[("top.txt", 0o644), ("nested/deep/file.txt", 0o644)]);
         let output = dir.path().join("out");
 
-        extract(&archive, &output, 1, TEST_CAP).unwrap();
+        extract(&archive, &output, 1, TEST_CAP, None).unwrap();
 
         assert!(!output.join("top.txt").exists(), "the depth-1 entry should be dropped");
         assert!(
@@ -574,7 +597,7 @@ mod tests {
 
         // Zero bytes will ever be written, so a cap on bytes alone passes this.
         let too_small = ENTRY_FLOOR_BYTES * (entries - 1);
-        let error = extract(&archive, &dir.path().join("refused"), 0, too_small).unwrap_err();
+        let error = extract(&archive, &dir.path().join("refused"), 0, too_small, None).unwrap_err();
         assert!(
             matches!(
                 error,
@@ -585,7 +608,7 @@ mod tests {
 
         let enough = ENTRY_FLOOR_BYTES * entries;
         let accepted = dir.path().join("accepted");
-        extract(&archive, &accepted, 0, enough).unwrap();
+        extract(&archive, &accepted, 0, enough, None).unwrap();
         assert_eq!(std::fs::read_dir(&accepted).unwrap().count() as u64, entries);
     }
 
@@ -604,7 +627,7 @@ mod tests {
         let archive = dir.path().join("big.zip");
         let output = dir.path().join("out");
 
-        let error = extract(&archive, &output, 0, 16).unwrap_err();
+        let error = extract(&archive, &output, 0, 16, None).unwrap_err();
 
         assert!(
             matches!(error, Error::ExtractionCapExceeded { cap: 16 }),
@@ -647,7 +670,7 @@ mod tests {
         }
         let output = dir.path().join("out");
 
-        let result = extract(&archive, &output, 0, TEST_CAP);
+        let result = extract(&archive, &output, 0, TEST_CAP, None);
 
         assert_eq!(
             std::fs::read(&outside).unwrap(),
@@ -686,7 +709,7 @@ mod tests {
         }
         let output = dir.path().join("out");
 
-        let result = extract(&archive, &output, 0, TEST_CAP);
+        let result = extract(&archive, &output, 0, TEST_CAP, None);
 
         assert!(
             !captured.join("pwned").exists(),
@@ -720,7 +743,7 @@ mod tests {
         }
         let output = dir.path().join("out");
 
-        let error = extract(&archive, &output, 0, 16).unwrap_err();
+        let error = extract(&archive, &output, 0, 16, None).unwrap_err();
 
         assert!(
             matches!(error, Error::ExtractionCapExceeded { cap: 16 }),
@@ -753,7 +776,7 @@ mod tests {
         }
         let output = dir.path().join("out");
 
-        let result = extract(&archive, &output, 0, TEST_CAP);
+        let result = extract(&archive, &output, 0, TEST_CAP, None);
         assert!(
             result.is_err(),
             "the target-traversal chain must be refused: {result:?}"
@@ -785,7 +808,7 @@ mod tests {
         }
         let output = dir.path().join("out");
 
-        let result = extract(&archive, &output, 0, TEST_CAP);
+        let result = extract(&archive, &output, 0, TEST_CAP, None);
         assert!(
             result.is_err(),
             "the escaping symlink target must be refused: {result:?}"
@@ -819,7 +842,7 @@ mod tests {
         }
         let output = dir.path().join("out");
 
-        let result = extract(&archive, &output, 0, TEST_CAP);
+        let result = extract(&archive, &output, 0, TEST_CAP, None);
         assert!(
             result.is_err(),
             "a link that escapes once a later hop lands must be refused: {result:?}"
@@ -849,7 +872,7 @@ mod tests {
         }
         let output = dir.path().join("out");
 
-        let result = extract(&archive, &output, 0, TEST_CAP);
+        let result = extract(&archive, &output, 0, TEST_CAP, None);
         assert!(result.is_err(), "the three-link ladder must be refused: {result:?}");
         assert!(
             std::fs::read(output.join("ROOTED")).is_err(),
@@ -894,7 +917,7 @@ mod tests {
         }
         let output = dir.path().join("out");
 
-        extract(&archive, &output, 0, TEST_CAP).expect("an in-root directory link must extract");
+        extract(&archive, &output, 0, TEST_CAP, None).expect("an in-root directory link must extract");
         assert!(
             crate::fs::symlink::is_link(&output.join("link")),
             "the link must land as a junction"
@@ -928,7 +951,7 @@ mod tests {
         }
         let output = dir.path().join("out");
 
-        let _ = extract(&archive, &output, 0, TEST_CAP);
+        let _ = extract(&archive, &output, 0, TEST_CAP, None);
         let canonical_root = dunce::canonicalize(&output).unwrap();
         for name in ["e1", "a"] {
             if let Ok(resolved) = dunce::canonicalize(output.join(name)) {
@@ -977,7 +1000,7 @@ mod tests {
         let output = dir.path().join("out");
 
         let previous = unsafe { libc::umask(0) };
-        let result = extract(&archive, &output, 0, TEST_CAP);
+        let result = extract(&archive, &output, 0, TEST_CAP, None);
         let modes: Vec<(std::path::PathBuf, u32)> = ["pkg", "pkg/sub", "pkg/sub/deep", "pkg/explicit"]
             .iter()
             .map(|rel| {
@@ -999,5 +1022,56 @@ mod tests {
                 d.display()
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod record_tests {
+    use super::*;
+
+    const TEST_CAP: u64 = 1 << 30;
+
+    fn zip_with_links(path: &Path, links: &[(&str, &str)], files: &[&str]) {
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for name in files {
+            writer
+                .start_file(*name, SimpleFileOptions::default().unix_permissions(0o644))
+                .unwrap();
+            writer.write_all(b"body").unwrap();
+        }
+        for (name, target) in links {
+            writer
+                .add_symlink(*name, *target, SimpleFileOptions::default().unix_permissions(0o777))
+                .unwrap();
+        }
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn recording_writes_the_sidecar_and_creates_no_link() {
+        let scratch = tempfile::tempdir().unwrap();
+        let archive = scratch.path().join("l.zip");
+        zip_with_links(&archive, &[("link", "d")], &["d/f.txt"]);
+        let sidecar = scratch.path().join(crate::archive::SYMLINKS_FILENAME);
+
+        extract(&archive, &scratch.path().join("content"), 0, TEST_CAP, Some(&sidecar)).unwrap();
+
+        assert!(std::fs::symlink_metadata(scratch.path().join("content/link")).is_err());
+        assert_eq!(std::fs::read(scratch.path().join("content/d/f.txt")).unwrap(), b"body");
+        let links = crate::archive::read_recorded_links(&sidecar).unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!((links[0].path.as_str(), links[0].target.as_str()), ("link", "d"));
+    }
+
+    #[test]
+    fn recording_refuses_an_entry_below_a_recorded_link() {
+        let scratch = tempfile::tempdir().unwrap();
+        let archive = scratch.path().join("l.zip");
+        zip_with_links(&archive, &[("a", ".")], &["a/evil"]);
+        let sidecar = scratch.path().join(crate::archive::SYMLINKS_FILENAME);
+
+        let error = extract(&archive, &scratch.path().join("content"), 0, TEST_CAP, Some(&sidecar)).unwrap_err();
+
+        assert!(matches!(error, Error::EntryEscape(_)), "got {error}");
     }
 }
