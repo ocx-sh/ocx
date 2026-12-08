@@ -626,11 +626,9 @@ A file loads directly and a directory resolves to `<dir>/ocx.toml`. Precedence: 
 
 Empty is unset.
 
-A path that does not exist exits 79, a directory with no `ocx.toml` exits 64, an unreadable
-one exits 74. A relative value joins onto the working directory with no component
-collapsed, so child processes read the same file from any directory.
+A path that does not exist exits 79, a directory with no `ocx.toml` exits 64, an unreadable one exits 74. A relative value joins onto the working directory with no component collapsed, so child processes read the same file from any directory.
 
-Explicit paths follow symlinks; the CWD walk rejects a symlinked `ocx.toml`.
+On Windows, a drive-relative value such as `C:ocx.toml` resolves against that drive's current directory. Explicit paths follow symlinks; the CWD walk rejects a symlinked `ocx.toml`.
 
 - Audience: public
 - Value: `path`

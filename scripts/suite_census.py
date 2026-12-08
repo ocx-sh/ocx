@@ -145,7 +145,9 @@ SUITE = REPO_ROOT / "test"
 #: `test_telemetry_commands.py` runs the POSIX `true` command as its child.
 #: skipped 161 -> 172: eleven `skipif` markers in `test_exec_modes.py` for the `default` env modifier cases, which
 #: skip on `win32` from the start because each reads the child through a POSIX `sh` probe.
-PINNED = {"tests": 3806, "skipped": 172, "xfailed": 2, "parametrized": 268}
+#: skipped 172 -> 173: the `flag-drive-relative` parameter in `test_exec_layering.py` runs on `win32` only and
+#: skips everywhere else.
+PINNED = {"tests": 3806, "skipped": 173, "xfailed": 2, "parametrized": 268}
 
 #: Which way each number may move on its own. DEC-38 pinned all four to
 #: equality for the duration of the crate split, so that a refactor could not
