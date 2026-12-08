@@ -300,80 +300,66 @@ impl PackageSbom {
         let requested = inherited.or_else(|| self.verification.requested());
         let (verification, rounds) = self.mode(context, identifier, key, &rekor_url, requested).await?;
 
-        // One pass per instance a keyless entry names; the flag and the variable override the selected one only.
-        let instances = match verification {
-            VerificationMode::Permissive => vec![instance.clone()],
-            VerificationMode::Demand => package_sign_common::round_instances(&rounds, &instance),
-        };
         let selected_override = package_sign_common::selected_trust_root_override(self.trusted_root.as_deref());
-        let mut first_refusal = None;
-        for pass_instance in instances {
-            let (pass_rekor, pass_override) = package_sign_common::pass_endpoint(
-                context,
-                identifier,
-                &pass_instance,
-                &instance,
-                &rekor_url,
-                selected_override.as_deref(),
-            )?;
-            // `TrustRoot::default()` has no anchors, so leaked into a signed pass it fails closed (`NoCtLogKey`).
-            let (trust_root, transparency, skipped) = match verification {
-                VerificationMode::Permissive => (TrustRoot::default(), Transparency::Verify, None),
-                VerificationMode::Demand => {
-                    let pass_trust = Box::pin(package_sign_common::trust_for_rounds(
-                        context,
-                        identifier,
-                        &rounds,
-                        &pass_instance,
-                        &ocx_sign::verify::trust_cache::cache_key_for_rekor(&pass_rekor),
-                        offline,
-                        pass_override,
-                    ))
-                    .await?;
-                    if let Some(skipped) = &pass_trust.skipped {
-                        warned.call_once(|| {
-                            context
-                                .ui()
-                                .warn(package_sign_common::keyless_skipped_warning(&skipped.reason));
-                        });
-                    }
-                    (pass_trust.root, pass_trust.transparency, pass_trust.skipped)
-                }
-            };
-            let pass_rounds = skipped
-                .as_ref()
-                .map_or(rounds.as_slice(), |skipped| skipped.rounds.as_slice());
-
-            let options = SbomOptions {
-                policies: &[],
-                client,
-                trust_root: &trust_root,
-                rekor_url: &pass_rekor,
-                offline,
-                state: &context.file_structure().state,
-                no_cache: self.no_cache,
-                predicate_type: self.predicate_type.clone(),
-                verification,
-                signature_format,
-                transparency,
-            };
-            // Re-rooted on the bare `VerifyError` (`PackageError` has no `#[source]`), or every failure exits 1
-            // (`each_verify_kind_keeps_its_own_exit_code_through_the_wrapper`).
-            match context
-                .manager()
-                .sbom_rounds(identifier, platform, pass_rounds, options)
-                .await
-            {
-                Ok(report) => return Ok(PackageScan { verification, report }),
-                Err(error) => {
-                    first_refusal.get_or_insert(error);
-                }
+        let report = match verification {
+            VerificationMode::Permissive => {
+                // `TrustRoot::default()` has no anchors, so leaked into a signed pass it fails closed (`NoCtLogKey`).
+                let options = SbomOptions {
+                    policies: &[],
+                    client,
+                    trust_root: &TrustRoot::default(),
+                    rekor_url: &rekor_url,
+                    offline,
+                    state: &context.file_structure().state,
+                    no_cache: self.no_cache,
+                    predicate_type: self.predicate_type.clone(),
+                    verification,
+                    signature_format,
+                    transparency: Transparency::Verify,
+                };
+                // Re-rooted on the bare `VerifyError` (`PackageError` has no `#[source]`), or every failure exits 1
+                // (`each_verify_kind_keeps_its_own_exit_code_through_the_wrapper`).
+                context
+                    .manager()
+                    .sbom_rounds(identifier, platform, &rounds, options)
+                    .await
+                    .map_err(package_sign_common::verify_error_into_anyhow)?
             }
-        }
-        Err(first_refusal.map_or_else(
-            || VerifyError::new(identifier.clone(), VerifyErrorKind::TrustRootUnavailable).into(),
-            package_sign_common::verify_error_into_anyhow,
-        ))
+            VerificationMode::Demand => {
+                // One pass per instance a keyless entry names; the flag and the variable override the selected one only.
+                let passes = package_sign_common::InstancePasses {
+                    context,
+                    identifier,
+                    rounds: &rounds,
+                    selected: &instance,
+                    rekor_url: &rekor_url,
+                    selected_override: selected_override.as_deref(),
+                    offline,
+                    warned,
+                };
+                Box::pin(passes.run(async |pass_rounds, trust, pass_rekor| {
+                    let options = SbomOptions {
+                        policies: &[],
+                        client,
+                        trust_root: &trust.root,
+                        rekor_url: pass_rekor,
+                        offline,
+                        state: &context.file_structure().state,
+                        no_cache: self.no_cache,
+                        predicate_type: self.predicate_type.clone(),
+                        verification,
+                        signature_format,
+                        transparency: trust.transparency,
+                    };
+                    context
+                        .manager()
+                        .sbom_rounds(identifier, platform, pass_rounds, options)
+                        .await
+                }))
+                .await?
+            }
+        };
+        Ok(PackageScan { verification, report })
     }
 
     /// The packages of `root`'s dependency closure, root excluded, read from registry metadata alone: the

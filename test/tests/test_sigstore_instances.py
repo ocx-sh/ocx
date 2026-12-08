@@ -30,6 +30,7 @@ from src import static_index
 from src.helpers import push_managed_config, rglob_no_links
 from src.index_signing import (
     CATALOG,
+    KEY_PASSWORD,
     Key,
     assert_refused,
     authority,
@@ -39,13 +40,19 @@ from src.index_signing import (
     make_key,
     sign_index,
     stack_table,
+    toml_inline,
     write_index,
 )
 from src.runner import OcxRunner, PackageInfo, current_platform
 from tests.fixtures.sigstore_stack import SigstoreStack
 
 pytestmark = pytest.mark.command(
-    "config*", "package_sign*", "package_verify*", "install", "index_update*"
+    "config*",
+    "package_sign*",
+    "package_verify*",
+    "package_sbom*",
+    "install",
+    "index_update*",
 )
 
 #: Any outbound HTTPS goes to a closed port, so a run that needs a Sigstore service fails instead of passing quietly.
@@ -741,3 +748,151 @@ def test_an_unpinned_managed_source_cannot_turn_the_transparency_log_upload_off(
     assert [
         line for line in pinned.stderr.splitlines() if "rekor_upload" in line
     ] == [], pinned.stderr
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Policy mode tries every instance; the unreachable public one sorts first
+# ──────────────────────────────────────────────────────────────────────────────
+
+KEYLESS_SKIPPED = "keyless signers were not checked"
+
+
+def write_two_instance_policy(
+    ocx: OcxRunner,
+    pkg: PackageInfo,
+    stack: SigstoreStack,
+    *,
+    key: Key | None = None,
+) -> None:
+    """One policy naming the public instance and the private stack, optionally plus a key signer."""
+    signers = [
+        keyless_entry(stack, instance=False),
+        keyless_entry(stack),
+        *([key.entry] if key else []),
+    ]
+    config_path(ocx).write_text(
+        stack_table(stack)
+        + f'[[trust.policy]]\nscope = "{ocx.registry}/{pkg.repo}"\nsigners = {toml_inline(signers)}\n'
+    )
+
+
+def test_policy_mode_verify_reaches_the_private_instance_when_the_public_root_is_unreachable(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    sigstore_stack: SigstoreStack,
+    identity_token: Path,
+) -> None:
+    sign_privately(ocx, sigstore_stack, identity_token, published_package)
+    write_two_instance_policy(ocx, published_package, sigstore_stack)
+
+    result = verify(ocx, published_package, NO_NETWORK)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_policy_mode_sbom_reaches_the_private_instance_when_the_public_root_is_unreachable(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    sigstore_stack: SigstoreStack,
+    identity_token: Path,
+    tmp_path: Path,
+) -> None:
+    predicate = tmp_path / "predicate.json"
+    predicate.write_text(
+        json.dumps(
+            {
+                "bomFormat": "CycloneDX",
+                "specVersion": "1.6",
+                "version": 1,
+                "components": [],
+            }
+        )
+    )
+    attested = ocx.run(
+        "package",
+        "attest",
+        *sigstore_stack.sign_args(identity_token),
+        "--predicate",
+        str(predicate),
+        "--type",
+        "cyclonedx",
+        published_package.short,
+        check=False,
+    )
+    assert attested.returncode == 0, f"attest setup failed: {attested.stderr}"
+    write_two_instance_policy(ocx, published_package, sigstore_stack)
+    output = tmp_path / "sbom.json"
+
+    result = ocx.run(
+        "package",
+        "sbom",
+        "-p",
+        current_platform(),
+        "--type",
+        "cyclonedx",
+        "--output",
+        str(output),
+        published_package.short,
+        check=False,
+        env_overlay=NO_NETWORK,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(output.read_text())["version"] == 1, result.stderr
+
+
+def test_a_reachable_instance_is_tried_before_the_key_fallback(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    sigstore_stack: SigstoreStack,
+    identity_token: Path,
+    tmp_path: Path,
+) -> None:
+    sign_privately(ocx, sigstore_stack, identity_token, published_package)
+    write_two_instance_policy(
+        ocx, published_package, sigstore_stack, key=make_key(tmp_path / "key")
+    )
+
+    result = verify(ocx, published_package, NO_NETWORK)
+
+    assert result.returncode == 0, result.stderr
+    assert KEYLESS_SKIPPED not in result.stderr, result.stderr
+
+
+def test_an_unreachable_instance_still_reports_75_when_no_instance_verifies(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    sigstore_stack: SigstoreStack,
+) -> None:
+    write_two_instance_policy(ocx, published_package, sigstore_stack)
+
+    result = verify(ocx, published_package, NO_NETWORK)
+
+    assert result.returncode == 75, result.stderr
+
+
+def test_a_key_signature_verifies_through_a_reachable_instance_without_the_fallback(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    sigstore_stack: SigstoreStack,
+    tmp_path: Path,
+) -> None:
+    key = make_key(tmp_path / "key")
+    signed = ocx.run(
+        "package",
+        "sign",
+        "--platform",
+        current_platform(),
+        "--key",
+        str(key.private),
+        published_package.short,
+        check=False,
+        env_overlay={"OCX_KEY_PASSWORD": KEY_PASSWORD},
+    )
+    assert signed.returncode == 0, f"key sign setup failed: {signed.stderr}"
+    write_two_instance_policy(ocx, published_package, sigstore_stack, key=key)
+
+    result = verify(ocx, published_package, NO_NETWORK)
+
+    assert result.returncode == 0, result.stderr
+    assert KEYLESS_SKIPPED not in result.stderr, result.stderr
