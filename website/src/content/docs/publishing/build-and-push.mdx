@@ -273,6 +273,8 @@ The [`ocx-mirror`][mirror-pipeline] tool always uploads file layers, so digest r
 
 <Terminal src="/casts/authoring/package-layer-reuse.cast" title="Reusing a base layer across two releases" collapsed />
 
+Pass `--layers-from <PATH>` to read more layers from a UTF-8 file, or from stdin with `-`. Write one layer per line, in the same syntax as a positional layer, layout suffix included. Listed layers follow the positional ones in file order, and blank lines are skipped. Use it when a job has more layers than a command line holds, since Windows caps a command line at 32,767 characters.
+
 :::caution[Pathological filenames]
 A file literally named `sha256:abc....tar.gz` needs a `./` prefix to be read as a file. Bare `<algo>:<hex>.<ext>` tokens always parse as digest references.
 :::

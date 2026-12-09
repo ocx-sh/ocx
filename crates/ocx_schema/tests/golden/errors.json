@@ -1474,6 +1474,11 @@
           "exit_code": 1
         },
         {
+          "value": "layer_list_invalid",
+          "description": "A layer list does not parse",
+          "exit_code": 65
+        },
+        {
           "value": "layer_not_staged",
           "description": "A layer the package needs was not staged",
           "exit_code": 1

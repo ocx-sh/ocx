@@ -102,6 +102,30 @@ impl std::fmt::Display for MetadataResolutionError {
 
 impl std::error::Error for MetadataResolutionError {}
 
+/// A `--layers-from` list that does not parse; exit `65`, not the `64` of the line's own parse error.
+///
+/// The list's name (its path, or `<stdin>`) arrives as context around this error.
+#[derive(Debug, thiserror::Error, ocx_exit::Classify)]
+#[exit(DataError, slug = "layer_list_invalid", summary = "A layer list does not parse")]
+pub enum LayerListError {
+    /// The bytes are not valid UTF-8.
+    #[error("the layer list is not valid UTF-8")]
+    NotUtf8,
+    /// The list starts with a UTF-16 byte order mark.
+    #[error("the layer list is UTF-16; save it as UTF-8")]
+    Utf16,
+    /// One line holds a control character, as UTF-16 text or CR-only line ends do.
+    #[error("line {line} holds a control character; save the list as UTF-8 with LF or CRLF line ends")]
+    ControlCharacter { line: usize },
+    /// One line is not a layer reference.
+    #[error("line {line} is not a layer reference")]
+    BadLine {
+        line: usize,
+        #[source]
+        source: ocx_oci::layer_ref::LayerRefParseError,
+    },
+}
+
 /// Retired environment spellings that are set and no longer honoured; exit `78`.
 ///
 /// Names keys only, never a value: the variable may hold a credential.

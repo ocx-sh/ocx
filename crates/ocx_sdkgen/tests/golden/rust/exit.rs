@@ -288,6 +288,7 @@ impl ErrorDetail {
             Self::LauncherRecordRefused => Some(ExitCode::DataError),
             Self::LauncherUnsafeCharacter => Some(ExitCode::DataError),
             Self::LayerLayoutFailed => Some(ExitCode::Failure),
+            Self::LayerListInvalid => Some(ExitCode::DataError),
             Self::LayerNotStaged => Some(ExitCode::Failure),
             Self::LayerSizeExceeded => Some(ExitCode::DataError),
             Self::LibcLintRead => Some(ExitCode::IoError),

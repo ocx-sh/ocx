@@ -92,6 +92,9 @@ pub struct PackageTest {
     #[clap(num_args = 0.., value_terminator = "--")]
     layers: Vec<LayerRef>,
 
+    #[clap(flatten)]
+    layers_from: options::LayersFrom,
+
     /// Path to a Starlark test script. Mutually exclusive with the trailing
     /// command. When given, the materialized package env is interpreted by the
     /// embedded engine instead of exec'ing a command.
@@ -169,8 +172,20 @@ impl PackageTest {
         Ok(())
     }
 
+    /// `--layers-from -` and `--script -` both claim stdin; refuse before either reads it.
+    fn validate_stdin(&self) -> anyhow::Result<()> {
+        if self.layers_from.reads_stdin() && self.script.as_deref().is_some_and(|p| p.as_os_str() == "-") {
+            return Err(anyhow::Error::from(UsageError::new(
+                "--layers-from - and --script - both read stdin; give one of them a file path",
+            )));
+        }
+        Ok(())
+    }
+
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
         self.validate_junit()?;
+        self.validate_stdin()?;
+        let layers = self.layers_from.extend(&self.layers).await?;
 
         // Step 1: Resolve identifier. Reject @digest — the digest is computed locally.
         let identifier = self.identifier.with_domain(context.default_registry())?;
@@ -181,7 +196,7 @@ impl PackageTest {
         }
 
         // Step 2: Load metadata.
-        let metadata_path = conventions::resolve_metadata_path(&self.layers, self.metadata.as_deref())?;
+        let metadata_path = conventions::resolve_metadata_path(&layers, self.metadata.as_deref())?;
 
         // Read the published sidecar `ocx package create` compiled — the same
         // bytes `ocx package push` would publish. The tested platform falls
@@ -191,7 +206,7 @@ impl PackageTest {
         let metadata = conventions::read_published_metadata(&metadata_path).await?;
         let receipt = match self.platform {
             Some(_) => None,
-            None => crate::build_receipt::read_beside_bundle(&self.layers).await?,
+            None => crate::build_receipt::read_beside_bundle(&layers).await?,
         };
         let platform = crate::build_receipt::resolve_target_platform(self.platform.clone(), receipt.as_ref())?;
         let metadata = ocx_package::metadata::ValidMetadata::try_from(metadata)?;
@@ -282,9 +297,7 @@ impl PackageTest {
             };
 
         // Step 4: Materialize package via the local install pipeline.
-        let _install_info = manager
-            .pull_local(&identifier, info, &self.layers, Some(&dest_path))
-            .await?;
+        let _install_info = manager.pull_local(&identifier, info, &layers, Some(&dest_path)).await?;
 
         // The bundle under test composes the same site companions an install of
         // this identifier would. `pull_local` stays discovery-free for its other caller.
@@ -682,6 +695,31 @@ mod tests {
             clap::error::ErrorKind::ArgumentConflict,
             "must be the conflict specifically, not an unrelated parse error: {err}"
         );
+    }
+
+    /// Both flags claim stdin, so the pair is refused before either is read.
+    #[test]
+    fn layers_from_stdin_with_script_stdin_is_a_usage_error() {
+        let cmd =
+            PackageTest::try_parse_from(["package-test", "-i", "example:1", "--layers-from", "-", "--script", "-"])
+                .expect("the pair parses; `validate_stdin` refuses it");
+        let err = cmd.validate_stdin().expect_err("two stdin readers must be refused");
+        assert!(
+            err.downcast_ref::<UsageError>().is_some(),
+            "must be a usage error: {err}"
+        );
+
+        let ok = PackageTest::try_parse_from([
+            "package-test",
+            "-i",
+            "example:1",
+            "--layers-from",
+            "-",
+            "--script",
+            "s.star",
+        ])
+        .expect("parses");
+        assert!(ok.validate_stdin().is_ok());
     }
 
     /// `--junit` with `--script` is the supported form: it parses and passes

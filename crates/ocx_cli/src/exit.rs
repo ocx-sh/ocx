@@ -43,6 +43,7 @@ mod ocx_util;
 ocx_exit::families!(
     crate::error::UsageError,
     crate::error::MetadataResolutionError,
+    crate::error::LayerListError,
     crate::error::RetiredEnvError,
     // ocx_package
     ::ocx_package::publisher::CopyError,

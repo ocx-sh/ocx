@@ -8,6 +8,7 @@
 
 use ocx_exit::{ClassifyExitCode as _, ExitCode};
 
+use crate::error::LayerListError;
 use crate::error::MetadataResolutionError;
 use crate::error::RetiredEnvError;
 use crate::error::UsageError;
@@ -34,6 +35,17 @@ mod tests {
         };
         assert_detail(&invalid, "metadata_invalid_layer_path");
         assert_detail(&RetiredEnvError { refused: Vec::new() }, "retired_env");
+        assert_detail(&LayerListError::NotUtf8, "layer_list_invalid");
+    }
+
+    /// Reds on: the list error losing to its inner line error (64) in the chain walk.
+    #[test]
+    fn layer_list_error_exits_65_over_its_line_error() {
+        let source = "./a.tar.gz:strip=x"
+            .parse::<ocx_oci::layer_ref::LayerRef>()
+            .unwrap_err();
+        let err = anyhow::Error::new(LayerListError::BadLine { line: 2, source }).context("reading layer list x");
+        assert_eq!(crate::exit::classify_error(err.as_ref()), ExitCode::DataError);
     }
 
     #[test]
