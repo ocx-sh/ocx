@@ -7,8 +7,11 @@ layer reuse via digest references, and error paths.
 
 from __future__ import annotations
 
+import io
 import json
 import stat
+import tarfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -567,3 +570,215 @@ def test_push_ambiguous_metadata_rejected(
     assert "metadata" in combined and ("ambig" in combined or "distinct" in combined or "--metadata" in combined), (
         f"expected an ambiguity / pass-explicit-metadata message; got:\n{result.stderr}\n{result.stdout}"
     )
+
+
+# ---------------------------------------------------------------------------
+# --layers-from: layer lists read from a file or stdin
+# ---------------------------------------------------------------------------
+
+
+def _layer_digests(ocx: OcxRunner, repo: str, tag: str) -> list[str]:
+    """Layer digests of the first platform manifest of `repo:tag`, in manifest order."""
+    index = _fetch_manifest(ocx.registry, repo, tag)
+    manifest = _fetch_manifest(ocx.registry, repo, index["manifests"][0]["digest"])
+    return [layer["digest"] for layer in manifest["layers"]]
+
+
+def _write_meta(tmp_path: Path) -> Path:
+    meta = tmp_path / "meta-layers-from.json"
+    meta.write_text(json.dumps({
+        "type": "bundle", "version": 1, "env": [
+            {"key": "PATH", "type": "path", "required": True, "visibility": "public", "value": "${installPath}/bin"},
+        ],
+    }))
+    return meta
+
+
+def _push_two_bundles(ocx: OcxRunner, repo: str, tmp_path: Path) -> list[str]:
+    """Push bundles A and B as 1.0.0 and return their layer digests."""
+    layer_a = _make_layer_content(tmp_path, "a", {"lib/liba.so": "liba"})
+    layer_b = _make_layer_content(tmp_path, "b", {"bin/tool": "#!/bin/sh\necho b\n"})
+    _push_multi_layer(
+        ocx, repo, "1.0.0",
+        [str(_bundle_layer(ocx, layer_a, tmp_path)), str(_bundle_layer(ocx, layer_b, tmp_path))],
+        tmp_path,
+    )
+    return _layer_digests(ocx, repo, "1.0.0")
+
+
+def _push_args(ocx: OcxRunner, repo: str, tag: str, meta: Path, *extra: str) -> tuple[str, ...]:
+    return (
+        "package", "push", "-p", current_platform(), "-m", str(meta),
+        "-i", f"{ocx.registry}/{repo}:{tag}", *extra,
+    )
+
+
+def test_push_layers_from_matches_positional(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+):
+    """A listed push yields the manifest layers of the positional push, in order,
+    with a layout tail on one line."""
+    digest_a, digest_b = _push_two_bundles(ocx, unique_repo, tmp_path)
+    meta = _write_meta(tmp_path)
+    spec_a, spec_b = f"{digest_a}.tar.gz", f"{digest_b}.tar.gz:strip=0"
+
+    ocx.plain(*_push_args(ocx, unique_repo, "2.0.0", meta, spec_a, spec_b))
+    lst = tmp_path / "layers.txt"
+    lst.write_text(f"{spec_a}\n{spec_b}\n", encoding="utf-8")
+    ocx.plain(*_push_args(ocx, unique_repo, "3.0.0", meta, "--layers-from", str(lst)))
+
+    positional = _layer_digests(ocx, unique_repo, "2.0.0")
+    assert positional == [digest_a, digest_b]
+    assert _layer_digests(ocx, unique_repo, "3.0.0") == positional
+
+    # A digest absent from the registry fails as it does for a positional.
+    absent = "sha256:" + "0" * 64
+    lst.write_text(f"{absent}.tar.gz\n", encoding="utf-8")
+    listed = ocx.run(*_push_args(ocx, unique_repo, "4.0.0", meta, "--layers-from", str(lst)), check=False)
+    positional_missing = ocx.run(*_push_args(ocx, unique_repo, "4.0.0", meta, f"{absent}.tar.gz"), check=False)
+    assert listed.returncode != 0
+    assert listed.returncode == positional_missing.returncode
+
+
+def test_layers_from_mixed_with_positional_keeps_order(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+):
+    """One positional layer, then a list of two: manifest order is positional, listed, listed."""
+    digest_a, digest_b = _push_two_bundles(ocx, unique_repo, tmp_path)
+    layer_c = _make_layer_content(tmp_path, "c", {"share/c.txt": "c"})
+    bundle_c = _bundle_layer(ocx, layer_c, tmp_path)
+    meta = _write_meta(tmp_path)
+    lst = tmp_path / "layers.txt"
+    lst.write_text(f"{digest_a}.tar.gz\n{digest_b}.tar.gz\n", encoding="utf-8")
+
+    ocx.plain(*_push_args(ocx, unique_repo, "2.0.0", meta, str(bundle_c), "--layers-from", str(lst)))
+
+    digests = _layer_digests(ocx, unique_repo, "2.0.0")
+    assert len(digests) == 3
+    assert digests[1:] == [digest_a, digest_b], "listed layers follow the positional one, in file order"
+    assert digests[0] not in (digest_a, digest_b)
+
+
+def test_layers_from_accepts_crlf_and_utf8_bom(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+):
+    """A list saved by a Windows editor (BOM, CRLF, blank line) reads like the LF file."""
+    digest_a, digest_b = _push_two_bundles(ocx, unique_repo, tmp_path)
+    meta = _write_meta(tmp_path)
+    lst = tmp_path / "layers.txt"
+    lst.write_bytes(b"\xef\xbb\xbf" + f"{digest_a}.tar.gz\r\n\r\n{digest_b}.tar.gz\r\n".encode())
+
+    ocx.plain(*_push_args(ocx, unique_repo, "2.0.0", meta, "--layers-from", str(lst)))
+
+    assert _layer_digests(ocx, unique_repo, "2.0.0") == [digest_a, digest_b]
+
+
+def test_layers_from_malformed_list_exits_65(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+):
+    """A bad line and a UTF-16 list exit 65 with `layer_list_invalid`; the same text
+    as a positional is a usage error (64)."""
+    meta = _write_meta(tmp_path)
+    bad = tmp_path / "bad.txt"
+    bad.write_text("./ok.tar.gz\n\n./bad.tar.gz:strip=x\n", encoding="utf-8")
+    result = ocx.run(*_push_args(ocx, unique_repo, "1.0.0", meta, "--layers-from", str(bad)), check=False)
+    assert result.returncode == 65, result.stderr
+    error = json.loads(result.stdout)["error"]
+    assert error["detail"] == "layer_list_invalid"
+    assert str(bad) in error["message"] and "line 3" in error["message"], error["message"]
+
+    utf16 = tmp_path / "utf16.txt"
+    utf16.write_text("./a.tar.gz\n", encoding="utf-16")
+    result = ocx.run(*_push_args(ocx, unique_repo, "1.0.0", meta, "--layers-from", str(utf16)), check=False)
+    assert result.returncode == 65, result.stderr
+    assert json.loads(result.stdout)["error"]["detail"] == "layer_list_invalid"
+
+    positional = ocx.run(*_push_args(ocx, unique_repo, "1.0.0", meta, "./bad.tar.gz:strip=x"), check=False)
+    assert positional.returncode == 64, positional.stderr
+
+
+def test_layers_from_missing_file_exits_74(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+):
+    """A missing list and a directory in its place both exit 74 and name the path."""
+    meta = _write_meta(tmp_path)
+    for path in (tmp_path / "missing.txt", tmp_path):
+        result = ocx.run(*_push_args(ocx, unique_repo, "1.0.0", meta, "--layers-from", str(path)), check=False)
+        assert result.returncode == 74, result.stderr
+        assert str(path) in json.loads(result.stdout)["error"]["message"]
+
+
+def test_layers_from_stdin(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+):
+    """`--layers-from -` reads the list from stdin; with `--script -` on `package test` it exits 64."""
+    digest_a, digest_b = _push_two_bundles(ocx, unique_repo, tmp_path)
+    meta = _write_meta(tmp_path)
+
+    ocx.plain(
+        *_push_args(ocx, unique_repo, "2.0.0", meta, "--layers-from", "-"),
+        stdin=f"{digest_a}.tar.gz\n{digest_b}.tar.gz\n",
+    )
+    assert _layer_digests(ocx, unique_repo, "2.0.0") == [digest_a, digest_b]
+
+    script = tmp_path / "smoke.star"
+    script.write_text("expect.true(True)\n")
+    both = ocx.run(
+        "package", "test", "-i", f"{ocx.registry}/{unique_repo}:2.0.0", "-p", current_platform(),
+        "-m", str(meta), "--layers-from", "-", "--script", "-",
+        stdin=f"{digest_a}.tar.gz\n", check=False,
+    )
+    assert both.returncode == 64, both.stderr
+    message = both.stdout + both.stderr
+    assert "--layers-from" in message and "--script" in message, message
+
+
+def _tiny_layer(tmp_path: Path, name: str, files: dict[str, bytes], mode: int = 0o644) -> Path:
+    """A distinct one-purpose tar.gz layer built in-process (hundreds of `package create` runs would be slow)."""
+    archive = tmp_path / f"tiny-{name}.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        for rel, data in files.items():
+            info = tarfile.TarInfo(rel)
+            info.size = len(data)
+            info.mode = mode
+            info.mtime = 0
+            tar.addfile(info, io.BytesIO(data))
+    return archive
+
+
+def test_package_test_layers_from_many_digest_layers(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+):
+    """More than 410 digest layers (33,180 characters as arguments, past the 32,767 a Windows
+    command line holds) pass through a list: the package materializes and the script runs."""
+    count = 420
+    # `bin/` must exist: the metadata's PATH entry requires it.
+    first = _tiny_layer(tmp_path, "0", {"share/f0.txt": b"layer 0", "bin/placeholder": b""})
+    archives = [first] + [
+        _tiny_layer(tmp_path, str(i), {f"share/f{i}.txt": f"layer {i}".encode()}) for i in range(1, count)
+    ]
+    meta = _write_meta(tmp_path)
+    push_list = tmp_path / "push-layers.txt"
+    push_list.write_text("\n".join(str(a) for a in archives) + "\n", encoding="utf-8")
+    ocx.plain(*_push_args(ocx, unique_repo, "1.0.0", meta, "--layers-from", str(push_list)))
+
+    digests = _layer_digests(ocx, unique_repo, "1.0.0")
+    assert len(digests) == count
+    layers = tmp_path / "digest-layers.txt"
+    lines = [f"{d}.tar.gz" for d in digests]
+    layers.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert sum(len(line) + 1 for line in lines) > 32_767
+
+    script = tmp_path / "smoke.star"
+    # File reads, not a spawned tool: a shell-script tool cannot run on Windows, the platform this guards.
+    script.write_text(
+        "".join(f'expect.eq(ocx.read_file("share/f{i}.txt"), "layer {i}")\n' for i in (0, count // 2, count - 1))
+    )
+    started = time.monotonic()
+    result = ocx.run(
+        "package", "test", "-i", f"{ocx.registry}/{unique_repo}:1.0.0", "-p", current_platform(),
+        "-m", str(meta), "--layers-from", str(layers), "--script", str(script),
+        check=False,
+    )
+    print(f"package test over {count} digest layers took {time.monotonic() - started:.1f}s")
+    assert result.returncode == 0, result.stderr

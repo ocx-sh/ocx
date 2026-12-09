@@ -274,6 +274,9 @@ pub struct PackagePush {
         repo:2.0.0 sha256:<hex>.tar.xz ./new.tar.zst ocx package push app:1.0.0 \
         ./layer.tar.gz:from=base-images/layer")]
     layers: Vec<LayerRef>,
+
+    #[clap(flatten)]
+    layers_from: options::LayersFrom,
 }
 
 /// The one platform manifest `--sbom` attests. A push stages exactly one platform, so any other count
@@ -331,6 +334,7 @@ impl PackagePush {
         // environment outside it.
         self.refuse_spaced_ci_annotations()?;
         self.refuse_spaced_build_timestamp()?;
+        let layers = self.layers_from.extend(&self.layers).await?;
         let ci_annotations = conventions::resolve_ci_annotations_arg(self.ci_annotations)?;
 
         // Read only for what the command line left open: a fully explicit push must not fail on a file it never needed.
@@ -346,7 +350,7 @@ impl PackagePush {
         let receipt = if identifier_answers && self.platform.is_some() {
             None
         } else {
-            crate::build_receipt::read_beside_bundle(&self.layers).await?
+            crate::build_receipt::read_beside_bundle(&layers).await?
         };
         let identifier = crate::build_receipt::resolve_target_identifier(explicit_identifier, receipt.as_ref())?;
         // Falls back to the receipt, never the host, or the index label decouples from what the pins resolved against.
@@ -388,11 +392,11 @@ impl PackagePush {
             true => Some(self.resolve_signing(&context, &identifier).await?),
         };
 
-        let metadata_path = conventions::resolve_metadata_path(&self.layers, self.metadata.as_deref())?;
+        let metadata_path = conventions::resolve_metadata_path(&layers, self.metadata.as_deref())?;
 
         log::info!(
             "deploying package with {} layer(s) and metadata {}",
-            self.layers.len(),
+            layers.len(),
             metadata_path.display()
         );
         let metadata = conventions::read_published_metadata(&metadata_path).await?;
@@ -438,7 +442,7 @@ impl PackagePush {
         // Manifests by digest first, tags last: at every instant a tag is visible, each platform manifest
         // it reaches already carries its signature and attestation, and a failed signing writes no tag.
         let staged = publisher
-            .stage(&target, infos, &self.layers, build_meta.as_deref(), &publish_options)
+            .stage(&target, infos, &layers, build_meta.as_deref(), &publish_options)
             .await?;
         let staged_digests = staged.platform_digests();
 
@@ -1030,6 +1034,17 @@ mod ci_annotations_flag_tests {
     /// `main.rs` uses.
     fn exit_code(error: &anyhow::Error) -> u8 {
         crate::exit::classify_error(error.as_ref()) as u8
+    }
+
+    /// The flag adds to the positionals; it never replaces them.
+    #[test]
+    fn layers_from_keeps_the_positional_layers() {
+        let push = parse(&["./a.tar.gz", "--layers-from", "list.txt", "./b.tar.gz"]);
+
+        assert_eq!(
+            push.layers.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            ["./a.tar.gz", "./b.tar.gz"]
+        );
     }
 
     /// The premise the guard rests on: clap leaves the flag bare and hands the

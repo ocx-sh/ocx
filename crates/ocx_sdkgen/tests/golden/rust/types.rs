@@ -3826,6 +3826,8 @@ pub enum ErrorDetail {
     LauncherUnsafeCharacter,
     /// Resolving a layer layout failed with an unclassified cause
     LayerLayoutFailed,
+    /// A layer list does not parse
+    LayerListInvalid,
     /// A layer the package needs was not staged
     LayerNotStaged,
     /// A layer declares a size above the allowed maximum
@@ -4750,6 +4752,7 @@ impl ErrorDetail {
             Self::LauncherRecordRefused => "launcher_record_refused",
             Self::LauncherUnsafeCharacter => "launcher_unsafe_character",
             Self::LayerLayoutFailed => "layer_layout_failed",
+            Self::LayerListInvalid => "layer_list_invalid",
             Self::LayerNotStaged => "layer_not_staged",
             Self::LayerSizeExceeded => "layer_size_exceeded",
             Self::LibcLintRead => "libc_lint_read",
@@ -5337,6 +5340,7 @@ impl ErrorDetail {
             "launcher_record_refused" => Self::LauncherRecordRefused,
             "launcher_unsafe_character" => Self::LauncherUnsafeCharacter,
             "layer_layout_failed" => Self::LayerLayoutFailed,
+            "layer_list_invalid" => Self::LayerListInvalid,
             "layer_not_staged" => Self::LayerNotStaged,
             "layer_size_exceeded" => Self::LayerSizeExceeded,
             "libc_lint_read" => Self::LibcLintRead,

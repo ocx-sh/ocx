@@ -9484,6 +9484,31 @@
                 "help": "Layers to push, in order (base layer first, top layer last)"
               },
               {
+                "id": "layers_from",
+                "long": "layers-from",
+                "value": {
+                  "type": "path"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Read more layers from a file, or from stdin with `-`"
+              },
+              {
                 "id": "keep_tag",
                 "long": "keep-tag",
                 "value": {
@@ -10936,6 +10961,31 @@
                 "value_terminator": "--",
                 "stdin_secret": false,
                 "help": "Layers, in order (base first, top last). Same syntax as `package push`: either a path to a `.tar.gz`/`.tar.xz`/`.tar.zst` archive, or `sha256:<hex>.<ext>` referring to a layer already present in the target registry. Digest refs are auto-pulled from the registry on demand; in `--offline`, missing digest blobs error with `PolicyBlocked`"
+              },
+              {
+                "id": "layers_from",
+                "long": "layers-from",
+                "value": {
+                  "type": "path"
+                },
+                "required": false,
+                "required_unless": [],
+                "num_args": {
+                  "min": 1,
+                  "max": 1
+                },
+                "global": false,
+                "hidden": false,
+                "default": [],
+                "requires": [],
+                "conflicts": [],
+                "overrides": [],
+                "require_equals": false,
+                "allow_hyphen_values": false,
+                "last": false,
+                "trailing_var_arg": false,
+                "stdin_secret": false,
+                "help": "Read more layers from a file, or from stdin with `-`"
               },
               {
                 "id": "script",

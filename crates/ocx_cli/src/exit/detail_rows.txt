@@ -267,6 +267,7 @@ launcher_path_not_utf8	DataError	A path baked into a generated launcher is not v
 launcher_record_refused	DataError	A launch record breaks a rule the launcher enforces when it reads it
 launcher_unsafe_character	DataError	A value baked into a generated launcher contains an unsafe character
 layer_layout_failed	Failure	Resolving a layer layout failed with an unclassified cause
+layer_list_invalid	DataError	A layer list does not parse
 layer_not_staged	Failure	A layer the package needs was not staged
 layer_size_exceeded	DataError	A layer declares a size above the allowed maximum
 libc_lint_read	IoError	Reading a file while checking its libc requirement failed

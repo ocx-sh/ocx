@@ -1651,6 +1651,8 @@ pub struct PackagePushArgs {
     pub identifier: Option<String>,
     /// Layers to push, in order (base layer first, top layer last)
     pub layers: Vec<String>,
+    /// Read more layers from a file, or from stdin with `-`
+    pub layers_from: Option<PathBuf>,
     /// Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default)
     pub keep_tag: bool,
 }
@@ -1693,6 +1695,7 @@ impl PackagePushArgs {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.flag("identifier", &self.identifier, Presence::Optional, &[]);
         argv.positional("layers", &self.layers, Presence::Optional, Hyphen::Refuse);
+        argv.flag("layers-from", &self.layers_from, Presence::Optional, &[]);
         argv.switch("keep-tag", self.keep_tag);
     }
 }
@@ -1911,6 +1914,8 @@ pub struct PackageTestArgs {
     /// present in the target registry. Digest refs are auto-pulled from the registry on demand; in
     /// `--offline`, missing digest blobs error with `PolicyBlocked`
     pub layers: Vec<String>,
+    /// Read more layers from a file, or from stdin with `-`
+    pub layers_from: Option<PathBuf>,
     /// Path to a Starlark test script. Mutually exclusive with the trailing command. When given,
     /// the materialized package env is interpreted by the embedded engine instead of exec'ing a
     /// command
@@ -1936,6 +1941,7 @@ impl PackageTestArgs {
         argv.flag("env", &self.env, Presence::Optional, &[]);
         argv.flag("identifier", [&self.identifier], Presence::Required, &[]);
         argv.positional("layers", &self.layers, Presence::Optional, Hyphen::Refuse);
+        argv.flag("layers-from", &self.layers_from, Presence::Optional, &[]);
         argv.flag("script", &self.script, Presence::Optional, &[]);
         argv.flag("junit", &self.junit, Presence::Optional, &[]);
         argv.operand("command", &self.command, Presence::Optional);

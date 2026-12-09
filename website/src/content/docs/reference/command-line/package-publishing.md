@@ -519,6 +519,7 @@ ocx package push [OPTIONS] [LAYERS]...
 | `--identifier`, `-i` | `IDENTIFIER` | Identifier under which the package is published (e.g. `repo:2.0.0`) |
 | `--keep-tag` |  | Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default) |
 | `--key` | `REF` | Sign or verify with a key pair instead of keyless Sigstore |
+| `--layers-from` | `PATH\|-` | Read more layers from a file, or from stdin with `-` |
 | `--metadata`, `-m` | `METADATA` | Path to the package metadata JSON file. Defaults to a sibling of the first file layer (e.g. `pkg.tar.gz` -> `pkg-metadata.json`). Required when no file layers are provided |
 | `--no-default-annotations` |  | Skip the annotations a push writes on the platform manifest by default |
 | `--no-keep-tag` |  | Skip the keep tag |
@@ -615,6 +616,7 @@ ocx package test [OPTIONS] --identifier <IDENTIFIER> [LAYERS]... [-- <COMMAND>..
 | `--isolate` |  | Remove every value OCX applied to the calling environment before composing |
 | `--junit` | `PATH` | Write a JUnit XML report for the scripted run to PATH, truncating an existing file, even on a red run; needs `--script`, and an unwritable path exits 74 |
 | `--keep` |  | Preserve the temp build directory after the command exits. Path is printed to stderr. Default temp root is `$OCX_HOME/temp/test/` |
+| `--layers-from` | `PATH\|-` | Read more layers from a file, or from stdin with `-` |
 | `--metadata`, `-m` | `METADATA` | Path to the package metadata JSON file. Defaults to a sibling of the first file layer (e.g. `pkg.tar.gz` -> `pkg-metadata.json`). Required when no file layers are provided |
 | `--output`, `-o` | `OUTPUT` | Materialize into DIR instead of an auto-managed temp dir. DIR must not exist (created by OCX) or be empty. Implies keep - the dir is never deleted by OCX. Must reside on the same filesystem as `$OCX_HOME/layers/` - hardlink assembly does not fall back to copy |
 | `--platform`, `-p` | `PLATFORM` | Target platform (e.g. `linux/amd64`). An explicit value is used as given. Omit it to take the platform the build receipt beside the bundle recorded; a usage error (exit 64) when neither names one. Parity with `package push` |
