@@ -36,6 +36,9 @@
           "tool"
         ]
       },
+      "annotations": {
+        "org.opencontainers.image.version": "1.0.0"
+      },
       "closure": {
         "deps": [],
         "surface": {

@@ -183,7 +183,11 @@ pub fn package_inspect(
     result: InspectResult,
 ) -> Result<PackageInspect, DigestError> {
     Ok(match result {
-        InspectResult::Candidates { pinned, candidates } => PackageInspect {
+        InspectResult::Candidates {
+            pinned,
+            candidates,
+            annotations,
+        } => PackageInspect {
             name,
             identifier,
             body: Body::Candidates {
@@ -198,12 +202,14 @@ pub fn package_inspect(
                     })
                     .collect(),
                 pinned,
+                annotations,
             },
         },
         InspectResult::Manifest {
             pinned,
             metadata,
             layers,
+            annotations,
             closure,
         } => PackageInspect {
             name,
@@ -212,6 +218,7 @@ pub fn package_inspect(
                 pinned,
                 metadata: metadata.into(),
                 layers: layers_from_descriptors(&layers)?,
+                annotations,
                 closure: closure.as_ref().map(closure_out),
             },
         },
@@ -228,6 +235,7 @@ pub fn package_inspect(
                 platform,
                 metadata: metadata.into(),
                 layers: layers_from_descriptors(&chain.final_manifest.layers)?,
+                annotations: chain.final_manifest.annotations.clone().unwrap_or_default(),
                 resolution: resolution_from_chain(&chain),
                 closure: closure.as_ref().map(closure_out),
             },

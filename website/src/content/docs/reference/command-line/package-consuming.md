@@ -150,6 +150,8 @@ The output adapts to the reference. An image index reference lists its platforms
 
 A single-manifest reference, a flat tag or an `@digest` at an image manifest, emits the declared metadata and the manifest's layers. `--resolve` platform-selects through the index and adds the resolution chain (index, manifest, config).
 
+An image index or manifest that carries OCI annotations adds them as `annotations`.
+
 `--closure` walks the declared dependencies and adds the metadata-only dependency closure plus the `interface` and `private` surface projections. On an image index it platform-selects first, as `--resolve` does, so it never returns the platforms listing.
 
 `--closure` fails closed. If any dependency's manifest or metadata cannot be loaded, the whole request fails rather than rendering a partial closure.

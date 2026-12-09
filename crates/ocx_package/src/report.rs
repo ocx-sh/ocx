@@ -3,7 +3,7 @@
 
 //! The wire types of the inspect report and the composed environment entry.
 
-use std::fmt;
+use std::{collections::BTreeMap, fmt};
 
 use serde::{Serialize, ser::SerializeStruct};
 
@@ -103,6 +103,8 @@ pub enum Body {
     Candidates {
         pinned: ocx_oci::PinnedPackageRef,
         candidates: Vec<CandidateOut>,
+        /// The index's own annotations; empty when it has none.
+        annotations: BTreeMap<String, String>,
     },
     /// A toolchain binding projected straight from `ocx.lock`, nothing resolved or fetched.
     /// No `pinned`: the lock never records the index digest, so there is no single artifact to name.
@@ -112,6 +114,8 @@ pub enum Body {
         pinned: ocx_oci::PinnedPackageRef,
         metadata: Metadata,
         layers: Vec<Layer>,
+        /// The manifest's annotations; empty when it has none.
+        annotations: BTreeMap<String, String>,
         closure: Option<ClosureOut>,
     },
     /// `--resolve`: `{ …, platform, metadata, layers, resolution }`.
@@ -120,6 +124,8 @@ pub enum Body {
         platform: ocx_oci::Platform,
         metadata: Metadata,
         layers: Vec<Layer>,
+        /// The selected manifest's annotations; empty when it has none.
+        annotations: BTreeMap<String, String>,
         resolution: Resolution,
         closure: Option<ClosureOut>,
     },
@@ -353,9 +359,14 @@ impl Serialize for PackageInspect {
         let len = 2
             + 2 * usize::from(pinned.is_some())
             + match &self.body {
-                Body::Candidates { .. } | Body::Locked { .. } => 1,
-                Body::Manifest { closure, .. } => 2 + usize::from(closure.is_some()),
-                Body::Resolved { closure, .. } => 4 + usize::from(closure.is_some()),
+                Body::Locked { .. } => 1,
+                Body::Candidates { annotations, .. } => 1 + usize::from(!annotations.is_empty()),
+                Body::Manifest {
+                    annotations, closure, ..
+                } => 2 + usize::from(!annotations.is_empty()) + usize::from(closure.is_some()),
+                Body::Resolved {
+                    annotations, closure, ..
+                } => 4 + usize::from(!annotations.is_empty()) + usize::from(closure.is_some()),
             };
         let mut s = serializer.serialize_struct("PackageInspect", len)?;
         s.serialize_field("name", &self.name)?;
@@ -365,17 +376,29 @@ impl Serialize for PackageInspect {
             s.serialize_field("pinned_digest", &pinned.digest())?;
         }
         match &self.body {
-            Body::Candidates { candidates, .. } | Body::Locked { candidates } => {
+            Body::Locked { candidates } => s.serialize_field("candidates", candidates)?,
+            Body::Candidates {
+                candidates,
+                annotations,
+                ..
+            } => {
                 s.serialize_field("candidates", candidates)?;
+                if !annotations.is_empty() {
+                    s.serialize_field("annotations", annotations)?;
+                }
             }
             Body::Manifest {
                 metadata,
                 layers,
+                annotations,
                 closure,
                 ..
             } => {
                 s.serialize_field("metadata", metadata)?;
                 s.serialize_field("layers", layers)?;
+                if !annotations.is_empty() {
+                    s.serialize_field("annotations", annotations)?;
+                }
                 if let Some(closure) = closure {
                     s.serialize_field("closure", closure)?;
                 }
@@ -384,6 +407,7 @@ impl Serialize for PackageInspect {
                 platform,
                 metadata,
                 layers,
+                annotations,
                 resolution,
                 closure,
                 ..
@@ -391,6 +415,9 @@ impl Serialize for PackageInspect {
                 s.serialize_field("platform", platform)?;
                 s.serialize_field("metadata", metadata)?;
                 s.serialize_field("layers", layers)?;
+                if !annotations.is_empty() {
+                    s.serialize_field("annotations", annotations)?;
+                }
                 s.serialize_field("resolution", resolution)?;
                 if let Some(closure) = closure {
                     s.serialize_field("closure", closure)?;
@@ -524,6 +551,11 @@ impl schemars::JsonSchema for PackageInspect {
                     generator.subschema_for::<Vec<Layer>>(),
                     "The selected manifest's layers, in order.",
                 ),
+                "annotations": {
+                    "type": "object",
+                    "description": "The OCI annotations of the inspected manifest or image index; omitted when it has none.",
+                    "additionalProperties": {"type": "string"},
+                },
                 "resolution": described(
                     generator.subschema_for::<Resolution>(),
                     "The resolution walk `--resolve` took.",

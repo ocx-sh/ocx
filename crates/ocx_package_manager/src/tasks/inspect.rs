@@ -27,11 +27,13 @@ pub enum InspectResult {
     Candidates {
         pinned: ocx_oci::PinnedPackageRef,
         candidates: Vec<Candidate>,
+        annotations: BTreeMap<String, String>,
     },
     Manifest {
         pinned: ocx_oci::PinnedPackageRef,
         metadata: ValidMetadata,
         layers: Vec<ocx_oci::Descriptor>,
+        annotations: BTreeMap<String, String>,
         /// Present iff `--deps` was requested.
         closure: Option<InspectClosure>,
     },
@@ -132,6 +134,7 @@ impl PackageManager {
                     pinned: top_pinned,
                     metadata,
                     layers: img.layers,
+                    annotations: img.annotations.unwrap_or_default(),
                     closure,
                 })
             }
@@ -141,6 +144,7 @@ impl PackageManager {
                     return resolve_with_closure(&mgr, package, platform, true).await;
                 }
 
+                let annotations = index.annotations.unwrap_or_default();
                 let mut candidates = Vec::with_capacity(index.manifests.len());
                 for entry in index.manifests {
                     let digest = ocx_oci::Digest::try_from(entry.digest.as_str())
@@ -160,6 +164,7 @@ impl PackageManager {
                 Ok(InspectResult::Candidates {
                     pinned: top_pinned,
                     candidates,
+                    annotations,
                 })
             }
         }
@@ -468,6 +473,7 @@ mod spec_tests {
                 pinned,
                 metadata,
                 layers,
+                annotations: _,
                 closure,
             } => {
                 assert_eq!(pinned.digest(), manifest_digest);
@@ -506,7 +512,7 @@ mod spec_tests {
             .unwrap();
 
         match result {
-            InspectResult::Candidates { pinned, candidates } => {
+            InspectResult::Candidates { pinned, candidates, .. } => {
                 assert_eq!(pinned.digest(), index_digest, "pinned = index digest");
                 assert_eq!(candidates.len(), 1);
                 assert_eq!(candidates[0].identifier.digest(), digest(HEX_B));

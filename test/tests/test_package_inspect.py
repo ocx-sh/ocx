@@ -571,3 +571,46 @@ def test_inspect_resolve_reports_a_default_env_row_with_type_default(
     rows = [v for v in data["metadata"]["env"] if v["key"] == var_name]
     assert [r["type"] for r in rows] == ["default"], rows
     assert rows[0]["value"] == "/opt/license.dat"
+
+
+ANNOTATION_KEY = "org.example.inspect"
+VERSION_KEY = "org.opencontainers.image.version"
+
+
+def test_inspect_shows_index_annotations_beside_candidates(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """An image index reference reports the index's own annotations next to its candidates."""
+    pkg = make_package(
+        ocx, unique_repo, "1.0.0", tmp_path, extra_push_args=["--annotation", f"{ANNOTATION_KEY}=index-value"]
+    )
+
+    data = inspect_entry(ocx.json("package", "inspect", pkg.short), pkg.short)
+
+    assert data["candidates"], "the index lists its platforms"
+    assert data["annotations"][ANNOTATION_KEY] == "index-value", data
+
+
+def test_inspect_resolve_shows_platform_manifest_annotations(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """The platform manifest carries the default version annotation `push` writes."""
+    pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path)
+
+    data = inspect_entry(ocx.json("package", "inspect", "--resolve", pkg.short), pkg.short)
+
+    assert data["annotations"][VERSION_KEY] == "1.0.0", data
+
+
+def test_inspect_plain_prints_annotations_branch(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """The plain tree lists each annotation under an `annotations` branch."""
+    pkg = make_package(
+        ocx, unique_repo, "1.0.0", tmp_path, extra_push_args=["--annotation", f"{ANNOTATION_KEY}=index-value"]
+    )
+
+    stdout = ocx.plain("package", "inspect", pkg.short).stdout
+
+    assert "annotations" in stdout
+    assert ANNOTATION_KEY in stdout and "index-value" in stdout, stdout

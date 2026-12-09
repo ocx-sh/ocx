@@ -8500,6 +8500,9 @@ pub struct PackageInspect {
     /// The selected manifest's layers, in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layers: Option<Vec<Layer>>,
+    /// The OCI annotations of the inspected manifest or image index; omitted when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotations: Option<BTreeMap<String, String>>,
     /// The resolution walk `--resolve` took.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<Resolution>,
@@ -8518,6 +8521,7 @@ impl Unknowns for PackageInspect {
         field(pointer, out, "platform", &self.platform);
         field(pointer, out, "metadata", &self.metadata);
         field(pointer, out, "layers", &self.layers);
+        field(pointer, out, "annotations", &self.annotations);
         field(pointer, out, "resolution", &self.resolution);
         field(pointer, out, "closure", &self.closure);
     }
