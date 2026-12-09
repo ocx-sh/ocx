@@ -218,7 +218,8 @@ pub enum Package {
         platform selected.\n\n\
         A single-manifest reference, a flat tag or an `@digest` at an image manifest, emits the \
         declared metadata and the manifest's layers. `--resolve` platform-selects through the \
-        index and adds the resolution chain (index, manifest, config).\n\n\
+        index and adds the resolution chain (index, manifest, config). An image index or manifest \
+        that carries OCI annotations adds them as `annotations`.\n\n\
         `--closure` walks the declared dependencies and adds the metadata-only dependency closure \
         plus the `interface` and `private` surface projections. On an image index it \
         platform-selects first, as `--resolve` does, so it never returns the platforms listing.\n\n\

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
+use std::collections::BTreeMap;
+
 use ocx_console::{Annotation, DataInterface, Theme, TreeItem, human_bytes};
 use ocx_package::metadata::{Binaries, Metadata, env::modifier::ModifierKind, visibility::Visibility};
 use ocx_package::report::{
@@ -39,14 +41,25 @@ impl SemanticAnnotation {
 /// The whole plain-format tree for this entry.
 fn inspect_tree(inspect: &PackageInspect) -> Node {
     let sections = match &inspect.body {
-        Body::Candidates { candidates, .. } | Body::Locked { candidates } => vec![candidates_node(candidates)],
+        Body::Locked { candidates } => vec![candidates_node(candidates)],
+        Body::Candidates {
+            candidates,
+            annotations,
+            ..
+        } => {
+            let mut sections = vec![candidates_node(candidates)];
+            sections.extend(annotations_node(annotations));
+            sections
+        }
         Body::Manifest {
             metadata,
             layers,
+            annotations,
             closure,
             ..
         } => {
             let mut sections = vec![metadata_node(metadata), layers_node(layers)];
+            sections.extend(annotations_node(annotations));
             if let Some(closure) = closure {
                 sections.push(closure_node(closure));
             }
@@ -56,15 +69,14 @@ fn inspect_tree(inspect: &PackageInspect) -> Node {
             platform,
             metadata,
             layers,
+            annotations,
             resolution,
             closure,
             ..
         } => {
-            let mut sections = vec![
-                metadata_node(metadata),
-                layers_node(layers),
-                resolution_node(resolution, platform),
-            ];
+            let mut sections = vec![metadata_node(metadata), layers_node(layers)];
+            sections.extend(annotations_node(annotations));
+            sections.push(resolution_node(resolution, platform));
             if let Some(closure) = closure {
                 sections.push(closure_node(closure));
             }
@@ -259,6 +271,20 @@ fn layers_node(layers: &[Layer]) -> Node {
         })
         .collect();
     Node::branch("layers", entries)
+}
+
+/// Renders the `annotations` branch; `None` when empty. Both strings are registry-supplied, so escaped.
+fn annotations_node(annotations: &BTreeMap<String, String>) -> Option<Node> {
+    if annotations.is_empty() {
+        return None;
+    }
+    let entries = annotations
+        .iter()
+        .map(|(key, value)| {
+            Node::leaf(super::sanitize_for_terminal(key)).with_plain(super::sanitize_for_terminal(value))
+        })
+        .collect();
+    Some(Node::branch("annotations", entries))
 }
 
 /// Renders the `resolution` branch: the selected platform, then the OCI walk. The platform shows
@@ -557,10 +583,19 @@ mod tests {
     /// Builds a minimal `Manifest`-mode `InspectResult` carrying `closure`
     /// (or `None`, the no-`--closure` case).
     fn manifest_result(root: ocx_oci::PinnedPackageRef, closure: Option<InspectClosure>) -> InspectResult {
+        manifest_result_with_annotations(root, closure, BTreeMap::new())
+    }
+
+    fn manifest_result_with_annotations(
+        root: ocx_oci::PinnedPackageRef,
+        closure: Option<InspectClosure>,
+        annotations: BTreeMap<String, String>,
+    ) -> InspectResult {
         InspectResult::Manifest {
             pinned: root,
             metadata: ValidMetadata::try_from(bundle_metadata(None)).expect("bare bundle metadata is always valid"),
             layers: vec![],
+            annotations,
             closure,
         }
     }
@@ -764,6 +799,70 @@ mod tests {
                 .contains_key("closure"),
             "no --closure requested, closure key must be absent: {value}"
         );
+    }
+
+    fn annotated_report(pairs: &[(&str, &str)]) -> PackageInspect {
+        let annotations = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        package_inspect(
+            "test".into(),
+            test_identifier(),
+            test_platform(),
+            manifest_result_with_annotations(pinned("toolchain", 'a'), None, annotations),
+        )
+        .expect("well-formed layer digests")
+    }
+
+    #[test]
+    fn json_carries_annotations_sorted() {
+        let report = annotated_report(&[("org.example.b", "2"), ("org.example.a", "1")]);
+        let value = serde_json::to_value(&report).expect("PackageInspect always serializes");
+        assert_eq!(
+            value["annotations"],
+            serde_json::json!({"org.example.a": "1", "org.example.b": "2"})
+        );
+    }
+
+    #[test]
+    fn json_annotations_absent_when_empty_or_locked() {
+        let value = serde_json::to_value(annotated_report(&[])).expect("serializes");
+        assert!(value.get("annotations").is_none(), "empty map must be omitted: {value}");
+
+        let platforms =
+            std::collections::BTreeMap::from([("linux/amd64".to_string(), ocx_oci::Digest::Sha256("a".repeat(64)))]);
+        let locked = package_inspect_locked("toolchain".into(), test_identifier(), &platforms).expect("canonical");
+        let value = serde_json::to_value(&locked).expect("serializes");
+        assert!(
+            value.get("annotations").is_none(),
+            "a lock projection has none: {value}"
+        );
+    }
+
+    #[test]
+    fn tree_annotations_branch_sorted_with_plain_values() {
+        let root = inspect_tree(&annotated_report(&[("org.example.b", "2"), ("org.example.a", "1")]));
+        let branch = root
+            .children
+            .iter()
+            .find(|c| c.label == "annotations")
+            .expect("annotations branch");
+        let labels: Vec<_> = branch.children.iter().map(|c| c.label.clone()).collect();
+        assert_eq!(labels, vec!["org.example.a", "org.example.b"]);
+        assert!(matches!(&branch.children[0].annotations[..], [SemanticAnnotation::Plain(v)] if v == "1"));
+        assert!(
+            !inspect_tree(&annotated_report(&[]))
+                .children
+                .iter()
+                .any(|c| c.label == "annotations"),
+            "no branch when empty"
+        );
+    }
+
+    #[test]
+    fn tree_annotation_value_escapes_terminal_sequences() {
+        let root = inspect_tree(&annotated_report(&[("k", "\u{1b}[31mred")]));
+        let mut text = Vec::new();
+        collect_node_text(&root, &mut text);
+        assert!(!text.iter().any(|t| t.contains('\u{1b}')), "raw ESC leaked: {text:?}");
     }
 
     /// `closure.deps` lists the transitive dependencies (never the root) in

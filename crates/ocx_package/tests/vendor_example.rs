@@ -80,6 +80,7 @@ fn manifest() -> VendorManifest {
                 media_type: "application/vnd.oci.image.layer.v1.tar+xz".to_owned(),
                 size: None,
             }],
+            annotations: Default::default(),
             resolution: Resolution {
                 pinned: pinned(),
                 chain: Vec::new(),

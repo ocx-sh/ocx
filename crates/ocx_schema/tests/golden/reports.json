@@ -4208,6 +4208,13 @@
             "$ref": "#/$defs/Layer"
           }
         },
+        "annotations": {
+          "type": "object",
+          "description": "The OCI annotations of the inspected manifest or image index; omitted when it has none.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "resolution": {
           "description": "The resolution walk `--resolve` took.",
           "$ref": "#/$defs/Resolution"
