@@ -1225,6 +1225,65 @@ def test_an_invalid_fact_name_warns_once_per_command(
     assert result.stderr.count("[facts] name `Bad-Name` is invalid") == 1, result.stderr
 
 
+_FACT_WARNING = "[facts] name `Bad-Name` is invalid"
+
+
+def _bad_fact_config(tmp_path: Path) -> dict[str, str]:
+    config = tmp_path / "facts.toml"
+    config.write_text('[facts]\n"Bad-Name" = "x"\nsite = "lab"\n')
+    return {"OCX_CONFIG": str(config)}
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        pytest.param(["package", "env"], id="package_env"),
+        pytest.param(["package", "exec"], id="package_exec"),
+    ],
+)
+def test_a_config_warning_is_debug_on_an_environment_evaluation_command(
+    ocx: OcxRunner, published_package, tmp_path: Path, argv: list[str]
+) -> None:
+    """Config-load warnings stay out of a command whose stderr feeds a shell or a tool.
+
+    The positive control is the same config on `config why`, which still warns:
+    without it a config that stopped warning would pass this test.
+    """
+    env = _bad_fact_config(tmp_path)
+    tail = ["--", "true"] if argv[-1] == "exec" else []
+
+    control = ocx.run("config", "why", check=False, env_overrides=env)
+    assert _FACT_WARNING in control.stderr, control.stderr
+
+    quiet = ocx.run(*argv, published_package.short, *tail, check=False, env_overrides=env)
+    assert quiet.returncode == 0, quiet.stderr
+    assert _FACT_WARNING not in quiet.stderr, quiet.stderr
+
+    loud = ocx.run(
+        "--log-level", "debug", *argv, published_package.short, *tail, check=False, env_overrides=env
+    )
+    assert _FACT_WARNING in loud.stderr, "--log-level debug still shows the warning"
+
+
+def test_a_config_warning_is_debug_on_ocx_env_and_ocx_exec(
+    ocx: OcxRunner, published_package, tmp_path: Path
+) -> None:
+    """The project-tier pair: `ocx env` and `ocx exec -- true` evaluate an environment too."""
+    env = _bad_fact_config(tmp_path)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "ocx.toml").write_text(f'[tools]\ntool = "{ocx.registry}/{published_package.repo}:{published_package.tag}"\n')
+    ocx.run("--project", str(project / "ocx.toml"), "lock", check=True)
+
+    control = ocx.run("config", "why", check=False, env_overrides=env)
+    assert _FACT_WARNING in control.stderr, control.stderr
+
+    for argv in (["env"], ["exec", "--", "true"]):
+        result = ocx.run("--project", str(project / "ocx.toml"), *argv, check=False, env_overrides=env)
+        assert result.returncode == 0, result.stderr
+        assert _FACT_WARNING not in result.stderr, (argv, result.stderr)
+
+
 def _assert_required_tier_reported_unusable(ocx: OcxRunner) -> None:
     result = ocx.run("config", "why", check=False)
     assert result.returncode == 0, result.stderr

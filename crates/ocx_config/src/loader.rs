@@ -560,17 +560,17 @@ impl ConfigLoader {
         let (folded, warnings) = crate::facts::fold(layers, &tiers);
         for warning in warnings.into_iter().filter(|_| warn) {
             match warning {
-                FactWarning::InvalidName { name } => log::warn!(
+                FactWarning::InvalidName { name } => ocx_util::diagnostic_warn!(
                     "[facts] name `{}` is invalid (lowercase letters, digits and `_`, starting with a letter, at most 64 bytes); ignored",
                     crate::terminal::escape_for_terminal(&name)
                 ),
-                FactWarning::ValueTooLong { name } => log::warn!(
+                FactWarning::ValueTooLong { name } => ocx_util::diagnostic_warn!(
                     "[facts] value of `{}` is over {} bytes; ignored",
                     crate::terminal::escape_for_terminal(&name),
                     crate::facts::Facts::MAX_VALUE_BYTES
                 ),
                 FactWarning::TooManyKeys { limit } => {
-                    log::warn!("[facts] names more than {limit} keys; the rest are ignored");
+                    ocx_util::diagnostic_warn!("[facts] names more than {limit} keys; the rest are ignored");
                 }
             }
         }
@@ -681,18 +681,18 @@ impl ConfigLoader {
             ChainUnusable::SeedMismatch => {
                 log::debug!("the stored configuration chain belongs to another seed; ignored")
             }
-            ChainUnusable::RequiresUnmet { reference, refusal } => log::warn!(
+            ChainUnusable::RequiresUnmet { reference, refusal } => ocx_util::diagnostic_warn!(
                 "configuration chain needs a newer ocx ({}: {refusal}); {fallback}",
                 crate::terminal::escape_for_terminal(reference)
             ),
-            ChainUnusable::SignatureRequired { reference } => log::warn!(
+            ChainUnusable::SignatureRequired { reference } => ocx_util::diagnostic_warn!(
                 "config layer {} is not verified and signatures are required; run 'ocx config update'; {fallback}",
                 crate::terminal::escape_for_terminal(reference)
             ),
             ChainUnusable::MirrorRefused { .. } => {
-                log::warn!("{unusable}; run 'ocx config update' to fetch a corrected chain; {fallback}")
+                ocx_util::diagnostic_warn!("{unusable}; run 'ocx config update' to fetch a corrected chain; {fallback}")
             }
-            other => log::warn!(
+            other => ocx_util::diagnostic_warn!(
                 "the stored configuration chain is not usable ({other}); run 'ocx config update'; {fallback}"
             ),
         }
@@ -769,7 +769,7 @@ impl ConfigLoader {
                         path: paths.document(digest),
                     }));
                 }
-                log::warn!(
+                ocx_util::diagnostic_warn!(
                     "config layer {} declares the retired `[trust.sigstore]` table, which is ignored; run `ocx config update` after republishing it",
                     crate::terminal::escape_for_terminal(&layer.reference)
                 );
@@ -838,7 +838,7 @@ impl ConfigLoader {
             let mut parsed = document.config;
             let mut dropped = Vec::new();
             for registry in crate::trust_filter::floor_signatures_to_host_local(&mut parsed, local_only) {
-                log::warn!(
+                ocx_util::diagnostic_warn!(
                     "config layer {} sets `registries.{registry}.signatures` below the host-local setting; the host-local one stays",
                     crate::terminal::escape_for_terminal(&layer.reference)
                 );
@@ -948,7 +948,7 @@ impl ConfigLoader {
                 if tolerate_retired_snapshot {
                     log::debug!("{message}");
                 } else {
-                    log::warn!("{message}");
+                    ocx_util::diagnostic_warn!("{message}");
                 }
                 return Ok((accumulator, None, Some(resolved), ManagedSnapshotState::Unmatched, None));
             }
@@ -974,7 +974,7 @@ impl ConfigLoader {
             if !tolerate_retired_snapshot {
                 return Err(Error::TrustSigstoreRetired { path: candidate });
             }
-            log::warn!(
+            ocx_util::diagnostic_warn!(
                 "managed-config snapshot for '{}' declares the retired `[trust.sigstore]` table, which is ignored; \
                  run `ocx config update` to replace it with the republished payload",
                 resolved.source
@@ -985,7 +985,7 @@ impl ConfigLoader {
             Ok(parsed) => parsed,
             Err(source) => {
                 // Not benign: WARN even when not `required`, where nothing else would report it.
-                log::warn!(
+                ocx_util::diagnostic_warn!(
                     "{}",
                     Self::unusable_snapshot_warning(
                         &resolved.source,
@@ -1017,7 +1017,7 @@ impl ConfigLoader {
         }
         // One-hop: a remote payload can never redirect or loosen the tier that fetched it.
         if parsed.managed.take().is_some() {
-            log::warn!(
+            ocx_util::diagnostic_warn!(
                 "managed-config payload for '{}' contained a [managed] section; stripped before merge (a remote \
                  payload can never redirect the tier that fetched it)",
                 resolved.source
@@ -1147,7 +1147,7 @@ impl ConfigLoader {
     /// read on every verification.
     fn guard_managed_sigstore_trust(parsed: &mut Config, source: &ocx_oci::OciIdentifier) {
         if parsed.extra_ca_certs.take().is_some() {
-            log::warn!(
+            ocx_util::diagnostic_warn!(
                 "managed-config payload for '{source}' set extra_ca_certs to a local path; ignored (a remote payload \
                  cannot name a path on this machine — publish with `ocx config push`, which inlines the file as \
                  extra_ca_certs_pem)"
@@ -1167,7 +1167,7 @@ impl ConfigLoader {
                 if !dropped {
                     continue;
                 }
-                log::warn!(
+                ocx_util::diagnostic_warn!(
                     "managed-config payload for '{source}' declares a [[trust.policy]] key signer by path; \
                      ignored (a remote payload cannot name a file on this machine — publish the key inline \
                      as `key_pem`)"
@@ -1184,7 +1184,7 @@ impl ConfigLoader {
         };
         for instance in sigstore.instances_mut() {
             if instance.trusted_root.take().is_some() {
-                log::warn!(
+                ocx_util::diagnostic_warn!(
                     "managed-config payload for '{source}' set a [sigstore] trusted_root to a local path; ignored (a \
                      remote payload cannot name a path on this machine — publish with `ocx config push`, which inlines \
                      the file as trusted_root_json)"
@@ -1244,7 +1244,7 @@ impl ConfigLoader {
                             ),
                         });
                     }
-                    log::warn!(
+                    ocx_util::diagnostic_warn!(
                         "skipping symlinked config candidate {} (discovered-tier config files must not be symlinks)",
                         path.display()
                     );
@@ -1256,7 +1256,7 @@ impl ConfigLoader {
                     if is_system {
                         return Err(Error::SystemConfig { path, source });
                     }
-                    log::warn!("skipping unreadable config candidate {}: {source}", path.display());
+                    ocx_util::diagnostic_warn!("skipping unreadable config candidate {}: {source}", path.display());
                 }
             }
         }
@@ -1419,7 +1419,7 @@ impl ConfigLoader {
                     return Some(candidate);
                 }
                 Ok(meta) if meta.file_type().is_symlink() => {
-                    log::warn!(
+                    ocx_util::diagnostic_warn!(
                         "skipping symlinked project candidate {} (CWD walk rejects symlinks; use --project or OCX_PROJECT to opt in)",
                         candidate.display()
                     );
@@ -1429,7 +1429,7 @@ impl ConfigLoader {
                 }
                 Err(source) if source.kind() == std::io::ErrorKind::NotFound => {}
                 Err(source) => {
-                    log::warn!(
+                    ocx_util::diagnostic_warn!(
                         "skipping unreadable project candidate {}: {source}",
                         candidate.display()
                     );
@@ -1466,7 +1466,7 @@ impl ConfigLoader {
             Ok(_) => true,
             Err(source) if source.kind() == std::io::ErrorKind::NotFound => false,
             Err(source) => {
-                log::warn!(
+                ocx_util::diagnostic_warn!(
                     "treating {}/.git as a repository boundary due to I/O error: {source}",
                     dir.display()
                 );
@@ -1496,7 +1496,7 @@ impl ConfigLoader {
     fn system_lock_drops_extra_ca(accumulator: &Config, contribution: &Config, tier: crate::ConfigTier) -> bool {
         let dropped = accumulator.extra_ca_certs_system_locked && Self::sets_extra_ca_certs(contribution);
         if dropped {
-            log::warn!(
+            ocx_util::diagnostic_warn!(
                 "ignoring extra_ca_certs / extra_ca_certs_pem from {tier}: the pair is locked by {}; edit the system \
                  tier or ask its owner",
                 Self::system_path().display()
@@ -1604,7 +1604,7 @@ impl ConfigLoader {
             Self::guard_extra_ca_certs_ambiguity(&parsed, path)?;
             Self::guard_sigstore_trust_root_ambiguity(&parsed, path)?;
             for warning in Self::unmatched_registry_key_warnings(&parsed, path) {
-                log::warn!("{warning}");
+                ocx_util::diagnostic_warn!("{warning}");
             }
             let tier = Self::tier_for_path(path);
             Self::stamp_shell_tier(&mut parsed, tier);
@@ -1823,7 +1823,7 @@ impl ConfigLoader {
             "[shell.consent] in {origin} was refused and dropped; every other section of that file still applies \
              ({refusal_text}) — a consent grant fails closed, so nothing activates through it until the table is fixed"
         );
-        log::warn!("{reason}");
+        ocx_util::diagnostic_warn!("{reason}");
         parsed
             .shell
             .get_or_insert_with(crate::ShellConfig::default)
@@ -1887,31 +1887,31 @@ impl ConfigLoader {
     /// operator's audit sink.
     pub fn fold_project_tier(accumulator: &mut Config, mut project_contribution: Config) {
         if project_contribution.shell.take().is_some() {
-            log::warn!(
+            ocx_util::diagnostic_warn!(
                 "a project-tier config declared [shell]; stripped before merge (shell integration and its activation \
                  consent are configured in config.toml, never in a project file)"
             );
         }
         if project_contribution.records.take().is_some() {
-            log::warn!(
+            ocx_util::diagnostic_warn!(
                 "a project-tier config declared [records]; stripped before merge (the execution-record sink is \
                  operator configuration in config.toml, never a repository's to redirect)"
             );
         }
         if project_contribution.update.take().is_some() {
-            log::warn!(
+            ocx_util::diagnostic_warn!(
                 "a project-tier config declared [update]; stripped before merge (update checks are a personal setting \
                  in config.toml, never a repository's to switch on)"
             );
         }
         if project_contribution.telemetry.take().is_some() {
-            log::warn!(
+            ocx_util::diagnostic_warn!(
                 "a project-tier config declared [telemetry]; stripped before merge (export destinations are \
                  operator or user settings in config.toml, never a repository's to set)"
             );
         }
         if project_contribution.blobs.take().is_some() {
-            log::warn!(
+            ocx_util::diagnostic_warn!(
                 "a project-tier config declared [blobs]; stripped before merge (where a machine reads and writes \
                  blobs is configured in config.toml, never a repository's to redirect)"
             );

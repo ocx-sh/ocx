@@ -682,7 +682,7 @@ fn parse_consent_namespaces(value: &str) -> Option<ConsentScopeSpec> {
                 }
             }
             Err(source) => {
-                log::warn!(
+                ocx_util::diagnostic_warn!(
                     "{OCX_CONSENT_NAMESPACES} was ignored in full because one pattern is invalid; the config tiers \
                      still apply ({source})"
                 );

@@ -13,6 +13,7 @@
 pub mod archive;
 pub mod child_process;
 pub mod compression;
+pub mod diagnostics;
 pub mod error;
 pub mod fs;
 pub mod glob;

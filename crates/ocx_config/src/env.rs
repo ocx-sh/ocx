@@ -229,7 +229,7 @@ impl Env {
         match self.resolve_packaged_first(command) {
             // This function performs the fallback, so it owns the warning, or the line vanishes.
             Err(CommandResolutionError::NotFound { .. }) => {
-                log::warn!(
+                ocx_util::diagnostic_warn!(
                     "Could not resolve {:?} via PATH, falling back to OS lookup.",
                     command.to_string_lossy()
                 );
@@ -320,7 +320,7 @@ impl Env {
         let searched: Vec<PathBuf> = std::env::split_paths(&self.package_path)
             .filter(|dir| !dir.as_os_str().is_empty())
             .collect();
-        log::warn!(
+        ocx_util::diagnostic_warn!(
             "{:?} is not shipped by the composed packages; resolved to {:?} on the host PATH — expected it under one of: {:?}",
             command.to_string_lossy(),
             found,

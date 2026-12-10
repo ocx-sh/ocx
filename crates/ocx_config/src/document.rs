@@ -197,7 +197,7 @@ pub fn header_of(table: &toml::Table, origin: DocumentOrigin) -> Result<Document
         };
         let entries = value.as_array().ok_or_else(wrong)?;
         if entries.len() > MAX_SUCCESSORS {
-            log::warn!(
+            ocx_util::diagnostic_warn!(
                 "config document names {} successors; only the first {MAX_SUCCESSORS} are read",
                 entries.len()
             );
@@ -243,7 +243,7 @@ pub fn document_of(raw: toml::Table, origin: DocumentOrigin) -> Result<ConfigDoc
     };
     if origin == DocumentOrigin::Chain {
         if table.remove("managed").is_some() {
-            log::warn!("config document contained a [managed] section; ignored");
+            ocx_util::diagnostic_warn!("config document contained a [managed] section; ignored");
         }
         table.remove("update");
         if let Some(patches) = table.get_mut("patches").and_then(toml::Value::as_table_mut) {

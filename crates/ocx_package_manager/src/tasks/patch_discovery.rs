@@ -547,7 +547,7 @@ pub(super) fn tolerate_discovery_error(
     if install_discovery_error_is_fatal(patches, &error) {
         return Err(error);
     }
-    log::warn!(
+    ocx_util::diagnostic_warn!(
         "patch discovery for '{base}' failed (patch tier not required): {chain}; continuing without companions",
         chain = super::common::terminal_safe(&ocx_util::error::render_chain(&error))
     );
@@ -1083,7 +1083,7 @@ async fn discover_from(
                             super::common::terminal_safe(&kind)
                         );
                     } else {
-                        log::warn!(
+                        ocx_util::diagnostic_warn!(
                             "patch discovery: optional companion '{}' failed (skipping): {}",
                             companion_id,
                             super::common::terminal_safe(&kind)
@@ -2429,7 +2429,7 @@ impl PackageManager {
                         source: Box::new(name_platform(kind, platform)),
                     });
                 }
-                Err(kind) => log::warn!(
+                Err(kind) => ocx_util::diagnostic_warn!(
                     "optional patch companion '{companion}' was not installed: {}",
                     super::common::terminal_safe(&name_platform(kind, platform))
                 ),
