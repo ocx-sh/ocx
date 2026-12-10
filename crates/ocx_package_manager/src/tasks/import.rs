@@ -261,10 +261,10 @@ impl PackageManager {
             let view = self.import_view(local_index, &export.dir, pinned.registry());
             let fetched = view
                 .index()
-                .fetch_manifest_raw_bytes_with_origin(&pinned)
+                .fetch_manifest_raw_bytes(&pinned)
                 .await?
                 .ok_or_else(|| export.not_found(format!("patch companion '{pinned}'")))?;
-            let leaves = match fetched.value.2 {
+            let leaves = match fetched.2 {
                 Manifest::ImageIndex(index) => {
                     let wanted = if platforms.is_empty() {
                         vec![Platform::any()]
@@ -803,10 +803,10 @@ impl PackageManager {
             let named = plan.identifier.clone_with_digest(digest.clone());
             let fetched = view
                 .index()
-                .fetch_manifest_raw_bytes_with_origin(&named)
+                .fetch_manifest_raw_bytes(&named)
                 .await?
                 .ok_or_else(|| export.not_found(format!("'{named}'")))?;
-            match fetched.value.2 {
+            match fetched.2 {
                 Manifest::ImageIndex(index) => {
                     leaves.extend(select_leaves(export, &plan.identifier, &index, platforms)?)
                 }

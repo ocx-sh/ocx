@@ -7534,7 +7534,7 @@
         },
         {
           "value": "namespace",
-          "description": "Clause 2 — every repository the store recorded for the lock's tools\nresolves to a source matching `[shell.consent] namespaces`, bounded by\nwhat this host actually pulled under that name rather than by what the\nlock claims."
+          "description": "Clause 2 — every repository the lock names resolves to a source\nmatching `[shell.consent] namespaces`."
         },
         {
           "value": "path",
@@ -7680,36 +7680,6 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "uncorroborated_namespace"
-            },
-            "claimed_sources": {
-              "type": "array",
-              "uniqueItems": true,
-              "items": {
-                "type": "string"
-              },
-              "description": "The source set derived from `ocx.lock`'s repository fields."
-            },
-            "verified_sources": {
-              "type": "array",
-              "uniqueItems": true,
-              "items": {
-                "type": "string"
-              },
-              "description": "The source set derived from the store's recorded pull origins;\nabsent when no complete record exists."
-            }
-          },
-          "required": [
-            "type",
-            "claimed_sources"
-          ],
-          "description": "Every source the lock *claims* matches `[shell.consent] namespaces`, but\nthe package store's record of where the locked digests came from does\nnot corroborate it, so clause 2 refuses.\n\n`claimed_sources` is what `ocx.lock` says, `verified_sources` what\n`refs/origins/` proves. An absent one means nothing could be verified (no host\nleaf, not materialized, or predating origin recording) and clears at the\nnext `ocx pull` — except for a digest already materialized under another\nrepository, which never clears. A present one that disagrees means a stored\ndigest came from a repository outside the granted namespace."
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
               "const": "hook_disabled"
             },
             "rung": {
@@ -7803,7 +7773,6 @@
                 "enum": [
                   "no_stamp_no_grant",
                   "source_set_drift",
-                  "uncorroborated_namespace",
                   "hook_disabled",
                   "yielded_to",
                   "state_over_cap",

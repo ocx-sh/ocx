@@ -428,42 +428,16 @@ def write_lock(project_dir: Path, tools: str = EMPTY_LOCK_TOOLS, *, declaration_
     return lock
 
 
-def record_origin(ocx_home: Path, *, registry: str, digest: str, origin: str) -> Path:
-    """Write the pull-origin marker clause 2's evidence is quantified over.
+def package_dir(ocx_home: Path, *, registry: str, digest: str) -> Path:
+    """The CAS package directory the store keeps ``digest`` under.
 
-    ``project::consent::verified_sources`` corroborates a locked tool by asking
-    the package store which **logical repository** it recorded a genuine fetch of
-    that tool's digest under. The record is one plain file per repository under
-    ``<store>/refs/origins/``, named by
-    ``ReferenceManager::name_for_path`` — a 16-hex truncated SHA-256 — of its own
-    content. This writes that pair.
-
-    Why it can be written by hand at all: the marker is a *file*, not a
-    signature, and the acceptance arena's whole point is to reach the consent
-    predicate without a registry. Three derivations are mirrored here — the store
-    layout (``<packages>/<registry>/<algorithm>/<hex[:2]>/<hex[2:32]>``), the
-    marker name, and the origin string — and **every one of them fails closed**:
-    a wrong path, a wrong name or a wrong content all end as "no recorded origin
-    for this tool", which makes ``verified_sources`` return ``None`` and clause 2
-    refuse. A caller must therefore *observe* the grant it expected rather than
-    assume this landed — the binary is the only authority on whether it did.
-
-    ``registry`` is used as its own directory name, so pass one that is already a
-    slug (``ocx.sh``); the store slugifies, and a registry needing escapes would
-    land the marker somewhere the binary does not look — fail-closed again, but
-    for a reason no assertion would name.
+    Mirrors ``PackageStore::path`` + ``cas_shard_path``: ``<packages>/<registry>/<algorithm>/<hex[:2]>/<hex[2:32]>``.
+    A wrong derivation fails closed: the binary looks elsewhere and the tool does not compose, so a caller must
+    observe the composed entry rather than assume this landed. ``registry`` is used as its own directory name, so pass
+    a slug (``ocx.sh``).
     """
     algorithm, _, hex_digest = digest.partition(":")
-    # Layout mirrors `PackageStore::path` + `cas_shard_path`: 2-hex shard prefix,
-    # 30-hex suffix, the full digest recoverable only from the sibling `digest`
-    # file (which nothing on the consent path reads).
-    origins = (
-        ocx_home / "packages" / registry / algorithm / hex_digest[:2] / hex_digest[2:32] / "refs" / "origins"
-    )
-    origins.mkdir(parents=True, exist_ok=True)
-    marker = origins / hashlib.sha256(origin.encode("utf-8")).hexdigest()[:16]
-    marker.write_text(origin, encoding="utf-8")
-    return marker
+    return ocx_home / "packages" / registry / algorithm / hex_digest[:2] / hex_digest[2:32]
 
 
 def write_project(project_dir: Path, env_block: str, *, tools_block: str = "", preamble: str = "") -> Path:

@@ -164,24 +164,6 @@ pub enum ResolvedVersion {
     Absent,
 }
 
-/// Where the bytes of a digest-addressed read came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BlobOrigin {
-    /// The machine-global blob store.
-    Home,
-    /// A blob directory or the shared cache.
-    Lookup(ocx_oci::blob_lookup::LookupOrigin),
-    /// A source, in this very call.
-    Network,
-}
-
-/// A read result with the [`BlobOrigin`] that served it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Fetched<T> {
-    pub value: T,
-    pub origin: BlobOrigin,
-}
-
 /// A package index; clones share one in-memory cache, which is never cleared.
 pub struct Index {
     inner: Box<dyn index_impl::IndexImpl>,
@@ -625,15 +607,6 @@ impl Index {
     /// `index.ocx.sh`-style source, `Derived` otherwise (no I/O).
     fn source_kind(&self) -> local_index::SourceKind {
         self.inner.source_kind()
-    }
-
-    /// [`Self::fetch_manifest_raw_bytes`] with the [`BlobOrigin`] of the bytes: [`BlobOrigin::Network`] only when
-    /// a source supplied them in this call.
-    pub async fn fetch_manifest_raw_bytes_with_origin(
-        &self,
-        identifier: &ocx_oci::PackageRef,
-    ) -> Result<Option<Fetched<(Vec<u8>, ocx_oci::Digest, ocx_oci::Manifest)>>> {
-        self.inner.fetch_manifest_raw_bytes_with_origin(identifier).await
     }
 
     /// The verbatim manifest bytes with digest and parsed manifest, so

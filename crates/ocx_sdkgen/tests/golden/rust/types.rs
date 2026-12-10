@@ -6165,9 +6165,8 @@ pub enum Grant {
     /// Clause 1 — a valid stamp for this directory whose source set covers the lock's. A human
     /// ran one of the stamp-writing commands here.
     Stamp,
-    /// Clause 2 — every repository the store recorded for the lock's tools resolves to a source
-    /// matching `\[shell.consent\] namespaces`, bounded by what this host actually pulled under
-    /// that name rather than by what the lock claims.
+    /// Clause 2 — every repository the lock names resolves to a source matching
+    /// `\[shell.consent\] namespaces`.
     Namespace,
     /// Clause 3 — the canonical directory is covered by `\[shell.consent\] paths`: by an entry
     /// naming it exactly, or by a trailing-`/*` entry naming it or an ancestor of it and granting
@@ -9940,16 +9939,6 @@ pub enum Reason {
         /// Sources present in the lock and absent from the stamp.
         new_sources: Vec<String>,
     },
-    /// Every source the lock *claims* matches `\[shell.consent\] namespaces`, but the package
-    /// store's record of where the locked digests came from does not corroborate it, so clause 2
-    /// refuses.
-    UncorroboratedNamespace {
-        /// The source set derived from `ocx.lock`'s repository fields.
-        claimed_sources: Vec<String>,
-        /// The source set derived from the store's recorded pull origins; absent when no complete
-        /// record exists.
-        verified_sources: Option<Vec<String>>,
-    },
     /// The hook is disabled — naming which of the five enablement rungs decided it and the tier
     /// that set it, including the managed tier winning over a user's own file.
     HookDisabled {
@@ -10004,18 +9993,6 @@ impl Serialize for Reason {
                 let mut object = serializer.serialize_map(None)?;
                 object.serialize_entry("type", "source_set_drift")?;
                 object.serialize_entry("new_sources", field_0)?;
-                object.end()
-            }
-            Self::UncorroboratedNamespace {
-                claimed_sources: field_0,
-                verified_sources: field_1,
-            } => {
-                let mut object = serializer.serialize_map(None)?;
-                object.serialize_entry("type", "uncorroborated_namespace")?;
-                object.serialize_entry("claimed_sources", field_0)?;
-                if let Some(field_1) = field_1 {
-                    object.serialize_entry("verified_sources", field_1)?;
-                }
                 object.end()
             }
             Self::HookDisabled {
@@ -10093,19 +10070,6 @@ impl<'de> Deserialize<'de> for Reason {
                     new_sources: fields.new_sources,
                 })
             }
-            "uncorroborated_namespace" => {
-                #[derive(Deserialize)]
-                struct Fields {
-                    claimed_sources: Vec<String>,
-                    #[serde(default, skip_serializing_if = "Option::is_none")]
-                    verified_sources: Option<Vec<String>>,
-                }
-                let fields = payload::<Fields, D::Error>("uncorroborated_namespace", value)?;
-                Ok(Self::UncorroboratedNamespace {
-                    claimed_sources: fields.claimed_sources,
-                    verified_sources: fields.verified_sources,
-                })
-            }
             "hook_disabled" => {
                 #[derive(Deserialize)]
                 struct Fields {
@@ -10169,13 +10133,6 @@ impl Unknowns for Reason {
             }
             Self::SourceSetDrift { new_sources: field_0 } => {
                 field(pointer, out, "new_sources", field_0);
-            }
-            Self::UncorroboratedNamespace {
-                claimed_sources: field_0,
-                verified_sources: field_1,
-            } => {
-                field(pointer, out, "claimed_sources", field_0);
-                field(pointer, out, "verified_sources", field_1);
             }
             Self::HookDisabled {
                 rung: field_0,

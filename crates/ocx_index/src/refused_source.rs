@@ -140,7 +140,6 @@ mod tests {
         refused(source.fetch_manifest(&id, IndexOperation::Resolve).await);
         refused(source.fetch_manifest_digest(&id, IndexOperation::Query).await);
         refused(source.fetch_manifest_raw_bytes(&id).await);
-        refused(source.fetch_manifest_raw_bytes_with_origin(&id).await);
         refused(source.fetch_root_document(&id).await);
         refused(source.revalidate_root_document(&id).await);
         refused(source.fetch_catalog_entry(&id).await);

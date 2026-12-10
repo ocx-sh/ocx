@@ -558,3 +558,17 @@ subjects = ["package env"]
 rule = "semantic"
 pointer = "/root/commands/15/commands/8"
 reason = "auto-verification now verifies declared content that has no verified marker before use offline, and can exit 77 where the package was used and the command exited 0; a configuration fault of the trust root on a publisher that lists a key and a keyless signer exits 78 instead of silently falling back to the key signer and exiting 0; an architecture-variant mismatch exits 79 (package_not_found) instead of 65 (feature_mismatch)"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "B05"
+pointer = "/$defs/Reason/oneOf/2"
+reason = "a [shell.consent] namespaces grant applies to every package in the granted namespace; the store-corroboration check and its uncorroborated_namespace inert reason are removed, so the shell is never inert for it"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Grant/x-ocx-enum/1"
+reason = "reworded: the namespace grant no longer waits on a store record; the grant means what it did"

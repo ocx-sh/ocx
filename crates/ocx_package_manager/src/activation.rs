@@ -382,55 +382,23 @@ impl ProjectConsent {
 }
 
 /// Evaluate consent over one project; read-only, the one derivation `self activate` and `shell state` share.
-pub async fn evaluate_consent(
-    whitelist: &ShellConsent,
-    target: &ocx_oci::Platform,
-    store: &file_structure::PackageStore,
-    project: &ProjectIdentity,
-) -> ProjectConsent {
+pub async fn evaluate_consent(whitelist: &ShellConsent, project: &ProjectIdentity) -> ProjectConsent {
     let lock_path = lock_path_for(&project.config_path);
     let lock = ProjectLock::load(&lock_path).await.ok();
     let sources = lock.as_ref().map(consent::lock_sources);
-    let (lock, verified, stamp) = consent_evidence(lock, whitelist, target, store, &project.key).await;
-    let decision = consent::evaluate_with_stamp(
-        &project.dir,
-        stamp.as_ref(),
-        sources.as_ref(),
-        verified.as_ref(),
-        whitelist,
-    );
+    let stamp = read_stamp(&project.key).await;
+    let decision = consent::evaluate_with_stamp(&project.dir, stamp.as_ref(), sources.as_ref(), whitelist);
     ProjectConsent { decision, stamp, lock }
 }
 
-/// Every piece of consent evidence the prompt needs, on one blocking hop; `lock` moves through, never cloned.
-///
-/// `verified_sources` runs only when `namespaces` is configured, the only case that reads it.
-/// A join error fails closed to `(None, None, None)`: strictly less consent.
-async fn consent_evidence(
-    lock: Option<ProjectLock>,
-    whitelist: &ShellConsent,
-    target: &ocx_oci::Platform,
-    store: &file_structure::PackageStore,
-    key: &str,
-) -> (Option<ProjectLock>, Option<BTreeSet<String>>, Option<ConsentStamp>) {
-    let namespaces_configured = whitelist.namespaces.is_some();
-    let target = target.clone();
-    let store = store.clone();
+/// The project's consent stamp, read on a blocking hop. A join error fails closed to `None`: strictly less consent.
+async fn read_stamp(key: &str) -> Option<ConsentStamp> {
     let key = key.to_owned();
-    match tokio::task::spawn_blocking(move || {
-        let verified = lock
-            .as_ref()
-            .filter(|_| namespaces_configured)
-            .and_then(|lock| consent::verified_sources(lock, &target, &store));
-        let stamp = consent::load(&key);
-        (lock, verified, stamp)
-    })
-    .await
-    {
-        Ok(evidence) => evidence,
+    match tokio::task::spawn_blocking(move || consent::load(&key)).await {
+        Ok(stamp) => stamp,
         Err(error) => {
-            tracing::debug!("the consent-evidence read task failed: {error}");
-            (None, None, None)
+            tracing::debug!("the consent-stamp read task failed: {error}");
+            None
         }
     }
 }
@@ -601,7 +569,7 @@ pub async fn session(input: SessionInput<'_>) -> Result<Outcome, SessionError> {
     }
 
     let whitelist = effective_consent(shell_config);
-    let evaluated = evaluate_consent(&whitelist, input.target, &input.file_structure.packages, project).await;
+    let evaluated = evaluate_consent(&whitelist, project).await;
 
     let Some(consent_proof) = ConsentProof::of(evaluated.decision()) else {
         outcome.inert = true;
@@ -1820,198 +1788,6 @@ mod forged_dir_tests {
         assert!(
             walk_is_indeterminate(Some(&unrelated), Some(&inside)),
             "a live recorded scope under the CWD is retained (A-11)"
-        );
-    }
-}
-
-// `shell/` must not reach for `project/`. `ocx_shell`'s manifest cannot list
-// `ocx_project` (which depends on it: a cycle Cargo refuses), so that import is an
-// unresolved-crate error; the former source-walk guard could no longer go red and
-// was deleted rather than re-pointed, since a guard that cannot fire reads as coverage.
-
-/// The clause-2 evidence gate on [`consent_evidence`].
-///
-/// The prompt path pays for [`consent::verified_sources`] on **every** prompt,
-/// and its answer is unobservable to [`consent::evaluate_with_stamp`] unless a
-/// `namespaces` grant exists. These tests pin both halves: the read is skipped
-/// when it cannot matter, and it still happens — with the same answer — when it
-/// can.
-#[cfg(test)]
-mod consent_evidence_tests {
-    use std::collections::{BTreeMap, BTreeSet};
-    use std::path::Path;
-
-    use ocx_config::shell::ConsentScopeSpec;
-    use ocx_config::shell::ShellConsent;
-    use ocx_project::consent;
-    use ocx_project::{DECLARATION_HASH_VERSION, LockMetadata, LockVersion, LockedTool, ProjectLock};
-    use ocx_store::file_structure::{PackageStore, record_origin};
-    use ocx_trust::ScopeSpec;
-
-    use super::consent_evidence;
-
-    /// The org every fixture below both claims and genuinely resolved from, so
-    /// a corroborated read has exactly one answer.
-    const GRANTED_SOURCE: &str = "ocx.sh/acme-corp";
-
-    /// The digest the fixture lock pins and the fixture store materializes.
-    const LEAF_HEX: &str = "43567c07f1a6b07b5e8dc052108c9d4c4a32130e18bcbd8a78c53af3e90325d9";
-
-    fn host() -> ocx_oci::Platform {
-        "linux/amd64".parse().expect("valid host platform")
-    }
-
-    fn leaf_digest() -> ocx_oci::Digest {
-        ocx_oci::Digest::Sha256(LEAF_HEX.to_owned())
-    }
-
-    fn identifier(registry: &str, repository: &str) -> ocx_oci::PackageRef {
-        ocx_oci::PackageRef::new_registry(repository, registry)
-    }
-
-    /// A one-tool lock claiming `repository` at [`leaf_digest`] for the host.
-    fn lock_claiming(repository: &str) -> ProjectLock {
-        let (registry, path) = repository
-            .split_once('/')
-            .expect("fixture repository carries a registry");
-        ProjectLock {
-            metadata: LockMetadata {
-                lock_version: LockVersion::V3,
-                declaration_hash_version: DECLARATION_HASH_VERSION,
-                declaration_hash: String::new(),
-                generated_by: String::new(),
-                generated_at: String::new(),
-            },
-            tools: vec![LockedTool {
-                declared: None,
-                name: "cmake".into(),
-                group: "default".into(),
-                repository: ocx_oci::Repository::new(registry, path),
-                platforms: BTreeMap::from([(host().to_string(), leaf_digest())]),
-            }],
-        }
-    }
-
-    /// Materialize the leaf package and record `repository` as an origin it was
-    /// genuinely fetched under — through the **production** writer, so the
-    /// fixture cannot mint a marker shape production never writes.
-    async fn materialize_from(store: &PackageStore, repository: &str) {
-        let (registry, path) = repository
-            .split_once('/')
-            .expect("fixture repository carries a registry");
-        let pinned =
-            ocx_oci::PinnedPackageRef::try_from(identifier(registry, "any/repo").clone_with_digest(leaf_digest()))
-                .expect("a digest-bearing identifier is pinned");
-        let package = store.package_dir(&pinned);
-        std::fs::create_dir_all(package.content()).expect("materialize content/");
-        record_origin(&package, &identifier(registry, path))
-            .await
-            .expect("record the pull origin");
-    }
-
-    fn namespaces_grant(pattern: &str) -> ShellConsent {
-        ShellConsent {
-            namespaces: Some(ConsentScopeSpec(ScopeSpec::Set {
-                include: vec![pattern.to_owned()],
-                exclude: Vec::new(),
-            })),
-            ..ShellConsent::default()
-        }
-    }
-
-    fn granted_set() -> BTreeSet<String> {
-        BTreeSet::from([GRANTED_SOURCE.to_owned()])
-    }
-
-    /// A store that genuinely corroborates the lock, so `None` from the hop can
-    /// only ever mean "not read".
-    async fn corroborating_fixture() -> (tempfile::TempDir, PackageStore, ProjectLock) {
-        let home = tempfile::TempDir::new().expect("tempdir");
-        let store = PackageStore::new(home.path());
-        materialize_from(&store, "ocx.sh/acme-corp/cmake").await;
-        let lock = lock_claiming("ocx.sh/acme-corp/cmake");
-        assert_eq!(
-            consent::verified_sources(&lock, &host(), &store),
-            Some(granted_set()),
-            "the fixture must be corroborable, or a `None` below proves nothing about the gate"
-        );
-        (home, store, lock)
-    }
-
-    /// With no `namespaces` grant configured, the per-prompt hop does
-    /// **not** read the package store's origin records.
-    ///
-    /// The store here genuinely corroborates the lock, so the `None` is the
-    /// gate and not an empty answer. The second half is the non-vacuity pair: a
-    /// grant makes the very same hop read the very same records, so a gate stuck
-    /// closed cannot pass this test either.
-    ///
-    /// Red state: make the gate unconditional — replace
-    /// `.filter(|_| namespaces_configured)` with `.filter(|_| true)`, which is
-    /// exactly the shipped behaviour before this change — and the first
-    /// assertion sees `Some({"ocx.sh/acme-corp"})`.
-    #[tokio::test]
-    async fn c044_clause_two_evidence_is_not_read_without_a_namespaces_grant() {
-        let (_home, store, lock) = corroborating_fixture().await;
-
-        let (_, ungranted, _) = consent_evidence(
-            Some(lock.clone()),
-            &ShellConsent::default(),
-            &host(),
-            &store,
-            "fixture-key",
-        )
-        .await;
-        assert_eq!(
-            ungranted, None,
-            "with no namespaces grant clause 2 can never fire, so its evidence must not be read at all"
-        );
-
-        let (_, granted, _) = consent_evidence(
-            Some(lock),
-            &namespaces_grant(GRANTED_SOURCE),
-            &host(),
-            &store,
-            "fixture-key",
-        )
-        .await;
-        assert_eq!(
-            granted,
-            Some(granted_set()),
-            "a namespaces grant must still get the record, or the gate has retired clause 2"
-        );
-    }
-
-    /// The guard rail on the gate: skipping the read cannot move the
-    /// [`consent::Decision`].
-    ///
-    /// `None` and `Some(..)` are genuinely different operands to
-    /// [`consent::evaluate_with_stamp`] — `Reason::UncorroboratedNamespace`
-    /// carries one in its payload — so equivalence has to be asserted, not
-    /// assumed. It holds only because both branches that read `verified` sit
-    /// behind `namespace_granted`, which short-circuits on an unset
-    /// `whitelist.namespaces`.
-    ///
-    /// Red state: give `evaluate_with_stamp` a third `verified` branch that is
-    /// not behind that short-circuit, and the decisions diverge.
-    #[tokio::test]
-    async fn c025_the_skipped_clause_two_evidence_cannot_change_the_decision() {
-        let (_home, store, lock) = corroborating_fixture().await;
-        let no_grant = ShellConsent::default();
-        let project = Path::new("/w/fixture");
-        let sources = consent::lock_sources(&lock);
-
-        let ungated = consent::verified_sources(&lock, &host(), &store);
-        let (_, gated, _) = consent_evidence(Some(lock), &no_grant, &host(), &store, "fixture-key").await;
-        assert!(
-            ungated.is_some() && gated.is_none(),
-            "the two operands must actually differ, or the equivalence below is trivially true"
-        );
-
-        assert_eq!(
-            consent::evaluate_with_stamp(project, None, Some(&sources), gated.as_ref(), &no_grant),
-            consent::evaluate_with_stamp(project, None, Some(&sources), ungated.as_ref(), &no_grant),
-            "the evidence the gate withholds is unobservable to the predicate, or the gate is unsound"
         );
     }
 }

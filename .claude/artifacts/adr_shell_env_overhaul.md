@@ -198,7 +198,7 @@ Three mechanical facts the arm is built on, all verified against elvish 0.21 rat
 
 **Activation is permitted iff any of:**
 1. a valid consent stamp exists for this project **and** the current lock's **claimed** source set ⊆ the stamped source set; or
-2. the **store-corroborated** source set — `refs/origins/`, the logical repository resolved, never the lock's claim (A-39) — is present, **non-empty**, and every source in it matches the namespace whitelist; or
+2. ~~the **store-corroborated** source set — `refs/origins/`, the logical repository resolved, never the lock's claim (A-39) —~~ *superseded 2026-12-10: the lock's own source set* is non-empty and every source in it matches the namespace whitelist; or
 3. the project's canonical directory is in the path whitelist.
 
 Otherwise: **zero env change, one hint line**. A fresh clone is inert.
@@ -747,3 +747,13 @@ Owner decision. A managed payload behind a floating tag may carry `[shell.consen
 **Kept.** `consent_strip_reason` stays: the only writer left is `parse_config_stripping_refused_consent`, which drops a refused `[shell.consent]` table (any tier) and records why, so `ocx about`, `ocx shell state` and the reconciler still report it. The project-tier strip and the `deny_unknown_fields` carve-out are unchanged.
 
 **Accepted residual.** Whoever can move the tag of a floating managed source can add a path or namespace grant that lets every host following it activate a project's `ocx.toml` at the front of `PATH`.
+
+## Amendment 2026-12-10 — a namespaces grant is not corroborated by the store
+
+Owner decision. A `[shell.consent] namespaces` grant applies to every package whose identifier falls in the granted namespace (`include`, less `exclude`), and nothing else is asked. A user who enforces a signature gets that check; a user who does not gets no side effect, and no extra rule stands in for a signature.
+
+**Superseded.** Clause 2's requirement that the package store's pull-origin record (`refs/origins/`, addendum A-39) corroborate the lock's sources, and everything built on it: `verified_sources`, `Reason::UncorroboratedNamespace` and its `ocx shell state` rendering, the origin writer `record_origin` and its `leaf_origin` plumbing, and the named residual of Decision 4 (the code gap tracked as #348, which no longer exists). Clause 2 now reads the lock's source set and the whitelist, as the claim-based spelling did before A-39. Why: how a package reached the machine (pull, import, shared store) is not consent, and a rule that waits on it made an imported or shared-store project inert for a user who had granted its namespace.
+
+**Kept.** The non-vacuous quantifier (an empty source set never satisfies clause 2), the `[env]` gate (clauses 1 and 3 only) and the `refs/verified/` marker, which is the publisher-check record and is unrelated to origins. A leftover `refs/origins/` directory in an existing package is ignored: the reachability graph never walked it.
+
+**Accepted residual.** A project's `ocx.lock` is text its author writes, so a clone can name a granted source for content published elsewhere. The grant trusts the namespace's publishers and does not check where the bytes came from or who signed them; `[[trust.policy]]` plus signature verification is the control for that, and it is opt-in. Interface: the `uncorroborated_namespace` reason of the `ocx shell state` report is removed (ledger entry, `ShellStateReport` version unchanged at its already-bumped value).

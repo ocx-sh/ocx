@@ -269,7 +269,7 @@ def test_blob_dir_hit_is_not_copied_to_cache(
     )
 
 
-def test_planted_cache_blob_records_no_origin(
+def test_a_warm_blob_cache_serves_a_pull_without_the_registry(
     ocx: OcxRunner,
     ocx_binary: Path,
     second_home: OcxRunner,
@@ -277,7 +277,7 @@ def test_planted_cache_blob_records_no_origin(
     published_package: PackageInfo,
     tmp_path: Path,
 ) -> None:
-    """Content that came from the cache proves no registry served it, so no pull origin is recorded."""
+    """A pull whose blobs are all in the blob cache makes no registry request."""
     pkg = published_package
     ref = _digest_ref(pkg, ocx.registry)
     cache = tmp_path / "cache"
@@ -285,10 +285,6 @@ def test_planted_cache_blob_records_no_origin(
     # The publishing home already holds the manifest, so a pull there is a home hit; a fresh home pulls from the registry.
     cold = _pull(second_home, "--blob-cache-dir", str(cache), "package", "pull", ref)
     assert cold.returncode == 0, cold.stderr
-    # Control: a registry pull does record where the bytes came from.
-    assert list((_package_root(cold, ref) / "refs" / "origins").glob("*")), (
-        "a registry pull recorded no origin, so the empty result below proves nothing"
-    )
 
     (third_home,) = _homes(ocx_binary, ocx.registry, tmp_path, 1)
     registry_guard.deny(third_home)
@@ -297,8 +293,7 @@ def test_planted_cache_blob_records_no_origin(
 
     assert warm.returncode == 0, warm.stderr
     assert registry_guard.count == 0, registry_guard.requests
-    origins = _package_root(warm, ref) / "refs" / "origins"
-    assert not origins.exists() or list(origins.iterdir()) == []
+    assert _package_root(warm, ref).is_dir()
 
 
 def test_project_tier_blobs_section_is_stripped(

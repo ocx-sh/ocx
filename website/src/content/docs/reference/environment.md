@@ -204,9 +204,8 @@ Each token is `<registry>/<first-path-segment>`, with or without a trailing `/*`
 no whole-registry token, and one malformed token discards the whole variable with a warning.
 Additive with `[shell.consent] namespaces`.
 
-The match is against the store's record of the coordinate each digest was pulled under on
-this machine. It is not against the lock text, and it never covers a project's own `[env]`
-table.
+The match is against the sources the lock names, however each package reached this
+machine. It never covers a project's own `[env]` table.
 
 - Audience: public
 - Value: `string`

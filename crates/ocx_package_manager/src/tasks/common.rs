@@ -770,7 +770,6 @@ mod tests {
             ],
             final_manifest: ocx_oci::ImageManifest::default(),
             platform: ocx_oci::Platform::any(),
-            leaf_origin: ocx_index::BlobOrigin::Network,
         };
 
         let content_path = tempdir.path().join("pkg-content");
@@ -925,7 +924,6 @@ mod tests {
             ],
             final_manifest: ocx_oci::ImageManifest::default(),
             platform: ocx_oci::Platform::any(),
-            leaf_origin: ocx_index::BlobOrigin::Network,
         };
 
         let content_path = tempdir.path().join("pkg-content");
@@ -1113,7 +1111,6 @@ mod tests {
             }],
             final_manifest: ocx_oci::ImageManifest::default(),
             platform: ocx_oci::Platform::any(),
-            leaf_origin: ocx_index::BlobOrigin::Network,
         };
 
         let err = super::stage_chain_blobs(&fs, &index, &resolved)
@@ -1195,7 +1192,6 @@ mod tests {
             }],
             final_manifest: ocx_oci::ImageManifest::default(),
             platform: ocx_oci::Platform::any(),
-            leaf_origin: ocx_index::BlobOrigin::Network,
         };
 
         let content_path = tempdir.path().join("pkg-content");

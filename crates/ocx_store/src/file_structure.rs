@@ -23,7 +23,7 @@ pub use assemble::{
 pub use blob_store::{BlobDir, BlobStore};
 pub use cas_path::{CasTier, DIGEST_FILENAME, DigestFileError, cas_ref_name, read_digest_file, write_digest_file};
 pub use layer_store::{LayerDir, LayerStore};
-pub use package_store::{PackageDir, PackageDirError, PackageStore, is_verified, record_origin, record_verified};
+pub use package_store::{PackageDir, PackageDirError, PackageStore, is_verified, record_verified};
 pub use shim_store::{ShimDir, ShimStore};
 pub use state_store::{BinEntryStamp, RenderStamp, RenderStampScope, RenderStampTarget, RenderStampV2, StateStore};
 pub use symlink_store::{SymlinkKind, SymlinkStore};

@@ -1516,6 +1516,9 @@ machinery.
 
 ### A-39 — Clause 2 quantifies over the store's pull-origin record, never over the lock's claim
 
+> **Superseded 2026-12-10** by the amendment of that date in `adr_shell_env_overhaul.md`: clause 2 reads the lock's source set again, the origin record and its writer are removed.
+
+
 Closes: [ocx-sh/ocx#344](https://github.com/ocx-sh/ocx/issues/344) — the residual
 ADR Decision 4 discloses, not a row of the edge-case register.
 

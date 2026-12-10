@@ -351,9 +351,7 @@ async fn resolve_project(context: &crate::app::Context, whitelist: &ShellConsent
         Ok(identity) => identity,
         Err(e) => return Resolution::Failed(format!("{e}")),
     };
-    let target = crate::conventions::platform_or_default(None);
-    let evaluated =
-        activation::evaluate_consent(whitelist, &target, &context.file_structure().packages, &identity).await;
+    let evaluated = activation::evaluate_consent(whitelist, &identity).await;
 
     Resolution::Resolved(Box::new(ResolvedProject {
         stamped: evaluated.stamped(),
@@ -619,7 +617,6 @@ mod tests {
     #[tokio::test]
     async fn c050_343_the_reported_reason_is_the_one_the_activation_gate_refused_on() {
         use ocx_package_manager::activation::ConsentProof;
-        use ocx_store::file_structure::PackageStore;
 
         // No stamp, no lock, no grant — the ordinary first-encounter refusal,
         // and the one state both commands have to agree about.
@@ -632,11 +629,9 @@ mod tests {
             .await
             .expect("resolve the fixture");
         let whitelist = ShellConsent::default();
-        let target = "linux/amd64".parse().expect("valid host platform");
 
         // ONE call. Everything below reads it; nothing below re-derives it.
-        let evaluated =
-            activation::evaluate_consent(&whitelist, &target, &PackageStore::new(home.path()), &identity).await;
+        let evaluated = activation::evaluate_consent(&whitelist, &identity).await;
 
         let gate = ConsentProof::of(evaluated.decision());
         let Decision::Inert(refusal) = evaluated.decision().clone() else {

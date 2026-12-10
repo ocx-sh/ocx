@@ -182,8 +182,6 @@ pub enum Shell {
         The shell yielded to direnv, mise or an enclosing `ocx exec`; the report names the live \
         signal. Stop that tool or accept the yield.\n\n\
         `ocx.lock` is unavailable: absent, unreadable or unparseable. Run `ocx lock`.\n\n\
-        A `[shell.consent] namespaces` grant matches the lock's claim, but the object store does \
-        not corroborate those sources. The report names both source sets. Consent with `ocx shell allow`.\n\n\
         The source set drifted from the stamp; the report names the new sources. Run \
         `ocx shell allow` again.\n\n\
         There is no consent stamp and no matching grant. Run `ocx shell allow`.\n\n\

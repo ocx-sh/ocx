@@ -129,8 +129,6 @@ impl PackageManager {
             }],
             final_manifest: parts.manifest,
             platform: info.platform.clone(),
-            // Never read from a registry; `setup_owned` records no origin for provided metadata anyway.
-            leaf_origin: ocx_index::BlobOrigin::Home,
         };
 
         // A fresh `SetupGroups` per call, or concurrent calls with different `dest_override` share one materialization.

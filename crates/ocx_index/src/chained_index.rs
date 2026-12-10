@@ -922,20 +922,6 @@ impl index_impl::IndexImpl for ChainedIndex {
         last_error.map_or(Ok(None), Err)
     }
 
-    /// Verbatim manifest bytes straight from the sources, bypassing the local dispatch cache.
-    ///
-    /// Overrides the trait default, whose re-serialised body would not hash back to the source-claimed
-    /// digest the staging caller persists it under.
-    async fn fetch_manifest_raw_bytes(
-        &self,
-        identifier: &ocx_oci::PackageRef,
-    ) -> Result<Option<(Vec<u8>, ocx_oci::Digest, ocx_oci::Manifest)>> {
-        Ok(self
-            .fetch_manifest_raw_bytes_with_origin(identifier)
-            .await?
-            .map(|fetched| fetched.value))
-    }
-
     /// The physical transport identifier (`adr_index_indirection.md § Structural enforcement`): committed
     /// local root first, sources on a miss; source-first under [`ChainMode::Remote`], which wants the live
     /// pointer. `Ok(None)` means no rewrite (physical == logical).
@@ -1138,29 +1124,26 @@ impl index_impl::IndexImpl for ChainedIndex {
         self.blob_lookup = lookup;
     }
 
-    async fn fetch_manifest_raw_bytes_with_origin(
+    /// Verbatim manifest bytes: the home, the blob lookup, then the sources, bypassing the local dispatch cache.
+    ///
+    /// Overrides the trait default, whose re-serialised body would not hash back to the source-claimed
+    /// digest the staging caller persists it under.
+    async fn fetch_manifest_raw_bytes(
         &self,
         identifier: &ocx_oci::PackageRef,
-    ) -> Result<Option<super::Fetched<(Vec<u8>, ocx_oci::Digest, ocx_oci::Manifest)>>> {
-        use super::{BlobOrigin, Fetched};
+    ) -> Result<Option<(Vec<u8>, ocx_oci::Digest, ocx_oci::Manifest)>> {
         if let Some(digest) = identifier.digest() {
             if let Some(content_store) = &self.content_store
                 && let Some(bytes) = content_store.read_blob(identifier.registry(), &digest).await?
                 && digest_matches(&bytes, &digest)
                 && let Ok(manifest) = serde_json::from_slice::<ocx_oci::Manifest>(&bytes)
             {
-                return Ok(Some(Fetched {
-                    value: (bytes, digest, manifest),
-                    origin: BlobOrigin::Home,
-                }));
+                return Ok(Some((bytes, digest, manifest)));
             }
-            if let Some((bytes, origin)) = self.lookup_into_home(identifier.registry(), &digest, false).await?
+            if let Some((bytes, _)) = self.lookup_into_home(identifier.registry(), &digest, false).await?
                 && let Ok(manifest) = serde_json::from_slice::<ocx_oci::Manifest>(&bytes)
             {
-                return Ok(Some(Fetched {
-                    value: (bytes, digest, manifest),
-                    origin: BlobOrigin::Lookup(origin),
-                }));
+                return Ok(Some((bytes, digest, manifest)));
             }
         }
         if self.mode == ChainMode::Offline {
@@ -1174,10 +1157,7 @@ impl index_impl::IndexImpl for ChainedIndex {
                         self.write_home(identifier.registry(), &digest, &bytes, false).await;
                         self.write_cache(identifier.registry(), &digest, &bytes).await;
                     }
-                    return Ok(Some(Fetched {
-                        value: (bytes, digest, manifest),
-                        origin: BlobOrigin::Network,
-                    }));
+                    return Ok(Some((bytes, digest, manifest)));
                 }
                 Ok(None) if authoritative => return Ok(None),
                 Ok(None) => {}
@@ -1746,7 +1726,7 @@ mod chain_refs_tests {
             .fetch_manifest_digest(&tagged_id(), super::super::IndexOperation::Query)
             .await;
         let by_digest = view
-            .fetch_manifest_raw_bytes_with_origin(&tagged_id().clone_with_digest(digest_a()))
+            .fetch_manifest_raw_bytes(&tagged_id().clone_with_digest(digest_a()))
             .await;
         assert!(matches!(by_tag, Ok(None)) && matches!(by_digest, Ok(None)));
         assert_eq!(spy.calls(), 0, "the offline view dialled a source");
@@ -6828,7 +6808,7 @@ mod tests {
 
     // ── Blob lookup between the home and the sources ──────────────────────
 
-    use ocx_oci::blob_lookup::{BlobCacheDir, BlobLookup, LookupOrigin, blob_data_path};
+    use ocx_oci::blob_lookup::{BlobCacheDir, BlobLookup, blob_data_path};
     use ocx_store::file_structure::BlobStore;
 
     /// A source that answers every blob read with `bytes` and counts the reads.
@@ -7004,7 +6984,7 @@ mod tests {
         );
     }
 
-    // ── Read origin of the leaf manifest ──────────────────────────────────
+    // ── Digest-addressed leaf manifest reads ──────────────────────────────
 
     fn chain_with_home_and_source(dir: &TempDir, source: TestIndex) -> Index {
         Index::from_chained_with_content_store(
@@ -7016,75 +6996,29 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn origin_network_only_for_source_bytes() {
-        let dir = TempDir::new().unwrap();
-        let chained = chain_with_home_and_source(&dir, TestIndex::with_tag("latest", digest_a()));
-
-        let fetched = chained
-            .fetch_manifest_raw_bytes_with_origin(&digest_only_id())
-            .await
-            .unwrap()
-            .expect("the source serves the manifest");
-
-        assert_eq!(fetched.value.1, digest_a());
-        assert_eq!(fetched.origin, super::super::BlobOrigin::Network);
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn origin_home_after_network_is_home() {
+    async fn a_second_digest_read_is_served_from_the_home_without_a_source_call() {
         let dir = TempDir::new().unwrap();
         let source = TestIndex::with_tag("latest", digest_a());
         let source_calls = source.calls.clone();
         let chained = chain_with_home_and_source(&dir, source);
         let first = chained
-            .fetch_manifest_raw_bytes_with_origin(&digest_only_id())
+            .fetch_manifest_raw_bytes(&digest_only_id())
             .await
             .unwrap()
             .expect("first read");
         let calls_after_first = source_calls.lock().unwrap().len();
 
         let second = chained
-            .fetch_manifest_raw_bytes_with_origin(&digest_only_id())
+            .fetch_manifest_raw_bytes(&digest_only_id())
             .await
             .unwrap()
             .expect("second read");
 
-        assert_eq!(first.origin, super::super::BlobOrigin::Network);
-        assert_eq!(
-            second.origin,
-            super::super::BlobOrigin::Home,
-            "bytes the first read wrote to the home are Home, never Network"
-        );
+        assert_eq!((first.1, second.1), (digest_a(), digest_a()));
         assert_eq!(
             source_calls.lock().unwrap().len(),
             calls_after_first,
             "no second source read"
-        );
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn concurrent_reads_report_own_origin() {
-        let dir = TempDir::new().unwrap();
-        let blob_dir = dir.path().join("export-blobs");
-        let held = put_lookup_blob(&blob_dir, REGISTRY, manifest_b_bytes());
-        let chained = chain_with_home_and_source(&dir, TestIndex::with_tag("latest", digest_a()))
-            .with_blob_lookup(Arc::new(BlobLookup::new(vec![blob_dir], None)));
-        let from_lookup = PackageRef::new_registry(REPO, REGISTRY).clone_with_digest(held);
-        let from_source = digest_only_id();
-
-        let (lookup_read, network_read) = tokio::join!(
-            chained.fetch_manifest_raw_bytes_with_origin(&from_lookup),
-            chained.fetch_manifest_raw_bytes_with_origin(&from_source),
-        );
-
-        assert_eq!(
-            lookup_read.unwrap().expect("lookup read").origin,
-            super::super::BlobOrigin::Lookup(LookupOrigin::Dir(0))
-        );
-        assert_eq!(
-            network_read.unwrap().expect("network read").origin,
-            super::super::BlobOrigin::Network,
-            "a concurrent lookup hit must not relabel the source read"
         );
     }
 }
