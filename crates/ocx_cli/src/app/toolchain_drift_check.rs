@@ -129,9 +129,7 @@ async fn bound_tools(ctx: &Context, toolchain: &ProjectIdentity, global: bool) -
     } else {
         // An unconsented clone's lock must not choose the registry hosts every command contacts.
         let whitelist = effective_consent(ctx.config().shell.as_ref());
-        let platform = crate::conventions::platform_or_default(None);
-        let consent =
-            activation::evaluate_consent(&whitelist, &platform, &ctx.file_structure().packages, toolchain).await;
+        let consent = activation::evaluate_consent(&whitelist, toolchain).await;
         if !matches!(consent.decision(), Decision::Activate(_)) {
             log::debug!("Toolchain drift check skipped: project not consented");
             return None;

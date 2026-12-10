@@ -18,6 +18,7 @@ from uuid import uuid4
 
 import pytest
 
+import shell_matrix as matrix
 from src import registry_guard as registry_guard_mod
 from src.export_dir import MARKER, blob_data_files, read_marker, truncate_blob
 from src.helpers import make_package
@@ -117,6 +118,48 @@ def test_import_then_project_exec_survives_clean(
     assert registry_guard.count == 0, (
         f"an imported project must need no registry; saw {registry_guard.requests}"
     )
+
+
+def test_import_then_namespace_grant_activates_the_project(
+    ocx: OcxRunner,
+    second_home: OcxRunner,
+    registry_guard: registry_guard_mod.RegistryGuard,
+    tmp_path: Path,
+) -> None:
+    """A `[shell.consent] namespaces` grant applies to a package that arrived by import, with no registry path.
+
+    The grant is the user's whole consent: how the package reached the machine plays no part. Red state: a grant
+    that waits on a record only a registry pull writes leaves this project inert.
+    """
+    project, repo = _locked_project(ocx, tmp_path, "grant")
+    export_dir = tmp_path / "export"
+    _export(ocx, project, export_dir)
+    clone = _clone(project, tmp_path)
+
+    registry_guard.deny(second_home)
+    imported = _run(second_home, clone, "import", str(export_dir))
+    assert imported.returncode == EXIT_SUCCESS, imported.stderr
+
+    # `import` stamps the project it was run in, so the grant is observed on a second checkout that holds no stamp.
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    for name in ("ocx.toml", "ocx.lock"):
+        shutil.copy(project / name, checkout / name)
+
+    env = dict(second_home.env)
+    env["OCX_CONSENT_NAMESPACES"] = f"{ocx.registry.lower()}/{repo}"
+    state = matrix.shell_state(second_home.binary, checkout, env)
+    assert not matrix.stamp_dir(second_home.ocx_home, state["project_key"]).exists(), "the grant is not a stamp"
+    emitted = matrix.reconcile(second_home.binary, "bash", checkout, env)
+    assert emitted.returncode == EXIT_SUCCESS, emitted.stderr
+    tools = str(checkout / ".ocx" / "toolchain")
+    assert tools in emitted.stdout, f"the granted project must put its tools on PATH:\n{emitted.stdout}"
+    assert registry_guard.count == 0, registry_guard.requests
+
+    outside = dict(env, OCX_CONSENT_NAMESPACES=f"{ocx.registry.lower()}/elsewhere")
+    refused = matrix.reconcile(second_home.binary, "bash", checkout, outside)
+    assert refused.returncode == EXIT_SUCCESS, refused.stderr
+    assert tools not in refused.stdout, f"a grant for another namespace must activate nothing:\n{refused.stdout}"
 
 
 def test_archive_import_then_project_exec_survives_clean(

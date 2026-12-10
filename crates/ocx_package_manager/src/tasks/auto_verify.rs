@@ -1920,19 +1920,17 @@ mod tests {
         assert!(matches!(error, PackageErrorKind::NotFound), "got {error:?}");
     }
 
-    /// The ordinary origin marker is written after any successful pull, `Uncovered` and `--no-verify` included, so
-    /// it must not stand in for a publisher check.
+    /// An installed package with no verified marker stays refused: installed content alone is not a publisher check.
     #[tokio::test(flavor = "multi_thread")]
-    async fn c011_an_origin_marker_alone_does_not_open_the_gate() {
+    async fn c011_installed_content_without_a_verified_marker_does_not_open_the_gate() {
         let (_, target) = golden_subject();
         let root = TempDir::new().unwrap();
         let manager = golden_manager(root.path(), StubTransportData::new(), declared_scenario());
         let dir = install_golden_content(&manager, &target);
-        ocx_store::file_structure::record_origin(&dir, &target).await.unwrap();
 
         let error = find_golden(&manager, &golden_tag())
             .await
-            .expect_err("an origin proves where content came from, not that its publisher was checked");
+            .expect_err("installed content does not prove its publisher was checked");
         assert!(matches!(error, PackageErrorKind::NotFound), "got {error:?}");
 
         // Control: the verified marker is what opens it.
@@ -2054,8 +2052,6 @@ mod tests {
             .await
             .expect("an undeclared install passes with no check");
         assert!(!ocx_store::file_structure::is_verified(&dir, &target).await);
-        // What a genuine fetch of the same digest also leaves behind.
-        ocx_store::file_structure::record_origin(&dir, &target).await.unwrap();
 
         let declared = golden_manager(root.path(), data.clone(), declared_scenario());
         let error = find_golden(&declared, &golden_tag())

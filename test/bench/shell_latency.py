@@ -152,39 +152,25 @@ terms that matter all walk ``lock.tools``: composition resolves an entry per
 tool, and the consent predicate derives a source per tool. So the lock's tool
 count is the arena's scaling knob, and a tool-free lock pins it at zero.
 
-One term is *not* on the timed path, and saying which matters more than the
-total. ``project::consent::verified_sources`` — the ``refs/origins/`` read, one
-directory per tool — is gated on ``whitelist.namespaces.is_some()``, because
-both branches that consume it sit behind ``namespace_granted``. The timed leg
-grants through clause 3 (``OCX_CONSENT_PATHS``), so it does not pay that read at
-all. An earlier revision of this paragraph asserted the opposite — that
-``activate.rs`` computes it unconditionally under every grant — which was true
-until the read was gated. The deltas below are therefore real tool-count
-scaling, but they come from composition and the lock walk, not from the store
-read; :func:`_consent_gates` states what that leaves unmeasured.
+One term is *not* on the timed path: a ``[shell.consent] namespaces`` grant is
+matched against the lock's source set (one glob match per *source*, and
+``source_of`` truncates to ``<registry>/<org>``, so one entry for a whole fleet
+project). The timed leg grants through clause 3 (``OCX_CONSENT_PATHS``), so it
+does not pay that match; :func:`_consent_gates` states what that leaves
+unmeasured.
 
 Until 2026-08-26 this arena's lock had **no tools**. The loop body ran zero
 times, and a regression whose cost scaled with locked-tool count was invisible to
-this gate by construction — the docstring even defended the shape, on the grounds
-that an ``[env]``-only project "is the only kind a latency gate can build
-hermetically". It is not. Consent reads the lock for its **source set** and the
-store for its **record**, and a record is a plain file: the tools are published
-into the arena's blob cache, locked by an offline ``ocx lock`` and given an
-origin marker (``shell_matrix.record_origin``), with no registry and no network.
-:data:`WALL_PROJECT_TOOLS` tools now go in.
-
-Half a fix would have been worse than none, because ``verified_sources``
-``return``s at the **first** tool the store cannot corroborate: an arena that
-declares eight tools and corroborates none measures one iteration and looks
-exactly like one that measures eight. So the tools are asserted from both sides —
-:func:`_consent_gates` gates the lock's tool count *and* drives the same lock
-through consent clause 2 (:func:`measure_clause_two`), where a grant is
-reachable only when every tool corroborates. What clause 2 costs is not timed and
-does not need to be; :func:`_consent_gates` says why.
+this gate by construction. Consent reads the lock for its **source set**, and a
+lock is plain text: the tools are published into the arena's blob cache and
+locked by an offline ``ocx lock``, with no registry and no network.
+:data:`WALL_PROJECT_TOOLS` tools now go in, and :func:`_consent_gates` gates the
+lock's tool count *and* drives the same lock through consent clause 2
+(:func:`measure_clause_two`), where the namespaces grant must reach every tool.
 
 And a lock full of tools was still only half of *that*. Until 2026-08-27 nothing
-those tools named was on disk: a lock line and a ``refs/origins/`` marker are
-what **consent** reads, and neither is what **composition** reads.
+those tools named was on disk: a lock line is
+what **consent** reads, and it is not what **composition** reads.
 ``PackageManager::local_root`` needs ``content/``, ``metadata.json`` and
 ``resolve.json``, so every one of the eight took its ``NotFound`` arm, landed in
 ``ComposeRoots::omitted``, and ``composer::compose`` ran over an **empty root
@@ -1176,9 +1162,9 @@ def _composition_gates(streams: Mapping[str, float]) -> list[Gate]:
     """The arena's **composition** non-vacuity — same shape and same reason as
     :func:`_consent_gates`, one layer further in.
 
-    `_consent_gates` proves the lock names tools and the store corroborates them.
+    `_consent_gates` proves the lock names tools and that clause 2 grants them.
     Neither says anything about whether those tools are **on disk**, and until
-    2026-08-27 they were not: eight lock lines, eight origin markers, and no
+    2026-08-27 they were not: eight lock lines and no
     `content/`, `metadata.json` or `resolve.json` anywhere. `local_root` returned
     `NotFound` for all eight, `compose_roots` reported eight omissions, and
     `composer::compose` ran over an empty root set — so the gated Δ carried the
@@ -1197,7 +1183,7 @@ def _composition_gates(streams: Mapping[str, float]) -> list[Gate]:
     `composed_tool_keys` counts distinct `LATENCY_TOOL_<i>` keys in the *first*
     fire's emitted stream, which is the only place per-tool composition is
     observable from outside the binary: an omitted tool contributes no entry, so
-    an arena that degrades back to `refs/origins/`-only reds here rather than
+    an arena that degrades back to lock-lines-only reds here rather than
     quietly reporting a flattering Δ again.
 
     What it does not prove: that the number of composed keys equals the number of
@@ -1411,49 +1397,32 @@ def _consent_gates(consent: Mapping[str, float]) -> list[Gate]:
     :func:`_fixed_point_gates`.
 
     The wall-clock numbers above describe a per-prompt reconcile. What that
-    reconcile *costs* depends on the lock it evaluates consent over, because
-    ``project::consent::verified_sources`` loops over the lock's tools and reads
-    one directory per tool, unconditionally, before any clause is consulted. So
-    two things have to hold before the deltas mean anything about a real project,
+    reconcile *costs* depends on the lock it evaluates consent over. So two
+    things have to hold before the deltas mean anything about a real project,
     and neither implies the other:
 
     1. **The lock carries tools at all**, against :data:`WALL_MIN_TOOLS` and not
-       against the arena's own sizing knob. A tool-free lock runs the loop body
-       zero times — the state this arena shipped in until 2026-08-26 — and no
-       per-tool regression, however large, can move a number measured under it.
-    2. **Every one of them is corroborated.** ``verified_sources`` ``return``s at
-       the first tool whose package directory records no origin, so an arena that
-       declares eight tools and corroborates seven measures *one* iteration.
-       Clause 2 grants over the whole lock or not at all, which is what makes the
-       observation binary and this gate's ``observed`` a count rather than a
-       fraction.
+       against the arena's own sizing knob. A tool-free lock gives every
+       per-tool term zero iterations — the state this arena shipped in until
+       2026-08-26 — and no per-tool regression, however large, can move a
+       number measured under it.
+    2. **A namespaces grant reaches every one of them.** Clause 2 grants over the
+       whole lock or not at all, which is what makes the observation binary and
+       this gate's ``observed`` a count rather than a fraction.
 
     Gate 1 is why gate 2 is not vacuous — over a tool-free lock "everything is
-    corroborated" is true and worthless — and gate 2 is why gate 1 is not
-    cosmetic. Exactly as with the fixed point, an empty gate list would be
+    granted" is true and worthless — and gate 2 is why gate 1 is not cosmetic.
+    Exactly as with the fixed point, an empty gate list would be
     indistinguishable from a passing one, so there is no "not measured" branch.
 
-    **What stays unmeasured, and it is more than it was.** The timed reconcile
-    is granted by clause 3, so it pays neither ``namespace_granted`` — one glob
-    match per *source*, and ``source_of`` truncates to ``<registry>/<org>``, so
-    that is one entry for a whole fleet project rather than one per tool — nor
-    ``verified_sources``, whose N host-leaf derivations and N directory reads
-    are gated on a namespaces grant the timed leg does not carry. An earlier
-    revision claimed that second one *was* measured; gating the read made the
-    claim false, and the gate would have kept passing either way, so it is
-    corrected here rather than left to be rediscovered.
-
-    Reaching clause 2 in the *timed* run stays unavailable for the original
-    reason: it withholds the project's ``[env]``, which is the PATH surgery the
-    fixed-point gates read. So clause 2 is driven here for its evidence rather
-    than its clock, and a regression confined to ``verified_sources`` would not
-    red this gate. What these gates do still prove is that the arena grows a
-    real lock and that clause 2 corroborates all of it — measured at 8 tools
-    1.371 ms against 96 tools 4.478 ms, over budget, so tool-count scaling is
-    observable here even with the store read off the clock.
+    **What stays unmeasured.** The timed reconcile is granted by clause 3, so it
+    pays no ``namespace_granted`` — one glob match per *source*. Reaching clause 2
+    in the *timed* run stays unavailable: it withholds the project's ``[env]``,
+    which is the PATH surgery the fixed-point gates read. So clause 2 is driven
+    here for its evidence rather than its clock.
     """
     locked = consent.get("locked_tools", 0.0)
-    corroborated = consent.get("corroborated_tools", 0.0)
+    granted = consent.get("granted_tools", 0.0)
     return [
         Gate(
             name="the timed arena's lock carries tools",
@@ -1470,21 +1439,21 @@ def _consent_gates(consent: Mapping[str, float]) -> list[Gate]:
             ),
         ),
         # Budget is the *observed* lock size, not the constant, so this gate says
-        # one thing only — "every tool the lock declares is corroborated" — and
+        # one thing only — "the grant reaches every tool the lock declares" — and
         # leaves "the lock declares enough tools" to its sibling. Two gates, two
         # independent reds; overlapping them would make a tool-free arena red
         # both and the pair indistinguishable from either alone.
         Gate(
-            name="consent clause 2 corroborates every locked tool",
-            observed=corroborated,
+            name="consent clause 2 grants the whole lock",
+            observed=granted,
             budget=locked,
-            passed=corroborated >= locked,
+            passed=granted >= locked,
             unit="tools",
             note=""
-            if corroborated >= locked
+            if granted >= locked
             else (
-                "clause 2 refused this lock, so `verified_sources` returned at the first "
-                f"uncorroborated tool: the timed reconcile measured one loop iteration, not {locked:.0f}"
+                "clause 2 refused this lock, so the arena's namespaces grant does not reach its "
+                f"{locked:.0f} locked tools"
             ),
         ),
     ]
@@ -1582,8 +1551,8 @@ def evaluate(
     consent:
         :func:`measure_clause_two`' mapping. Gated: it is what makes the timed
         reconcile's per-tool consent work non-vacuous, and a wall-clock number
-        measured over a lock the store cannot corroborate is a number about a
-        one-iteration loop.
+        measured over a lock a namespaces grant does not reach is a number about
+        a project the arena does not model.
     bin_arena:
         :func:`measure_bin_arena`' mapping. Gated, and it is what stops the
         ``bin`` row measuring an empty directory — see :func:`_bin_arena_gates`.
@@ -2512,25 +2481,14 @@ def measure_reconcile_streams(
 #: cannot tell a per-key gate from a per-plan one.
 WALL_PROJECT_ENTRIES = 6
 
-#: Locked tools the wall arena's project carries, each with a distinct digest and
-#: a corroborating pull-origin marker in the arena's store.
+#: Locked tools the wall arena's project carries, each with a distinct digest.
 #:
-#: **Not decoration.** The consent predicate the per-prompt reconcile runs is
-#: quantified over the lock's tools: `project::consent::verified_sources` loops
-#: `for tool in &lock.tools`, and for each one derives the host leaf, pins it and
-#: reads that package's `refs/origins/` directory. It is computed
-#: *unconditionally*, before `evaluate_with_stamp` is even called, so it is on
-#: the measured path under every grant. With a tool-free lock the loop body ran
-#: **zero** times, and this gate could not see a regression whose cost scales
-#: with locked-tool count at all — the arena reported 0.5-1.3 ms deltas that were
-#: true of no real project. That was the shape of this file for its whole life
-#: before 2026-08-26.
-#:
-#: One tool would not have fixed it either: `verified_sources` `return`s at the
-#: **first** tool the store cannot corroborate, so an arena with tools but no
-#: origin markers measures exactly one iteration however many it declares. Every
-#: tool here therefore gets a marker, and the clause-2 gate below is what proves
-#: they all landed.
+#: **Not decoration.** The per-prompt reconcile is quantified over the lock's
+#: tools. With a tool-free lock the loop body ran **zero** times, and this gate
+#: could not see a regression whose cost scales with locked-tool count at all —
+#: the arena reported 0.5-1.3 ms deltas that were true of no real project. That
+#: was the shape of this file for its whole life before 2026-08-26. The clause-2
+#: gate below proves a namespaces grant reaches every one of them.
 #:
 #: Eight, because it must be a plausible project: the ocx repo's own `ocx.toml`
 #: declares eight and its `ocx.lock` carries eight `[[tool]]` blocks. Counted from
@@ -2565,11 +2523,10 @@ WALL_PROJECT_TOOLS = 8
 #:
 #: Two, because one cannot tell a loop from a single call: the regression class
 #: under test is "cost scales with locked-tool count", and a one-tool arena has
-#: no scale to observe. The corroboration gate covers the rest — with one tool it
-#: cannot distinguish "iterated" from "bailed at the first".
+#: no scale to observe.
 WALL_MIN_TOOLS = 2
 
-#: The consent source every arena tool claims and every marker corroborates.
+#: The consent source every arena tool claims.
 #: One namespace for all of them, because `source_of` truncates to
 #: `<registry>/<org>` — so the source *set* stays at one entry however many tools
 #: there are, which is what a real fleet project looks like.
@@ -2578,8 +2535,8 @@ WALL_TOOL_NAMESPACE = "ocx.sh/acme"
 #: The key prefix every arena tool's own metadata declares, and the one
 #: externally observable trace of **per-tool composition** in the emitted stream.
 #:
-#: Until 2026-08-27 the arena's tools existed as a lock line and a
-#: `refs/origins/` marker and nothing else, so every one of them took
+#: Until 2026-08-27 the arena's tools existed as a lock line and
+#: nothing else, so every one of them took
 #: `local_root`'s `NotFound` arm (`package_manager/composer.rs`) and
 #: `composer::compose` ran over an **empty** root set. The gated Δ therefore
 #: contained the lock walk and the consent source-set derivation and **zero**
@@ -2649,8 +2606,7 @@ WALL_MIN_TRAMPOLINES = 2
 #: grant authorizes the package channel only. No other decision reaches it: a
 #: `paths` or stamp grant applies the `[env]`, and an inert project emits the
 #: "is not activated" hint instead. So observing it proves the whole clause-2
-#: chain end to end — every locked tool corroborated by a recorded origin,
-#: `verified_sources` returning `Some`, and `namespace_granted` matching — which
+#: chain end to end — `namespace_granted` matching every source of the lock — which
 #: is exactly what the timed arena needs to be true of its own lock.
 NAMESPACE_GRANT_MARKER = "a namespaces grant covers packages only"
 
@@ -2680,18 +2636,16 @@ def _write_wall_project(project: Path, *, env: Mapping[str, str], ocx: Path) -> 
       still looking correct.
     * :data:`WALL_PROJECT_TOOLS` **declared tools**, digest-pinned, each
       published into the arena's blob cache (:func:`_publish_tool`) so the
-      offline ``ocx lock`` resolves it, and each with a corroborating origin
-      marker. Until 2026-09-30 they were spliced into the generated lock
-      undeclared; ``ocx lock`` never writes such a lock, and the per-entry
-      binding check refuses it. This is what makes the measured
-      ``verified_sources`` loop iterate at all.
+      offline ``ocx lock`` resolves it. Until 2026-09-30 they were spliced into
+      the generated lock undeclared; ``ocx lock`` never writes such a lock, and
+      the per-entry binding check refuses it.
 
     Nothing here needs a registry or the network: every byte the resolver reads
     is put in the blob cache here. The payloads go in after the lock, as in
     :func:`_write_bin_project`, whose docstring says why the order is forced.
     """
     ocx_home = Path(env["OCX_HOME"])
-    registry, _, org = WALL_TOOL_NAMESPACE.partition("/")
+    registry, _, _org = WALL_TOOL_NAMESPACE.partition("/")
     declarations = []
     packages = []
     for index in range(1, WALL_PROJECT_TOOLS + 1):
@@ -2702,7 +2656,7 @@ def _write_wall_project(project: Path, *, env: Mapping[str, str], ocx: Path) -> 
         key = f"{WALL_TOOL_ENV_PREFIX}{index}"
         digest = _publish_tool(ocx_home, registry, _tool_metadata(key))
         declarations.append(f'"t{index}" = "{WALL_TOOL_NAMESPACE}/t{index}@{digest}"')
-        packages.append((digest, f"{registry}/{org}/t{index}", key))
+        packages.append((digest, key))
 
     entries = "\n".join(
         f'P{index} = {{ type = "path", value = "bin{index}" }}' for index in range(1, WALL_PROJECT_ENTRIES + 1)
@@ -2711,10 +2665,9 @@ def _write_wall_project(project: Path, *, env: Mapping[str, str], ocx: Path) -> 
     locked = matrix.run_lock(ocx, project, dict(env))
     if locked.returncode != 0:
         raise RuntimeError(f"`ocx lock` failed in the wall arena ({locked.returncode})\n{locked.stderr}")
-    for digest, origin, key in packages:
-        # After the lock: its offline pull rebuilds the package directory and, with no network read, records no origin.
-        marker = matrix.record_origin(ocx_home, registry=registry, digest=digest, origin=origin)
-        _materialize_tool(marker.parents[2], key)
+    for digest, key in packages:
+        # After the lock: its offline pull rebuilds the package directory.
+        _materialize_tool(matrix.package_dir(ocx_home, registry=registry, digest=digest), key)
 
 
 def _write_global_toolchain(ocx_home: Path) -> None:
@@ -2753,7 +2706,7 @@ def _write_global_toolchain(ocx_home: Path) -> None:
     invented, so the content-addressing the binary checks is real.
     """
     matrix.write_project(ocx_home, "\n".join(f'G{index} = {{ type = "path", value = "gbin{index}" }}' for index in (1, 2)))
-    registry, _, org = WALL_TOOL_NAMESPACE.partition("/")
+    registry, _, _org = WALL_TOOL_NAMESPACE.partition("/")
     blocks = []
     for index in range(1, WALL_GLOBAL_TOOLS + 1):
         key = f"{WALL_GLOBAL_ENV_PREFIX}{index}"
@@ -2776,11 +2729,7 @@ def _write_global_toolchain(ocx_home: Path) -> None:
         ).encode("utf-8")
         digest = _write_blob(ocx_home, registry, manifest)
         blocks.append(matrix.lock_tool(f"g{index}", f"{WALL_TOOL_NAMESPACE}/g{index}", digest=digest))
-        # `record_origin` only to derive the CAS package directory without
-        # re-spelling the layout — the global tier is always consented (A-44)
-        # and never reads the marker itself.
-        marker = matrix.record_origin(ocx_home, registry=registry, digest=digest, origin=f"{registry}/{org}/g{index}")
-        _materialize_tool(marker.parents[2], key)
+        _materialize_tool(matrix.package_dir(ocx_home, registry=registry, digest=digest), key)
     matrix.write_lock(ocx_home, "\n".join(blocks))
 
 
@@ -2792,9 +2741,8 @@ def _write_blob(ocx_home: Path, registry: str, payload: bytes) -> str:
     fixture that disagrees with itself and fails closed somewhere the gates could
     not name.
 
-    Fourth derivation of an internal layout in this arena's fixtures, after the
-    package store path, the origin-marker name and the origin string — and like
-    those, fail-closed: a wrong path is a cache miss, a cache miss is a silent
+    Another derivation of an internal layout in this arena's fixtures, after the
+    package store path — and like it, fail-closed: a wrong path is a cache miss, a cache miss is a silent
     `continue` in `resolve_global_pinned_env`, and the global composition gate is
     the only thing that tells the difference.
     """
@@ -2864,7 +2812,7 @@ def _tool_metadata(key: str, *, binaries: Sequence[str] | None = None) -> dict[s
 def _materialize_tool(package: Path, key: str, *, binaries: Sequence[str] | None = None) -> None:
     """Put the three files on disk that make one locked tool **compose**.
 
-    ``shell_matrix.record_origin`` supplies the store record consent reads. That
+    The lock line is what consent reads. That
     is not the same thing as a materialized package, and the difference is the
     whole of ocx-sh/ocx#339's `rv-perf` [High]: the reconcile's eager half calls
     `PackageManager::local_root`, which needs `content/`, `metadata.json` and
@@ -2985,7 +2933,7 @@ def _write_bin_project(project: Path, *, env: Mapping[str, str], ocx: Path) -> d
     comparand).
     """
     ocx_home = Path(env["OCX_HOME"])
-    registry, _, org = WALL_TOOL_NAMESPACE.partition("/")
+    registry, _, _org = WALL_TOOL_NAMESPACE.partition("/")
     declarations: list[str] = []
     names: list[str] = []
     keys: list[str] = []
@@ -3015,13 +2963,9 @@ def _write_bin_project(project: Path, *, env: Mapping[str, str], ocx: Path) -> d
 
     payloads = {}
     for name, key, digest in zip(names, keys, digests, strict=True):
-        # `record_origin` for the package directory it derives, exactly as the
-        # global tier uses it: the store layout is mirrored once, in
-        # `shell_matrix`, and a second spelling here is how a correct-looking
-        # package lands where the binary does not look. Written after the lock,
-        # whose offline pull rebuilds the directory and records no origin.
-        marker = matrix.record_origin(ocx_home, registry=registry, digest=digest, origin=f"{registry}/{org}/{name}")
-        package = marker.parents[2]
+        # The store layout is mirrored once, in `shell_matrix`. Written after the lock, whose offline pull rebuilds
+        # the directory.
+        package = matrix.package_dir(ocx_home, registry=registry, digest=digest)
         _materialize_tool(package, key, binaries=[name])
         payloads[name] = package / "content" / "bin" / name
     return {"names": names, "payloads": payloads}
@@ -3254,33 +3198,24 @@ def measure_clause_two(
     env: Mapping[str, str],
     reconcile: Sequence[str],
 ) -> dict[str, float]:
-    """Drive the arena's lock through consent **clause 2** and count what it corroborated.
+    """Drive the arena's lock through consent **clause 2** and count what it granted.
 
     The timed reconcile is granted by clause 3 (``OCX_CONSENT_PATHS``), and it has
     to be: clause 2 authorizes the *package* channel alone, so under it the
     project's own ``[env]`` is withheld and the fixed-point gates would have no
     PATH surgery to read. That is a property of the contract, not of the arena.
 
-    What the timed run therefore cannot show is that its own lock is *evidence-
-    backed* — and without that the whole point of adding tools is lost, because
-    ``verified_sources`` ``return``s at the first tool the store cannot
-    corroborate. An arena with eight locked tools and one bad marker measures one
-    iteration and looks identical from the outside.
-
-    So this runs the **same derived reconcile command**, in the same arena, with
-    the paths grant swapped for a namespaces grant, and reads back the one
-    message only ``Decision::Activate(Grant::Namespace)`` can emit
-    (:data:`NAMESPACE_GRANT_MARKER`). Seeing it proves, for this exact lock and
-    this exact store: every tool resolved a host leaf, every leaf pinned, every
-    package directory carried a recorded origin, and every recorded source
-    matched the namespace. Which is to say the loop the timed run measures
-    iterates :data:`WALL_PROJECT_TOOLS` times rather than one.
+    What the timed run therefore cannot show is that a namespaces grant reaches
+    its own lock. This runs the **same derived reconcile command**, in the same
+    arena, with the paths grant swapped for a namespaces grant, and reads back
+    the one message only ``Decision::Activate(Grant::Namespace)`` can emit
+    (:data:`NAMESPACE_GRANT_MARKER`).
 
     ``locked_tools`` is counted from the lock **on disk**, not from the constant,
     so an arena that silently locked fewer tools than it meant to reds rather than
     passing against its own intention.
 
-    Returns ``{"locked_tools": n, "corroborated_tools": n or 0}``. The second is
+    Returns ``{"locked_tools": n, "granted_tools": n or 0}``. The second is
     all-or-nothing by construction — clause 2 grants over the whole lock or not
     at all — which is why it is the tool count and not a fraction.
     """
@@ -3288,7 +3223,7 @@ def measure_clause_two(
     child["OCX_CONSENT_NAMESPACES"] = WALL_TOOL_NAMESPACE
     # The arena's `ocx lock` stamped consent for this lock's source set, and
     # clause 1 grants ahead of clause 2 — so the stamp goes first, or the probe
-    # reads the stamp and never reaches `verified_sources`. Safe: this runs last.
+    # reads the stamp and never reaches clause 2. Safe: this runs last.
     key = matrix.project_key(ocx, cwd, dict(env))
     (matrix.stamp_dir(Path(env["OCX_HOME"]), key) / "consent.json").unlink()
     result = subprocess.run(
@@ -3306,7 +3241,7 @@ def measure_clause_two(
         )
     locked_tools = float((cwd / "ocx.lock").read_text(encoding="utf-8").count("[[tool]]"))
     granted = NAMESPACE_GRANT_MARKER in result.stdout
-    return {"locked_tools": locked_tools, "corroborated_tools": locked_tools if granted else 0.0}
+    return {"locked_tools": locked_tools, "granted_tools": locked_tools if granted else 0.0}
 
 
 def _sh_quote(value: str) -> str:
@@ -3556,7 +3491,7 @@ _GREEN = {
     },
     "consent": {
         "locked_tools": float(WALL_PROJECT_TOOLS),
-        "corroborated_tools": float(WALL_PROJECT_TOOLS),
+        "granted_tools": float(WALL_PROJECT_TOOLS),
     },
     "cap_decode": {
         "cap_samples": [4.9, 5.2, 5.4],
@@ -3955,7 +3890,7 @@ def self_check() -> None:
     )
 
     # Composition non-vacuity. The state this arena shipped in until 2026-08-27:
-    # a lock full of tools, a store full of origin markers, and not one package
+    # a lock full of tools and not one package
     # materialized — so `compose` ran over an empty root set and the Δ below
     # measured no metadata read, no interpolation and no entry build at all.
     # Note the direction: an arena that composes nothing measures FASTER, so
@@ -4011,16 +3946,15 @@ def self_check() -> None:
         expect_pass=False,
         why="a tool-free arena must fail: the consent path's per-tool loop never runs",
         red_gate="the timed arena's lock carries tools",
-        consent={"locked_tools": 0.0, "corroborated_tools": 0.0},
+        consent={"locked_tools": 0.0, "granted_tools": 0.0},
     )
-    # And the half a tool count alone cannot see: `verified_sources` returns at
-    # the FIRST uncorroborated tool, so eight declared and none corroborated
-    # measures one iteration while the lock still reads as full.
+    # And the half a tool count alone cannot see: a lock the namespaces grant
+    # does not reach reads as full while clause 2 refuses it.
     case(
         expect_pass=False,
-        why="an uncorroborated lock must fail: clause 2 refused, so the loop stopped at tool 1",
-        red_gate="consent clause 2 corroborates every locked tool",
-        consent={"locked_tools": float(WALL_PROJECT_TOOLS), "corroborated_tools": 0.0},
+        why="a lock clause 2 refuses must fail: the namespaces grant did not reach its tools",
+        red_gate="consent clause 2 grants the whole lock",
+        consent={"locked_tools": float(WALL_PROJECT_TOOLS), "granted_tools": 0.0},
     )
     # The knob is not the contract. `WALL_MIN_TOOLS` is what the gate asserts
     # against precisely so zeroing this one cannot make the gate agree with it —

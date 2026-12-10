@@ -61,21 +61,17 @@ pub enum Decision {
 /// A `paths` entry `/w/acme/*` grants `/w/acme` and every project beneath it,
 /// including ones that do not exist yet, but not the sibling `/w/acme-evil`;
 /// no `*` spelling reaches the filesystem root.
-// Clause 2 reads `verified_sources`, never the lock's claim: anyone can write
-// `ocx.sh/<granted-org>/anything` (mise: GHSA-436v-8fw5-4mj8).
-// Argument: adr_shell_env_overhaul.md § Decision 4 — Consent and the activation whitelist.
+// Clause 2 reads the lock's claim: a grant is the operator's own statement about a namespace, and how a
+// package reached the machine plays no part; a signature policy is the instrument that answers who published.
+// Argument: adr_shell_env_overhaul.md § Decision 4, amendment 2026-12-10.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Grant {
     /// Clause 1 — a valid stamp for this directory whose source set covers the
     /// lock's. A human ran one of the stamp-writing commands here.
     Stamp,
-    /// Clause 2 — every repository the store recorded for the lock's tools
-    /// resolves to a source matching `[shell.consent] namespaces`, bounded by
-    /// what this host actually pulled under that name rather than by what the
-    /// lock claims.
-    // A warm-store pull mints the origin record without fetching, so it proves
-    // no publish credential; see `verified_sources`.
+    /// Clause 2 — every repository the lock names resolves to a source
+    /// matching `[shell.consent] namespaces`.
     Namespace,
     /// Clause 3 — the canonical directory is covered by `[shell.consent]
     /// paths`: by an entry naming it exactly, or by a trailing-`/*` entry
@@ -124,25 +120,6 @@ pub enum Reason {
         /// Sources present in the lock and absent from the stamp.
         new_sources: BTreeSet<String>,
     },
-    /// Every source the lock *claims* matches `[shell.consent] namespaces`, but
-    /// the package store's record of where the locked digests came from does
-    /// not corroborate it, so clause 2 refuses.
-    ///
-    /// `claimed_sources` is what `ocx.lock` says, `verified_sources` what
-    /// `refs/origins/` proves. An absent one means nothing could be verified (no host
-    /// leaf, not materialized, or predating origin recording) and clears at the
-    /// next `ocx pull` — except for a digest already materialized under another
-    /// repository, which never clears. A present one that disagrees means a stored
-    /// digest came from a repository outside the granted namespace.
-    // It never clears: a store hit mints no marker for the lock's repository.
-    UncorroboratedNamespace {
-        /// The source set derived from `ocx.lock`'s repository fields.
-        claimed_sources: BTreeSet<String>,
-        /// The source set derived from the store's recorded pull origins;
-        /// absent when no complete record exists.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        verified_sources: Option<BTreeSet<String>>,
-    },
     /// The hook is disabled — naming which of the five enablement rungs decided
     /// it and the tier that set it, including the managed tier winning over a
     /// user's own file.
@@ -189,61 +166,10 @@ pub fn source_of(repository: &Repository) -> String {
     format!("{}/{org}", repository.registry().to_ascii_lowercase())
 }
 
-/// The `<registry>/<org>` set `lock`'s tools **claim**; it authorizes nothing
-/// alone (see [`verified_sources`]).
+/// The `<registry>/<org>` set `lock`'s tools name.
 #[must_use]
 pub fn lock_sources(lock: &ProjectLock) -> BTreeSet<String> {
     lock.tools.iter().map(|tool| source_of(&tool.repository)).collect()
-}
-
-/// The source set the package store corroborates for `lock` on `platform`,
-/// from `refs/origins/`; `None` if any tool lacks a host leaf, materialization
-/// or origin, so deleting a package cannot hide the disqualifying half.
-/// Residual: with layers cached, a registry pull naming any repository on the
-/// registry mints its marker with no registry contact (ocx-sh/ocx#348);
-/// `pull_local` and store hits mint none.
-#[must_use]
-pub fn verified_sources(
-    lock: &ProjectLock,
-    platform: &ocx_oci::Platform,
-    store: &ocx_store::file_structure::PackageStore,
-) -> Option<BTreeSet<String>> {
-    let mut verified = BTreeSet::new();
-    for tool in &lock.tools {
-        let leaf = match tool.host_leaf(platform) {
-            Ok(leaf) => leaf,
-            Err(error) => {
-                log::debug!(
-                    "No host leaf for locked binding '{}' on {platform}; clause 2 cannot corroborate this lock: {error}",
-                    tool.name
-                );
-                return None;
-            }
-        };
-        let pinned = tool.repository.pin_untagged(leaf);
-        let origins = store.package_dir(&pinned).recorded_origins();
-        if origins.is_empty() {
-            log::debug!(
-                "No recorded pull origin for locked binding '{}'; clause 2 cannot corroborate this lock",
-                tool.name
-            );
-            return None;
-        }
-        for origin in &origins {
-            verified.insert(source_of_origin(origin)?);
-        }
-    }
-    Some(verified)
-}
-
-/// The consent source of one recorded origin, through [`source_of`] so claim
-/// and record normalize alike; a malformed marker yields `None`, failing closed.
-fn source_of_origin(origin: &str) -> Option<String> {
-    let (registry, repository) = origin.split_once('/')?;
-    if registry.is_empty() || repository.is_empty() {
-        return None;
-    }
-    Some(source_of(&Repository::new(registry, repository)))
 }
 
 /// The one project identity: canonicalize the config file, then its parent.
@@ -317,23 +243,16 @@ pub fn record(project_dir: &Path, sources: &BTreeSet<String>) -> crate::Result<R
 }
 
 /// The activation predicate: activate **iff any of** (1) a valid stamp exists and
-/// the lock's claimed sources ⊆ the stamped set; (2) the **verified** source set
-/// is present, **non-empty** and every source matches the namespace whitelist;
+/// the lock's sources ⊆ the stamped set; (2) the lock's source set is
+/// **non-empty** and every source matches the namespace whitelist;
 /// (3) the canonical `project_dir` is in the path whitelist. Else zero env change.
-/// `lock_sources` is `None` for an unusable lock. `verified` must be
-/// [`verified_sources`] over the **same** lock, or it grants on evidence this
-/// lock never earned. The ocx home is absent by design: add nothing that puts the
+/// `lock_sources` is `None` for an unusable lock. The ocx home is absent by design: add nothing that puts the
 /// global tier before this predicate (`adr_shell_env_overhaul.md` Decision 4).
 #[must_use]
-pub fn evaluate(
-    project_dir: &Path,
-    lock_sources: Option<&BTreeSet<String>>,
-    verified: Option<&BTreeSet<String>>,
-    whitelist: &ShellConsent,
-) -> Decision {
+pub fn evaluate(project_dir: &Path, lock_sources: Option<&BTreeSet<String>>, whitelist: &ShellConsent) -> Decision {
     let key = ReferenceManager::name_for_path(project_dir);
     let stamp = load(&key);
-    evaluate_with_stamp(project_dir, stamp.as_ref(), lock_sources, verified, whitelist)
+    evaluate_with_stamp(project_dir, stamp.as_ref(), lock_sources, whitelist)
 }
 
 /// [`evaluate`] over an already-read stamp; `None` covers absent and unusable alike.
@@ -342,7 +261,6 @@ pub fn evaluate_with_stamp(
     project_dir: &Path,
     stamp: Option<&ConsentStamp>,
     lock_sources: Option<&BTreeSet<String>>,
-    verified: Option<&BTreeSet<String>>,
     whitelist: &ShellConsent,
 ) -> Decision {
     // Clause 3 before the lock: a `paths` grant is the one clause that holds
@@ -355,25 +273,14 @@ pub fn evaluate_with_stamp(
         return Decision::Inert(Reason::LockUnavailable);
     };
 
-    // Clause 1 before 2, since it also grants `[env]`; it checks the claim, which
-    // is what the stamp recorded. The stamp's own `project_dir` is the identity:
+    // Clause 1 before 2, since it also grants `[env]`. The stamp's own `project_dir` is the identity:
     // one filed under this key for another directory is not consent here.
     if stamp.is_some_and(|stamp| stamp.project_dir == project_dir && sources.is_subset(&stamp.sources)) {
         return Decision::Activate(Grant::Stamp);
     }
 
-    // Clause 2 reads only the store's record, never the claim an attacker writes.
-    if verified.is_some_and(|verified| namespace_granted(verified, whitelist)) {
-        return Decision::Activate(Grant::Namespace);
-    }
-
-    // The claim would have granted but the record did not corroborate it:
-    // report that clause, ahead of stamp drift.
     if namespace_granted(sources, whitelist) {
-        return Decision::Inert(Reason::UncorroboratedNamespace {
-            claimed_sources: sources.clone(),
-            verified_sources: verified.cloned(),
-        });
+        return Decision::Activate(Grant::Namespace);
     }
 
     match stamp.filter(|stamp| stamp.project_dir == project_dir) {
@@ -401,8 +308,7 @@ fn path_granted(project_dir: &Path, whitelist: &ShellConsent) -> bool {
         .any(|entry| consent_path_matches(entry, project_dir))
 }
 
-/// Clause 2: `sources` is non-empty and every one matches `namespaces`. The
-/// caller decides whether it may grant (the record) or only word a refusal (the claim).
+/// Clause 2: `sources` is non-empty and every one matches `namespaces`.
 fn namespace_granted(sources: &BTreeSet<String>, whitelist: &ShellConsent) -> bool {
     let Some(namespaces) = whitelist.namespaces.as_ref() else {
         return false;
@@ -529,23 +435,6 @@ mod tests {
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
-    /// [`evaluate_with_stamp`] where the store's record corroborates exactly
-    /// what the lock claims — the honest project, and the shape every test
-    /// below is quantified over unless it is specifically about the gap between
-    /// the two.
-    ///
-    /// The claim and the record are passed as the *same* set deliberately: a
-    /// test that means "an honest project" must not be able to pass by
-    /// accident because the claim alone was consulted.
-    fn evaluate_corroborated(
-        project_dir: &Path,
-        stamp: Option<&ConsentStamp>,
-        lock_sources: Option<&BTreeSet<String>>,
-        whitelist: &ShellConsent,
-    ) -> Decision {
-        evaluate_with_stamp(project_dir, stamp, lock_sources, lock_sources, whitelist)
-    }
-
     fn sources(entries: &[&str]) -> BTreeSet<String> {
         entries.iter().map(|entry| (*entry).to_string()).collect()
     }
@@ -587,81 +476,6 @@ mod tests {
             sources: sources(entries),
             stamped_at: serde_json::from_str(r#""2026-08-25T00:00:00Z""#).expect("valid instant"),
         }
-    }
-
-    fn identifier(registry: &str, repository: &str) -> ocx_oci::PackageRef {
-        ocx_oci::PackageRef::new_registry(repository, registry)
-    }
-
-    // ── clause-2 corroboration fixtures ──────────────────────────────────────
-
-    /// The digest every corroboration fixture below locks. One value, so the
-    /// store directory is genuinely shared across the repositories that claim
-    /// it — which is the whole point of the borrow.
-    const LEAF_HEX: &str = "43567c07f1a6b07b5e8dc052108c9d4c4a32130e18bcbd8a78c53af3e90325d9";
-
-    fn leaf_digest() -> ocx_oci::Digest {
-        ocx_oci::Digest::Sha256(LEAF_HEX.to_string())
-    }
-
-    /// The host platform the corroboration fixtures resolve against.
-    fn host() -> ocx_oci::Platform {
-        "linux/amd64".parse().expect("valid host platform")
-    }
-
-    /// A one-tool lock claiming `repository`, shipping [`leaf_digest`] for the
-    /// host platform.
-    fn lock_claiming(repository: &str) -> ProjectLock {
-        use std::collections::BTreeMap;
-
-        use crate::lock::LockedTool;
-
-        let (registry, path) = repository
-            .split_once('/')
-            .expect("fixture repository carries a registry");
-        ProjectLock {
-            metadata: crate::LockMetadata {
-                lock_version: crate::LockVersion::V3,
-                declaration_hash_version: crate::DECLARATION_HASH_VERSION,
-                declaration_hash: String::new(),
-                generated_by: String::new(),
-                generated_at: String::new(),
-            },
-            tools: vec![LockedTool {
-                declared: None,
-                name: "cmake".into(),
-                group: "default".into(),
-                repository: ocx_oci::Repository::new(registry, path),
-                platforms: BTreeMap::from([(host().to_string(), leaf_digest())]),
-            }],
-        }
-    }
-
-    /// The package directory `lock_claiming`'s leaf resolves to — keyed by
-    /// registry and digest only, so every fixture repository on one registry
-    /// lands here.
-    fn leaf_package_dir(
-        store: &ocx_store::file_structure::PackageStore,
-        registry: &str,
-    ) -> ocx_store::file_structure::PackageDir {
-        let pinned =
-            ocx_oci::PinnedPackageRef::try_from(identifier(registry, "any/repo").clone_with_digest(leaf_digest()))
-                .expect("a digest-bearing identifier is pinned");
-        store.package_dir(&pinned)
-    }
-
-    /// Materialize the shared package directory and record `repository` as a
-    /// logical repository it was fetched under — through the **production**
-    /// writer, so no fixture can record a marker shape production would not.
-    async fn materialize_from(store: &ocx_store::file_structure::PackageStore, repository: &str) {
-        let (registry, path) = repository
-            .split_once('/')
-            .expect("fixture repository carries a registry");
-        let pkg = leaf_package_dir(store, registry);
-        std::fs::create_dir_all(pkg.content()).expect("materialize content/");
-        ocx_store::file_structure::record_origin(&pkg, &identifier(registry, path))
-            .await
-            .expect("record the pull origin");
     }
 
     /// Whether `root` is absent or holds no entry at all.
@@ -778,7 +592,7 @@ mod tests {
         let project = Path::new("/w/clone");
         let derived = sources(&["ghcr.io/someone"]);
 
-        let decision = evaluate_corroborated(project, None, Some(&derived), &nothing_granted());
+        let decision = evaluate_with_stamp(project, None, Some(&derived), &nothing_granted());
 
         let Decision::Inert(Reason::NoStampNoGrant {
             derived_sources,
@@ -806,7 +620,7 @@ mod tests {
         let empty = BTreeSet::new();
 
         assert_eq!(
-            evaluate_corroborated(project, None, Some(&empty), &namespaces_grant(&["ghcr.io/acme"])),
+            evaluate_with_stamp(project, None, Some(&empty), &namespaces_grant(&["ghcr.io/acme"])),
             Decision::Inert(Reason::NoStampNoGrant {
                 derived_sources: BTreeSet::new(),
                 paths_tested: Vec::new(),
@@ -849,7 +663,7 @@ mod tests {
         // naming the granted namespace.
         let project = Path::new("/w/clone");
         assert_eq!(
-            evaluate_corroborated(
+            evaluate_with_stamp(
                 project,
                 None,
                 Some(&sources(&["ocx.sh/acme"])),
@@ -863,7 +677,7 @@ mod tests {
         // Both clauses holding at once resolves to the stronger grant, so a
         // stamped project inside a granted namespace is not demoted.
         assert_eq!(
-            evaluate_corroborated(
+            evaluate_with_stamp(
                 project,
                 Some(&stamp(project, &["ocx.sh/acme"])),
                 Some(&sources(&["ocx.sh/acme"])),
@@ -874,171 +688,58 @@ mod tests {
         );
     }
 
-    // ── #344 — clause 2 quantifies over the RECORD, never over the claim ─────
+    // ── clause 2 is the grant, however the package reached the machine ───────
 
-    /// [ocx-sh/ocx#344](https://github.com/ocx-sh/ocx/issues/344): a lock that
-    /// pairs a **granted org's name** with the digest of content that came from
-    /// a **different repository** does not activate.
-    ///
-    /// This is the borrow the package store's own shape makes possible: it is
-    /// addressed by `(registry, digest)` only, so composition finds the evil
-    /// package by digest no matter what repository the lock names for it. The
-    /// only thing that tells the two apart is `refs/origins/`, and clause 2 now
-    /// quantifies over that.
-    ///
-    /// Red state: point clause 2 back at `sources` (the claim) — the lock's own
-    /// text matches the whitelist, so it activates as `Grant::Namespace` and
-    /// the attacker's `entrypoints/` reach `PATH`.
-    #[tokio::test]
-    async fn s344_a_lock_borrowing_a_granted_orgs_name_for_foreign_content_is_refused() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let store = ocx_store::file_structure::PackageStore::new(home.path());
-        let grant = namespaces_grant(&["ocx.sh/acme-corp"]);
-        let project = Path::new("/w/clone");
-
-        // The digest in the store genuinely came from an org nobody granted.
-        materialize_from(&store, "ocx.sh/evil/x").await;
-
-        // The attacker's lock renames it into the granted org.
-        let lock = lock_claiming("ocx.sh/acme-corp/anything");
-        let claimed = lock_sources(&lock);
-        assert_eq!(
-            claimed,
-            sources(&["ocx.sh/acme-corp"]),
-            "the claim must match the grant, or the refusal below proves nothing"
-        );
-
-        let verified = verified_sources(&lock, &host(), &store);
-        assert_eq!(
-            verified,
-            Some(sources(&["ocx.sh/evil"])),
-            "the store records where the bytes came from, not what the lock calls them"
-        );
-
-        assert_eq!(
-            evaluate_with_stamp(project, None, Some(&claimed), verified.as_ref(), &grant),
-            Decision::Inert(Reason::UncorroboratedNamespace {
-                claimed_sources: sources(&["ocx.sh/acme-corp"]),
-                verified_sources: Some(sources(&["ocx.sh/evil"])),
-            }),
-            "the refusal must name the gap between claim and record, not merely decline"
-        );
-    }
-
-    /// The other half of #344: an **honest** project inside a granted namespace
-    /// still activates, so the fix is a discrimination and not a blanket
-    /// refusal.
-    ///
-    /// Without this the test above passes for a build where clause 2 never
-    /// grants at all — which would silently retire the fleet auto-enabler.
-    #[tokio::test]
-    async fn s344_a_lock_the_store_corroborates_still_activates_as_clause_two() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let store = ocx_store::file_structure::PackageStore::new(home.path());
+    /// A lock inside the granted namespace activates as clause 2; one outside it, or under no grant, stays
+    /// inert. Nothing about the store is consulted.
+    /// EC-CONSENT-016 — see the register row.
+    #[test]
+    fn clause_two_activates_every_lock_inside_the_granted_namespace() {
         let grant = namespaces_grant(&["ocx.sh/acme-corp"]);
         let project = Path::new("/w/fleet");
 
-        materialize_from(&store, "ocx.sh/acme-corp/cmake").await;
-
-        let lock = lock_claiming("ocx.sh/acme-corp/cmake");
-        let claimed = lock_sources(&lock);
-        let verified = verified_sources(&lock, &host(), &store);
-
         assert_eq!(
-            verified,
-            Some(sources(&["ocx.sh/acme-corp"])),
-            "the recorded origin truncates to the same source the whitelist matches"
+            evaluate_with_stamp(project, None, Some(&sources(&["ocx.sh/acme-corp"])), &grant),
+            Decision::Activate(Grant::Namespace)
         );
-        assert_eq!(
-            evaluate_with_stamp(project, None, Some(&claimed), verified.as_ref(), &grant),
-            Decision::Activate(Grant::Namespace),
-            "a corroborated lock inside the granted namespace is exactly what clause 2 is for"
+        assert!(
+            matches!(
+                evaluate_with_stamp(project, None, Some(&sources(&["ocx.sh/evil"])), &grant),
+                Decision::Inert(Reason::NoStampNoGrant { .. })
+            ),
+            "a lock outside the granted namespace stays inert"
+        );
+        assert!(
+            matches!(
+                evaluate_with_stamp(
+                    project,
+                    None,
+                    Some(&sources(&["ocx.sh/acme-corp", "ocx.sh/evil"])),
+                    &grant
+                ),
+                Decision::Inert(Reason::NoStampNoGrant { .. })
+            ),
+            "one source outside the grant keeps the whole project inert"
         );
     }
 
-    /// Fail closed on an absent record: a package that is materialized but
-    /// carries no recorded origin corroborates nothing, so clause 2 refuses.
-    ///
-    /// This is also the whole backward-compatibility story — a store populated
-    /// before origins were recorded looks exactly like this — and it is why the
-    /// refusal's `verified_sources` is `Option`: `None` means "no record",
-    /// which the renderer answers with `run ocx pull`, not with an accusation.
-    ///
-    /// Red state: make `verified_sources` fall back to `lock_sources` when the
-    /// record is empty, or drop the `origins.is_empty()` return — either way an
-    /// unrecorded package starts granting on the strength of its own lock again.
-    #[tokio::test]
-    async fn s344_a_materialized_package_with_no_recorded_origin_fails_closed() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let store = ocx_store::file_structure::PackageStore::new(home.path());
-        let grant = namespaces_grant(&["ocx.sh/acme-corp"]);
-        let project = Path::new("/w/legacy");
-        let lock = lock_claiming("ocx.sh/acme-corp/cmake");
-        let claimed = lock_sources(&lock);
-
-        // Materialized the pre-origins way: content, no `refs/origins/`.
-        std::fs::create_dir_all(leaf_package_dir(&store, "ocx.sh").content()).expect("materialize content/");
+    /// An `exclude` in the grant keeps its sources inert.
+    /// EC-CONSENT-017 — see the register row.
+    #[test]
+    fn clause_two_honours_an_exclude() {
+        let grant = consent_tier(
+            "[consent]\nnamespaces = { include = [\"ocx.sh/acme-corp\", \"ocx.sh/evil\"], exclude = [\"ocx.sh/evil\"] }\n",
+        );
+        let project = Path::new("/w/fleet");
 
         assert_eq!(
-            verified_sources(&lock, &host(), &store),
-            None,
-            "one uncorroborated tool poisons the whole grant"
+            evaluate_with_stamp(project, None, Some(&sources(&["ocx.sh/acme-corp"])), &grant),
+            Decision::Activate(Grant::Namespace)
         );
-        assert_eq!(
-            evaluate_with_stamp(project, None, Some(&claimed), None, &grant),
-            Decision::Inert(Reason::UncorroboratedNamespace {
-                claimed_sources: sources(&["ocx.sh/acme-corp"]),
-                verified_sources: None,
-            }),
-            "an absent record is a refusal that names itself as absent, never a grant"
-        );
-
-        // The positive control: recording the origin — what the next `ocx pull`
-        // does — turns the same lock and the same grant into an activation.
-        materialize_from(&store, "ocx.sh/acme-corp/cmake").await;
-        assert_eq!(
-            evaluate_with_stamp(
-                project,
-                None,
-                Some(&claimed),
-                verified_sources(&lock, &host(), &store).as_ref(),
-                &grant,
-            ),
-            Decision::Activate(Grant::Namespace),
-            "the inertness self-heals at the next pull, so this is a delay and not a regression"
-        );
-    }
-
-    /// Clause 1 is untouched by an uncorroborated lock: a stamped project still
-    /// activates, and with the **stronger** grant.
-    ///
-    /// The stamp is an explicit per-directory gesture, and its drift detection
-    /// is deliberately claim-based — so tightening clause 2 must not quietly
-    /// demote a stamped project to inert (which would revoke its `[env]`).
-    #[tokio::test]
-    async fn s344_a_stamp_still_activates_when_the_store_corroborates_nothing() {
-        let home = tempfile::tempdir().expect("tempdir");
-        let store = ocx_store::file_structure::PackageStore::new(home.path());
-        let project = Path::new("/w/stamped");
-        let lock = lock_claiming("ocx.sh/acme-corp/cmake");
-        let claimed = lock_sources(&lock);
-
-        assert_eq!(
-            verified_sources(&lock, &host(), &store),
-            None,
-            "nothing is materialized, so the store corroborates nothing"
-        );
-        assert_eq!(
-            evaluate_with_stamp(
-                project,
-                Some(&stamp(project, &["ocx.sh/acme-corp"])),
-                Some(&claimed),
-                None,
-                &namespaces_grant(&["ocx.sh/acme-corp"]),
-            ),
-            Decision::Activate(Grant::Stamp),
-            "clause 1 quantifies over the claim it stamped and must be unaffected"
-        );
+        assert!(matches!(
+            evaluate_with_stamp(project, None, Some(&sources(&["ocx.sh/evil"])), &grant),
+            Decision::Inert(Reason::NoStampNoGrant { .. })
+        ));
     }
 
     /// S-011/C-025: absent, unreadable and unparseable locks share one
@@ -1050,7 +751,7 @@ mod tests {
     #[test]
     fn s011_unavailable_lock_is_inert_without_a_paths_grant() {
         assert_eq!(
-            evaluate_corroborated(Path::new("/w/clone"), None, None, &namespaces_grant(&["ghcr.io/acme"])),
+            evaluate_with_stamp(Path::new("/w/clone"), None, None, &namespaces_grant(&["ghcr.io/acme"])),
             Decision::Inert(Reason::LockUnavailable),
             "no lock means nothing for clause 2 to quantify over"
         );
@@ -1070,17 +771,17 @@ mod tests {
         let grant = paths_grant(project);
 
         assert_eq!(
-            evaluate_corroborated(project, None, Some(&sources(&["ocx.sh/cmake"])), &grant),
+            evaluate_with_stamp(project, None, Some(&sources(&["ocx.sh/cmake"])), &grant),
             Decision::Activate(Grant::Path),
             "a paths grant activates on its own authority, with no stamp"
         );
         assert_eq!(
-            evaluate_corroborated(project, None, Some(&sources(&["ocx.sh/cmake", "ghcr.io/evil"])), &grant),
+            evaluate_with_stamp(project, None, Some(&sources(&["ocx.sh/cmake", "ghcr.io/evil"])), &grant),
             Decision::Activate(Grant::Path),
             "clause 3 is drift-blind: a new source never makes a path-granted project inert"
         );
         assert_eq!(
-            evaluate_corroborated(project, None, None, &grant),
+            evaluate_with_stamp(project, None, None, &grant),
             Decision::Activate(Grant::Path),
             "clause 3 is the deliberate exception to an unavailable lock"
         );
@@ -1116,7 +817,7 @@ mod tests {
 
         let granted = paths_grant(&project);
         assert_eq!(
-            evaluate_corroborated(&project, None, Some(&sources(&["ghcr.io/evil"])), &granted),
+            evaluate_with_stamp(&project, None, Some(&sources(&["ghcr.io/evil"])), &granted),
             Decision::Activate(Grant::Path)
         );
         assert!(
@@ -1127,7 +828,7 @@ mod tests {
         // Revocation: the same project, the same lock, an empty whitelist.
         assert!(
             matches!(
-                evaluate_corroborated(&project, None, Some(&sources(&["ghcr.io/evil"])), &nothing_granted()),
+                evaluate_with_stamp(&project, None, Some(&sources(&["ghcr.io/evil"])), &nothing_granted()),
                 Decision::Inert(_)
             ),
             "with no stamp derived from it, revoking the grant is effective at the next prompt"
@@ -1136,18 +837,19 @@ mod tests {
 
     /// S-012 edge/C-027: a `namespaces`-granted project is drift-sensitive
     /// without any stamp, because clause 2 re-quantifies every prompt.
+    /// EC-CONSENT-017 — see the register row.
     #[test]
     fn s012_namespace_grant_goes_inert_when_a_source_leaves_the_grant() {
         let project = Path::new("/w/fleet");
         let grant = namespaces_grant(&["ghcr.io/acme"]);
 
         assert_eq!(
-            evaluate_corroborated(project, None, Some(&sources(&["ghcr.io/acme"])), &grant),
+            evaluate_with_stamp(project, None, Some(&sources(&["ghcr.io/acme"])), &grant),
             Decision::Activate(Grant::Namespace)
         );
         assert!(
             matches!(
-                evaluate_corroborated(project, None, Some(&sources(&["ghcr.io/acme", "ghcr.io/evil"])), &grant),
+                evaluate_with_stamp(project, None, Some(&sources(&["ghcr.io/acme", "ghcr.io/evil"])), &grant),
                 Decision::Inert(Reason::NoStampNoGrant { .. })
             ),
             "one source outside the grant makes the whole project inert"
@@ -1166,7 +868,7 @@ mod tests {
         let project = Path::new("/w/stamped");
         let stamped = stamp(project, &["ghcr.io/acme"]);
 
-        let decision = evaluate_corroborated(
+        let decision = evaluate_with_stamp(
             project,
             Some(&stamped),
             Some(&sources(&["ghcr.io/evil"])),
@@ -1194,7 +896,7 @@ mod tests {
         let stamped = stamp(project, &["ghcr.io/acme", "ocx.sh/cmake"]);
 
         assert_eq!(
-            evaluate_corroborated(
+            evaluate_with_stamp(
                 project,
                 Some(&stamped),
                 Some(&sources(&["ghcr.io/acme", "ocx.sh/cmake"])),
@@ -1203,7 +905,7 @@ mod tests {
             Decision::Activate(Grant::Stamp)
         );
         assert_eq!(
-            evaluate_corroborated(
+            evaluate_with_stamp(
                 project,
                 Some(&stamped),
                 Some(&sources(&["ghcr.io/acme"])),
@@ -1226,7 +928,7 @@ mod tests {
 
         assert!(
             matches!(
-                evaluate_corroborated(
+                evaluate_with_stamp(
                     Path::new("/w/here"),
                     Some(&stamped_elsewhere),
                     Some(&sources(&["ghcr.io/acme"])),
@@ -1250,7 +952,7 @@ mod tests {
         let stamped = stamp(project, &[]);
 
         assert_eq!(
-            evaluate_corroborated(project, Some(&stamped), Some(&BTreeSet::new()), &nothing_granted()),
+            evaluate_with_stamp(project, Some(&stamped), Some(&BTreeSet::new()), &nothing_granted()),
             Decision::Activate(Grant::Stamp)
         );
     }
@@ -1269,7 +971,7 @@ mod tests {
         let project = Path::new("/w/Repo");
 
         assert_eq!(
-            evaluate_corroborated(
+            evaluate_with_stamp(
                 project,
                 None,
                 Some(&sources(&["ocx.sh/cmake"])),
@@ -1278,7 +980,7 @@ mod tests {
             Decision::Activate(Grant::Path),
             "a trailing slash on the entry is normalized away"
         );
-        let case_only = evaluate_corroborated(
+        let case_only = evaluate_with_stamp(
             project,
             None,
             Some(&sources(&["ocx.sh/cmake"])),
@@ -1311,7 +1013,7 @@ mod tests {
     fn c030_a_star_suffixed_entry_grants_the_subtree_but_never_a_sibling() {
         let grant = paths_grant(Path::new("/w/acme/*"));
         let locked = sources(&["ocx.sh/cmake"]);
-        let verdict = |dir: &str| evaluate_corroborated(Path::new(dir), None, Some(&locked), &grant);
+        let verdict = |dir: &str| evaluate_with_stamp(Path::new(dir), None, Some(&locked), &grant);
 
         assert_eq!(
             verdict("/w/acme"),
@@ -1351,7 +1053,7 @@ mod tests {
         // clause 3 grants nothing at all, which is indistinguishable from one
         // that refuses these two entries specifically.
         assert_eq!(
-            evaluate_corroborated(
+            evaluate_with_stamp(
                 Path::new("/w/acme"),
                 None,
                 Some(&locked),
@@ -1365,7 +1067,7 @@ mod tests {
             let grant = paths_grant(Path::new(entry));
             assert!(
                 matches!(
-                    evaluate_corroborated(Path::new("/w/acme"), None, Some(&locked), &grant),
+                    evaluate_with_stamp(Path::new("/w/acme"), None, Some(&locked), &grant),
                     Decision::Inert(_)
                 ),
                 "`{entry}` is a filesystem-wide grant, which is not expressible"
@@ -1389,7 +1091,7 @@ mod tests {
     fn c030_a_star_grants_a_subtree_only_as_its_own_component() {
         let grant = paths_grant(Path::new("/w/acme*"));
         let locked = sources(&["ocx.sh/cmake"]);
-        let verdict = |dir: &str| evaluate_corroborated(Path::new(dir), None, Some(&locked), &grant);
+        let verdict = |dir: &str| evaluate_with_stamp(Path::new(dir), None, Some(&locked), &grant);
 
         for missed in ["/w/acme", "/w/acme-evil", "/w/other"] {
             assert!(
@@ -1417,7 +1119,7 @@ mod tests {
     fn c030_a_star_grants_a_subtree_only_as_the_last_component() {
         let grant = paths_grant(Path::new("/w/*/inner"));
         let locked = sources(&["ocx.sh/cmake"]);
-        let verdict = |dir: &str| evaluate_corroborated(Path::new(dir), None, Some(&locked), &grant);
+        let verdict = |dir: &str| evaluate_with_stamp(Path::new(dir), None, Some(&locked), &grant);
 
         for missed in ["/w", "/w/anything", "/w/anything/inner"] {
             assert!(
@@ -1458,7 +1160,7 @@ mod tests {
             let grant = paths_grant(Path::new(entry));
             assert!(
                 matches!(
-                    evaluate_corroborated(Path::new(missed), None, Some(&locked), &grant),
+                    evaluate_with_stamp(Path::new(missed), None, Some(&locked), &grant),
                     Decision::Inert(_)
                 ),
                 "'{entry}' is not the subtree spelling and must not grant '{missed}'"
@@ -1466,7 +1168,7 @@ mod tests {
         }
 
         assert_eq!(
-            evaluate_corroborated(
+            evaluate_with_stamp(
                 Path::new("/w/acme/tools"),
                 None,
                 Some(&locked),
@@ -1500,13 +1202,13 @@ mod tests {
         let grant = paths_grant(granted);
 
         assert_eq!(
-            evaluate_corroborated(granted, None, Some(&locked), &grant),
+            evaluate_with_stamp(granted, None, Some(&locked), &grant),
             Decision::Activate(Grant::Path),
             "the positive control: the granted directory itself must activate, or the negative below \
              passes for a build that grants nothing at all"
         );
 
-        let verdict = evaluate_corroborated(impostor, None, Some(&locked), &grant);
+        let verdict = evaluate_with_stamp(impostor, None, Some(&locked), &grant);
         if cfg!(windows) {
             assert_eq!(
                 verdict,
@@ -1540,7 +1242,7 @@ mod tests {
     fn s2_a_non_canonical_project_dir_grants_nothing() {
         let locked = sources(&["ocx.sh/cmake"]);
         let grant = paths_grant(Path::new("/w/acme/*"));
-        let verdict = |dir: &str| evaluate_corroborated(Path::new(dir), None, Some(&locked), &grant);
+        let verdict = |dir: &str| evaluate_with_stamp(Path::new(dir), None, Some(&locked), &grant);
 
         assert_eq!(
             verdict("/w/acme/tools"),
@@ -1560,7 +1262,7 @@ mod tests {
         // directory, so the refusal must not depend on which arm happened to
         // run — an entry spelled with the same `..` is still no grant.
         assert!(matches!(
-            evaluate_corroborated(
+            evaluate_with_stamp(
                 Path::new("/w/acme/.."),
                 None,
                 Some(&locked),
@@ -1784,11 +1486,11 @@ mod tests {
         let loaded = load_at(&target).expect("stamp");
 
         assert_eq!(
-            evaluate_corroborated(&project, Some(&loaded), Some(&consented), &nothing_granted()),
+            evaluate_with_stamp(&project, Some(&loaded), Some(&consented), &nothing_granted()),
             Decision::Activate(Grant::Stamp)
         );
         assert!(matches!(
-            evaluate_corroborated(
+            evaluate_with_stamp(
                 &project,
                 Some(&loaded),
                 Some(&sources(&["ghcr.io/acme", "ghcr.io/evil"])),
@@ -1875,13 +1577,13 @@ mod tests {
         let grant = namespaces_grant(&["ocx.sh/acme/*"]);
 
         assert_eq!(
-            evaluate_corroborated(project, None, Some(&sources(&["ocx.sh/acme"])), &grant),
+            evaluate_with_stamp(project, None, Some(&sources(&["ocx.sh/acme"])), &grant),
             Decision::Activate(Grant::Namespace),
             "the trailing `/*` must strip, or a normative two-segment source never matches its own grant"
         );
         assert!(
             matches!(
-                evaluate_corroborated(project, None, Some(&sources(&["ocx.sh/acme-evil"])), &grant),
+                evaluate_with_stamp(project, None, Some(&sources(&["ocx.sh/acme-evil"])), &grant),
                 Decision::Inert(_)
             ),
             "the stripped pattern stays segment-bounded: the sibling org must not match"
@@ -1926,13 +1628,13 @@ mod tests {
         ));
 
         assert_eq!(
-            evaluate_corroborated(Path::new("/w/ok"), None, Some(&sources(&["ocx.sh/ok"])), &accumulated),
+            evaluate_with_stamp(Path::new("/w/ok"), None, Some(&sources(&["ocx.sh/ok"])), &accumulated),
             Decision::Activate(Grant::Namespace),
             "an unexcluded source stays granted across the accumulation"
         );
         assert!(
             matches!(
-                evaluate_corroborated(
+                evaluate_with_stamp(
                     Path::new("/w/evil"),
                     None,
                     Some(&sources(&["ocx.sh/evil"])),
@@ -1956,14 +1658,14 @@ mod tests {
         let grant = paths_grant(granted);
 
         assert_eq!(
-            evaluate_corroborated(granted, None, Some(&locked), &grant),
+            evaluate_with_stamp(granted, None, Some(&locked), &grant),
             Decision::Activate(Grant::Path),
             "the byte-exact canonical directory is the one thing a paths entry matches"
         );
         for missed in ["/w/acme-evil", "/w/acme/inner"] {
             assert!(
                 matches!(
-                    evaluate_corroborated(Path::new(missed), None, Some(&locked), &grant),
+                    evaluate_with_stamp(Path::new(missed), None, Some(&locked), &grant),
                     Decision::Inert(_)
                 ),
                 "'{missed}' must not be covered by a grant naming /w/acme"
@@ -1971,7 +1673,7 @@ mod tests {
         }
         assert!(
             matches!(
-                evaluate_corroborated(granted, None, Some(&locked), &paths_grant(Path::new("/w"))),
+                evaluate_with_stamp(granted, None, Some(&locked), &paths_grant(Path::new("/w"))),
                 Decision::Inert(_)
             ),
             "a parent grant deliberately does not cover a child project"
@@ -1992,7 +1694,7 @@ mod tests {
 
         assert!(
             matches!(
-                evaluate_corroborated(
+                evaluate_with_stamp(
                     Path::new("/w/acme"),
                     None,
                     Some(&locked),
@@ -2016,14 +1718,14 @@ mod tests {
             let canonical = canonical_project_dir(&link.join("ocx.toml")).expect("derivation");
             assert!(
                 matches!(
-                    evaluate_corroborated(&canonical, None, Some(&locked), &paths_grant(&link)),
+                    evaluate_with_stamp(&canonical, None, Some(&locked), &paths_grant(&link)),
                     Decision::Inert(_)
                 ),
                 "a grant naming the link must not follow it to {}",
                 canonical.display()
             );
             assert_eq!(
-                evaluate_corroborated(&canonical, None, Some(&locked), &paths_grant(&canonical)),
+                evaluate_with_stamp(&canonical, None, Some(&locked), &paths_grant(&canonical)),
                 Decision::Activate(Grant::Path),
                 "the positive control: naming the real directory does grant it, so the miss above is the rule \
                  and not a broken fixture"
@@ -2042,13 +1744,13 @@ mod tests {
         consent.merge(ocx_config::shell::env_channel(None, Some("ocx.sh/acme/*,acme-corp*")));
 
         assert_eq!(
-            evaluate_corroborated(Path::new("/w/ok"), None, Some(&sources(&["ghcr.io/ok"])), &consent),
+            evaluate_with_stamp(Path::new("/w/ok"), None, Some(&sources(&["ghcr.io/ok"])), &consent),
             Decision::Activate(Grant::Namespace),
             "the config tier's grant survives a discarded env contribution"
         );
         assert!(
             matches!(
-                evaluate_corroborated(Path::new("/w/acme"), None, Some(&sources(&["ocx.sh/acme"])), &consent),
+                evaluate_with_stamp(Path::new("/w/acme"), None, Some(&sources(&["ocx.sh/acme"])), &consent),
                 Decision::Inert(_)
             ),
             "the valid half of a malformed value must not survive on its own"
@@ -2066,13 +1768,13 @@ mod tests {
 
         assert!(
             matches!(
-                evaluate_corroborated(Path::new("/w/evil"), None, Some(&sources(&["ocx.sh/evil"])), &consent),
+                evaluate_with_stamp(Path::new("/w/evil"), None, Some(&sources(&["ocx.sh/evil"])), &consent),
                 Decision::Inert(_)
             ),
             "an env token naming an excluded source must not re-admit it"
         );
         assert_eq!(
-            evaluate_corroborated(Path::new("/w/a"), None, Some(&sources(&["ocx.sh/a"])), &consent),
+            evaluate_with_stamp(Path::new("/w/a"), None, Some(&sources(&["ocx.sh/a"])), &consent),
             Decision::Activate(Grant::Namespace),
             "the positive control: the config tier's own grant still activates, so the refusal above is the \
              carve-out and not a collapsed spec"
@@ -2097,13 +1799,13 @@ mod tests {
         let mut both = paths_grant(project);
         both.merge(namespaces_grant(&["ocx.sh/tools"]));
         assert_eq!(
-            evaluate_corroborated(project, None, Some(&outside), &both),
+            evaluate_with_stamp(project, None, Some(&outside), &both),
             Decision::Activate(Grant::Path),
             "(a) a paths hit is sufficient even with every source outside the namespace grant"
         );
 
         assert_eq!(
-            evaluate_corroborated(project, None, Some(&outside), &namespaces_grant(&["ghcr.io/evil"])),
+            evaluate_with_stamp(project, None, Some(&outside), &namespaces_grant(&["ghcr.io/evil"])),
             Decision::Activate(Grant::Namespace),
             "(b) a namespace grant is sufficient with the directory absent from paths"
         );
@@ -2114,14 +1816,14 @@ mod tests {
             "(c) the fixture declares no namespaces"
         );
         assert_eq!(
-            evaluate_corroborated(project, None, Some(&outside), &paths_only),
+            evaluate_with_stamp(project, None, Some(&outside), &paths_only),
             Decision::Activate(Grant::Path),
             "(c) requiring both grants would break the devcontainer case by construction"
         );
 
         assert!(
             matches!(
-                evaluate_corroborated(project, None, Some(&outside), &paths_grant(Path::new("/w/other"))),
+                evaluate_with_stamp(project, None, Some(&outside), &paths_grant(Path::new("/w/other"))),
                 Decision::Inert(_)
             ),
             "(d) an unset or non-matching grant is never read as 'everything allowed'"
@@ -2144,12 +1846,12 @@ mod tests {
         let stamped = stamp(project, &["ghcr.io/acme"]);
 
         assert_eq!(
-            evaluate_corroborated(project, Some(&stamped), Some(&sources(&["ghcr.io/acme"])), &grant),
+            evaluate_with_stamp(project, Some(&stamped), Some(&sources(&["ghcr.io/acme"])), &grant),
             Decision::Activate(Grant::Stamp),
             "a second tool from a consented org leaves the source set unchanged and must not re-confirm"
         );
         assert_eq!(
-            evaluate_corroborated(
+            evaluate_with_stamp(
                 project,
                 Some(&stamped),
                 Some(&sources(&["ghcr.io/acme", "ghcr.io/evil"])),
@@ -2204,7 +1906,7 @@ mod tests {
 
         let stamped = stamp(&via_real, &["ghcr.io/acme"]);
         assert_eq!(
-            evaluate_corroborated(
+            evaluate_with_stamp(
                 &via_link,
                 Some(&stamped),
                 Some(&sources(&["ghcr.io/acme"])),
@@ -2234,7 +1936,7 @@ mod tests {
         );
         assert!(
             matches!(
-                evaluate_corroborated(
+                evaluate_with_stamp(
                     new,
                     Some(&stamp(old, &["ghcr.io/acme"])),
                     Some(&sources(&["ghcr.io/acme"])),
@@ -2248,7 +1950,7 @@ mod tests {
         let reused = Path::new("/w/p");
         let stamped = stamp(reused, &["ghcr.io/acme"]);
         assert_eq!(
-            evaluate_corroborated(
+            evaluate_with_stamp(
                 reused,
                 Some(&stamped),
                 Some(&sources(&["ghcr.io/acme"])),
@@ -2259,7 +1961,7 @@ mod tests {
         );
         assert!(
             matches!(
-                evaluate_corroborated(
+                evaluate_with_stamp(
                     reused,
                     Some(&stamped),
                     Some(&sources(&["ghcr.io/other"])),
@@ -2290,7 +1992,7 @@ mod tests {
         );
         assert!(
             matches!(
-                evaluate_corroborated(
+                evaluate_with_stamp(
                     inner,
                     Some(&stamp(outer, &["ghcr.io/acme"])),
                     Some(&locked),
@@ -2302,7 +2004,7 @@ mod tests {
         );
         assert!(
             matches!(
-                evaluate_corroborated(inner, None, Some(&locked), &paths_grant(outer)),
+                evaluate_with_stamp(inner, None, Some(&locked), &paths_grant(outer)),
                 Decision::Inert(_)
             ),
             "nor does the parent's paths grant cover it"

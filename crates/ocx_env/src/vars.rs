@@ -324,9 +324,8 @@ crate::env_vars! {
     /// no whole-registry token, and one malformed token discards the whole variable with a warning.
     /// Additive with `[shell.consent] namespaces`.
     ///
-    /// The match is against the store's record of the coordinate each digest was pulled under on
-    /// this machine. It is not against the lock text, and it never covers a project's own `[env]`
-    /// table.
+    /// The match is against the sources the lock names, however each package reached this
+    /// machine. It never covers a project's own `[env]` table.
     pub OCX_CONSENT_NAMESPACES: String, Public, propagation = UserInput;
     /// Boolean — `ocx self activate` skips the shell-completion block.
     ///

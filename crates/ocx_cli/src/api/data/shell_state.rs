@@ -920,31 +920,6 @@ impl ShellStateReport {
                 push_list(theme, out, "new sources", new_sources.iter().map(String::as_str));
                 push_fix(theme, out, "run `ocx shell allow` here to re-stamp the new source set");
             }
-            Reason::UncorroboratedNamespace {
-                claimed_sources,
-                verified_sources,
-            } => {
-                headline(
-                    out,
-                    "the namespace grant matches the lock's claim, not the store's record",
-                );
-                push_list(
-                    theme,
-                    out,
-                    "claimed sources",
-                    claimed_sources.iter().map(String::as_str),
-                );
-                match verified_sources {
-                    Some(verified) => push_list(theme, out, "verified sources", verified.iter().map(String::as_str)),
-                    None => out.push(theme.field("  ", "verified sources", "none recorded for this lock")),
-                }
-                push_fix(
-                    theme,
-                    out,
-                    "run `ocx pull` here once to record where each tool came from, or `ocx shell allow` to stamp \
-                     this directory outright",
-                );
-            }
             Reason::HookDisabled { rung, tier } => {
                 headline(out, "the per-prompt hook is disabled");
                 out.push(theme.field("  ", "deciding rung", quoted(rung)));
@@ -2311,10 +2286,6 @@ mod tests {
     fn every_arm() -> Vec<(&'static str, ShellStateReport)> {
         // The arms decidable without extra fixture state, up front; the ones
         // below need a mutated `base(..)` and are pushed one at a time.
-        //
-        // Both halves of the uncorroborated refusal appear here: a record that
-        // disagrees with the claim, and no record at all. They render different
-        // advice, so one arm would leave half the renderer unquantified.
         let mut arms = vec![
             ("active", base(None)),
             (
@@ -2329,20 +2300,6 @@ mod tests {
                 "source_set_drift",
                 base(Some(Reason::SourceSetDrift {
                     new_sources: BTreeSet::from(["ghcr.io/evil".to_owned()]),
-                })),
-            ),
-            (
-                "uncorroborated_namespace_disagrees",
-                base(Some(Reason::UncorroboratedNamespace {
-                    claimed_sources: BTreeSet::from(["ocx.sh/acme".to_owned()]),
-                    verified_sources: Some(BTreeSet::from(["ocx.sh/evil".to_owned()])),
-                })),
-            ),
-            (
-                "uncorroborated_namespace_unrecorded",
-                base(Some(Reason::UncorroboratedNamespace {
-                    claimed_sources: BTreeSet::from(["ocx.sh/acme".to_owned()]),
-                    verified_sources: None,
                 })),
             ),
         ];
@@ -2563,7 +2520,6 @@ mod tests {
         match reason {
             Reason::NoStampNoGrant { .. } => "no_stamp_no_grant",
             Reason::SourceSetDrift { .. } => "source_set_drift",
-            Reason::UncorroboratedNamespace { .. } => "uncorroborated_namespace",
             Reason::HookDisabled { .. } => "hook_disabled",
             Reason::YieldedTo(_) => "yielded_to",
             Reason::StateOverCap { .. } => "state_over_cap",
@@ -2610,7 +2566,6 @@ mod tests {
             BTreeSet::from([
                 "no_stamp_no_grant",
                 "source_set_drift",
-                "uncorroborated_namespace",
                 "hook_disabled",
                 "yielded_to",
                 "state_over_cap",

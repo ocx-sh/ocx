@@ -220,23 +220,6 @@ pub trait IndexImpl: Send + Sync {
         let _ = lookup;
     }
 
-    /// [`Self::fetch_manifest_raw_bytes`] with where the bytes came from.
-    ///
-    /// The default labels every read [`BlobOrigin::Network`](super::BlobOrigin): a plain source has no home or
-    /// lookup to answer from.
-    async fn fetch_manifest_raw_bytes_with_origin(
-        &self,
-        identifier: &ocx_oci::PackageRef,
-    ) -> Result<Option<super::Fetched<(Vec<u8>, ocx_oci::Digest, ocx_oci::Manifest)>>> {
-        Ok(self
-            .fetch_manifest_raw_bytes(identifier)
-            .await?
-            .map(|value| super::Fetched {
-                value,
-                origin: super::BlobOrigin::Network,
-            }))
-    }
-
     fn box_clone(&self) -> Box<dyn IndexImpl>;
 
     /// A view that resolves identically but writes nothing into the local index;

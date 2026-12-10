@@ -74,50 +74,9 @@ impl PackageDir {
         self.dir.join("refs").join("blobs")
     }
 
-    /// Provenance markers written by [`record_origin`]: regular files, outside the GC graph.
-    pub fn refs_origins_dir(&self) -> PathBuf {
-        self.dir.join("refs").join("origins")
-    }
-
     /// Publisher-verified markers written by [`record_verified`]: regular files, outside the GC graph.
     pub fn refs_verified_dir(&self) -> PathBuf {
         self.dir.join("refs").join("verified")
-    }
-
-    /// Sorted `<registry>/<repo>` origins recorded for this digest; blocking.
-    ///
-    /// Empty means nothing recorded, which an authorization check must treat as a refusal, never as unconstrained.
-    #[must_use]
-    pub fn recorded_origins(&self) -> Vec<String> {
-        let dir = self.refs_origins_dir();
-        let entries = match std::fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(e) => {
-                // Debug, not WARN: absence is the ordinary state for older and off-store packages.
-                log::debug!("No recorded pull origins at '{}': {e}", dir.display());
-                return Vec::new();
-            }
-        };
-        let mut origins: Vec<String> = Vec::new();
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(content) = std::fs::read_to_string(&path) else {
-                log::debug!("Skipping unreadable origin marker '{}'", path.display());
-                continue;
-            };
-            let origin = content.trim().to_string();
-            if origin_marker_name(&origin) != entry.file_name().to_string_lossy() {
-                log::debug!(
-                    "Skipping origin marker '{}': its content does not hash to its own name",
-                    path.display()
-                );
-                continue;
-            }
-            origins.push(origin);
-        }
-        origins.sort();
-        origins.dedup();
-        origins
     }
 
     pub fn entrypoints(&self) -> PathBuf {
@@ -291,23 +250,10 @@ fn origin_marker_name(origin: &str) -> String {
     ReferenceManager::name_for_path(Path::new(origin))
 }
 
-/// Records `identifier`'s logical repository (`adr_lock_records_physical_address.md`) as an origin of `pkg`; idempotent.
-///
-/// Call only from a materializing pull, never a store hit or `pull_local`, or a project author self-authorizes by naming a repository.
-/// Pass the staging [`PackageDir`], before the temp→store rename, or a crash can leave a torn marker in the store.
-///
-/// # Errors
-///
-/// Creating the directory or writing the marker fails.
-pub async fn record_origin(pkg: &PackageDir, identifier: &ocx_oci::PackageRef) -> Result<()> {
-    write_marker(&pkg.refs_origins_dir(), &origin_of(identifier)).await
-}
-
 /// Records that the publisher round passed for `identifier`'s logical repository on this digest; idempotent.
 ///
-/// Distinct from [`record_origin`], which any successful pull writes: only this marker lets a package its index
-/// declares publishers for be handed out without a pull. Write it only after a publisher round ran and passed,
-/// never for an undeclared, opted-out or digest-only install.
+/// Lets a package its index declares publishers for be handed out without a pull. Write it only after a publisher
+/// round ran and passed, never for an undeclared, opted-out or digest-only install.
 ///
 /// # Errors
 ///
@@ -390,98 +336,16 @@ mod tests {
         assert_eq!(store.path(&id_a), store.path(&id_b));
     }
 
-    /// The store's dedup is exactly what makes the origin markers necessary:
-    /// two repositories serving one digest share **one** package directory, so
-    /// nothing in the path records which of them the bytes arrived from. The
-    /// `refs/origins/` directory is that record, and it keeps the two apart
-    /// inside the shared directory.
-    ///
-    /// This is the property `project::consent::verified_sources` rests on, and
-    /// it sits beside `path_uses_only_registry_and_digest_not_repository`
-    /// deliberately: that test pins the deduplication, this one pins the
-    /// provenance the deduplication erases.
-    ///
-    /// Red state: make `origin_marker_name` a constant, or write the marker
-    /// with `create_dir_all` + a fixed name — the two origins collapse to one
-    /// and the second assertion drops to a single-element vector.
+    /// A verified marker is per logical repository, and a clobbered one reads as absent.
     #[tokio::test]
-    async fn origins_distinguish_two_repositories_sharing_one_package_dir() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = PackageStore::new(dir.path());
-        let cmake = pinned("example.com", "acme/cmake");
-        let ninja = pinned("example.com", "evil/ninja");
-
-        // The precondition, restated locally so this test fails loudly rather
-        // than vacuously if the dedup ever changes.
-        assert_eq!(
-            store.path(&cmake),
-            store.path(&ninja),
-            "the two identifiers must share one package directory for this test to mean anything"
-        );
-
-        let pkg = store.package_dir(&cmake);
-        assert!(
-            pkg.recorded_origins().is_empty(),
-            "a package directory with no markers records no origin - never a permissive default"
-        );
-
-        record_origin(&pkg, cmake.as_identifier()).await.unwrap();
-        record_origin(&pkg, ninja.as_identifier()).await.unwrap();
-        // Idempotent: a re-pull of an already-recorded repository adds nothing.
-        record_origin(&pkg, cmake.as_identifier()).await.unwrap();
-
-        assert_eq!(
-            store.package_dir(&ninja).recorded_origins(),
-            vec![
-                "example.com/acme/cmake".to_string(),
-                "example.com/evil/ninja".to_string()
-            ],
-            "both repositories recorded for this digest are kept, sorted and deduplicated, and \
-             either identifier reads the same shared record"
-        );
-    }
-
-    /// A marker whose content does not hash back to its own name is discarded:
-    /// the name IS the integrity check, so a clobbered or truncated marker
-    /// cannot silently rename an origin.
-    #[tokio::test]
-    async fn a_marker_whose_content_does_not_match_its_name_is_discarded() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = PackageStore::new(dir.path());
-        let id = pinned("example.com", "acme/cmake");
-        let pkg = store.package_dir(&id);
-
-        record_origin(&pkg, id.as_identifier()).await.unwrap();
-        assert_eq!(
-            pkg.recorded_origins(),
-            vec!["example.com/acme/cmake".to_string()],
-            "the positive control: an intact marker reads back"
-        );
-
-        let marker = pkg
-            .refs_origins_dir()
-            .join(origin_marker_name("example.com/acme/cmake"));
-        std::fs::write(&marker, "example.com/granted-org/anything").unwrap();
-        assert!(
-            pkg.recorded_origins().is_empty(),
-            "a marker rewritten to name another repository must not be honoured"
-        );
-    }
-
-    /// The verified marker is its own record: an origin marker never reads as verified, and the reverse.
-    #[tokio::test]
-    async fn a_verified_marker_is_separate_from_the_origin_marker() {
+    async fn a_verified_marker_is_per_repository_and_integrity_checked() {
         let dir = tempfile::tempdir().unwrap();
         let store = PackageStore::new(dir.path());
         let id = pinned("example.com", "acme/cmake");
         let other = pinned("example.com", "acme/ninja");
         let pkg = store.package_dir(&id);
 
-        record_origin(&pkg, id.as_identifier()).await.unwrap();
-        assert!(
-            !is_verified(&pkg, id.as_identifier()).await,
-            "an origin is not a verification"
-        );
+        assert!(!is_verified(&pkg, id.as_identifier()).await, "nothing recorded yet");
 
         record_verified(&pkg, id.as_identifier()).await.unwrap();
         record_verified(&pkg, id.as_identifier()).await.unwrap();
@@ -490,7 +354,6 @@ mod tests {
             !is_verified(&pkg, other.as_identifier()).await,
             "verification is per logical repository, not per digest"
         );
-        assert_eq!(pkg.recorded_origins(), vec!["example.com/acme/cmake".to_string()]);
 
         let marker = pkg
             .refs_verified_dir()

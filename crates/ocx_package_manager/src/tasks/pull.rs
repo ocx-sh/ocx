@@ -47,9 +47,6 @@ type LayerGroup = singleflight::Group<(String, ocx_oci::Digest), ()>;
 pub struct SetupGroups {
     packages: SetupGroup,
     layers: LayerGroup,
-    /// Packages whose leaf manifest the credential prefetch read from a source. That read leaves a home copy,
-    /// so the pull's own resolve sees a home hit; keyed by digest, the record applies to that package only.
-    network_leaves: Arc<std::collections::HashSet<ocx_oci::PinnedPackageRef>>,
 }
 
 impl SetupGroups {
@@ -57,13 +54,7 @@ impl SetupGroups {
         Self {
             packages: SetupGroup::new(MAX_NODES, PACKAGE_SETUP_TIMEOUT),
             layers: LayerGroup::new(MAX_NODES, LAYER_SETUP_TIMEOUT),
-            network_leaves: Arc::default(),
         }
-    }
-
-    fn with_network_leaves(mut self, leaves: std::collections::HashSet<ocx_oci::PinnedPackageRef>) -> Self {
-        self.network_leaves = Arc::new(leaves);
-        self
     }
 }
 
@@ -109,11 +100,7 @@ impl PackageManager {
 
         let mut prefetched = prefetch_credentials(self, packages, &platform).await;
 
-        let network_leaves = prefetched
-            .iter_mut()
-            .flat_map(|p| std::mem::take(&mut p.network_leaves))
-            .collect();
-        let shared_groups = SetupGroups::new().with_network_leaves(network_leaves);
+        let shared_groups = SetupGroups::new();
         let semaphore = concurrency.semaphore();
         let mut tasks = JoinSet::new();
         for (slot, package) in packages.iter().enumerate() {
@@ -166,15 +153,8 @@ async fn prefetch_credentials(
         return packages.iter().map(|_| Prefetched::default()).collect();
     }
     let walks = packages.iter().map(|package| async move {
-        match walk_uninstalled_closure(mgr, package, platform).await {
-            Ok(network_leaves) => Prefetched {
-                error: None,
-                network_leaves,
-            },
-            Err(kind) => Prefetched {
-                error: Some(kind),
-                network_leaves: Default::default(),
-            },
+        Prefetched {
+            error: walk_uninstalled_closure(mgr, package, platform).await.err(),
         }
     });
     futures::future::join_all(walks).await
@@ -185,8 +165,6 @@ async fn prefetch_credentials(
 struct Prefetched {
     /// The root's own resolution failure.
     error: Option<PackageErrorKind>,
-    /// The root's leaf and every dependency whose manifest the prefetch read from a source.
-    network_leaves: std::collections::HashSet<ocx_oci::PinnedPackageRef>,
 }
 
 /// # Errors
@@ -196,50 +174,36 @@ async fn walk_uninstalled_closure(
     mgr: &PackageManager,
     package: &ocx_oci::PackageRef,
     platform: &ocx_oci::Platform,
-) -> Result<std::collections::HashSet<ocx_oci::PinnedPackageRef>, PackageErrorKind> {
+) -> Result<(), PackageErrorKind> {
     // A digest-pinned root answers from the store without resolving, which would reach the network.
     if let Ok(pinned) = ocx_oci::PinnedPackageRef::try_from(package.clone())
         && is_installed(mgr, &pinned).await
     {
-        return Ok(Default::default());
+        return Ok(());
     }
     let resolved = mgr.resolve(package, platform.clone()).await?;
-    let mut network_leaves = std::collections::HashSet::new();
-    if resolved.leaf_origin == ocx_index::BlobOrigin::Network {
-        network_leaves.insert(resolved.pinned.strip_advisory());
-    }
     if is_installed(mgr, &resolved.pinned).await {
-        return Ok(network_leaves);
+        return Ok(());
     }
-    match walk_closure(mgr, &resolved, platform).await {
-        Ok(deps) => network_leaves.extend(deps),
-        Err(error) => log::debug!(
+    if let Err(error) = walk_closure(mgr, &resolved, platform).await {
+        log::debug!(
             "Credential prefetch for '{package}' stopped early: {chain}",
             chain = super::common::terminal_safe(&ocx_util::error::render_chain(&error))
-        ),
+        );
     }
-    Ok(network_leaves)
+    Ok(())
 }
 
 async fn walk_closure(
     mgr: &PackageManager,
     resolved: &super::resolve::ResolvedChain,
     platform: &ocx_oci::Platform,
-) -> Result<std::collections::HashSet<ocx_oci::PinnedPackageRef>, PackageErrorKind> {
+) -> Result<(), PackageErrorKind> {
     let (fs, index) = (mgr.file_structure(), mgr.index());
     let metadata = super::common::load_config_metadata(index, &resolved.pinned, &resolved.final_manifest).await?;
     let config_digest = super::closure::config_blob_digest(&resolved.final_manifest)?;
-    let (_, network) = super::closure::walk_closure_nodes_with_origins(
-        fs,
-        index,
-        false,
-        &resolved.pinned,
-        &metadata,
-        config_digest,
-        platform,
-    )
-    .await?;
-    Ok(network)
+    super::closure::walk_closure_nodes(fs, index, false, &resolved.pinned, &metadata, config_digest, platform).await?;
+    Ok(())
 }
 
 /// A probe failure reads as "not installed": the pull itself will meet and report it.
@@ -285,10 +249,7 @@ async fn setup_impl(
     log::debug!("Pulling package: {}", package);
 
     let resolve_watch = Stopwatch::start(mgr.activity_log().is_some());
-    let mut resolved = mgr.resolve(package, platform.clone()).await?;
-    if groups.network_leaves.contains(&resolved.pinned.strip_advisory()) {
-        resolved.leaf_origin = ocx_index::BlobOrigin::Network;
-    }
+    let resolved = mgr.resolve(package, platform.clone()).await?;
     let resolve_time = resolve_watch.elapsed();
     let pinned = resolved.pinned.clone();
     log::debug!("Resolved package identifier: {}", &pinned);
@@ -706,9 +667,6 @@ async fn setup_owned_impl(
     dest_override: Option<&std::path::Path>,
     provided_metadata: Option<metadata::Metadata>,
 ) -> Result<(InstallInfo, SetupOutcome), PackageErrorKind> {
-    // Only `pull_local` supplies metadata, and it has no registry in the loop.
-    let from_registry = provided_metadata.is_none();
-
     // Skipped under `dest_override`, or a store hit never reaches the override path.
     if dest_override.is_none() {
         match reuse_installed(mgr, pinned, &resolved).await? {
@@ -747,16 +705,6 @@ async fn setup_owned_impl(
     check_package_artifact_type(&manifest)?;
 
     let pkg = file_structure::PackageDir::with_root(temp.dir.dir.clone());
-
-    // `consent::verified_sources` trusts this record, so `pull_local` must never write one,
-    // or unverified content passes as verified.
-    // A home, blob-directory or cache hit proves nothing about the registry, so it mints no origin.
-    if from_registry && resolved.leaf_origin == ocx_index::BlobOrigin::Network {
-        // `pinned`, not the transport address, or consent pins to routing (`adr_lock_records_physical_address.md`).
-        file_structure::record_origin(&pkg, pinned.as_identifier())
-            .await
-            .map_err(|error| PackageErrorKind::Internal(error.into()))?;
-    }
 
     manifest
         .write_json(pkg.manifest())
@@ -1690,7 +1638,6 @@ mod tests {
             }],
             final_manifest,
             platform: platform.clone(),
-            leaf_origin: ocx_index::BlobOrigin::Network,
         };
 
         setup_owned(
@@ -2086,7 +2033,6 @@ mod tests {
             }],
             final_manifest,
             platform: platform.clone(),
-            leaf_origin: ocx_index::BlobOrigin::Network,
         };
 
         let outcome = setup_owned(
@@ -2681,7 +2627,6 @@ mod tests {
                     ..Default::default()
                 },
                 platform: platform.clone(),
-                leaf_origin: ocx_index::BlobOrigin::Network,
             };
             setups.push((pinned, resolved));
         }
@@ -3043,7 +2988,6 @@ mod tests {
                 ..Default::default()
             },
             platform: linux_amd64(),
-            leaf_origin: ocx_index::BlobOrigin::Network,
         };
         (pinned, resolved)
     }
@@ -3535,163 +3479,6 @@ mod tests {
         assert_eq!(exit_code(&error), Some(ocx_exit::ExitCode::DataError), "{error}");
     }
 
-    // ── provenance gate ──────────────────────────────────────────────────────
-
-    /// Pulls a one-layer package whose layer sits in a blob directory and whose leaf manifest was read from
-    /// `leaf_origin`, with no provided metadata so the registry-pull path runs; returns the recorded origins.
-    async fn origins_after_pull(leaf_origin: ocx_index::BlobOrigin) -> Vec<String> {
-        let (bytes, layer) = shared_layer();
-        let blobs = tempfile::tempdir().unwrap();
-        plant(blobs.path(), &layer, &bytes);
-        let home = tempfile::tempdir().unwrap();
-        let manager = lookup_manager(home.path(), lookup_of(&[blobs.path()], None), None);
-
-        let config = serde_json::to_vec(&bundle_metadata()).unwrap();
-        let config_digest = ocx_oci::Algorithm::Sha256.hash(&config);
-        manager
-            .file_structure()
-            .blobs
-            .write_blob(LOGICAL, &config_digest, &config)
-            .await
-            .unwrap();
-
-        let pinned = plain_pinned();
-        let resolved = ResolvedChain {
-            pinned: pinned.clone(),
-            transport_pinned: Ok(ocx_oci::OciIdentifier::from_parts("test/lookup", LOGICAL).pinned_at(pinned.digest())),
-            chain: vec![ChainBlob {
-                identifier: pinned.clone(),
-                role: ChainRole::Manifest,
-                media_type: ocx_oci::OCI_IMAGE_MEDIA_TYPE.to_string(),
-                size: 2,
-            }],
-            final_manifest: ocx_oci::ImageManifest {
-                artifact_type: Some(super::MEDIA_TYPE_PACKAGE_V1.to_string()),
-                config: ocx_oci::Descriptor {
-                    media_type: ocx_oci::media_type::MEDIA_TYPE_PACKAGE_METADATA_V1.to_string(),
-                    digest: config_digest.to_string(),
-                    size: config.len() as i64,
-                    urls: None,
-                    artifact_type: None,
-                    annotations: None,
-                },
-                layers: vec![layer],
-                ..Default::default()
-            },
-            platform: linux_amd64(),
-            leaf_origin,
-        };
-        let info = setup_owned(
-            &manager,
-            &pinned,
-            resolved,
-            linux_amd64(),
-            SetupGroups::new(),
-            None,
-            None,
-        )
-        .await
-        .expect("the package sets up from the lookup");
-        info.dir().recorded_origins()
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn lookup_hit_records_no_origin() {
-        let lookup_hit = ocx_index::BlobOrigin::Lookup(ocx_oci::blob_lookup::LookupOrigin::Cache);
-        assert!(
-            origins_after_pull(lookup_hit).await.is_empty(),
-            "a lookup hit mints no origin"
-        );
-        assert!(
-            origins_after_pull(ocx_index::BlobOrigin::Home).await.is_empty(),
-            "a home hit mints no origin"
-        );
-        assert_eq!(
-            origins_after_pull(ocx_index::BlobOrigin::Network).await.len(),
-            1,
-            "a network read still records the origin"
-        );
-    }
-
-    /// A root with one dependency in a fresh offline home; returns both pinned refs and the manager.
-    async fn root_with_dependency() -> (
-        PackageManager,
-        ocx_oci::PackageRef,
-        ocx_oci::PinnedPackageRef,
-        ocx_oci::PinnedPackageRef,
-        tempfile::TempDir,
-    ) {
-        let (manager, file_structure, dir) = offline_manager(crate::activity::ActivityLog::new());
-        let dep_digest =
-            write_zero_layer_package(&file_structure, serde_json::to_value(bundle_metadata()).unwrap()).await;
-        let root_metadata = serde_json::json!({
-            "type": "bundle",
-            "version": 1,
-            "env": [],
-            "dependencies": [{ "identifier": format!("ocx.sh/acme/dep:1.0@{dep_digest}") }],
-        });
-        let root_digest = write_zero_layer_package(&file_structure, root_metadata).await;
-        let root = ocx_oci::PackageRef::new_registry("acme/root", "ocx.sh").clone_with_digest(root_digest);
-        let root_pinned = ocx_oci::PinnedPackageRef::try_from(root.clone()).unwrap();
-        let dep = ocx_oci::PackageRef::new_registry("acme/dep", "ocx.sh").clone_with_digest(dep_digest);
-        let dep_pinned = ocx_oci::PinnedPackageRef::try_from(dep).unwrap();
-        (manager, root, root_pinned, dep_pinned, dir)
-    }
-
-    async fn origins_of(manager: &PackageManager, pinned: &ocx_oci::PinnedPackageRef) -> Vec<String> {
-        manager.file_structure().packages.package_dir(pinned).recorded_origins()
-    }
-
-    /// The prefetch walk leaves home copies, so each dependency it read from a source must still record one.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_dependency_the_prefetch_read_from_a_source_records_its_origin() {
-        let (manager, root, root_pinned, dep_pinned, _dir) = root_with_dependency().await;
-        let groups = SetupGroups::new().with_network_leaves([dep_pinned.clone()].into());
-
-        super::setup_impl(
-            &manager,
-            &root,
-            ocx_oci::Platform::any(),
-            groups,
-            None,
-            crate::activity::Role::Root,
-        )
-        .await
-        .expect("the pull succeeds");
-
-        assert_eq!(origins_of(&manager, &dep_pinned).await.len(), 1);
-        assert!(
-            origins_of(&manager, &root_pinned).await.is_empty(),
-            "the root's leaf was a home hit"
-        );
-    }
-
-    /// A network record is bound to its digest: another package's record mints nothing here.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_network_record_for_another_digest_mints_no_origin() {
-        let (manager, root, root_pinned, dep_pinned, _dir) = root_with_dependency().await;
-        let other = ocx_oci::PinnedPackageRef::try_from(
-            ocx_oci::PackageRef::new_registry("acme/other", "ocx.sh")
-                .clone_with_digest(ocx_oci::Digest::Sha256("e".repeat(64))),
-        )
-        .unwrap();
-        let groups = SetupGroups::new().with_network_leaves([other].into());
-
-        super::setup_impl(
-            &manager,
-            &root,
-            ocx_oci::Platform::any(),
-            groups,
-            None,
-            crate::activity::Role::Root,
-        )
-        .await
-        .expect("the pull succeeds");
-
-        assert!(origins_of(&manager, &root_pinned).await.is_empty());
-        assert!(origins_of(&manager, &dep_pinned).await.is_empty());
-    }
-
     // ── vendored destination ─────────────────────────────────────────────────
 
     /// A gzipped tar of `bin/tool` (executable), a link `bin/alias -> tool` and `share/readme.txt`.
@@ -3767,7 +3554,6 @@ mod tests {
                 ..Default::default()
             },
             platform: linux_amd64(),
-            leaf_origin: ocx_index::BlobOrigin::Home,
         };
         let layout = ocx_store::file_structure::VendorLayout::new(out);
         let target = super::VendorTarget::new(

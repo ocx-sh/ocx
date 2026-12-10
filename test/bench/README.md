@@ -73,7 +73,7 @@ had been drawn through. Since 2026-08-27 the fixture writes `content/`, `metadat
 and `resolve.json` for each tool, so the composition a real toolchain pays actually
 runs — and the Δ moved from 1.544 ms to **2.118–2.924 ms** across fifteen runs on a
 WSL2 dev box. A non-zero composed-entry count is itself gated, so an arena that degrades
-back to `refs/origins/`-only reds instead of reporting the flattering number again.
+back to lock-lines-only reds instead of reporting the flattering number again.
 
 Two per-prompt optimisations then landed on the same wave — `compose_roots`' `LocalOnly`
 arm went from a sequential `for … .await` to `join_all` over the `concurrency` parameter

@@ -6,7 +6,7 @@ runtime environment can put the design in, written so that a test author needs n
 further design work: the trigger is a reproduction, the expectation cites the
 decision it follows from, and the tier says where the check belongs.
 
-**242 rows.** Produced by four parallel adversarial passes over the ADR and the
+**244 rows.** Produced by four parallel adversarial passes over the ADR and the
 shipped code — reconciler semantics, per-shell mechanics across ten `Shell` arms,
 consent/trust/config, and operational/environmental. `review_adr_env_sota.md`'s
 G-1..G-6 are folded in as `known` rows rather than rediscovered. Twelve
@@ -36,9 +36,9 @@ wildcard.
 | `ADR ref` | Decision number and/or ADR line range. |
 | `Coverage` | A test that proves the row, as `<file>::<test>`. Filled from the test tree, never by hand. **A sample, not an index**: the cell names *a* covering test, never every one — `reconcile/fingerprint.rs` holds 13 tests and is cited by 2 rows. Read it as "this row is proven here", never as "this is all the coverage there is", and check the tree before deleting a test because no row names it. |
 
-**Coverage: 242 / 242 rows cited, 240 by a test that asserts** — 142 by a pytest
-test in `test/tests/test_shell_reconcile*.py`, 108 by a Rust `#[test]` under
-`crates/`, 8 rows by both (142 + 108 − 8 = 242). Five rows are tiered `manual-only`
+**Coverage: 244 / 244 rows cited, 242 by a test that asserts** — 142 by a pytest
+test in `test/tests/test_shell_reconcile*.py`, 110 by a Rust `#[test]` under
+`crates/`, 8 rows by both (142 + 110 − 8 = 244). Five rows are tiered `manual-only`
 and two more carry a `manual-only` half; each cites a documented
 `manual_procedure_*` function instead of an executable check, and each states the
 obstacle that earns the tier rather than merely asserting one.
@@ -63,7 +63,7 @@ sibling checks close the loop the other way — every `pytest`-tier row must nam
 test in the edge-case module, and every test in that module must trace to a row
 that exists.
 
-**Tier distribution** — `rust-unit` 124 · `pytest-hostshell` 80 ·
+**Tier distribution** — `rust-unit` 126 · `pytest-hostshell` 80 ·
 `pytest-shellzoo` 33 · `manual-only` 5, each row counted once by its
 first-listed ("primary") tier. "Needs a Windows runner leg" is *not*
 `manual-only`: the ADR's Validation §Windows already commits to that leg, so
@@ -304,6 +304,8 @@ chasing one is chasing nothing; no rows are added for them and nothing is renumb
 | EC-CONSENT-013 | grant auto-stamp | Drift under a standing `paths` grant — clause 3 OR's around clause 1 | edge | As 012, then add `ghcr.io/evil/tool` to `ocx.toml` and relock, leaving `paths` in place. Activate. | UNSPECIFIED-BY-ADR — closed by [A-26](./adr_shell_env_addenda.md), and the ADR contradicts itself: :193 says drift re-confirms "exactly as it does for a hand-stamped one", while :185 makes clause 3 unconditional ("whatever it does or does not contain") and :238 makes the grants independent OR'd — so clause 3 activates regardless. Recommend: clause 3 wins as written (activate) **and** the stamp is silently rewritten to the new source set so `ocx shell state` reports no phantom drift; state the exemption in the ADR. **Addendum override (A-26): restated.** Clause 3 wins as written, but the stamp is never rewritten — no auto-stamp exists. | rust-unit | D4 :185, :193, :238 | `crates/ocx_lib/src/project/consent.rs::s012_paths_grant_activates_and_stays_active_through_source_set_drift` |
 | EC-CONSENT-014 | grant auto-stamp | Drift under a `namespaces` grant, inside vs outside the grant | known | Grant `namespaces = "ghcr.io/acme"`, stamp `sources=["ghcr.io/acme"]`. (a) add a second tool from `ghcr.io/acme`; (b) add `ghcr.io/evil/tool`. Relock each time. | (a) Activate silently — ordinary growth inside a consented namespace must not re-confirm (clause 2 passes alone). (b) Inert + re-confirm — clause 2 fails, clause 1 fails, clause 3 absent. This pair is the case the auto-stamp rule genuinely covers. | rust-unit | D4 :191, :193 | `crates/ocx_lib/src/project/consent.rs::ec_consent_014_drift_under_a_namespace_grant_reconfirms_only_outside_it` |
 | EC-CONSENT-015 | project `[env]` gating | `[env]` reaches a shell only through the predicate | known | `$P/ocx.toml` = tools **plus** `[env] JAVA_HOME = "/opt/j"`; lock valid; no stamp, no grants. | Inert — `JAVA_HOME` unset. Decision 3's "`[env]` applies on its own authority independently of the lock" governs the *watch set*, never activation; otherwise inertness holds for the tool channel and not for the one channel that needs no lock, no download and no registry. | rust-unit | D4 :187 | `test/tests/test_shell_reconcile_edge_cases.py::test_ec_consent_015_an_env_only_channel_is_gated_by_consent_like_every_other` |
+| EC-CONSENT-016 | namespaces grant | A grant applies however the package reached the machine | known | `namespaces = "ocx.sh/acme-corp"`; unstamped project whose lock names only `ocx.sh/acme-corp` sources; the packages arrived by `ocx import` into a fresh `$OCX_HOME`, no registry reachable. Observe `ocx self activate --reconcile`. | Activate: the grant is matched against the sources the lock names, nothing else. How the package got here (pull, import, shared store) plays no part. Supersedes the store-corroboration requirement of A-39 (amendment 2026-12-10 in `adr_shell_env_overhaul.md`). | rust-unit | D4 amendment 2026-12-10 | `crates/ocx_project/src/consent.rs::clause_two_activates_every_lock_inside_the_granted_namespace` |
+| EC-CONSENT-017 | namespaces grant | A source outside the grant, or under an `exclude`, stays inert | known | (a) grant `ocx.sh/acme-corp`, lock also names `ghcr.io/evil`; (b) `namespaces = { include = ["ocx.sh/*"], exclude = ["ocx.sh/evil"] }`, lock names `ocx.sh/evil`. | Inert in both: the grant is all-or-nothing over the lock's source set and `exclude` beats `include`. | rust-unit | D4 amendment 2026-12-10 | `crates/ocx_project/src/consent.rs::s012_namespace_grant_goes_inert_when_a_source_leaves_the_grant` · `crates/ocx_project/src/consent.rs::clause_two_honours_an_exclude` |
 
 ### Whitelist grammar, grants and the env channel
 

@@ -3794,19 +3794,8 @@ mod ordering_tests {
         );
 
         let sources: std::collections::BTreeSet<String> = ["ocx.sh/acme-corp".to_owned()].into_iter().collect();
-        // No stamp, no `paths` entry: clause 2 is the whole of the grant. The
-        // store's record is passed as corroborating, because this test is about
-        // what clause 2 authorizes once it *does* hold — the separate question
-        // of what makes it hold is `consent.rs`'s own suite. An attacker who
-        // cannot corroborate never reaches this gate at all, which is strictly
-        // narrower and would make these assertions vacuous.
-        let decision = consent::evaluate_with_stamp(
-            Path::new("/work/clone"),
-            None,
-            Some(&sources),
-            Some(&sources),
-            &whitelist,
-        );
+        // No stamp, no `paths` entry: clause 2 is the whole of the grant.
+        let decision = consent::evaluate_with_stamp(Path::new("/work/clone"), None, Some(&sources), &whitelist);
         assert_eq!(decision, Decision::Activate(Grant::Namespace));
 
         let proof = ConsentProof::of(&decision).expect(
