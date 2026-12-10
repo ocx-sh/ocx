@@ -253,6 +253,11 @@ pub struct AttestationMatch {
     pub verify: VerifyResult,
     /// The attestation itself, as the publisher signed it.
     pub attestation: VerifiedAttestation,
+    /// The referrer manifest's `org.opencontainers.image.created`, in epoch seconds; absent when it names none.
+    ///
+    /// The one key that orders documents signed or not (see [`UnverifiedSbom::referrer_created_at`]). It is
+    /// the publisher's claim, never covered by the signature, so it orders and proves nothing.
+    pub referrer_created_at: Option<u64>,
 }
 
 /// A candidate that was examined and refused, kept so a caller can report it.
@@ -291,6 +296,8 @@ pub struct UnverifiedSbom {
     pub predicate_type: String,
     /// The document, verbatim as served; not a `RawValue`, since `text/spdx` is not JSON.
     pub document: Vec<u8>,
+    /// The referrer manifest's `org.opencontainers.image.created`, in epoch seconds; absent when it names none.
+    pub referrer_created_at: Option<u64>,
 }
 
 /// Verify pipeline entry point.
@@ -374,7 +381,12 @@ impl VerifyPipeline {
                     for (verify, attestation) in outcome.matches {
                         // `None` means mode and outcome drifted apart; fail closed rather than report an empty match.
                         let attestation = attestation.ok_or(VerifyErrorKind::AttestationNotFound)?;
-                        matches.push(AttestationMatch { verify, attestation });
+                        let referrer_created_at = outcome.created.get(&verify.referrer_digest.to_string()).copied();
+                        matches.push(AttestationMatch {
+                            verify,
+                            attestation,
+                            referrer_created_at,
+                        });
                     }
                     signed_refused.extend(outcome.refused);
                 }
@@ -518,7 +530,7 @@ impl VerifyPipeline {
                 return Err(VerifyErrorKind::NoUsableBundle);
             }
             // `Raw`: a `.sbom` tag never carries a bundle, so `Bundle` would have `parse_bundle` read an SBOM.
-            Self::read_every_layer(
+            let mut documents = Self::read_every_layer(
                 transport,
                 ctx,
                 budget,
@@ -527,7 +539,12 @@ impl VerifyPipeline {
                 &manifest.layers,
                 UnverifiedPayload::Raw,
             )
-            .await
+            .await?;
+            let created = referrer_created_at(&manifest_bytes);
+            for document in &mut documents {
+                document.referrer_created_at = created;
+            }
+            Ok(documents)
         };
         read.await.map_err(|kind| (Some(referrer_digest), kind))
     }
@@ -565,7 +582,7 @@ impl VerifyPipeline {
         if manifest.layers.is_empty() {
             return Err(VerifyErrorKind::NoUsableBundle);
         }
-        Self::read_every_layer(
+        let mut documents = Self::read_every_layer(
             transport,
             ctx,
             budget,
@@ -574,7 +591,12 @@ impl VerifyPipeline {
             &manifest.layers,
             payload,
         )
-        .await
+        .await?;
+        let created = referrer_created_at(&referrer_bytes);
+        for document in &mut documents {
+            document.referrer_created_at = created;
+        }
+        Ok(documents)
     }
 
     /// Read each payload layer into a document, dropping `--type` misses; one layer's refusal refuses the manifest,
@@ -664,6 +686,7 @@ impl VerifyPipeline {
             subject_digest: target.subject_digest.clone(),
             predicate_type,
             document,
+            referrer_created_at: None,
         }))
     }
 
@@ -928,6 +951,7 @@ impl VerifyPipeline {
         let mut total_candidates = candidates.len();
         let mut refused: Vec<RefusedCandidate> = Vec::new();
         let mut matches: Vec<(VerifyResult, Option<VerifiedAttestation>)> = Vec::new();
+        let mut created: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
         // Per run: a longer-lived memo would outlive the trust root its keys were resolved against.
         let rekor_keys = RekorKeyMemo::default();
         // ponytail: O(n^2) over <= 16 candidates; switch to a set if the cap grows.
@@ -968,6 +992,7 @@ impl VerifyPipeline {
                 }
             };
             budget.charge(referrer_bytes.len() as u64);
+            let referrer_created = referrer_created_at(&referrer_bytes);
             match Self::verify_one_referrer(
                 transport,
                 ctx,
@@ -988,10 +1013,17 @@ impl VerifyPipeline {
                     let key = verified.dedup_key();
                     if !seen.contains(&key) {
                         seen.push(key);
+                        if let Some(at) = referrer_created {
+                            created.insert(descriptor.digest.clone(), at);
+                        }
                         matches.push((verified.result, attestation));
                     }
                     if arity == ScanArity::FirstMatch && !matches.is_empty() {
-                        return Ok(ScanOutcome { matches, refused });
+                        return Ok(ScanOutcome {
+                            matches,
+                            refused,
+                            created,
+                        });
                     }
                 }
                 // No refusal recorded, so the simplesigning fallback still fires beside an attestation-only bundle.
@@ -1033,7 +1065,11 @@ impl VerifyPipeline {
                 seen.push(key);
                 matches.push((signature.result, None));
                 if arity == ScanArity::FirstMatch {
-                    return Ok(ScanOutcome { matches, refused });
+                    return Ok(ScanOutcome {
+                        matches,
+                        refused,
+                        created,
+                    });
                 }
             }
         }
@@ -1100,7 +1136,9 @@ impl VerifyPipeline {
         if discover_attestation_sidecar && !examined_anything {
             return Err(VerifyErrorKind::NoSignaturesFound);
         }
-        Self::finish_scan(ctx, caps, total_candidates, budget, matches, refused)
+        let mut outcome = Self::finish_scan(ctx, caps, total_candidates, budget, matches, refused)?;
+        outcome.created = created;
+        Ok(outcome)
     }
 
     /// Scan both cosign sidecar doors (OCI 1.1 referrer, then the `.sig` tag).
@@ -1220,7 +1258,11 @@ impl VerifyPipeline {
         match &ctx.content {
             // An `All` scan arrives here with its matches: an unconditional `Err` would report
             // "no signatures found" about a subject that verified.
-            VerifyContentMode::Signature if !matches.is_empty() => Ok(ScanOutcome { matches, refused }),
+            VerifyContentMode::Signature if !matches.is_empty() => Ok(ScanOutcome {
+                matches,
+                refused,
+                created: Default::default(),
+            }),
             VerifyContentMode::Signature => Err(aggregate_failure(
                 total_candidates,
                 budget.considered,
@@ -1237,7 +1279,11 @@ impl VerifyPipeline {
                     }
                     // Failing on a recorded refusal would let one malformed referrer hide every valid
                     // attestation beside it.
-                    None => Ok(ScanOutcome { matches, refused }),
+                    None => Ok(ScanOutcome {
+                        matches,
+                        refused,
+                        created: Default::default(),
+                    }),
                 }
             }
         }
@@ -2141,6 +2187,23 @@ struct ParsedBundle {
 struct ScanOutcome {
     matches: Vec<(VerifyResult, Option<VerifiedAttestation>)>,
     refused: Vec<RefusedCandidate>,
+    /// `referrer_created_at` of each verified referrer manifest, by referrer digest; a sidecar door has none.
+    created: std::collections::BTreeMap<String, u64>,
+}
+
+/// The `org.opencontainers.image.created` instant a referrer manifest carries, in epoch seconds.
+///
+/// Read from the manifest already fetched, so it costs no request, and the same for a signed and an unsigned
+/// referrer. `None` for no annotation, an unparseable one, or one before 1970.
+fn referrer_created_at(manifest_bytes: &[u8]) -> Option<u64> {
+    #[derive(serde::Deserialize)]
+    struct Annotated {
+        annotations: Option<std::collections::BTreeMap<String, String>>,
+    }
+    let annotated: Annotated = serde_json::from_slice(manifest_bytes).ok()?;
+    let created = annotated.annotations?.remove(ocx_oci::annotations::CREATED)?;
+    let at = chrono::DateTime::parse_from_rfc3339(&created).ok()?;
+    u64::try_from(at.timestamp()).ok()
 }
 
 /// Which referrer shape a candidate is, decided from its `artifactType` before any fetch.
@@ -2517,6 +2580,26 @@ mod tests {
     //! does not isolate. The end-to-end matching/tamper/mismatch behaviour is
     //! validated there against real Fulcio-minted certs and the fake stack.
     use super::*;
+
+    /// The ordering key is the same bytes-in, seconds-out reading for a signed and an unsigned referrer.
+    #[test]
+    fn referrer_created_at_reads_the_created_annotation_only() {
+        let manifest = |annotations: &str| format!(r#"{{"schemaVersion":2{annotations}}}"#).into_bytes();
+        let with = |value: &str| {
+            manifest(&format!(
+                r#","annotations":{{"org.opencontainers.image.created":"{value}"}}"#
+            ))
+        };
+        assert_eq!(referrer_created_at(&with("2026-08-20T12:34:56Z")), Some(1_787_229_296));
+        assert_eq!(
+            referrer_created_at(&with("2026-08-20T14:34:56+02:00")),
+            Some(1_787_229_296)
+        );
+        assert_eq!(referrer_created_at(&with("yesterday")), None);
+        assert_eq!(referrer_created_at(&with("1960-01-01T00:00:00Z")), None);
+        assert_eq!(referrer_created_at(&manifest("")), None);
+        assert_eq!(referrer_created_at(b"not json"), None);
+    }
 
     use ocx_oci::testing::{RecordingTransport, SbomTransport};
     use p256::ecdsa::SigningKey;

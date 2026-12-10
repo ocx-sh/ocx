@@ -287,6 +287,7 @@ mod tests {
                 rekor_log_index: None,
             },
             attestation: attestation(predicate, predicate_type),
+            referrer_created_at: None,
         }
     }
 
@@ -325,6 +326,7 @@ mod tests {
             subject_digest: subject.clone(),
             predicate_type: predicate_type.to_string(),
             document: CYCLONEDX_1_6.as_bytes().to_vec(),
+            referrer_created_at: None,
         }
     }
 

@@ -795,15 +795,19 @@ def test_s011_two_sboms_by_a_listed_signer_yield_the_newer(
     assert json.loads(out.read_text())["version"] == 2, "the newer SBOM must win"
 
 
-def test_s011_an_unlogged_key_candidate_among_them_is_refused_as_multiple_attestations(
+def test_s011_a_key_signed_candidate_without_a_log_entry_is_ordered_by_its_referrer_creation_time(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, index_server, sigstore_stack, identity_token: Path, key_a: Key,
 ) -> None:
+    """The ordering key is the referrer manifest's `created`, not the Rekor time, so a key signature with no log entry orders like any other."""
     d = publish(ocx, unique_repo, tmp_path, index_server, [keyless(sigstore_stack), key_a.entry])
     attest_keyless(ocx, sigstore_stack, identity_token, d.pkg, _sbom(tmp_path, "logged.json", 1))
+    time.sleep(2.5)  # `created` has second resolution
     attest_key(ocx, key_a, d.pkg, _sbom(tmp_path, "unlogged.json", 2))
 
-    result = _sbom_cmd(ocx, d, sigstore_stack, tmp_path / "out.json")
-    assert_refused(result, 65, "multiple_attestations")
+    out = tmp_path / "out.json"
+    result = _sbom_cmd(ocx, d, sigstore_stack, out)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(out.read_text())["version"] == 2, "the newer referrer wins whether or not it was logged"
 
 
 def test_s012_attestation_by_another_signer_is_refused_with_publisher_mismatch(
