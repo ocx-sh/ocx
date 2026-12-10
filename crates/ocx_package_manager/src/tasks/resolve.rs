@@ -216,7 +216,7 @@ fn reserved_key_dropped(entry: &Entry, warned: &mut HashSet<String>) -> bool {
     }
     // Once per key, not per contributor: the reconciler recomposes on every prompt.
     if warned.insert(entry.key.clone()) {
-        log::warn!(
+        ocx_util::diagnostic_warn!(
             "env var '{}' is in the reserved OCX_*/__OCX_* namespace and was skipped; \
              ocx's own configuration cannot be set from package metadata",
             entry.key

@@ -418,7 +418,7 @@ pub async fn persist_managed_config(
     }
     let stripped_managed = table.remove("managed").is_some();
     if stripped_managed {
-        log::warn!(
+        ocx_util::diagnostic_warn!(
             "managed-config payload for '{source}' contained a [managed] section; stripped before persisting \
              (a remote payload can never redirect the tier that fetched it)"
         );

@@ -369,7 +369,7 @@ fn resolve_target(
                     .as_deref()
                     .is_some_and(|seed| sources_canonically_eq(value, seed)) =>
         {
-            log::warn!(
+            ocx_util::diagnostic_warn!(
                 "ignoring OCX_MANAGED_CONFIG override '{value}': [managed] is system-locked and the override does \
                  not match the locked source"
             );

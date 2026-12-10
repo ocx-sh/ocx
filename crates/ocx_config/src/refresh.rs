@@ -72,7 +72,9 @@ pub(crate) fn deserialize_lenient<'de, D: Deserializer<'de>>(
             Raw::Text(value) => format!("'{value}'"),
             Raw::Other(_) => "a non-string value".to_string(),
         };
-        log::warn!("{key} = {shown} is not one of apply, notify or manual; ignored, the default applies");
+        ocx_util::diagnostic_warn!(
+            "{key} = {shown} is not one of apply, notify or manual; ignored, the default applies"
+        );
     }
     Ok(parsed)
 }

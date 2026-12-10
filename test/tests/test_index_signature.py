@@ -615,6 +615,47 @@ def test_the_ocx_sh_default_warns_once_about_a_catalog_signed_by_an_unlisted_key
     assert len(index_warnings(result)) == 1, result.stderr
 
 
+def test_an_unsigned_catalog_warns_on_index_update_and_not_on_an_environment_command(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, server
+) -> None:
+    """The index-trust warning prints where trust is the point, never into an environment evaluation.
+
+    `index update` is the positive control: the same unsigned catalog warns there, so the
+    silence on `package env` and `package exec` can only come from the command, and
+    `--log-level debug` brings the warning back.
+    """
+    pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path, index=False)
+    leaf = fetch_platform_manifest_digest(ocx.registry, pkg.repo, pkg.tag)
+    os_name, arch_name = pkg.platform.split("/")
+    repository = f"{unique_repo}/pkg"
+    static_index.write_config(server.root)
+    entry = static_index.write_package(
+        server.root,
+        repository=repository,
+        tag="1.0.0",
+        physical_repository=f"oci://{ocx.registry}/{pkg.repo}",
+        platform_digest=leaf,
+        os=os_name,
+        architecture=arch_name,
+    )
+    static_index.write_catalog(server.root, {repository: entry.root_digest})
+    configure_index(ocx, server)
+
+    control = ocx.run("index", "update", entry.logical_id, check=False)
+    assert control.returncode == 0, control.stderr
+    assert len(index_warnings(control)) == 1, control.stderr
+
+    # `--remote` resolves the tag against the served index, so the catalog check runs on each probe.
+    for argv in (["package", "env", entry.logical_id], ["package", "exec", entry.logical_id, "--", "true"]):
+        quiet = ocx.run("--remote", *argv, check=False)
+        assert quiet.returncode == 0, quiet.stderr
+        assert index_warnings(quiet) == [], quiet.stderr
+
+        loud = ocx.run("--remote", "--log-level", "debug", *argv, check=False)
+        assert loud.returncode == 0, loud.stderr
+        assert len(index_warnings(loud)) == 1, loud.stderr
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # off, --no-verify, offline
 # ──────────────────────────────────────────────────────────────────────────────

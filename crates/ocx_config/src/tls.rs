@@ -277,7 +277,7 @@ pub fn resolve_extra_roots(
     let env = env.filter(|value| !value.is_empty());
     // A system-locked pair outranks the env too, the one rung the loader's lock cannot reach.
     let env = if config.extra_ca_certs_system_locked && env.is_some() {
-        log::warn!(
+        ocx_util::diagnostic_warn!(
             "ignoring OCX_EXTRA_CA_CERTS: extra_ca_certs / extra_ca_certs_pem are locked by {}; edit the system tier \
              or ask its owner",
             ConfigLoader::system_path().display()

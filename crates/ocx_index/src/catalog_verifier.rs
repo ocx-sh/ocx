@@ -55,7 +55,7 @@ pub trait CatalogVerifier: Send + Sync {
 #[derive(Debug, Clone)]
 pub(crate) enum TrustFailure {
     Unsigned,
-    /// A read of the catalog or its signature failed under `warn`; `enforce` propagates the transport error instead.
+    /// A read of the catalog or its signature failed in transit; `enforce` surfaces the held transport error itself.
     Unfetched {
         what: &'static str,
         /// The read's own error, so a strict reader of a catalog it could not read exits as that error does.
@@ -113,7 +113,7 @@ impl TrustFailure {
     fn into_error(self, registry: &str) -> IndexTrustError {
         let registry = registry.to_string();
         match self {
-            // Only `warn` records an unfetched read, and `warn` words it with `reason`, never this error.
+            // `warn` words an unfetched read with `reason`; `enforce` surfaces the held transport error instead.
             Self::Unsigned | Self::Unfetched { .. } => IndexTrustError::SignatureNotFound { registry },
             Self::Invalid(reason) => IndexTrustError::SignatureInvalid { registry, reason },
             Self::PublisherMismatch => IndexTrustError::PublisherMismatch { registry },
@@ -276,7 +276,7 @@ impl CatalogCheck {
         }
         if !self.record_warned.swap(true, Ordering::SeqCst) {
             self.warnings.fetch_add(1, Ordering::SeqCst);
-            log::warn!("{what}");
+            ocx_util::diagnostic_warn!("{what}");
         }
         *pending = None;
     }
@@ -392,7 +392,7 @@ impl CatalogCheck {
         }
         if !self.warned.swap(true, Ordering::SeqCst) {
             self.warnings.fetch_add(1, Ordering::SeqCst);
-            log::warn!(
+            ocx_util::diagnostic_warn!(
                 "index for {registry} is not trusted: {}; set index_signature = \"enforce\" to refuse it or \"off\" to stop checking",
                 failure.reason(registry)
             );
@@ -676,7 +676,10 @@ mod tests {
         let enforced = source(&wire, FakeVerifier::script([]), IndexSignatureMode::Enforce);
         let refused = enforced.fetch_root_document(&package(&repositories[0])).await;
         assert!(
-            matches!(refused, Err(Error::IndexHttpFailed { .. })),
+            matches!(
+                refused.as_ref().map_err(crate::error::coalesced_cause),
+                Err(Error::IndexHttpFailed { .. })
+            ),
             "the transport error propagates under enforce: {refused:?}"
         );
     }
@@ -1029,8 +1032,9 @@ mod tests {
 
         let refused = source.fetch_root_uncached(&repositories[0]).await;
 
+        let refused = refused.expect_err("enforce");
         assert!(matches!(
-            refused.expect_err("enforce"),
+            crate::error::coalesced_cause(&refused),
             crate::error::Error::IndexHttpFailed { .. }
         ));
     }
@@ -1108,6 +1112,63 @@ mod tests {
             trust(refused.expect_err("enforce")),
             IndexTrustError::SignatureNotFound { .. }
         ));
+    }
+
+    // ── requests do not depend on whether a signature was served ─────────────
+
+    #[derive(Clone, Copy, Debug)]
+    enum Served {
+        Verified,
+        /// The catalog is served and the signature is not.
+        Unsigned,
+        /// The signature read fails in transit.
+        Unfetched,
+    }
+
+    /// Reads three roots one after another and returns the catalog and signature requests made.
+    async fn requests_for(served: Served, mode: IndexSignatureMode) -> (usize, usize) {
+        let wire = CountingTransport::default();
+        let repositories = serve_roots(&wire, 3);
+        let verdicts = match served {
+            Served::Unsigned => vec![CatalogVerdict::Unsigned],
+            Served::Verified | Served::Unfetched => vec![],
+        };
+        if matches!(served, Served::Unfetched) {
+            wire.fail(&signature_url());
+        }
+        let source = source(&wire, FakeVerifier::script(verdicts), mode);
+        for repository in &repositories {
+            // Enforce refuses an untrusted source on every read; warn carries on. Only the wire is under test.
+            let _ = source.fetch_root_document(&package(repository)).await;
+        }
+        (wire.count(&catalog_url()), wire.count(&signature_url()))
+    }
+
+    #[tokio::test]
+    async fn an_unsigned_catalog_costs_the_same_requests_as_a_verified_one_in_every_mode() {
+        for mode in [IndexSignatureMode::Warn, IndexSignatureMode::Enforce] {
+            // Held for the process: three roots add no request, whether the signature verified or was absent.
+            let verified = requests_for(Served::Verified, mode).await;
+            assert_eq!(verified, (1, 1), "{mode:?} verified");
+            assert_eq!(
+                requests_for(Served::Unsigned, mode).await,
+                verified,
+                "{mode:?} unsigned"
+            );
+        }
+        for served in [Served::Verified, Served::Unsigned] {
+            assert_eq!(
+                requests_for(served, IndexSignatureMode::Off).await,
+                (0, 0),
+                "off {served:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unfetched_catalog_is_held_once_per_process_under_enforce() {
+        let held = requests_for(Served::Unfetched, IndexSignatureMode::Enforce).await;
+        assert_eq!(held, (1, 1), "three roots, one catalog read and one signature read");
     }
 
     // ── the one uncached refetch ─────────────────────────────────────────────

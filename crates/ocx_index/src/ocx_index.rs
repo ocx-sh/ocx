@@ -1006,10 +1006,10 @@ impl OcxIndex {
 
     /// Reads the catalog and the signature beside it and has the verifier judge them.
     ///
-    /// A source that serves no catalog, or cannot be reached under `warn`, yields a state with
-    /// nothing to compare against; under `enforce` an unreachable source fails as it always did.
+    /// A source that serves no catalog, or cannot be reached, yields a state with nothing to
+    /// compare against, in either mode: the mode only decides what surfacing that state does, so
+    /// the requests made and the state held per process do not depend on it.
     async fn fetch_catalog_state(&self, check: &CatalogCheck, freshness: Freshness) -> Result<CatalogState> {
-        let enforcing = check.mode == IndexSignatureMode::Enforce;
         let catalog_url = format!("{}/{}", self.base_url, super::wire::CATALOG_PATH);
         let fetched = self
             .transport
@@ -1018,7 +1018,6 @@ impl OcxIndex {
         let bytes = match fetched {
             Ok(IndexFetch::Found { bytes }) => bytes,
             Ok(IndexFetch::NotFound) => return Ok(CatalogState::unavailable()),
-            Err(error) if enforcing => return Err(error),
             Err(error) => {
                 log::debug!("catalog read for {} failed, not checking it: {error}", self.namespace);
                 return Ok(CatalogState::unfetched(None, "catalog", error));
@@ -1037,7 +1036,6 @@ impl OcxIndex {
                 let reason = format!("the catalog signature was refused: {}", error.short_transport_cause());
                 return Ok(CatalogState::invalid(bytes, reason));
             }
-            Err(error) if enforcing => return Err(error),
             Err(error) => {
                 log::debug!(
                     "signature read for {} failed, treating it as unsigned: {error}",
@@ -1055,6 +1053,10 @@ impl OcxIndex {
     /// Applies the mode to a catalog that is not trusted: `enforce` refuses, `warn` logs once.
     fn surface_catalog_failure(&self, check: &CatalogCheck, snapshot: &CatalogState) -> Result<()> {
         match &snapshot.failure {
+            // An unreachable source fails `enforce` as its transport error, not as a trust verdict.
+            Some(TrustFailure::Unfetched { error, .. }) if check.mode == IndexSignatureMode::Enforce => {
+                Err(super::error::Error::SourceFetchFailed(error.clone()))
+            }
             Some(failure) => Ok(check.surface(&self.namespace, failure.clone(), self.quiet)?),
             None => Ok(()),
         }

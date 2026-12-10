@@ -206,7 +206,7 @@ impl ResolvedUpdatePolicy {
             Some(policy) => policy,
             None => match file_value("[update] toolchain", file.toolchain, POLICY_VALUES) {
                 Some(RefreshPolicy::Apply) => {
-                    log::warn!(
+                    ocx_util::diagnostic_warn!(
                         "[update] toolchain = \"apply\" in config.toml is not supported; using notify (only `ocx update` moves a pin)"
                     );
                     RefreshPolicy::Notify
@@ -282,7 +282,7 @@ fn warn_rejected(key: &str, rejected: &Rejected, expected: &str) {
         .origin
         .as_deref()
         .map_or_else(|| "config.toml".to_string(), |path| path.display().to_string());
-    log::warn!(
+    ocx_util::diagnostic_warn!(
         "{key} = {} in {file} is not {expected}; ignored, the default applies",
         rejected.value
     );

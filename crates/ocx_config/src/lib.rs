@@ -323,7 +323,7 @@ impl Config {
             }
         }
         if let Some((name, value)) = unknown {
-            WARNED.call_once(|| log::warn!("{}", unknown_signatures_warning(name, value)));
+            WARNED.call_once(|| ocx_util::diagnostic_warn!("{}", unknown_signatures_warning(name, value)));
         }
         (winner.unwrap_or(SignatureRequirement::IfDeclared), locked)
     }

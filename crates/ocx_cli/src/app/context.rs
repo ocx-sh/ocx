@@ -1165,7 +1165,7 @@ impl Context {
             .index_check
             .bypass_warning_due(flag, &self.checked_index_sources, &self.refused_namespaces)
         {
-            log::warn!("index catalog signature check skipped via --no-verify or OCX_NO_VERIFY");
+            ocx_util::diagnostic_warn!("index catalog signature check skipped via --no-verify or OCX_NO_VERIFY");
         }
         self.index_check.resolved(&self.checked_index_sources, flag)
     }
@@ -1182,7 +1182,7 @@ impl Context {
             .index_check
             .bypass_warning_due(flag, &self.checked_index_sources, &self.refused_namespaces)
         {
-            log::warn!("index catalog signature check skipped via --no-verify or OCX_NO_VERIFY");
+            ocx_util::diagnostic_warn!("index catalog signature check skipped via --no-verify or OCX_NO_VERIFY");
         }
         self.index_for(flag).unwrap_or_else(|| self.default_index.clone())
     }
@@ -1599,7 +1599,7 @@ pub fn is_published_namespace(
         return false;
     }
     if index_suppressed_by_local_mirror(entry, namespace, local_mirrors) {
-        log::warn!("{}", mirror_suppression_warning(namespace));
+        ocx_util::diagnostic_warn!("{}", mirror_suppression_warning(namespace));
         return false;
     }
     true
@@ -1618,7 +1618,7 @@ fn resolve_concurrency(jobs: Option<usize>) -> ocx_package_manager::Concurrency 
             .and_then(|v| match v.parse::<usize>() {
                 Ok(n) => Some(n),
                 Err(e) => {
-                    log::warn!("ignoring invalid OCX_JOBS value {v:?}: {e}");
+                    ocx_util::diagnostic_warn!("ignoring invalid OCX_JOBS value {v:?}: {e}");
                     None
                 }
             }),

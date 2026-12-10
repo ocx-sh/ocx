@@ -120,6 +120,8 @@ impl App {
             init_bypass_logging(&cli.context, color_config);
             fail(err.into())
         })?;
+        // Before the static bypass and `Context::try_init`, which read the configuration the switch quiets.
+        ocx_util::diagnostics::set_quiet(is_env_evaluation_command(&cli.command));
         // Before the static bypass, or a non-admitted static verb still runs under the seam.
         #[cfg(any(test, feature = "__testing"))]
         if seam::active() {
@@ -459,6 +461,101 @@ fn should_enforce_managed_config_required(command: &Option<command::Command>) ->
 /// Narrower than the required-gate exemption: `self activate` runs on every shell startup and
 /// must not pay that build.
 /// `ocx shell state` reports in every reportable state, so a vanished received config path is a finding for it.
+/// Whether the command evaluates an environment: the shell hook, shell startup, a launcher or a tool
+/// call. Each runs from unchanged configuration on every prompt or call, so the static warnings about
+/// configuration, trust and signatures are logged at DEBUG instead of WARN (`ocx_util::diagnostics`).
+/// Listed exhaustively: a new leaf does not compile until it is decided.
+fn is_env_evaluation_command(command: &Option<command::Command>) -> bool {
+    command
+        .as_ref()
+        .and_then(command::Command::leaf)
+        .is_some_and(leaf_evaluates_environment)
+}
+
+fn leaf_evaluates_environment(leaf: command::leaf::Leaf) -> bool {
+    use command::leaf::Leaf;
+    match leaf {
+        Leaf::DirenvExport
+        | Leaf::Env
+        | Leaf::Exec
+        | Leaf::LauncherExec
+        | Leaf::LauncherShim
+        | Leaf::PackageEnv
+        | Leaf::PackageExec
+        | Leaf::SelfActivate
+        | Leaf::ShellCompletion
+        | Leaf::ShellState => true,
+        Leaf::About
+        | Leaf::Add
+        | Leaf::Clean
+        | Leaf::ConfigPush
+        | Leaf::ConfigSetup
+        | Leaf::ConfigTest
+        | Leaf::ConfigUpdate
+        | Leaf::ConfigUpgrade
+        | Leaf::ConfigWhy
+        | Leaf::DirenvInit
+        | Leaf::Export
+        | Leaf::Import
+        | Leaf::IndexCatalog
+        | Leaf::IndexList
+        | Leaf::IndexRegenerate
+        | Leaf::IndexSign
+        | Leaf::IndexSync
+        | Leaf::IndexUpdate
+        | Leaf::Init
+        | Leaf::Inspect
+        | Leaf::Lock
+        | Leaf::Login
+        | Leaf::Logout
+        | Leaf::PackageAnnounce
+        | Leaf::PackageAttest
+        | Leaf::PackageCascadeCheck
+        | Leaf::PackageCascadeRepair
+        | Leaf::PackageClaim
+        | Leaf::PackageCopy
+        | Leaf::PackageCreate
+        | Leaf::PackageDeps
+        | Leaf::PackageDescriptionPull
+        | Leaf::PackageDescriptionPush
+        | Leaf::PackageDeselect
+        | Leaf::PackageExport
+        | Leaf::PackageImport
+        | Leaf::PackageInspect
+        | Leaf::PackageInstall
+        | Leaf::PackagePrune
+        | Leaf::PackagePull
+        | Leaf::PackagePush
+        | Leaf::PackageReceipt
+        | Leaf::PackageSbom
+        | Leaf::PackageSelect
+        | Leaf::PackageSign
+        | Leaf::PackageTest
+        | Leaf::PackageUninstall
+        | Leaf::PackageVendor
+        | Leaf::PackageVerify
+        | Leaf::PackageWhich
+        | Leaf::PatchFreeze
+        | Leaf::PatchPublish
+        | Leaf::PatchPush
+        | Leaf::PatchSync
+        | Leaf::PatchTest
+        | Leaf::PatchWhy
+        | Leaf::Pull
+        | Leaf::Remove
+        | Leaf::SelfSetup
+        | Leaf::SelfUpdate
+        | Leaf::Shell
+        | Leaf::ShellAllow
+        | Leaf::ShellRevoke
+        | Leaf::Status
+        | Leaf::Update
+        | Leaf::Upgrade
+        | Leaf::Vendor
+        | Leaf::Version => false,
+    }
+}
+
 fn is_shell_state_command(command: &Option<command::Command>) -> bool {
     matches!(
         command,
@@ -520,10 +617,66 @@ fn in_seam() -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        should_check_for_update, should_check_managed_config_refresh, should_check_toolchain_drift,
-        should_enforce_managed_config_required,
+        is_env_evaluation_command, leaf_evaluates_environment, should_check_for_update,
+        should_check_managed_config_refresh, should_check_toolchain_drift, should_enforce_managed_config_required,
     };
     use crate::command::{self, self_group, version};
+
+    // ── Env-evaluation set ───────────────────────────────────────────────────
+
+    /// The set that logs static config, trust and signature warnings at DEBUG. A leaf joins it by
+    /// editing both this list and `leaf_evaluates_environment`, which the exhaustive match forces.
+    const ENV_EVALUATION_PATHS: &[&str] = &[
+        "direnv export",
+        "env",
+        "exec",
+        "launcher exec",
+        "launcher shim",
+        "package env",
+        "package exec",
+        "self activate",
+        "shell completion",
+        "shell state",
+    ];
+
+    #[test]
+    fn env_evaluation_set_is_exactly_the_listed_leaves() {
+        use crate::command::leaf::Leaf;
+        let mut seen = 0;
+        for leaf in Leaf::ALL {
+            let path = leaf.path().join(" ");
+            let listed = ENV_EVALUATION_PATHS.contains(&path.as_str());
+            assert_eq!(leaf_evaluates_environment(*leaf), listed, "leaf `{path}`");
+            seen += usize::from(listed);
+        }
+        assert_eq!(seen, ENV_EVALUATION_PATHS.len(), "every listed path names a real leaf");
+    }
+
+    #[test]
+    fn env_evaluation_predicate_reads_the_parsed_command() {
+        use clap::Parser as _;
+        let parse = |argv: &[&str]| super::Cli::try_parse_from(argv).expect("argv parses").command;
+        for argv in [
+            &["ocx", "env"][..],
+            &["ocx", "exec", "--", "true"],
+            &["ocx", "package", "env", "cmake:3"],
+            &["ocx", "direnv", "export"],
+            &["ocx", "shell", "state"],
+            &["ocx", "self", "activate"],
+        ] {
+            assert!(is_env_evaluation_command(&parse(argv)), "{argv:?}");
+        }
+        for argv in [
+            &["ocx", "config", "update"][..],
+            &["ocx", "index", "update", "cmake:3"],
+            &["ocx", "pull"],
+            &["ocx", "package", "install", "cmake:3"],
+            &["ocx", "direnv", "init"],
+        ] {
+            assert!(!is_env_evaluation_command(&parse(argv)), "{argv:?}");
+        }
+        assert!(!is_env_evaluation_command(&None));
+    }
 
     // ── Record frame vocabulary ──────────────────────────────────────────────
 

@@ -437,7 +437,7 @@ pub(crate) fn encode_patches(patches: Option<&ResolvedPatchConfig>) -> Option<St
     match serde_json::to_string(&object) {
         Ok(json) => Some(json),
         Err(error) => {
-            log::warn!("failed to encode OCX_PATCHES: {error}");
+            ocx_util::diagnostic_warn!("failed to encode OCX_PATCHES: {error}");
             None
         }
     }
