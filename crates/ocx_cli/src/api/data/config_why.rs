@@ -128,12 +128,12 @@ pub struct PatchSourceOut {
     pub from: String,
 }
 
-/// A trust policy a chain document declared and attenuation dropped.
+/// A key a chain document set that a host-local setting overrode.
 #[derive(Serialize, schemars::JsonSchema, Debug, Clone, PartialEq, Eq)]
 pub struct DroppedPolicyOut {
-    /// The dropped config key, e.g. `trust.policy`.
+    /// The overridden config key, e.g. `registries.<name>.signatures`.
     pub scope: String,
-    /// The layer reference that declared the policy.
+    /// The layer reference that set the key.
     pub from: String,
 }
 
@@ -169,7 +169,7 @@ pub struct ConfigWhyReport {
     pub facts: Vec<FactOut>,
     /// The rule sources the configuration names.
     pub patch_sources: Vec<PatchSourceOut>,
-    /// Trust policies attenuation dropped from unverified layers.
+    /// Keys a chain document set that a host-local setting overrode.
     pub dropped_policies: Vec<DroppedPolicyOut>,
 }
 

@@ -128,13 +128,11 @@ ocx self setup --managed-config registry.corp.example/ops/ocx-config@sha256:<dig
 
 </ShellSession>
 
-:::caution[Seed the managed tier by digest]
-A payload carrying `trusted_root_json` is **ignored** unless the `[managed]` seed is digest-pinned. Otherwise the trust root would arrive over the very channel it exists to verify. A pinned seed breaks that circularity, not policy. Path-form `trusted_root` arriving from the managed tier is likewise ignored, with a warning, because a fleet payload cannot name a path on someone else's machine.
+:::note[The seed's publisher is trusted]
+A payload's `trusted_root_json`, `fulcio_url` and `rekor_url` apply whether the `[managed]` seed names a tag or a digest. Adopting the seed trusts its publisher, and signature requirements are a separate setting. Whoever can move a rolling tag can change the trust root and endpoints of every host that follows it. Seed by digest to freeze them. A path-form `trusted_root` arriving from the managed tier is ignored with a warning, because a fleet payload cannot name a path on someone else's machine.
 :::
 
-`fulcio_url` and `rekor_url` arriving from a `[managed]` source that is not digest-pinned are ignored with a warning too, for the same reason. `fulcio_url` is the sharper case. It names where the OIDC identity token is sent. A `--fulcio-url` on `ocx package push` overrides the configured value, but without a flag an unpinned payload could hand a signing identity to a server of its choosing.
-
-Rotation from there is [`ocx config update`][cmd-config-update] against a new digest. A cascade tag works too, if you seeded by tag *and* keep the trust root out of the payload.
+Rotation from there is [`ocx config update`][cmd-config-update] against a new digest. A cascade tag works too.
 
 ### 2. Write it into `/etc/ocx/config.toml` \{#distribution-system\}
 

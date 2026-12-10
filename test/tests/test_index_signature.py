@@ -230,31 +230,59 @@ def test_the_trusted_root_variable_does_not_supply_the_root_of_the_catalog_check
     write_index(server.root, repositories)
     publishers = [keyless_entry(sigstore_stack)]
     configure_index(
-        ocx, server, index_signature="enforce", index_publishers=publishers,
+        ocx,
+        server,
+        index_signature="enforce",
+        index_publishers=publishers,
         extra_toml=stack_table(sigstore_stack),
     )
     sign_index(ocx, server.root, stack=sigstore_stack, token=identity_token)
     bare = f'[sigstore."{name}"]\nfulcio_url = "{sigstore_stack.fulcio_url}"\nrekor_url = "{sigstore_stack.rekor_url}"\n'
-    configure_index(ocx, server, index_signature="enforce", index_publishers=publishers, extra_toml=bare)
+    configure_index(
+        ocx,
+        server,
+        index_signature="enforce",
+        index_publishers=publishers,
+        extra_toml=bare,
+    )
     variable = {"OCX_SIGSTORE_TRUSTED_ROOT": str(sigstore_stack.trusted_root_json)}
 
     without_root = update(ocx, repositories)
     assert_refused(without_root, 78, "sigstore_trusted_root_missing")
-    assert f"no trusted root for Sigstore instance `{name}`" in without_root.stdout, without_root.stdout
+    assert f"no trusted root for Sigstore instance `{name}`" in without_root.stdout, (
+        without_root.stdout
+    )
     with_variable = update(ocx, repositories, env=variable)
     assert_refused(with_variable, 78, "sigstore_trusted_root_missing")
-    assert with_variable.stdout == without_root.stdout, "the variable must change nothing about the refusal"
+    assert with_variable.stdout == without_root.stdout, (
+        "the variable must change nothing about the refusal"
+    )
 
     configure_index(
-        ocx, server, index_signature="enforce", index_publishers=publishers,
+        ocx,
+        server,
+        index_signature="enforce",
+        index_publishers=publishers,
         extra_toml=stack_table(sigstore_stack),
     )
     control = update(ocx, repositories)
     assert control.returncode == 0, control.stderr
 
     shutil.rmtree(ocx.ocx_home / "state" / "trust_root", ignore_errors=True)
-    configure_index(ocx, server, index_signature="enforce", index_publishers=publishers, extra_toml=bare)
-    convention = ocx.ocx_home / "sigstore" / "instances" / name.replace(":", "_") / "trusted-root.json"
+    configure_index(
+        ocx,
+        server,
+        index_signature="enforce",
+        index_publishers=publishers,
+        extra_toml=bare,
+    )
+    convention = (
+        ocx.ocx_home
+        / "sigstore"
+        / "instances"
+        / name.replace(":", "_")
+        / "trusted-root.json"
+    )
     convention.parent.mkdir(parents=True)
     convention.write_bytes(sigstore_stack.trusted_root_json.read_bytes())
     installed = update(ocx, repositories)
@@ -770,7 +798,7 @@ def test_a_catalog_signed_for_another_registry_is_invalid_under_a_shared_signer(
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Managed configuration may only tighten, unless pinned
+# A managed configuration replaces the signer list, by tag or by digest
 # ──────────────────────────────────────────────────────────────────────────────
 
 
@@ -781,35 +809,28 @@ def adopt_managed(ocx: OcxRunner, reference: str) -> None:
     assert result.returncode == 0, f"managed-config adoption failed: {result.stderr}"
 
 
-def test_an_unpinned_managed_source_cannot_replace_the_signer_list_but_a_pinned_one_can(
+def test_a_managed_source_replaces_the_signer_list_by_tag_as_by_digest(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, server, key_a: Key, key_b: Key
 ) -> None:
     repositories = serve(ocx, server, key_b, unique_repo)
     configure_index(
         ocx, server, index_signature="enforce", index_publishers=[key_a.entry]
     )
+    refused = update(ocx, repositories)
+    assert_refused(refused, 65, "index_signature_invalid")
     payload = f'[registries."ocx.sh"]\nindex_publishers = [{{ kind = "key", key_pem = {json.dumps(key_b.pem)} }}]\n'
     digest = push_managed_config(ocx, f"{unique_repo}_cfg", "v1", payload, tmp_path)
 
-    floating = f"{ocx.registry}/{unique_repo}_cfg:v1"
-    adopt_managed(ocx, floating)
-    stripped = update(ocx, repositories, env={"OCX_MANAGED_CONFIG": floating})
-    assert_refused(stripped, 65, "index_signature_invalid")
-    assert (
-        len(
-            [
-                line
-                for line in stripped.stderr.splitlines()
-                if "index_publishers" in line
-            ]
-        )
-        == 1
-    ), stripped.stderr
-
-    pinned = f"{ocx.registry}/{unique_repo}_cfg@{digest}"
-    adopt_managed(ocx, pinned)
-    honoured = update(ocx, repositories, env={"OCX_MANAGED_CONFIG": pinned})
-    assert honoured.returncode == 0, honoured.stderr
+    for reference in (
+        f"{ocx.registry}/{unique_repo}_cfg:v1",
+        f"{ocx.registry}/{unique_repo}_cfg@{digest}",
+    ):
+        adopt_managed(ocx, reference)
+        honoured = update(ocx, repositories, env={"OCX_MANAGED_CONFIG": reference})
+        assert honoured.returncode == 0, f"{reference}: {honoured.stderr}"
+        assert [
+            line for line in honoured.stderr.splitlines() if "index_publishers" in line
+        ] == [], f"{reference}: {honoured.stderr}"
 
 
 # ──────────────────────────────────────────────────────────────────────────────

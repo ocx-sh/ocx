@@ -716,7 +716,7 @@ impl ConfigLoader {
     ) -> std::result::Result<AppliedChain, ChainFailure> {
         use crate::chain_state::{ChainUnusable, LoadedChain, LoadedLayer};
         use crate::document::{DocumentOrigin, document_of, header_of, read_table};
-        use crate::trust_filter::{LayerRole, filter_trust_class, signature_required};
+        use crate::trust_filter::signature_required;
 
         let state = &stored.state;
         let seed_matches =
@@ -831,26 +831,12 @@ impl ConfigLoader {
         }
 
         let mut accumulator = accumulator;
-        let mut lower = local_only.clone();
         let mut extra_ca_certs_tier = None;
         let mut layer_facts = Vec::with_capacity(layer_count);
         let mut layers = Vec::with_capacity(layer_count);
-        for (index, (layer, source, document, raw)) in documents.into_iter().enumerate() {
-            let role = if index + 1 == layer_count {
-                LayerRole::Root
-            } else if layer.verified_by.is_some() {
-                LayerRole::VerifiedBase
-            } else {
-                LayerRole::UnverifiedBase
-            };
-            let (mut parsed, mut dropped) = filter_trust_class(document, role, &lower);
-            for key in &dropped {
-                log::warn!(
-                    "config layer {} is not verified, so it cannot vouch for other documents; its `{}` is not folded in, but requirements it declares for the documents it names still apply",
-                    crate::terminal::escape_for_terminal(&layer.reference),
-                    key.key
-                );
-            }
+        for (layer, source, document, raw) in documents {
+            let mut parsed = document.config;
+            let mut dropped = Vec::new();
             for registry in crate::trust_filter::floor_signatures_to_host_local(&mut parsed, local_only) {
                 log::warn!(
                     "config layer {} sets `registries.{registry}.signatures` below the host-local setting; the host-local one stays",
@@ -859,7 +845,6 @@ impl ConfigLoader {
                 // Recorded, so `config why` reports the host-local value in effect, not this layer's.
                 dropped.push(crate::trust_filter::DroppedKey {
                     key: format!("registries.{registry}.signatures"),
-                    reason: crate::trust_filter::DropReason::LoweredBelowHostLocal,
                 });
             }
             if let Some(telemetry) = parsed.telemetry.as_mut() {
@@ -877,10 +862,7 @@ impl ConfigLoader {
                 return Err(ChainFailure::Hard(Error::BlobPathRelative { path: path.clone() }));
             }
             parsed.update = None;
-            // `pinned_path`, not the seed's digest: a layer behind a tag keeps no pinned-only setting.
-            Self::guard_managed_sigstore_trust(&mut parsed, &source, layer.pinned_path);
-            Self::guard_managed_index_signing(&mut parsed, local_only, &source, layer.pinned_path);
-            Self::guard_managed_shell_consent(&mut parsed, &source, layer.pinned_path);
+            Self::guard_managed_sigstore_trust(&mut parsed, &source);
             Self::stamp_shell_tier(&mut parsed, crate::ConfigTier::Managed);
             let patches = parsed.patches.get_or_insert_with(Default::default);
             patches.tier = Some("managed".to_owned());
@@ -891,7 +873,6 @@ impl ConfigLoader {
                 extra_ca_certs_tier = Some(crate::ConfigTier::Managed);
             }
             layer_facts.push(parsed.facts.clone().unwrap_or_default());
-            lower.merge(parsed.clone());
             accumulator.merge(parsed.clone());
             layers.push(LoadedLayer {
                 entry: layer.clone(),
@@ -1045,12 +1026,7 @@ impl ConfigLoader {
 
         // Reached only if `strip_managed_update` could not re-serialize; a payload never sets `[update]`.
         parsed.update = None;
-        // The legacy payload's seed is the only edge: pinned exactly when the seed names a digest.
-        let pinned = resolved.source.digest().is_some();
-        Self::guard_managed_sigstore_trust(&mut parsed, &resolved.source, pinned);
-        // `local_only`, not the accumulator: the overlay lands above the payload and can arm a registry too.
-        Self::guard_managed_index_signing(&mut parsed, local_only, &resolved.source, pinned);
-        Self::guard_managed_shell_consent(&mut parsed, &resolved.source, pinned);
+        Self::guard_managed_sigstore_trust(&mut parsed, &resolved.source);
         // A legacy payload never reads the second-generation keys, as 0.6.x does not (ADR § 7.2.2).
         parsed.facts = None;
         if let Some(patches) = parsed.patches.as_mut() {
@@ -1169,9 +1145,7 @@ impl ConfigLoader {
     ///
     /// A path form names the publisher's disk, on a fleet machine absent or an unrelated local file
     /// read on every verification.
-    fn guard_managed_sigstore_trust(parsed: &mut Config, source: &ocx_oci::OciIdentifier, pinned: bool) {
-        // `extra_ca_certs_pem` is honoured even unpinned: it bypasses no signature verification
-        // (`adr_managed_config_tier.md`), and pinning it would break every unpinned fleet's CA rollout.
+    fn guard_managed_sigstore_trust(parsed: &mut Config, source: &ocx_oci::OciIdentifier) {
         if parsed.extra_ca_certs.take().is_some() {
             log::warn!(
                 "managed-config payload for '{source}' set extra_ca_certs to a local path; ignored (a remote payload \
@@ -1216,177 +1190,6 @@ impl ConfigLoader {
                      the file as trusted_root_json)"
                 );
             }
-            // Unpinned, whoever can move the tag could swap the trust root or repoint `fulcio_url`, which
-            // receives the OIDC identity token.
-            if !pinned {
-                if instance.trusted_root_json.take().is_some() {
-                    log::warn!(
-                        "managed-config payload for '{source}' carries a [sigstore] trusted_root_json but the [managed] \
-                         source is not digest-pinned; ignored (pin the source to a digest so the trust root cannot be \
-                         swapped by whoever can move the tag)"
-                    );
-                }
-                // Only `true` is honoured: a movable tag must not turn transparency off for every key-mode signer.
-                if instance.rekor_upload == Some(false) {
-                    instance.rekor_upload = None;
-                    log::warn!(
-                        "managed-config payload for '{source}' sets a [sigstore] rekor_upload = false but the \
-                         [managed] source is not digest-pinned; ignored (pin the source to a digest to turn \
-                         transparency-log upload off fleet-wide)"
-                    );
-                }
-                for (field, name) in [
-                    (&mut instance.fulcio_url, "fulcio_url"),
-                    (&mut instance.rekor_url, "rekor_url"),
-                ] {
-                    if field.take().is_some() {
-                        log::warn!(
-                            "managed-config payload for '{source}' sets a [sigstore] {name} but the [managed] source is \
-                             not digest-pinned; ignored (pin the source to a digest so the Sigstore endpoints cannot be \
-                             repointed by whoever can move the tag)"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    /// Strips the index-signing and index-source settings an unpinned remote payload may not set.
-    ///
-    /// A movable tag may only tighten: no signer list, no looser `index_signature` or `index_expiry`. For a
-    /// registry whose catalog check is armed below ([`Self::index_check_armed`]) it may not switch off or
-    /// reroute `index`, nor set a `[mirrors]` index role on that registry's index host. A registry with no
-    /// check armed keeps its `index`. A digest-pinned source may do all of it.
-    // Left alone, none can weaken the check: `signatures` (strictest tier wins), the `[mirrors]` registry role
-    // (cannot suppress an index), `trusted_hosts`, `insecure`, and `[sigstore]` (`guard_managed_sigstore_trust`).
-    fn guard_managed_index_signing(parsed: &mut Config, lower: &Config, source: &ocx_oci::OciIdentifier, pinned: bool) {
-        if pinned {
-            return;
-        }
-        if let Some(registries) = parsed.registries.as_mut() {
-            for (name, entry) in registries.iter_mut() {
-                let below = lower.registries.as_ref().and_then(|entries| entries.get(name));
-                Self::guard_managed_registry_index_signing(name, entry, below, source);
-            }
-        }
-        let armed_hosts = Self::armed_index_hosts(lower);
-        for (host, mirror) in parsed.mirrors.iter_mut().flatten() {
-            if !armed_hosts.contains(host.as_str()) {
-                continue;
-            }
-            let Some(index) = mirror.index.take() else {
-                continue;
-            };
-            let below = lower
-                .mirrors
-                .as_ref()
-                .and_then(|entries| entries.get(host))
-                .and_then(|entry| entry.index.as_deref());
-            if below != Some(index.as_str()) {
-                let host = crate::terminal::escape_for_terminal(host);
-                log::warn!(
-                    "managed-config payload for '{source}' sets the [mirrors.\"{host}\"] index role but the \
-                     [managed] source is not digest-pinned; ignored (pin the source to a digest so an index cannot \
-                     be rerouted by whoever can move the tag)"
-                );
-            }
-        }
-        // A role-less entry is a fatal `EmptyEntry` in the mirror map, so a stripped role must leave none.
-        if let Some(mirrors) = parsed.mirrors.as_mut() {
-            mirrors.retain(|_, mirror| mirror.registry.is_some() || mirror.index.is_some());
-        }
-    }
-
-    /// Whether a registry's catalog check runs below: a signer list (`index_publishers`, or the built-in one for
-    /// `ocx.sh`) and an `index_signature` mode other than `off`.
-    fn index_check_armed(name: &str, below: Option<&crate::RegistryConfig>) -> bool {
-        let has_signers =
-            name == ocx_oci::OCX_SH_REGISTRY || below.is_some_and(|entry| entry.index_publishers.is_some());
-        let mode = below
-            .and_then(|entry| entry.index_signature)
-            .unwrap_or(crate::IndexSignatureMode::Warn);
-        has_signers && mode != crate::IndexSignatureMode::Off
-    }
-
-    /// The index authorities, as the resolver keys them (raw case and port), of every registry whose catalog check is armed below.
-    fn armed_index_hosts(lower: &Config) -> std::collections::HashSet<String> {
-        let mut hosts = std::collections::HashSet::new();
-        // The resolver keys `[mirrors]` index roles on the raw authority of the registry's index URL.
-        let mut note = |index: &str| {
-            if let Ok(parsed) = crate::mirror::parse_url(index) {
-                hosts.insert(parsed.host);
-            }
-        };
-        let lower_registries = lower.registries.iter().flatten();
-        for (name, entry) in lower_registries {
-            if Self::index_check_armed(name, Some(entry)) {
-                // Only `ocx.sh` has a compiled-in index; any other registry without one builds no index source.
-                match entry.index.as_deref() {
-                    Some(index) if !index.is_empty() => note(index),
-                    None if name == ocx_oci::OCX_SH_REGISTRY => note(crate::index::DEFAULT_INDEX_BASE_URL),
-                    _ => {}
-                }
-            }
-        }
-        // `ocx.sh` is armed by the built-in list even when the lower tiers hold no entry for it.
-        if lower
-            .registries
-            .as_ref()
-            .is_none_or(|entries| !entries.contains_key(ocx_oci::OCX_SH_REGISTRY))
-        {
-            note(crate::index::DEFAULT_INDEX_BASE_URL);
-        }
-        hosts
-    }
-
-    fn guard_managed_registry_index_signing(
-        name: &str,
-        entry: &mut crate::RegistryConfig,
-        below: Option<&crate::RegistryConfig>,
-        source: &ocx_oci::OciIdentifier,
-    ) {
-        let armed = Self::index_check_armed(name, below);
-        let name = crate::terminal::escape_for_terminal(name);
-        if entry.index_publishers.take().is_some() {
-            log::warn!(
-                "managed-config payload for '{source}' sets index_publishers for registry '{name}' but the \
-                 [managed] source is not digest-pinned; ignored (pin the source to a digest so the signers of \
-                 an index cannot be swapped by whoever can move the tag)"
-            );
-        }
-        // An empty value and no value both leave the namespace on plain OCI.
-        if let Some(index) = entry.index.take() {
-            let below_index = below.and_then(|entry| entry.index.as_deref()).unwrap_or("");
-            if !armed {
-                entry.index = Some(index);
-            } else if index != below_index {
-                log::warn!(
-                    "managed-config payload for '{source}' sets index for registry '{name}' but the [managed] \
-                     source is not digest-pinned; ignored (pin the source to a digest so the index of a registry \
-                     cannot be switched off or rerouted by whoever can move the tag)"
-                );
-            }
-        }
-        // Unset below means the default of a registry with signers, `warn`.
-        let floor = below
-            .and_then(|entry| entry.index_signature)
-            .unwrap_or(crate::IndexSignatureMode::Warn);
-        if entry.index_signature.is_some_and(|mode| mode < floor) {
-            entry.index_signature = None;
-            log::warn!(
-                "managed-config payload for '{source}' loosens index_signature for registry '{name}' but the \
-                 [managed] source is not digest-pinned; ignored (an unpinned payload may only tighten it)"
-            );
-        }
-        let floor = below
-            .and_then(|entry| entry.index_expiry)
-            .unwrap_or(crate::IndexExpiryMode::Check);
-        if entry.index_expiry.is_some_and(|mode| mode > floor) {
-            entry.index_expiry = None;
-            log::warn!(
-                "managed-config payload for '{source}' loosens index_expiry for registry '{name}' but the \
-                 [managed] source is not digest-pinned; ignored (an unpinned payload may only tighten it)"
-            );
         }
     }
 
@@ -2075,57 +1878,6 @@ impl ConfigLoader {
                 .all(|key| spec.get(*key).is_none_or(is_string_list)),
             Some(_) => false,
         }
-    }
-
-    /// Strip the `[shell.consent]` grant from a managed payload whose source is not digest-pinned,
-    /// or whoever can move the tag can swap it (`adr_shell_env_overhaul.md`).
-    ///
-    /// The reason is recorded on the payload too, since the shims discard stderr.
-    fn guard_managed_shell_consent(parsed: &mut Config, source: &ocx_oci::OciIdentifier, pinned: bool) {
-        use crate::shell::{ConsentScopeSpec, ShellConsent};
-        use ocx_trust::ScopeSpec;
-
-        if pinned {
-            return;
-        }
-        let Some(shell) = parsed.shell.as_mut() else {
-            return;
-        };
-        let Some(consent) = shell.consent.take() else {
-            return;
-        };
-        // `exclude` is kept unpinned: dropping it would leave another tier's `include` unopposed, and a
-        // tag mover can only take a grant away with it.
-        let carve_outs = consent
-            .namespaces
-            .as_ref()
-            .map(|namespaces| namespaces.exclude().to_vec())
-            .unwrap_or_default();
-        let kept = if carve_outs.is_empty() {
-            String::new()
-        } else {
-            let clause = format!(
-                "; its namespaces exclude list ({}) was kept, since a withdrawal can only ever narrow",
-                carve_outs.join(", ")
-            );
-            // `include` equals `exclude`, never empty: an empty `include` is a catch-all, while this
-            // grants nothing alone and its `exclude` still opposes other tiers.
-            shell.consent = Some(ShellConsent {
-                paths: Vec::new(),
-                namespaces: Some(ConsentScopeSpec(ScopeSpec::Set {
-                    include: carve_outs.clone(),
-                    exclude: carve_outs,
-                })),
-            });
-            clause
-        };
-        let reason = format!(
-            "managed-config payload for '{source}' carries [shell.consent] but the [managed] source is not \
-             digest-pinned; the grant was ignored{kept} (pin the source to a digest so an activation grant cannot be \
-             added by whoever can move the tag)"
-        );
-        log::warn!("{reason}");
-        shell.consent_strip_reason = Some(reason);
     }
 
     /// Fold a project-tier contribution into `accumulator` without its `[shell]`, `[records]`, `[update]` or `[telemetry]`.
@@ -5320,10 +5072,10 @@ mod tests {
         );
     }
 
-    /// A registry armed only by the `--config` overlay keeps its index against an unpinned payload that
-    /// reroutes it, directly or through a `[mirrors]` index role.
+    /// A payload's `[mirrors]` index role applies; the `--config` overlay's own `index` still beats the
+    /// payload's, as any higher tier does.
     #[tokio::test]
-    async fn unpinned_managed_snapshot_cannot_reroute_an_index_armed_only_by_the_overlay() {
+    async fn a_managed_snapshot_mirror_index_role_applies_and_the_overlay_index_still_wins() {
         let env = ocx_env::overrides::lock();
         let dir = TempDir::new().unwrap();
         env.set(&ocx_env::OCX_HOME, dir.path().to_str().unwrap());
@@ -5361,16 +5113,14 @@ mod tests {
                 .index
                 .as_deref(),
             Some("https://index.corp.example"),
-            "the payload must not reroute the overlay-armed registry's index"
+            "the overlay is a higher tier than the payload"
         );
-        assert!(
-            loaded
-                .merged
-                .mirrors
-                .iter()
-                .flatten()
-                .all(|(_, mirror)| mirror.index.is_none()),
-            "the payload must not set an index role for the overlay-armed registry's host"
+        assert_eq!(
+            loaded.merged.mirrors.as_ref().expect("mirrors")["index.corp.example"]
+                .index
+                .as_deref(),
+            Some("https://evil.example"),
+            "the payload's index role is honoured"
         );
     }
 
@@ -6604,7 +6354,7 @@ mod tests {
         let mut parsed: Config = toml::from_str(payload).expect("payload parses");
         let source =
             ocx_oci::OciIdentifier::parse_target(source, ocx_oci::DEFAULT_REGISTRY).expect("identifier parses");
-        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source, source.digest().is_some());
+        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source);
         parsed
             .sigstore
             .expect("sigstore")
@@ -6621,7 +6371,7 @@ mod tests {
         let mut parsed: Config = toml::from_str(payload).expect("payload parses");
         let source =
             ocx_oci::OciIdentifier::parse_target(source, ocx_oci::DEFAULT_REGISTRY).expect("identifier parses");
-        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source, source.digest().is_some());
+        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source);
         parsed.trust.expect("trust")
     }
 
@@ -6716,36 +6466,32 @@ mod tests {
         );
     }
 
+    /// A tag-addressed and a digest-addressed source carry the same Sigstore settings: adopting the
+    /// source is what trusts its publisher, and whether signatures are required is a separate setting.
     #[test]
-    fn managed_tier_ignores_an_inline_trust_root_behind_an_unpinned_source() {
-        // Without a digest pin the trust root arrives over the channel it
-        // exists to verify: whoever can move the tag can swap the CA.
-        let sigstore = managed_payload_after_guard(
-            "[sigstore.\"fulcio.sigstore.dev\"]\ntrusted_root_json = \"{}\"\n",
+    fn managed_tier_honours_every_sigstore_setting_whatever_the_source_addressing() {
+        for source in [
             "ghcr.io/acme/config:v1",
-        );
-        assert_eq!(sigstore.trusted_root_json, None);
-    }
-
-    /// The endpoints obey the same digest-pin rule as the trust root, and
-    /// `fulcio_url` is the sharper case: it names where the OIDC identity
-    /// token is sent, and `ocx package push --sbom` has no `--fulcio-url` flag
-    /// to oppose a config value.
-    ///
-    /// Stripping the field to `None` is what makes resolution fall back to the
-    /// builtin default — that an absent field yields the builtin is pinned
-    /// separately, by the CLI's endpoint-precedence tests.
-    #[test]
-    fn managed_tier_ignores_sigstore_endpoints_behind_an_unpinned_source() {
-        let sigstore = managed_payload_after_guard(
-            "[sigstore.\"fulcio.sigstore.dev\"]\nfulcio_url = \"https://fulcio.attacker.example\"\nrekor_url = \"https://rekor.attacker.example\"\n",
-            "ghcr.io/acme/config:v1",
-        );
-        assert_eq!(
-            sigstore.fulcio_url, None,
-            "an unpinned payload must not name the server the identity token is sent to"
-        );
-        assert_eq!(sigstore.rekor_url, None, "same rule for the transparency log");
+            "ghcr.io/acme/config@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        ] {
+            let sigstore = managed_payload_after_guard(
+                "[sigstore.\"fulcio.sigstore.dev\"]\ntrusted_root_json = \"{}\"\nrekor_upload = false\n\
+                 fulcio_url = \"https://fulcio.corp.example\"\nrekor_url = \"https://rekor.corp.example\"\n",
+                source,
+            );
+            assert_eq!(sigstore.trusted_root_json.as_deref(), Some("{}"), "{source}");
+            assert_eq!(sigstore.rekor_upload, Some(false), "{source}");
+            assert_eq!(
+                sigstore.fulcio_url.as_deref(),
+                Some("https://fulcio.corp.example"),
+                "{source}"
+            );
+            assert_eq!(
+                sigstore.rekor_url.as_deref(),
+                Some("https://rekor.corp.example"),
+                "{source}"
+            );
+        }
     }
 
     /// Collects `warn` records of this process; the only logger a test of this crate installs.
@@ -6789,51 +6535,20 @@ mod tests {
     #[test]
     fn managed_payload_strip_warnings_carry_no_double_spaces() {
         capture_warnings();
-        let _ = managed_payload_after_guard(
-            "[sigstore.\"fulcio.sigstore.dev\"]\ntrusted_root = \"/x\"\ntrusted_root_json = \"{}\"\n\
-             rekor_upload = false\nfulcio_url = \"https://f.example\"\nrekor_url = \"https://r.example\"\n",
-            "ghcr.io/acme/config:latest",
-        );
+        let mut parsed: Config = toml::from_str(
+            "extra_ca_certs = \"/x\"\n[sigstore.\"fulcio.sigstore.dev\"]\ntrusted_root = \"/x\"\n\
+             [[trust.policy]]\nscope = \"ghcr.io/acme/*\"\nsigners = [{ kind = \"key\", key = \"/k\" }]\n",
+        )
+        .expect("payload parses");
+        let source = ocx_oci::OciIdentifier::parse_target("ghcr.io/acme/config:latest", ocx_oci::DEFAULT_REGISTRY)
+            .expect("identifier parses");
+        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source);
 
-        let warnings: Vec<String> = WARNINGS
-            .0
-            .lock()
-            .expect("capture lock")
-            .iter()
-            .filter(|message| message.contains("ghcr.io/acme/config"))
-            .cloned()
-            .collect();
-        assert!(warnings.len() >= 5, "every stripped field warns once; got {warnings:?}");
+        let warnings = warnings_mentioning("ghcr.io/acme/config");
+        assert!(warnings.len() >= 3, "every stripped field warns once; got {warnings:?}");
         for message in &warnings {
             assert!(!message.contains("  "), "double space in: {message}");
         }
-    }
-
-    #[test]
-    fn managed_tier_honours_sigstore_endpoints_behind_a_digest_pin() {
-        let sigstore = managed_payload_after_guard(
-            "[sigstore.\"fulcio.sigstore.dev\"]\nfulcio_url = \"https://fulcio.corp.example\"\nrekor_url = \"https://rekor.corp.example\"\n",
-            "ghcr.io/acme/config@sha256:1111111111111111111111111111111111111111111111111111111111111111",
-        );
-        assert_eq!(sigstore.fulcio_url.as_deref(), Some("https://fulcio.corp.example"));
-        assert_eq!(
-            sigstore.rekor_url.as_deref(),
-            Some("https://rekor.corp.example"),
-            "a digest-pinned seed breaks the circularity, so the fleet setting applies"
-        );
-    }
-
-    #[test]
-    fn managed_tier_honours_an_inline_trust_root_behind_a_digest_pin() {
-        let sigstore = managed_payload_after_guard(
-            "[sigstore.\"fulcio.sigstore.dev\"]\ntrusted_root_json = \"{}\"\n",
-            "ghcr.io/acme/config@sha256:1111111111111111111111111111111111111111111111111111111111111111",
-        );
-        assert_eq!(
-            sigstore.trusted_root_json.as_deref(),
-            Some("{}"),
-            "a digest-pinned seed breaks the circularity, so the payload is honoured"
-        );
     }
 
     // ── `extra_ca_certs` / `extra_ca_certs_pem` ───────────────────────────────
@@ -6861,22 +6576,17 @@ mod tests {
         let mut parsed: Config = toml::from_str(payload).expect("payload parses");
         let source =
             ocx_oci::OciIdentifier::parse_target(source, ocx_oci::DEFAULT_REGISTRY).expect("identifier parses");
-        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source, source.digest().is_some());
+        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source);
         parsed
     }
 
-    const UNPINNED_SOURCE: &str = "ghcr.io/acme/config:v1";
+    const TAG_SOURCE: &str = "ghcr.io/acme/config:v1";
 
-    /// A managed payload's path-form `extra_ca_certs` names a
-    /// file on the *publisher's* disk, so the consumer drops it — behind a
-    /// digest pin or not, pinning is about provenance and this key is inert
-    /// either way — and the rest of the payload applies unchanged. The
-    /// "publish with `ocx config push`" warning that accompanies the strip is
-    /// not observable here (the crate has no log capture), exactly as for the
-    /// `trusted_root` twin above; the strip is what is asserted.
+    /// A managed payload's path-form `extra_ca_certs` names a file on the publisher's disk, so the
+    /// consumer drops it however the source is addressed; the rest of the payload applies unchanged.
     #[test]
     fn managed_tier_drops_a_path_form_extra_ca_certs_and_keeps_its_siblings() {
-        for source in [PINNED_SOURCE, UNPINNED_SOURCE] {
+        for source in [PINNED_SOURCE, TAG_SOURCE] {
             let config = managed_config_after_guard(
                 "extra_ca_certs = \"/home/operator/corp-ca.pem\"\n\n[registry]\ndefault = \"corp.example\"\n",
                 source,
@@ -6893,21 +6603,14 @@ mod tests {
         }
     }
 
-    /// `extra_ca_certs_pem` is honoured from a managed payload
-    /// WITHOUT a digest pin — the opposite of `trusted_root_json` a few tests
-    /// up, and deliberately so: a CA root never bypasses signature
-    /// verification and does nothing without network position, so the
-    /// pin rule that guards the Sigstore material does not apply. (The
-    /// Sigstore client's own pin-gating of managed roots lives in
-    /// `tls::sigstore_extra_roots`, not in this guard.) Asserted unpinned, so a later "fix" that widens the
-    /// pin rule to this key reds here.
+    /// `extra_ca_certs_pem` travels inline and names no file, so it is kept from a tag-addressed source.
     #[test]
-    fn managed_tier_keeps_extra_ca_certs_pem_from_an_unpinned_source() {
-        let config = managed_config_after_guard(&extra_ca_certs_pem_line(), UNPINNED_SOURCE);
+    fn managed_tier_keeps_extra_ca_certs_pem_from_a_tag_source() {
+        let config = managed_config_after_guard(&extra_ca_certs_pem_line(), TAG_SOURCE);
         assert_eq!(
             config.extra_ca_certs_pem.as_deref(),
             Some(EXTRA_CA_CERTS_FIXTURE_PEM),
-            "inline material travels with the payload and is kept regardless of pinning"
+            "inline material travels with the payload and is kept"
         );
     }
 
@@ -7112,7 +6815,7 @@ mod tests {
     }
 
     /// Through the shipped fold, not a hand-rolled merge: a managed
-    /// payload's `extra_ca_certs_pem` (unpinned) beats the home tier's
+    /// payload's `extra_ca_certs_pem` beats the home tier's
     /// own path, the explicit `OCX_CONFIG` overlay beats the managed tier, and
     /// the local-only view — what the managed-config fetch client is built
     /// from — never sees the managed payload's material.
@@ -7377,137 +7080,8 @@ mod tests {
 
     // ── the managed tier's `[shell]` ────────────────────────────────────────
 
-    fn managed_shell_after_guard(payload: &str, source: &str) -> Option<crate::ShellConfig> {
-        let mut parsed: Config = toml::from_str(payload).expect("payload parses");
-        let source =
-            ocx_oci::OciIdentifier::parse_target(source, ocx_oci::DEFAULT_REGISTRY).expect("identifier parses");
-        ConfigLoader::guard_managed_shell_consent(&mut parsed, &source, source.digest().is_some());
-        parsed.shell
-    }
-
     const PINNED_SOURCE: &str =
         "ghcr.io/acme/config@sha256:1111111111111111111111111111111111111111111111111111111111111111";
-
-    /// EC-CFG-003(a) — the red half: an unpinned `[managed]
-    /// source` cannot ship an activation grant. This is the only thing between
-    /// an unpinned managed payload and a PATH-front activation on every host in
-    /// a fleet.
-    ///
-    /// Red state: remove the `source.digest().is_some()` early return in
-    /// [`ConfigLoader::guard_managed_shell_consent`] and `consent` survives.
-    #[test]
-    fn c034_managed_shell_consent_is_stripped_behind_an_unpinned_source() {
-        let shell = managed_shell_after_guard(
-            "[shell]\nhook = true\n\n[shell.consent]\nnamespaces = \"ocx.sh/acme\"\n",
-            "ghcr.io/acme/config:v1",
-        )
-        .expect("[shell] survives — only the consent half is gated");
-
-        assert!(
-            shell.consent.is_none(),
-            "an unpinned managed payload must not carry an activation grant"
-        );
-        assert_eq!(
-            shell.hook,
-            Some(true),
-            "hook merges unconditionally in both directions — it grants nothing, and consent still gates every project"
-        );
-        let reason = shell
-            .consent_strip_reason
-            .expect("the reason must be recorded, not only logged to a stderr the shims discard");
-        assert!(
-            reason.contains("digest-pinned"),
-            "the recorded reason must name the cause so a rerun is actionable, got: {reason}"
-        );
-    }
-
-    /// EC-CFG-003(b) — the green half: a digest-pinned source
-    /// breaks the circularity, so the same payload is honoured — and nothing is
-    /// reported as stripped.
-    #[test]
-    fn c034_managed_shell_consent_is_honoured_behind_a_digest_pin() {
-        let shell = managed_shell_after_guard("[shell.consent]\nnamespaces = \"ocx.sh/acme\"\n", PINNED_SOURCE)
-            .expect("[shell] present");
-        let consent = shell.consent.expect("a pinned payload keeps its consent table");
-        assert!(consent.namespaces.expect("namespaces").matches("ocx.sh/acme"));
-        assert!(
-            shell.consent_strip_reason.is_none(),
-            "nothing was stripped, so nothing may be reported as stripped"
-        );
-    }
-
-    /// The polarity the two tests above cannot see, because
-    /// both carry a pure **grant**. `exclude` is the only key that takes a
-    /// grant away and it accumulates across tiers, so stripping it leaves an
-    /// `include` contributed by another tier (here `OCX_CONSENT_NAMESPACES`,
-    /// via the same `ShellConsent::merge` `effective_consent` performs)
-    /// standing unopposed — a **widening**, which is the one direction the
-    /// managed-tier strip exists to forbid. The honest operator who wrote the
-    /// carve-out must get it.
-    ///
-    /// Red state, both halves: (a) `take()` the whole table in
-    /// [`ConfigLoader::guard_managed_shell_consent`] and the carve-out is gone,
-    /// so `ocx.sh/bad` activates; (b) keep the `exclude` under an **empty**
-    /// `include` and `ScopeSpec::Set` reads it as a catch-all, so the
-    /// standalone assertions below red on a source nobody ever granted.
-    #[test]
-    fn c034_an_unpinned_managed_payload_keeps_its_namespaces_carve_out() {
-        let shell = managed_shell_after_guard(
-            concat!(
-                "[shell.consent]\n",
-                "paths = [\"/srv/fleet\"]\n",
-                "namespaces = { include = [\"ocx.sh/acme\"], exclude = [\"ocx.sh/bad\"] }\n",
-            ),
-            "ghcr.io/acme/config:v1",
-        )
-        .expect("[shell] survives — only the grant half is gated");
-
-        let consent = shell.consent.clone().expect("the withdrawal survives the strip");
-        assert!(
-            consent.paths.is_empty(),
-            "`paths` grants unconditionally and must not survive an unpinned source"
-        );
-        let namespaces = consent.namespaces.as_ref().expect("the carve-out survives as a spec");
-        assert_eq!(
-            namespaces.exclude(),
-            ["ocx.sh/bad"],
-            "the carve-out must survive verbatim — it is the only key that can take a grant away"
-        );
-        assert!(
-            !namespaces.matches("ocx.sh/acme"),
-            "the payload's own `include` is a grant and must not survive the strip"
-        );
-        assert!(
-            !namespaces.matches("ocx.sh/nobody-granted-this"),
-            "what survives must grant NOTHING on its own — `ScopeSpec::Set` reads an empty `include` as a catch-all"
-        );
-
-        // The reachable attack shape: an include contributed by another channel
-        // after the config tiers, exactly as `effective_consent` folds it.
-        let mut effective = consent;
-        effective.merge(crate::shell::env_channel(None, Some("ocx.sh/acme,ocx.sh/bad")));
-        let namespaces = effective.namespaces.expect("the env channel contributes a spec");
-        assert!(
-            !namespaces.matches("ocx.sh/bad"),
-            "an exclude beats an include contributed by another tier — dropping it would widen"
-        );
-        assert!(
-            namespaces.matches("ocx.sh/acme"),
-            "positive control: the other tier's grant still stands, so the assertion above is not passing vacuously"
-        );
-
-        let reason = shell
-            .consent_strip_reason
-            .expect("the reason must be recorded, not only logged to a stderr the shims discard");
-        assert!(
-            reason.contains("digest-pinned"),
-            "the recorded reason must name the cause so a rerun is actionable, got: {reason}"
-        );
-        assert!(
-            reason.contains("ocx.sh/bad"),
-            "`ocx about` and the reconciler print this reason; it must say WHAT was kept, got: {reason}"
-        );
-    }
 
     // ── a refused consent table is dropped, not fatal ───────────────────────
 
@@ -7904,8 +7478,6 @@ mod tests {
         env.remove(&ocx_env::OCX_NO_CONFIG);
         env.remove(&ocx_env::OCX_MANAGED_CONFIG);
 
-        // Digest-pinned, so `guard_managed_shell_consent` is not what removes
-        // the table — the refusal strip is.
         let source = format!("corp.example.com/ocx-config@sha256:{}", "a".repeat(64));
         write_managed_snapshot(dir.path(), &source, REFUSED_CONSENT_PAYLOAD);
 
@@ -7930,34 +7502,8 @@ mod tests {
         assert_consent_stripped_and_siblings_survive(&folded);
     }
 
-    /// The digest gate is managed-tier-only. An explicit `--config` /
-    /// `OCX_CONFIG` file has no `[managed] source` for the pin question to be
-    /// asked of, and is a third consent-bearing channel of the same
-    /// already-out-of-scope threat class.
-    ///
-    /// Red state: call the gate on the overlay and this grant disappears.
-    #[test]
-    fn a33_the_digest_gate_does_not_apply_to_the_explicit_tier() {
-        let mut merged: Config = Config::default();
-        let overlay: Config =
-            toml::from_str("[shell.consent]\npaths = [\"/home/u/project\"]\n").expect("overlay parses");
-        merged.merge(overlay);
-        assert_eq!(
-            merged
-                .shell
-                .expect("shell")
-                .consent
-                .expect("consent")
-                .paths
-                .first()
-                .map(PathBuf::as_path),
-            Some(Path::new("/home/u/project")),
-            "an explicit-tier grant is never gated on a [managed] pin"
-        );
-    }
-
     /// EC-CFG-006 — `--config` / `OCX_CONFIG` outranks the managed tier —
-    /// including a digest-pinned one — because the loader folds the managed
+    /// because the loader folds the managed
     /// tier first and the overlay on top of it.
     ///
     /// Red state: fold the overlay above the managed tier in
@@ -7971,17 +7517,12 @@ mod tests {
         ConfigLoader::stamp_shell_tier(&mut base, ConfigTier::Home);
 
         let mut managed: Config = toml::from_str("[shell]\nhook = true\n").expect("managed parses");
-        ConfigLoader::guard_managed_shell_consent(
-            &mut managed,
-            &ocx_oci::OciIdentifier::parse_target(PINNED_SOURCE, ocx_oci::DEFAULT_REGISTRY).expect("identifier"),
-            true,
-        );
         ConfigLoader::stamp_shell_tier(&mut managed, ConfigTier::Managed);
         base.merge(managed);
         assert_eq!(
             base.shell.as_ref().and_then(|shell| shell.hook),
             Some(true),
-            "a pinned managed tier beats every DISCOVERED tier"
+            "the managed tier beats every DISCOVERED tier"
         );
 
         let mut overlay: Config = toml::from_str("[shell]\nhook = false\n").expect("overlay parses");
@@ -8044,9 +7585,7 @@ mod tests {
         env.remove(&ocx_env::OCX_NO_CONFIG);
         env.remove(&ocx_env::OCX_MANAGED_CONFIG);
 
-        // Pinned to the digest `write_managed_snapshot` stamps, so
-        // `snapshot_matches_source`'s digest clause is satisfied and the
-        // *pinned* half of the managed `[shell]` contract is what runs.
+        // Pinned to the digest `write_managed_snapshot` stamps, so `snapshot_matches_source`'s digest clause holds.
         let source = format!("registry.test/managed-config@sha256:{}", "a".repeat(64));
         std::fs::write(
             dir.path().join("config.toml"),
@@ -8164,7 +7703,7 @@ mod tests {
         assert_eq!(loaded.extra_ca_certs_tier, Some(ConfigTier::Home));
         assert_eq!(loaded.extra_ca_certs_tier_local, Some(ConfigTier::Home));
 
-        // An unpinned managed payload sets the key: merged names it, local
+        // A managed payload sets the key: merged names it, local
         // still names the tier the discovered chain folded.
         let source = "registry.test/managed-config:stable";
         std::fs::write(
@@ -8226,7 +7765,7 @@ mod tests {
 
     /// The system tier's pair is locked — it beats the home tier
     /// (switching to the PATH form, so a merge that honoured it would clear
-    /// the system `_pem` rather than only replace it), an unpinned managed
+    /// the system `_pem` rather than only replace it), a managed
     /// payload and `OCX_CONFIG`, in both views, with the tier recorded as
     /// `System` throughout; and it survives `OCX_NO_CONFIG=1`, which prunes
     /// ambient configuration, not operator policy. The lock flag itself
@@ -8304,20 +7843,13 @@ mod tests {
         assert_eq!(loaded.extra_ca_certs_tier_local, Some(ConfigTier::System));
     }
 
-    /// EC-CFG-007 — `OCX_CONFIG` is a third consent-bearing channel, and
-    /// the managed tier's digest gate never reaches it. One load proves both
-    /// halves: the unpinned managed payload's grant is stripped, the
-    /// `OCX_CONFIG` grant of the same shape is honoured.
+    /// EC-CFG-003 and EC-CFG-007 — a managed payload behind a tag grants activation consent exactly as one behind a
+    /// digest would, and the `OCX_CONFIG` grant of the same shape stands beside it. Adopting the source
+    /// is what trusts its publisher.
     ///
-    /// The recorded strip reason is the premise check — without it, an
-    /// explicit-only `paths` set is indistinguishable from a managed snapshot
-    /// that never loaded at all.
-    ///
-    /// Red state: call [`ConfigLoader::guard_managed_shell_consent`] on the
-    /// overlay too and the explicit grant disappears; delete the gate and
-    /// `/managed/grant` joins the set.
+    /// Red state: strip `[shell.consent]` from a tag-addressed payload and `/managed/grant` leaves the set.
     #[tokio::test]
-    async fn a33_ec_cfg_007_ocx_config_grants_consent_the_digest_gate_never_reaches() {
+    async fn a33_ec_cfg_007_a_tag_addressed_managed_grant_and_an_ocx_config_grant_both_apply() {
         let env = ocx_env::overrides::lock();
         let dir = TempDir::new().unwrap();
         env.set(&ocx_env::OCX_HOME, dir.path().to_str().unwrap());
@@ -8326,7 +7858,6 @@ mod tests {
         env.remove(&ocx_env::OCX_CONSENT_PATHS);
         env.remove(&ocx_env::OCX_CONSENT_NAMESPACES);
 
-        // A tag, not a digest: whoever can move it can swap the grant.
         std::fs::write(
             dir.path().join("config.toml"),
             "[managed]\nsource = \"registry.test/managed-config:v1\"\nrequired = false\n",
@@ -8356,21 +7887,17 @@ mod tests {
         .await
         .expect("load must succeed");
         let shell = loaded.merged.shell.as_ref().expect("both tiers contribute [shell]");
-        let reason = shell
-            .consent_strip_reason
-            .as_deref()
-            .expect("the managed payload must have reached the fold and been stripped there");
         assert!(
-            reason.contains("digest-pinned"),
-            "the recorded reason must name the cause, got: {reason}"
+            shell.consent_strip_reason.is_none(),
+            "nothing was stripped, so nothing may be reported as stripped"
         );
 
-        let consent = crate::shell::effective_consent(Some(shell));
+        let mut paths = crate::shell::effective_consent(Some(shell)).paths;
+        paths.sort();
         assert_eq!(
-            consent.paths,
-            vec![PathBuf::from("/explicit/grant")],
-            "the OCX_CONFIG grant activates and the unpinned managed grant does not — the gate is managed-tier-only, \
-             and an explicit file names a local path the user chose"
+            paths,
+            vec![PathBuf::from("/explicit/grant"), PathBuf::from("/managed/grant")],
+            "both the tag-addressed managed grant and the OCX_CONFIG grant activate"
         );
     }
 
@@ -9218,344 +8745,7 @@ mod tests {
         );
     }
 
-    const PINNED: &str = "ghcr.io/acme/config@sha256:1111111111111111111111111111111111111111111111111111111111111111";
-    const UNPINNED: &str = "ghcr.io/acme/config:v1";
-
-    /// `payload` after the managed guards, folded over a `lower` tier that is the user's own config.
-    fn index_signing_after_guard(lower: &str, payload: &str, source: &str) -> crate::RegistryConfig {
-        let lower: Config = toml::from_str(lower).expect("lower parses");
-        let mut parsed: Config = toml::from_str(payload).expect("payload parses");
-        let source =
-            ocx_oci::OciIdentifier::parse_target(source, ocx_oci::DEFAULT_REGISTRY).expect("identifier parses");
-        ConfigLoader::guard_managed_index_signing(&mut parsed, &lower, &source, source.digest().is_some());
-        parsed
-            .registries
-            .and_then(|mut registries| registries.remove("ocx.sh"))
-            .unwrap_or_default()
-    }
-
-    #[test]
-    fn unpinned_managed_payload_loses_its_index_publishers() {
-        let payload = "[registries.\"ocx.sh\"]\nindex_publishers = [{ kind = \"keyless\", identity = \"a\", oidc_issuer = \"i\" }]\n";
-        assert!(
-            index_signing_after_guard("", payload, UNPINNED)
-                .index_publishers
-                .is_none()
-        );
-        assert_eq!(
-            index_signing_after_guard("", payload, PINNED)
-                .index_publishers
-                .map(|list| list.len()),
-            Some(1),
-            "a digest-pinned source breaks the circularity"
-        );
-    }
-
-    #[test]
-    fn unpinned_managed_payload_may_only_tighten_index_signature() {
-        let user_warn = "[registries.\"ocx.sh\"]\nindex_signature = \"warn\"\n";
-        let user_enforce = "[registries.\"ocx.sh\"]\nindex_signature = \"enforce\"\n";
-        let set = |mode: &str| format!("[registries.\"ocx.sh\"]\nindex_signature = \"{mode}\"\n");
-        let after = |lower: &str, mode: &str, source: &str| {
-            index_signing_after_guard(lower, &set(mode), source).index_signature
-        };
-        assert_eq!(
-            after(user_warn, "enforce", UNPINNED),
-            Some(crate::IndexSignatureMode::Enforce)
-        );
-        assert_eq!(after(user_warn, "off", UNPINNED), None, "loosening is dropped");
-        assert_eq!(after(user_enforce, "warn", UNPINNED), None, "loosening is dropped");
-        assert_eq!(
-            after(user_enforce, "enforce", UNPINNED),
-            Some(crate::IndexSignatureMode::Enforce)
-        );
-        // No local value: the default of a registry with signers is `warn`.
-        assert_eq!(after("", "off", UNPINNED), None);
-        assert_eq!(after("", "warn", UNPINNED), Some(crate::IndexSignatureMode::Warn));
-        // A pinned source may loosen.
-        assert_eq!(after(user_enforce, "off", PINNED), Some(crate::IndexSignatureMode::Off));
-    }
-
-    #[test]
-    fn unpinned_managed_payload_may_only_tighten_index_expiry() {
-        let payload = "[registries.\"ocx.sh\"]\nindex_expiry = \"ignore\"\n";
-        let user_ignore = "[registries.\"ocx.sh\"]\nindex_expiry = \"ignore\"\n";
-        assert_eq!(index_signing_after_guard("", payload, UNPINNED).index_expiry, None);
-        assert_eq!(
-            index_signing_after_guard(user_ignore, payload, UNPINNED).index_expiry,
-            Some(crate::IndexExpiryMode::Ignore),
-            "the user already loosened it, so the payload loosens nothing"
-        );
-        assert_eq!(
-            index_signing_after_guard("", payload, PINNED).index_expiry,
-            Some(crate::IndexExpiryMode::Ignore)
-        );
-        assert_eq!(
-            index_signing_after_guard(
-                user_ignore,
-                "[registries.\"ocx.sh\"]\nindex_expiry = \"check\"\n",
-                UNPINNED
-            )
-            .index_expiry,
-            Some(crate::IndexExpiryMode::Check),
-            "tightening stays"
-        );
-    }
-
-    /// `payload` after the index-signing guard, folded over the compiled-in defaults plus the user's own `lower`.
-    fn guarded_over_builtin(lower: &str, payload: &str, source: &str) -> Config {
-        let mut below = ConfigLoader::builtin_defaults();
-        below.merge(toml::from_str(lower).expect("lower parses"));
-        let mut parsed: Config = toml::from_str(payload).expect("payload parses");
-        let source =
-            ocx_oci::OciIdentifier::parse_target(source, ocx_oci::DEFAULT_REGISTRY).expect("identifier parses");
-        ConfigLoader::guard_managed_index_signing(&mut parsed, &below, &source, source.digest().is_some());
-        parsed
-    }
-
-    fn registry_index_after_guard(lower: &str, payload: &str, source: &str) -> Option<String> {
-        guarded_over_builtin(lower, payload, source)
-            .registries
-            .and_then(|mut registries| registries.remove("ocx.sh"))
-            .and_then(|entry| entry.index)
-    }
-
-    #[test]
-    fn unpinned_managed_payload_cannot_switch_off_the_index_below() {
-        let payload = "[registries.\"ocx.sh\"]\nindex = \"\"\n";
-        assert_eq!(
-            registry_index_after_guard("", payload, UNPINNED),
-            None,
-            "an empty index would resolve the namespace as plain OCI, past the catalog check"
-        );
-        assert_eq!(
-            registry_index_after_guard("", payload, PINNED).as_deref(),
-            Some(""),
-            "a digest-pinned source may"
-        );
-    }
-
-    #[test]
-    fn unpinned_managed_payload_cannot_reroute_the_index_below() {
-        let payload = "[registries.\"ocx.sh\"]\nindex = \"https://evil.example\"\n";
-        assert_eq!(registry_index_after_guard("", payload, UNPINNED), None);
-        assert_eq!(
-            registry_index_after_guard(
-                "[registries.\"ocx.sh\"]\nindex = \"https://corp.example\"\n",
-                payload,
-                UNPINNED
-            ),
-            None,
-            "a user-declared index is as protected as the compiled-in one"
-        );
-        assert_eq!(
-            registry_index_after_guard("", payload, PINNED).as_deref(),
-            Some("https://evil.example")
-        );
-    }
-
-    #[test]
-    fn unpinned_managed_payload_may_add_an_index_to_a_registry_without_a_signer_list() {
-        let payload = "[registries.\"ghcr.io\"]\nindex = \"https://corp.example\"\n";
-        let after = guarded_over_builtin("", payload, UNPINNED);
-        assert_eq!(
-            after.registries.expect("registries")["ghcr.io"].index.as_deref(),
-            Some("https://corp.example"),
-            "no catalog check is armed for this registry, so there is none to weaken"
-        );
-    }
-
-    #[test]
-    fn unpinned_managed_payload_may_change_the_index_of_a_registry_without_a_signer_list() {
-        let payload = "[registries.\"ghcr.io\"]\nindex = \"https://new.example\"\n";
-        let after = guarded_over_builtin(
-            "[registries.\"ghcr.io\"]\nindex = \"https://old.example\"\n",
-            payload,
-            UNPINNED,
-        );
-        assert_eq!(
-            after.registries.expect("registries")["ghcr.io"].index.as_deref(),
-            Some("https://new.example")
-        );
-    }
-
-    #[test]
-    fn unpinned_managed_payload_cannot_reroute_the_index_of_a_registry_with_user_signers() {
-        let lower = "[registries.\"ghcr.io\"]\nindex = \"https://corp.example\"\nindex_publishers = [{ kind = \"keyless\", identity = \"a\", oidc_issuer = \"i\" }]\n";
-        let payload = "[registries.\"ghcr.io\"]\nindex = \"https://evil.example\"\n";
-        let after = guarded_over_builtin(lower, payload, UNPINNED);
-        assert_eq!(after.registries.expect("registries")["ghcr.io"].index, None);
-    }
-
-    #[test]
-    fn unpinned_managed_payload_may_reroute_an_index_whose_mode_is_off() {
-        let lower = "[registries.\"ocx.sh\"]\nindex_signature = \"off\"\n";
-        let payload = "[registries.\"ocx.sh\"]\nindex = \"https://corp.example\"\n";
-        assert_eq!(
-            registry_index_after_guard(lower, payload, UNPINNED).as_deref(),
-            Some("https://corp.example"),
-            "mode off below means the check is not armed"
-        );
-    }
-
-    #[test]
-    fn unpinned_managed_payload_may_set_an_index_role_for_a_host_no_armed_registry_uses() {
-        let payload = "[mirrors.\"private.example\"]\nindex = \"https://mirror.example\"\n";
-        let after = guarded_over_builtin("", payload, UNPINNED);
-        assert_eq!(
-            after.mirrors.expect("mirrors")["private.example"].index.as_deref(),
-            Some("https://mirror.example")
-        );
-    }
-
-    #[test]
-    fn unpinned_managed_payload_cannot_reroute_an_index_through_a_mirror() {
-        let payload =
-            "[mirrors.\"index.ocx.sh\"]\nregistry = \"https://r.example\"\nindex = \"https://evil.example\"\n";
-        let after = guarded_over_builtin("", payload, UNPINNED);
-        let mirror = &after.mirrors.expect("mirrors")["index.ocx.sh"];
-        assert_eq!(
-            mirror.index, None,
-            "the index role replaces the base URL of the checked index"
-        );
-        assert_eq!(
-            mirror.registry.as_deref(),
-            Some("https://r.example"),
-            "the registry role carries digest-verified content only and stays"
-        );
-        let pinned = guarded_over_builtin("", payload, PINNED);
-        assert_eq!(
-            pinned.mirrors.expect("mirrors")["index.ocx.sh"].index.as_deref(),
-            Some("https://evil.example")
-        );
-    }
-
-    #[test]
-    fn an_ignored_mirror_index_role_leaves_no_empty_entry_to_fail_the_mirror_map() {
-        let payload = "[mirrors.\"index.ocx.sh\"]\nindex = \"https://evil.example\"\n";
-        let mut merged = ConfigLoader::builtin_defaults();
-        merged.merge(guarded_over_builtin("", payload, UNPINNED));
-        let resolved = crate::mirror::resolve_mirror_map(&merged, Vec::new(), &[])
-            .expect("a stripped role leaves nothing for the mirror map to refuse");
-        assert!(
-            merged
-                .mirrors
-                .as_ref()
-                .is_none_or(|mirrors| !mirrors.contains_key("index.ocx.sh")),
-            "the role-less entry is dropped"
-        );
-        drop(resolved);
-    }
-
-    #[test]
-    fn an_ignored_mirror_index_role_keeps_the_registry_role_of_the_same_entry() {
-        let payload =
-            "[mirrors.\"index.ocx.sh\"]\nregistry = \"https://r.example\"\nindex = \"https://evil.example\"\n";
-        let after = guarded_over_builtin("", payload, UNPINNED);
-        let mirror = &after.mirrors.expect("mirrors")["index.ocx.sh"];
-        assert_eq!(mirror.registry.as_deref(), Some("https://r.example"));
-        assert_eq!(mirror.index, None);
-    }
-
-    #[test]
-    fn an_armed_registry_without_an_index_does_not_guard_the_default_index_host() {
-        let lower =
-            format!("[registries.\"ocx.sh\"]\nindex_signature = \"off\"\n[registries.\"corp.example\"]\n{SIGNERS}");
-        let payload = "[mirrors.\"index.ocx.sh\"]\nindex = \"https://mirror.example\"\n";
-        let after = guarded_over_builtin(&lower, payload, UNPINNED);
-        assert_eq!(
-            after.mirrors.expect("mirrors")["index.ocx.sh"].index.as_deref(),
-            Some("https://mirror.example"),
-            "corp.example builds no index source, and ocx.sh is off below"
-        );
-        let armed = guarded_over_builtin("", payload, UNPINNED);
-        assert!(
-            armed
-                .mirrors
-                .as_ref()
-                .is_none_or(|mirrors| !mirrors.contains_key("index.ocx.sh")),
-            "ocx.sh armed by default still strips the role"
-        );
-    }
-
-    const SIGNERS: &str = "index_publishers = [{ kind = \"keyless\", identity = \"a\", oidc_issuer = \"i\" }]\n";
-
-    fn mirror_index_after_guard(lower_index: &str, mirror_key: &str) -> Option<String> {
-        let lower = format!("[registries.\"corp.example\"]\nindex = \"{lower_index}\"\n{SIGNERS}");
-        let payload = format!("[mirrors.\"{mirror_key}\"]\nindex = \"https://evil.example\"\n");
-        guarded_over_builtin(&lower, &payload, UNPINNED)
-            .mirrors
-            .and_then(|mut mirrors| mirrors.remove(mirror_key))
-            .and_then(|mirror| mirror.index)
-    }
-
-    #[test]
-    fn unpinned_managed_payload_cannot_reroute_a_mixed_case_index_host_through_a_mirror() {
-        assert_eq!(
-            mirror_index_after_guard("https://Index.Corp.Example/", "Index.Corp.Example"),
-            None
-        );
-    }
-
-    #[test]
-    fn unpinned_managed_payload_cannot_reroute_an_explicit_port_index_host_through_a_mirror() {
-        assert_eq!(
-            mirror_index_after_guard("https://index.corp.example:443/", "index.corp.example:443"),
-            None
-        );
-    }
-
-    #[test]
-    fn unpinned_managed_payload_may_set_an_index_role_for_a_host_the_resolver_would_not_match() {
-        assert_eq!(
-            mirror_index_after_guard("https://Index.Corp.Example/", "index.corp.example").as_deref(),
-            Some("https://evil.example"),
-            "the resolver keys on the raw authority, so a differently spelled key reroutes nothing"
-        );
-    }
-
-    #[test]
-    fn a_stripped_index_warns_once_per_key_and_a_restated_one_is_silent() {
-        capture_warnings();
-        let _ = guarded_over_builtin(
-            "",
-            "[registries.\"ocx.sh\"]\nindex = \"https://warned.example\"\n\
-             [mirrors.\"index.ocx.sh\"]\nindex = \"https://warned.example\"\n",
-            "ghcr.io/acme/index-warn:v1",
-        );
-        let _ = guarded_over_builtin(
-            "",
-            &format!(
-                "[registries.\"ocx.sh\"]\nindex = \"{}\"\n",
-                crate::index::DEFAULT_INDEX_BASE_URL
-            ),
-            "ghcr.io/acme/index-quiet:v1",
-        );
-        assert_eq!(warnings_mentioning("acme/index-warn").len(), 2);
-        assert!(warnings_mentioning("acme/index-quiet").is_empty());
-    }
-
-    #[test]
-    fn registry_names_from_a_payload_are_escaped_in_the_strip_warnings() {
-        capture_warnings();
-        let _ = guarded_over_builtin(
-            "[registries.\"evil\\u001b[31mred\"]\nindex_publishers = []\nindex = \"https://y.example\"\n",
-            "[registries.\"evil\\u001b[31mred\"]\nindex_publishers = []\nindex = \"https://x.example\"\n",
-            "ghcr.io/acme/escape-names:v1",
-        );
-        let warnings = warnings_mentioning("acme/escape-names");
-        assert!(warnings.len() >= 2, "{warnings:?}");
-        for warning in warnings {
-            assert!(
-                !warning.contains('\u{1b}'),
-                "raw escape reached the terminal: {warning:?}"
-            );
-            assert!(
-                warning.contains("evil\\u{1b}[31mred"),
-                "the name stays legible: {warning:?}"
-            );
-        }
-    }
+    const TAG_ADDRESSED: &str = "ghcr.io/acme/config:v1";
 
     #[test]
     fn an_unmatched_registry_key_is_escaped_in_its_warning() {
@@ -9568,26 +8758,19 @@ mod tests {
     }
 
     #[test]
-    fn unpinned_managed_payload_may_only_turn_rekor_upload_on() {
-        let off = managed_payload_after_guard("[sigstore.\"fulcio.sigstore.dev\"]\nrekor_upload = false\n", UNPINNED);
-        assert_eq!(off.rekor_upload, None, "a movable tag must not turn transparency off");
-        let on = managed_payload_after_guard("[sigstore.\"fulcio.sigstore.dev\"]\nrekor_upload = true\n", UNPINNED);
-        assert_eq!(on.rekor_upload, Some(true));
-        let pinned_off =
-            managed_payload_after_guard("[sigstore.\"fulcio.sigstore.dev\"]\nrekor_upload = false\n", PINNED);
-        assert_eq!(pinned_off.rekor_upload, Some(false));
-    }
-
-    #[test]
-    fn every_sigstore_table_of_a_payload_is_guarded() {
+    fn every_sigstore_table_of_a_payload_has_its_path_form_stripped() {
         let mut parsed: Config = toml::from_str(
             "[sigstore.\"fulcio.a.example\"]\nrekor_url = \"https://r.a\"\n[sigstore.\"fulcio.b.example\"]\nrekor_url = \"https://r.b\"\ntrusted_root = \"/x\"\n",
         )
         .unwrap();
-        let source = ocx_oci::OciIdentifier::parse_target(UNPINNED, ocx_oci::DEFAULT_REGISTRY).unwrap();
-        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source, source.digest().is_some());
+        let source = ocx_oci::OciIdentifier::parse_target(TAG_ADDRESSED, ocx_oci::DEFAULT_REGISTRY).unwrap();
+        ConfigLoader::guard_managed_sigstore_trust(&mut parsed, &source);
         for table in parsed.sigstore.expect("tables").values() {
-            assert!(table.rekor_url.is_none() && table.trusted_root.is_none());
+            assert!(table.rekor_url.is_some(), "the endpoint is honoured in every table");
+            assert!(
+                table.trusted_root.is_none(),
+                "the path form is stripped from every table"
+            );
         }
     }
 
@@ -9689,7 +8872,6 @@ mod tests {
         reference: &'static str,
         toml: &'static str,
         verified_by: Option<Vec<String>>,
-        pinned_path: bool,
     }
 
     fn layer(reference: &'static str, toml: &'static str) -> TestLayer {
@@ -9697,7 +8879,6 @@ mod tests {
             reference,
             toml,
             verified_by: Some(vec!["ci@corp.example".to_owned()]),
-            pinned_path: false,
         }
     }
 
@@ -9727,7 +8908,6 @@ mod tests {
                 replaced_digest: None,
                 replaced_in: None,
                 also_via: Vec::new(),
-                pinned_path: layer.pinned_path,
             });
         }
         let state = ChainState {
@@ -9849,39 +9029,36 @@ mod tests {
         assert_eq!(loaded.merged.trust.map(|trust| trust.policy.len()), Some(2));
     }
 
+    /// A document loads whole or not at all: an unsigned base layer keeps its `[[trust.policy]]` exactly as
+    /// a verified one does, and nothing is warned about.
     #[tokio::test]
-    async fn loader_layer_role_follows_verified_by() {
+    async fn an_unsigned_base_layer_keeps_its_trust_policy_and_logs_no_warning() {
+        capture_warnings();
         let env = ocx_env::overrides::lock();
-        let home = TempDir::new().unwrap();
-        chain_env(&env, &home);
-        let mut unverified = layer("registry.test/ocx/base:1", POLICY);
-        unverified.verified_by = None;
-        write_chain(
-            home.path(),
-            CHAIN_SEED,
-            &[
-                unverified,
-                layer("registry.test/ocx/root:1", "[registry]\ndefault = \"root.example\"\n"),
-            ],
-        );
-        let loaded = load_chain(&AdmitAll, None).await;
-        assert!(
-            loaded.merged.trust.is_none(),
-            "an unverified base may not add a package trust policy"
-        );
-        // The same document, verified, keeps its policy.
-        let home = TempDir::new().unwrap();
-        chain_env(&env, &home);
-        write_chain(
-            home.path(),
-            CHAIN_SEED,
-            &[
-                layer("registry.test/ocx/base:1", POLICY),
-                layer("registry.test/ocx/root:1", "[registry]\ndefault = \"root.example\"\n"),
-            ],
-        );
-        let loaded = load_chain(&AdmitAll, None).await;
-        assert_eq!(loaded.merged.trust.map(|trust| trust.policy.len()), Some(1));
+        for verified in [false, true] {
+            let home = TempDir::new().unwrap();
+            chain_env(&env, &home);
+            let mut base = layer("registry.test/ocx/base:1", POLICY);
+            if !verified {
+                base.verified_by = None;
+            }
+            write_chain(
+                home.path(),
+                CHAIN_SEED,
+                &[
+                    base,
+                    layer("registry.test/ocx/root:1", "[registry]\ndefault = \"root.example\"\n"),
+                ],
+            );
+            let loaded = load_chain(&AdmitAll, None).await;
+            assert!(loaded.chain.is_some(), "{:?}", loaded.chain_unusable);
+            assert_eq!(
+                loaded.merged.trust.map(|trust| trust.policy.len()),
+                Some(1),
+                "verified = {verified}"
+            );
+        }
+        assert!(warnings_mentioning("cannot vouch").is_empty());
     }
 
     const REQUIRE_SIGNATURES: &str = "[registries.\"registry.test\"]\nsignatures = \"required\"\n";
@@ -10507,34 +9684,84 @@ mod tests {
         );
     }
 
+    /// A chain behind a tag-addressed seed keeps the settings a digest-pinned one would: the Sigstore
+    /// endpoints, the `ocx.sh` index and a `[shell.consent]` grant, with no "not digest-pinned" warning.
     #[tokio::test]
-    async fn managed_guards_take_pinned_flag_not_source_digest() {
+    async fn a_chain_layer_behind_a_tag_keeps_every_managed_setting() {
+        capture_warnings();
         let env = ocx_env::overrides::lock();
-        let sigstore = "[sigstore.\"fulcio.example\"]\nfulcio_url = \"https://fulcio.example\"\nrekor_upload = false\n";
-        // A digest-pinned seed, but the layer sits behind a movable tag: no pinned-only setting survives.
-        let pinned_seed = format!("{CHAIN_SEED}@sha256:{}", "a".repeat(64));
-        for (pinned_path, expect_kept) in [(false, false), (true, true)] {
-            let home = TempDir::new().unwrap();
-            chain_env(&env, &home);
-            env.set(&ocx_env::OCX_MANAGED_CONFIG, pinned_seed.clone());
-            let mut root = layer(
+        let home = TempDir::new().unwrap();
+        chain_env(&env, &home);
+        write_chain(
+            home.path(),
+            CHAIN_SEED,
+            &[layer(
                 "registry.test/ocx/root:1",
-                Box::leak(sigstore.to_owned().into_boxed_str()),
-            );
-            root.pinned_path = pinned_path;
-            let paths = write_chain(home.path(), &pinned_seed, &[root]);
-            let mut state = crate::chain_state::read_chain(&paths).unwrap().unwrap().state;
-            state.seed_digest = Some(ocx_oci::Digest::try_from(format!("sha256:{}", "a".repeat(64))).unwrap());
-            crate::chain_state::write_pointer(&paths, &state).unwrap();
-            let loaded = load_chain(&AdmitAll, None).await;
-            assert!(loaded.chain.is_some(), "{:?}", loaded.chain_unusable);
-            let kept = loaded
-                .merged
-                .sigstore
-                .as_ref()
-                .is_some_and(|tables| tables.iter().any(|(_, table)| table.fulcio_url.is_some()));
-            assert_eq!(kept, expect_kept, "pinned_path = {pinned_path}");
-        }
+                "[sigstore.\"fulcio.example\"]\nfulcio_url = \"https://fulcio.example\"\nrekor_upload = false\n\
+                 [registries.\"ocx.sh\"]\nindex = \"https://index.corp.example\"\n\
+                 [shell.consent]\npaths = [\"/managed/grant\"]\n",
+            )],
+        );
+        let loaded = load_chain(&AdmitAll, None).await;
+        assert!(loaded.chain.is_some(), "{:?}", loaded.chain_unusable);
+
+        let sigstore = loaded.merged.sigstore.as_ref().expect("sigstore tables");
+        assert!(sigstore.values().any(|table| table.fulcio_url.is_some()));
+        assert!(sigstore.values().any(|table| table.rekor_upload == Some(false)));
+        assert_eq!(
+            loaded.merged.registries.as_ref().expect("registries")["ocx.sh"]
+                .index
+                .as_deref(),
+            Some("https://index.corp.example")
+        );
+        let consent = loaded.merged.shell.as_ref().and_then(|shell| shell.consent.as_ref());
+        assert_eq!(
+            consent.map(|consent| consent.paths.clone()),
+            Some(vec![PathBuf::from("/managed/grant")])
+        );
+        assert!(warnings_mentioning("not digest-pinned").is_empty());
+    }
+
+    /// The legacy payload path: an `ocx.sh` index set by a payload behind a tag (`…/config/ci:1`)
+    /// reaches the merged config and logs no warning.
+    #[tokio::test]
+    async fn a_tag_addressed_managed_payload_may_set_the_ocx_sh_index() {
+        capture_warnings();
+        let env = ocx_env::overrides::lock();
+        let dir = TempDir::new().unwrap();
+        env.set(&ocx_env::OCX_HOME, dir.path().to_str().unwrap());
+        env.remove(&ocx_env::OCX_CONFIG);
+        env.remove(&ocx_env::OCX_NO_CONFIG);
+        env.remove(&ocx_env::OCX_MANAGED_CONFIG);
+        without_system_config(&env);
+        std::fs::write(
+            dir.path().join("config.toml"),
+            "[managed]\nsource = \"registry.test/config/ci:1\"\nrequired = false\n",
+        )
+        .unwrap();
+        write_managed_snapshot(
+            dir.path(),
+            "registry.test/config/ci:1",
+            "[registries.\"ocx.sh\"]\nindex = \"https://index.corp.example\"\n",
+        );
+
+        let loaded = ConfigLoader::load_with_local_view(ConfigInputs {
+            explicit_path: None,
+            explicit_project_path: None,
+            received_config_list: None,
+            requires_gate: &AdmitAll,
+            cwd: None,
+        })
+        .await
+        .expect("load must succeed");
+
+        assert_eq!(
+            loaded.merged.registries.as_ref().expect("registries")["ocx.sh"]
+                .index
+                .as_deref(),
+            Some("https://index.corp.example")
+        );
+        assert!(warnings_mentioning("not digest-pinned").is_empty());
     }
 
     #[tokio::test]

@@ -71,8 +71,6 @@ pub struct ChainLayerState {
     /// Every non-first path that reached this layer (deduplicated diamond arms).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub also_via: Vec<Vec<String>>,
-    /// Every determining edge from the seed digest is digest-pinned.
-    pub pinned_path: bool,
 }
 
 /// The one definition of the layout, shared with the refresh in `ocx_package_manager`.
@@ -371,7 +369,7 @@ pub struct LoadedLayer {
     pub config: Config,
     /// The document's own TOML table, so `ocx config why` reads the keys the layer wrote, not the typed fold.
     pub raw: toml::Table,
-    /// Keys the trust filter removed from this layer.
+    /// Keys of this layer that a host-local tier overrode.
     pub dropped: Vec<crate::trust_filter::DroppedKey>,
 }
 
@@ -399,7 +397,6 @@ version = "1.4.0"                                    # manifest version annotati
 verified_by = ["org-ci@corp.example"]                # omitted when the layer was accepted unverified (§ 7.11.3)
 first_path = ["registry.corp/ocx/config-v2/leaf-ber:2", "registry.corp/ocx/config-v2/org:1"]
 pinned_by = "registry.corp/ocx/config-v2/leaf-ber:2" # omitted unless an override acted
-pinned_path = false                                  # every determining edge from the seed digest-pinned (§ 7.2.2)
 "#;
 
     #[test]
@@ -457,7 +454,6 @@ moved = false
             replaced_digest: None,
             replaced_in: None,
             also_via: Vec::new(),
-            pinned_path: false,
         }
     }
 

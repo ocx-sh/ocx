@@ -1812,7 +1812,7 @@
           "items": {
             "$ref": "#/$defs/DroppedPolicyOut"
           },
-          "description": "Trust policies attenuation dropped from unverified layers."
+          "description": "Keys a chain document set that a host-local setting overrode."
         }
       },
       "required": [
@@ -2008,18 +2008,18 @@
       "properties": {
         "scope": {
           "type": "string",
-          "description": "The dropped config key, e.g. `trust.policy`."
+          "description": "The overridden config key, e.g. `registries.<name>.signatures`."
         },
         "from": {
           "type": "string",
-          "description": "The layer reference that declared the policy."
+          "description": "The layer reference that set the key."
         }
       },
       "required": [
         "scope",
         "from"
       ],
-      "description": "A trust policy a chain document declared and attenuation dropped."
+      "description": "A key a chain document set that a host-local setting overrode."
     },
     "DependencyTree": {
       "type": "object",
@@ -9940,7 +9940,7 @@
           "items": {
             "$ref": "#/$defs/DroppedPolicyOut"
           },
-          "description": "Trust policies attenuation dropped from unverified layers."
+          "description": "Keys a chain document set that a host-local setting overrode."
         }
       },
       "required": [

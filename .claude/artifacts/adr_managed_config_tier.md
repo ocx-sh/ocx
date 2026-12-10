@@ -320,7 +320,7 @@ it fleet-safe.
 
 **2. Two guards on the consuming side.**
 
-- A managed payload carrying `trusted_root_json` is honoured **only** when the
+- A managed payload carrying `trusted_root_json` is honoured **only** when the **[Superseded 2026-12-10: see the closing amendment.]**
   `[managed] source` seed is digest-pinned. A tag-pinned seed means the trust
   root would arrive over the very channel it exists to verify; the circularity
   has to be broken by a pinned seed, not by policy. Otherwise the field is
@@ -395,7 +395,7 @@ Records what the extra CA roots pair (`plan_extra_ca_certs.md`, #448) adds to th
 reach. Where this conflicts with earlier text, this amendment governs.
 
 **What changed.** `extra_ca_certs_pem` (`crates/ocx_lib/src/config.rs`) is a root-level key every
-`config.toml` tier accepts, the managed tier included, and it is honoured from a managed payload
+`config.toml` tier accepts, the managed tier included, and it is honoured from a managed payload **[Superseded 2026-12-10: see the closing amendment.]**
 **without** a digest-pinned `[managed] source`. The path form `extra_ca_certs` is stripped from a
 managed payload with a warning, exactly as `trusted_root` is (`config/loader.rs`,
 `guard_managed_sigstore_trust`), and `ocx config push` inlines it as `extra_ca_certs_pem` at publish
@@ -414,7 +414,7 @@ forge clients; the Sigstore client takes managed-tier roots only behind a digest
   Gating it would cost the tier's own target user: a corporate fleet behind a TLS-inspecting proxy is
   exactly who `[managed]` exists to serve, and a rule that makes the CA rollout depend on a digest pin
   the operator re-seeds on every host at every payload change defeats the point of centralising it.
-- *Chosen* — honour it unpinned, and keep the one client whose traffic it could turn into a bypass
+- *Chosen* — honour it unpinned, and keep the one client whose traffic it could turn into a bypass **[Superseded 2026-12-10: see the closing amendment.]**
   behind the pin. The Sigstore client (`oci/verify`) reaches Fulcio and Rekor, and Fulcio is where the
   OIDC identity token goes: an on-path party holding a managed root could terminate that connection
   and take the token. So the Sigstore client receives managed-tier roots only behind a digest-pinned
@@ -445,7 +445,7 @@ root, and a lock is a second merge rule for a key that has one. A system-scope l
 misnamed path — only a value over 256 bytes or carrying a newline is withheld — so a secret
 exported into the variable by mistake is redacted only when it has the shape of PEM text.
 
-**Residual on the usability side.** The Sigstore pin rule cuts the other way for an unpinned fleet
+**Residual on the usability side.** The Sigstore pin rule cuts the other way for an unpinned fleet **[Superseded 2026-12-10: see the closing amendment.]**
 behind an intercepting proxy: a payload that also enables `[[trust.policy]]` auto-verify makes every
 install, verify, sign and ambient-OIDC call exit 69 (`UnknownIssuer`), because the Sigstore client
 reads only the local view. The remedies are the two levers above — pin the `[managed] source` by
@@ -534,3 +534,13 @@ port, and this one list gates four consumers across both schemes — so any cons
 in here would be wrong for some of them. Left open deliberately rather than guessed.
 Over-subtracting fails closed, but guessing which port an operator meant is not something a
 comparison can do.
+
+## Amendment 2026-12-10 — a floating source has the capabilities of a digest-pinned one
+
+Owner decision. A managed config adopted through a floating tag (`[managed] source = "host/repo:1"`) has exactly the capabilities of one adopted through a digest-pinned source. Adopting a managed config means trusting its publisher; whether a signature is required is a separate setting (`signatures`) and is not touched here. There is no "digest-pinned only" setting any more.
+
+**Superseded.** Every statement above that a setting is honoured only behind a digest-pinned `[managed] source`: `trusted_root_json`, `fulcio_url`, `rekor_url`, `rekor_upload = false`, `index_publishers`, `index`, the `[mirrors]` index role, loosening `index_signature` and `index_expiry`, and `[shell.consent]`. The Sigstore client also receives managed-tier CA roots whatever the source's addressing: `sigstore_extra_roots` is gone and the Sigstore view is the merged view. The usability residual above (unpinned fleet behind an intercepting proxy gets exit 69) no longer exists.
+
+**Kept.** The path-form stripping in `guard_managed_sigstore_trust` (`extra_ca_certs`, key-signer `key`, `trusted_root`): a remote payload cannot name a file on the consumer's disk. The one-hop `[managed]` strip, the `[update]` drop, the identity gate against the snapshot digest of a digest-pinned seed (`seed_digest`), and the fetch client that trusts only the local CA view.
+
+**Accepted residual.** Whoever can move the tag of a floating source can change the Sigstore trust root and endpoints (the OIDC identity token goes to `fulcio_url`), the index routing and signers, and the shell consent grants of every host that follows it. The owner accepts this as the cost of trusting the publisher; seeding by digest remains the way to freeze them.

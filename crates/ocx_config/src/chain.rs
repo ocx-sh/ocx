@@ -93,8 +93,6 @@ pub struct ResolvedLayer {
     pub pinned_by: Option<String>,
     /// The entry text of the ancestor that fixed this digest, when a pin replaced the written one.
     pub pin_entry: Option<String>,
-    /// Every edge that fixed this digest on some path is digest-addressed, the seed aside.
-    pub edges_pinned: bool,
 }
 
 /// An `extends` entry whose digest an outer ancestor's pin replaced.
@@ -157,18 +155,6 @@ pub fn resolve_chain(root: &str, lookup: &impl ChainLookup, caps: &ChainCaps) ->
     Walker::new(lookup, caps).run(root)
 }
 
-/// Per resolved layer, whether every edge that determined its digest is digest-pinned from the fetched root
-/// (ADR § 7.2.2 "pinned path"); `root_is_digest_pinned` is whether that root reference is itself digest-addressed,
-/// whatever the seed said. Pure; the refresh stores the result as `pinned_path`.
-#[must_use]
-pub fn pinned_path_flags(resolution: &ChainResolution, root_is_digest_pinned: bool) -> Vec<bool> {
-    resolution
-        .layers
-        .iter()
-        .map(|layer| root_is_digest_pinned && layer.edges_pinned)
-        .collect()
-}
-
 /// An entry's `registry/repository` with the default registry applied, or `None` when the text names none.
 fn repository_of(entry: &str) -> Option<RepositoryKey> {
     let identifier = ocx_oci::OciIdentifier::parse_target(entry, ocx_oci::DEFAULT_REGISTRY).ok()?;
@@ -179,10 +165,6 @@ fn repository_of(entry: &str) -> Option<RepositoryKey> {
     )))
 }
 
-fn is_digest_entry(entry: &str) -> bool {
-    entry.contains('@')
-}
-
 /// What an ancestor's entry fixed for one repository: the pin environment `P` of § 7.7.1.
 #[derive(Clone)]
 struct PinState {
@@ -190,7 +172,6 @@ struct PinState {
     pinner_reference: String,
     pinner_digest: Digest,
     entry: String,
-    pinner_edges_pinned: bool,
 }
 
 type Env = BTreeMap<RepositoryKey, PinState>;
@@ -201,11 +182,9 @@ struct PathStep {
     repository: RepositoryKey,
 }
 
-/// How a visit was reached: through a pin that replaced the written entry, and whether the
-/// determining edges are all digest-addressed.
+/// How a visit was reached: through a pin that replaced the written entry.
 struct Arrival {
     pinned: Option<(String, String)>,
-    edges_pinned: bool,
 }
 
 struct Child {
@@ -232,7 +211,6 @@ struct LayerSlot {
     first_path: Vec<String>,
     pinned_by: Option<String>,
     pin_entry: Option<String>,
-    edges_pinned: bool,
 }
 
 /// A digest's first path: references for the report, digests to find the nearest common ancestor.
@@ -296,10 +274,7 @@ impl<'a, L: ChainLookup> Walker<'a, L> {
         let Some(digest) = self.digest_of(root) else {
             return ChainOutcome::NeedFetch(BTreeSet::from([root.to_string()]));
         };
-        let arrival = Arrival {
-            pinned: None,
-            edges_pinned: true,
-        };
+        let arrival = Arrival { pinned: None };
         let walked = self.visit(root, &digest, &Env::new(), &mut Vec::new(), &arrival);
         // A refusal seen while references are still unknown may rest on a pin not yet fetched.
         if !self.missing.is_empty() {
@@ -349,7 +324,6 @@ impl<'a, L: ChainLookup> Walker<'a, L> {
                     first_path: slot.first_path,
                     pinned_by: slot.pinned_by,
                     pin_entry: slot.pin_entry,
-                    edges_pinned: slot.edges_pinned,
                 })
             })
             .collect();
@@ -412,18 +386,11 @@ impl<'a, L: ChainLookup> Walker<'a, L> {
                     first_path: full_path,
                     pinned_by: arrival.pinned.as_ref().map(|(by, _)| by.clone()),
                     pin_entry: arrival.pinned.as_ref().map(|(_, entry)| entry.clone()),
-                    edges_pinned: arrival.edges_pinned,
                 },
             );
         } else {
             self.record_diamond(&node.repository, digest, full_path);
-            let newly_pinned = self.slots.get_mut(digest).is_some_and(|slot| {
-                let newly = arrival.edges_pinned && !slot.edges_pinned;
-                slot.edges_pinned |= arrival.edges_pinned;
-                newly
-            });
-            // A memo hit would not walk the children, so they would keep the flag of the first arrival.
-            if !newly_pinned && let Some(reach) = self.memo_hit(digest, env, path) {
+            if let Some(reach) = self.memo_hit(digest, env, path) {
                 return Ok(reach);
             }
         }
@@ -439,11 +406,9 @@ impl<'a, L: ChainLookup> Walker<'a, L> {
                 }));
             };
             deps.insert(repository.clone());
-            let own_edge = arrival.edges_pinned && is_digest_entry(entry);
             if let Some(pin) = env.get(&repository) {
                 let own = self.digest_of(entry);
                 let overridden = own.as_ref() != Some(&pin.digest);
-                let pin_edge = pin.pinner_edges_pinned && is_digest_entry(&pin.entry);
                 if overridden
                     && self.pin_keys.insert((
                         repository.clone(),
@@ -467,7 +432,6 @@ impl<'a, L: ChainLookup> Walker<'a, L> {
                     digest: pin.digest.clone(),
                     arrival: Arrival {
                         pinned: overridden.then(|| (pin.pinner_reference.clone(), pin.entry.clone())),
-                        edges_pinned: if overridden { pin_edge } else { own_edge || pin_edge },
                     },
                 });
             } else if let Some(own) = self.digest_of(entry) {
@@ -478,16 +442,12 @@ impl<'a, L: ChainLookup> Walker<'a, L> {
                         pinner_reference: reference.to_string(),
                         pinner_digest: digest.clone(),
                         entry: entry.clone(),
-                        pinner_edges_pinned: arrival.edges_pinned,
                     },
                 ));
                 children.push(Child {
                     reference: entry.clone(),
                     digest: own,
-                    arrival: Arrival {
-                        pinned: None,
-                        edges_pinned: own_edge,
-                    },
+                    arrival: Arrival { pinned: None },
                 });
             } else {
                 self.missing.insert(entry.clone());
@@ -1420,96 +1380,6 @@ mod tests {
         assert_eq!(resolution.layers.len(), 64);
         assert_eq!(resolution.layers[0].first_path.len(), 64);
         assert_eq!(resolution.layers[63].reference, t("n0", "1"));
-    }
-
-    // ── Pinned path, ADR § 7.2.2 (§ 15.3) ────────────────────────────────────────
-
-    /// Resolve, then compute the pinned-path flag of every layer in load order.
-    #[track_caller]
-    fn flags(fake: &Fake, root: &str, root_is_digest_pinned: bool) -> Vec<bool> {
-        let resolution = resolved(run(fake, root));
-        let flags = pinned_path_flags(&resolution, root_is_digest_pinned);
-        assert_eq!(
-            flags.len(),
-            resolution.layers.len(),
-            "one flag per layer, in load order"
-        );
-        flags
-    }
-
-    #[test]
-    fn digest_pinned_only_settings_require_pinned_path_from_host_seed() {
-        let fake = Fake::default()
-            .node("r", "1", 1, &[p("a", 2), p("b", 3)])
-            .pin_node("a", 2, &[p("c", 4)])
-            .pin_node("b", 3, &[])
-            .pin_node("c", 4, &[]);
-        assert_eq!(flags(&fake, &t("r", "1"), true), [true, true, true, true]);
-        assert_eq!(flags(&fake, &t("r", "1"), false), [false, false, false, false]);
-    }
-
-    #[test]
-    fn tag_addressed_parent_with_digest_pinned_child_is_not_pinned_path() {
-        let fake = Fake::default()
-            .node("r", "1", 1, &[t("a", "1")])
-            .node("a", "1", 2, &[p("b", 3)])
-            .pin_node("b", 3, &[]);
-        // Load order: b, a, r.
-        assert_eq!(flags(&fake, &t("r", "1"), true), [false, false, true]);
-    }
-
-    #[test]
-    fn override_pinned_path_follows_the_pinning_ancestor() {
-        // R pins D by digest; A's own tag entry for D is overridden: D's digest was fixed by R's edge.
-        let digest_pin = Fake::default()
-            .node("r", "1", 1, &[p("a", 2), p("d", Y)])
-            .pin_node("a", 2, &[t("d", "1")])
-            .node("d", "1", X, &[])
-            .pin_node("d", Y, &[]);
-        assert_eq!(flags(&digest_pin, &t("r", "1"), true), [true, true, true]);
-
-        // The converse: R pins by tag, A's digest entry is overridden: the tag edge decided.
-        let tag_pin = Fake::default()
-            .node("r", "1", 1, &[p("a", 2), t("d", "2")])
-            .pin_node("a", 2, &[p("d", X)])
-            .pin_node("d", X, &[])
-            .node("d", "2", Y, &[]);
-        assert_eq!(flags(&tag_pin, &t("r", "1"), true), [false, true, true]);
-
-        // A pins by digest but is itself reached through a tag: the path to the pin is not pinned.
-        let movable_path = Fake::default()
-            .node("r", "1", 1, &[t("a", "1")])
-            .node("a", "1", 2, &[p("d", Y), t("b", "1")])
-            .node("b", "1", 3, &[t("d", "1")])
-            .node("d", "1", X, &[])
-            .pin_node("d", Y, &[]);
-        // Load order: d, b, a, r.
-        assert_eq!(flags(&movable_path, &t("r", "1"), true), [false, false, false, true]);
-    }
-
-    #[test]
-    fn pinned_path_true_when_any_determining_path_pinned() {
-        // D is reached through A:1 (a tag path) and through B@digest; both give one digest.
-        let fake = Fake::default()
-            .node("r", "1", 1, &[t("a", "1"), p("b", 3)])
-            .node("a", "1", 2, &[t("d", "1")])
-            .pin_node("b", 3, &[p("d", 5)])
-            .node("d", "1", 5, &[]);
-        // Load order: d, a, b, r.
-        assert_eq!(flags(&fake, &t("r", "1"), true), [true, false, true, true]);
-    }
-
-    #[test]
-    fn a_shared_layer_reached_again_by_a_pinned_path_passes_the_pin_to_its_children() {
-        // X is first reached through the tag path A:1, then through B@digest; X's own child is digest-pinned.
-        let fake = Fake::default()
-            .node("r", "1", 1, &[t("a", "1"), p("b", 3)])
-            .node("a", "1", 2, &[t("x", "1")])
-            .pin_node("b", 3, &[p("x", 5)])
-            .node("x", "1", 5, &[p("y", 6)])
-            .pin_node("y", 6, &[]);
-        // Load order: y, x, a, b, r.
-        assert_eq!(flags(&fake, &t("r", "1"), true), [true, true, false, true, true]);
     }
 
     #[test]

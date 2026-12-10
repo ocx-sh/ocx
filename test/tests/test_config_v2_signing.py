@@ -640,54 +640,33 @@ def test_child_of_unverified_base_stays_unverified_under_its_policy(
 
 
 # ---------------------------------------------------------------------------
-# Trust-class filter (ADR 7.2.3)
+# A document loads whole, signed or not
 # ---------------------------------------------------------------------------
 
 _PACKAGE_POLICY_SCOPE = "ghcr.io/acme/*"
 
 
-def test_trust_class_filter_drops_package_policy_from_an_unverified_base(
-    kdocs: Docs, key_signing: Signing, ocx: OcxRunner
+@pytest.mark.parametrize("sign_base", [None, "a"])
+def test_a_base_keeps_its_package_policy_signed_or_not(
+    sign_base: str | None, kdocs: Docs, key_signing: Signing, ocx: OcxRunner
 ) -> None:
-    # The base also sets an ordinary key, so `why` has one to mark: the dropped policy is listed apart.
     kdocs.push(
         "u",
         policy(_PACKAGE_POLICY_SCOPE, key_signing.entry("b"))
         + '\n[registry]\ndefault = "u.example"\n',
+        sign=sign_base,
     )
     kdocs.push("root", extends(kdocs.ref("u")), sign="a")
-    host(ocx, key_signing, policy(kdocs.scope("root"), key_signing.entry("a")))
+    scope = kdocs.everything() if sign_base else kdocs.scope("root")
+    host(ocx, key_signing, policy(scope, key_signing.entry("a")))
     seed(ocx, kdocs.ref("root"))
 
     assert update(ocx).returncode == 0
     report = why(ocx)
-    # `scope` names the dropped config key, `from` the document that declared it.
-    dropped = [d for d in report["dropped_policies"] if d["scope"] == "trust.policy"]
-    assert len(dropped) == 1, (
-        f"the unverified base's package policy must be dropped and marked: {report['dropped_policies']}"
+    assert report.get("dropped_policies", []) == []
+    assert any(k["key"].startswith("trust.policy") for k in report["keys"]), (
+        "the base's package policy is in the merged configuration"
     )
-    assert dropped[0]["from"].startswith(kdocs.scope("u"))
-    assert layer_of(report, kdocs, "u")["unverified_keys"], (
-        "`why` marks the keys an unverified non-root layer set"
-    )
-
-
-def test_trust_class_filter_keeps_package_policy_from_a_verified_base(
-    kdocs: Docs, key_signing: Signing, ocx: OcxRunner
-) -> None:
-    kdocs.push("u", policy(_PACKAGE_POLICY_SCOPE, key_signing.entry("b")), sign="a")
-    kdocs.push("root", extends(kdocs.ref("u")), sign="a")
-    host(ocx, key_signing, policy(kdocs.everything(), key_signing.entry("a")))
-    seed(ocx, kdocs.ref("root"))
-
-    assert update(ocx).returncode == 0
-    report = why(ocx)
-    assert_verified(layer_of(report, kdocs, "u"))
-    assert not [
-        d
-        for d in report.get("dropped_policies", [])
-        if d["scope"] == _PACKAGE_POLICY_SCOPE
-    ]
 
 
 # ---------------------------------------------------------------------------

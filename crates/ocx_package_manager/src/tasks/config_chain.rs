@@ -9,7 +9,7 @@ use std::pin::Pin;
 use std::time::{Duration, Instant};
 
 use ocx_config::Config;
-use ocx_config::chain::{RepositoryKey, pinned_path_flags};
+use ocx_config::chain::RepositoryKey;
 use ocx_config::chain_state::{
     ChainLayerState, ChainPaths, ChainState, ChainStateError, StoredChain, prune_documents, read_chain, read_pointer,
     remove_chain, write_document, write_pointer,
@@ -634,7 +634,7 @@ impl PackageManager {
         let verified = self.verify_graph(host, &graph, seed_config.as_ref()).await?;
 
         // Step 5.
-        let layers = layer_states(&fetch, &graph, &verified);
+        let layers = layer_states(&graph, &verified);
         outcome.downgrades = downgrades(stored.as_ref(), &layers);
         for downgrade in &outcome.downgrades {
             let line = format!(
@@ -1228,16 +1228,14 @@ fn offer_load_refusal(
             moved: true,
             resolved_at: String::new(),
         },
-        layer_states(source, graph, verified),
+        layer_states(graph, verified),
         graph,
         seed_document,
     );
     load_refusal(host, &candidate)
 }
 
-/// `root_fetched` is the root reference the graph was fetched from: only a digest-addressed root is immutable.
-fn layer_states(root_fetched: &str, graph: &FetchedGraph, verified: &[Option<Vec<String>>]) -> Vec<ChainLayerState> {
-    let flags = pinned_path_flags(&graph.resolution, root_fetched.contains('@'));
+fn layer_states(graph: &FetchedGraph, verified: &[Option<Vec<String>>]) -> Vec<ChainLayerState> {
     graph
         .resolution
         .layers
@@ -1270,7 +1268,6 @@ fn layer_states(root_fetched: &str, graph: &FetchedGraph, verified: &[Option<Vec
                 verified_by: verified.get(index).cloned().flatten(),
                 first_path: layer.first_path.clone(),
                 pinned_by: layer.pinned_by.clone(),
-                pinned_path: flags.get(index).copied().unwrap_or(false),
             })
         })
         .collect()
@@ -1589,74 +1586,6 @@ mod tests {
             .manifests
             .insert(key(&format!("{repository}@{digest}")), (bytes, digest.clone()));
         Digest::try_from(digest.as_str()).unwrap()
-    }
-
-    fn root_pinned_path(manager: &PackageManager) -> bool {
-        let state = pointer(manager).unwrap();
-        state
-            .config_layers
-            .iter()
-            .find(|layer| layer.reference.contains("root"))
-            .unwrap()
-            .pinned_path
-    }
-
-    #[tokio::test]
-    async fn pinned_path_follows_the_fetched_root_when_the_seed_is_a_digest_and_the_version_a_tag() {
-        let data = StubTransportData::new();
-        seed(&data, "example.com/root:1", "", Some("1.0.0"));
-        seed(&data, "example.com/root:2", "# two\n", Some("2.0.0"));
-        let digest = alias_by_digest(&data, "example.com/root:1");
-        let (_dir, manager) = host_manager(&data, &format!("example.com/root@{digest}"));
-        manager
-            .refresh_chain(
-                RefreshRequest {
-                    version: Some("2".into()),
-                    ..Default::default()
-                },
-                &NoRuleSourceSync,
-            )
-            .await
-            .unwrap();
-        assert!(!root_pinned_path(&manager), "a tag-addressed root is mutable");
-    }
-
-    #[tokio::test]
-    async fn pinned_path_is_true_for_a_digest_version_on_a_tag_seed() {
-        let data = StubTransportData::new();
-        seed(&data, "example.com/root:1", "", Some("1.0.0"));
-        let digest = alias_by_digest(&data, "example.com/root:1");
-        let (_dir, manager) = host_manager(&data, "example.com/root:1");
-        manager
-            .refresh_chain(
-                RefreshRequest {
-                    version: Some(digest.to_string()),
-                    ..Default::default()
-                },
-                &NoRuleSourceSync,
-            )
-            .await
-            .unwrap();
-        assert!(root_pinned_path(&manager), "a digest-addressed root is immutable");
-    }
-
-    #[tokio::test]
-    async fn pinned_path_is_false_for_a_tag_seed_and_true_for_a_digest_seed() {
-        let data = StubTransportData::new();
-        seed(&data, "example.com/root:1", "", Some("1.0.0"));
-        let digest = alias_by_digest(&data, "example.com/root:1");
-        let (_dir, manager) = host_manager(&data, "example.com/root:1");
-        manager
-            .refresh_chain(RefreshRequest::default(), &NoRuleSourceSync)
-            .await
-            .unwrap();
-        assert!(!root_pinned_path(&manager));
-        let (_dir, manager) = host_manager(&data, &format!("example.com/root@{digest}"));
-        manager
-            .refresh_chain(RefreshRequest::default(), &NoRuleSourceSync)
-            .await
-            .unwrap();
-        assert!(root_pinned_path(&manager));
     }
 
     /// A host with a committed first generation, then one failure injected at the named step of § 7.9.

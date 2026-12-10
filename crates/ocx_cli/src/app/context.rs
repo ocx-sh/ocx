@@ -10,7 +10,6 @@ use ocx_config::loader::ConfigInputs;
 use ocx_config::loader::ConfigLoader;
 use ocx_config::tls::TlsError;
 use ocx_config::tls::resolve_extra_roots;
-use ocx_config::tls::sigstore_extra_roots;
 use ocx_console::{ColorModeConfig, Printer, UserInterface};
 use ocx_package::publisher::Publisher;
 use ocx_package::requires_gate::OcxRequiresGate;
@@ -411,14 +410,7 @@ impl Context {
             }
             *slot = Some(arming.slot);
         }
-        let extra_roots_sigstore = sigstore_extra_roots(
-            &extra_roots_merged,
-            &extra_roots_local,
-            extra_ca_tier_merged,
-            resolved_managed_config
-                .as_ref()
-                .is_some_and(|resolved| resolved.source.digest().is_some()),
-        );
+        let extra_roots_sigstore = extra_roots_merged.clone();
         #[cfg(test)]
         let sigstore_view = extra_roots_sigstore.clone();
         ocx_util::tls::install_sigstore_roots(extra_roots_sigstore);
@@ -3833,10 +3825,10 @@ mod tests {
         .unwrap();
     }
 
-    /// `$OCX_HOME` seeded with an UNPINNED `[managed]` source whose on-disk
+    /// `$OCX_HOME` seeded with a tag-addressed `[managed]` source whose on-disk
     /// payload sets `extra_ca_certs_pem` — the one fixture where the merged
     /// and local-only views differ.
-    fn home_with_unpinned_managed_root() -> tempfile::TempDir {
+    fn home_with_managed_root() -> tempfile::TempDir {
         let home = tempfile::tempdir().unwrap();
         std::fs::write(
             home.path().join("config.toml"),
@@ -3851,14 +3843,12 @@ mod tests {
         home
     }
 
-    /// End to end: an UNPINNED managed payload's `extra_ca_certs_pem`
-    /// reaches the merged view only — the local view (the managed-fetch
-    /// client's) stays empty, and so does the set `try_init` installs
-    /// process-wide for the Sigstore client (the fold's `local` arm, not the
-    /// merged view).
+    /// End to end: a managed payload's `extra_ca_certs_pem` reaches the merged view and the set
+    /// `try_init` installs process-wide for the Sigstore client, never the local view (the
+    /// managed-fetch client's).
     #[tokio::test]
-    async fn extra_ca_try_init_keeps_an_unpinned_managed_root_out_of_the_local_and_sigstore_views() {
-        let home = home_with_unpinned_managed_root();
+    async fn extra_ca_try_init_gives_a_managed_root_to_the_merged_and_sigstore_views_not_the_local_one() {
+        let home = home_with_managed_root();
         let env = ocx_env::overrides::lock();
         let context = context_over_home(&env, home.path(), false).await;
 
@@ -3871,9 +3861,10 @@ mod tests {
             context.extra_roots_local().is_empty(),
             "the payload's root must never reach the local view"
         );
-        assert!(
-            context.extra_roots_sigstore().is_empty(),
-            "an unpinned managed root must not reach the Sigstore view"
+        assert_eq!(
+            context.extra_roots_sigstore().der(),
+            context.extra_roots_merged().der(),
+            "a managed root reaches the Sigstore view, as a digest-pinned source's does"
         );
         // merged = 1 / local = 0 is what makes the recipe's view observable:
         // swapping `extra_roots_merged` for `extra_roots_local` or a default
@@ -3917,7 +3908,7 @@ mod tests {
     /// views at the `build_managed_config_client` call site observable.
     #[tokio::test]
     async fn extra_ca_try_init_builds_the_managed_client_from_the_local_view() {
-        let home = home_with_unpinned_managed_root();
+        let home = home_with_managed_root();
         let env = ocx_env::overrides::lock();
         let context = context_over_home(&env, home.path(), true).await;
 

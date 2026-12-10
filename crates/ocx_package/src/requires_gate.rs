@@ -165,7 +165,6 @@ mod tests {
                 replaced_digest: None,
                 replaced_in: None,
                 also_via: Vec::new(),
-                pinned_path: false,
             };
             let state = ChainState {
                 format: ChainState::FORMAT,
