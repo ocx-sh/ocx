@@ -315,23 +315,6 @@ pub fn resolve_extra_roots(
     }
 }
 
-/// The Sigstore trust-services view: `merged` when the managed source is digest-pinned or the
-/// managed payload did not win the extra-CA key, else `local`.
-#[must_use]
-pub fn sigstore_extra_roots(
-    merged: &ExtraRoots,
-    local: &ExtraRoots,
-    extra_ca_tier: Option<ConfigTier>,
-    managed_source_pinned: bool,
-) -> ExtraRoots {
-    let payload_set_nothing = extra_ca_tier != Some(ConfigTier::Managed);
-    if managed_source_pinned || payload_set_nothing {
-        merged.clone()
-    } else {
-        local.clone()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -1278,54 +1261,5 @@ mod tests {
     fn extra_ca_resolve_neither_is_empty() {
         let roots = resolve_extra_roots(&Config::default(), None, Some(ConfigTier::Home)).expect("nothing configured");
         assert!(roots.is_empty());
-    }
-
-    /// [`sigstore_extra_roots`] folds to the `merged` view when
-    /// the managed source is digest-pinned or its key did not win the fold
-    /// (the loader's tier record is anything but `Managed`), else `local`.
-    #[test]
-    fn extra_ca_sigstore_view_follows_managed_pin() {
-        let merged_config = config_with_pem(EXTRA_CA_PEM);
-        let merged = resolve_extra_roots(&merged_config, None, Some(ConfigTier::Managed)).expect("managed root parses");
-        let local = ExtraRoots::default();
-        let unpinned = ocx_oci::PackageRef::parse("registry.corp/managed-config:stable").unwrap();
-        let pinned =
-            ocx_oci::PackageRef::parse(&format!("registry.corp/managed-config@sha256:{}", "a".repeat(64))).unwrap();
-        assert!(
-            unpinned.digest().is_none() && pinned.digest().is_some(),
-            "fixture pins must differ"
-        );
-
-        // Unpinned tag + the payload set `_pem` → local only (the root reaches
-        // registry/index/forge, never the Sigstore client).
-        let sigstore = sigstore_extra_roots(&merged, &local, Some(ConfigTier::Managed), unpinned.digest().is_some());
-        assert!(
-            sigstore.is_empty(),
-            "an unpinned managed source must not lend its root to the Sigstore client"
-        );
-
-        // Digest-pinned + the payload set `_pem` → merged.
-        let sigstore = sigstore_extra_roots(&merged, &local, Some(ConfigTier::Managed), pinned.digest().is_some());
-        assert_eq!(
-            sigstore.der(),
-            merged.der(),
-            "a digest-pinned managed source is honoured for Sigstore"
-        );
-
-        // Unpinned, but a local tier's key won the fold (the payload set
-        // none, or `--config` outranked it) → merged; nothing to gate.
-        let local_root = resolve_extra_roots(&merged_config, None, Some(ConfigTier::Home)).expect("local root parses");
-        for tier in [Some(ConfigTier::Home), Some(ConfigTier::Explicit), None] {
-            let sigstore = sigstore_extra_roots(&merged, &local_root, tier, unpinned.digest().is_some());
-            assert_eq!(
-                sigstore.der(),
-                merged.der(),
-                "a root a local tier set is not managed material (tier {tier:?})"
-            );
-        }
-
-        // No managed tier at all → merged.
-        let sigstore = sigstore_extra_roots(&merged, &local_root, Some(ConfigTier::Home), false);
-        assert_eq!(sigstore.der(), merged.der());
     }
 }

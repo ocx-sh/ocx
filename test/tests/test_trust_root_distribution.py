@@ -289,7 +289,7 @@ def test_config_push_reads_the_file_url_spelling_of_the_declared_root(
     )
 
 
-def test_a_tag_pinned_managed_source_may_not_carry_a_trust_root(
+def test_a_tag_addressed_managed_source_delivers_the_trust_root_too(
     ocx: OcxRunner,
     published_package: PackageInfo,
     sigstore_stack: SigstoreStack,
@@ -297,11 +297,9 @@ def test_a_tag_pinned_managed_source_may_not_carry_a_trust_root(
     unique_repo: str,
     tmp_path: Path,
 ) -> None:
-    """Same payload, tag-pinned: the trust root is dropped and verify fails closed.
+    """Same payload behind a floating tag: the inlined trust root applies exactly as behind a digest.
 
-    A tag can be moved by whoever can push, so an unpinned source could swap the
-    root that decides what this machine trusts. The identical digest-pinned case
-    above is what makes this a discriminating test rather than a tautology.
+    Adopting a managed source trusts its publisher whatever the source's addressing.
     """
     pkg = published_package
     _prepare(ocx, sigstore_stack, identity_token, pkg)
@@ -314,17 +312,11 @@ def test_a_tag_pinned_managed_source_may_not_carry_a_trust_root(
     _adopt_managed(ocx, floating)
 
     result = _verify_offline(ocx, sigstore_stack, pkg, extra_env={"OCX_MANAGED_CONFIG": floating})
-    assert result.returncode == 78, (
-        f"a tag-pinned managed source must not be allowed to supply the trust root, "
+    assert result.returncode == 0, (
+        f"a tag-addressed managed source must deliver the inlined trust root, "
         f"got {result.returncode}\nstderr: {result.stderr.strip()}"
     )
-    # The snapshot IS present (adopted above), so 78 must be the trust-material
-    # refusal and not "managed config snapshot required but absent" — otherwise
-    # this test would pass without the loader ever dropping anything.
-    assert "snapshot required" not in result.stderr, (
-        f"the snapshot must be present, so exit 78 has to come from the missing trust "
-        f"root, not from an unadopted tier: {result.stderr.strip()}"
-    )
+    assert "digest-pinned" not in result.stderr, result.stderr
 
 
 def test_the_retired_trust_sigstore_spelling_is_refused(ocx: OcxRunner) -> None:

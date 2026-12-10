@@ -14,7 +14,7 @@ _SKIPPED = [
     # Asserts no global tracing subscriber exists after a seam run; the other tests of this binary install one.
     "app::seam::tests::seam_installs_no_global_subscriber_and_logs_to_err",
     "app::context::tests::extra_ca_try_init_installs_a_home_tier_root_for_sigstore",
-    "app::context::tests::extra_ca_try_init_keeps_an_unpinned_managed_root_out_of_the_local_and_sigstore_views",
+    "app::context::tests::extra_ca_try_init_gives_a_managed_root_to_the_merged_and_sigstore_views_not_the_local_one",
     "app::context::tests::try_init_refuses_a_removed_env_spelling_with_exit_78",
     "app::context::tests::try_init_warns_nothing_for_a_valid_boolean",
     "app::context::tests::try_init_warns_once_for_an_in_window_env_spelling",

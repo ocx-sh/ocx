@@ -88,7 +88,7 @@ The owner chose the outcome shape: a new managed-config artifact type `config.v2
 | C4 | Deterministic, offline composition on every command, launcher path included; network only on explicit refresh. |
 | C5 | No sub-language grows inside the config; the declarative set is closed and flat; Starlark is the escape hatch. |
 | C6 | Explicit over convention; own OCI types in moderation; GitLab's allowlist incompatibility is accepted. |
-| C7 | Security: fetched content is bounded; delegated signature policy only adds requirements unless its delegator is an anchor or verified (§ 7.11.3); a document never vouches for itself. Every chain document carries the seed's power over the keys it sets, except trust-class keys, which an unverified non-root document cannot widen (§ 7.2.3). |
+| C7 | Security: fetched content is bounded; delegated signature policy only adds requirements unless its delegator is an anchor or verified (§ 7.11.3); a document never vouches for itself. Every chain document carries the seed's power over the keys it sets, except trust-class keys, which an unverified non-root document cannot widen (§ 7.2.3). **[Superseded 2026-12-10: see the closing amendment.]** |
 | C8 | Testability: chain resolution and matching are pure functions with table-driven unit tests. |
 | C9 | Parallel delivery: contract seams let file-disjoint work packages proceed at once. |
 | C10 | House rules: state the binary generates on disk is staged complete and published by one atomic step, with no design that relies on a mix of old and new files; no dated or forced behaviour; a frozen state need not stay backward compatible; no mechanism without a requirement behind it. |
@@ -334,7 +334,7 @@ Rules for a `config.v2` document (same guards as today's managed payload, applie
 - `[managed]` is stripped with today's warning; `[update]` is stripped silently.
 - `patches.registry`, `patches.path` and `patches.required` are refused by `ocx config push` in a `config.v2` document and ignored at load (a `config.v2` document names no legacy descriptors, § 7.13).
 - Relative `[blobs]` paths are refused; path-form `extra_ca_certs`, `trusted_root` and key-by-path are refused at publish and neutralised at load, as today.
-- Settings that today require a digest-pinned source (`trusted_root_json`, `fulcio_url`, `rekor_url`, `rekor_upload = false`, index-signing loosening, consent grants) are honoured only when the document sits on a **pinned path**: the host-local seed is digest-pinned and every edge from the seed to the document (the successor entry, each `extends` entry) names a digest. A digest written by a parent that itself sits behind a movable tag does not count. The edges counted are those that *determined* the digest: for a document whose digest an ancestor's pin overrode (§ 7.7.2), the pinning ancestor's own entry and the path to that ancestor, not the overridden entry. A document reached by several paths is on a pinned path when any determining path is pinned. The loader's existing guards (`guard_managed_sigstore_trust`, `guard_managed_index_signing`, `guard_managed_shell_consent`) take a `pinned: bool` computed this way instead of reading `source.digest()` of the document's own reference, which today is the seed's.
+- Settings that today require a digest-pinned source (`trusted_root_json`, `fulcio_url`, `rekor_url`, `rekor_upload = false`, index-signing loosening, consent grants) are honoured only when the document sits on a **pinned path**: the host-local seed is digest-pinned and every edge from the seed to the document (the successor entry, each `extends` entry) names a digest. A digest written by a parent that itself sits behind a movable tag does not count. The edges counted are those that *determined* the digest: for a document whose digest an ancestor's pin overrode (§ 7.7.2), the pinning ancestor's own entry and the path to that ancestor, not the overridden entry. A document reached by several paths is on a pinned path when any determining path is pinned. The loader's existing guards (`guard_managed_sigstore_trust`, `guard_managed_index_signing`, `guard_managed_shell_consent`) take a `pinned: bool` computed this way instead of reading `source.digest()` of the document's own reference, which today is the seed's. **[Superseded 2026-12-10: see the closing amendment.]**
 - Unknown keys are ignored (fleet forward-compat, `arch-principles.md`); typo detection is the published JSON schema's job.
 
 A legacy payload (package line) read by a new binary ignores `extends`, `requires`, `[facts]` and `patches.sources`, as 0.6.x does `[S]` `[E]`, with no new output (debug log only). `ocx config push --legacy-package` refuses them. Reason: requirement 1, a new binary with old config behaves as today. A local `config.toml` (system, user, `$OCX_HOME`, `OCX_CONFIG`, `--config`) ignores the three header keys the same way and honours `[facts]` and `patches.sources`, which are ordinary new keys of the config.
@@ -351,7 +351,7 @@ Every chain document folds at the managed-tier slot, so each one carries the see
 |---|---|---|
 | `[[trust.policy]]` (package verification) | folds into `Config.trust` as today | dropped, one warning per refresh, marked in `ocx config why` |
 | Verification settings that can be lowered (`[registries.*] signatures`, `index_signature`) | folds as today | honoured only when the value raises the effective setting, measured against the host-local tiers plus every config layer loaded before it (today's `lower: &Config` argument), so a later unverified sibling cannot undo a verified base's raise |
-| Pinned-path settings (list above) | need a pinned path | need a pinned path |
+| Pinned-path settings (list above) | need a pinned path | need a pinned path | **[Superseded 2026-12-10: see the closing amendment.]**
 | `[mirrors]`, CA settings, `trusted_hosts`, `insecure` | fold as today and apply to package traffic, companions included | same |
 
 Fetches of config documents and rule sets (manifest, config blob, referrers) and every verification input read only the host-local view (§ 7.9, § 7.11.2), whatever the chain folds. A companion is an ordinary package pull and routes as packages do today; this record does not change package routing.
@@ -809,7 +809,7 @@ Script inlining reads only a plain file name beside the document: the name has n
 
 **A policy in the legacy payload is read by every 0.6.x host too.** A legacy seed delegates in today's `[[trust.policy]]` shape, so no new carrier is needed, and a 0.6.x host keeps the entry and folds it into its own package trust set `[S]`. Two rules follow for the admin, and the moving guide states both. The entry is scoped to the successor's repository, where no package lives, so it changes nothing a 0.6.x host verifies. And the entry must parse on 0.6.x: every signer carries `kind` (a signer without it fails the whole payload on every 0.6.x host with exit 65 `[S]`; `ocx config push` and `ocx config test` refuse it today, 78 `[E]`), and key material is inline (`key_pem`), because a key named by path is neutralised in a managed payload, as today.
 
-Policies in chain documents fold into `Config.trust` for **package** verification only as § 7.2.3 allows: from the root and from verified documents.
+Policies in chain documents fold into `Config.trust` for **package** verification only as § 7.2.3 allows: from the root and from verified documents. **[Superseded 2026-12-10: see the closing amendment.]**
 
 #### 7.11.3 Decision per document (operator round only)
 
@@ -1277,7 +1277,7 @@ pub mod terminal { pub fn escape_for_terminal(raw: &str) -> Cow<'_, str>; } // t
 // `LoadedConfig` gains `chain: Option<LoadedChain>` (config layers with their origins for `config why`) and
 // `chain_unusable: Option<ChainUnusable>` (the fallback reason, read by the warning, the required gate and
 // `config why`). Today's `LoadedConfig::local_only` is the host-local view `TrustInputs::host_local` is built from.
-// The managed guards `guard_managed_sigstore_trust`, `guard_managed_index_signing` and `guard_managed_shell_consent`
+// The managed guards `guard_managed_sigstore_trust`, `guard_managed_index_signing` and `guard_managed_shell_consent` **[Superseded 2026-12-10: see the closing amendment.]**
 // take `pinned: bool` (the layer's `pinned_path`, § 7.2.2) instead of reading `source.digest()`; for the legacy
 // payload the flag is `seed.digest().is_some()`, which keeps today's behaviour.
 ```
@@ -1582,7 +1582,7 @@ Evidence. `[S]` rows were read in the source at the tags v0.6.0 to v0.6.8: the m
 | Downgrade to the flat 0.6.x payload | a moved host applies the flat payload only by `--revert`, or as the warned fallback when its chain is not usable, which a refresh never produces for the binary that ran it (§ 7.8.4); a `config.v2` seed whose artifact kind changed to a package is refused ("source kind changed; run `ocx config setup`") | mitigated |
 | Seed unverified (trust on first use) | verified when host-local policy covers the seed; otherwise TOFU, shown as "unverified" in `ocx config why` | residual by owner decision (installer identity out of scope) |
 | Tag mutation between verify and use | every manifest is fetched with GET and its digest computed from the received bytes, verified, recorded and used; `Docker-Content-Digest` is never consulted | mitigated |
-| Digest-pinned settings granted by a movable parent | pinned path from the host-local seed (§ 7.2.2) | mitigated |
+| Digest-pinned settings granted by a movable parent | pinned path from the host-local seed (§ 7.2.2) | mitigated | **[Superseded 2026-12-10: see the closing amendment.]**
 | Unverified managed payload adds package trust policies (existing) | unchanged for the root (today's seed power), which on a moved host is the accepted successor; `ocx config upgrade` is the consent point and `--check` shows `verified_by`; a system-locked host policy governs alone | residual, pre-existing |
 
 ### 12.2 Attenuation (policy declared by a document)
@@ -2292,6 +2292,18 @@ None.
 | § 9.7 slug table | Lacked three slugs the binary carries: `config_push_platform_requires_legacy_package` (64), `patch_snapshot_malformed` (65) and `document_push_tag_overwrite_refused` (81). Rows added; the table now matches the exit registry for the config, patch and document families. |
 | § 13.1 rule-set read and declarative matching budgets (3 ms and 1 ms p95) | The design budgets stand. The stored compiled form and the per-rule-set field index are built; matching is within its budget, and the rule-set read carries Amendment A in § 13.1 |
 
+## Amendment 2026-12-10 — no pinned path
+
+Owner decision. A config layer behind a movable tag has the capabilities of one behind a digest, as does the flat payload. Adopting a source trusts its publisher; signature requirements are a separate setting.
+
+**Superseded.** The "pinned path" of § 7.2.2: the computation (`pinned_path_flags`, the walker's per-edge flag), the persisted `pinned_path` key of `state/config-chain/current.toml` (an old file carrying it still loads: the format is tolerant of unknown keys) and the rule that `trusted_root_json`, `fulcio_url`, `rekor_url`, `rekor_upload = false`, index-signing loosening and consent grants need a pinned path. The managed guards no longer take a `pinned` argument; `guard_managed_index_signing` and `guard_managed_shell_consent` are deleted. The risk row "digest-pinned settings granted by a movable parent" is closed by acceptance, not mitigation.
+
+**Kept.** `seed_digest` and the identity gate against a digest-pinned seed, and the signature gate on what enters accepted state (§ 7.11), which `verified_by` records.
+
+**Accepted residual.** Whoever can move a tag any layer of the chain is reached through can change the Sigstore trust root and endpoints, index routing and signers, and the consent grants of every host that follows the chain.
+
+**Superseded (second owner decision, 2026-12-10).** The trust-class filter of § 7.2.3 and § 9.4: `filter_trust_class`, `LayerRole`, the two drop reasons for an unverified base, the warning and the `ocx config why` entries that reported them. A config document loads whole or not at all; the only reason not to load one is a required signature that fails (§ 7.11.5). Nothing is dropped, narrowed or filtered from a document because it is unsigned or unverified, so an unsigned base keeps its `[[trust.policy]]`. **Kept:** `floor_signatures_to_host_local` (a layer never lowers the host-local `signatures` setting) and the required-signature gate. `dropped_policies` in the `config why` report now lists only keys the host-local floor overrode.
+
 ## Changelog
 
 | Date | Author | Change |
@@ -2301,3 +2313,5 @@ None.
 | 2026-12-04 | architecture review before planning | Verification moved to the boundary; verdicts, evidence, the heal step, high-water marks, the copy commands, the SSRF guard and the env `default` modifier removed; one patch-world rule; code claims checked against the 0.6.x tags and the released 0.6.8 binary; plan-time checks listed (§ 20.2, Appendix A) |
 | 2026-12-04 | `/hex-plan` (xhigh) | Accepted under goal-loop authority; plan-time corrections (Appendix A, last table) |
 | 2026-12-07 | owner decision | The `always` matcher kind was added before the first release of rule sets, so it is part of `api = 1`. A missing or empty `when` stays refused. A `never` kind was rejected: an `always` matcher in `unless` switches a rule off, and `ocx patch push` lints it |
+| 2026-12-10 | owner decision | Pinned path removed: a floating source has the capabilities of a digest-pinned one (Amendment 2026-12-10) |
+| 2026-12-10 | owner decision | Trust-class filter (§ 7.2.3) removed: a document loads whole or not at all (Amendment 2026-12-10, second paragraph of Superseded) |

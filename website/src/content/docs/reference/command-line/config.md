@@ -170,7 +170,7 @@ ocx config upgrade [OPTIONS]
 
 Explain where the configuration comes from and which layer decided each key.
 
-Reports the managed seed and the resolved chain of configuration documents, the effective value of every key with the layer that set it and the values it shadowed, the facts and patch rule sources the chain declares, and the trust policies dropped by attenuation.
+Reports the managed seed and the resolved chain of configuration documents, the effective value of every key with the layer that set it and the values it shadowed, the facts and patch rule sources the chain declares, and the layer keys a host-local setting overrode.
 
 With a dotted KEY, only that key is reported. A key's value is its TOML inline text, so a string value keeps its quotes.
 

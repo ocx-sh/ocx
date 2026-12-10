@@ -225,7 +225,7 @@ interval = "1d"
 
 The operator's `corp-ca.pem` path means nothing on a consumer's disk, so [publishing](#ca-publish) rewrites the payload's `extra_ca_certs` into `extra_ca_certs_pem`. On the consuming side, a path-form `extra_ca_certs` arriving from the `[managed]` tier is ignored with a warning, the same rule as a `trusted_root` path.
 
-Unlike `trusted_root_json`, `extra_ca_certs_pem` from a managed payload is honored for registry, index and forge traffic without requiring a digest-pinned `[managed] source`. A certificate authority on its own grants no signature-verification bypass, unlike a Sigstore trust root. The Sigstore client is the one exception: [`ocx package verify`][cmd-package-verify], [`ocx package sign`][cmd-package-sign] and `ocx package push --sbom` accept managed-tier roots only behind a digest-pinned source, and local tiers and the variable always.
+`extra_ca_certs_pem` from a managed payload is honored for registry, index, forge and Sigstore traffic, whether the `[managed] source` is addressed by tag or by digest. That includes [`ocx package verify`][cmd-package-verify], [`ocx package sign`][cmd-package-sign] and `ocx package push --sbom`.
 
 One client is deliberately excluded from all of this. The client that fetches the `[managed]` snapshot itself trusts only the local tiers (system, user, `$OCX_HOME`, `OCX_CONFIG` or `--config`) and `OCX_EXTRA_CA_CERTS`. It trusts no CA from the managed payload it is about to fetch. The refresh channel can never be secured by material it delivers.
 
@@ -241,11 +241,9 @@ A snapshot that already carries an unloadable bundle still refuses every command
 - Delete the snapshot under `$OCX_HOME/state/managed-config/`, so the tier contributes nothing until the next `ocx config update` replaces it.
 
 :::warning
-An unpinned managed CA is not equivalent to `insecure = true`. Without an on-path attacker, an unpinned `extra_ca_certs_pem` from a fleet operator grants nothing. TLS root material never enters OCI content or Sigstore signature verification. With an on-path attacker (a corporate CONNECT proxy included), that root can impersonate every TLS endpoint OCX dials. The exception is the Sigstore client, which is gated behind a digest-pinned source.
+A managed CA is not equivalent to `insecure = true`. Without an on-path attacker, an `extra_ca_certs_pem` from a fleet operator grants nothing. TLS root material never enters OCI content or Sigstore signature verification. With an on-path attacker (a corporate CONNECT proxy included), that root can impersonate every TLS endpoint OCX dials, the Sigstore endpoints included.
 
-For registry and index traffic this is strictly weaker than the already-accepted unpinned `insecure = true` posture. For Sigstore it would otherwise reach the OIDC identity token that `fulcio_url` is gated to protect. That is why that client is held to the stricter rule. The hard guarantee is a digest-pinned `[managed] source`, or a [system-tier lock](#ca-system-lock) pinning the pair from `/etc/ocx/config.toml`. The lock excludes the unpinned managed tier from ever contributing a root at all.
-
-That gate has a usability cost. A fleet running an unpinned `[managed] source` alongside `[[trust.policy]]` auto-verify gets `UnknownIssuer` (exit `69`) behind an intercepting proxy. This hits every install, verify, sign or ambient-OIDC call. The Sigstore client never sees the managed CA. Pin `[managed] source` by digest, or supply the CA through a local config tier or `OCX_EXTRA_CA_CERTS` instead.
+Adopting a managed `source` trusts its publisher. Behind a rolling tag, whoever can move the tag can change the root every host that follows it trusts. A [system-tier lock](#ca-system-lock) pins the pair from `/etc/ocx/config.toml` and keeps the managed tier from contributing a root at all.
 :::
 
 ## Publish the payload \{#ca-publish\}

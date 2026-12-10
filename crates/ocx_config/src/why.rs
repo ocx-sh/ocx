@@ -9,7 +9,7 @@
 use crate::chain_state::LoadedChain;
 use crate::loader::LoadedConfig;
 use crate::patch::{IgnoredPatchStatement, patch_world};
-use crate::trust_filter::{DropReason, DroppedKey};
+use crate::trust_filter::DroppedKey;
 
 /// Header keys of a chain document: structure, not settings.
 const HEADER_KEYS: [&str; 3] = ["requires", "extends", "successor"];
@@ -75,14 +75,13 @@ pub struct LayerPin {
     pub digest: ocx_oci::Digest,
 }
 
-/// A policy key an unverified layer declared and attenuation dropped.
+/// A key a layer set that a host-local tier overrode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DroppedPolicy {
-    /// The dropped config key, e.g. `trust.policy`.
+    /// The overridden config key, e.g. `registries.<name>.signatures`.
     pub scope: String,
-    /// The layer reference that declared it.
+    /// The layer reference that set it.
     pub from: String,
-    pub reason: DropReason,
 }
 
 /// One chain document, as the pointer recorded it.
@@ -115,7 +114,7 @@ pub struct ConfigExplanation {
 struct Source<'a> {
     from: String,
     raw: std::borrow::Cow<'a, toml::Table>,
-    /// Keys the trust filter removed; they never took effect.
+    /// Keys a host-local tier overrode; they never took effect.
     dropped: &'a [DroppedKey],
 }
 
@@ -282,7 +281,6 @@ pub fn explain(loaded: &LoadedConfig, key: Option<&str>) -> ConfigExplanation {
                 layer.dropped.iter().map(|dropped| DroppedPolicy {
                     scope: dropped.key.clone(),
                     from: layer.entry.reference.clone(),
-                    reason: dropped.reason,
                 })
             })
             .filter(|dropped| selected(&dropped.scope))
@@ -381,7 +379,6 @@ mod tests {
     use crate::Config;
     use crate::chain_state::{ChainLayerState, ChainState, LoadedLayer};
     use crate::managed::ManagedSnapshotState;
-    use crate::trust_filter::DropReason;
     use ocx_oci::Digest;
 
     const HOST: &str = "user config.toml";
@@ -408,7 +405,6 @@ mod tests {
                 replaced_digest: None,
                 replaced_in: None,
                 also_via: Vec::new(),
-                pinned_path: false,
             },
             config: cfg(toml),
             raw: toml::from_str(toml).unwrap(),
@@ -594,19 +590,17 @@ mod tests {
     }
 
     #[test]
-    fn explain_reports_dropped_policies_and_excludes_them_from_keys() {
-        let mut l = layer("r/org:1", false, None, "[[trust.policy]]\nscope = \"*\"\n");
+    fn explain_reports_a_host_overridden_key_and_excludes_it_from_keys() {
+        let mut l = layer("r/org:1", false, None, "[registries.r]\nsignatures = \"off\"\n");
         l.dropped.push(DroppedKey {
-            key: "trust.policy".into(),
-            reason: DropReason::UnverifiedTrustPolicy,
+            key: "registries.r.signatures".into(),
         });
         let e = explain(&loaded("", vec![l], ""), None);
         assert_eq!(
             e.dropped_policies,
             [DroppedPolicy {
-                scope: "trust.policy".into(),
+                scope: "registries.r.signatures".into(),
                 from: "r/org:1".into(),
-                reason: DropReason::UnverifiedTrustPolicy
             }]
         );
         assert!(e.keys.is_empty());

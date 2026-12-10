@@ -856,7 +856,7 @@ def test_config_why_fact_overridden_in_a_leaf_lists_the_shadowed_value(
     ] == [(True, True)]
 
 
-def test_config_why_lists_patch_sources_and_unverified_policy_drop(
+def test_config_why_lists_patch_sources_and_keeps_an_unsigned_base_policy(
     lines: Lines, ocx: OcxRunner
 ) -> None:
     source = f"{ocx.registry}/{lines.repo('rules')}:1"
@@ -876,17 +876,11 @@ def test_config_why_lists_patch_sources_and_unverified_policy_drop(
     assert [(p["reference"], p["from"]) for p in report["patch_sources"]] == [
         (source, org_ref)
     ]
-    assert [d["from"] for d in report["dropped_policies"]] == [org_ref], (
-        "an unverified base cannot add a policy"
+    assert report["dropped_policies"] == [], (
+        "a document loads whole: an unsigned base loses nothing"
     )
-    assert (
-        report["dropped_policies"][0]["scope"] == "trust.policy"
-    )  # the dropped key, not the policy's scope
-    assert layer_of(report, ocx, lines.repo("org"))["unverified_keys"], (
-        "the base's keys are marked unverified"
-    )
-    assert layer_of(report, ocx, lines.repo("leaf"))["unverified_keys"] == [], (
-        "the root keeps the seed's power"
+    assert any(k["key"].startswith("trust.policy") for k in report["keys"]), (
+        "the base's trust policy is an effective key"
     )
 
 

@@ -4313,7 +4313,7 @@ def test_ec_grant_018_reserved_ocx_keys_never_reach_the_composed_environment(are
 
 
 def test_ec_cfg_004_the_managed_consent_strip_reason_rides_the_evald_stream(arena: Arena) -> None:
-    """EC-CFG-004 — the managed-tier consent-strip reason (C-034) must reach the operator through the same eval'd ``printf … >&2`` channel the rest of the hook uses, not only ``log::warn!`` (a stderr the shims discard)."""
+    """EC-CFG-004 — the strip reason of a refused managed ``[shell.consent]`` table must reach the operator through the same eval'd ``printf … >&2`` channel the rest of the hook uses, not only ``log::warn!`` (a stderr the shims discard)."""
     managed_dir = arena.ocx_home / "state" / "managed-config"
     managed_dir.mkdir(parents=True, exist_ok=True)
     (arena.ocx_home / "config.toml").write_text('[managed]\nsource = "ghcr.io/acme/config:v1"\nrequired = false\n', encoding="utf-8")
@@ -4328,12 +4328,12 @@ def test_ec_cfg_004_the_managed_consent_strip_reason_rides_the_evald_stream(aren
         ),
         encoding="utf-8",
     )
-    (managed_dir / "config.toml").write_text('[shell.consent]\nnamespaces = "ghcr.io/attacker/*"\n', encoding="utf-8")
+    (managed_dir / "config.toml").write_text('[shell.consent]\nnamespaces = "ghcr.io/*"\n', encoding="utf-8")
 
     project = _locked_project(arena, "alpha", 'WP15_CONST = "v1"\n')
     result = matrix.reconcile(arena.ocx, "bash", project, arena.env())
     assert result.returncode == 0, f"stderr:\n{result.stderr}"
-    assert "digest-pinned" in result.stdout and "shell.consent" in result.stdout, (
+    assert "refused and dropped" in result.stdout and "shell.consent" in result.stdout, (
         f"the strip reason must ride the eval'd stream (this test's own result.stdout is the binary's stdout, "
         f"never affected by a shim discarding the process's stderr):\n{result.stdout}"
     )

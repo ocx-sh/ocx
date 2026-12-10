@@ -4823,7 +4823,6 @@ mod context_wiring_tests {
             replaced_digest: None,
             replaced_in: None,
             also_via: Vec::new(),
-            pinned_path: false,
         };
         let state = ocx_config::chain_state::ChainState {
             format: ocx_config::chain_state::ChainState::FORMAT,

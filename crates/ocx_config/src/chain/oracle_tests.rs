@@ -10,9 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ocx_oci::Digest;
 
-use super::{
-    ChainCaps, ChainLookup, ChainOutcome, ChainRefusal, GraphNode, RepositoryKey, pinned_path_flags, resolve_chain,
-};
+use super::{ChainCaps, ChainLookup, ChainOutcome, ChainRefusal, GraphNode, RepositoryKey, resolve_chain};
 
 /// Path-walk budget: a graph whose naive walk exceeds it is skipped, never compared.
 pub(super) const MAX_PATH_VISITS: usize = 20_000;
@@ -159,50 +157,6 @@ pub(super) fn oracle(graph: &Graph) -> Expect {
     } else {
         Expect::Conflict(conflicts)
     }
-}
-
-/// What an ancestor's entry fixed for a repository on one path: the class, whether the pinner's own arrival was
-/// pinned, and whether the entry names a digest.
-type PinnedEnv = BTreeMap<usize, (usize, bool, bool)>;
-
-fn walk_pinned(
-    graph: &Graph,
-    node: (usize, usize),
-    env: &PinnedEnv,
-    arrival_pinned: bool,
-    out: &mut BTreeMap<(usize, usize), bool>,
-) {
-    *out.entry(node).or_insert(false) |= arrival_pinned;
-    let entries = graph.nodes.get(&node).cloned().unwrap_or_default();
-    let mut inner = env.clone();
-    for entry in &entries {
-        let own = graph.class(entry.repo, entry.version);
-        inner
-            .entry(entry.repo)
-            .or_insert((own, arrival_pinned, entry.by_digest));
-    }
-    for entry in &entries {
-        let own = graph.class(entry.repo, entry.version);
-        let own_edge = arrival_pinned && entry.by_digest;
-        let (class, pinned) = match env.get(&entry.repo) {
-            // The digest came from the ancestor's entry; this entry also determined it only when it agrees.
-            Some(&(class, pinner_pinned, pin_by_digest)) => {
-                let pin_edge = pinner_pinned && pin_by_digest;
-                (class, if class == own { own_edge || pin_edge } else { pin_edge })
-            }
-            None => (own, own_edge),
-        };
-        walk_pinned(graph, (entry.repo, class), &inner, pinned, out);
-    }
-}
-
-/// ADR § 7.2.2: a node is on a pinned path when some path reaching it is digest-pinned on every edge that
-/// determined its digest. Enumerates every path, so a shared subtree is walked again per arrival. Call only
-/// on a graph the oracle resolved.
-pub(super) fn oracle_pinned(graph: &Graph) -> BTreeMap<(usize, usize), bool> {
-    let mut out = BTreeMap::new();
-    walk_pinned(graph, graph.root_node(), &PinnedEnv::new(), true, &mut out);
-    out
 }
 
 /// Last element of the longest common prefix of two ancestor paths (ADR: nearest common ancestor).
@@ -446,17 +400,6 @@ pub(super) fn compare(
             if &want_pins != got_pins {
                 return Err(format!("pins: oracle {want_pins:?}, resolver {got_pins:?}\n{graph:?}"));
             }
-            if let ChainOutcome::Resolved(resolution) = outcome {
-                let pinned = oracle_pinned(graph);
-                let want: Vec<bool> = resolution_nodes(graph, got_order)
-                    .iter()
-                    .map(|node| pinned.get(node).copied().unwrap_or(false))
-                    .collect();
-                let got = pinned_path_flags(resolution, true);
-                if want != got {
-                    return Err(format!("pinned path: oracle {want:?}, resolver {got:?}\n{graph:?}"));
-                }
-            }
             Ok(Kind::Resolved)
         }
         (Expect::Conflict(infos), Projection::Conflict { repo, paths, fix_site }) => {
@@ -494,19 +437,6 @@ pub(super) fn compare(
             "outcome kind: oracle {expect:?}, resolver {actual:?}\n{graph:?}"
         )),
     }
-}
-
-/// The `(repository, class)` node of each resolved layer, in load order.
-fn resolution_nodes(graph: &Graph, order: &[(usize, Digest)]) -> Vec<(usize, usize)> {
-    order
-        .iter()
-        .map(|(repo, digest)| {
-            let class = (0..graph.versions)
-                .find(|&class| &digest_for(*repo, class) == digest)
-                .unwrap_or(usize::MAX);
-            (*repo, class)
-        })
-        .collect()
 }
 
 /// Resolve `graph` and compare with the oracle.

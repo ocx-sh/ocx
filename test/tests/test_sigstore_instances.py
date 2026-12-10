@@ -653,7 +653,7 @@ def test_signing_with_a_rekor_upload_against_a_table_without_a_rekor_url_is_a_co
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Managed configuration: an unpinned source may not loosen or redirect
+# Managed configuration: a floating source and a digest-pinned one have the same capabilities
 # ──────────────────────────────────────────────────────────────────────────────
 
 
@@ -677,7 +677,7 @@ def adopt(ocx: OcxRunner, reference: str) -> dict[str, str]:
     return env
 
 
-def test_an_unpinned_managed_source_cannot_switch_index_checking_off_but_a_pinned_one_can(
+def test_a_floating_managed_source_may_switch_index_checking_off_like_a_pinned_one(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, server, key_a: Key
 ) -> None:
     [repository] = [f"{unique_repo}/pkg"]
@@ -696,40 +696,31 @@ def test_an_unpinned_managed_source_cannot_switch_index_checking_off_but_a_pinne
         tmp_path,
     )
 
-    floating = adopt(ocx, f"{ocx.registry}/{unique_repo}_cfg:v1")
-    dropped = ocx.run(
-        "index", "update", f"ocx.sh/{repository}", check=False, env_overlay=floating
-    )
-    assert_refused(dropped, 65, "index_signature_invalid")
-    assert (
-        len(
-            [
-                line
-                for line in dropped.stderr.splitlines()
-                if "index_signature" in line and "ocx.sh" in line
-            ]
+    for reference in (
+        f"{ocx.registry}/{unique_repo}_cfg:v1",
+        f"{ocx.registry}/{unique_repo}_cfg@{digest}",
+    ):
+        env = adopt(ocx, reference)
+        honoured = ocx.run(
+            "index", "update", f"ocx.sh/{repository}", check=False, env_overlay=env
         )
-        == 1
-    )
-
-    pinned = adopt(ocx, f"{ocx.registry}/{unique_repo}_cfg@{digest}")
-    honoured = ocx.run(
-        "index", "update", f"ocx.sh/{repository}", check=False, env_overlay=pinned
-    )
-    assert honoured.returncode == 0, honoured.stderr
-    assert index_warnings(honoured) == []
+        assert honoured.returncode == 0, f"{reference}: {honoured.stderr}"
+        assert index_warnings(honoured) == [], reference
+        assert "digest-pinned" not in honoured.stderr, reference
 
 
-def test_an_unpinned_managed_source_cannot_turn_the_transparency_log_upload_off(
+def test_a_floating_managed_source_may_turn_the_transparency_log_upload_off_like_a_pinned_one(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
     payload = '[sigstore."localhost:5555"]\nrekor_upload = false\n'
     digest = push_managed_config(ocx, f"{unique_repo}_cfg", "v1", payload, tmp_path)
 
-    def probe(reference: str) -> subprocess.CompletedProcess[str]:
-        """Adopt `reference`, then run an ordinary command: the guard warns when the snapshot is loaded."""
+    for reference in (
+        f"{ocx.registry}/{unique_repo}_cfg:v1",
+        f"{ocx.registry}/{unique_repo}_cfg@{digest}",
+    ):
         env = adopt(ocx, reference)
-        return ocx.run(
+        probe = ocx.run(
             "--offline",
             "index",
             "list",
@@ -737,17 +728,9 @@ def test_an_unpinned_managed_source_cannot_turn_the_transparency_log_upload_off(
             check=False,
             env_overlay=env,
         )
-
-    floating = probe(f"{ocx.registry}/{unique_repo}_cfg:v1")
-    pinned = probe(f"{ocx.registry}/{unique_repo}_cfg@{digest}")
-
-    assert (
-        len([line for line in floating.stderr.splitlines() if "rekor_upload" in line])
-        == 1
-    ), floating.stderr
-    assert [
-        line for line in pinned.stderr.splitlines() if "rekor_upload" in line
-    ] == [], pinned.stderr
+        assert [
+            line for line in probe.stderr.splitlines() if "rekor_upload" in line
+        ] == [], f"{reference}: {probe.stderr}"
 
 
 # ──────────────────────────────────────────────────────────────────────────────

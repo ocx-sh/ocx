@@ -8,7 +8,7 @@ This page explains where a shell consent grant can live and how `[shell.consent]
 
 ## Where a grant can live \{#consent-tiers\}
 
-Path and namespace grants share the same `[shell.consent]` table wherever OCX reads [configuration][config-ref] from. Those are the system, user, and home tiers, an explicit [`--config`][arg-config] / [`OCX_CONFIG`][env-ocx-config] file, and the [managed tier][config-managed]. The managed tier counts only when its source is digest-pinned. An unpinned managed tag has `[shell.consent]` stripped with a warning. OCX already applies the same rule to Sigstore trust roots. Two environment variables reach the same table without a file: [`OCX_CONSENT_PATHS`][env-ocx-consent-paths] and [`OCX_CONSENT_NAMESPACES`][env-ocx-consent-namespaces]. Every source unions — nothing in a lower tier overrides a higher one, only adds to it.
+Path and namespace grants share the same `[shell.consent]` table wherever OCX reads [configuration][config-ref] from. Those are the system, user, and home tiers, an explicit [`--config`][arg-config] / [`OCX_CONFIG`][env-ocx-config] file, and the [managed tier][config-managed]. A managed source behind a rolling tag grants consent the same way one behind a digest does: adopting the source trusts its publisher. Two environment variables reach the same table without a file: [`OCX_CONSENT_PATHS`][env-ocx-consent-paths] and [`OCX_CONSENT_NAMESPACES`][env-ocx-consent-namespaces]. Every source unions — nothing in a lower tier overrides a higher one, only adds to it.
 
 **`ocx.toml` cannot carry `[shell.consent]`.** The project's own config file rejects an unknown `[shell]` section outright. That is a hard parse error, not a silent skip, because a project-writable consent grant would let a clone consent to itself.
 

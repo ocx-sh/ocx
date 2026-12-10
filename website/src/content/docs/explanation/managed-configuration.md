@@ -66,16 +66,7 @@ The documents fold with the ordinary merge rules at the slot of the managed tier
 
 Every config layer folds at the managed-tier slot. Each therefore carries the power of the seed over the keys it sets, such as mirrors, registries, CA settings, rule sources and the default registry. An author who extends a base hands that power to whoever can move the base's tag. Signing a base and declaring a policy for it narrows that, as [Signing][signing-page] explains.
 
-Two classes of keys are restricted further, for a config layer that is not the root and is not verified:
-
-| Key class | Root, or a verified layer | An unverified non-root layer |
-|---|---|---|
-| `[[trust.policy]]` | Folds as usual | Dropped, with one warning per refresh |
-| `signatures` and `index_signature` under `[registries.*]` | Folds as usual | Honored only when the value raises the effective setting |
-| Settings that need a digest-pinned source | Need a pinned path | Need a pinned path |
-| `[mirrors]`, CA settings, `trusted_hosts`, `insecure` | Fold as usual | Fold as usual |
-
-The reason for the first two rows: a trust policy for a scope replaces a more general one. An added policy can therefore widen what a host accepts. A pinned path is one where the seed names a digest and every edge to the config layer names one too. [`ocx config why`][cmd-config-why] marks each key that an unverified layer set.
+A config layer loads whole or not at all. The only reason not to load one is a required signature that fails. A document that is unsigned, or whose signature was not checked because none is present, folds every key it sets, `[[trust.policy]]` included. The one limit is the host's own `signatures` setting for a registry: a layer cannot lower it, and [`ocx config why`][cmd-config-why] lists the key a host-local setting overrode.
 
 Every document passes the same guards as a flat payload. OCX strips `[managed]` with a warning and `[update]` without one. It refuses `patches.registry`, `patches.path` and `patches.required` in a `config.v2` document, because such a document names no legacy descriptors.
 
@@ -233,22 +224,18 @@ interval = "1d"
 
 - **Paths are inlined at publish time.** [`ocx config push`][cmd-config-push] reads a path-form `trusted_root`, checks that it parses as a Sigstore trusted root, and publishes it as `trusted_root_json`. It reads a path-form `extra_ca_certs` and publishes it as `extra_ca_certs_pem`. Comments, key order and every other field survive. OCX re-checks the payload against the 64 KiB cap after inlining, and refuses a value that fits as a path but not once inlined.
 - **A `kind = "key"` signer by path is refused.** `push` exits 78 and names `key_pem` as the fix. A KMS reference is not a path and travels with the payload. A backend OCX has not implemented is refused as exit 82 (`unsupported_key_backend`). Local tiers leave `key` unrestricted.
-- **The consuming side holds back anything that could bootstrap trust.** What a managed payload may contribute depends on whether `source` is pinned by digest:
+- **The consuming side drops only what names a file on its own disk.** Adopting a managed `source` trusts its publisher, so a payload behind a rolling tag has the same capabilities as one behind a digest. Whoever can move the tag can change the Sigstore trust root and endpoints, the index routing and signers, and the shell consent grants of every host that follows it. Whether signatures are required is a separate setting, `signatures`. What a managed payload may contribute:
 
-| Payload key | Unpinned `source` | Digest-pinned `source` |
-|---|---|---|
-| `trusted_root` as a path, in a `[sigstore."<host>"]` table | Ignored with a warning: a remote payload cannot name a path on this machine | Ignored with a warning |
-| `trusted_root_json` | Ignored with a warning: the trust root would arrive over the channel it exists to verify | Honored |
-| `fulcio_url`, `rekor_url` | Ignored with a warning. `fulcio_url` names where the OIDC identity token is sent, and `ocx package push --sbom` has no flag to oppose a config value | Honored |
-| `rekor_upload` | Honored only as `true`, because a movable tag must not turn transparency off for a fleet | Honored |
-| `index_publishers` | Ignored with a warning naming the registry: a movable tag must not choose who may sign an index | Honored |
-| `index` | Ignored with a warning for a registry whose index check is armed: it has a signer list and an `index_signature` other than `off`. Honored otherwise | Honored |
-| `[mirrors."<host>"]` `index` role | Ignored with a warning when `<host>` serves the index of an armed registry. Honored otherwise | Honored |
-| `index_signature`, `index_expiry` | A tightening value is kept (`off` to `warn` to `enforce`, `ignore` to `check`). A loosening value is dropped with a warning | Honored |
-| `extra_ca_certs` as a path | Ignored with a warning | Ignored with a warning |
-| `extra_ca_certs_pem` | Honored for registry, index and forge traffic, because a CA alone grants no signature bypass. The Sigstore client still requires a pinned source | Honored |
-| `[shell.consent]` | Table stripped with a warning. An `exclude` carve-out inside it survives, since a withdrawal can only narrow | Honored |
-| `[update]` | Dropped before the merge | Dropped |
+| Payload key | Behaviour |
+|---|---|
+| `trusted_root` as a path, in a `[sigstore."<host>"]` table | Ignored with a warning: a remote payload cannot name a path on this machine |
+| `trusted_root_json`, `fulcio_url`, `rekor_url`, `rekor_upload` | Honored |
+| `index_publishers`, `index`, `index_signature`, `index_expiry` | Honored |
+| `[mirrors."<host>"]` `index` role | Honored |
+| `extra_ca_certs` as a path | Ignored with a warning |
+| `extra_ca_certs_pem` | Honored for registry, index, forge and Sigstore traffic |
+| `[shell.consent]` | Honored |
+| `[update]` | Dropped before the merge |
 
 The client that fetches the snapshot trusts only the local tiers: system, user, `$OCX_HOME`, `OCX_CONFIG` and `--config`. It also trusts [`OCX_EXTRA_CA_CERTS`][env-ocx-extra-ca-certs], and never a CA carried by the payload it is about to fetch. The refresh channel cannot be secured by material it delivers.
 
