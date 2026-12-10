@@ -90,8 +90,6 @@ pub struct DelegatedPolicy {
     pub policy: TrustPolicy,
     /// The manifest digest of the document that declared it.
     pub delegator: ocx_oci::Digest,
-    /// The delegator is an anchor or verified (§ 7.11.3).
-    pub anchored: bool,
 }
 
 /// What the documents that name a target declare for it.
@@ -108,20 +106,15 @@ pub struct Delegations {
 /// The outcome of the decision table (§ 7.11.3).
 #[derive(Debug, Clone)]
 pub enum DocumentTrustDecision {
-    /// At least one covering (applicable, anchored) policy; every applicable policy listed, anchored or not.
+    /// At least one applicable policy, host-local or declared by a chain document whatever its own signature state.
     Covered {
         /// Every applicable policy.
         applicable: Vec<CompiledPolicy>,
         /// The key hints of each applicable policy's `key` signers, in `applicable` order.
         key_hints: Vec<Vec<String>>,
     },
-    /// No covering policy; unanchored applicable policies still bind (§ 7.11.3 rows 5-7).
-    Uncovered {
-        /// The unanchored applicable policies.
-        unanchored: Vec<CompiledPolicy>,
-        /// The key hints of each unanchored policy's `key` signers, in `unanchored` order.
-        key_hints: Vec<Vec<String>>,
-    },
+    /// No applicable policy and no requirement: the signature is not read.
+    Uncovered,
     /// Refused without looking at a signature.
     Refused(RefusalReason),
 }
@@ -134,52 +127,31 @@ pub fn decide(target: &RepositoryKey, host_local: &TrustInputs, delegations: &De
         .policies
         .iter()
         .filter(|declared| declared.policy.matches_scope(key))
-        .filter_map(|declared| {
-            Some((
-                inline_keys_only(&declared.policy, &declared.delegator)?,
-                declared.anchored,
-            ))
-        })
-        .collect::<Vec<_>>();
+        .filter_map(|declared| inline_keys_only(&declared.policy, &declared.delegator));
 
-    let mut covering = Vec::new();
-    let mut covering_hints = Vec::new();
-    let mut unanchored = Vec::new();
-    let mut unanchored_hints = Vec::new();
-    let anchored_declared = host
-        .into_iter()
-        .map(|policy| (Cow::Borrowed(policy), true))
-        .chain(delegated);
-    for (policy, anchored) in anchored_declared {
+    let mut applicable = Vec::new();
+    let mut key_hints_of = Vec::new();
+    for policy in host.into_iter().map(Cow::Borrowed).chain(delegated) {
         let policy = policy.as_ref();
         match policy.compile() {
-            Ok(compiled) if anchored => {
-                covering.push(compiled);
-                covering_hints.push(key_hints(policy));
-            }
             Ok(compiled) => {
-                unanchored.push(compiled);
-                unanchored_hints.push(key_hints(policy));
+                applicable.push(compiled);
+                key_hints_of.push(key_hints(policy));
             }
             Err(_) => return DocumentTrustDecision::Refused(RefusalReason::PolicyInvalid(Box::new(policy.clone()))),
         }
     }
 
-    if !covering.is_empty() {
-        covering.extend(unanchored);
-        covering_hints.extend(unanchored_hints);
+    if !applicable.is_empty() {
         return DocumentTrustDecision::Covered {
-            applicable: covering,
-            key_hints: covering_hints,
+            applicable,
+            key_hints: key_hints_of,
         };
     }
     if host_local.requires(target) || delegations.required {
         return DocumentTrustDecision::Refused(RefusalReason::SignatureRequiredNoPolicy);
     }
-    DocumentTrustDecision::Uncovered {
-        unanchored,
-        key_hints: unanchored_hints,
-    }
+    DocumentTrustDecision::Uncovered
 }
 
 /// Whether this invocation has not yet reported `delegator`: `decide` runs per source, the warning once per document.
@@ -282,11 +254,10 @@ pub enum Judgement {
 pub fn judge(decision: &DocumentTrustDecision, signature: SignatureState) -> Judgement {
     match (decision, signature) {
         (DocumentTrustDecision::Refused(_), _) => Judgement::RefuseRequired,
-        (DocumentTrustDecision::Uncovered { unanchored, .. }, _) if unanchored.is_empty() => Judgement::Unverified,
+        (DocumentTrustDecision::Uncovered, _) => Judgement::Unverified,
         (_, SignatureState::Missing) => Judgement::RefuseRequired,
         (_, SignatureState::Invalid) => Judgement::RefuseInvalid,
         (DocumentTrustDecision::Covered { .. }, SignatureState::Valid) => Judgement::Verified,
-        (DocumentTrustDecision::Uncovered { .. }, SignatureState::Valid) => Judgement::Unverified,
     }
 }
 
@@ -329,8 +300,7 @@ impl PackageManager {
                 ))));
             }
             DocumentTrustDecision::Covered { applicable, key_hints } => (applicable, key_hints),
-            DocumentTrustDecision::Uncovered { unanchored, .. } if unanchored.is_empty() => return Ok(None),
-            DocumentTrustDecision::Uncovered { unanchored, key_hints } => (unanchored, key_hints),
+            DocumentTrustDecision::Uncovered => return Ok(None),
         };
 
         let Some(auto_verify) = self.document_auto_verify() else {
@@ -652,11 +622,10 @@ mod tests {
         }
     }
 
-    fn delegated(identity: &str, anchored: bool) -> DelegatedPolicy {
+    fn delegated(identity: &str) -> DelegatedPolicy {
         DelegatedPolicy {
             policy: policy(identity),
             delegator: Algorithm::Sha256.hash(identity.as_bytes()),
-            anchored,
         }
     }
 
@@ -677,15 +646,6 @@ mod tests {
         matches!(decision, DocumentTrustDecision::Covered { .. })
     }
 
-    /// Where a delegated policy comes from, for the matrix.
-    #[derive(Clone, Copy, Debug)]
-    enum Delegator {
-        Absent,
-        Anchor,
-        Verified,
-        Unverified,
-    }
-
     /// Every row of § 7.11.3 x delegated policy x requirement x host-local policy, generated.
     #[test]
     fn document_trust_decision_matrix() {
@@ -693,35 +653,28 @@ mod tests {
         let mut rows = 0;
         for required in [true, false] {
             for host_policy in [true, false] {
-                for delegator in [
-                    Delegator::Absent,
-                    Delegator::Anchor,
-                    Delegator::Verified,
-                    Delegator::Unverified,
-                ] {
+                for delegated_policy in [true, false] {
                     let delegations = Delegations {
-                        policies: match delegator {
-                            Delegator::Absent => vec![],
-                            Delegator::Anchor | Delegator::Verified => vec![delegated("d@x", true)],
-                            Delegator::Unverified => vec![delegated("d@x", false)],
+                        policies: if delegated_policy {
+                            vec![delegated("d@x")]
+                        } else {
+                            vec![]
                         },
                         required: false,
                     };
                     let decision = decide(&target(), &inputs(required, host_policy), &delegations);
-                    let covering = host_policy || matches!(delegator, Delegator::Anchor | Delegator::Verified);
-                    let unanchored = matches!(delegator, Delegator::Unverified);
+                    let covering = host_policy || delegated_policy;
                     for signature in signatures {
                         rows += 1;
-                        let context = format!("required={required} host={host_policy} {delegator:?} {signature:?}");
-                        let expected = match (covering, required, unanchored, signature) {
-                            (true, _, _, SignatureState::Valid) => Judgement::Verified,
-                            (true, _, _, SignatureState::Missing) => Judgement::RefuseRequired,
-                            (true, _, _, SignatureState::Invalid) => Judgement::RefuseInvalid,
-                            (false, true, _, _) => Judgement::RefuseRequired,
-                            (false, false, true, SignatureState::Valid) => Judgement::Unverified,
-                            (false, false, true, SignatureState::Missing) => Judgement::RefuseRequired,
-                            (false, false, true, SignatureState::Invalid) => Judgement::RefuseInvalid,
-                            (false, false, false, _) => Judgement::Unverified,
+                        let context = format!(
+                            "required={required} host={host_policy} delegated={delegated_policy} {signature:?}"
+                        );
+                        let expected = match (covering, required, signature) {
+                            (true, _, SignatureState::Valid) => Judgement::Verified,
+                            (true, _, SignatureState::Missing) => Judgement::RefuseRequired,
+                            (true, _, SignatureState::Invalid) => Judgement::RefuseInvalid,
+                            (false, true, _) => Judgement::RefuseRequired,
+                            (false, false, _) => Judgement::Unverified,
                         };
                         assert_eq!(judge(&decision, signature), expected, "{context}");
                         assert_eq!(is_covered(&decision), covering, "{context}");
@@ -729,55 +682,20 @@ mod tests {
                 }
             }
         }
-        assert_eq!(rows, 2 * 2 * 4 * 3, "the generator visited every combination");
+        assert_eq!(rows, 2 * 2 * 2 * 3, "the generator visited every combination");
     }
 
-    /// An unverified base U cannot launder trust: the policy it declares never covers, and a valid signature under
-    /// it records nothing.
+    /// A policy covers a document whatever the signature state of the document that declared it: a valid
+    /// signature under it is recorded, a missing or invalid one refuses.
     #[test]
-    fn child_signed_under_unverified_delegator_policy_is_unverified_base() {
+    fn policy_from_an_unsigned_delegator_covers_its_child() {
         let delegations = Delegations {
-            policies: vec![delegated("attacker@x", false)],
+            policies: vec![delegated("base@x")],
             required: false,
         };
         let decision = decide(&target(), &inputs(false, false), &delegations);
-        assert!(matches!(&decision, DocumentTrustDecision::Uncovered { unanchored, .. } if unanchored.len() == 1));
-        assert_eq!(judge(&decision, SignatureState::Valid), Judgement::Unverified);
-    }
-
-    /// The anchored flag is the previous hop's verdict, so one unverified link keeps every hop below unverified.
-    #[test]
-    fn verification_chain_has_no_unverified_link() {
-        let mut parent_verified = false;
-        for hop in 0..4 {
-            let delegations = Delegations {
-                policies: vec![delegated(&format!("hop{hop}@x"), parent_verified)],
-                required: false,
-            };
-            let decision = decide(&target(), &inputs(false, false), &delegations);
-            let judgement = judge(&decision, SignatureState::Valid);
-            assert_eq!(judgement, Judgement::Unverified, "hop {hop} under an unverified root");
-            parent_verified = judgement == Judgement::Verified;
-        }
-        let covered = decide(
-            &target(),
-            &inputs(false, false),
-            &Delegations {
-                policies: vec![delegated("anchor@x", true)],
-                required: false,
-            },
-        );
-        assert_eq!(judge(&covered, SignatureState::Valid), Judgement::Verified);
-    }
-
-    /// An added requirement still binds without covering the document.
-    #[test]
-    fn unanchored_policy_still_binds_missing_signature_refused() {
-        let delegations = Delegations {
-            policies: vec![delegated("d@x", false)],
-            required: false,
-        };
-        let decision = decide(&target(), &inputs(false, false), &delegations);
+        assert!(is_covered(&decision));
+        assert_eq!(judge(&decision, SignatureState::Valid), Judgement::Verified);
         assert_eq!(judge(&decision, SignatureState::Missing), Judgement::RefuseRequired);
         assert_eq!(judge(&decision, SignatureState::Invalid), Judgement::RefuseInvalid);
     }
@@ -786,7 +704,7 @@ mod tests {
     #[test]
     fn delegated_policy_key_by_path_or_env_is_dropped_not_read() {
         for reference in ["/nonexistent/host/key.pem", "env://OCX_TEST_NO_SUCH_KEY_VAR"] {
-            let mut declared = delegated("d@x", true);
+            let mut declared = delegated("d@x");
             declared.policy.signers = vec![SignerSpec::Key(ocx_trust::KeyMatcher {
                 key: Some(reference.into()),
                 key_pem: None,
@@ -801,7 +719,7 @@ mod tests {
                 },
             );
             assert!(
-                matches!(&decision, DocumentTrustDecision::Uncovered { unanchored, .. } if unanchored.is_empty()),
+                matches!(&decision, DocumentTrustDecision::Uncovered),
                 "{reference}: the policy is dropped, not read and not refused: {decision:?}"
             );
             assert_eq!(judge(&decision, SignatureState::Missing), Judgement::Unverified);
@@ -812,7 +730,7 @@ mod tests {
     #[test]
     fn moved_root_covered_by_legacy_payload_policy() {
         let root = RepositoryKey::new("reg.example/acme/root");
-        let mut seed_policy = delegated("seed@x", true);
+        let mut seed_policy = delegated("seed@x");
         seed_policy.policy.scope = Some(ScopeSpec::Prefix("reg.example/acme/root".into()));
         let decision = decide(
             &root,
@@ -830,14 +748,14 @@ mod tests {
             &inputs(false, false),
             &Delegations {
                 policies: vec![{
-                    let mut p = delegated("seed@x", true);
+                    let mut p = delegated("seed@x");
                     p.policy.scope = Some(ScopeSpec::Prefix("reg.example/acme/root".into()));
                     p
                 }],
                 required: false,
             },
         );
-        assert!(matches!(other, DocumentTrustDecision::Uncovered { ref unanchored, .. } if unanchored.is_empty()));
+        assert!(matches!(other, DocumentTrustDecision::Uncovered));
     }
 
     /// The managed chain's policy and `required` never reach the host-local view.
@@ -867,7 +785,7 @@ mod tests {
         let host = TrustInputs::host_local(&loaded);
         let decision = decide(&target(), &host, &Delegations::default());
         assert!(
-            matches!(&decision, DocumentTrustDecision::Uncovered { unanchored, .. } if unanchored.is_empty()),
+            matches!(&decision, DocumentTrustDecision::Uncovered),
             "a chain-provided policy or requirement must not reach the decision: {decision:?}"
         );
     }
@@ -959,13 +877,7 @@ mod tests {
     #[test]
     fn document_never_vouches_for_itself() {
         let decision = decide(&target(), &inputs(false, false), &Delegations::default());
-        assert!(matches!(&decision, DocumentTrustDecision::Uncovered { unanchored, .. } if unanchored.is_empty()));
+        assert!(matches!(&decision, DocumentTrustDecision::Uncovered));
         assert_eq!(judge(&decision, SignatureState::Valid), Judgement::Unverified);
-        // Even its own policy fed back as unanchored cannot cover it.
-        let own = Delegations {
-            policies: vec![delegated("self@x", false)],
-            required: false,
-        };
-        assert!(!is_covered(&decide(&target(), &inputs(false, false), &own)));
     }
 }

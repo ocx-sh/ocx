@@ -568,21 +568,21 @@ def test_delegated_policy_wrong_signer_refused_though_host_policy_passes(
     assert_refused(update(ocx), 65, "signature_invalid")
 
 
-def test_unverified_base_policy_cannot_satisfy_required_for_named_document(
+def test_unsigned_base_policy_satisfies_required_for_named_document(
     ocx: OcxRunner,
     mirror_registry: str,
     unique_repo: str,
     tmp_path: Path,
     key_signing: Signing,
 ) -> None:
-    """An unverified base U names V on a `required` registry with a policy for an attacker key; the attacker signs V.
+    """An unsigned base U names V on a `required` registry with a policy for a key; V is signed by that key.
 
-    The unanchored policy never counts as coverage, so `required` still refuses V (ADR 7.11.3).
+    A policy covers a document whatever the signature state of the layer that declared it, so V is verified.
     """
     ocx.env["OCX_INSECURE_REGISTRIES"] = f"{ocx.registry},{mirror_registry}"
     zot = Docs(ocx, unique_repo, tmp_path, key_signing)
     far = Docs(ocx, unique_repo, tmp_path, key_signing, registry=mirror_registry)
-    far.push("v", "", sign="b")  # the attacker's key
+    far.push("v", "", sign="b")
     zot.push(
         "u", extends(far.ref("v")) + policy(far.scope("v"), key_signing.entry("b"))
     )
@@ -595,7 +595,8 @@ def test_unverified_base_policy_cannot_satisfy_required_for_named_document(
     )
     seed(ocx, zot.ref("root"))
 
-    assert_refused(update(ocx), 81, "document_signature_required")
+    assert update(ocx).returncode == 0
+    assert_verified(layer_of(why(ocx), far, "v"))
 
 
 def test_delegated_policy_ignored_for_unnamed_repository(
@@ -618,10 +619,10 @@ def test_delegated_policy_ignored_for_unnamed_repository(
     assert_unverified(layer_of(report, kdocs, "base"))
 
 
-def test_child_of_unverified_base_stays_unverified_under_its_policy(
+def test_child_of_unsigned_base_is_verified_under_its_policy(
     kdocs: Docs, key_signing: Signing, ocx: OcxRunner
 ) -> None:
-    """The laundering case: unverified U names V with a policy for the attacker; the attacker signs V. V is never verified."""
+    """Unsigned U names V with a policy for key b; V signed by b is verified, U stays unverified."""
     kdocs.push("v", "", sign="b")
     kdocs.push(
         "u", extends(kdocs.ref("v")) + policy(kdocs.scope("v"), key_signing.entry("b"))
@@ -630,13 +631,26 @@ def test_child_of_unverified_base_stays_unverified_under_its_policy(
     host(ocx, key_signing, policy(kdocs.scope("root"), key_signing.entry("a")))
     seed(ocx, kdocs.ref("root"))
 
-    assert update(ocx).returncode == 0, (
-        "on `if_declared` an unanchored policy that passes accepts the base unverified"
-    )
+    assert update(ocx).returncode == 0
     report = why(ocx)
     assert_verified(layer_of(report, kdocs, "root"))
     assert_unverified(layer_of(report, kdocs, "u"))
-    assert_unverified(layer_of(report, kdocs, "v"))
+    assert_verified(layer_of(report, kdocs, "v"))
+
+
+def test_child_of_unsigned_base_with_invalid_signature_is_refused(
+    kdocs: Docs, key_signing: Signing, ocx: OcxRunner
+) -> None:
+    """Same chain as above, but V is signed by a key the base's policy does not allow: refused, exit 65."""
+    kdocs.push("v", "", sign="a")
+    kdocs.push(
+        "u", extends(kdocs.ref("v")) + policy(kdocs.scope("v"), key_signing.entry("b"))
+    )
+    kdocs.push("root", extends(kdocs.ref("u")), sign="a")
+    host(ocx, key_signing, policy(kdocs.scope("root"), key_signing.entry("a")))
+    seed(ocx, kdocs.ref("root"))
+
+    assert_refused(update(ocx), 65, "signature_invalid")
 
 
 # ---------------------------------------------------------------------------

@@ -1523,8 +1523,7 @@ impl PatchV2 {
     /// The rule-set world's inputs from what the context resolved.
     ///
     /// A chain document delegates a policy only for the repositories of the sources it names itself (§ 7.11.3); it
-    /// is read from the document's own table, so a layer the trust filter stripped still binds as an unanchored
-    /// policy.
+    /// is read from the document's own table, so a layer the trust filter stripped still binds.
     ///
     /// # Errors
     ///
@@ -1617,8 +1616,7 @@ fn chain_delegations(
     let Some(chain) = chain else {
         return Ok((delegations, namers));
     };
-    let root_index = chain.layers.len().saturating_sub(1);
-    for (index, layer) in chain.layers.iter().enumerate() {
+    for layer in &chain.layers {
         // A layer that names no source delegates nothing, so it is not re-read.
         if !names_a_patch_source(&layer.raw) {
             continue;
@@ -1639,7 +1637,6 @@ fn chain_delegations(
         if keys.is_empty() {
             continue;
         }
-        let anchored = index == root_index || layer.entry.verified_by.is_some();
         for key in &keys {
             for policy in config.trust_policies() {
                 if policy.matches_scope(key) {
@@ -1648,7 +1645,6 @@ fn chain_delegations(
                         crate::tasks::document_trust::DelegatedPolicy {
                             policy: policy.clone(),
                             delegator: layer.entry.manifest_digest.clone(),
-                            anchored,
                         },
                     ));
                 }
@@ -4796,7 +4792,6 @@ mod context_wiring_tests {
             crate::tasks::document_trust::DelegatedPolicy {
                 policy,
                 delegator: ocx_oci::Digest::Sha256("a".repeat(64)),
-                anchored: true,
             },
         ));
         delegations.required.insert("example.com/patches/a".to_owned());
