@@ -122,6 +122,8 @@ def push_sbom_referrer(
     payload: bytes,
     layer_media_type: str | None = None,
     subject_media_type: str | None = None,
+    # Stamps `org.opencontainers.image.created`, the key `--output` orders same-type documents by.
+    created: str | None = None,
 ) -> str:
     """Push a raw, unsigned SBOM referrer with `media_type` as its artifactType.
 
@@ -168,6 +170,8 @@ def push_sbom_referrer(
             "size": subject_size,
         },
     }
+    if created is not None:
+        manifest["annotations"] = {"org.opencontainers.image.created": created}
     digest, _ = reg.push_manifest(registry, repo, manifest, insecure=True)
     return digest
 
@@ -407,6 +411,74 @@ def test_sbom_output_picks_the_newest_of_two_logged_attestations_of_one_type(
 
     assert result.returncode == 0, f"newest-wins must select, got {result.returncode}\n{result.stdout}"
     assert json.loads(output.read_text())["version"] == 2, "the newer attestation must be the one written"
+
+
+def test_sbom_output_picks_the_newest_of_two_unsigned_documents_of_one_type(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    sigstore_stack: SigstoreStack,
+    tmp_path: Path,
+) -> None:
+    """two unsigned SBOMs of one type resolve to the one whose referrer manifest is newer.
+
+    Same ordering key as the signed case (the manifest's ``created`` annotation), so
+    signed and unsigned sets pick alike. A set whose key is missing stays ambiguous:
+    `c017_an_unsigned_set_without_a_provable_order_refuses_as_ambiguous` in
+    `crates/ocx_cli/src/command/package_sbom.rs`.
+    """
+    subject, size = adversarial.subject_of(
+        ocx.registry, published_package.repo, published_package.tag, platform=current_platform(),
+    )
+    older = b'{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"components":[]}'
+    newer = b'{"bomFormat":"CycloneDX","specVersion":"1.6","version":2,"components":[]}'
+    # Pushed newest-first so neither digest order nor push order can explain the pick.
+    push_sbom_referrer(
+        ocx.registry, published_package.repo, subject, size,
+        media_type=SBOM_CYCLONEDX_MEDIA_TYPE, payload=newer, created="2026-08-20T12:00:00Z",
+    )
+    push_sbom_referrer(
+        ocx.registry, published_package.repo, subject, size,
+        media_type=SBOM_CYCLONEDX_MEDIA_TYPE, payload=older, created="2026-08-19T12:00:00Z",
+    )
+    output = tmp_path / "out.json"
+
+    result = ocx.run(
+        "package", "sbom", *no_identity_args(sigstore_stack),
+        "--output", str(output),
+        published_package.short,
+        check=False,
+    )
+
+    assert result.returncode == 0, f"newest-wins must select, got {result.returncode}\n{result.stderr}"
+    assert json.loads(output.read_text())["version"] == 2
+
+
+def test_sbom_output_refuses_two_unsigned_documents_without_a_creation_time(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    sigstore_stack: SigstoreStack,
+    tmp_path: Path,
+) -> None:
+    """without the ordering key an unsigned set is ambiguous, as a signed one lacking it is."""
+    subject, size = adversarial.subject_of(
+        ocx.registry, published_package.repo, published_package.tag, platform=current_platform(),
+    )
+    for version in (1, 2):
+        push_sbom_referrer(
+            ocx.registry, published_package.repo, subject, size,
+            media_type=SBOM_CYCLONEDX_MEDIA_TYPE,
+            payload=f'{{"bomFormat":"CycloneDX","specVersion":"1.6","version":{version},"components":[]}}'.encode(),
+        )
+
+    result = ocx.run(
+        "package", "sbom", *no_identity_args(sigstore_stack),
+        "--output", str(tmp_path / "never-written.json"),
+        published_package.short,
+        check=False,
+    )
+
+    assert result.returncode == 65, result.stderr
+    assert not (tmp_path / "never-written.json").exists()
 
 
 def test_sbom_output_names_every_predicate_type_when_the_match_set_is_mixed(

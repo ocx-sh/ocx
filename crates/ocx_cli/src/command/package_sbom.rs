@@ -710,7 +710,10 @@ fn single_document<'a>(
             let one_type = many
                 .iter()
                 .all(|c| c.attestation.predicate_type == many[0].attestation.predicate_type);
-            if let Some(newest) = one_type.then(|| newest_logged(many)).flatten() {
+            if let Some(newest) = one_type
+                .then(|| newest_by(many, |candidate| candidate.referrer_created_at))
+                .flatten()
+            {
                 return Ok(Selected::Verified(newest));
             }
             return Err(ambiguous(
@@ -731,26 +734,37 @@ fn single_document<'a>(
         // Unreachable (the library ends an empty scan as `AttestationNotFound`); returned, not asserted,
         // so a library contract change reports instead of panicking.
         [] => Err(VerifyError::new(identifier.clone(), VerifyErrorKind::AttestationNotFound).into()),
-        many => Ok(Err(ambiguous(
-            identifier,
-            many.iter()
-                .map(|candidate| (candidate.predicate_type.clone(), candidate.referrer_digest.to_string()))
-                .collect(),
-        ))?),
+        many => {
+            let one_type = many.iter().all(|c| c.predicate_type == many[0].predicate_type);
+            if let Some(newest) = one_type
+                .then(|| newest_by(many, |candidate| candidate.referrer_created_at))
+                .flatten()
+            {
+                return Ok(Selected::Unverified(newest));
+            }
+            Err(ambiguous(
+                identifier,
+                many.iter()
+                    .map(|candidate| (candidate.predicate_type.clone(), candidate.referrer_digest.to_string()))
+                    .collect(),
+            ))
+        }
     }
 }
 
-/// The strictly newest document when every candidate carries a verified log time.
+/// The strictly newest candidate by the referrer manifest's `created` annotation.
 ///
-/// `None` when any candidate is unlogged or two share the newest time: ordering is then unproven.
-fn newest_logged(candidates: &[AttestationMatch]) -> Option<&AttestationMatch> {
+/// One key for signed and unsigned alike, read from the manifest the scan already fetched. `None` when any
+/// candidate lacks the key or two share the newest one: ordering is then unproven. The annotation is the
+/// publisher's claim, so the choice is a convenience for `--output`, never a trust statement.
+fn newest_by<T>(candidates: &[T], key: impl Fn(&T) -> Option<u64>) -> Option<&T> {
     let newest = candidates
         .iter()
-        .map(|candidate| candidate.verify.signed_at)
+        .map(&key)
         .collect::<Option<Vec<_>>>()?
         .into_iter()
         .max()?;
-    let mut at_newest = candidates.iter().filter(|c| c.verify.signed_at == Some(newest));
+    let mut at_newest = candidates.iter().filter(|candidate| key(candidate) == Some(newest));
     let first = at_newest.next()?;
     at_newest.next().is_none().then_some(first)
 }
@@ -1558,6 +1572,7 @@ mod tests {
                 discovery_method: ocx_sign::verify::DiscoveryMethod::ReferrersApi,
                 rekor_log_index: None,
             },
+            referrer_created_at: None,
             attestation: ocx_sign::verify::VerifiedAttestation {
                 predicate_type: predicate_type.into(),
                 payload: b"{}".to_vec(),
@@ -1578,6 +1593,7 @@ mod tests {
             subject_digest: digest("a"),
             predicate_type: predicate_type.into(),
             document: document.as_bytes().to_vec(),
+            referrer_created_at: None,
         }
     }
 
@@ -1594,13 +1610,64 @@ mod tests {
     const SPDX: &str = r#"{"spdxVersion":"SPDX-2.3"}"#;
 
     fn signed_at(mut candidate: AttestationMatch, at: Option<u64>) -> AttestationMatch {
-        candidate.verify.signed_at = at;
+        candidate.referrer_created_at = at;
         candidate
+    }
+
+    fn unsigned_at(mut candidate: UnverifiedSbom, at: Option<u64>) -> UnverifiedSbom {
+        candidate.referrer_created_at = at;
+        candidate
+    }
+
+    /// two unsigned documents of one type: `--output` takes the one whose referrer manifest is newer, as it
+    /// does for two signed ones.
+    #[test]
+    fn c017_the_strictly_newest_unsigned_document_wins() {
+        let documents = [
+            unsigned_at(
+                unverified_sbom("b", "https://cyclonedx.org/bom", CYCLONEDX),
+                Some(1_755_597_600),
+            ),
+            unsigned_at(
+                unverified_sbom("c", "https://cyclonedx.org/bom", CYCLONEDX),
+                Some(1_755_597_900),
+            ),
+        ];
+        let selected = single_document(&identifier(), &[], &documents, Vec::new())
+            .expect("the newest of two unsigned documents is selected");
+        assert!(matches!(selected, Selected::Unverified(chosen) if std::ptr::eq(chosen, &documents[1])));
+    }
+
+    /// the same rule refuses an unsigned set with a missing, tied or mixed key, exactly as a signed one.
+    #[test]
+    fn c017_an_unsigned_set_without_a_provable_order_refuses_as_ambiguous() {
+        let cyclonedx = "https://cyclonedx.org/bom";
+        let sets = [
+            vec![
+                unsigned_at(unverified_sbom("b", cyclonedx, CYCLONEDX), Some(1_755_597_600)),
+                unsigned_at(unverified_sbom("c", cyclonedx, CYCLONEDX), None),
+            ],
+            vec![
+                unsigned_at(unverified_sbom("b", cyclonedx, CYCLONEDX), Some(1_755_597_900)),
+                unsigned_at(unverified_sbom("c", cyclonedx, CYCLONEDX), Some(1_755_597_900)),
+            ],
+            vec![
+                unsigned_at(unverified_sbom("b", cyclonedx, CYCLONEDX), Some(1_755_597_600)),
+                unsigned_at(
+                    unverified_sbom("c", "https://spdx.dev/Document", SPDX),
+                    Some(1_755_597_900),
+                ),
+            ],
+        ];
+        for documents in &sets {
+            let error = single_document(&identifier(), &[], documents, Vec::new()).expect_err("no provable order");
+            assert_eq!(envelope(&error)["error"]["detail"], "multiple_attestations");
+        }
     }
 
     /// several eligible documents, all logged, one strictly newest: that one is selected.
     #[test]
-    fn c017_the_strictly_newest_logged_attestation_wins() {
+    fn c017_the_strictly_newest_attestation_by_creation_wins() {
         let matches = [
             signed_at(attestation_match("b", "https://cyclonedx.org/bom"), Some(1_755_597_600)),
             signed_at(attestation_match("c", "https://cyclonedx.org/bom"), Some(1_755_597_900)),
@@ -1621,7 +1688,7 @@ mod tests {
         assert_eq!(envelope(&error)["error"]["detail"], "multiple_attestations");
     }
 
-    /// one unlogged candidate (`signed_at = None`) makes the set ambiguous.
+    /// one candidate without a creation time (`referrer_created_at = None`) makes the set ambiguous.
     #[test]
     fn c017_an_unlogged_candidate_refuses_as_ambiguous() {
         let matches = [
