@@ -280,7 +280,7 @@ struct RootSuccessors {
     sources: Vec<String>,
     /// More entries than a reader keeps.
     truncated: bool,
-    /// The root's own config; its `[[trust.policy]]` is anchored and names its successors.
+    /// The root's own config; its `[[trust.policy]]` names its successors.
     delegator: Option<Config>,
 }
 
@@ -959,7 +959,7 @@ impl PackageManager {
     }
 
     /// § 7.11.3, top-down: each layer is decided under the host-local view plus the policy of the documents that
-    /// name it, anchored only when the delegator is the root, `delegator` or verified.
+    /// name it, whatever the delegator's own signature state.
     ///
     /// Returns `verified_by` per layer in load order.
     async fn verify_graph(
@@ -1010,7 +1010,6 @@ impl PackageManager {
                     .extend(config.trust_policies().iter().map(|policy| DelegatedPolicy {
                         policy: policy.clone(),
                         delegator: layer.digest.clone(),
-                        anchored: true,
                     }));
                 delegations.required |=
                     config.signature_requirement(registry) == ocx_config::SignatureRequirement::Required;
@@ -1019,13 +1018,11 @@ impl PackageManager {
                 if !extends[parent].contains(&target) {
                     continue;
                 }
-                let anchored = parent == root_index || verified[parent].is_some();
                 delegations
                     .policies
                     .extend(parsed[parent].trust_policies().iter().map(|policy| DelegatedPolicy {
                         policy: policy.clone(),
                         delegator: layers[parent].digest.clone(),
-                        anchored,
                     }));
                 delegations.required |=
                     parsed[parent].signature_requirement(registry) == ocx_config::SignatureRequirement::Required;

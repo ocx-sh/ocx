@@ -124,11 +124,11 @@ A document with no covering policy is still accepted. It is shown as unverified.
 
 A config layer may carry its own `[[trust.policy]]` entries. They apply only to the documents that layer names directly, through `extends`, `patches.sources` or `[[successor]]`, and only when the scope matches that name. They are added to your host-local policy, so every applicable policy must pass.
 
-A delegated policy counts as coverage only when its layer is verified or is an anchor. An anchor is a document your host accepted without a signature: the seed, and on a host that moved, the successor root. An unverified layer's policy still adds a requirement, so a missing or wrong signature is refused. It never makes anything verified, however many layers down.
+A delegated policy counts as coverage whether or not its own layer is signed. A document it covers is verified when its signature passes, and refused when the signature is missing or wrong.
 
 \<\<\< @/_scripts/user-guide/document-delegated-policy.sh\{toml title="org.toml"\}
 
-Verification runs top-down, so a verified `org` makes its units verifiable. Package trust policy a layer declares folds into package verification only from the root and from verified layers. A layer that is not verified cannot add package policy or lower a verification setting. See [Power of a chain document][in-depth-power].
+Verification runs top-down, so a verified `org` makes its units verifiable. See [Power of a chain document][in-depth-power].
 
 ## Require signatures for documents \{#supply-chain-require-documents\}
 

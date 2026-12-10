@@ -2304,6 +2304,8 @@ Owner decision. A config layer behind a movable tag has the capabilities of one 
 
 **Superseded (second owner decision, 2026-12-10).** The trust-class filter of § 7.2.3 and § 9.4: `filter_trust_class`, `LayerRole`, the two drop reasons for an unverified base, the warning and the `ocx config why` entries that reported them. A config document loads whole or not at all; the only reason not to load one is a required signature that fails (§ 7.11.5). Nothing is dropped, narrowed or filtered from a document because it is unsigned or unverified, so an unsigned base keeps its `[[trust.policy]]`. **Kept:** `floor_signatures_to_host_local` (a layer never lowers the host-local `signatures` setting) and the required-signature gate. `dropped_policies` in the `config why` report now lists only keys the host-local floor overrode.
 
+**Superseded (third owner decision, 2026-12-10).** The anchoring of § 7.11.3: `DelegatedPolicy::anchored`, the `Uncovered { unanchored }` decision and the rule that a policy declared by an unverified, non-anchor document never covers. A policy covers a document whatever the signature state of the layer that declared it. A child validly signed under a policy from an unsigned base is recorded `verified_by`; with a missing signature it is refused (81), with an invalid one (65). With no applicable policy and no `required`, the signature is not read and the document is unverified. A `required` setting with no policy still refuses. The laundering route of § 9 (an unverified base naming a second base with an attacker key) is accepted: the base is adopted by a host that trusts its publisher, and what it signs verifies under what it declared.
+
 ## Changelog
 
 | Date | Author | Change |
@@ -2315,3 +2317,4 @@ Owner decision. A config layer behind a movable tag has the capabilities of one 
 | 2026-12-07 | owner decision | The `always` matcher kind was added before the first release of rule sets, so it is part of `api = 1`. A missing or empty `when` stays refused. A `never` kind was rejected: an `always` matcher in `unless` switches a rule off, and `ocx patch push` lints it |
 | 2026-12-10 | owner decision | Pinned path removed: a floating source has the capabilities of a digest-pinned one (Amendment 2026-12-10) |
 | 2026-12-10 | owner decision | Trust-class filter (§ 7.2.3) removed: a document loads whole or not at all (Amendment 2026-12-10, second paragraph of Superseded) |
+| 2026-12-10 | owner decision | Policy anchoring (§ 7.11.3) removed: a policy covers a document regardless of the signature state of its declaring layer (Amendment 2026-12-10, third paragraph of Superseded) |

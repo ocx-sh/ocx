@@ -270,28 +270,22 @@ A chain that supplied the roots or the requirement for its own next refresh woul
 
 A document's `[[trust.policy]]` and `[registries.*] signatures` are delegated policy. They apply only to the documents it names directly, through `extends`, `patches.sources` or `[[successor]]`, and only when the scope matches that name. They are added to host-local policy, so every applicable policy must pass. A delegated `required` raises the requirement for those names and never lowers a host-local one.
 
-Three terms carry the rest of the design:
+Two terms carry the rest of the design:
 
-- A policy is **applicable** to a document when its scope matches the document's reference. It must be host-local or delegated by a document that names it.
-- A policy is **anchored** when its authority traces back to the host: it is host-local, or delegated by an anchor document or by a verified document. A covering policy is an applicable, anchored one.
-- A document is **verified** when a covering policy exists and every applicable policy, anchored or not, passed for the digest of the received manifest bytes.
+- A policy is **applicable** to a document when its scope matches the document's reference. It must be host-local or delegated by a document that names it. Whether the delegating document is signed makes no difference.
+- A document is **verified** when at least one applicable policy exists and every applicable policy passed for the digest of the received manifest bytes.
 
-An **anchor** is a document whose authority the host accepted without a signature. That means the seed (the flat payload, or the `config.v2` seed document) and, on a host that moved, the successor root accepted at `ocx config upgrade`. An anchor is verified only when an anchored policy covers it. Otherwise it is the trust-on-first-use anchor and is shown as unverified. The installer that seeded the host is outside this model.
+An **anchor** is a document whose authority the host accepted without a signature. That means the seed (the flat payload, or the `config.v2` seed document) and, on a host that moved, the successor root accepted at `ocx config upgrade`. An anchor is verified only when an applicable policy covers it. Otherwise it is the trust-on-first-use anchor and is shown as unverified. The installer that seeded the host is outside this model.
 
-Verification runs top-down, so a delegator's status is known before its children. Verified is a chain property. A policy declared by an unverified document that is not an anchor can never make anything verified, however many layers down. That closes the laundering route: an unverified base names a second base with `signers = [attacker]`, signs it, and gets it recorded as verified. A unit test names that case.
+Verification runs top-down. An unsigned base that names a second base with a policy gets that second base verified when its signature passes, so whoever publishes a layer you adopt decides which signers its named documents need.
 
-An unverified layer cannot vouch for other documents, but its policy still binds the documents it names. A missing or wrong signature for one of them is refused, as the table below shows.
-
-| Covering policy | Unanchored policy | Signature | Result |
-|---|---|---|---|
-| yes | any | valid for every applicable policy | accept, verified |
-| yes | any | missing | refuse, exit 81 |
-| yes | any | invalid or wrong signer | refuse, exit 65 |
-| no, registry `required` | any | any | refuse, exit 81 |
-| no | yes | valid for every unanchored policy | accept, unverified |
-| no | yes | missing | refuse, exit 81 |
-| no | yes | invalid or wrong signer | refuse, exit 65 |
-| no | no | any | accept, unverified |
+| Applicable policy | Signature | Result |
+|---|---|---|
+| yes | valid for every applicable policy | accept, verified |
+| yes | missing | refuse, exit 81 |
+| yes | invalid or wrong signer | refuse, exit 65 |
+| no, registry `required` | any | refuse, exit 81 |
+| no | any | accept, unverified |
 
 The registry column reads the `required` setting from the host-local view, or from any document that names the target. Documents never take the index-publisher check, because they are in no index. `off` disables the publisher check for packages only, so for documents it behaves like `if_declared`. Verification examines at most 32 referrers per document digest.
 
