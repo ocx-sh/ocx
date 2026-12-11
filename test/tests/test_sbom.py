@@ -384,7 +384,7 @@ def test_sbom_output_picks_the_newest_of_two_logged_attestations_of_one_type(
 
     Replaces the earlier refusal of this set: with both documents logged and one
     strictly newest, the registry's listing order no longer decides anything,
-    the transparency-log time does. The log time has second resolution, so the
+    the referrer's creation time does. That time has second resolution, so the
     second attestation waits out the clock; two documents sharing the newest
     time still refuse as ambiguous; that tie is covered by the unit test
     `c017_a_tie_on_the_newest_time_refuses_as_ambiguous` in
