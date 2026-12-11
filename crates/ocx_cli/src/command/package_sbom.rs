@@ -51,8 +51,8 @@ pub struct PackageSbom {
     ///
     /// The bytes are exactly what was attached, never a re-serialization.
     /// Under --no-verify nothing was checked, so a stderr warning names the
-    /// referrer digest. Several verified candidates of one type resolve to
-    /// the newest when every one carries a transparency-log time; mixed
+    /// referrer digest. Several candidates of one type resolve to the
+    /// newest when every one carries a creation time; mixed
     /// types, a candidate without one or a tie on the newest is refused
     /// (`multiple_attestations`): narrow with --type. Writing to a terminal
     /// is refused - redirect to a file or a pipe.
