@@ -244,14 +244,17 @@ pub enum Error {
     )]
     AmbiguousExtraCaCerts { path: PathBuf },
 
-    /// A `[blobs]` path in the managed tier, or one that reached resolution unanchored, is relative.
-    #[error("[blobs] path {} is relative; a managed config has no declaring file, so the path must be absolute or begin with ~", path.display())]
+    /// A path key of a managed config, or one that reached resolution unanchored, is relative.
+    #[error(
+        "{key} is {}, which is relative; a managed config has no declaring file, so the path must be absolute or begin with ~",
+        path.display()
+    )]
     #[exit(
         ConfigError,
-        slug = "blob_path_relative",
-        summary = "A [blobs] path is relative where only an absolute one is accepted"
+        slug = "managed_path_relative",
+        summary = "A path key of a managed config is relative where only an absolute one is accepted"
     )]
-    BlobPathRelative { path: PathBuf },
+    ManagedPathRelative { key: String, path: PathBuf },
     /// A path key starts with a `~` that cannot expand: `~user`, or no resolvable home directory.
     #[error(
         "{origin} sets {key} to {}, whose leading '~' cannot be expanded: {defect}",

@@ -33,8 +33,8 @@ Absent → no blob directories and no blob cache.
 
 Directory where blobs fetched from a registry are kept for later runs. Absent → no blob cache.
 
-A leading `~` expands to the home directory, and a relative path resolves against the directory of the
-`config.toml` that declares it.
+A leading `~` expands to the home directory, and a relative path resolves against the directory of the `config.toml` that declares it. A `[managed]` payload expands `~` too but refuses a relative value, which has no declaring file.
+
 Overridden by the `OCX_BLOB_CACHE_DIR` environment variable and the `--blob-cache-dir` flag.
 
 - Type: `string`
@@ -258,6 +258,7 @@ Directory records are written to. Absent → recording is off.
 
 A leading `~` expands to the home directory, and a relative path resolves against the directory of the
 `config.toml` that declares it.
+A `[managed]` payload expands `~` too but refuses a relative value, which has no declaring file.
 
 Overridden by the `--records-dir` flag and the `OCX_RECORDS_DIR` environment variable.
 
@@ -510,9 +511,9 @@ the session-PATH stores alike. Absent means true.
 
 Which shell profile files receive the managed OCX block.
 
-Absent means auto-detect fresh on every run; an empty list means write
-no profile blocks at all. A leading `~` in an entry expands to the home directory, and a relative entry
-resolves against the directory of the `config.toml` that declares it.
+Absent means auto-detect fresh on every run; an empty list means write no profile blocks at all. A leading `~` in an entry expands to the home directory, and a relative entry resolves against the directory of the `config.toml` that declares it.
+
+A `[managed]` payload expands `~` too but refuses a relative entry, which has no declaring file.
 
 - Type: `array`
 - Default: unset (detected on every run)
@@ -767,6 +768,10 @@ Mutually exclusive with `identity`.
 A key reference (`[scheme://]<rest>`), the same spelling `--key` takes on the command line.
 
 Mutually exclusive with `key_pem`, and refused in a managed-config payload.
+
+A file path follows the config path rule: a leading `~` is the home directory (`~user` and a host with no
+home directory exit 78), a relative path resolves beside the file that declares it (`config.toml` or
+`ocx.toml`), and an absolute one is used as written.
 
 - Type: `string`
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)

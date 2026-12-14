@@ -60,6 +60,7 @@ pub struct ShellConfig {
     /// Absent means auto-detect fresh on every run; an empty list means write
     /// no profile blocks at all. A leading `~` in an entry expands to the home directory, and a relative entry
     /// resolves against the directory of the `config.toml` that declares it.
+    /// A `[managed]` payload expands `~` too but refuses a relative entry, which has no declaring file.
     // Never write a detection result back here, or absent silently becomes a frozen list.
     #[schemars(with = "Option<Vec<ocx_util::config_path::ConfigPath>>")]
     pub profiles: Option<Vec<PathBuf>>,

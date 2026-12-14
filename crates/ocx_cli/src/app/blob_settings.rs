@@ -109,7 +109,7 @@ pub fn resolve(
         let mut dirs = Vec::new();
         for path in list {
             dirs.push(BlobDir {
-                path: absolute_config_path(path)?,
+                path: absolute_config_path("blobs.dirs", path)?,
                 origin: SettingOrigin::Config,
             });
         }
@@ -123,18 +123,19 @@ pub fn resolve(
     } else if let Some(path) = &env.policy.blob_cache_dir {
         Some(cwd.join(path))
     } else if let Some(path) = blobs.and_then(|blobs| blobs.cache_dir.as_ref()) {
-        Some(absolute_config_path(path)?)
+        Some(absolute_config_path("blobs.cache_dir", path)?)
     } else {
         None
     };
     Ok(BlobSettings { dirs, cache_dir })
 }
 
-fn absolute_config_path(path: &Path) -> Result<PathBuf, BlobSettingsError> {
+fn absolute_config_path(key: &str, path: &Path) -> Result<PathBuf, BlobSettingsError> {
     if path.is_absolute() {
         Ok(path.to_path_buf())
     } else {
-        Err(ocx_config::error::Error::BlobPathRelative {
+        Err(ocx_config::error::Error::ManagedPathRelative {
+            key: key.to_owned(),
             path: path.to_path_buf(),
         }
         .into())
@@ -309,17 +310,37 @@ mod tests {
         );
     }
 
+    fn refused_key(result: Result<BlobSettings, BlobSettingsError>) -> String {
+        match result.expect_err("a relative config path must not resolve") {
+            BlobSettingsError::Config(ocx_config::error::Error::ManagedPathRelative { key, .. }) => key,
+            other => panic!("got: {other:?}"),
+        }
+    }
+
     /// The loader refuses a relative `[managed]` path (exit 78) and anchors every other tier's, so a
     /// relative entry that still reaches `resolve` is refused rather than joined onto the working directory.
     #[test]
     fn managed_relative_refused() {
-        let err = resolve(
+        let key = refused_key(resolve(
             &options(&[]),
             &PolicyLayer::default(),
             &config_with(vec![PathBuf::from("relative/blobs")]),
             Path::new("/"),
-        );
-        assert!(err.is_err(), "a relative config path must not resolve");
+        ));
+        assert_eq!(key, "blobs.dirs");
+    }
+
+    #[test]
+    fn managed_relative_cache_dir_refused() {
+        let config = Config {
+            blobs: Some(BlobsConfig {
+                dirs: None,
+                cache_dir: Some(PathBuf::from("relative/cache")),
+            }),
+            ..Config::default()
+        };
+        let key = refused_key(resolve(&options(&[]), &PolicyLayer::default(), &config, Path::new("/")));
+        assert_eq!(key, "blobs.cache_dir");
     }
 
     #[test]
