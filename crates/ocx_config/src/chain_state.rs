@@ -552,6 +552,30 @@ moved = false
         assert!(read_chain(&paths_in(&home)).unwrap().is_none());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_pointer_is_unusable_not_absent() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let home = tempfile::tempdir().unwrap();
+        let paths = paths_in(&home);
+        publish_chain(&paths);
+        let pointer = paths.pointer();
+        std::fs::set_permissions(&pointer, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        let readable = std::fs::File::open(&pointer).is_ok();
+        let pointer_result = read_pointer(&paths);
+        let chain_result = read_chain(&paths);
+        // Restore before any assertion can panic, so the tempdir can be removed.
+        std::fs::set_permissions(&pointer, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        if readable {
+            return; // root reads a mode 000 file: the failure cannot be produced here
+        }
+        assert!(matches!(pointer_result, Err(ChainUnusable::PointerUnreadable)));
+        assert!(matches!(chain_result, Err(ChainUnusable::PointerUnreadable)));
+    }
+
     #[test]
     fn read_chain_unknown_schema_version_is_no_chain() {
         let home = tempfile::tempdir().unwrap();

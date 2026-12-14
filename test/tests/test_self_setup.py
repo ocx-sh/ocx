@@ -1029,6 +1029,36 @@ def test_setup_bootstrap_failure_writes_nothing(ocx: OcxRunner, tmp_path: Path) 
     )
 
 
+@pytest.mark.requires_testing_build
+def test_setup_refused_connection_exits_75_and_writes_nothing(ocx: OcxRunner, tmp_path: Path) -> None:
+    """A registry that refuses the connection is transient (75); nothing is written.
+
+    The self image points at a closed loopback port. Control: the same run
+    against the test registry with a missing repository exits 79, so the 75
+    comes from the refused connection and not from any bootstrap failure.
+    """
+    profile = tmp_path / "profile"
+    profile.write_text("# pristine\n")
+    cmd = [str(ocx.binary), "self", "setup", "--profile", str(profile)]
+
+    def run(image: str) -> subprocess.CompletedProcess[str]:
+        env = dict(ocx.env)
+        env["__OCX_TESTING_SELF_IMAGE"] = image
+        return subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+
+    control = run(f"{ocx.registry}/nonexistent_self_image_xyz")
+    assert control.returncode == 79, f"control: a missing repository must exit 79; stderr:\n{control.stderr}"
+
+    result = run("127.0.0.1:1/ocx")
+    assert result.returncode == 75, (
+        f"a refused connection must exit 75; rc={result.returncode}\nstderr:\n{result.stderr}"
+    )
+    ocx_home = Path(ocx.env["OCX_HOME"])
+    for shim in _ENV_SHIMS:
+        assert not (ocx_home / shim).exists(), f"no {shim} may be written after a refused connection"
+    assert profile.read_text() == "# pristine\n"
+
+
 def test_setup_offline_with_no_install_exits_81(ocx: OcxRunner, tmp_path: Path) -> None:
     """``ocx --offline self setup`` with an empty CAS exits 81 (PolicyBlocked).
 

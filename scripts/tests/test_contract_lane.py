@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 
 import contract_lane as lane
@@ -147,11 +148,11 @@ def test_each_script_self_test_runs_first(monkeypatch, dirs):
     assert flags == sorted(flags, reverse=True)
 
 
-def test_every_script_runs_with_python3_dash_B_dash_I(monkeypatch, dirs):
+def test_every_script_runs_under_the_wrappers_interpreter_with_dash_B_dash_I(monkeypatch, dirs):
     runner = Runner()
     _go(monkeypatch, runner, dirs)
     assert runner.calls
-    assert all(c[:3] == ["python3", "-B", "-I"] for c in runner.calls)
+    assert all(c[:3] == [sys.executable, "-B", "-I"] for c in runner.calls)
 
 
 def test_emit_known_prints_sorted_keys_and_exits_0(monkeypatch, dirs, capsys):
@@ -401,10 +402,14 @@ def cited_pins(*files: Path) -> set[int]:
     return {n for n in cited if n >= 11}
 
 
+def pin_section(adr: str, number: int) -> str:
+    section = re.search(rf"^### Pin K{number}\n(.*?)(?=^### |^## |\Z)", adr, re.MULTILINE | re.DOTALL)
+    return section.group(1) if section else ""
+
+
 def pin_status(adr: str, number: int) -> str | None:
     """`proposed` or `ruled by the owner` from the section of one pin of the decision record."""
-    section = re.search(rf"^### Pin K{number}\n(.*?)(?=^### |^## |\Z)", adr, re.MULTILINE | re.DOTALL)
-    marker = re.search(r"\b(proposed|ruled by the owner)\b", section.group(1)) if section else None
+    marker = re.search(r"\b(proposed|ruled by the owner)\b", pin_section(adr, number))
     return marker.group(1) if marker else None
 
 
@@ -501,14 +506,97 @@ def test_an_anchor_that_is_not_a_heading_is_refused(tmp_path):
         assert missing_anchors(tmp_path / "exemptions.toml") == expected
 
 
-def test_every_new_pin_is_marked_proposed_until_the_owner_rules(capsys):
+BASELINE = REPO / "crates/ocx_schema/contract/baseline/cli.json"
+# The recursive walk of root.commands, root excluded, counts 80 at the head; the floor is that less a margin of 5.
+BASELINE_COMMAND_FLOOR = 75
+
+
+def baseline_commands(tree: dict) -> dict[tuple[str, ...], set[str]]:
+    """Every command of the baseline (groups included, root excluded) with the long flags it declares."""
+    found: dict[tuple[str, ...], set[str]] = {}
+
+    def walk(node: dict) -> None:
+        for child in node.get("commands", []):
+            found[tuple(child["path"])] = {f"--{a['long']}" for a in child.get("args", []) if a.get("long")}
+            walk(child)
+
+    walk(tree["root"])
+    return found
+
+
+def command_target(subject: str) -> tuple[tuple[str, ...], str | None] | None:
+    """The command path and the flag of a pointer or scope; None where it names no command."""
+    words = subject.split()
+    if not words or words[0].startswith(("/", "-")) or words[0] == "all":
+        return None
+    path: list[str] = []
+    for word in words:
+        if word.startswith("-") or word.isupper() or "/" in word:
+            break
+        path.append(word)
+    flag = next((w for w in words if w.startswith("--")), None)
+    return tuple(path), flag
+
+
+def released_violations(rows: list[dict], commands: dict[tuple[str, ...], set[str]]) -> list[str]:
+    bad = []
+    for row in rows:
+        subject = row.get("pointer") or row.get("scope") or ""
+        target = command_target(subject)
+        if target is None or not re.search(r"\breleased\b", row["reason"], re.IGNORECASE):
+            continue
+        path, flag = target
+        if path not in commands or (flag is not None and flag not in commands[path]):
+            bad.append(f"{subject}: the reason says released, the baseline lacks it")
+    return bad
+
+
+def lane_rows() -> list[dict]:
+    raw = tomllib.loads((LANE / "exemptions.toml").read_text(encoding="utf-8"))
+    return raw.get("exemption", []) + raw.get("pin", [])
+
+
+def test_a_reason_that_says_released_names_a_spelling_the_baseline_has():
+    commands = baseline_commands(json.loads(BASELINE.read_text(encoding="utf-8")))
+    assert len(commands) >= BASELINE_COMMAND_FLOOR, "the reader found almost no baseline commands"
+    assert released_violations(lane_rows(), commands) == []
+
+
+def test_a_planted_released_reason_for_an_absent_command_is_flagged():
+    commands = baseline_commands(json.loads(BASELINE.read_text(encoding="utf-8")))
+    planted = [
+        {"pointer": "index sign --registry", "reason": "--registry is released."},
+        {"scope": "package export", "reason": "the released operand grammar stays."},
+        {"pointer": "patch publish --registry", "reason": "--registry takes HOST/PATH here; released grammar."},
+        {"pointer": "patch publish --no-such-flag", "reason": "released."},
+        {"pointer": "index sign --registry", "reason": "the command is new in 0.7.0."},
+        {"scope": "all", "reason": "released."},
+        {"pointer": "index sign --registry", "reason": "Released grammar."},
+    ]
+    assert released_violations(planted, commands) == [
+        "index sign --registry: the reason says released, the baseline lacks it",
+        "package export: the reason says released, the baseline lacks it",
+        "patch publish --no-such-flag: the reason says released, the baseline lacks it",
+        "index sign --registry: the reason says released, the baseline lacks it",
+    ]
+
+
+def test_a_ruled_pin_is_not_marked_proposed():
     adr = ADR.read_text(encoding="utf-8")
     cited = cited_pins(*(LANE / name for name in LANE_FILES))
-    assert {11, 12, 13, 14, 15} <= cited, "a lane file stopped citing a pin of the triage"
-    status = {n: pin_status(adr, n) for n in sorted(cited)}
-    assert all(status.values()), {n: s for n, s in status.items() if not s}
-    with capsys.disabled():
-        print("\npins proposed, awaiting the owner:", ", ".join(f"K{n}" for n, s in status.items() if s == "proposed") or "none")
+    assert {12, 13, 14, 15, 16, 17} <= cited, "a lane file stopped citing a pin of the triage"
+    # The pin of the old per-key path rule was replaced by one config path rule: no lane row cites it, its record stays ruled.
+    assert 11 not in cited, "a lane row cites pin K11 again"
+    status = {n: pin_status(adr, n) for n in sorted(cited | {11})}
+    assert status == {n: "ruled by the owner" for n in cited | {11}}, status
+    # pin_status returns the first marker, so a section holding both words still reads as ruled.
+    assert [n for n in range(11, 18) if re.search(r"\bproposed\b", pin_section(adr, n))] == []
+
+
+def test_no_k13_reason_promises_an_inverse_in_0_7_x():
+    rows = [r for r in tomllib.loads((LANE / "exemptions.toml").read_text(encoding="utf-8"))["pin"] if r["decision"].endswith("#pin-k13")]
+    assert len(rows) == 8
+    assert not [r["scope"] for r in rows if "0.7.x" in r["reason"]]
 
 
 def test_a_pin_without_the_marker_is_refused():
@@ -536,3 +624,180 @@ def test_the_known_findings_file_holds_no_help_text_finding_and_none_whose_fix_m
     assert forbidden_in_known(lane.load_known(empty)) == []
     empty.write_text("[]", encoding="utf-8")
     assert forbidden_in_known(lane.load_known(empty)) == []
+
+
+CASE_FINDING = {
+    "path": "/abs/lane/cases.toml",
+    "tool": "ocx",
+    "rule": "FAM-GATE-08",
+    "severity": "should",
+    "message": "no success case",
+    "command": "package pull",
+}
+CASE_KEY = ["FAM-GATE-08", "ocx", "cases.toml", "package pull"]
+
+
+class SamplesRunner:
+    """Stands in for `lane.run` for `samples`: answers the sample lint with a canned document."""
+
+    def __init__(self, findings=(), code=None, out=None, self_test_code=0):
+        self.calls: list[list[str]] = []
+        self.findings = list(findings)
+        self.code = code
+        self.out = out
+        self.self_test_code = self_test_code
+
+    def __call__(self, argv):
+        self.calls.append(list(argv))
+        if lane.SELF_TEST in argv:
+            return self.self_test_code, ""
+        if self.out is not None:
+            return self.code if self.code is not None else 0, self.out
+        code = self.code if self.code is not None else (1 if self.findings else 0)
+        return code, json.dumps({"findings": self.findings})
+
+
+CASES = """schema_version = 1
+tool = "ocx"
+
+[[case]]
+command = "version"
+type = "success"
+argv = ["version"]
+
+[[case]]
+command = "status"
+type = "success"
+argv = ["status"]
+cwd = "cases/project"
+
+[[case]]
+command = "version"
+type = "usage"
+argv = ["version", "--not-a-flag"]
+"""
+
+
+class CaseRunner:
+    """Stands in for `lane.run_case`: records (argv, cwd) and answers each success case with `codes`."""
+
+    def __init__(self, codes=None):
+        self.calls: list[tuple[list[str], Path]] = []
+        self.codes = codes or {}
+        self.entries: dict[str, list[str]] = {}
+
+    def __call__(self, argv, cwd):
+        self.calls.append((list(argv), Path(cwd)))
+        # The directory is a temporary one, gone after the run, so what it holds is read at call time.
+        self.entries[argv[-1]] = sorted(p.name for p in Path(cwd).iterdir()) if Path(cwd).is_dir() else []
+        return self.codes.get(argv[-1], 0)
+
+
+def _samples(monkeypatch, runner, root, case_runner=None) -> int:
+    monkeypatch.setattr(lane, "run", runner)
+    monkeypatch.setattr(lane, "run_case", case_runner or CaseRunner())
+    cases = root / "lane" / "cases.toml"
+    if not cases.exists():
+        cases.write_text(CASES, encoding="utf-8")
+    return lane.main(["samples", "--bin", "/abs/ocx", "--golden", str(root / "golden"), "--lane", str(root / "lane")])
+
+
+def _known_cases(root: Path, keys) -> None:
+    (root / "lane" / lane.KNOWN_CASES).write_text(json.dumps(keys), encoding="utf-8")
+
+
+def test_samples_fail_on_a_finding_not_listed(monkeypatch, dirs, capsys):
+    _known_cases(dirs, [])
+    assert _samples(monkeypatch, SamplesRunner([CASE_FINDING]), dirs) == 1
+    assert "new finding" in capsys.readouterr().out
+
+
+def test_samples_fail_on_a_listed_finding_no_longer_produced(monkeypatch, dirs, capsys):
+    _known_cases(dirs, [CASE_KEY])
+    assert _samples(monkeypatch, SamplesRunner(), dirs) == 1
+    assert "no longer produced" in capsys.readouterr().out
+
+
+def test_samples_equal_sets_exit_zero(monkeypatch, dirs):
+    _known_cases(dirs, [CASE_KEY])
+    runner = SamplesRunner([{**CASE_FINDING, "message": "reworded"}])
+    assert _samples(monkeypatch, runner, dirs) == 0
+    lint = next(c for c in runner.calls if lane.SELF_TEST not in c)
+    assert Path(lint[lint.index("--cases") + 1]).name == "cases.toml"
+    assert lint[lint.index("--surface") + 1] == str(dirs / "golden" / "surface.json")
+    assert lint[-2:] == ["--", "/abs/ocx"]
+
+
+@pytest.mark.parametrize(
+    "runner",
+    [SamplesRunner(code=2), SamplesRunner(out="not json"), SamplesRunner(self_test_code=1)],
+    ids=["script exit 2", "no document", "self-test fails"],
+)
+def test_samples_exit_two_when_the_script_breaks(monkeypatch, dirs, runner):
+    # With the known file present, the script failure is the only route to exit 2.
+    _known_cases(dirs, [])
+    assert _samples(monkeypatch, runner, dirs) == 2
+
+
+def test_samples_exit_two_on_a_malformed_known_file(monkeypatch, dirs):
+    (dirs / "lane" / lane.KNOWN_CASES).write_text("{nope", encoding="utf-8")
+    assert _samples(monkeypatch, SamplesRunner(), dirs) == 2
+
+
+def test_samples_exit_two_on_a_missing_known_file(monkeypatch, dirs):
+    assert _samples(monkeypatch, SamplesRunner(), dirs) == 2
+
+
+def test_samples_emit_known_prints_the_current_set(monkeypatch, dirs, capsys):
+    monkeypatch.setattr(lane, "run", SamplesRunner([CASE_FINDING]))
+    monkeypatch.setattr(lane, "run_case", CaseRunner())
+    (dirs / "lane" / "cases.toml").write_text(CASES, encoding="utf-8")
+    assert lane.main(["samples", "--bin", "/abs/ocx", "--golden", str(dirs / "golden"), "--lane", str(dirs / "lane"), "--emit-known"]) == 0
+    assert json.loads(capsys.readouterr().out) == [CASE_KEY]
+
+
+def test_a_success_case_that_exits_non_zero_fails_samples(monkeypatch, dirs, capsys):
+    _known_cases(dirs, [])
+    assert _samples(monkeypatch, SamplesRunner(), dirs, CaseRunner({"status": 2})) == 1
+    out = capsys.readouterr().out
+    assert "success case exits 2" in out and "status" in out
+
+
+def test_every_case_runs_and_the_count_is_printed_but_only_a_success_exit_is_judged(monkeypatch, dirs, capsys):
+    _known_cases(dirs, [])
+    cases = CaseRunner({"--not-a-flag": 2})
+    assert _samples(monkeypatch, SamplesRunner(), dirs, cases) == 0
+    assert [c[0][-1] for c in cases.calls] == ["version", "status", "--not-a-flag"]
+    assert "cases run: 3" in capsys.readouterr().out
+    assert all(c[0][0] == "/abs/ocx" for c in cases.calls)
+
+
+def test_a_case_without_cwd_runs_in_an_empty_directory(monkeypatch, dirs):
+    _known_cases(dirs, [])
+    cases = CaseRunner()
+    assert _samples(monkeypatch, SamplesRunner(), dirs, cases) == 0
+    assert cases.entries["version"] == []
+    assert cases.entries["--not-a-flag"] == []
+
+
+def test_the_cases_run_on_a_copy_of_the_fixture_tree(monkeypatch, dirs):
+    _known_cases(dirs, [])
+    fixture = dirs / "lane" / "cases" / "project"
+    fixture.mkdir(parents=True)
+    (fixture / "ocx.toml").write_text("x = 1\n", encoding="utf-8")
+    runner, cases = SamplesRunner(), CaseRunner()
+    assert _samples(monkeypatch, runner, dirs, cases) == 0
+    lint = next(c for c in runner.calls if lane.SELF_TEST not in c)
+    copied = Path(lint[lint.index("--cases") + 1])
+    assert copied != dirs / "lane" / "cases.toml"
+    assert all(dirs not in c[1].parents for c in cases.calls)
+
+
+@pytest.mark.parametrize("error", [OSError("no interpreter"), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")])
+def test_samples_exit_two_when_a_run_raises(monkeypatch, dirs, error):
+    _known_cases(dirs, [])
+
+    def boom(argv):
+        raise error
+
+    assert _samples(monkeypatch, boom, dirs) == 2

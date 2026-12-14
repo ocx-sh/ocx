@@ -7,8 +7,8 @@ schema root from the command's `output` modes in `cli.json` (an `error` key
 selects the errors document) and validates the document against a closed copy
 of that root: each `x-ocx-enum` becomes an `enum` and each unknown-variant arm
 is dropped, so ocx's own output may not use the openness the published schema
-grants consumers. Validated roots and findings land on the current test's
-JUnit record as properties; `scripts/conformance_floor.py` reads them.
+grants consumers. Validated roots, the command of each report validated at
+exit 0, and findings land on the current test's JUnit record as properties; `scripts/conformance_floor.py` reads them.
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ GOLDEN = Path(__file__).resolve().parents[2] / "crates" / "ocx_schema" / "tests"
 ERRORS_ROOT = "ErrorEnvelope"
 ROOT_PROPERTY = "conformance_root"
 FINDING_PROPERTY = "conformance_finding"
+COMMAND_PROPERTY = "conformance_command"
 # Stdout here belongs to a child process, a shell or a foreign document format.
 _UNJUDGED_MODES = frozenset({"passthrough", "shell_stream", "raw_document"})
 
@@ -53,6 +54,7 @@ class Finding:
 class Verdict:
     root: str | None = None
     finding: Finding | None = None
+    command: str | None = None
 
 
 class _DuplicateKeyError(ValueError):
@@ -188,6 +190,8 @@ class Contract:
         roots = tuple(mode["root"] for mode in modes if mode["type"] == wanted)
         if roots:
             verdict = self._validate(command, roots, doc)
+            if verdict.root is not None and returncode == 0:
+                verdict = dataclasses.replace(verdict, command=command)
             if verdict.root is not None or not kinds & _UNJUDGED_MODES:
                 return verdict
         if kinds & _UNJUDGED_MODES:
@@ -224,6 +228,8 @@ def observe(args: Sequence[str], stdout: str, returncode: int, contract: Contrac
         return None
     if verdict.root is not None:
         _recorded[(ROOT_PROPERTY, verdict.root)] = None
+    if verdict.command is not None:
+        _recorded[(COMMAND_PROPERTY, verdict.command)] = None
     if verdict.finding is not None:
         _recorded[(FINDING_PROPERTY, verdict.finding.to_property())] = None
         if BLOCKING:

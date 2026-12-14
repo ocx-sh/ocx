@@ -32,6 +32,7 @@ from typing import Any
 
 import pytest
 
+from src import conformance
 from src.runner import OcxRunner
 
 # All scenario-based behavior assumes a POSIX shell for the mock helper.
@@ -589,6 +590,7 @@ def test_login_json_format_emits_minimal_payload(
     result = subprocess.run(
         cmd, capture_output=True, text=True, env=env, input="tok\n", check=False
     )
+    conformance.observe(cmd[1:], result.stdout, result.returncode)
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
     assert payload == {"schema_version": 1, "registry": "ghcr.io", "username": "u"}
@@ -930,6 +932,7 @@ def test_logout_json_format(ocx: OcxRunner, tmp_path: Path) -> None:
     env["DOCKER_CONFIG"] = str(docker_config_dir)
     cmd = [str(ocx.binary), "--format", "json", "logout", "ghcr.io"]
     result = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+    conformance.observe(cmd[1:], result.stdout, result.returncode)
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
     assert payload == {"schema_version": 1, "registry": "ghcr.io"}
@@ -1027,6 +1030,7 @@ def test_login_stores_under_the_reported_host(
     result = subprocess.run(
         cmd, capture_output=True, text=True, env=env, input="tok\n", check=False
     )
+    conformance.observe(cmd[1:], result.stdout, result.returncode)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["registry"] == reported
     cfg = _read_docker_config(docker_config_dir)

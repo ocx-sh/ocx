@@ -36,7 +36,7 @@ from src import (
     make_package,
     registry_dir,
 )
-from src.conformance import GOLDEN
+from src.conformance import GOLDEN, observe
 from src.registry import fetch_platform_manifest_digest
 from src.toolchain_fixtures import (
     STAMP_V1,
@@ -516,8 +516,9 @@ def _run_self_update_via_seam(
     env = dict(ocx.env)
     env["__OCX_TESTING_SELF_IMAGE"] = f"{ocx.registry}/{repo}"
     env["HOME"] = str(home)
-    return subprocess.run(
-        [str(ocx.binary), "--format", "json", *extra_flags, "self", "update", *(["--check"] if check else [])],
+    argv = [str(ocx.binary), "--format", "json", *extra_flags, "self", "update", *(["--check"] if check else [])]
+    result = subprocess.run(
+        argv,
         capture_output=True,
         text=True,
         env=env,
@@ -527,6 +528,8 @@ def _run_self_update_via_seam(
         # process group takes SIGTTIN and suspends the whole run.
         stdin=subprocess.DEVNULL,
     )
+    observe(argv[1:], result.stdout, result.returncode)
+    return result
 
 
 def _curate_local_index_to_v1(custom_index: Path) -> None:

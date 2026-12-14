@@ -10,6 +10,7 @@ Spec source: plan ``auto-findings-md-eventual-fox.md`` Unit 7 §3.
 """
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -17,6 +18,7 @@ from uuid import uuid4
 
 import pytest
 
+from src import conformance
 from src.assertions import assert_symlink_exists
 from src.helpers import make_package, write_ocx_toml
 from src.runner import OcxRunner, registry_dir
@@ -105,10 +107,12 @@ def test_remove_drops_binding_keeps_install_symlinks(
 
     assert_symlink_exists(candidate)  # sanity: installed before remove
 
-    result = run_in(ocx, project_dir, "remove", repo)
+    result = run_in(ocx, project_dir, "--format", "json", "remove", repo)
+    conformance.observe(("--format", "json", "remove", repo), result.stdout, result.returncode)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx remove failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
+    assert repo not in [item["name"] for item in json.loads(result.stdout)["items"]]
 
     toml_content = (project_dir / "ocx.toml").read_text()
     assert repo not in toml_content, (

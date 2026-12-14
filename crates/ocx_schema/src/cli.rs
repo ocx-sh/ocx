@@ -2176,6 +2176,49 @@ mod tests {
         assert!(labelled >= table.len(), "only {labelled} flags carry a config key");
     }
 
+    fn rows_naming_no_declaring_command(
+        table: &[(&str, &str, &[&str])],
+        args: &[(&CommandSpec, &ArgSpec)],
+    ) -> (Vec<String>, usize) {
+        let mut missing = Vec::new();
+        let mut checked = 0;
+        for (flag, _, commands) in table {
+            for command in *commands {
+                checked += 1;
+                let declared = args.iter().any(|(spec, arg)| {
+                    spec.path.join(" ") == *command && arg.long.as_deref() == flag.strip_prefix("--")
+                });
+                if !declared {
+                    missing.push(format!("{flag} on `{command}`"));
+                }
+            }
+        }
+        (missing, checked)
+    }
+
+    /// A row naming a command the tree lacks, or one that does not declare the flag, is reported.
+    #[test]
+    fn a_config_key_row_naming_a_missing_command_is_reported() {
+        let cli = export(ocx_command(), &Sources::ocx());
+        let mut args = Vec::new();
+        all_args(&cli.root, &mut args);
+        let bad: &[(&str, &str, &[&str])] = &[("--registry", "patches.registry", &["patch pubish"])];
+        assert_eq!(rows_naming_no_declaring_command(bad, &args).0.len(), 1);
+        let wrong_flag: &[(&str, &str, &[&str])] = &[("--nope", "patches.registry", &["patch publish"])];
+        assert_eq!(rows_naming_no_declaring_command(wrong_flag, &args).0.len(), 1);
+    }
+
+    /// Every command a `CONFIG_KEYS` row lists exists in the tree and declares the row's flag.
+    #[test]
+    fn every_config_key_command_exists_and_declares_the_flag() {
+        let cli = export(ocx_command(), &Sources::ocx());
+        let mut args = Vec::new();
+        all_args(&cli.root, &mut args);
+        let (missing, checked) = rows_naming_no_declaring_command(ocx::app::config_keys::CONFIG_KEYS, &args);
+        assert!(missing.is_empty(), "rows naming no declaring command: {missing:?}");
+        assert!(checked >= 2, "only {checked} (flag, command) pairs were checked");
+    }
+
     /// `--registry` binds `patches.registry` on the two patch commands and names another registry on `index sign`.
     #[test]
     fn a_flag_name_shared_by_two_commands_is_labelled_only_where_its_row_names_the_command() {

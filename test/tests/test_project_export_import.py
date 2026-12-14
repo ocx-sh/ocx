@@ -19,6 +19,7 @@ from uuid import uuid4
 import pytest
 
 import shell_matrix as matrix
+from src import conformance
 from src import registry_guard as registry_guard_mod
 from src.export_dir import MARKER, blob_data_files, read_marker, truncate_blob
 from src.helpers import make_package
@@ -34,7 +35,7 @@ EXIT_CONFIG = 78
 
 
 def _run(ocx: OcxRunner, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    result = subprocess.run(
         [str(ocx.binary), *args],
         cwd=cwd,
         capture_output=True,
@@ -42,6 +43,9 @@ def _run(ocx: OcxRunner, cwd: Path, *args: str) -> subprocess.CompletedProcess[s
         env=dict(ocx.env),
         check=False,
     )
+    if "json" in args:
+        conformance.observe(args, result.stdout, result.returncode)
+    return result
 
 
 def _ledger_entries(ocx_home: Path) -> list[Path]:

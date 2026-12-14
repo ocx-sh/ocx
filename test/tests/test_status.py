@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from src import conformance
 from src.helpers import make_package
 from src.runner import OcxRunner
 
@@ -31,9 +32,12 @@ EXIT_USAGE = 64
 
 
 def _run(ocx: OcxRunner, cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    result = subprocess.run(
         [str(ocx.binary), *args], cwd=cwd, capture_output=True, text=True, env=ocx.env, check=False
     )
+    if "json" in args:
+        conformance.observe(args, result.stdout, result.returncode)
+    return result
 
 
 def _status(ocx: OcxRunner, cwd: Path) -> dict:

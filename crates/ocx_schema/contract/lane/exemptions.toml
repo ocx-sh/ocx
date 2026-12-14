@@ -13,8 +13,8 @@
 # (JDOC-NAME-06) has none and its reason says what it stops seeing.
 #
 # Every `decision` is a file of the repository and an anchor that is a heading of that file. A pin
-# `K11` or later is marked `proposed` in the decision record until the owner rules; the test in
-# scripts/tests/test_contract_lane.py lists them. More than three exemptions for one rule would
+# `K11` or later is ruled by the owner in the decision record; the test in
+# scripts/tests/test_contract_lane.py holds that. More than three exemptions for one rule would
 # draw FAM-GATE-06 in the surface lint (it counts every exemption row of this file, never a pin),
 # so such a rule takes pins and its `reason` names the places it covers and what the pin stops
 # seeing.
@@ -103,19 +103,21 @@ scope = "all"
 reason = "The no_* booleans of the policy and package-settings reports echo released OCX_NO_* policy variables and ocx.toml keys; they have no flag of that name (naming rule R6 and R10). The lane compares this rule's findings without the pin with pinned-findings.json, so a new no_* boolean without a flag fails it."
 decision = "../../../../.claude/artifacts/adr_interface_freeze.md#naming-rule"
 
-[[exemption]]
-rule = "FAM-VOC-20"
-tool = "ocx"
-pointer = "/properties/toolchain_dir"
-reason = "toolchain_dir accepts ~ and relative paths, which no shared path definition describes."
-decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k11"
+# --- Sample values --------------------------------------------------------------
 
 [[exemption]]
-rule = "FAM-VOC-20"
+rule = "FAM-VOC-15"
 tool = "ocx"
-pointer = "/$defs/BlobsConfig/properties/cache_dir"
-reason = "cache_dir takes an absolute path or one relative to its config file, which no shared path definition describes."
-decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k11"
+pointer = "/lock/declaration_hash"
+reason = "declaration_hash mirrors the declaration_hash key of ocx.lock, a published file, and the key is released in the status report."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k7"
+
+[[exemption]]
+rule = "FAM-VOC-15"
+tool = "ocx"
+pointer = "/lock/declaration_hash_expected"
+reason = "declaration_hash_expected sits beside declaration_hash in the same released LockStatus row and holds the same kind of value, the hash of the project declaration."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k7"
 
 # --- Argument surface ----------------------------------------------------------
 
@@ -123,7 +125,7 @@ decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k11"
 rule = "ARGS-CMD-02"
 tool = "ocx"
 pointer = "index sign --registry"
-reason = "--registry is a flag here and an operand name on 3 other commands; released."
+reason = "`index sign` is new in 0.7.0; its operand is the index directory it signs, and --registry names the registry that is written into the signed statement. The name is an operand on 3 other commands."
 decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k12"
 
 [[exemption]]
@@ -144,7 +146,7 @@ decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k12"
 rule = "ARGS-CMD-03"
 tool = "ocx"
 pointer = "package announce PACKAGE"
-reason = "PACKAGE is required here and optional or repeatable for the same role elsewhere; released grammar."
+reason = "PACKAGE is required here only since 0.7.0 and optional or repeatable for the same role elsewhere."
 decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k12"
 
 [[exemption]]
@@ -214,54 +216,54 @@ decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k15"
 rule = "ARGS-CMD-12"
 tool = "ocx"
 scope = "package create"
-reason = "`package create` has no inverse command; an inverse may follow in 0.7.x as an addition."
+reason = "an opposite command of `package create` makes no technical sense."
 decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"
 
 [[pin]]
 rule = "ARGS-CMD-12"
 tool = "ocx"
 scope = "direnv export"
-reason = "`direnv export` has no inverse command; an inverse may follow in 0.7.x as an addition."
+reason = "an opposite command of `direnv export` makes no technical sense."
 decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"
 
 [[pin]]
 rule = "ARGS-CMD-12"
 tool = "ocx"
 scope = "config push"
-reason = "`config push` has no inverse command; an inverse may follow in 0.7.x as an addition."
+reason = "an opposite command of `config push` makes no technical sense."
 decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"
 
 [[pin]]
 rule = "ARGS-CMD-12"
 tool = "ocx"
 scope = "patch push"
-reason = "`patch push` has no inverse command; an inverse may follow in 0.7.x as an addition."
+reason = "an opposite command of `patch push` makes no technical sense."
 decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"
 
 [[pin]]
 rule = "ARGS-CMD-12"
 tool = "ocx"
 scope = "pull"
-reason = "`pull` has no inverse command; an inverse may follow in 0.7.x as an addition."
+reason = "an opposite command of `pull` makes no technical sense."
 decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"
 
 [[pin]]
 rule = "ARGS-CMD-12"
 tool = "ocx"
 scope = "index sign"
-reason = "`index sign` has no inverse command; an inverse may follow in 0.7.x as an addition."
+reason = "`index sign` has no inverse command yet; `ocx index verify` is requested in ocx-sh/ocx#853."
 decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"
 
 [[pin]]
 rule = "ARGS-CMD-12"
 tool = "ocx"
 scope = "package export"
-reason = "the operands of `package export` and `package import` are not a prefix of each other; the released operand grammar stays."
+reason = "the operands of `package export` and `package import` are not a prefix of each other; both commands are new in 0.7.0 and experimental, so their grammar may still change."
 decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"
 
 [[pin]]
 rule = "ARGS-CMD-12"
 tool = "ocx"
 scope = "package import"
-reason = "the operands of `package export` and `package import` are not a prefix of each other; the released operand grammar stays."
+reason = "the operands of `package export` and `package import` are not a prefix of each other; both commands are new in 0.7.0 and experimental, so their grammar may still change."
 decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"

@@ -127,7 +127,7 @@ def _finding(contract: conformance.Contract, args: list[str], doc: object, rc: i
 
 
 def test_a_conforming_report_records_its_root(contract: conformance.Contract) -> None:
-    assert _judge(contract, ["show", "cmake"], SHOW) == conformance.Verdict(root="Show")
+    assert _judge(contract, ["show", "cmake"], SHOW) == conformance.Verdict(root="Show", command="show")
 
 
 def test_flags_and_their_values_are_skipped_to_find_the_command(contract: conformance.Contract) -> None:
@@ -270,6 +270,14 @@ def _files(tmp_path: Path, floor_value: int, suite_floor: int) -> tuple[Path, Pa
     return tmp_path / "CONFORMANCE_FLOOR", tmp_path / "SUITE_FLOOR"
 
 
+def _golden_leaves() -> list[str]:
+    return sorted(floor.leaves(json.loads(floor.GOLDEN_CLI.read_text(encoding="utf-8"))))
+
+
+def _commands(leaves: list[str]) -> list[list[tuple[str, str]]]:
+    return [[(conformance.COMMAND_PROPERTY, leaf)] for leaf in leaves]
+
+
 ROOTED = [
     [(conformance.ROOT_PROPERTY, "Show")],
     [(conformance.ROOT_PROPERTY, "Other"), (conformance.ROOT_PROPERTY, "Show")],
@@ -294,16 +302,17 @@ def test_floor_red_names_a_root_that_stopped_validating(tmp_path: Path, capsys: 
 
 
 def test_floor_green_at_the_floor(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    junit = _junit(tmp_path / "junit.xml", ROOTED)
+    junit = _junit(tmp_path / "junit.xml", [*ROOTED, *_commands(_golden_leaves())])
     assert floor.run(junit, *_files(tmp_path, 3, 3)) == 0
     assert "3 distinct roots validated (floor 3)" in capsys.readouterr().out
 
 
 def test_floor_reads_a_directory_of_per_module_reports(tmp_path: Path) -> None:
     _junit(tmp_path / "accept" / "a" / "junit.xml", ROOTED[:1])
-    _junit(tmp_path / "accept" / "b" / "junit.xml", ROOTED[1:])
+    _junit(tmp_path / "accept" / "b" / "junit.xml", [*ROOTED[1:], *_commands(["version"])])
     census = floor.read(tmp_path / "accept")
-    assert census.cases == 3
+    assert census.cases == 3 + 1
+    assert census.commands == {"version"}
     assert census.roots == {"Show", "Other", conformance.ERRORS_ROOT}
 
 
@@ -328,3 +337,103 @@ def test_findings_fail_the_floor_and_are_reported_grouped_by_root(
     err = capsys.readouterr().err
     assert "2 findings" in err
     assert "Other: 2 × required at $" in err
+
+
+def test_a_report_at_exit_zero_records_its_command(contract: conformance.Contract) -> None:
+    conformance.drain()
+    conformance.observe(["show"], json.dumps(SHOW), 0, contract)
+    assert (conformance.COMMAND_PROPERTY, "show") in conformance.drain()
+
+
+def test_a_report_on_a_failing_exit_records_no_command(contract: conformance.Contract) -> None:
+    conformance.drain()
+    conformance.observe(["show"], json.dumps(SHOW), 1, contract)
+    assert [k for k, _ in conformance.drain()] == [conformance.ROOT_PROPERTY]
+
+
+def test_floor_red_when_a_report_leaf_has_no_success(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    leaves = _golden_leaves()
+    assert len(leaves) >= 63
+    missing = leaves[0]
+    junit = _junit(tmp_path / "junit.xml", [*ROOTED, *_commands(leaves[1:])])
+    assert floor.run(junit, *_files(tmp_path, 3, 3)) == 1
+    err = capsys.readouterr().err
+    assert missing in err and "no observed exit-0 document" in err
+
+
+def test_a_golden_without_report_leaves_is_an_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    cli = tmp_path / "cli.json"
+    cli.write_text(json.dumps({"root": {"path": [], "output": [], "commands": []}}), encoding="utf-8")
+    junit = _junit(tmp_path / "junit.xml", ROOTED)
+    assert floor.run(junit, *_files(tmp_path, 3, 3), cli_json=cli) == 1
+    assert "no report leaf" in capsys.readouterr().err
+
+
+def test_the_golden_yields_the_report_leaves() -> None:
+    leaves = _golden_leaves()
+    assert len(leaves) == 63 and "version" in leaves and "package push" in leaves
+
+
+def test_a_partial_run_skips_the_success_floor(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    junit = _junit(tmp_path / "junit.xml", ROOTED)
+    assert floor.run(junit, *_files(tmp_path, 99, 4)) == 0
+
+
+# --- the leaf check follows the limits profile ------------------------------
+
+
+def _run_missing_leaf(tmp_path: Path, limits_dir: Path | None) -> tuple[int, str]:
+    leaves = _golden_leaves()
+    junit = _junit(tmp_path / "junit.xml", [*ROOTED, *_commands(leaves[1:])])
+    return floor.run(junit, *_files(tmp_path, 3, 3), limits_dir=limits_dir), leaves[0]
+
+
+def test_a_missing_leaf_fails_without_a_limits_dir(tmp_path: Path) -> None:
+    assert _run_missing_leaf(tmp_path, None)[0] == 1
+
+
+@pytest.mark.parametrize("spelling", ["test", "test/limits/.."])
+def test_a_missing_leaf_fails_on_the_default_profile(tmp_path: Path, spelling: str) -> None:
+    assert _run_missing_leaf(tmp_path, floor.REPO_ROOT / spelling)[0] == 1
+
+
+def test_a_missing_leaf_fails_on_a_relative_default_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(floor.REPO_ROOT)
+    assert _run_missing_leaf(tmp_path, Path("test"))[0] == 1
+
+
+def test_a_missing_leaf_fails_on_a_symlink_to_the_default_profile(tmp_path: Path) -> None:
+    link = tmp_path / "linked"
+    link.symlink_to(floor.REPO_ROOT / "test", target_is_directory=True)
+    assert _run_missing_leaf(tmp_path, link)[0] == 1
+
+
+def test_a_missing_leaf_is_reported_not_failed_on_a_platform_profile(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    profile = tmp_path / "windows"
+    profile.mkdir()
+    code, missing = _run_missing_leaf(tmp_path, profile)
+    out = capsys.readouterr()
+    assert code == 0
+    assert missing in out.out and "reported, not failed, on a platform profile" in out.out
+
+
+def test_a_platform_profile_fails_when_no_leaf_was_observed(tmp_path: Path) -> None:
+    profile = tmp_path / "windows"
+    profile.mkdir()
+    junit = _junit(tmp_path / "junit.xml", ROOTED)
+    assert floor.run(junit, *_files(tmp_path, 3, 3), limits_dir=profile) == 1
+
+
+def test_a_platform_profile_still_fails_on_a_finding(tmp_path: Path) -> None:
+    finding = conformance.Finding("other", ("Other",), "required at $", "'count' is required")
+    junit = _junit(tmp_path / "junit.xml", [*ROOTED, [(conformance.FINDING_PROPERTY, finding.to_property())]])
+    assert floor.run(junit, *_files(tmp_path, 3, 1), limits_dir=tmp_path) == 1
+
+
+def test_a_platform_profile_still_fails_below_the_root_floor(tmp_path: Path) -> None:
+    junit = _junit(tmp_path / "junit.xml", [*ROOTED, *_commands(_golden_leaves())])
+    assert floor.run(junit, *_files(tmp_path, 4, 3), limits_dir=tmp_path) == 1

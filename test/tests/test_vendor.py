@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 
+from src import conformance
 from src.helpers import make_package, resolved_metadata_path
 from src.runner import OcxRunner, PackageInfo, current_platform
 from src.vendor_fixtures import (
@@ -104,6 +105,7 @@ def _ocx(
         stdin=subprocess.DEVNULL,
         check=False,
     )
+    conformance.observe(["--format", "json", *args], result.stdout, result.returncode)
     if check and result.returncode != 0:
         raise AssertionError(
             f"{shlex.join(args)} failed (rc={result.returncode})\nstderr: {result.stderr.strip()}"

@@ -29,13 +29,13 @@
       "path": "/work/project/ocx.toml",
       "present": true,
       "size": 8,
-      "modified_at": "2026-12-12T19:19:22Z"
+      "modified_at": "2026-01-01T00:00:00Z"
     },
     {
       "path": "/work/project/ocx.lock",
       "present": true,
       "size": 226,
-      "modified_at": "2026-12-12T19:19:39Z"
+      "modified_at": "2026-01-01T00:00:00Z"
     },
     {
       "path": "/home/conformance/.ocx/ocx.toml",
@@ -73,14 +73,14 @@
       "path": "/home/conformance/.ocx/state/projects/f7402b70dc87a620/consent.json",
       "present": true,
       "size": 205,
-      "modified_at": "2026-12-12T19:19:39Z"
+      "modified_at": "2026-01-01T00:00:00Z"
     }
   ],
   "project_dir": "/work/project",
   "project_key": "f7402b70dc87a620",
   "project_stamped": true,
   "grant": "stamp",
-  "stamp_written_at": "2026-12-12T19:19:39Z",
+  "stamp_written_at": "2026-01-01T00:00:00Z",
   "priors": [],
   "hook": {
     "rung": "auto",

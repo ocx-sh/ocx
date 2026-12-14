@@ -10,6 +10,7 @@ Spec source: plan ``auto-findings-md-eventual-fox.md`` Unit 7 §2.
 """
 from __future__ import annotations
 
+import json
 import re as _re_add
 import subprocess
 from pathlib import Path
@@ -17,6 +18,7 @@ from uuid import uuid4
 
 import pytest
 
+from src import conformance
 from src.assertions import assert_not_exists
 from src.helpers import make_package, write_ocx_toml
 from src.runner import OcxRunner, registry_dir
@@ -62,10 +64,13 @@ def test_add_appends_to_tools_table(
     project_dir.mkdir()
     write_ocx_toml(project_dir, "[tools]\n")
 
-    result = run_in(ocx, project_dir, "add", pkg.fq)
+    args = ("--format", "json", "add", pkg.fq)
+    result = run_in(ocx, project_dir, *args)
+    conformance.observe(args, result.stdout, result.returncode)
     assert result.returncode == EXIT_SUCCESS, (
         f"ocx add failed: rc={result.returncode}, stderr={result.stderr!r}"
     )
+    assert [item["name"] for item in json.loads(result.stdout)["items"]] == [repo]
 
     toml_content = (project_dir / "ocx.toml").read_text()
     assert repo in toml_content, (

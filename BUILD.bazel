@@ -134,6 +134,20 @@ filegroup(
     visibility = ["//test:__pkg__"],
 )
 
+# The lane wrapper and the vendored lints it runs: `test/tests/test_json_cases.py` launches
+# `scripts/contract_lane.py samples`, which reads the checks by their repository path.
+filegroup(
+    name = "contract_lane",
+    srcs = [
+        "scripts/contract_lane.py",
+    ] + glob(
+        [".claude/skills/cli-json-reference/checks/**"],
+        allow_empty = False,
+        exclude = ["**/__pycache__/**"],
+    ),
+    visibility = ["//test:__pkg__"],
+)
+
 # The clippy configuration `.bazelrc` hands the clippy aspect by label.
 exports_files(["clippy.toml"])
 
