@@ -11,8 +11,8 @@ ceiling updates its row in the same commit.
 
 | Profile | `SKIP_CEILING` | `XFAIL_CEILING` | Measured in |
 |---|---|---|---|
-| `macos` | 571 | 4 | `verify-deep.yml` run 48155811313, `Acceptance (macOS) / merged`: 571 skipped |
-| `windows` | 2139 | 2 | `verify-deep.yml` run 48155811313, `Acceptance (Windows) / merged`: 2139 skipped |
+| `macos` | 579 | 4 | `verify-deep.yml` run 49322079933, `Acceptance (macOS) / merged`: 579 skipped |
+| `windows` | 2168 | 2 | `verify-deep.yml` run 49322079933, `Acceptance (Windows) / merged`: 2168 skipped |
 
 The head of run 47491753329 is `4cb63afe`, the second push of the patch and config v2 branch. The head of run
 47552276091 is `bd6a40fd`, the first push of the telemetry hardening branch: 11 new cases skip on `win32` (three
@@ -47,3 +47,16 @@ The `flag-drive-relative` case in `test_exec_layering.py` runs on Windows only, 
 ceilings rose by one more. The head of run 48155811313 is `04bac796`, the first push of the fix branch for issues
 839, 840 and 837. It measured 571 on macOS and 2139 on Windows. The two release ceilings rose by the same seven and
 six and are not measured by that run.
+
+The head of run 49322079933 is `d678eec5`, the interface freeze series. It measured 579 on macOS and 2168 on Windows.
+The nightly run 49141248671 on the commit below that series measured 573 and 2141, two over each ceiling: the commits
+since run 48155811313 added cases that skip on a host without Docker.
+
+Against that nightly, six new cases skip on both hosts because they take the `sigstore_stack` fixture: one in
+`test_sbom.py`, two in `test_trust_policy.py` and three in `test_trust_policy_signers.py`. On `win32` 25 more new
+cases skip: eight in `test_plugin_dispatch.py` and one in `test_exit_codes.py` drive a bash plugin script, six in
+`test_login_deprecated_probe.py` isolate `DOCKER_CONFIG` with POSIX paths, five in `test_config_paths.py` set the
+child's home through `HOME`, three in `test_self_setup.py` assume POSIX `sh`, and one each in
+`test_shell_reconcile.py` and `test_update_config.py`. Four cases that skipped on `win32` are renamed or replaced by
+four of those 25. No case that ran before skips now. The two release ceilings rose by the same 8 and 29 and are not
+measured by that run.
