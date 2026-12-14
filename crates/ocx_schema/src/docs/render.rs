@@ -322,6 +322,21 @@ pub(super) fn pages(model: &DocsModel) -> Result<Vec<Page>, DocsError> {
             format!("| Page | Commands |\n| --- | --- |\n{rows}"),
         ]));
     }
+    let levels = model
+        .commands
+        .iter()
+        .filter(|command| command.stability != "stable")
+        .map(|command| format!("| `ocx {}` | {} |", command.path.join(" "), command.stability))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !levels.is_empty() {
+        index_entries.push(entry(vec![
+            "## Stability levels {#stability-levels}".to_owned(),
+            "Every other command this reference documents is stable. See [Stability](../../stability.md#levels) for what each level promises."
+                .to_owned(),
+            format!("| Command | Level |\n| --- | --- |\n{levels}"),
+        ]));
+    }
     moved.push(("exit-codes".to_owned(), "../exit-codes.md".to_owned()));
     moved.sort();
     let rows = moved
@@ -337,7 +352,7 @@ pub(super) fn pages(model: &DocsModel) -> Result<Vec<Page>, DocsError> {
     out.push(page(
         &format!("{COMMAND_DIR}/index.md"),
         "Command line",
-        "Options before the command name apply to every command. Each command group has its own page.",
+        "Options before the command name apply to every command, and those marked below also work after it. Each command group has its own page.",
         index_entries,
     ));
 
@@ -583,6 +598,9 @@ fn global_flag_entry(flag: &FlagEntry, id: &str) -> String {
     if let Some(var) = &flag.env {
         facts.push(format!("- Environment: [`{var}`](../environment.md#{})", env_slug(var)));
     }
+    if flag.global {
+        facts.push("- Also accepted after the command name".to_owned());
+    }
     entry(vec![
         format!("## `--{}` {{#{id}}}", flag.long),
         prose(&sentence(&flag.help)),
@@ -658,7 +676,7 @@ const COMMAND_FLAGS: &[(&str, &str, &str)] = &[(
 const SECRET_REFERENCES: &str = "A secret variable, and a few user-name variables, accept a reference in place of the value.\n\n| Form | Reads |\n| --- | --- |\n| literal | The value as written |\n| `file://<path>` | The file's contents |\n| `env://<NAME>` | The value of the variable `NAME` |\n| `plain://<text>` | The text after the prefix, taken literally |\n\n- Resolution: one step. A reference never chains, so a target that is itself a reference is read literally.\n- File size: at most 64 KiB, with trailing CR and LF characters removed.\n- Encoding: a file is read as UTF-8, with one leading byte order mark removed. A UTF-16 file is refused.\n- Failure: a reference that cannot be resolved fails the command, never an anonymous request. The exception is `OCX_TELEMETRY_HEADERS`: telemetry turns off for the run with one warning, and the exit code is unchanged.\n- Targets: an `env://` target is an ordinary variable. Children inherit it, as they inherit the variable that carries the reference, and a nested `ocx` resolves the reference against its own environment.\n- Not Unicode: a reference or an `env://` target that is not valid Unicode fails the command. Any other such value reads as unset.\n- `ocx exec --env NAME`: the child receives the reference text, not the resolved value, and may resolve it itself.";
 
 /// The boolean vocabulary every `Bool` variable shares, and the four that refuse a value outside it.
-const TRUTHY_VALUES: &str = "A boolean variable reads these spellings in any case.\n\n| Reads as | Spellings |\n| --- | --- |\n| On | `1`, `y`, `yes`, `on`, `true` |\n| Off | `0`, `n`, `no`, `off`, `false` |\n\n- Strict: [`OCX_OFFLINE`](#ocx-offline), [`OCX_FROZEN`](#ocx-frozen), [`OCX_NO_CONSENT`](#ocx-no-consent) and [`OCX_NO_VERIFY`](#ocx-no-verify) exit 78 naming the variable on any other value.\n- Lenient: every other boolean variable logs a warning and uses its default.";
+const TRUTHY_VALUES: &str = "A boolean variable reads these spellings in any case.\n\n| Reads as | Spellings |\n| --- | --- |\n| On | `1`, `y`, `yes`, `on`, `true` |\n| Off | `0`, `n`, `no`, `off`, `false` |\n\n- A public `OCX_*` boolean exits 78 naming the variable on any other value.\n- A boolean owned by another tool, such as `CI`, logs a warning and uses its default.";
 
 /// `(variable, link text, target)`: the command reference or guide that uses a variable that names no flag.
 const ENV_SEE: &[(&str, &str, &str)] = &[
@@ -1203,7 +1221,7 @@ fn exit_page(codes: &[ExitCodeEntry]) -> Page {
         "reference/exit-codes.md",
         "Exit codes",
         &format!(
-            "Codes follow BSD sysexits.h where one fits.{range}\n\nValues are stable across releases, so branching on `$?` is supported. Exit numbers {retired} are retired and never reused.\n\nUnder `--format json` a failure names its code's kind and its slug in the [error document](./machine-interface.md#machine-interface-error-document)."
+            "Codes follow BSD sysexits.h where one fits.{range}\n\nValues are frozen from 0.7.0 ([stability](../stability.md#release-line)), so branching on `$?` is supported. Exit numbers {retired} are retired and never reused.\n\nUnder `--format json` a failure names its code's kind and its slug in the [error document](./machine-interface.md#machine-interface-error-document)."
         ),
         entries,
     )

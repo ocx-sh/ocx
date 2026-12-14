@@ -14,7 +14,8 @@ Every document `--format json` writes has one shape at the top level.
 | A root is an object | No command writes a bare array, string or number |
 | `schema_version` comes first | An integer, the version of that root's shape |
 | A list root is `{"schema_version": …, "items": […]}` | Nested collections inside a root use a plural noun. The key `entries` is not used |
-| Absent means unset | An optional field with no value is left out, and `null` never stands for "unset". Publisher-supplied JSON, such as package metadata, passes through unchanged and may contain `null` |
+| Booleans and counts are always emitted | A flag is `true` or `false` and a count is a number, even when it is false or zero. A field with a third state is an enum, and an empty list is left out |
+| Absent means unset | Any other optional field with no value is left out, and `null` never stands for "unset". Publisher-supplied JSON, such as package metadata, passes through unchanged and may contain `null` |
 | Unions carry a `type` key | An object that takes one of several shapes names its shape in `type`, and the other fields belong to that shape |
 | Keys and enum values are `snake_case` | No other casing appears in a root |
 | Stdout holds one document | Exactly one pretty-printed JSON document per invocation, including after a usage error. [`--quiet`][cmd-quiet] suppresses success reports only |
@@ -45,6 +46,7 @@ Two kinds of version exist, and both are plain integers.
   - a value keeps its name but changes meaning
 - A version does not change for additions: a new property, root, enum value, union variant, command or flag.
 - What changed in a release is stated in the [changelog][changelog].
+- How long a version stays, and when a break may ship, is set by the [stability policy][stability].
 
 ## Open Values {#machine-interface-open-values}
 
@@ -164,4 +166,5 @@ See the [command reference][cmd-reference] for flags, arguments and output modes
 [env-reference]: ./environment.md
 
 <!-- internal -->
+[stability]: ../stability.md#release-line
 [changelog]: ../changelog.md

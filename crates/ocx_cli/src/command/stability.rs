@@ -26,9 +26,19 @@ impl Stability {
 
 impl Leaf {
     /// The level of this leaf; the single row function for stability.
+    ///
+    /// The level is a label (help prefix, `cli.json`); no runtime gate reads it.
     pub const fn stability(self) -> Stability {
-        let _ = self;
-        Stability::Stable
+        match self {
+            Self::Vendor
+            | Self::Export
+            | Self::Import
+            | Self::PackageVendor
+            | Self::PackageExport
+            | Self::PackageImport => Stability::Experimental,
+            Self::LauncherExec | Self::LauncherShim | Self::ShellState => Stability::Internal,
+            _ => Stability::Stable,
+        }
     }
 }
 
@@ -44,9 +54,25 @@ mod tests {
     }
 
     #[test]
-    fn every_leaf_is_stable() {
+    fn the_levels_are_six_experimental_three_internal_rest_stable() {
+        const EXPERIMENTAL: [Leaf; 6] = [
+            Leaf::Vendor,
+            Leaf::Export,
+            Leaf::Import,
+            Leaf::PackageVendor,
+            Leaf::PackageExport,
+            Leaf::PackageImport,
+        ];
+        const INTERNAL: [Leaf; 3] = [Leaf::LauncherExec, Leaf::LauncherShim, Leaf::ShellState];
         for leaf in Leaf::ALL {
-            assert_eq!(leaf.stability(), Stability::Stable, "{leaf:?}");
+            let expected = if EXPERIMENTAL.contains(leaf) {
+                Stability::Experimental
+            } else if INTERNAL.contains(leaf) {
+                Stability::Internal
+            } else {
+                Stability::Stable
+            };
+            assert_eq!(leaf.stability(), expected, "{leaf:?}");
         }
     }
 }

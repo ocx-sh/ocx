@@ -22,6 +22,10 @@ pytestmark = [
     pytest.mark.command("login"),
 ]
 
+# One argv line per old spelling: the sweep's positive control finds them here.
+VERIFY_ARGV = ["login", "--verify"]
+NO_VERIFY_ARGV = ["login", "--no-verify"]
+
 NOTICE = "warning: {old} is deprecated and will be removed in 1.0.0; use {new}"
 
 
@@ -42,7 +46,7 @@ def _notices(result: subprocess.CompletedProcess[str]) -> list[str]:
 
 def test_no_probe_and_no_verify_agree_and_only_the_old_one_warns(ocx: OcxRunner, tmp_path: Path) -> None:
     new = _login(ocx, tmp_path / "new", "--no-probe")
-    old = _login(ocx, tmp_path / "old", "--no-verify")
+    old = _login(ocx, tmp_path / "old", *NO_VERIFY_ARGV[1:])
 
     assert new.returncode == 0, new.stderr
     assert old.returncode == new.returncode, old.stderr
@@ -65,7 +69,7 @@ def test_the_notice_survives_json_quiet_and_log_level_and_never_reaches_stdout(o
 
 def test_verify_alone_warns_once_naming_probe(ocx: OcxRunner, tmp_path: Path) -> None:
     # The registry is unreachable, so the probe fails: only the notice is under test.
-    result = _login(ocx, tmp_path, "--verify", global_flags=("--offline",))
+    result = _login(ocx, tmp_path, *VERIFY_ARGV[1:], global_flags=("--offline",))
     assert _notices(result) == [NOTICE.format(old="--verify", new="--probe")], result.stderr
     assert "deprecated" not in result.stdout
 

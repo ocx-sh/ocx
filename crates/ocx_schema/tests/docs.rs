@@ -644,3 +644,108 @@ fn pending_work_has_no_kind_and_no_slugs() {
     assert!(entry.slugs.is_empty());
     assert_eq!(entry.summary, ExitCode::PendingWork.summary());
 }
+
+/// The three generated texts state the frozen behaviour, each tied to its source.
+#[test]
+fn generated_texts_state_the_frozen_behaviour() {
+    use ocx_env::{EnvValue, OnInvalid, Visibility};
+
+    let pages = render(model());
+
+    let env = &page(&pages, "reference/environment.md").body;
+    let truthy = env
+        .split("## Truthy values")
+        .nth(1)
+        .expect("the environment page holds the truthy values section")
+        .split("\n## ")
+        .next()
+        .unwrap();
+    assert!(
+        truthy.contains("exits 78 naming the variable"),
+        "the truthy section says an invalid value exits 78: {truthy}"
+    );
+    assert!(!env.contains("Strict:") && !env.contains("Lenient:"));
+    let booleans: Vec<_> = ocx_env::all()
+        .filter(|var| var.visibility == Visibility::Public)
+        .filter(|var| matches!(var.value, EnvValue::Bool | EnvValue::TriBool))
+        .filter(|var| !var.is_pattern())
+        .collect();
+    assert!(!booleans.is_empty(), "reader floor: public booleans exist");
+    for var in booleans {
+        assert_eq!(
+            var.on_invalid,
+            OnInvalid::Error,
+            "{} exits 78 on an invalid value",
+            var.name
+        );
+    }
+
+    let exit = &page(&pages, "reference/exit-codes.md").body;
+    assert!(exit.contains("../stability.md#release-line"));
+    assert!(!exit.contains("stable across releases"));
+
+    let index = &page(&pages, "reference/command-line/index.md").body;
+    assert!(
+        index.contains("after the command name"),
+        "the index intro names the after-command form"
+    );
+    let marked = model().global_flags.iter().filter(|flag| flag.global).count();
+    assert_eq!(marked, 7, "seven root flags also work after the command name");
+    assert_eq!(index.matches("- Also accepted after the command name").count(), marked);
+}
+
+#[test]
+fn experimental_commands_carry_the_prefix_and_the_index_lists_them() {
+    use ocx::command::leaf::Leaf;
+    use ocx::command::stability::Stability;
+
+    let m = model();
+    let listed: Vec<&CommandEntry> = m.commands.iter().filter(|c| c.stability != "stable").collect();
+    let source = Leaf::ALL
+        .iter()
+        .filter(|leaf| leaf.stability() != Stability::Stable)
+        .filter(|leaf| m.commands.iter().any(|c| c.path == leaf.path()))
+        .count();
+    assert!(!listed.is_empty(), "no command is marked above stable");
+    assert_eq!(listed.len(), source, "the model and the leaf table disagree");
+
+    let pages = render(m);
+    for command in listed.iter().filter(|c| c.stability == "experimental") {
+        assert!(
+            command.summary.starts_with("(experimental)"),
+            "{:?}: {}",
+            command.path,
+            command.summary
+        );
+        let heading = format!("## `ocx {}`", command.path.join(" "));
+        let body = &pages
+            .iter()
+            .find(|p| p.body.contains(&heading))
+            .unwrap_or_else(|| panic!("no page holds {heading}"))
+            .body;
+        let entry = body[body.find(&heading).unwrap() + heading.len()..]
+            .split("\n## ")
+            .next()
+            .unwrap();
+        assert!(entry.contains("(experimental)"), "{heading} shows no prefix");
+    }
+
+    let index = &page(&pages, "reference/command-line/index.md").body;
+    let section = index
+        .split("## Stability levels {#stability-levels}")
+        .nth(1)
+        .expect("the index holds the stability section")
+        .split("\n## ")
+        .next()
+        .unwrap();
+    let rows: Vec<&str> = section.lines().filter(|l| l.starts_with("| `ocx ")).collect();
+    assert_eq!(rows.len(), listed.len());
+    for command in &listed {
+        let row = format!("| `ocx {}` | {} |", command.path.join(" "), command.stability);
+        assert!(rows.contains(&row.as_str()), "no row {row}");
+    }
+    assert!(
+        index.matches("\n## ").count() <= MAX_ENTRIES_PER_PAGE,
+        "the index outgrew the entry cap"
+    );
+}

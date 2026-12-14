@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use clap::{Arg, ArgAction, Command};
+use ocx::command::leaf::Leaf;
 use ocx_env::{EnvValue, EnvVar, Visibility};
 use ocx_exit::ExitCode;
 use serde_json::Value;
@@ -83,10 +84,19 @@ fn walk(cmd: &Command, path: &mut Vec<String>, inherited: &BTreeSet<String>, out
             usage: usage(sub),
             aliases: sub.get_visible_aliases().map(str::to_owned).collect(),
             flags: flags(sub, &globals, false),
+            stability: stability_of(path).to_owned(),
         });
         walk(sub, path, &globals, out);
         path.pop();
     }
+}
+
+/// The level of the leaf at `path`; a group is no leaf and counts as stable.
+fn stability_of(path: &[String]) -> &'static str {
+    Leaf::ALL
+        .iter()
+        .find(|leaf| leaf.path() == path)
+        .map_or("stable", |leaf| leaf.stability().as_str())
 }
 
 fn usage(cmd: &Command) -> String {
@@ -125,6 +135,7 @@ fn flags(cmd: &Command, inherited: &BTreeSet<String>, root: bool) -> Vec<FlagEnt
                 env,
                 help,
                 description,
+                global: arg.is_global_set(),
             })
         })
         .collect()

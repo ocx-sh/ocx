@@ -1095,3 +1095,9 @@ See [Machine interface](/docs/reference/machine-interface/#machine-interface-err
 The JSON object a failing command prints on stdout under `--format json`, naming the exit code and a detail slug.
 
 See [Machine interface](/docs/reference/machine-interface/#machine-interface-error-document).
+
+### stability level {#stability-level}
+
+How far a command may still change: stable, experimental (removed or made stable by 0.8.0) or internal (no promise at all).
+
+See [Stability](/docs/stability/#levels).

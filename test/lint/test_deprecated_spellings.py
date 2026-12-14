@@ -5,13 +5,13 @@ instruct an operator to run a form ocx itself warns about, and at the removal
 release a form that does not exist.  The spellings are read from the published
 ``cli.json``, so the Rust side is the single authority:
 
-* a renamed **command** or **flag**, out of the ``deprecated`` object on a command
-  or an argument;
-* a renamed **environment variable**, out of the ``retired`` rows whose ``status``
-  is ``window``, stale wherever a whole token names it outside a declaring file.
+* a renamed **command** or **flag**, out of the ``deprecated`` object on a command or an argument;
+* a renamed **environment variable**, out of the ``retired`` rows whose ``status`` is ``window``,
+  stale wherever a whole token names it outside a declaring file.
 
 One window is open (``login --verify`` and ``login --no-verify``, removed in 1.0.0); its one
 dedicated test may keep the old spellings.  A row ``cli.json`` publishes arms the sweep itself.
+Its ``removed`` tombstones are swept too: a multi-word one may be typed only in the case pinning it.
 
 The file list comes from git (:func:`_scan_files`), so ``.gitignore`` maintains the
 set and no future cache directory can re-enter scope by nobody having thought of it.
@@ -68,12 +68,30 @@ SOLE_ALLOWED_HIT: dict[str, Path] = {
     # make that sweep's green indistinguishable from a check that never ran.
     "login --verify": PROJECT_ROOT / "test" / "tests" / "test_login_deprecated_probe.py",
     "login --no-verify": PROJECT_ROOT / "test" / "tests" / "test_login_deprecated_probe.py",
+    # The removed spellings are tombstones, not a window: the one place that types each is the
+    # acceptance case pinning its refusal.  `run` has no entry, since a one-word spelling has no argv rendering.
+    **{
+        spelling: PROJECT_ROOT / "test" / "tests" / "test_exit_codes.py"
+        for spelling in (
+            "package describe",
+            "package info",
+            "config push -c",
+            "package copy -c",
+            "package push -c",
+            "package create -l",
+            "index catalog --tags",
+            "package copy --description",
+            "package announce --out",
+            "package claim --out",
+            "package announce --package",
+        )
+    },
 }
 """Spelling -> the one dedicated test that retains it (C-062).
 
-One entry per flag spelling in the open login window: the dedicated behavioural test
-invokes each one.  A new window row whose old spelling must survive in one dedicated test
-gets its entry here.
+One entry per flag spelling in the open login window, and one per multi-word removed spelling:
+the dedicated test invokes each one.  A new window or removed row whose old spelling must
+survive in one dedicated test gets its entry here.
 
 **A rename with no dedicated behavioural test gets no entry.** Adding an entry
 here is how a future behavioural test declares itself; adding one without such a
@@ -103,19 +121,23 @@ def _published_cli() -> dict[str, Any]:
     assert "retired" in document, "cli.json has no `retired` key, so the environment sweep has no input"
     # Rows are never deleted, so an empty list means the reader lost the key's contents.
     assert document["retired"], "cli.json `retired` is empty, so the environment sweep read nothing"
+    assert "removed" in document, "cli.json has no `removed` key, so the removed-spelling sweep has no input"
+    # Tombstones are permanent, so an empty list means the reader lost the key's contents.
+    assert document["removed"], "cli.json `removed` is empty, so the removed-spelling sweep read nothing"
     statuses = {row.get("status") for row in document["retired"]}
     assert statuses <= {"window", "removed"}, f"cli.json `retired` rows carry an unknown status: {statuses}"
     return document
 
 
 def renamed_spellings() -> tuple[tuple[str, str], ...]:
-    """Every deprecated command and flag spelling as ``(old, new)``, commands first.
+    """Every deprecated or removed command and flag spelling as ``(old, new)``, commands first.
 
     Read out of the ``deprecated`` field ``cli.json`` publishes on a command or an
     argument, rather than restated: the Rust rows are the single authority, and a rename
     that opens a window cannot be forgotten on this side.  A flag's old spelling is its
     command path plus the spelling as typed (``package push -c``), its new one the
-    published ``replacement``.
+    published ``replacement``.  A ``removed`` row follows the same shape: its parent path
+    plus the spelling as typed, and its replacement text.
     """
     commands: list[tuple[str, str]] = []
     flags: list[tuple[str, str]] = []
@@ -142,7 +164,10 @@ def renamed_spellings() -> tuple[tuple[str, str], ...]:
     assert visited >= 1 + len(top), "the command walk skipped top-level commands"
     if any(command["commands"] for command in top):
         assert visited > 1 + len(top), "the command walk never descended into a subcommand"
-    return (*commands, *flags)
+    removed = [
+        (" ".join([*row["path"], row["spelling"]]), row["replacement"]) for row in _published_cli()["removed"]
+    ]
+    return (*commands, *flags, *removed)
 
 
 def renamed_env_spellings() -> tuple[tuple[str, str], ...]:
@@ -603,11 +628,27 @@ def test_no_deprecated_spelling_survives_outside_its_own_deprecation_test() -> N
         )
 
 
+def test_the_removed_rows_are_swept_and_each_has_a_control() -> None:
+    """The sweep reads the ``removed`` rows, and every multi-word one is held by a control.
+
+    A removed row with no entry in :data:`SOLE_ALLOWED_HIT` is either a one-word spelling
+    (no argv rendering, so no control is possible) or a row nobody exempted, which the main
+    sweep would report as stray.
+    """
+    renamed = dict(renamed_spellings())
+    for expected in ("package describe", "config push -c", "package announce --package", "run"):
+        assert expected in renamed, f"the sweep does not read the removed row `{expected}`"
+    removed = _published_cli()["removed"]
+    assert len(removed) >= 12
+    multi_word = {" ".join([*row["path"], row["spelling"]]) for row in removed} - {"run"}
+    assert multi_word <= SOLE_ALLOWED_HIT.keys(), sorted(multi_word - SOLE_ALLOWED_HIT.keys())
+
+
 def test_the_login_probe_spellings_are_found_as_authored_text() -> None:
     """Both login window spellings are seen in each rendering, and ``--no-probe`` is not.
 
-    The published rows only exist once ``cli.json`` carries ``deprecated``, so this is
-    the control the sweep has until then.  Samples are assembled from parts: written
+    The positive control of the real sweep lives in the probe module; this one drives the
+    renderings with text authored here.  Samples are assembled from parts: written
     out, this module would be its own first hit.
     """
     for flag in ("--verify", "--no-verify"):

@@ -563,6 +563,17 @@
     "category": "interface"
   },
   {
+    "id": "stability-level",
+    "term": "stability level",
+    "variants": [
+      "stability level",
+      "stability levels"
+    ],
+    "definition": "How far a command may still change: stable, experimental (removed or made stable by 0.8.0) or internal (no promise at all).",
+    "learnMore": "stability/#levels",
+    "category": "interface"
+  },
+  {
     "id": "annotation",
     "term": "annotation",
     "variants": [

@@ -221,6 +221,7 @@ export default defineConfig({
             page('Roadmap', '/roadmap/'),
             page('Changelog', '/changelog/'),
             page('Security', '/security/'),
+            page('Stability', '/stability/'),
           ]),
           page('Glossary', '/reference/glossary/'),
         ]),

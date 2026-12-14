@@ -3,7 +3,7 @@ title: "Command line"
 ---
 <!-- doc_type: reference -->
 
-Options before the command name apply to every command. Each command group has its own page.
+Options before the command name apply to every command, and those marked below also work after it. Each command group has its own page.
 
 ## `--blob-cache-dir` {#arg-blob-cache-dir}
 
@@ -36,6 +36,7 @@ When to use ANSI colors in output.
 Default `auto`: color only on a terminal. An explicit `--color` outranks `NO_COLOR`, `CLICOLOR` and `CLICOLOR_FORCE`.
 
 - Value: `auto|always|never`
+- Also accepted after the command name
 
 ## `--config` {#arg-config}
 
@@ -62,6 +63,7 @@ Applies to every command, before or after the subcommand. The `--shell[=NAME]` o
 Each report's fields are in the reports schema, <https://ocx.sh/schemas/reports/v1.json>.
 
 - Value: `json|plain`
+- Also accepted after the command name
 
 ## `--frozen` {#arg-frozen}
 
@@ -76,6 +78,7 @@ Scoped to packages: patch companions and managed configuration still resolve liv
 Conflicts with `--remote`. Env var: `OCX_FROZEN`.
 
 - Environment: [`OCX_FROZEN`](../environment.md#ocx-frozen)
+- Also accepted after the command name
 
 ## `--global` {#global-flag}
 
@@ -121,6 +124,8 @@ Shorthand for `--format json`.
 
 Last one wins if combined with `--format`.
 
+- Also accepted after the command name
+
 ## `--log-level` {#arg-log-level}
 
 The log level to use.
@@ -144,6 +149,7 @@ Useful for hermetic CI runs and air-gapped environments.
 Equivalent env var: `OCX_OFFLINE`.
 
 - Environment: [`OCX_OFFLINE`](../environment.md#ocx-offline)
+- Also accepted after the command name
 
 ## `--project` {#arg-project}
 
@@ -164,6 +170,7 @@ When set, the CLI's structured report (table or JSON) is not printed and no tran
 
 - Short: `-q`
 - Environment: [`OCX_QUIET`](../environment.md#ocx-quiet)
+- Also accepted after the command name
 
 ## `--remote` {#arg-remote}
 
@@ -177,6 +184,7 @@ Equivalent env var: `OCX_REMOTE`.
 
 - Short: `-r`
 - Environment: [`OCX_REMOTE`](../environment.md#ocx-remote)
+- Also accepted after the command name
 
 ## Command pages {#command-pages}
 
@@ -193,6 +201,20 @@ Every command is documented on the page of its group.
 | [`ocx patch`](./patch.md) | `ocx patch`, `ocx patch freeze`, `ocx patch publish`, `ocx patch push`, `ocx patch sync`, `ocx patch test`, `ocx patch why` |
 | [`ocx self`](./self.md) | `ocx self`, `ocx self activate`, `ocx self setup`, `ocx self update` |
 | [`ocx shell`](./shell.md) | `ocx shell`, `ocx shell allow`, `ocx shell completion`, `ocx shell revoke`, `ocx shell state` |
+
+## Stability levels {#stability-levels}
+
+Every other command this reference documents is stable. See [Stability](../../stability.md#levels) for what each level promises.
+
+| Command | Level |
+| --- | --- |
+| `ocx vendor` | experimental |
+| `ocx package export` | experimental |
+| `ocx package import` | experimental |
+| `ocx package vendor` | experimental |
+| `ocx export` | experimental |
+| `ocx import` | experimental |
+| `ocx shell state` | internal |
 
 ## Anchors on other pages {#moved-anchors}
 
