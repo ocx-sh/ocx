@@ -93,13 +93,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 #
 #   kind(rust_library, //crates/...)          24
 #   kind(rust_proc_macro, //crates/...)        1   (`ocx_exit_derive`)
-#   kind(rust_test, //crates/...)             51
+#   kind(rust_test, //crates/...)             53
 #   kind(rust_binary, //crates/...)            4   (`ocx_cli:ocx`, `ocx_schema:ocx_schema_bin`,
 #                                                  `ocx_sdkgen:ocx_sdkgen_bin`, `ocx_shim:ocx_shim`)
 #   kind(rust_doc_test, //crates/...)         24
-#   kind("^rust_.*rule$", //crates/...)      104
+#   kind("^rust_.*rule$", //crates/...)      106
 #   kind(filegroup, //crates/...)             32   (6 summands + 26 `:tree` filegroups)
-#   kind(rule, //crates/...)                 146   (floor 104: the 8 `sh_test` twins, the 2
+#   kind(rule, //crates/...)                 148   (floor 106: the 8 `sh_test` twins, the 2
 #                                                  genrules and the `:tree` filegroups are
 #                                                  not summands)
 #   kind(rule, //crates/...) --output=package 26
@@ -143,8 +143,8 @@ CRATES_PROC_MACRO_TARGETS = 1
 """`ocx_exit_derive:ocx_exit_derive`, a `rust_proc_macro`. It has no unit-test or doctest target of its own:
 its expansions are tested by `ocx_exit:derive_test` and the `compile_fail` doctests on `ocx_exit`."""
 
-CRATES_TEST_TARGETS = 51
-"""24 lib unit-test targets + 25 `crates/<name>/tests/*.rs` integration targets
+CRATES_TEST_TARGETS = 53
+"""24 lib unit-test targets + 27 `crates/<name>/tests/*.rs` integration targets
 + 2 `[[bin]]` unit-test targets (`ocx_cli:ocx_cli_bin_test`,
 `ocx_shim:ocx_shim_bin_test`).
 
@@ -205,12 +205,12 @@ CRATES_RULE_TARGETS = (
     + CRATES_TEST_TARGETS
     + CRATES_BINARY_TARGETS
     + CRATES_DOC_TEST_TARGETS
-)  # 104
+)  # 106
 """Every **Rust** rule target under `//crates/...` — the stage-1 tag-guard
 floor, which reads `kind("^rust_.*rule$", ...)` and so does not see filegroups."""
 
 DRIFT_PACKAGE_FLOOR = CRATE_PACKAGES + EXTERNAL_PACKAGES  # 26
-DRIFT_TARGET_FLOOR = CRATES_RULE_TARGETS + CRATES_FILEGROUP_TARGETS  # 110
+DRIFT_TARGET_FLOOR = CRATES_RULE_TARGETS + CRATES_FILEGROUP_TARGETS  # 112
 """`bazel:build:drift` reads `kind(rule, //crates/...)`, which is every rule
 target of every kind, so its target floor counts the filegroups too. The
 package floor keeps `+ EXTERNAL_PACKAGES` rather than dropping the term: the
@@ -1648,7 +1648,7 @@ def prove_counts() -> int:
     expect(CRATE_PACKAGES == 26, f"crate packages is {CRATE_PACKAGES}, the tree has 26")
     expect(EXTERNAL_PACKAGES == 0, f"external packages is {EXTERNAL_PACKAGES}, the tree has 0")
     expect(CRATES_LIB_TARGETS == 24, f"crates lib targets is {CRATES_LIB_TARGETS}, the tree has 24")
-    expect(CRATES_TEST_TARGETS == 51, f"crates test targets is {CRATES_TEST_TARGETS}, the tree has 51")
+    expect(CRATES_TEST_TARGETS == 53, f"crates test targets is {CRATES_TEST_TARGETS}, the tree has 53")
     expect(CRATES_BINARY_TARGETS == 4, f"crates binaries is {CRATES_BINARY_TARGETS}, the tree has 4")
     expect(
         CRATES_DOC_TEST_TARGETS == CRATES_LIB_TARGETS == 24,
@@ -1659,9 +1659,9 @@ def prove_counts() -> int:
         CRATES_FILEGROUP_TARGETS == 6,
         f"crates filegroups is {CRATES_FILEGROUP_TARGETS}, the tree has 6",
     )
-    expect(CRATES_RULE_TARGETS == 104, f"crates rule targets is {CRATES_RULE_TARGETS}, the tree has 104")
+    expect(CRATES_RULE_TARGETS == 106, f"crates rule targets is {CRATES_RULE_TARGETS}, the tree has 106")
     expect(DRIFT_PACKAGE_FLOOR == 26, f"package floor is {DRIFT_PACKAGE_FLOOR}, the tree has 26")
-    expect(DRIFT_TARGET_FLOOR == 110, f"target floor is {DRIFT_TARGET_FLOOR}, the tree has 110")
+    expect(DRIFT_TARGET_FLOOR == 112, f"target floor is {DRIFT_TARGET_FLOOR}, the tree has 112")
     expect(
         CAST_GENRULE_TARGETS == 40,
         f"cast genrules is {CAST_GENRULE_TARGETS}, the tree has 40 (39 casts + manifest_drift)",
@@ -1677,8 +1677,8 @@ def prove_counts() -> int:
     expect(GIF_SUPPORT_TARGETS == 3, f"gif support targets is {GIF_SUPPORT_TARGETS}, the tree has 3")
     expect(GIF_RULE_TARGETS == 42, f"gif rule targets is {GIF_RULE_TARGETS}, the tree has 42")
     expect(
-        STAGE_FLOORS["stage-3"].minimum == 197,
-        f"stage-3's floor is {STAGE_FLOORS['stage-3'].minimum}, the union universe has 197",
+        STAGE_FLOORS["stage-3"].minimum == 199,
+        f"stage-3's floor is {STAGE_FLOORS['stage-3'].minimum}, the union universe has 199",
     )
     expect(
         ACCEPTANCE_MODULE_TARGETS == 244,
@@ -1689,8 +1689,8 @@ def prove_counts() -> int:
         f"acceptance rule targets is {ACCEPTANCE_RULE_TARGETS}, //test:all holds 253",
     )
     expect(
-        STAGE_FLOORS["stage-4"].minimum == 458,
-        f"stage-4's floor is {STAGE_FLOORS['stage-4'].minimum}, `//...` has 458",
+        STAGE_FLOORS["stage-4"].minimum == 460,
+        f"stage-4's floor is {STAGE_FLOORS['stage-4'].minimum}, `//...` has 460",
     )
     expect(
         STAGE_FLOORS["stage-4"].minimum
@@ -1699,8 +1699,8 @@ def prove_counts() -> int:
         "read the acceptance modules and nothing else would clear it",
     )
     print(
-        "counts  OK : 26 = 26 + 0, 104 = 24 + 1 + 51 + 4 + 24, 110 = 104 + 6, 45 = 40 + 5, 42 = 39 + 3, "
-        "197 = 110 + 45 + 42, 253 = 244 + 9, 458 = 197 + 253 + 8 — internal consistency only; "
+        "counts  OK : 26 = 26 + 0, 106 = 24 + 1 + 53 + 4 + 24, 112 = 106 + 6, 45 = 40 + 5, 42 = 39 + 3, "
+        "199 = 112 + 45 + 42, 253 = 244 + 9, 460 = 199 + 253 + 8 — internal consistency only; "
         "WP-15/WP-16 must assert these against WP-12's generated table, which is the reality "
         "check"
     )

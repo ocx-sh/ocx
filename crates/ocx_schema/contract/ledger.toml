@@ -108,42 +108,7 @@ reason = "reworded for the OCX_CONFIG list: one note per vanished entry of the r
 document = "errors"
 subjects = ["*"]
 rule = "doc"
-pointer = "/$defs/ErrorDetail/x-ocx-enum/105"
-reason = "reworded summary to the glossary vocabulary (OCX, root document, object store, entry point, integration key, dynamic loader, identifier); same condition, same slug"
-
-[[break]]
-document = "errors"
-subjects = ["*"]
-rule = "doc"
 pointer = "/$defs/ErrorDetail/x-ocx-enum/132"
-reason = "reworded summary to the glossary vocabulary (OCX, root document, object store, entry point, integration key, dynamic loader, identifier); same condition, same slug"
-
-[[break]]
-document = "errors"
-subjects = ["*"]
-rule = "doc"
-pointer = "/$defs/ErrorDetail/x-ocx-enum/165"
-reason = "reworded summary to the glossary vocabulary (OCX, root document, object store, entry point, integration key, dynamic loader, identifier); same condition, same slug"
-
-[[break]]
-document = "errors"
-subjects = ["*"]
-rule = "doc"
-pointer = "/$defs/ErrorDetail/x-ocx-enum/166"
-reason = "reworded summary to the glossary vocabulary (OCX, root document, object store, entry point, integration key, dynamic loader, identifier); same condition, same slug"
-
-[[break]]
-document = "errors"
-subjects = ["*"]
-rule = "doc"
-pointer = "/$defs/ErrorDetail/x-ocx-enum/167"
-reason = "reworded summary to the glossary vocabulary (OCX, root document, object store, entry point, integration key, dynamic loader, identifier); same condition, same slug"
-
-[[break]]
-document = "errors"
-subjects = ["*"]
-rule = "doc"
-pointer = "/$defs/ErrorDetail/x-ocx-enum/172"
 reason = "reworded summary to the glossary vocabulary (OCX, root document, object store, entry point, integration key, dynamic loader, identifier); same condition, same slug"
 
 [[break]]
@@ -214,27 +179,6 @@ document = "errors"
 subjects = ["*"]
 rule = "doc"
 pointer = "/$defs/ErrorDetail/x-ocx-enum/414"
-reason = "reworded summary to the glossary vocabulary (OCX, root document, object store, entry point, integration key, dynamic loader, identifier); same condition, same slug"
-
-[[break]]
-document = "errors"
-subjects = ["*"]
-rule = "doc"
-pointer = "/$defs/ErrorDetail/x-ocx-enum/462"
-reason = "reworded summary to the glossary vocabulary (OCX, root document, object store, entry point, integration key, dynamic loader, identifier); same condition, same slug"
-
-[[break]]
-document = "errors"
-subjects = ["*"]
-rule = "doc"
-pointer = "/$defs/ErrorDetail/x-ocx-enum/472"
-reason = "reworded summary to the glossary vocabulary (OCX, root document, object store, entry point, integration key, dynamic loader, identifier); same condition, same slug"
-
-[[break]]
-document = "errors"
-subjects = ["*"]
-rule = "doc"
-pointer = "/$defs/ErrorDetail/x-ocx-enum/503"
 reason = "reworded summary to the glossary vocabulary (OCX, root document, object store, entry point, integration key, dynamic loader, identifier); same condition, same slug"
 
 [[break]]
@@ -2049,3 +1993,192 @@ subjects = ["SbomListingReport"]
 rule = "doc"
 pointer = "/$defs/SbomEntry"
 reason = "the description says a row is an attestation whether verified or not, and that digest and pinned_identifier are proven by the signed statement only when verified is true"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/3"
+reason = "ambiguous_host_leaf is now ambiguous_host_platform_manifest; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/29"
+reason = "binding_not_declared is now binding_not_found; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/44"
+reason = "ci_file_write is now ci_output_file_write; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/86"
+reason = "dependency_pinned_to_index is now dependency_pinned_to_image_index; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/95"
+reason = "digest_missing is now pinned_identifier_missing_digest; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/105"
+reason = "entrypoint_collision is now entry_point_collision; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/162"
+reason = "index_named_by_digest is now image_index_named_by_digest; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/165"
+reason = "index_root_missing_field is now root_document_missing_field; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/166"
+reason = "index_root_not_object is now root_document_not_object; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/167"
+reason = "index_root_parse is now root_document_parse; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/172"
+reason = "integration_namespace_invalid is now integration_key_invalid; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/202"
+reason = "invalid_trust_policy is now trust_policy_invalid; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/262"
+reason = "missing_digest is now pinned_identifier_missing_digest; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/272"
+reason = "no_host_leaf is now no_host_platform_manifest; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/303"
+reason = "package_manager_serialization is now package_serialization; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/443"
+reason = "target_not_an_index is now target_not_an_image_index; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/458"
+reason = "tlog_binding_mismatch is now transparency_log_binding_mismatch; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/462"
+reason = "toolchain_dir_inside_global_home is now toolchain_dir_inside_global_toolchain_tree; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/472"
+reason = "toolchain_home_not_absolute is now project_dir_not_absolute; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/503"
+reason = "unrecognized_interpreter is now unrecognized_dynamic_loader; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/514"
+reason = "unsupported_tlog_entry_kind is now unsupported_transparency_log_entry_kind; the old slug is gone and the exit code is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/104"
+reason = "endpoint_unresolvable now exits 75 instead of 69: a Sigstore endpoint host that does not resolve is transient, like an unresolvable registry host"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/17"
+reason = "OCX_MIRRORS is now labelled on_invalid error: an unusable value is refused, not read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/18"
+reason = "OCX_PATCHES is now labelled on_invalid error: an unusable value is refused, not read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/34"
+reason = "OCX_LOG_LEVEL is now labelled on_invalid error: an unusable value is refused, not read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/35"
+reason = "OCX_LOG_CONSOLE is now labelled on_invalid error: an unusable value is refused, not read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/51"
+reason = "OCX_AUTH_{REGISTRY}_TYPE is now labelled on_invalid error: an unusable value is refused, not read as the default"

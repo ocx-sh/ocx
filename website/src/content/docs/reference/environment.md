@@ -14,8 +14,8 @@ A boolean variable reads these spellings in any case.
 | On | `1`, `y`, `yes`, `on`, `true` |
 | Off | `0`, `n`, `no`, `off`, `false` |
 
-- Strict: [`OCX_OFFLINE`](#ocx-offline), [`OCX_FROZEN`](#ocx-frozen), [`OCX_NO_CONSENT`](#ocx-no-consent) and [`OCX_NO_VERIFY`](#ocx-no-verify) exit 78 naming the variable on any other value.
-- Lenient: every other boolean variable logs a warning and uses its default.
+- A public `OCX_*` boolean exits 78 naming the variable on any other value.
+- A boolean owned by another tool, such as `CI`, logs a warning and uses its default.
 
 ## Secret references {#secret-references}
 
@@ -393,6 +393,8 @@ Read inside `ocx launcher shim`, never by the composing command. Overridden by
 
 Log level for console messages only; outranks `OCX_LOG_LEVEL` there.
 
+Not read, so never refused, when `--log-level` is given.
+
 - Audience: public
 - Value: `string`
 - See: [`--log-level`](./command-line/index.md#arg-log-level)
@@ -400,6 +402,8 @@ Log level for console messages only; outranks `OCX_LOG_LEVEL` there.
 ## `OCX_LOG_LEVEL` {#ocx-log-level}
 
 Log level, as `--log-level` accepts it; the flag wins. Defaults to `info`.
+
+Not read, so never refused, when `--log-level` is given.
 
 - Audience: public
 - Value: `string`
@@ -428,7 +432,7 @@ A role value is `scheme://host[/repo-key-prefix]`.
 
 Replaces the `[mirrors]` entry per host and per role; unlike a config-file `registry` entry
 it cannot drop a namespace off the compiled-in index. A malformed value (bad JSON, wrong
-shape, `http://` for a host not plaintext-eligible) aborts at startup.
+shape, `http://` for a host not plaintext-eligible) fails the command that reads the mirror table.
 
 - Audience: public
 - Value: `json`
@@ -1360,7 +1364,8 @@ Executable search path.
 
 Log filter of the tracing subscriber.
 
-Fallback filter, read only when neither `OCX_LOG_CONSOLE` nor `OCX_LOG_LEVEL` is set.
+Fallback filter, read only when neither `OCX_LOG_CONSOLE` nor `OCX_LOG_LEVEL` is set and
+`--log-level` is not given. A filter that does not parse exits 78 naming `RUST_LOG`.
 
 - Audience: foreign
 - Value: `string`

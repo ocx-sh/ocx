@@ -1440,7 +1440,7 @@
       "properties": {
         "status": {
           "$ref": "#/$defs/SuccessorStatus",
-          "description": "Whether a successor is offered, blocked, absent or unreadable."
+          "description": "Whether a successor is offered, blocked or absent."
         },
         "source": {
           "type": "string",
@@ -1448,7 +1448,7 @@
         },
         "message": {
           "type": "string",
-          "description": "Why the successor is blocked or unreadable."
+          "description": "Why the successor is blocked."
         }
       },
       "required": [
@@ -1471,10 +1471,6 @@
         {
           "value": "no_successor",
           "description": "No successor is named."
-        },
-        {
-          "value": "unreadable",
-          "description": "The successor could not be read."
         }
       ],
       "x-extensible-enum": true
@@ -1675,7 +1671,7 @@
         },
         "message": {
           "type": "string",
-          "description": "Why the status is `blocked` or `unreadable`."
+          "description": "Why the status is `blocked`."
         },
         "config_layers": {
           "type": "array",
@@ -1709,10 +1705,6 @@
         {
           "value": "blocked",
           "description": "Only candidates the running ocx cannot satisfy exist."
-        },
-        {
-          "value": "unreadable",
-          "description": "A named successor could not be read."
         },
         {
           "value": "reverted",
@@ -10003,7 +9995,7 @@
         },
         "message": {
           "type": "string",
-          "description": "Why the status is `blocked` or `unreadable`."
+          "description": "Why the status is `blocked`."
         },
         "config_layers": {
           "type": "array",

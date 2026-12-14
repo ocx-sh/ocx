@@ -2841,7 +2841,7 @@ impl Ocx {
         self.call_passthrough("exec", &[], argv)
     }
 
-    /// Write every package the project lock pins to a directory or archive file
+    /// (experimental) Write every package the project lock pins to a directory or archive file
     ///
     /// Runs `ocx export`.
     pub fn export(&self, args: &ExportArgs) -> Result<ExportReport, Error> {
@@ -2850,7 +2850,8 @@ impl Ocx {
         self.call("export", "ExportReport", argv)
     }
 
-    /// Assemble the project lock's packages from an export directory or archive, offline
+    /// (experimental) Assemble the project lock's packages from an export directory or archive,
+    /// offline
     ///
     /// Runs `ocx import`.
     pub fn import(&self, args: &ImportArgs) -> Result<ImportReport, Error> {
@@ -3104,7 +3105,8 @@ impl Ocx {
         self.call_passthrough("package exec", &[], argv)
     }
 
-    /// Write packages and their blobs to a directory or archive file for offline transfer
+    /// (experimental) Write packages and their blobs to a directory or archive file for offline
+    /// transfer
     ///
     /// Runs `ocx package export`.
     pub fn package_export(&self, args: &PackageExportArgs) -> Result<ExportReport, Error> {
@@ -3113,7 +3115,7 @@ impl Ocx {
         self.call("package export", "ExportReport", argv)
     }
 
-    /// Import packages from an export directory or archive without network access
+    /// (experimental) Import packages from an export directory or archive without network access
     ///
     /// Runs `ocx package import`.
     pub fn package_import(&self, args: &PackageImportArgs) -> Result<ImportReport, Error> {
@@ -3225,7 +3227,7 @@ impl Ocx {
         self.call("package uninstall", "Removed", argv)
     }
 
-    /// Write packages, launchers and a manifest to a relocatable directory
+    /// (experimental) Write packages, launchers and a manifest to a relocatable directory
     ///
     /// Runs `ocx package vendor`.
     pub fn package_vendor(&self, args: &PackageVendorArgs) -> Result<VendorReport, Error> {
@@ -3427,7 +3429,8 @@ impl Ocx {
         self.call_raw("upgrade", &["UpgradeReport", "VerboseUpgradeReport"], argv)
     }
 
-    /// Write the project's tools, entry points and a manifest to a relocatable directory
+    /// (experimental) Write the project's tools, entry points and a manifest to a relocatable
+    /// directory
     ///
     /// Runs `ocx vendor`.
     pub fn vendor(&self, args: &VendorArgs) -> Result<VendorReport, Error> {

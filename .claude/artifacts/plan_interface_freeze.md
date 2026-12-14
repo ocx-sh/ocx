@@ -3,10 +3,11 @@
 ## Status
 
 - **Plan:** plan_interface_freeze
-- **Active phase:** 1 — Parallel pass
-- **Step:** /hex-plan → plan-approved (phase 0, the launch record keys and the re-cut launcher blobs are committed and await the push; phase 1 runs after the pull request checks)
-- **Phase plan:** [`plan_interface_freeze_p1.md`](./plan_interface_freeze_p1.md) (each phase runs through its own hex plan; phase 0: [`plan_interface_freeze_p0.md`](./plan_interface_freeze_p0.md), done)
-- **Last update:** 2026-12-12 (after 35712b9ba: chore(shim): re-cut the six launcher blobs for the frozen launch record keys)
+- **Active phase:** 3 — Gates on the final surface, glossary tie, document sweeps (to plan)
+- **Step:** /hex-plan → phase 3 to plan (phases 0, 1 and 2 are executed, reviewed and approved; phase 2 is pushed and its pull request checks decide)
+- **Phase plan:** [`plan_interface_freeze_p2.md`](./plan_interface_freeze_p2.md), done (each phase runs through its own hex plan; phase 0: [`plan_interface_freeze_p0.md`](./plan_interface_freeze_p0.md), phase 1: [`plan_interface_freeze_p1.md`](./plan_interface_freeze_p1.md), both done)
+- **Last update:** 2026-12-13 (phase 2 approved on a green local gate)
+- **Phase 2:** 2026-12-13 executed, reviewed in one call over three rounds and approved; rulings R24 to R28 and decisions O1 to O15 are in [`plan_interface_freeze_p2.md`](./plan_interface_freeze_p2.md)
 
 Built from a read-only design run (18 code maps, 6 designs, 2 work-package graphs) and
 checked by a 5-dimension review whose confirmed findings are applied here.
@@ -109,7 +110,7 @@ These override the research files where they differ. The freeze ADR (P0.10) reco
 | 10 | `ClosureEdgeOut` is decoupled from the persisted launch record row. | The launch record keeps its own shape (`crates/ocx_package/tests/dependency_row.rs`). |
 | 11 | Wire renames use `#[serde(rename)]` or `wire_words!`; Rust identifiers stay unless local to the package. | Keeps packages file-disjoint and ocx-mirror compiling. |
 | 12 | Pending work is exit 88 `PendingWork`: no `error.kind`, never in an error document. `self update` offline exits 81, not 75. | 66 to 76 carry sysexits meanings; 81 is the code of every other `--offline` refusal. |
-| 13 | `cascade check` and `cascade repair` exit 65 when a finding is unrepairable, otherwise 88. `index list pkg:tag` with no matching tag stays exit 0 (a filter). A `--check` that could not check keeps exit 0 with its status. | Data errors keep the data code; the tag narrows a list. |
+| 13 | `cascade check` and `cascade repair` exit 65 when a finding is unrepairable, otherwise 88. `index list pkg:tag` with no matching tag stays exit 0 (a filter). A `--check` that could not check keeps exit 0 with its status. Amended 2026-12-13: a check that could not be made fails with the code of its cause and an error document, for every `--check`, and an unreadable successor fails `config upgrade` and `config update` by cause. | Data errors keep the data code; the tag narrows a list. |
 | 14 | `config update --check` status `checked` becomes `would_update`; `a219` `integration_key` stands. | The dry-run rule (R5); the glossary wins (R1). |
 | 15 | Lint lane: every script finding is fixed in 0.7.0 or pinned with a decision anchor before the tag. `known-findings.json` may hold only findings whose fix changes no gated golden. | After the tag a name or constraint fix is a break. |
 | 16 | The vendor-manifest schema is served at `vendor-manifest/v1.json` (Bazel and website say v2 today). Issue [#318](https://github.com/ocx-sh/ocx/issues/318) is stale and gets closed; no `remediation` field. | Rust and the golden say v1; the field no longer exists. |
@@ -218,11 +219,12 @@ the behaviour the ADR states for it (discarded and rebuilt).
 | Id | Scope |
 |---|---|
 | S1 | 24 slug renames, the errors document stays at v2 (bumped in phase 1), R03 ledger rows replacing 8 stale `doc` rows, in one commit |
-| X-TRIAGE | Issues [#569](https://github.com/ocx-sh/ocx/issues/569) and [#276](https://github.com/ocx-sh/ocx/issues/276): root cause, regression test first, one classification change each (`crates/ocx_cli/src/exit/`) |
-| STAB-HELP | `Leaf::stability()` rows (6 experimental, 2 internal), `(experimental)` help prefix with a test that keeps prefix and table equal, every help sentence that names a renamed key (`command.rs`, `command/{package,config,self_group,patch}.rs`) |
+| X-TRIAGE | Issues [#569](https://github.com/ocx-sh/ocx/issues/569) and [#276](https://github.com/ocx-sh/ocx/issues/276): root cause, regression test first, one classification change each (`crates/ocx_cli/src/exit/`); amended 2026-12-13: a Sigstore endpoint that does not resolve exits 75 (R25) and a proxy 407 exits 80 on every transport (R26) |
+| SUCC | Amended 2026-12-13 (owner rulings R24, R27): an unreadable successor fails `config upgrade` and `config update`, plain and `--check`, by cause; the status word `unreadable` leaves both reports; the background refresh keeps throttling |
+| STAB-HELP | `Leaf::stability()` rows (6 experimental, 2 internal; amended 2026-12-13 to 6 experimental, 3 internal, because `shell state` is internal too), `(experimental)` help prefix with a test that keeps prefix and table equal, every help sentence that names a renamed key (`command.rs`, `command/{package,config,self_group,patch}.rs`) |
 | CLI-JSON | `cli.json` gains `value_name`, `aliases`, `stability`, `deprecated`, `removed`, `config_key`; test that a freed short letter is not rebound |
 | WS2 | Render marker file and keys |
-| ENV-CLEANUP | Remove `check_hardening_env`; an invalid log filter exits 78 |
+| ENV-CLEANUP | Remove `check_hardening_env`; an invalid log filter exits 78 for every command, static-bypass commands included; `OCX_MIRRORS`, `OCX_PATCHES`, `OCX_AUTH_<REGISTRY>_TYPE`, `OCX_LOG_LEVEL` and `OCX_LOG_CONSOLE` are labelled `on_invalid = error` (amended 2026-12-13, R28) |
 | IDX-GOLDEN | `JsonSchema` derives on the index wire types (`crates/ocx_index/src/wire.rs`: root, tag, catalog, format config) and a new golden kind `index`, so the tag baselines the index wire |
 | D1, D2, D4 | `website/src/content/docs/stability.md` (the only `stability.md`; sidebar entry in `website/astro.config.mjs`, row in `.claude/artifacts/docs_ia.md` § 5, `doc_type` comment); generated level table on the command index (`crates/ocx_schema/src/docs/`); `machine-interface.md` |
 | D8 | `subsystem-cli*.md` follow the CLI and environment fixes |
@@ -262,6 +264,8 @@ rename table and `cli.json` tombstones), then the consumer packages of section 8
   Amended 2026-12-12: as in phase 0, a pipeline commits no generated or hub file. The
   integration step regenerates them once after the merges, and no pipeline head passes
   `contract_lint` or the compat gate before that step.
+  Amended 2026-12-13: one exception, the generated glossary page committed by step CL.13,
+  because the website test compares that page with its source file in the same commit.
 - **`ledger.toml` is append-only** with a union merge. `INT-n` reruns the compat gate after
   every merge; it reports stale, missing and duplicate rows.
 - **Hubs**: `command.rs` and the other help files are edited only by STAB-HELP;

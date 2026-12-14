@@ -27,7 +27,7 @@ Command grammar and flags → `subsystem-cli-commands.md`. Implementation notes 
 - `ocx shell allow [PATH]`: writes a consent stamp for the project governing PATH (default cwd), resolved through the full precedence chain with PATH substituting for the CWD (`resolve_project_paths`'s `walk_from`). One of two stamp writers outside the seven mutating commands (`ocx init` is the other, unless `--no-consent`, `options::Consent`). **The one writer `OCX_NO_CONSENT` does not reach**: it calls `consent::record` directly, not `project_context::record_activation_consent_over`, because it *is* the explicit gesture the variable exists to tell machine invocation apart from. Exit 64 when no `ocx.toml` governs PATH, and when the target is `$OCX_HOME` (A-44), enforced once in `consent::record`'s `same_dir` guard and surfaced by `Recorded::OcxHomeNeedsNoStamp`, never re-tested at the CLI.
 - `ocx shell revoke [PATH]`: `consent::revoke`. Idempotent: absent stamp = exit 0 + `nothing to revoke` status line. Never touches `[shell.consent]` grants (in `config.toml`).
 - `ocx shell state [-v/--verbose]` (ADR Decision 10, C-050): read-only per-prompt-reconciliation diagnostics. Default = the answer only (`$OCX_HOME`, project in effect, active/inert verdict, and when inert the enumerated reason + one-line `fix:`). `--verbose` adds evidence (decoded ledger + carrier accounting, fingerprint watch set with sizes/mtimes, project state key + stamp, hook ladder). `--verbose` is a **plain-rendering tier, not a payload**: `VerboseShellState` serializes as its inner `ShellStateReport`, so root `--format json` emits the complete report at either verbosity (same contract as `VerboseVersionData`). Colour from `DataInterface::theme()` (`Theme::alert`/`ok`/`label`), never raw ANSI. **Never eval-able**: no line is valid `export`/`set`/`$env.` syntax in any arm, either tier, coloured or not (assertions strip ANSI first, paired with a colour-parity check). Exit 0 in every reportable state (inert, corrupt ledger, over-cap, yielded); exit 74 only if `$OCX_HOME` is unreadable. Not a stamp writer: a named non-member of the consent-stamp allowlist.
-- `ocx shell hook|init|env`: **DELETED** (handshake §7); tombstones stay valid.
+- `ocx shell hook|init|env`: **DELETED** (handshake §7); no tombstone row, so it fails as a clap usage error (exit 64).
 - `ocx config setup`: shares `ocx_setup::apply_managed_config` and `command/config_setup.rs::resolve_managed_config_arg` (flag > `OCX_MANAGED_CONFIG` > seed) with `ocx self setup --managed-config`. Nothing resolved → exit 64; dirty `[managed]` fence without `--force` → exit 81; `--managed-config ""` clears. Rest of `config` group → `subsystem-cli-commands.md` § Managed-Config Commands.
 - `ocx self setup`:
   - Re-running is safe (shims and blocks are diff-gated).
@@ -52,7 +52,7 @@ CLI thin on purpose: business logic lives in the library crates (`ocx_package_ma
 | `app.rs` | CLI parser root + `Cli` struct |
 | `command.rs` | `Command` enum dispatching to subcommands; `External(Vec<OsString>)` variant routes unknown names to plugin dispatch |
 | `app/context.rs` | `Context`: per-invocation state (`FileStructure`, indexes, `PackageManager`, `Api`, …) |
-| `app/context_options.rs` | `ContextOptions`: global flags (offline, remote, format, color, log-level, `--global`, `--project`) |
+| `app/context_options.rs` | `ContextOptions`: seven global flags (`--remote`, `--offline`, `--frozen`, `-q/--quiet`, `--color`, `--format`, `--json`: parse before or after the subcommand) and the root-only ones (`--config`, `--project`, `--global`, `--jobs`, `--index`, `--blob-dir`, `--blob-cache-dir`, `--log-level`) |
 | `app/update_check.rs` | Self update check: notice, and the `apply` hook that installs after the command |
 | `app/background_check.rs` | The one gate in front of every background check that reaches the network |
 | `app/managed_config_check.rs` | `[managed]` refresh tick, behind the shared gate |
@@ -60,6 +60,9 @@ CLI thin on purpose: business logic lives in the library crates (`ocx_package_ma
 | `app/version.rs` | Version string accessor |
 | `app/plugin_dispatch.rs` | Git/cargo-style external subcommand dispatch; see "Cross-Cutting: Plugin Dispatch" |
 | `command/*.rs` | One file per subcommand |
+| `command/removed.rs` | Permanent tombstone table: a removed command or flag answers exit 64, `removed_spelling`, before plugin lookup |
+| `command/deprecated.rs` | Open-window table of hidden spellings; stays until 1.0.0, when each row becomes a `removed.rs` row |
+| `command/stability.rs` | Stability level of every leaf (stable, experimental, internal); a label in help, `cli.json` and the docs, no runtime gate |
 | `command/env.rs` | OCI-tier `ocx package env` |
 | `command/toolchain_env.rs` | Toolchain-tier composed-env command (`ocx env`) |
 | `command/toolchain_exec.rs` | Toolchain-tier child-spawn command (`ocx exec`) |
@@ -145,7 +148,7 @@ Both value grammars are **case-sensitive** (nothing sets `Arg::ignore_case`); on
 - Values: `github` (alias `github-actions`), `gitlab` (alias `gitlab-ci`).
 - `--ci` ⟂ `--shell` (clap `conflicts_with`, exit 64).
 - `--export-file PATH` is `requires = "ci"` (exit 64 without it). GitLab-only: rejected for `--ci=github` (exit 64) in `export_ci`.
-- **GitHub** (`--ci=github`): inferred two-file sink: appends to `$GITHUB_PATH` (path entries) and `$GITHUB_ENV` (everything else). Explicit `--ci=github` outside GitHub Actions fails `from_env()` with exit 78 (`ConfigError`): the global-lenient contract covers *resolution* failures only, not an explicit misconfigured channel.
+- **GitHub** (`--ci=github`): inferred two-file sink: appends to `$GITHUB_PATH` (path entries) and `$GITHUB_ENV` (everything else). Explicit `--ci=github` outside GitHub Actions fails `from_env()` with exit 78 (`ConfigError`): an invalid public `OCX_*` value or an explicit misconfigured channel is strict: exit 78, never a silent fallback.
 - **GitLab** (`--ci=gitlab`): JSON-lines `{"name","value"}`, one per key, to `--export-file` or stdout. No path channel: `PATH` and every path var are flattened (prepend package values to existing, join with `PATH_SEPARATOR`).
 
 **Not `package push --ci-annotations[=PROVIDER]`** (`package_push.rs`): a same-shaped flag (`Option<Option<CiFlavor>>`, `num_args=0..=1, require_equals=true`, bare autodetects) deriving OCI annotations (`org.opencontainers.image.{source,revision,created,version}`) from the CI environment onto the pushed index, not emitting a composed env. Reads its own variables (`package_push/annotations.rs`): `$GITHUB_SERVER_URL`/`$GITHUB_REPOSITORY`/`$GITHUB_SHA` and `$CI_PROJECT_URL`/`$CI_COMMIT_SHA`/`$CI_PIPELINE_CREATED_AT`, plus `$SOURCE_DATE_EPOCH` on either provider; the `--ci` flag touches none of them.
@@ -171,7 +174,7 @@ Every command, same flow:
 
 ## Cross-Cutting: `--global` Toolchain Tier
 
-`--global` is a **ROOT flag** (before the subcommand), peer of `--project`, defined **once** on `ContextOptions` as `pub global: bool` with `conflicts_with = "project"`. Selects `$OCX_HOME/ocx.toml` as the project file for `add`, `remove`, `lock`, `update`, `pull`, `exec`, `env`. Canonical: `ocx --global <subcommand>`, e.g. `ocx --global add ripgrep:14`. Per-command `--global` flags and the `with_command_global` seam no longer exist.
+`--global` is a **ROOT flag** (before the subcommand), peer of `--project`, defined **once** on `ContextOptions` as `pub global: bool` with `conflicts_with = "project"`. Of the context flags only `--remote`, `--offline`, `--frozen`, `-q/--quiet`, `--color`, `--format` and `--json` are global; `--global`, `--config` and `--log-level` stay root-only because a global argument copies its short letter into every subcommand, and `-g`, `-c`, `-l` already mean `--group`, `--cascade` and `--compression-level` there. Selects `$OCX_HOME/ocx.toml` as the project file for `add`, `remove`, `lock`, `update`, `pull`, `exec`, `env`. Canonical: `ocx --global <subcommand>`, e.g. `ocx --global add ripgrep:14`. Per-command `--global` flags and the `with_command_global` seam no longer exist.
 
 Strict isolation:
 - `--global` + `--project` → clap `conflicts_with` conflict (exit 64; clap usage errors map to EX_USAGE 64). No precedence guessing.
@@ -223,7 +226,7 @@ User-facing surface: generated `website/src/content/docs/reference/configuration
 
 ## Cross-Cutting: Plugin Dispatch
 
-`External(Vec<OsString>)` on `Command` routes unknown subcommand names to `ocx-<name>` binaries on `$PATH` (cargo / git / kubectl pattern). Dispatch fires from `App::run` before `Context::try_init`, so plugins bypass `FileStructure` / OCI client init. Plugins are spawned through `exec_env::project`: they receive `__OCX_ENV_STATE` and `OCX_BINARY_PIN`, otherwise inherit the parent env, `Credential` variables included (trust boundary, see module doc). Built-ins always shadow plugins (clap matches built-in variants first). Plugin not-found exits 64 (`EX_USAGE`) with a stderr install hint. Implementation: `app/plugin_dispatch.rs`. ADR: `adr_cli_plugin_pattern.md`.
+`External(Vec<OsString>)` on `Command` routes unknown subcommand names to `ocx-<name>` binaries on `$PATH` (cargo / git / kubectl pattern). Order: `App::run` checks the tombstone table (`removed::find`) first, so a removed spelling answers exit 64 with `removed_spelling` and never reaches `External`; then clap matches built-ins; only then plugin lookup. Lookup searches absolute `PATH` entries only (relative and empty entries are skipped), and a name with a path separator or an empty name is refused. A not-found name suggests the nearest built-in (edit distance 2 at most) before the install hint. Dispatch fires from `App::run` before `Context::try_init`, so plugins bypass `FileStructure` / OCI client init. Plugins are spawned through `exec_env::project`: they receive `__OCX_ENV_STATE` and `OCX_BINARY_PIN`, otherwise inherit the parent env, `Credential` variables included (trust boundary, see module doc). Built-ins always shadow plugins (clap matches built-in variants first). Plugin not-found exits 64 (`EX_USAGE`) with a stderr install hint. Implementation: `app/plugin_dispatch.rs`. ADR: `adr_cli_plugin_pattern.md`.
 
 ## Cross-Cutting: Exec-Env Projection
 

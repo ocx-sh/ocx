@@ -99,7 +99,7 @@ If an identity is detected but acquiring a usable token then fails (Fulcio unrea
 
 The `--tags` sweep behaves exactly as for `sign`, with one attestation per distinct index, and the token sources are identical to `sign`.
 
-`--format json` reports `identifier`, `digest`, `predicate_type` and `signed`, plus the `referrer_digest`, `bundle_digest` or `sidecar_digest` that was written.
+`--format json` reports `identifier`, `digest`, `predicate_type` and `signed`, plus the `referrer_digest`, `payload_digest` or `sidecar_digest` that was written.
 
 ```text
 ocx package attest [OPTIONS] --predicate <PATH> --type <TYPE> <IDENTIFIER>
@@ -446,7 +446,7 @@ ocx package description push [OPTIONS] <IDENTIFIER>
 
 ## `ocx package export` {#package-export}
 
-Write packages and their blobs to a directory or archive file for offline transfer.
+(experimental) Write packages and their blobs to a directory or archive file for offline transfer.
 
 Each package is exported with its dependencies, its metadata and, unless `--no-referrers` is given, the signatures, SBOMs and attestations anchored to it. The directory holds a restricted copy of the index for the exported tags (`index/`), the blobs (`blobs/`) and the marker `ocx-export.json`, which is written last.
 
@@ -498,11 +498,11 @@ Exit 79 covers a pinned manifest absent from its registry, and exit 80 covers fa
 
 Title, description and keywords for catalog display come from `ocx package description push`, not from annotations.
 
-`--format json` reports `platform_digests`, the platform manifest digest of each pushed platform keyed by platform, never the index digest. It also reports `annotations_written`, the annotations that landed on the index.
+`--format json` reports `platform_digests`, the platform manifest digest of each pushed platform keyed by platform, never the index digest. It also reports `annotations`, the annotations that landed on the index.
 
 Both keys are omitted when empty.
 
-`signatures` has one row per platform `--sign` signed, and `attestation` records the published `--sbom` attestation (`status`, `predicate_type` and `signed`); a failed attestation emits the error document instead. `aliases_written` lists the tags `--default` aliased onto the bare track.
+`signatures` has one row per platform `--sign` signed, and `attestation` records the published `--sbom` attestation (`status`, `predicate_type` and `signed`); a failed attestation emits the error document instead. `default_tags_written` lists the tags `--default` aliased onto the bare track.
 
 ```text
 ocx package push [OPTIONS] [LAYERS]...
@@ -625,7 +625,7 @@ ocx package test [OPTIONS] --identifier <IDENTIFIER> [LAYERS]... [-- <COMMAND>..
 
 ## `ocx package vendor` {#package-vendor}
 
-Write packages, launchers and a manifest to a relocatable directory.
+(experimental) Write packages, launchers and a manifest to a relocatable directory.
 
 Resolves each PACKAGE for `--platform` (the host by default), writes its content, one launcher per exposed name and `manifest.json` to DIR. The directory runs from wherever it is moved; nothing in it names this machine.
 
