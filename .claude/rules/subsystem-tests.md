@@ -174,8 +174,9 @@ Crate split (`plan_crate_split_workspace.md` DEC-10, C-012…C-014, C-069, C-077
   `test:parallel`, which route through it) refuses below the floor before the run and above a
   ceiling after it, both as `cmds:` (`--force` skips `preconditions:`). `test/CONFORMANCE_FLOOR`
   is the minimum count of distinct `--format json` schema roots a full run validated; the
-  conformance hook records them per case and `scripts/conformance_floor.py` reads the JUnit
-  report (the `test` taskfile's conformance-floor step and `bazel:test:accept`; a subset run is reported as not floored).
+  conformance hook records them per case, with a `conformance_command` property for each
+  report validated at exit 0, and `scripts/conformance_floor.py` reads the JUnit
+  report and also requires one observed exit-0 document per report leaf of `cli.json` (the `test` taskfile's conformance-floor step and `bazel:test:accept`; a subset run is reported as not floored). That per-leaf check fails a run on the default profile only; a platform profile prints the leaves it did not observe.
 - **Diff guard.** `scripts/test_diff_guard.py <base>..<head>` judges crate-split ranges only
   (`task scripts:test-diff-guard`: `merge-base(origin/main)..HEAD`, plus the series' own range when
   given). Not part of `task verify`. A range outside the split, such as the rules_rs

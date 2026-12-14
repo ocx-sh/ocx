@@ -77,6 +77,7 @@ config_io	IoError	Reading a config file failed
 config_list_too_long	ConfigError	A path list holds more entries than the limit
 config_parse	ConfigError	A config file does not parse
 config_path_contains_separator	ConfigError	A config path contains the OCX_CONFIG list separator
+config_path_unexpandable	ConfigError	A config path key starts with a '~' that cannot expand; write the path out in full
 config_push_notice_denied	PolicyBlocked	The config carries a notice and --deny-notices is set; remove the notice or the flag
 config_push_platform_requires_legacy_package	UsageError	A platform was given for a config document; drop it or push with --legacy-package
 config_requires_newer_ocx	Unsupported	A config document requires a newer OCX; upgrade OCX

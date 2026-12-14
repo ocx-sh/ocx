@@ -3,12 +3,13 @@
 ## Status
 
 - **Plan:** plan_interface_freeze
-- **Active phase:** 4 — Coverage, recapture, rules (not planned yet)
-- **Step:** phase 4 planning (phases 0 to 3 are executed, reviewed and approved; phase 3 is pushed and its pull request checks decide)
-- **Phase plan:** [`plan_interface_freeze_p3.md`](./plan_interface_freeze_p3.md), done (each phase runs through its own hex plan; phase 0: [`plan_interface_freeze_p0.md`](./plan_interface_freeze_p0.md), phase 1: [`plan_interface_freeze_p1.md`](./plan_interface_freeze_p1.md), phase 2: [`plan_interface_freeze_p2.md`](./plan_interface_freeze_p2.md), all done)
-- **Last update:** 2026-12-13 (phase 3 approved on a green local gate)
+- **Active phase:** 5 — Sweep and consumers (to plan)
+- **Step:** /hex-plan → phase 5 to plan (phases 0 to 3 are executed, reviewed and approved; phase 4 is executed and integrated on the branch, its review and push follow; phase 3 is pushed and its pull request checks decide)
+- **Phase plan:** [`plan_interface_freeze_p4.md`](./plan_interface_freeze_p4.md), executed (each phase runs through its own hex plan; phase 0: [`plan_interface_freeze_p0.md`](./plan_interface_freeze_p0.md), phase 1: [`plan_interface_freeze_p1.md`](./plan_interface_freeze_p1.md), phase 2: [`plan_interface_freeze_p2.md`](./plan_interface_freeze_p2.md), phase 3: [`plan_interface_freeze_p3.md`](./plan_interface_freeze_p3.md))
+- **Last update:** 2026-12-14 (phase 4 executed and integrated)
 - **Phase 2:** 2026-12-13 executed, reviewed in one call over three rounds and approved; rulings R24 to R28 and decisions O1 to O15 are in [`plan_interface_freeze_p2.md`](./plan_interface_freeze_p2.md)
 - **Phase 3:** 2026-12-13 executed, reviewed in one call over three rounds and approved; rulings R29 to R31, decisions O18 to O42 and the proposed pins K11 to K17 are in [`plan_interface_freeze_p3.md`](./plan_interface_freeze_p3.md)
+- **Phase 4:** 2026-12-14 executed and integrated (six pipelines and the integration step INT-4); rulings R33 to R37 and decisions O43 to O57 are in [`plan_interface_freeze_p4.md`](./plan_interface_freeze_p4.md)
 
 Built from a read-only design run (18 code maps, 6 designs, 2 work-package graphs) and
 checked by a 5-dimension review whose confirmed findings are applied here.

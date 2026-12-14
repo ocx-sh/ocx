@@ -11,7 +11,7 @@
 - [x] No new tool or runtime dependency. The second lint lane runs scripts the installed rule sets already ship.
 **Domain Tags:** api | integration | devops
 **Supersedes (in part):** see [Supersedes and amends](#supersedes-and-amends)
-**Amends (stated, not made here):** `AGENTS.md` § Stability tiers; `.claude/rules/subsystem-interface-contract.md` IC-04, IC-08, IC-15, IC-22. IC-22 was amended in P0.9; the others land in plan package D7.
+**Amends (made):** `AGENTS.md` § Stability tiers; `.claude/rules/subsystem-interface-contract.md` IC-04, IC-08, IC-15, IC-22. IC-22 was amended in P0.9; the `AGENTS.md` section and the other three rows were amended by the two phase 4 commits of pipeline RO (RO.1 for the rule file, RO.2 for `AGENTS.md`).
 **Superseded By:** —
 
 This file is a record. Every decision in it was ruled by the owner. It adds, weighs and reopens nothing. Where the inputs are silent it says "not ruled".
@@ -372,7 +372,7 @@ The one alias in 0.7.0 is `login --verify`. A freed short letter is not rebound 
 | `adr_patch_config_v2.md` | § 7.8.2 table; § 7.8.3 table; § 9.7 prose naming the § 7.8.3 outcomes | 669; 682–687; 1464 | Amended: `none` becomes `no_successor`; `upgrade --check` `offered` becomes `would_move`, exit per the `--check` ruling. |
 | `adr_patch_config_v2.md` | `requires.ocx` version examples | 578, 668 | Not ruled. |
 
-Stated, not made here: `AGENTS.md` § Stability tiers (release line, deprecation wording; D7); `subsystem-interface-contract.md` IC-04 (booleans and counts), IC-08 (`size`), IC-15 (open-enum marker) in D7, IC-22 (exemption for codes outside the error document), amended in P0.9. IC-13 and IC-20 were named in the step requirements; their amendment text is not ruled.
+Made: `AGENTS.md` § Stability tiers (release line, deprecation wording; RO.2); `subsystem-interface-contract.md` IC-04 (booleans and counts), IC-08 (`size`), IC-15 (open-enum marker) in RO.1, IC-22 (exemption for codes outside the error document), amended in P0.9. IC-13 and IC-20 were named in the step requirements; their amendment text is not ruled.
 
 ### Deferred to 0.7.x
 
@@ -431,7 +431,7 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 ### Pin K7
 
 **`LockStatus.declaration_hash` and `ShellStateReport.pinned`**
-- Kept: both names. Against the FAM-VOC-03 term row.
+- Kept: both names. Against the FAM-VOC-03 term row; the `declaration_hash` keys of the `status` sample, `/lock/declaration_hash` and `/lock/declaration_hash_expected`, also draw FAM-VOC-15 (a digest value under a key not named `digest`), kept by two exemption rows.
 - Why: the first mirrors the `ocx.lock` key. The second is a boolean, not a digest; the term row is scoped.
 - Lift: not ruled.
 
@@ -521,27 +521,27 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 
 ### Pin K11
 
-**Path-valued config keys stay bare strings**
-- Kept: `toolchain_dir` and `cache_dir` in `config` and `config-v2`. Against FAM-VOC-20. 4 findings (2 pointers, 2 documents).
-- Why: `toolchain_dir` accepts `~` and relative paths; `cache_dir` takes an absolute path or one relative to its config file. The shared path definition describes neither.
-- Lift: not ruled.
-- Status: proposed until the owner rules.
+**Replaced by one config path rule**
+- Kept: nothing. `toolchain_dir` and `cache_dir` are no longer a pin; the config path rule replaces it.
+- Why: a leading `~` in a path-valued config key expands, and a relative value resolves against the file that declares it; the environment and flags keep their own rules.
+- Lift: not applicable.
+- Status: ruled by the owner on 2026-12-14 (R37), replaced by one config path rule.
 
 ### Pin K12
 
 **One operand or value name per role: the residue**
 - Kept: `--registry` as `REGISTRY` on `index sign` and `HOST/PATH` on `patch publish` and `patch test`; `--tags` on `package announce`; the operands `BASE-ID`, `PACKAGE` and `REGISTRIES` that differ in requiredness or repetition from the same role elsewhere. Against ARGS-CMD-02 (2 findings), ARGS-CMD-03 (3) and FAM-VOC-12 (1).
-- Why: the value names are fixed in 0.7.0 wherever a name alone differs. These rows differ in grammar (required or repeatable, or two meanings of one flag name) on released spellings, so a rename would break a script.
+- Why: the value names are fixed in 0.7.0 wherever a name alone differs. These rows differ in grammar (required or repeatable, or two meanings of one flag name). The `--registry` of `patch publish` and `patch test` is released, so a rename would break a script; `index sign` is new in 0.7.0, its operand is the index directory it signs and its `--registry` is written into the signed statement; `package announce PACKAGE` is required only since 0.7.0.
 - Lift: not ruled.
-- Status: proposed until the owner rules.
+- Status: ruled by the owner on 2026-12-14.
 
 ### Pin K13
 
 **Commands without an inverse**
 - Kept: `package create`, `direnv export`, `config push`, `patch push`, `pull` and `index sign` (no sibling inverse command), and `package export` and `package import` (the inverse exists, but the operands of the two are not a prefix of each other). Against ARGS-CMD-12. 8 findings.
-- Why: for the six, an inverse command may be added in 0.7.x as an addition; none is needed to freeze the existing grammar. For export and import the released operand grammar stays, as in K12.
-- Lift: an inverse added in 0.7.x removes its row.
-- Status: proposed until the owner rules.
+- Why: for `package create`, `direnv export`, `config push`, `patch push` and `pull` an opposite command makes no technical sense. `index sign` has a follow-up request for `ocx index verify`, [ocx-sh/ocx#853](https://github.com/ocx-sh/ocx/issues/853). `package export` and `package import` are new in 0.7.0 and experimental: this pin is a note that their operand grammar may still change, not a freeze.
+- Lift: an inverse command removes its row.
+- Status: ruled by the owner on 2026-12-14.
 
 ### Pin K14
 
@@ -549,7 +549,7 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 - Kept: `--profile` for an explicit shell profile file of `self setup`, repeatable. Against FAM-VOC-24. 1 finding.
 - Why: the name is released and means a shell profile file, not a build profile.
 - Lift: not ruled.
-- Status: proposed until the owner rules.
+- Status: ruled by the owner on 2026-12-14.
 
 ### Pin K15
 
@@ -557,7 +557,7 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 - Kept: `--select` as a switch that also sets the installed version as current. Against SEAM-24. 1 finding.
 - Why: released; the rule reads the name as a query language, and here it names no query.
 - Lift: not ruled.
-- Status: proposed until the owner rules.
+- Status: ruled by the owner on 2026-12-14.
 
 ### Pin K16
 
@@ -565,7 +565,7 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 - Kept: the required flag `--identifier` on a command with no subject operand. Against ARGS-CMD-04. 1 finding.
 - Why: released; the flag names the tag-form identifier under which the package is materialized, and the operands are the layers and the command.
 - Lift: not ruled.
-- Status: proposed until the owner rules.
+- Status: ruled by the owner on 2026-12-14.
 
 ### Pin K17
 
@@ -573,7 +573,7 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 - Kept: the hidden `launcher exec` without the alias its two twins carry. Against ARGS-CMD-13. 1 finding.
 - Why: the command is plumbing that generated launchers call; an alias would add a spelling nobody types.
 - Lift: not ruled.
-- Status: proposed until the owner rules.
+- Status: ruled by the owner on 2026-12-14.
 
 ### Recorded decision: `--json` with `--format`
 
@@ -600,3 +600,7 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 | 2026-12-12 | Architect (Opus) | Initial record of the owner rulings, plan corrections and pins (plan package P0.10) |
 | 2026-12-13 | Owner rulings | The check rule (a check that could not run fails by cause; a blocked config move exits 82), `index list` names every missing package, the digest refusal exits 64, `subject_digest` is dropped, required pin on always-pinned rows |
 | 2026-12-13 | Owner rulings | Rulings 29 to 31 (integer bounds, help text, trust-table warning); pins K11 to K17 proposed for the script lint lane (K18 and K19 were exporter artefacts, fixed in `crates/ocx_schema/src`, and hold no pin); the env-tag phrase leaves the 0.7.x list |
+| 2026-12-14 | Architect | K12 and K13 Why corrected: `index sign`, `package export` and `package import` are new in 0.7.0, not released, and `package announce PACKAGE` is required only since 0.7.0; the lane reasons say the same |
+| 2026-12-14 | Owner rulings | K12 to K17 ruled (R33, R34, R36); K11 replaced by one config path rule (R37); no command, flag or operand changes in 0.7.0 |
+| 2026-12-14 | Integration | The `AGENTS.md` section and the IC-04, IC-08 and IC-15 amendments are made (RO.2 and RO.1); the two amendment notes say so |
+| 2026-12-14 | Integration | Pin K7 also covers FAM-VOC-15 on the two lock hash keys of the `status` sample; two exemption rows in the lane cite it |

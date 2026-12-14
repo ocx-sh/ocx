@@ -56,7 +56,7 @@ Distributing pre-built binaries across platforms and teams is fragmented:
 
 ## Product Principles
 
-1. **Backend-first** — JSON output, composable commands, clean exit codes, machine consumption
+1. **Backend-first** — JSON output, composable commands, clean exit codes, machine consumption; the machine interface is frozen since 0.7.0
 2. **Offline-first** — local index never auto-updates; populated index + cached object = zero network
 3. **Content-addressed** — Nix-like dedup and immutability without Nix complexity
 4. **Composable execution** — `ocx exec` layers package-declared vars over the caller's environment; `--clean` runs with package-declared vars only.
