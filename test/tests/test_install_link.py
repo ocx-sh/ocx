@@ -27,12 +27,12 @@ def test_install_link_creates_link_and_which_reads_it(
     link = tmp_path / "tools" / "pkg"
 
     result = ocx.json("package", "install", "--link", str(link), pkg.short)
-    assert Path(result["packages"][pkg.short]["path"]) == link
+    assert Path(result["items"][0]["path"]) == link
     assert_symlink_exists(link)
     assert (link / "content").is_dir()
 
     which = ocx.json("package", "which", "--link", str(link), pkg.short)
-    assert Path(which["paths"][pkg.short]["path"]) == link
+    assert Path(which["items"][0]["path"]) == link
 
 
 def test_env_link_roots_values_in_the_link(

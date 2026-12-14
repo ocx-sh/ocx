@@ -182,7 +182,7 @@ def _render(template: str, destination: Path, **values: str) -> Path:
 
 
 def _package_root(ocx: OcxRunner, short: str) -> Path:
-    return Path(ocx.json("package", "which", short)["paths"][short]["path"])
+    return Path(ocx.json("package", "which", short)["items"][0]["path"])
 
 
 # ---------------------------------------------------------------------------
@@ -338,10 +338,10 @@ def test_a_nested_exec_past_the_cap_drops_the_outer_records_first_and_warns_once
     )
 
     report = json.loads(arena.read("report.json"))
-    assert report["env_state"]["truncated"] == "inherited_dropped", json.dumps(
+    assert report["env_state"]["truncation"] == "inherited_dropped", json.dumps(
         report["env_state"]
     )[:400]
-    assert {"type": "env_state_truncated", "truncated": "inherited_dropped"} in report[
+    assert {"type": "env_state_truncated", "truncation": "inherited_dropped"} in report[
         "notes"
     ], report["notes"]
     warnings = _lines_with(result.stderr, _SIZE_LIMIT)
@@ -404,7 +404,7 @@ def test_a_hook_state_past_the_cap_drops_every_record_and_a_later_spawn_keeps_th
     )
     assert arena.read("small") == "small-fixture-value", ctx
     report = json.loads(arena.read("report.json"))
-    assert report["env_state"]["truncated"] == "all_applied_dropped", json.dumps(
+    assert report["env_state"]["truncation"] == "all_applied_dropped", json.dumps(
         report["env_state"]
     )[:400]
 

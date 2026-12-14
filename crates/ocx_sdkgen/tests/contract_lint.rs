@@ -16,20 +16,18 @@ use serde_json::{Value, json};
 /// with: a ratchet that only shrinks. A step that seeds rows raises its own area here in the same commit, a family
 /// that clears rows lowers it in the same commit, and a row beyond the ceiling reds. A file outside this table reds.
 const CEILING: &[(&str, usize)] = &[
-    ("F1", 17),
-    ("F2", 10),
-    ("F3", 2),
-    ("F4", 5),
-    ("F5", 2),
-    ("F6", 5),
-    ("F7", 11),
-    ("F8", 1),
-    ("F9", 4),
-    ("F10a", 15),
-    ("F10b", 8),
-    ("F11", 4),
-    ("errors", 0),
-    ("cli", 0),
+    ("F1", 0),
+    ("F2", 0),
+    ("F3", 0),
+    ("F4", 0),
+    ("F5", 0),
+    ("F6", 0),
+    ("F7", 0),
+    ("F8", 0),
+    ("F9", 0),
+    ("F10a", 0),
+    ("F10b", 0),
+    ("F11", 0),
 ];
 
 fn workspace_root() -> PathBuf {
@@ -190,27 +188,40 @@ fn is_family(word: &str) -> bool {
     !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
 }
 
-/// A row's reason names the family that clears it; the row belongs in that family's file, so two families never
-/// edit one file.
-#[test]
-fn every_waiver_row_sits_in_the_file_of_the_family_its_reason_names() {
-    let mut read = 0;
-    for (area, rows) in waiver_files() {
-        for row in rows {
-            read += 1;
+/// The rows of `area` whose reason does not name exactly that family, each described for a failure message.
+fn rows_outside_their_family(area: &str, rows: &[Entry]) -> Vec<String> {
+    rows.iter()
+        .filter_map(|row| {
             let families: BTreeSet<&str> = row
                 .reason
                 .split(|c: char| !c.is_ascii_alphanumeric())
                 .filter(|word| is_family(word))
                 .collect();
-            assert_eq!(
-                families,
-                BTreeSet::from([area.as_str()]),
-                "waivers/{area}.toml holds a row whose reason names {families:?}: {row:?}"
-            );
-        }
+            (families != BTreeSet::from([area]))
+                .then(|| format!("waivers/{area}.toml holds a row whose reason names {families:?}: {row:?}"))
+        })
+        .collect()
+}
+
+/// A row's reason names the family that clears it; the row belongs in that family's file, so two families never
+/// edit one file. Once every family has cleared its rows there is nothing to read, so the check is proven on rows
+/// written here: a mismatch reds and a match holds.
+#[test]
+fn every_waiver_row_sits_in_the_file_of_the_family_its_reason_names() {
+    for (area, rows) in waiver_files() {
+        let misplaced = rows_outside_their_family(&area, &rows);
+        assert!(misplaced.is_empty(), "{}", misplaced.join("\n"));
     }
-    assert!(read > 0, "read no waiver row");
+
+    let row = |reason: &str| {
+        let text = format!(
+            "waiver = [{{ rule = \"L11\", document = \"reports\", pointer = \"/$defs/X\", reason = \"{reason}\" }}]"
+        );
+        lint::parse_waivers(&text).expect("the control row parses")
+    };
+    assert!(rows_outside_their_family("F1", &row("typed by family F1")).is_empty());
+    assert_eq!(rows_outside_their_family("F1", &row("typed by family F2")).len(), 1);
+    assert_eq!(rows_outside_their_family("F1", &row("no family named")).len(), 1);
 }
 
 #[test]

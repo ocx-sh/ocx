@@ -77,7 +77,7 @@ Each rule names its enforcing lint. A rule with no lint is held by the semantic-
 
 Vendored `rust-quality/cli-contract.md` carries a generic exit table. Where it conflicts with IC-22, **IC-22 wins** ([`adr_exit_code_taxonomy.md`](../artifacts/adr_exit_code_taxonomy.md)). Never edit the vendored file; these three rows are overridden:
 
-- **EXIT-06** ("a shipped number and its meaning are never reassigned") holds, with one exception: 82 changes from `DirtyRcBlock` to `Unsupported` once, before any contract baseline exists. Error document stays at v1 until the baseline exists; the commit subject names the break. No other number is reassigned.
+- **EXIT-06** ("a shipped number and its meaning are never reassigned") holds, with one exception: 82 changes from `DirtyRcBlock` to `Unsupported` once, before any contract baseline exists. The error document is at version 2 for 0.7.0; the commit subject names the break. No other number is reassigned.
 - **Row-82 text** (`DirtyRcBlock`, "Refused to rewrite a shell-RC block carrying user edits") is void. 82 is `Unsupported`; the dirty-profile refusal exits 81 `PolicyBlocked`.
 - **"83–99 unassigned"** ("allocate upward from 83") is void. 83–87 are retired forever (`ocx_exit::RETIRED`); a new number needs a next action no existing code has (IC-22).
 

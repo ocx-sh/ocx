@@ -1,7 +1,7 @@
 {
-  "schema_version": 1,
-  "version": "0.6.4",
-  "registry": "ocx.sh",
+  "schema_version": 2,
+  "version": "0.7.0",
+  "default_registry": "ocx.sh",
   "platforms": [
     {
       "architecture": "amd64",
@@ -17,5 +17,5 @@
   "libc": [
     "libc.glibc"
   ],
-  "home": "/home/conformance/.ocx"
+  "ocx_home": "/home/conformance/.ocx"
 }

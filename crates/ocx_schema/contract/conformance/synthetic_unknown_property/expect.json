@@ -5,6 +5,6 @@
   "outcome": "success",
   "unknown": [],
   "fields": {
-    "/registry": "ocx.sh"
+    "/default_registry": "ocx.sh"
   }
 }

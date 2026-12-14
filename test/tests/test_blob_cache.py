@@ -66,7 +66,7 @@ def _pull(runner: OcxRunner, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _package_root(result: subprocess.CompletedProcess[str], ref: str) -> Path:
-    return Path(json.loads(result.stdout)["paths"][ref])
+    return Path(json.loads(result.stdout)["items"][0]["path"])
 
 
 def _project(runner: OcxRunner, tmp_path: Path, pkg: PackageInfo) -> Path:

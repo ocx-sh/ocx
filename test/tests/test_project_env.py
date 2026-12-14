@@ -1524,8 +1524,8 @@ def _installed_showenv_root(ocx: OcxRunner, unique_repo: str, tmp_path: Path) ->
         ocx, unique_repo, tmp_path, entrypoints={"showenv": {"command": "env"}}
     )
     ocx.plain("package", "install", base_pkg.short)
-    which = ocx.json("package", "which", base_pkg.short)["paths"]
-    return Path(which[base_pkg.short]["path"])
+    which = ocx.json("package", "which", base_pkg.short)["items"]
+    return Path(which[0]["path"])
 
 
 def _launcher_showenv(ocx: OcxRunner, pkg_root: Path, extra_env: dict[str, str]) -> subprocess.CompletedProcess[str]:

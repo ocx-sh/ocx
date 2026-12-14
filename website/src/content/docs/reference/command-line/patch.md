@@ -8,7 +8,7 @@ title: "ocx patch"
 Manage patch overlays for a project.
 
 ```text
-ocx patch <COMMAND>
+ocx patch [OPTIONS] <COMMAND>
 ```
 
 ## `ocx patch freeze` {#patch-freeze}
@@ -28,7 +28,7 @@ Adopting a snapshot is a deliberate opt-in, independent of `--frozen` (which fre
 Under `--global` the file is written beside `$OCX_HOME/ocx.lock`; the flag goes before the subcommand.
 
 ```text
-ocx patch freeze
+ocx patch freeze [OPTIONS]
 ```
 
 ## `ocx patch publish` {#patch-publish}
@@ -72,7 +72,7 @@ Publish a version 1 descriptor with `ocx patch publish` instead.
 Details: <https://ocx.sh/docs/reference/command-line/patch/#patch-push>
 
 ```text
-ocx patch push [OPTIONS] --identifier <IDENTIFIER> <FILE>
+ocx patch push [OPTIONS] --identifier <IDENTIFIER> <RULES>
 ```
 
 | Flag | Value | Description |

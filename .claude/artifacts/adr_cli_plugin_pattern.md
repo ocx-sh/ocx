@@ -181,7 +181,7 @@ For the eventual `plan_*` artifact / handoff to `/builder`:
    External(Vec<OsString>),
    ```
 2. **`crates/ocx_cli/src/app.rs`** — add a fifth static-bypass branch after the existing `Self_::Activate` arm (lines ~144-153), **before** `Context::try_init`:
-   - Resolve `ocx-{argv[0]}` on PATH (use `which` crate already in workspace, or `std::env::split_paths`)
+   - Resolve `ocx-{argv[0]}` over the absolute `PATH` entries only (`which::which_in` on the re-joined absolute entries); a relative or empty entry is skipped so a planted `ocx-<name>` in the working directory never runs (C5). Tombstones are checked first (C4); a near built-in is suggested before the install hint (C7)
    - If not found → emit a hint framing `ocx --global add ocx.sh/ocx/<name>` as the official-plugin path, with a generic "put `ocx-<name>` on PATH" fallback for third-party plugins; exit `EX_USAGE = 64`
    - If found → build `std::process::Command`, call `Env::apply_ocx_config(ctx.config_view())`, set argv as cargo does (`[plugin_path, name, ...rest]`), spawn, `propagate_exit_code`
 3. **No `Context::try_init`** for `External` — confirms by adding to the same `match` block as the existing bypasses
@@ -245,7 +245,7 @@ Post-1.0: the contract becomes stable; changes ratchet only by adding (new env v
 
 ## Open Questions
 
-1. **Plugin not-found UX** — should `ocx mirror` (unknown) suggest `ocx --global add ocx.sh/ocx/mirror`, or generic install help? **Resolved:** the hint frames `ocx --global add ocx.sh/ocx/<name>` as the official-plugin path (first-party plugins publish under `ocx.sh/ocx/*`) and falls back to "put an `ocx-<name>` binary on your PATH" for third-party plugins — no registry probe, since dispatch bypasses OCI-client init and only the official namespace is knowable.
+1. **Plugin not-found UX** — should `ocx mirror` (unknown) suggest `ocx --global add ocx.sh/ocx/mirror`, or generic install help? **Resolved:** the hint frames `ocx --global add ocx.sh/ocx/<name>` as the official-plugin path (first-party plugins publish under `ocx.sh/ocx/*`) and falls back to "put an `ocx-<name>` binary on your PATH" for third-party plugins, after a `did you mean '<built-in>'?` suggestion when the name is within edit distance 2 of a built-in — no registry probe, since dispatch bypasses OCI-client init and only the official namespace is knowable.
 2. **Reserved names** — should we maintain an explicit reserved-name list (`package`, `self`, `shell`, ...) and refuse a plugin that shadows them? Today clap's built-in dispatch shadows naturally. **Lean:** rely on clap; no explicit list until shadowing causes confusion.
 3. **`ocx help <plugin>`** — should it forward to `ocx-<plugin> --help`? **Lean:** yes, free behavior — `ocx help foo` parses as `External(["help", "foo"])` today which is wrong. Needs a small special case in dispatch to handle `argv[0] == "help" && argv.len() == 2`. Add in Phase 1.
 4. **Plugin-API version env** — defer per above, but record as a 1.0 deliverable.

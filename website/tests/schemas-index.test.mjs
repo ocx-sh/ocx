@@ -30,7 +30,7 @@ const SCHEMAS = join(HERE, '..', 'dist', 'schemas');
 const PUBLISHED = [
   'config/v1.json',
   'config/v2.json',
-  'errors/v1.json',
+  'errors/v2.json',
   'execution-record/v1.json',
   'metadata/v1.json',
   'patch/v1.json',

@@ -147,7 +147,9 @@ SUITE = REPO_ROOT / "test"
 #: skip on `win32` from the start because each reads the child through a POSIX `sh` probe.
 #: skipped 172 -> 173: the `flag-drive-relative` parameter in `test_exec_layering.py` runs on `win32` only and
 #: skips everywhere else.
-PINNED = {"tests": 3806, "skipped": 173, "xfailed": 2, "parametrized": 268}
+#: skipped 173 -> 176: three `win32` `skipif` markers in `test_plugin_dispatch.py` (two) and
+#: `test_exit_codes.py` (one); each plants a `#!/bin/sh` plugin.
+PINNED = {"tests": 3806, "skipped": 176, "xfailed": 2, "parametrized": 268}
 
 #: Which way each number may move on its own. DEC-38 pinned all four to
 #: equality for the duration of the crate split, so that a refactor could not

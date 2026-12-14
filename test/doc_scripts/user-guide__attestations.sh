@@ -30,7 +30,7 @@ ocx package sbom -p linux/amd64 --rekor-url "$REKOR" --output extracted-sbom.jso
 # attestation, so it is safe to re-run for evidence without disturbing the
 # one-attestation state the extraction above relied on.
 list_report=$(ocx --format json package sbom -p linux/amd64 --rekor-url "$REKOR" "$PKG_ACME_MYTOOL")
-echo "$list_report" | grep -q '"status": *"success"'
+echo "$list_report" | grep -q '"status": *"succeeded"'
 echo "$list_report" | grep -q '"predicate_type": *"https://cyclonedx.org/bom"'
 echo "$list_report" | grep -q '"certificate_identity": *"ocx-test@example.com"'
 

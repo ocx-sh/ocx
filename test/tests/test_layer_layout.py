@@ -110,8 +110,8 @@ def test_layer_ref_strip_and_prefix_round_trip(ocx: OcxRunner, unique_repo: str,
     )
     ocx.plain("index", "update", short)
 
-    result = ocx.json("package", "install", short)["packages"]
-    content = Path(result[short]["path"]) / "content"
+    result = ocx.json("package", "install", short)["items"]
+    content = Path(result[0]["path"]) / "content"
 
     assert_dir_exists(content)
     # Layer A: strip=1 dropped `topdir/`, prefix=share relocated the rest.

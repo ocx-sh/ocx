@@ -995,7 +995,7 @@ def test_launcher_re_entry_sees_the_value_a_direct_exec_gives(
         extra_files={"bin/probe": f'#!/bin/sh\nprintf "%s" "${{{_DEFAULT_KEY}-unset}}"\n'},
     )
     ocx.plain("package", "install", "--select", pkg.short)
-    root = Path(ocx.json("package", "which", pkg.short)["paths"][pkg.short]["path"])
+    root = Path(ocx.json("package", "which", pkg.short)["items"][0]["path"])
     launcher = only_generation(root / "launchers") / "probe"
     assert launcher.is_file(), f"the package must publish a launcher at {launcher}"
 

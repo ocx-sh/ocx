@@ -89,8 +89,8 @@ def test_push_pull_three_layers(ocx: OcxRunner, unique_repo: str, tmp_path: Path
     )
     ocx.plain("index", "update", short)
 
-    result = ocx.json("package", "install", short)["packages"]
-    content = Path(result[short]["path"]) / "content"
+    result = ocx.json("package", "install", short)["items"]
+    content = Path(result[0]["path"]) / "content"
 
     assert_dir_exists(content)
     assert (content / "lib" / "liba.so").exists(), "Layer A file missing"

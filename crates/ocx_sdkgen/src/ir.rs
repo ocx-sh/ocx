@@ -1070,13 +1070,13 @@ pub(crate) mod tests {
     #[test]
     fn a_construct_outside_the_subset_is_refused_with_its_pointer() {
         let any_of = mutated(
-            "/$defs/About/properties/registry",
+            "/$defs/About/properties/default_registry",
             json!({"anyOf": [{"type": "string"}, {"type": "integer"}]}),
         );
         assert_eq!(
             load(&any_of),
             Err(IrError::OutsideSubset {
-                pointer: "/$defs/About/properties/registry".to_owned(),
+                pointer: "/$defs/About/properties/default_registry".to_owned(),
                 keyword: "anyOf".to_owned()
             })
         );
@@ -1085,7 +1085,10 @@ pub(crate) mod tests {
             json!({"type": "array", "items": {"type": "string"}, "minItems": 1}),
         );
         assert!(matches!(load(&min_items), Err(IrError::OutsideSubset { keyword, .. }) if keyword == "minItems"));
-        let type_list = mutated("/$defs/About/properties/registry", json!({"type": ["string", "null"]}));
+        let type_list = mutated(
+            "/$defs/About/properties/default_registry",
+            json!({"type": ["string", "null"]}),
+        );
         assert!(matches!(load(&type_list), Err(IrError::OutsideSubset { keyword, .. }) if keyword == "type"));
         let plain_enum = mutated(
             "/$defs/WriteStatus",
@@ -1097,13 +1100,13 @@ pub(crate) mod tests {
     #[test]
     fn an_inline_one_of_is_outside_the_subset_not_silently_opaque() {
         let inline = mutated(
-            "/$defs/About/properties/registry",
+            "/$defs/About/properties/default_registry",
             json!({"oneOf": [{"type": "string"}, {"type": "integer"}]}),
         );
         assert_eq!(
             load(&inline),
             Err(IrError::OutsideSubset {
-                pointer: "/$defs/About/properties/registry".to_owned(),
+                pointer: "/$defs/About/properties/default_registry".to_owned(),
                 keyword: "oneOf".to_owned()
             })
         );

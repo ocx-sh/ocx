@@ -247,7 +247,7 @@ def test_the_committed_goldens_load_and_resolve() -> None:
     assert real.report_root_count() >= 40, "the reports map was read short"
     node = real.resolve(["package", "push", "-p", "linux/amd64", "x:1"])
     assert node is not None and node["path"] == ["package", "push"]
-    doc = {"schema_version": 1, "command": "x", "exit_code": 65, "error": {"kind": "data_error", "message": "m", "context": {}}}
+    doc = {"schema_version": 1, "command": "x", "exit_code": 65, "error": {"kind": "data_error", "message": "m", "retryable": False, "context": {}}}
     assert real.judge(["version"], json.dumps(doc), 65) == conformance.Verdict(root=conformance.ERRORS_ROOT)
 
 

@@ -387,9 +387,9 @@ $ echo $?
 81
 ```
 
-`--format json` prints `{"package", "repository", "selection": {"tags": [...]} | {"prerelease", "keep_builds"},
-"force", "dry_run", "index": {"url", "root_sha256"} | null, "tags": [{"tag", "digest", "action", "reason"}]}`, with
-`action` one of `deleted`, `absent`, `would_delete`, `kept`, `refused`, `not_attempted`, and `reason` one of
+`--format json` prints `{"package", "repository", "selection": {"tags": [...]} | {"prerelease", "keep_build_count"},
+"force", "index": {"url", "root_digest"} | null, "tags": [{"tag", "digest", "status", "reason"}]}`, with
+`status` one of `deleted`, `unchanged`, `would_delete`, `kept`, `refused`, `not_attempted`, and `reason` one of
 `newest`, `rolling`, `durable`, `not_in_index`, `null`. A failed run prints the document before exiting.
 
 **Index root before and after** the first dry run, executed (digests shortened).

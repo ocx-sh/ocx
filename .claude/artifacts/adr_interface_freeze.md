@@ -161,11 +161,12 @@ Scope: names OCX writes or accepts on machine-facing surfaces.
 | Digest values | end `_digest` (`<role>_digest`); the identity type keeps bare `digest` |
 | Union tag | `type` |
 | Booleans and counts | always emitted; other unset keys omitted, never `null` |
+| Prune selection count | `keep_build_count` is always emitted; 0 means every build is selected |
 | Dry run | a `would_<verb>` status value, never a boolean |
 
 **Byte sizes.** `size` only on a row that describes an OCI blob or layer (`Layer`, `CandidateOut`, `ChainOut`, `WatchMember`). Every other byte count ends `_bytes`.
 
-**Package identity shape.** `identifier` is the identifier as given, digest stripped. `pinned_identifier` and `digest` appear when the digest is known. The type lives in `crates/ocx_oci` (correction 3). A declaring-package provenance field may stay `package` (K6).
+**Package identity shape.** `identifier` is the identifier as given, digest stripped. `pinned_identifier` and `digest` appear when the digest is known. A row whose digest is always known declares both as required; a row that never has one declares `identifier` only; only a row that may or may not have one declares them optional. `pinned_identifier` is always `identifier` + `@` + `digest`. `subject_digest` leaves the signature, attestation, verification and SBOM rows, because it repeated `digest` (owner ruling of 2026-12-13). The type lives in `crates/ocx_oci` (correction 3). A declaring-package provenance field may stay `package` (K6).
 
 **dir, file, path.** Use `path` unless the value can only ever be a directory or a file. Existing accurate `_dir`, `_file`, `_path` names stay.
 
@@ -235,7 +236,7 @@ These override the research files. Numbers follow [`plan_interface_freeze.md`](.
 | # | Correction |
 |---|---|
 | 1 | 7 roots at baseline 2 go to 3 (`PushReport`, `SignatureReport`, `AttestationReport`, `VerificationReport`, `SbomListingReport`, both `SweepReport`). `SelfSetupData`, `ShellStateReport`, `VerboseShellState` stay at 2. Roots absent from the baseline stay at 1. |
-| 2 | The errors document goes from v1 to v2 once, in the slug-rename package. |
+| 2 | The errors document goes from v1 to v2 once. Amended 2026-12-13: the bump landed in phase 1, with the move of `symlink_requires_tag` from exit 65 to 64 (the compat gate asks for it on a changed code of a released slug). The slug-rename package keeps the document at v2 and does not bump again. |
 | 3 | The shared identity type lives in `crates/ocx_oci`. |
 | 4 | 7 root flags become global; `--config`, `--log-level`, `--global` stay root-only (short-letter clashes). |
 | 5 | `--json --format plain` keeps last-wins; C8 dropped and recorded as a pin. |
@@ -246,7 +247,7 @@ These override the research files. Numbers follow [`plan_interface_freeze.md`](.
 | 10 | `ClosureEdgeOut` is decoupled from the persisted launch record row. |
 | 11 | Wire renames use `#[serde(rename)]` or `wire_words!`; Rust identifiers stay. |
 | 12 | Pending work is exit 88 `PendingWork`: no `error.kind`, never in an error document. Offline `self update` exits 81. |
-| 13 | `cascade check` and `cascade repair` exit 65 on an unrepairable finding, else 88. A tag filter with no match stays 0. A `--check` that could not check keeps 0 with its status. |
+| 13 | `cascade check` and `cascade repair` exit 65 on an unrepairable finding, else 88. A tag filter with no match stays 0. Amended 2026-12-13: a `--check` that could not check fails with the code of its cause (see the check rule under Exit codes). |
 | 14 | `config update --check` status `checked` becomes `would_update`; `integration_key` stands. |
 | 15 | Every lint-lane finding is fixed or pinned before the tag. `known-findings.json` holds only findings whose fix changes no gated golden. |
 | 16 | The vendor-manifest schema is served at `vendor-manifest/v1.json`. [#318](https://github.com/ocx-sh/ocx/issues/318) is closed; no `remediation` field. |
@@ -273,22 +274,23 @@ The full list is in [`research_interface_freeze_renames.md`](./research_interfac
 
 - Flags and variables: `--index`, `--index-repo`, `--export-file`, `--junit`, `package test --output`, `OCX_TOOLCHAIN_PINNED`, `OCX_TOOLCHAIN_DIR`, `OCX_CONSENT_PATHS`.
 - `certificate_oidc_issuer` and `--certificate-oidc-issuer`.
+- The dependency `identifier` key of package metadata: published, stays (R11).
 - Every key of the patch.v2 and config.v2 documents; the metadata key `entrypoints`.
 - The names in correction 8; `ClosureOut.deps`; `platform_digests`.
 
 ### On-disk notes
 
-The layout under `OCX_HOME` is not an interface (R12). Each released state file below changes a key. The new binary does not read the old form.
+The layout under `OCX_HOME` is not an interface (R12). Each state file below changes a key. The new binary does not read the old form. The pause file, render marker and host capability record shipped in 0.6.8; the chain pointer and the catalog high-water mark are new in 0.7.0, so only a development build can have left an old-key copy of those two.
 
 | State file | Change | Old file on disk |
 |---|---|---|
-| Chain pointer | keys, incl. `format` to `schema_version` (WS1) | discarded and rebuilt |
+| Chain pointer (new in 0.7.0) | keys, incl. `format` to `schema_version` (WS1) | read as torn: one warning per command until a refresh rewrites it |
 | Pause file (`pause.json`) | `paused_until` to `pause_ends_at` (WS1) | discarded; an upgrade lifts a pause active on that host |
 | Render marker | file and keys (WS2) | discarded and rebuilt |
-| Index catalog high-water key | key (WS4) | discarded and rebuilt |
+| Index catalog high-water key (new in 0.7.0) | key (WS4) | discarded and rebuilt |
 | Host capability record | key (WS6) | discarded and rebuilt |
 
-The launch record (WS3) and the vendor manifest are unreleased, so they need no note. Each state package seeds a file a v0.6.8 binary wrote and asserts this behaviour.
+The launch record (WS3) and the vendor manifest are unreleased, so they need no note. Each state package seeds an old-key file and asserts this behaviour, including that the next write rebuilds it.
 
 ### Deprecation
 
@@ -309,11 +311,26 @@ The one alias in 0.7.0 is `login --verify`. A freed short letter is not rebound 
 |---|---|---|
 | 88 | `PendingWork` | A `--check` with pending work. No `error.kind`; never in an error document (correction 12). |
 | 65 | `DataError` | `cascade check` and `cascade repair` with an unrepairable finding (correction 13). |
-| 0 | `Success` | A `--check` that could not check, with its status; a tag filter with no match (correction 13). |
+| 0 | `Success` | A `--check` with nothing to do, including `not_configured` and `no_successor`; a tag filter with no match (correction 13). |
 | 78 | `ConfigError` | An invalid value in any public `OCX_*` variable with a grammar (`on_invalid = Error`); an invalid log filter. |
 | 79 | `NotFound` | An exact name that does not exist on a list command (`ocx index list nosuch/pkg`). A filter with no match is 0 with `"items": []`. |
 | 81 | `PolicyBlocked` | `ocx --offline self update`, like every other `--offline` refusal (correction 12). |
-| 64 | `UsageError` | A bare command group (C3). |
+| 64 | `UsageError` | A bare command group (C3). A digest reference given to a command that works on tags (`symlink_requires_tag`), like every other wrong-reference-form refusal. |
+| 82 | `Unsupported` | `config update --check` or `config upgrade --check` when the move needs a newer ocx; the report is still printed. |
+
+**The check rule (owner ruling of 2026-12-13).** Every `--check` exits 0 when there is nothing to do, 88 when the plain run would do work, and otherwise the code the plain run would fail with. A check that could not be made is an error with the code of its cause and an error document: offline 81, a registry failure by its own classification (69, 75, 80), a missing repository or release 79, an unreadable version 65. It is never a status with exit 0. The statuses `skipped` (self update) and `check_unavailable` (config update) therefore leave the reports. `self update` without `--check` follows the same causes; `pulled` keeps exit 75. The background update notice still swallows every failure. `ocx self setup --managed-config` offline is the same refusal (exit 81), not a registry failure. A stored chain this binary cannot use (missing, torn, or a newer pointer format) is pending work: the plain `config update` repairs it and exits 0, so the check exits 88.
+
+`ocx self setup` follows the same causes when the registry probe of its bootstrap fails (80, 75, 69, 79, 65); it no longer exits 69 for all of them. A missing repository is the existing `repository_not_found` error on every path; `self update` has no slug of its own for it. `config upgrade --check` reads a damaged or newer stored pointer the way the move does (as no pointer), so both evaluate the seed. A legacy root whose payload cannot be fetched or read fails by cause on `config upgrade`, `config upgrade --check` and `config update`, with one error on all three. The status `unreadable` remains only when the root was read and no successor it names could be read or verified, which the plain run also reports at exit 0. The background tick is not an explicit command and keeps its behaviour: a legacy root it cannot read is nothing to refresh, so the tick sets its throttle and leaves the host to the legacy probe.
+
+**What a check reads.** A check is a preview. `config update --check` reads the header of each moved layer and of its bases, enough for the verdict and the `requires` gate. It also re-reads the root document and the successors the root names, to report an offered move. It fails with the plain update's error for what it reads: a missing document, a document of the wrong kind, a malformed header. It does not repeat the body parse, signature verification, the mirror gate or the size bounds, and it stops after 32 documents. A failure that only those steps find is reported by the plain run, so exit 88 means that something moved and nothing the check read blocks it.
+
+**Redaction in config dumps (C13).** `config why` and `config test` print a URL value as scheme, host and path. Userinfo, the query and the fragment are dropped whole, a URL written inside them included, because a query value can itself be a secret-bearing URL. One wrapping pair around a URL (quotes, backticks, angle, round or square brackets) stays in the output. The redaction is a filter over free text, not a parser of every credential form. It does not catch prose before a URL that holds a space, a scheme-less `user:token@host/path`, a token glued before a scheme, or a token that is part of the path; a unit test pins the first of these so a change shows up.
+
+**`index list` with several packages.** Any failure fails the whole command and prints no rows. A failure that is not a missing package (registry, authentication, usage) wins, the first one in request order. Only when every failure is a missing package does the command exit 79, and its message names every missing package in request order.
+
+**Tag-only commands and digests.** `package uninstall`, `package deselect` and `package which --candidate` or `--current` work on install symlinks, which are named by tag. A digest has no single meaning there: several candidate tags can point at one package directory, a link target is keyed by the platform manifest digest while a reference may carry an image index digest, and for `current` a digest could only be an assertion. The refusal therefore stays and exits 64. Accepting `tag@digest` as an assertion is an addition a 0.7.x release can make. `package install` and `package select` accept a digest reference, and the digest wins: `install repo:tag@digest` installs that digest and names the candidate link by the tag without comparing the two, so a pinned identifier stays installable after its tag moved; `install repo@digest` names the link `latest`; `select repo@digest` points `current` at the digest and writes no candidate link. Acceptance tests record all three.
+
+**Served schema of the errors document.** With the errors document at v2 the site serves `errors/v2.json` only. No frozen copy of `errors/v1.json` is kept, as the owner decision of 2026-10-10 in `adr_ocx_interface_contract.md` says for a retired `$id`.
 
 [#569](https://github.com/ocx-sh/ocx/issues/569) and [#276](https://github.com/ocx-sh/ocx/issues/276) each get one classification change, because `error.retryable` freezes the 69 and 75 split.
 
@@ -492,7 +509,7 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 
 ### Recorded decision: `--json` with `--format`
 
-**C8 dropped (correction 5).** `--json --format plain` keeps last-wins. A wrapper that injects `--json` must stay overridable (`crates/ocx_console/src/options/format.rs:6`). Rule deviated from: SEAM-20. Lift: not ruled.
+**C8 dropped (correction 5).** `--json --format plain` keeps last-wins. A wrapper that injects `--json` must stay overridable (`crates/ocx_console/src/options/format.rs:6`). Rule deviated from: SEAM-20. Lift: not ruled. The pin holds across positions: `ocx --json about --format plain` prints plain, and the argument order resolves it.
 
 ## Links
 
@@ -513,3 +530,4 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 | Date | Author | Change |
 |------|--------|--------|
 | 2026-12-12 | Architect (Opus) | Initial record of the owner rulings, plan corrections and pins (plan package P0.10) |
+| 2026-12-13 | Owner rulings | The check rule (a check that could not run fails by cause; a blocked config move exits 82), `index list` names every missing package, the digest refusal exits 64, `subject_digest` is dropped, required pin on always-pinned rows |

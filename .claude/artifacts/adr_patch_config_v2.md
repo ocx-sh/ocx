@@ -691,7 +691,7 @@ Reason for silence below the gate: the owner does not want older binaries to "se
 
 The loader evaluates `requires` from the header of every stored document of the chain (the raw pre-pass, never a copy in the pointer, so an older binary also sees a requirement key it does not know) through an injected `RequiresGate` (§ 9.4). Reason: a newer binary may have written the chain, and an older second-generation binary must not apply it.
 
-A chain is **usable** when `current.toml` parses with a `format` this binary knows, its seed matches the effective seed (§ 7.12.2), every document it names is present and hashes to its name, the gate passes for every document, and every layer for which signatures are `required` carries `verified_by` (§ 7.11.5). A pointer or document torn by a power loss fails one of these checks and is repaired by the next refresh.
+A chain is **usable** when `current.toml` parses with a `schema_version` this binary knows, its seed matches the effective seed (§ 7.12.2), every document it names is present and hashes to its name, the gate passes for every document, and every layer for which signatures are `required` carries `signer_identities` (§ 7.11.5). A pointer or document torn by a power loss fails one of these checks and is repaired by the next refresh.
 
 | Chain at load | Moved host (seed is legacy) | Host seeded directly with `config.v2` |
 |---|---|---|
@@ -883,8 +883,8 @@ Every state path is built from a parsed `Digest` (closed algorithm set, lowercas
 #### 7.12.2 `state/config-chain/current.toml`
 
 ```toml
-format = 1
-written_by = "0.7.0"
+schema_version = 1
+ocx_version = "0.7.0"
 resolved_at = "2026-12-04T10:00:00Z"
 seed = "registry.corp/ocx/config:1"                  # effective seed this chain is bound to
 seed_digest = "sha256:…"                             # omitted unless the seed reference is digest-pinned
@@ -898,20 +898,19 @@ reference = "registry.corp/ocx/config-v2/org:1"
 manifest_digest = "sha256:…"                         # signature subject, source identity
 config_digest = "sha256:…"                           # names the file in documents/
 version = "1.4.0"                                    # manifest version annotation, omitted when absent
-verified_by = ["org-ci@corp.example"]                # omitted when the layer was accepted unverified (§ 7.11.3)
+signer_identities = ["org-ci@corp.example"]          # omitted when the layer was accepted unverified (§ 7.11.3)
 first_path = ["registry.corp/ocx/config-v2/leaf-ber:2", "registry.corp/ocx/config-v2/org:1"]
 pinned_by = "registry.corp/ocx/config-v2/leaf-ber:2" # omitted unless an override acted
-pinned_path = false                                  # every determining edge from the seed digest-pinned (§ 7.2.2)
 ```
 
 | Key | Meaning |
 |---|---|
-| `format` | file format; an unknown value reads as "no chain" (host state is derived and is not kept backward compatible) |
-| `written_by` | OCX version that wrote it (diagnostics only) |
+| `schema_version` | file format version; an unknown value reads as "no chain" (host state is derived and is not kept backward compatible) |
+| `ocx_version` | OCX version that wrote it (diagnostics only) |
 | `seed`, `seed_digest` | identity gate: the chain applies only while the effective seed has the same `registry/repository` and, when the seed is digest-pinned, the same digest (today's `snapshot_matches_source` rule) |
 | `root`, `root_version`, `moved` | the chain root, an explicit version sync, and whether `ocx config upgrade` chose the root |
 | `seed_config_digest` | on a moved, directly seeded host: the last stored `config.v2` seed document, whose policy for the root applies at every refresh (§ 7.11.2); kept by prune |
-| `[[config_layer]]` | per config layer, in load order. `verified_by` (the signer identities that satisfied the covering policies) decides the layer's role at load (§ 7.2.3). `requires` is not copied here: the loader reads it from each document's header (§ 7.8.4) |
+| `[[config_layer]]` | per config layer, in load order. `signer_identities` (the signer identities that satisfied the covering policies) decides the layer's role at load (§ 7.2.3). `requires` is not copied here: the loader reads it from each document's header (§ 7.8.4) |
 
 #### 7.12.3 Rule-set pins and admission
 

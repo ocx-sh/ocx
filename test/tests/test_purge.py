@@ -48,8 +48,8 @@ def test_purge_removes_object_directory(
 ):
     """ocx install <pkg>; ocx uninstall --purge <pkg>"""
     pkg = published_package
-    result = ocx.json("package", "install", pkg.short)["packages"]
-    candidate = Path(result[pkg.short]["path"])
+    result = ocx.json("package", "install", pkg.short)["items"]
+    candidate = Path(result[0]["path"])
     content = candidate.resolve()
     assert_dir_exists(content)
 
@@ -307,10 +307,10 @@ def test_purge_preserves_shared_layer_inodes(
     ocx.json("package", "install", "--select", short_a)
     ocx.json("package", "install", "--select", short_b)
 
-    result_a = ocx.json("package", "which", short_a)["paths"]
-    result_b = ocx.json("package", "which", short_b)["paths"]
-    root_a = Path(result_a[short_a]["path"])
-    root_b = Path(result_b[short_b]["path"])
+    result_a = ocx.json("package", "which", short_a)["items"]
+    result_b = ocx.json("package", "which", short_b)["items"]
+    root_a = Path(result_a[0]["path"])
+    root_b = Path(result_b[0]["path"])
     file_a = root_a / "content" / shared_file_rel
     file_b = root_b / "content" / shared_file_rel
 
@@ -357,8 +357,8 @@ def test_purge_keeps_a_package_a_lock_pins(ocx: OcxRunner, published_package: Pa
     pkg = published_package
     added = ocx.run("--global", "add", pkg.fq, format=None, check=False)
     assert added.returncode == 0, f"--global add failed:\n{added.stderr}"
-    result = ocx.json("package", "install", pkg.short)["packages"]
-    content = Path(result[pkg.short]["path"]).resolve()
+    result = ocx.json("package", "install", pkg.short)["items"]
+    content = Path(result[0]["path"]).resolve()
     assert_dir_exists(content)
 
     ocx.plain("package", "uninstall", "--purge", pkg.short)
