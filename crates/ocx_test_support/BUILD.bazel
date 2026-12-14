@@ -11,6 +11,9 @@ package(default_visibility = ["//crates:__subpackages__"])
 _SKIPPED = [
     "anyhow_only_in_cli_runtime",
     "clap_env_feature_is_off_in_the_release_build",
+    "config_path_guard::a_planted_path_field_in_a_schema_struct_is_refused",
+    "config_path_guard::every_path_valued_config_field_of_ocx_config_is_listed_or_excused",
+    "config_path_guard::every_path_valued_config_field_of_ocx_trust_is_tagged_or_named",
     "crate_map_toml_matches_rust_table",
     "deps_direction",
     "dynamic_reference_ratchet",

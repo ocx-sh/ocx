@@ -86,7 +86,7 @@ extra_ca_certs = "corp-ca.pem"    # path, relative to THIS config file
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `extra_ca_certs` | string | A path to a file holding one or more `CERTIFICATE`-tagged PEM blocks, read from disk each time a command resolves TLS trust. A relative path resolves against the directory of the `config.toml` that declared it, the same rule as `trusted_root` in a [`[sigstore."<host>"]` table][signing-trusted-root-fields]. Mutually exclusive with `extra_ca_certs_pem` |
+| `extra_ca_certs` | string | A path to a file holding one or more `CERTIFICATE`-tagged PEM blocks, read from disk each time a command resolves TLS trust. A leading `~` expands first, then a relative path resolves against the directory of the `config.toml` that declared it, the [one rule][config-path-rule] shared with `trusted_root` in a [`[sigstore."<host>"]` table][signing-trusted-root-fields]. Mutually exclusive with `extra_ca_certs_pem` |
 | `extra_ca_certs_pem` | string | The certificate PEM text inlined verbatim. This is the form a fleet receives, see [Roll it out to a fleet](#ca-fleet). Mutually exclusive with `extra_ca_certs` |
 
 Setting both in the same file is a configuration error, exit `78`. Neither key is an `ocx.toml` key. That file rejects every key it does not recognize, so writing either one there is a parse error (exit 78). A cloned repository can never add a trust root of its own. The default is unset: no root beyond the platform trust store and the compiled-in Mozilla set.
@@ -298,3 +298,4 @@ After inlining, the payload's total size is re-checked against the 64 KiB manage
 {/* guides */}
 [install-ocx]: ../getting-started/install-ocx.mdx
 [guide-corp-env]: ../guides/corporate-environment.mdx
+[config-path-rule]: ../guides/project-toolchain.mdx#project-toolchain_dir

@@ -42,8 +42,6 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use ocx_util::fs::path::FileReference;
-
 pub use self::managed::ManagedConfig;
 pub use self::mirror::MirrorConfig;
 pub use self::patch::PatchConfig;
@@ -202,18 +200,24 @@ pub struct Config {
     // Reach a home root only through `ToolchainRoot::resolve`; using the field directly skips every refusal.
     /// Root directory holding every project's toolchain tree, each at `<root>/<project-key>/toolchain/`.
     ///
-    /// The global toolchain tree ignores this key, and the directory need not exist yet.
+    /// The global toolchain tree ignores this key, and the directory need not exist yet. A leading `~` expands to
+    /// the home directory, and a relative value resolves against the directory of the `config.toml` that declares
+    /// it; the `OCX_TOOLCHAIN_DIR` environment variable has no declaring file, so it expands a leading `~` and
+    /// refuses a relative value.
     #[serde(default)]
+    #[schemars(with = "Option<ocx_util::config_path::ConfigPath>")]
     pub toolchain_dir: Option<PathBuf>,
 
     /// Path to a PEM file of extra CA certificate(s), trusted for OCI registry, index and forge
     /// traffic in addition to the platform trust store.
     ///
-    /// A relative path resolves against the directory of the `config.toml` that declared it.
+    /// A leading `~` expands to the home directory, and a relative path resolves against the directory of the
+    /// `config.toml` that declares it.
     ///
     /// Overridden by the `OCX_EXTRA_CA_CERTS` environment variable, which outranks every
     /// `config.toml` tier unless the pair is declared in the system tier.
     #[serde(default)]
+    #[schemars(with = "Option<ocx_util::config_path::ConfigPath>")]
     pub extra_ca_certs: Option<PathBuf>,
 
     /// The extra CA certificate bundle inlined verbatim (PEM text).
@@ -421,16 +425,6 @@ impl Config {
             self.extra_ca_certs_pem = other.extra_ca_certs_pem;
             // Adopted from `other`: the system tier folds into a default accumulator, so it arrives as `other`.
             self.extra_ca_certs_system_locked = other.extra_ca_certs_system_locked;
-        }
-    }
-
-    /// Resolve [`Self::extra_ca_certs`] against the declaring `config.toml`'s directory, with the
-    /// same [`FileReference`] grammar as `SigstoreInstance::anchor_relative_root`.
-    pub fn anchor_relative_extra_ca_certs(&mut self, config_dir: &Path) {
-        if let Some(path) = self.extra_ca_certs.as_ref() {
-            // Lossless: the value came from a TOML string, so it is UTF-8.
-            let written = path.to_string_lossy().into_owned();
-            self.extra_ca_certs = Some(FileReference::parse(&written).anchored_at(config_dir));
         }
     }
 
@@ -2413,6 +2407,101 @@ mod toolchain_root_tests {
             ),
             "a relative OCX_TOOLCHAIN_DIR is refused, naming the variable as the tier to edit; got {error}"
         );
+    }
+
+    /// The one path rule of a config file reaches `toolchain_dir`; every other tier keeps refusing a
+    /// relative value.
+    mod config_path_rule {
+        use super::*;
+
+        /// `toolchain_dir = "tc"` written next to nothing else, loaded as the only config file.
+        async fn load_relative_toolchain_dir(declaring: &Path) -> Config {
+            let path = declaring.join("config.toml");
+            std::fs::write(&path, "toolchain_dir = \"tc\"\n").expect("write the config file");
+            loader::ConfigLoader::load_and_merge(std::slice::from_ref(&path))
+                .await
+                .expect("loads")
+        }
+
+        /// A relative value that the loader resolved into a refused location is refused with the
+        /// existing error, and the same value resolved into an admitted one is accepted.
+        #[tokio::test]
+        async fn a_resolved_toolchain_dir_still_faces_the_containment_checks() {
+            let Some(declaring) = sandbox_or_skip() else { return };
+            let Some(elsewhere) = sandbox_or_skip() else { return };
+            let config = load_relative_toolchain_dir(declaring.path()).await;
+            let _env = anchored_env(elsewhere.path());
+
+            let outside = ContainmentAnchors {
+                home: Some(elsewhere.path().to_path_buf()),
+                ocx_home: Some(elsewhere.path().to_path_buf()),
+            };
+            let error = refusal(ToolchainRoot::resolve_received(&config, &outside, None));
+            assert!(
+                matches!(
+                    error,
+                    ToolchainRootError::OutsideHome {
+                        tier: ToolchainRootTier::ConfigFile,
+                        ..
+                    }
+                ),
+                "a root beside the declaring file but outside both anchors is refused as before; got {error}"
+            );
+
+            let inside = ContainmentAnchors {
+                home: None,
+                ocx_home: Some(declaring.path().to_path_buf()),
+            };
+            let root = accepted(ToolchainRoot::resolve_received(&config, &inside, None));
+            assert_eq!(root.as_path(), canonical(declaring.path()).join("tc"));
+        }
+
+        #[test]
+        fn a_relative_value_from_the_environment_tier_is_still_refused() {
+            let Some(sandbox) = sandbox_or_skip() else { return };
+            let env = anchored_env(sandbox.path());
+            env.set(&ocx_env::OCX_TOOLCHAIN_DIR, "tc");
+            let anchors = ContainmentAnchors::from_environment();
+
+            let error = refusal(ToolchainRoot::resolve_received(&Config::default(), &anchors, None));
+            assert!(
+                matches!(
+                    error,
+                    ToolchainRootError::Relative {
+                        tier: ToolchainRootTier::Environment,
+                        ..
+                    }
+                ),
+                "OCX_TOOLCHAIN_DIR=tc has no declaring file to resolve against; got {error}"
+            );
+        }
+
+        #[test]
+        fn a_relative_toolchain_dir_in_a_received_policy_is_still_refused() {
+            let Some(sandbox) = sandbox_or_skip() else { return };
+            let _env = anchored_env(sandbox.path());
+            let anchors = ContainmentAnchors::from_environment();
+            let received = exec_state::Policy {
+                toolchain_dir: Some(PathBuf::from("tc")),
+                ..exec_state::Policy::default()
+            };
+
+            let error = refusal(ToolchainRoot::resolve_received(
+                &Config::default(),
+                &anchors,
+                Some(&received),
+            ));
+            assert!(
+                matches!(
+                    error,
+                    ToolchainRootError::Relative {
+                        tier: ToolchainRootTier::Environment,
+                        ..
+                    }
+                ),
+                "a received policy has no declaring file either; got {error}"
+            );
+        }
     }
 
     /// An **empty** value reads as absent in both tiers, not as invalid —

@@ -86,9 +86,15 @@ cases = 2114
 skipped = 8
 
 [[target]]
+label = "//crates/ocx_config:config_paths"
+crate = "ocx_config"
+cases = 17
+
+[[target]]
 label = "//crates/ocx_config:ocx_config_test"
 crate = "ocx_config"
-cases = 657
+cases = 1112
+ignored = 1
 
 [[target]]
 label = "//crates/ocx_config:state_keys"
@@ -186,7 +192,7 @@ cases = 4
 [[target]]
 label = "//crates/ocx_package_manager:ocx_package_manager_test"
 crate = "ocx_package_manager"
-cases = 1603
+cases = 1606
 skipped = 4
 ignored = 1
 
@@ -203,7 +209,7 @@ cases = 1
 [[target]]
 label = "//crates/ocx_project:ocx_project_test"
 crate = "ocx_project"
-cases = 543
+cases = 544
 skipped = 1
 ignored = 2
 
@@ -240,12 +246,12 @@ cases = 1
 [[target]]
 label = "//crates/ocx_schema:ocx_schema_test"
 crate = "ocx_schema"
-cases = 96
+cases = 98
 
 [[target]]
 label = "//crates/ocx_schema:schema_outputs"
 crate = "ocx_schema"
-cases = 21
+cases = 22
 
 [[target]]
 label = "//crates/ocx_script:ocx_script_isolated"
@@ -347,18 +353,18 @@ cases = 56
 [[target]]
 label = "//crates/ocx_test_support:ocx_test_support_test"
 crate = "ocx_test_support"
-cases = 2
+cases = 3
 
 [[target]]
 label = "//crates/ocx_test_support:workspace_structure"
 crate = "ocx_test_support"
-cases = 20
-skipped = 29
+cases = 23
+skipped = 32
 
 [[target]]
 label = "//crates/ocx_test_support:workspace_structure_isolated"
 crate = "ocx_test_support"
-cases = 24
+cases = 27
 
 [[target]]
 label = "//crates/ocx_trust:ocx_trust_test"
@@ -368,7 +374,7 @@ cases = 129
 [[target]]
 label = "//crates/ocx_util:ocx_util_test"
 crate = "ocx_util"
-cases = 290
+cases = 350
 
 # ---------------------------------------------------------------------------
 # The suite-level exclusion set: what `cargo nextest list` reports and no

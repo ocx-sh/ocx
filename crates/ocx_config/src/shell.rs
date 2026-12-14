@@ -58,8 +58,10 @@ pub struct ShellConfig {
     /// Which shell profile files receive the managed OCX block.
     ///
     /// Absent means auto-detect fresh on every run; an empty list means write
-    /// no profile blocks at all.
+    /// no profile blocks at all. A leading `~` in an entry expands to the home directory, and a relative entry
+    /// resolves against the directory of the `config.toml` that declares it.
     // Never write a detection result back here, or absent silently becomes a frozen list.
+    #[schemars(with = "Option<Vec<ocx_util::config_path::ConfigPath>>")]
     pub profiles: Option<Vec<PathBuf>>,
 
     /// The activation consent whitelist (`[shell.consent]`).

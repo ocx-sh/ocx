@@ -64,7 +64,7 @@ A system-tier `[records]` declaration locks the whole section: `dir`, `name` and
 
 A project's own `ocx.toml` cannot set `[records]` at all. OCX strips the section there, so a cloned repository can never redirect the audit trail of whoever builds it.
 
-A relative `dir` in a config file is anchored at the declaring file's directory. `--records-dir` and `OCX_RECORDS_DIR` stay relative to the process's working directory, like every other flag and variable path in OCX.
+A leading `~` in a config file's `dir` expands to the home directory, and a relative `dir` is anchored at the declaring file's directory. `--records-dir` and `OCX_RECORDS_DIR` stay relative to the process's working directory, like every other flag and variable path in OCX.
 
 ## When a record cannot be written \{#execution-records-required\}
 

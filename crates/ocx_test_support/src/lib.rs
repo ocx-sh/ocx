@@ -5,6 +5,7 @@
 //! servers, minted TLS PKI.
 
 pub mod boundary;
+pub mod config_path_scan;
 pub mod data;
 #[cfg(unix)]
 pub mod fifo;

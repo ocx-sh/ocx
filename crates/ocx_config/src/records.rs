@@ -13,7 +13,11 @@ use serde::Deserialize;
 pub struct RecordsOptions {
     /// Directory records are written to. Absent → recording is off.
     ///
+    /// A leading `~` expands to the home directory, and a relative path resolves against the directory of the
+    /// `config.toml` that declares it.
+    ///
     /// Overridden by the `--records-dir` flag and the `OCX_RECORDS_DIR` environment variable.
+    #[schemars(with = "Option<ocx_util::config_path::ConfigPath>")]
     pub dir: Option<PathBuf>,
 
     /// Name template for each record file, e.g. `{time}-{host}-{pid}-{rand}.json`.

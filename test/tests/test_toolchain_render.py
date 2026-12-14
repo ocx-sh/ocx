@@ -863,7 +863,7 @@ def test_a_containment_refusal_fires_even_for_an_owner_owned_private_directory(
 @pytest.mark.parametrize(
     ("case", "needle"),
     [
-        ("relative", "is the relative path"),
+        ("relative_into_the_global_toolchain_home", "inside the global toolchain home"),
         ("parent_component", "contains a '..' component"),
         ("is_the_anchor_itself", "which is the containment anchor"),
         ("inside_the_global_toolchain_home", "inside the global toolchain home"),
@@ -891,8 +891,10 @@ def test_each_toolchain_dir_refusal_exits_78_and_names_its_failing_property(
     project = locked_project(ocx, tmp_path, pull=False)
     ocx_home = Path(ocx.env["OCX_HOME"])
 
-    if case == "relative":
-        value: str | Path = "relative/toolchains"
+    if case == "relative_into_the_global_toolchain_home":
+        # A relative value in a config file resolves against that file's directory
+        # and then faces the same checks, so this one lands in a refused place.
+        value: str | Path = "toolchain/nested"
     elif case == "parent_component":
         value = f"{ocx_home.as_posix()}/../escaped"
     elif case == "is_the_anchor_itself":

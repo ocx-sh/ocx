@@ -182,18 +182,18 @@ Because it lives in `config.toml`, it also travels through the [`[managed]`][con
 
 [`OCX_TOOLCHAIN_DIR`][env-ocx-toolchain_dir] is the **weaker** source, consulted only when no config file sets the key. An empty value reads as absent at both sources, so `OCX_TOOLCHAIN_DIR=""` does not erase a configured root. The setting moves where the `links/<group>/<entry>` links and the `shells/default-<16 hex>/bin` trampolines live, so it is forwarded to child `ocx` processes. When the parent resolved no root, the forward removes any inherited value. A stale export in your shell then cannot outrank the outer OCX's parsed state.
 
-**Expansion.** A leading `~` expands against the home directory (`%USERPROFILE%` on Windows). `~user` is not supported, and a `~` in any later component is a literal directory name. Nothing else expands, so `%VAR%` and `$VAR` are taken literally on every platform.
+**One rule for a path in a config file.** A leading `~` expands against the home directory (`%USERPROFILE%` on Windows), and a value that is still relative then resolves against the directory of the config file that declares it. `~user` is not supported, and a `~` in any later component is a literal directory name. Nothing else expands, so `%VAR%` and `$VAR` are taken literally on every platform. Every file-path key of `config.toml` follows this one rule, `toolchain_dir` included; the `[shell.consent] paths` patterns are not file paths of a key, and they expand `~` but refuse a relative entry. The environment and flags keep their own rules: a relative `OCX_TOOLCHAIN_DIR` is refused, because a variable has no declaring file. The same refusal applies to a relative value in a received policy and in a [`[managed]`][config-managed] payload, where `~` expands but a value that is still relative has no directory to anchor to.
 
-On Windows, `'%LOCALAPPDATA%\ocx\toolchain'` therefore names a relative path whose first component is the literal text `%LOCALAPPDATA%`. It is refused. Spell the path out in a [TOML][toml] literal string, where single quotes keep the backslashes:
+On Windows, `'%LOCALAPPDATA%\ocx\toolchain'` therefore names a relative path whose first component is the literal text `%LOCALAPPDATA%`, and it resolves beside the config file that declares it. Spell the path out in a [TOML][toml] literal string, where single quotes keep the backslashes:
 
-```toml title="ocx.toml"
+```toml title="$OCX_HOME/config.toml"
 toolchain_dir = '~\AppData\Local\ocx\toolchains'
 ```
 
 **Refusals.** The resolved root must be a directory beneath your home directory or beneath [`$OCX_HOME`][env-ocx-home]. Every refusal exits 78 (`ConfigError`) and names the source that declared the value, `config.toml` `toolchain_dir` or `OCX_TOOLCHAIN_DIR`. An exported variable is never blamed on a file. The checks apply in this order:
 
 1. A leading `~` that cannot be expanded, such as `~user` or no resolvable home directory.
-2. A relative value, tested after `~` expansion, because a relative root would resolve a different home from every working directory.
+2. A relative value from `OCX_TOOLCHAIN_DIR`, a received policy or a managed payload. A value in a config file on disk is anchored to that file first and is not refused for being relative.
 3. Any `..` component.
 4. A filesystem root, or a path inside one of 23 system locations such as `/usr`, `/etc`, `/opt` and the `/var` subtrees, and `%SystemRoot%` and `%ProgramFiles%` on Windows. There is no opt-out.
 5. A root that is one of the two anchors itself, or that lies outside both. Name a directory beneath the home directory or `$OCX_HOME`.

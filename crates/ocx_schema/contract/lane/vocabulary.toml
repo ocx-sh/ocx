@@ -7,8 +7,8 @@
 # the naming rule, its "Naming rule" section. A finding that stays is a row in exemptions.toml.
 # The Rust gate in `crates/ocx_schema` stays the authority (ruling 15); this lane is the second.
 #
-# Rows that rest on a pin still marked `proposed` in the record (K11 onward) are in
-# exemptions.toml, not here: this file holds no proposed pin.
+# Rows that rest on a pin ruled by the owner in the record (K11 onward) are in
+# exemptions.toml, not here.
 
 schema_version = 1
 family = "ocx"
