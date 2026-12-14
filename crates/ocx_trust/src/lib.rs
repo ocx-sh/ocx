@@ -20,6 +20,7 @@ pub mod index_signers;
 pub mod instance;
 pub mod key_ref;
 pub mod publishers;
+pub mod unknown_keys;
 
 pub use claims::{ClaimEncoding, ClaimKeyError, ClaimSelector, CompiledClaim};
 pub use index_signers::{OCX_SH_REGISTRY, built_in_index_publishers};
@@ -362,7 +363,8 @@ pub struct KeylessMatcher {
 ///
 /// An empty array is a configuration error, never a catch-all.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
-// The `JsonSchema` derive carries signer typo detection into the published schema; the deserializer tolerates typos.
+// The published schema is open (no trust node sets `additionalProperties: false`), so it flags no typo. The reader
+// stays tolerant for fleet forward compatibility; `unknown_keys` reports a project file's typos instead.
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SignerSpec {
     /// `{ kind = "keyless", identity | identity_regexp, oidc_issuer }`.

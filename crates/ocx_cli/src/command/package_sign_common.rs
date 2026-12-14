@@ -516,6 +516,7 @@ async fn project_trust_policies(
                 .await
                 .map_err(|error| ocx_util::error::FileError::new(&config_path, error))
                 .with_context(|| format!("reading project config `{}` for trust policies", config_path.display()))?;
+            ocx_project::warn_unknown_trust_keys(&config_path, &text);
             // Anchored on the project file's directory, or a relative key path depends on the CWD.
             let config_dir = config_path.parent().unwrap_or_else(|| std::path::Path::new("."));
             // Mapped, or a malformed `ocx.toml` exits 1 `internal`: `TrustPolicyError` has no classify rung.

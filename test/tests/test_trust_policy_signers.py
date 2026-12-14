@@ -151,6 +151,36 @@ def test_the_same_key_reference_is_accepted_in_a_local_config(ocx: OcxRunner, tm
     )
 
 
+_TYPO_POLICY = (
+    '[[trust.policy]]\nscope = "ghcr.io/acme/*"\nbuider = "ci"\n'
+    'signers = [{ kind = "keyless", identity = "ci@acme.example", oidc_issuer = "https://iss.example" }]\n'
+)
+
+
+def test_a_trust_typo_in_config_toml_does_not_warn(ocx: OcxRunner, tmp_path: Path) -> None:
+    """Only a project `ocx.toml` names an ignored trust key; the user `config.toml` stays quiet."""
+    home_config = Path(ocx.env["OCX_HOME"]) / "config.toml"
+    home_config.parent.mkdir(parents=True, exist_ok=True)
+    home_config.write_text(_TYPO_POLICY)
+    unrelated = tmp_path / "unrelated.toml"
+    unrelated.write_text('[registry]\ndefault = "corp.example.com"\n')
+
+    result = ocx.run("config", "test", str(unrelated), check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert "unknown key `buider`" not in result.stderr
+
+
+def test_a_managed_payload_with_a_trust_typo_does_not_warn(ocx: OcxRunner, tmp_path: Path) -> None:
+    """A fleet payload with a misspelled trust key prints no project-file notice."""
+    candidate = _write_candidate(tmp_path, _TYPO_POLICY)
+
+    result = ocx.run("config", "test", str(candidate), check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert "unknown key `buider` in `trust.policy[0]`" not in result.stderr
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Fail-closed and mixed sets — policy compilation at verify time
 # ──────────────────────────────────────────────────────────────────────────────
