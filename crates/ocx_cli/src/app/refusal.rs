@@ -127,4 +127,25 @@ pub enum CliRefusal {
         summary = "A forge write found no API credential to authenticate with"
     )]
     ForgeCredentialMissing(String),
+
+    /// The command line spells a command or flag that was removed; the message names the replacement.
+    #[error("{0}")]
+    #[exit(
+        UsageError,
+        slug = "removed_spelling",
+        summary = "The command or flag spelling was removed; the replacement is named"
+    )]
+    RemovedSpelling(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CliRefusal;
+
+    #[test]
+    fn removed_spelling_exits_64_under_its_slug() {
+        let error = CliRefusal::RemovedSpelling("x".into());
+        crate::exit::tests::assert_detail(&error, "removed_spelling");
+        assert_eq!(crate::exit::classify_error(&error), ocx_exit::ExitCode::UsageError);
+    }
 }

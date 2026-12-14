@@ -359,7 +359,7 @@ mod tests {
     use ocx_oci::{self, LayerCounts};
     use ocx_package::publisher::PushOutcome;
 
-    use super::PushReport;
+    use super::{PushKind, PushReport};
     use crate::api::Printable as _;
 
     /// A `sha256:` digest whose hex is one repeated character, so a test can
@@ -586,6 +586,29 @@ mod tests {
         );
         let data = DataInterface::new(Printer::new(false, false));
         report.print_plain(&data);
+    }
+
+    #[test]
+    fn push_report_omits_unset_keys_and_serializes_kind() {
+        let pushed = PushReport::from_outcome(
+            ocx_oci::PackageRef::parse_with_default_registry("corp/cfg:1.0", "ocx.sh").unwrap(),
+            ocx_package::publisher::PushOutcome::new(
+                "1.0".to_string(),
+                ocx_oci::Digest::Sha256("a".repeat(64)),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                ocx_oci::LayerCounts::default(),
+            ),
+        );
+        let value = serde_json::to_value(&pushed).unwrap();
+        for key in ["kind", "tags_written", "superseded_bases", "requires_changed", "lints"] {
+            assert!(value.get(key).is_none(), "{key} must be omitted when unset");
+        }
+        let mut with_kind = pushed;
+        with_kind.kind = Some(PushKind::ConfigV2);
+        assert_eq!(serde_json::to_value(&with_kind).unwrap()["kind"], "config_v2");
     }
 }
 

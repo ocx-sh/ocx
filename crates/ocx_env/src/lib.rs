@@ -130,6 +130,15 @@ impl std::fmt::Display for InvalidEnv {
 
 impl std::error::Error for InvalidEnv {}
 
+/// Refuses a declared variable whose value is outside its grammar; every environment passes today.
+///
+/// # Errors
+///
+/// Never, until the check lands: every environment passes.
+pub fn check_declared() -> Result<(), InvalidEnv> {
+    Ok(())
+}
+
 impl EnvVar {
     /// The value; unset, empty or not UTF-8 is `None`. A `secret` or reference-capable declaration answers `None`: read it through [`SecretVar`] or [`ReferenceVar`].
     pub fn get(&'static self) -> Option<String> {

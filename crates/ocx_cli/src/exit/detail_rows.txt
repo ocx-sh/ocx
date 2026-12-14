@@ -466,6 +466,7 @@ rekor_set_absent_tsa_present	DataError	The bundle has a timestamp authority stam
 rekor_set_invalid	DataError	The transparency log timestamp does not verify against the log key
 rekor_set_malformed	DataError	The transparency log answered with an unusable timestamp or body
 rekor_upload_required_for_keyless	UsageError	Skipping the transparency log upload requires a signing key
+removed_spelling	UsageError	The command or flag spelling was removed; the replacement is named
 rendered_config_too_large	ConfigError	Persisting the extra CA bundle would exceed the config size limit
 repository_escapes_index_home	DataError	An index repository path escapes its source directory
 repository_mismatch	DataError	A re-claim supplied a repository other than the committed one

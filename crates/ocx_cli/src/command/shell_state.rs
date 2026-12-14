@@ -1341,6 +1341,9 @@ mod tests {
     /// `toolchain_settings`' error arm, and the second assertion flips.
     #[tokio::test]
     async fn an_unparseable_manifest_falls_to_the_floor_and_says_so() {
+        // The floor is the environment tier: without the lock, a test that sets the variable answers `bin` here.
+        let env = ocx_env::overrides::lock();
+        env.remove(&ocx_env::OCX_TOOLCHAIN_ACTIVATE);
         let home = tempfile::tempdir().expect("tempdir");
 
         let (absent, pinned, note) = toolchain_settings(&home.path().join(PROJECT_FILE)).await;

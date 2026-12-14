@@ -16,6 +16,10 @@ and the `Client` that drives it: `package_ref`, `oci_identifier`, `digest`,
 `repository`, `pinned_package_ref`, `annotations`, `tag`, `referrer`,
 `manifest`/`manifest_builder`, `endpoint`, `resolve_target`, `copy` and `ssrf`
 are all either inputs to a transport call or types a transport call returns.
+`package_identity` is the one exception: `PackageIdentity` and `Pin` are the
+shared report-row shape (the addressed `PackageRef`, plus the `PinnedPackageRef`
+and digest it pinned), kept here so every report row and hand-written serializer
+flattens one type, and `Pin` can only be built from a `PinnedPackageRef`.
 `package_ref` and `oci_identifier` are two distinct, unconvertible types — a
 `PackageRef` is a logical package identity, never dialled; an `OciIdentifier`
 is the physical, dial-able reference `Client` accepts, minted only through

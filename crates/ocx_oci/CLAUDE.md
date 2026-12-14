@@ -19,6 +19,11 @@ hardcode an OCX-specific registry, repository, or package name. If a second
 one shows up, that is a design question for the next ADR, not a quiet second
 constant beside `package_ref`'s.
 
+`package_identity` (`PackageIdentity`, `Pin`) is not a second exception: it is a
+shape over `PackageRef` and `PinnedPackageRef` that names no registry,
+repository or package. `Pin` is built only by `Pin::new`, which the
+`compile_fail` doctests in `lib.rs` hold.
+
 ## `package_ref` vs `oci_identifier`: two types, no conversion (ocx#504)
 
 `ocx_oci::PackageRef` (`package_ref.rs`) is the logical package identity a

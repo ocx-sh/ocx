@@ -994,3 +994,12 @@ mod not_unicode {
         assert!(!var.is_set_raw(raw(b"file://\xff")));
     }
 }
+
+/// The check is lenient today: a declared variable outside its grammar still passes.
+#[test]
+fn check_declared_accepts_every_environment() {
+    let env = overrides::lock();
+    env.hermetic(std::env::temp_dir());
+    env.set(&OCX_REMOTE, "banana");
+    assert!(check_declared().is_ok());
+}

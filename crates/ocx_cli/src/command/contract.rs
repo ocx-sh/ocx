@@ -131,3 +131,44 @@ static VALUE_TYPES: &[(TypeOf, ValueType)] = &[
     (TypeId::of::<ocx_oci::Platform>, ValueType::Platform),
     (TypeId::of::<ocx_oci::Digest>, ValueType::Digest),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::data;
+
+    fn modes(path: &[&str]) -> &'static [OutputMode] {
+        CONTRACT.iter().find(|row| row.0 == path).expect("row exists").2
+    }
+
+    #[test]
+    fn pending_work_leaves_declare_their_failing_modes() {
+        assert_eq!(
+            modes(&["config", "update"]),
+            [
+                OutputMode::report::<data::config_update::ConfigUpdateData>(),
+                OutputMode::report_then_fail::<data::config_update::ConfigUpdateData>(),
+            ]
+        );
+        assert_eq!(
+            modes(&["config", "upgrade"]),
+            [
+                OutputMode::report::<data::config_upgrade::ConfigUpgradeReport>(),
+                OutputMode::report_then_fail::<data::config_upgrade::ConfigUpgradeReport>(),
+            ]
+        );
+        assert_eq!(
+            modes(&["self", "update"]),
+            [
+                OutputMode::report::<data::self_update::SelfUpdateData>(),
+                OutputMode::report::<data::self_update::UpdateCheckData>(),
+                OutputMode::report_then_fail::<data::self_update::SelfUpdateData>(),
+                OutputMode::report_then_fail::<data::self_update::UpdateCheckData>(),
+            ]
+        );
+        assert_eq!(
+            modes(&["lock"]),
+            [OutputMode::report::<data::lock::LockReport>(), OutputMode::Empty]
+        );
+    }
+}

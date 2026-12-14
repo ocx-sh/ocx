@@ -16,6 +16,8 @@ pub mod blob_settings;
 mod boundary;
 pub use boundary::finish;
 
+pub mod config_keys;
+
 mod context;
 pub(crate) use context::install_received_policy;
 pub(crate) use context::report_projection_warnings;
@@ -97,6 +99,10 @@ impl App {
     ) -> anyhow::Result<ExitCode> {
         let started = std::time::Instant::now();
         let styles = ocx_console::clap_styles(color_config.stdout);
+        // Ahead of the parse and the plugin dispatch: a removed spelling would otherwise reach clap or `External`.
+        if let Some(tombstone) = command::removed::find(&argv) {
+            return Err(CliRefusal::RemovedSpelling(tombstone.help()).into());
+        }
         // Through `parse`, so a clap failure exits 64 (`EX_USAGE`) rather than clap's 2.
         let matches = match parse(
             Cli::command().color(color_mode.into()).styles(styles.clone()),
@@ -112,6 +118,7 @@ impl App {
             }
         };
         let mut cli = Cli::from_arg_matches(&matches)?;
+        command::deprecated::warn_used(&matches);
         let format = cli.context.format.mode();
         let command_name = cli.command.as_ref().map(canonical_command_name).unwrap_or_default();
         let fail = |err: anyhow::Error| report_failure(format, &command_name, err);

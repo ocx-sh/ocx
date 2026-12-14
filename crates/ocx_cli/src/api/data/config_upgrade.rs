@@ -107,4 +107,18 @@ mod tests {
             serde_json::json!({"status": "not_moved"})
         );
     }
+
+    #[test]
+    fn a_status_with_a_successor_serializes_status_and_to() {
+        let upgrade = ConfigUpgradeReport {
+            status: ConfigUpgradeStatus::NotMoved,
+            from: None,
+            to: Some("corp/cfg:2".into()),
+            verified_by: Vec::new(),
+            reason: None,
+            config_layers: Vec::new(),
+        };
+        let value = serde_json::to_value(&upgrade).unwrap();
+        assert_eq!(value, serde_json::json!({"status": "not_moved", "to": "corp/cfg:2"}));
+    }
 }

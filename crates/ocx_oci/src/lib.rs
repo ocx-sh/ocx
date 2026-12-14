@@ -99,6 +99,26 @@
 //!     let _ = ocx_oci::OciIdentifier::passthrough(&identifier);
 //! }
 //! ```
+//!
+//! A [`Pin`] exists only through [`Pin::new`], so its identifier and digest cannot disagree:
+//!
+//! ```compile_fail,E0451
+//! fn forge(pinned: ocx_oci::PinnedPackageRef, digest: ocx_oci::Digest) {
+//!     let _ = ocx_oci::Pin { pinned_identifier: pinned, digest };
+//! }
+//! ```
+//!
+//! ```compile_fail,E0616
+//! fn overwrite(mut pin: ocx_oci::Pin, digest: ocx_oci::Digest) {
+//!     pin.digest = digest;
+//! }
+//! ```
+//!
+//! ```
+//! fn pin(pinned: ocx_oci::PinnedPackageRef) {
+//!     let _ = ocx_oci::Pin::new(pinned);
+//! }
+//! ```
 
 /// The seal on [`client::OciTransport`]: a private module, so no crate outside
 /// this one can implement the transport and skip its guarded defaults.
@@ -207,6 +227,9 @@ pub use platform::{Selection, compatibility_score, is_compatible, render_native_
 pub mod digest;
 pub use digest::Algorithm;
 pub use digest::Digest;
+
+pub mod package_identity;
+pub use package_identity::{PackageIdentity, Pin};
 
 pub mod pinned_package_ref;
 pub use pinned_package_ref::PinnedPackageRef;

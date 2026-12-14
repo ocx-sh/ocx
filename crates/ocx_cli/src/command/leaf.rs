@@ -210,11 +210,21 @@ impl Leaf {
             ),
             Self::ConfigUpdate => (
                 1,
-                const { &[OutputMode::report::<data::config_update::ConfigUpdateData>()] },
+                const {
+                    &[
+                        OutputMode::report::<data::config_update::ConfigUpdateData>(),
+                        OutputMode::report_then_fail::<data::config_update::ConfigUpdateData>(),
+                    ]
+                },
             ),
             Self::ConfigUpgrade => (
                 1,
-                const { &[OutputMode::report::<data::config_upgrade::ConfigUpgradeReport>()] },
+                const {
+                    &[
+                        OutputMode::report::<data::config_upgrade::ConfigUpgradeReport>(),
+                        OutputMode::report_then_fail::<data::config_upgrade::ConfigUpgradeReport>(),
+                    ]
+                },
             ),
             Self::ConfigWhy => (
                 1,
@@ -251,7 +261,7 @@ impl Leaf {
             ),
             Self::LauncherExec => (2, &[Passthrough]),
             Self::LauncherShim => (1, &[Passthrough]),
-            Self::Lock => (1, const { &[OutputMode::report::<data::lock::LockReport>()] }),
+            Self::Lock => (1, const { &[OutputMode::report::<data::lock::LockReport>(), Empty] }),
             Self::Login => (1, const { &[OutputMode::report::<data::login::LoginResult>()] }),
             Self::Logout => (1, const { &[OutputMode::report::<data::login::LogoutResult>()] }),
             Self::PackageAnnounce => (2, const { &[OutputMode::report::<data::announce::AnnounceReport>()] }),
@@ -436,6 +446,8 @@ impl Leaf {
                     &[
                         OutputMode::report::<data::self_update::SelfUpdateData>(),
                         OutputMode::report::<data::self_update::UpdateCheckData>(),
+                        OutputMode::report_then_fail::<data::self_update::SelfUpdateData>(),
+                        OutputMode::report_then_fail::<data::self_update::UpdateCheckData>(),
                     ]
                 },
             ),

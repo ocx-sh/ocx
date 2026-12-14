@@ -251,7 +251,7 @@ fn exit_codes() -> Vec<ExitCodeEntry> {
             slugs.sort_by(|a, b| a.slug.cmp(&b.slug));
             slugs.dedup_by(|a, b| a.slug == b.slug);
             let kind = match code {
-                ExitCode::Success => String::new(),
+                ExitCode::Success | ExitCode::PendingWork => String::new(),
                 other => serde_json::to_value(other.category())
                     .ok()
                     .and_then(|value| value.as_str().map(str::to_owned))
