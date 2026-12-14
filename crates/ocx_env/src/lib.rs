@@ -65,7 +65,7 @@ pub enum EnvValue {
 pub enum OnInvalid {
     /// Falls back to the reader's default.
     Default,
-    /// Refuses with [`InvalidEnv`] naming the key: a hardening switch never falls open on a typo.
+    /// Refuses with [`InvalidEnv`] naming the key: every variable with a closed grammar never falls open on a typo.
     Error,
 }
 
@@ -124,18 +124,71 @@ pub struct InvalidEnv {
 
 impl std::fmt::Display for InvalidEnv {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "environment variable '{}' has an invalid value", self.key)
+        write!(f, "environment variable '{}' has an invalid value", self.key)?;
+        match self.accepted() {
+            Some(accepted) => write!(f, "; accepted: {accepted}"),
+            None => Ok(()),
+        }
+    }
+}
+
+impl InvalidEnv {
+    /// The declared grammar of the key, from its declaration; `None` for a key no declaration holds.
+    fn accepted(&self) -> Option<String> {
+        let var = all().find(|var| var.name == self.key)?;
+        match var.value {
+            EnvValue::Bool | EnvValue::TriBool => Some(boolean::POSSIBLE.to_owned()),
+            EnvValue::Choice(choices) => Some(choices.join(", ")),
+            EnvValue::Integer => Some("a non-negative integer".to_owned()),
+            // The duration grammar lives in `ocx_config`; its one declared `String` row that refuses is this one.
+            EnvValue::String if var.name == "OCX_UPDATE_CHECK_INTERVAL" => {
+                Some("a whole number with an optional unit s, m, h or d, such as 30s, 5m, 1h, 1d".to_owned())
+            }
+            _ => None,
+        }
     }
 }
 
 impl std::error::Error for InvalidEnv {}
 
-/// Refuses a declared variable whose value is outside its grammar; every environment passes today.
+/// Choice rows whose reader matches the exact lowercase spelling; every other choice folds ASCII case.
+const EXACT_CASE_CHOICES: &[&str] = &["OCX_SELF_UPDATE", "OCX_TOOLCHAIN_UPDATE"];
+
+/// Refuses a public variable declared [`OnInvalid::Error`] whose value is outside its grammar.
+///
+/// Checks `Bool`, `TriBool`, `Choice` and `Integer` rows; an unset or empty value passes, and a
+/// `String` or `Json` row is left to its own reader.
 ///
 /// # Errors
 ///
-/// Never, until the check lands: every environment passes.
+/// [`InvalidEnv`] naming the first offending variable, never its value.
 pub fn check_declared() -> Result<(), InvalidEnv> {
+    for var in all() {
+        if var.visibility != Visibility::Public || var.is_pattern() || var.on_invalid != OnInvalid::Error {
+            continue;
+        }
+        let Some(value) = var.get_os() else { continue };
+        let text = value.to_str();
+        let valid = match var.value {
+            EnvValue::Bool | EnvValue::TriBool => text.is_some_and(|text| BooleanString::try_from(text).is_ok()),
+            EnvValue::Choice(choices) => text.is_some_and(|text| {
+                choices.iter().any(|choice| {
+                    if EXACT_CASE_CHOICES.contains(&var.name) {
+                        *choice == text
+                    } else {
+                        choice.eq_ignore_ascii_case(text)
+                    }
+                })
+            }),
+            EnvValue::Integer => text.is_some_and(|text| text.parse::<usize>().is_ok()),
+            _ => true,
+        };
+        if !valid {
+            return Err(InvalidEnv {
+                key: var.name.to_owned(),
+            });
+        }
+    }
     Ok(())
 }
 

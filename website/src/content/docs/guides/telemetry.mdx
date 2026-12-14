@@ -94,9 +94,9 @@ A value is clearly false when it is `0`, `false`, `no`, `off` or `n`, trimmed an
 
 A `DO_NOT_TRACK` value that is not a boolean prints one warning that names the variable and never the value. It prints only on a run that asked for export, so `OCX_TELEMETRY=0` keeps it silent.
 
-An unrecognized `OCX_TELEMETRY` value also turns export off and prints one warning that names the accepted values `true`, `false` and `log`. A typo never arms export.
+An unrecognized `OCX_TELEMETRY` value exits 78 and names the variable, never its value. The accepted values are `true`, `false` and `log`. A typo never arms export.
 
-`OCX_TELEMETRY` is read in any letter case but is not trimmed, so a padded value such as `" yes"` is unrecognized.
+`OCX_TELEMETRY` is read in any letter case but is not trimmed, so a padded value such as `" yes"` is unrecognized and exits 78.
 
 A `[telemetry]` section in the system-tier `/etc/ocx/config.toml` locks the whole section, so no lower tier can change it. A locked `enabled = false` beats `OCX_TELEMETRY` and `log`, and the opt-outs above beat the lock.
 

@@ -9530,7 +9530,8 @@ mod tests {
         );
         let text = std::fs::read_to_string(paths.pointer())
             .unwrap()
-            .replace("format = 1", "format = 99");
+            .replace("schema_version = 1", "schema_version = 99");
+        assert!(text.contains("schema_version = 99"), "the replace must land");
         std::fs::write(paths.pointer(), text).unwrap();
         let loaded = load_chain(&AdmitAll, None).await;
         assert!(loaded.chain.is_none());

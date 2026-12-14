@@ -107,9 +107,9 @@ fn bool_or_answers_the_default_when_unset_or_empty() {
 #[test]
 fn bool_or_falls_back_on_an_invalid_value_unless_the_declaration_refuses() {
     let env = overrides::lock();
-    env.set(&OCX_REMOTE, "maybe");
-    assert_eq!(OCX_REMOTE.bool_or(true), Ok(true));
-    assert_eq!(OCX_REMOTE.bool_or(false), Ok(false));
+    env.set(&CI, "maybe");
+    assert_eq!(CI.bool_or(true), Ok(true));
+    assert_eq!(CI.bool_or(false), Ok(false));
     env.set(&OCX_OFFLINE, "maybe");
     let error = OCX_OFFLINE.bool_or(false).unwrap_err();
     assert_eq!(error.key, "OCX_OFFLINE");
@@ -995,11 +995,76 @@ mod not_unicode {
     }
 }
 
-/// The check is lenient today: a declared variable outside its grammar still passes.
+/// A closed-grammar variable outside its grammar is refused by name; foreign and empty values pass.
 #[test]
-fn check_declared_accepts_every_environment() {
+fn check_declared_refuses_an_invalid_public_value() {
     let env = overrides::lock();
     env.hermetic(std::env::temp_dir());
-    env.set(&OCX_REMOTE, "banana");
     assert!(check_declared().is_ok());
+
+    env.set(&OCX_LAZY_MODE, "sometimes");
+    assert_eq!(check_declared().unwrap_err().key, "OCX_LAZY_MODE");
+    env.set(&OCX_LAZY_MODE, "Always");
+    assert!(check_declared().is_ok(), "a choice folds ASCII case");
+    env.set(&OCX_LAZY_MODE, "");
+    assert!(check_declared().is_ok(), "empty is unset");
+    env.remove(&OCX_LAZY_MODE);
+
+    env.set(&OCX_JOBS, "x");
+    assert_eq!(check_declared().unwrap_err().key, "OCX_JOBS");
+    env.set(&OCX_JOBS, "4");
+    assert!(check_declared().is_ok());
+    env.remove(&OCX_JOBS);
+
+    env.set(&OCX_QUIET, "banana");
+    assert_eq!(check_declared().unwrap_err().key, "OCX_QUIET");
+    env.remove(&OCX_QUIET);
+
+    env.set(&OCX_TOOLCHAIN_PINNED, "maybe");
+    assert_eq!(check_declared().unwrap_err().key, "OCX_TOOLCHAIN_PINNED");
+    env.remove(&OCX_TOOLCHAIN_PINNED);
+
+    env.set(&OCX_TELEMETRY, "maybe");
+    assert_eq!(check_declared().unwrap_err().key, "OCX_TELEMETRY");
+    env.set(&OCX_TELEMETRY, "LOG");
+    assert!(check_declared().is_ok());
+    env.remove(&OCX_TELEMETRY);
+
+    env.set(&OCX_SELF_UPDATE, "Apply");
+    assert_eq!(
+        check_declared().unwrap_err().key,
+        "OCX_SELF_UPDATE",
+        "the update rows read lowercase only"
+    );
+    env.set(&OCX_SELF_UPDATE, "apply");
+    assert!(check_declared().is_ok());
+    env.remove(&OCX_SELF_UPDATE);
+
+    env.set(&CI, "maybe");
+    assert!(check_declared().is_ok(), "a foreign boolean stays lenient");
+    let error = {
+        env.set(&OCX_QUIET, "s3cr3t");
+        check_declared().unwrap_err()
+    };
+    assert!(!error.to_string().contains("s3cr3t"), "{error}");
+}
+
+#[test]
+fn an_invalid_value_refusal_names_the_accepted_values_and_never_the_value() {
+    let refusal = |key: &str| InvalidEnv { key: key.to_owned() }.to_string();
+    let choice = refusal("OCX_LAZY_MODE");
+    assert!(choice.contains("OCX_LAZY_MODE"), "{choice}");
+    assert!(choice.contains("never, always"), "{choice}");
+    let boolean = refusal("OCX_QUIET");
+    assert_eq!(
+        boolean,
+        "environment variable 'OCX_QUIET' has an invalid value; accepted: 1, y, yes, true, 0, n, no, false"
+    );
+    assert!(refusal("OCX_JOBS").contains("non-negative integer"));
+    assert!(refusal("OCX_UPDATE_CHECK_INTERVAL").contains("30s, 5m, 1h, 1d"));
+    // A key no declaration holds keeps the bare sentence.
+    assert_eq!(
+        refusal("OCX_NOT_DECLARED"),
+        "environment variable 'OCX_NOT_DECLARED' has an invalid value"
+    );
 }

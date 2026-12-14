@@ -25,6 +25,7 @@ impl ColorMode {
         use clap_builder::ValueEnum;
 
         let mut args = args.into_iter();
+        let mut mode = ColorMode::default();
         while let Some(arg) = args.next() {
             if arg == "--" {
                 break;
@@ -35,10 +36,11 @@ impl ColorMode {
                 arg.strip_prefix("--color=").map(String::from)
             };
             if let Some(value) = value {
-                return ColorMode::from_str(&value, true).unwrap_or_default();
+                // Last wins, as in clap, where a `--color` after the subcommand overrides one before it.
+                mode = ColorMode::from_str(&value, true).unwrap_or_default();
             }
         }
-        ColorMode::default()
+        mode
     }
 
     pub fn config(self) -> ColorModeConfig {
@@ -185,6 +187,19 @@ mod tests {
             let config = ColorModeConfig::from_env();
             assert_eq!((config.stdout, config.relayed), (expected, expected), "{set:?}");
         }
+    }
+
+    #[test]
+    fn from_argv_last_color_wins() {
+        let argv = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(matches!(
+            ColorMode::from_argv(argv(&["--color", "always", "x", "--color", "never"])),
+            ColorMode::Never
+        ));
+        assert!(matches!(
+            ColorMode::from_argv(argv(&["--color=never", "--", "--color=always"])),
+            ColorMode::Never
+        ));
     }
 
     #[test]

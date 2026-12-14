@@ -18,7 +18,7 @@ The first matching row decides. Rows 2 to 7 beat every config file, and rows 8 a
 | 4 | `OTEL_LOGS_EXPORTER` is `none`, any case | off |
 | 5 | `--offline` or [`OCX_OFFLINE`][env-ocx-offline] | off |
 | 6 | [`OCX_TELEMETRY`][env-ocx-telemetry] falsy | off |
-| 7 | `OCX_TELEMETRY` unrecognized, or not UTF-8 | off, one warning naming the variable and the accepted values `true`, `false` and `log` |
+| 7 | `OCX_TELEMETRY` unrecognized, or not UTF-8 | exit 78 naming the variable, no value echoed and no request sent |
 | 8 | The merged `[telemetry]` section is unusable | off. One warning names the origin and the key when the run asked for export or the `enabled` value cannot be read, else the run is silent |
 | 9 | The merged section is system-locked with `enabled = false` | off, `OCX_TELEMETRY=log` included |
 | 10 | `OCX_TELEMETRY=log` | armed as a preview: the payload prints on stderr, no destination is read, no socket opens and no installation id is written |
@@ -105,7 +105,7 @@ Each variable is declared in the [environment reference][environment-reference],
 
 | Variable | Role |
 |---|---|
-| [`OCX_TELEMETRY`][env-ocx-telemetry] | The switch. Arms on a truthy value, previews on `log`, disables on a falsy or unrecognized one |
+| [`OCX_TELEMETRY`][env-ocx-telemetry] | The switch. Arms on a truthy value, previews on `log`, disables on a falsy one, exits 78 on an unrecognized one |
 | [`OCX_TELEMETRY_HEADERS`][env-ocx-telemetry-headers] | `name=value` pairs for the OCX destination. A secret, inherited by child processes and never written to execution state |
 | [`OTEL_EXPORTER_OTLP_ENDPOINT`][env-otlp-endpoint], [`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`][env-otlp-logs-endpoint] | The destination when no `[telemetry].endpoint` is set |
 | [`OTEL_EXPORTER_OTLP_HEADERS`][env-otlp-headers], [`OTEL_EXPORTER_OTLP_LOGS_HEADERS`][env-otlp-logs-headers] | Headers for those destinations |
@@ -126,7 +126,7 @@ The resource probe, the installation id and the proxy host lookup run inside it.
 | `OTEL_SDK_DISABLED` | Off when truthy. An unrecognized value is ignored: silent on a run that does not export, one warning on a run that does |
 | `OTEL_LOGS_EXPORTER` | Off when `none`. Any other value is ignored with a debug line |
 | [`OCX_OFFLINE`][env-ocx-offline] and `--offline` | Off |
-| `OCX_TELEMETRY` | Off when falsy or unrecognized |
+| `OCX_TELEMETRY` | Off when falsy; an unrecognized value exits 78 |
 
 ### Unsupported {#variables-unsupported}
 

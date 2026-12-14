@@ -41,7 +41,8 @@ def _longs(node: dict[str, Any]) -> set[str]:
 
 
 _ROOT = _published_root()
-_ROOT_LONGS = _longs(_ROOT)
+# A global root option parses on either side of the command; only the root-only ones are position-checked.
+_ROOT_LONGS = {"--" + a["long"] for a in _ROOT["args"] if a.get("long") and not a.get("global")}
 _ROOT_TAKES_VALUE = {
     "--" + a["long"] for a in _ROOT["args"] if a.get("long") and a["value"]["type"] != "switch"
 }
@@ -115,15 +116,22 @@ def test_scan_reads_enough_invocations() -> None:
     assert seen >= INVOCATION_FLOOR, f"only {seen} ocx invocations parsed; the reader lost the tree"
 
 
-def test_a_root_option_after_the_command_is_flagged() -> None:
-    offenders: list[str] = []
-    seen = _sweep_text("Run `ocx env --format json` first.", "planted.md", False, offenders)
-    assert seen == 1
-    assert len(offenders) == 1 and "--format" in offenders[0], offenders
-
-
 def test_a_root_option_before_the_command_is_not_flagged() -> None:
     offenders: list[str] = []
     seen = _sweep_text("Run `ocx --format json env` first.", "planted.md", False, offenders)
     assert seen == 1, "the planted line must count as an invocation, or the green proves nothing"
     assert offenders == []
+
+
+def test_a_global_root_option_after_the_command_is_not_flagged() -> None:
+    offenders: list[str] = []
+    seen = _sweep_text("Run `ocx env --format json` first.", "planted.md", False, offenders)
+    assert seen == 1, "the planted line must count as an invocation, or the green proves nothing"
+    assert offenders == []
+
+
+def test_a_root_only_option_after_the_command_is_flagged() -> None:
+    offenders: list[str] = []
+    seen = _sweep_text("Run `ocx about --config c.toml` first.", "planted.md", False, offenders)
+    assert seen == 1
+    assert len(offenders) == 1 and "--config" in offenders[0], offenders

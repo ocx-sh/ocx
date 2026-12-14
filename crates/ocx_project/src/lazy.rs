@@ -48,8 +48,8 @@ impl FromStr for LazyMode {
 }
 
 impl LazyMode {
-    /// Reads the `OCX_LAZY_MODE` tier, case-insensitively; empty or
-    /// unrecognised (warned) is absent, so the ladder continues.
+    /// Reads the `OCX_LAZY_MODE` tier, case-insensitively; empty is absent, so the
+    /// ladder continues. An unrecognised value is refused at startup (exit 78).
     pub fn from_env() -> Option<Self> {
         crate::internal::enum_from_env(&ocx_env::OCX_LAZY_MODE)
     }
@@ -676,9 +676,8 @@ mod tests {
         );
     }
 
-    /// Garbage warns and falls back — it is never an error, and never a
-    /// short-circuit to the floor: the tier is simply absent, so the rest of
-    /// the ladder still applies.
+    /// A value outside the grammar reaching the reader directly is absent, never
+    /// a short-circuit to the floor; the CLI refuses it at startup (exit 78).
     #[test]
     fn lazy_mode_from_env_falls_back_on_an_unrecognized_value() {
         let env = ocx_env::overrides::lock();
@@ -686,7 +685,7 @@ mod tests {
         assert_eq!(
             LazyMode::from_env(),
             None,
-            "an unrecognized value must warn and fall back, never error"
+            "an unrecognized value read directly is absent, never an error"
         );
     }
 
@@ -734,7 +733,7 @@ mod tests {
         assert_eq!(
             LazyReport::from_env(),
             None,
-            "an unrecognized value must warn and fall back, never error"
+            "an unrecognized value read directly is absent, never an error"
         );
     }
 

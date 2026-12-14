@@ -182,8 +182,8 @@ impl ResolvedUpdatePolicy {
 
     /// Resolves each key as env ▸ `config` ▸ default; never fails.
     ///
-    /// An invalid value is skipped for the next source: a `config.toml` value with one warning,
-    /// an env value at debug. A no-update setting must never break a command on any host.
+    /// An invalid `config.toml` value is skipped for the next source with one warning; an invalid
+    /// env interval is refused up front by [`check_env`], and a policy env value is skipped at debug. A no-update setting must never break a command on any host.
     #[must_use]
     pub fn resolve(config: Option<&UpdateConfig>) -> Self {
         let file = config.cloned().unwrap_or_default();
@@ -251,6 +251,20 @@ fn env_policy(var: &'static ocx_env::EnvVar) -> Option<RefreshPolicy> {
         log::debug!("ignoring {}={value:?}: expected apply, notify or manual", var.name);
     }
     parsed
+}
+
+/// Refuses an `OCX_UPDATE_CHECK_INTERVAL` that is not a duration, naming the variable and never the value.
+///
+/// # Errors
+///
+/// [`ocx_env::InvalidEnv`] when the variable is set and `parse_interval` rejects it.
+pub fn check_env() -> Result<(), ocx_env::InvalidEnv> {
+    match ocx_env::OCX_UPDATE_CHECK_INTERVAL.get() {
+        Some(value) if parse_interval(value.trim()).is_err() => Err(ocx_env::InvalidEnv {
+            key: ocx_env::OCX_UPDATE_CHECK_INTERVAL.name.to_string(),
+        }),
+        _ => Ok(()),
+    }
 }
 
 fn env_interval() -> Option<Duration> {
@@ -375,11 +389,23 @@ mod tests {
     }
 
     #[test]
+    fn invalid_interval_env_is_refused() {
+        let guard = clean_env();
+        assert!(check_env().is_ok(), "unset");
+        for value in ["1d", "3600", " 6h "] {
+            guard.set(&ocx_env::OCX_UPDATE_CHECK_INTERVAL, value);
+            assert!(check_env().is_ok(), "{value:?}");
+        }
+        guard.set(&ocx_env::OCX_UPDATE_CHECK_INTERVAL, "someday");
+        let error = check_env().expect_err("someday is not a duration");
+        assert_eq!(error.key, "OCX_UPDATE_CHECK_INTERVAL");
+    }
+
+    #[test]
     fn invalid_env_values_fall_through_to_config() {
         let guard = clean_env();
         guard.set(&ocx_env::OCX_SELF_UPDATE, "someday");
         guard.set(&ocx_env::OCX_TOOLCHAIN_UPDATE, "someday");
-        guard.set(&ocx_env::OCX_UPDATE_CHECK_INTERVAL, "bogus");
         let config = file("[update]\nself = \"apply\"\ntoolchain = \"manual\"\ninterval = \"6h\"\n");
         assert_eq!(
             ResolvedUpdatePolicy::resolve(Some(&config)),
@@ -423,12 +449,7 @@ mod tests {
     #[test]
     fn env_interval_accepts_the_suffix_grammar() {
         let guard = clean_env();
-        for (value, expected) in [
-            ("1d", DAY),
-            ("3600", Duration::from_secs(3600)),
-            ("0", Duration::ZERO),
-            ("bogus", DAY),
-        ] {
+        for (value, expected) in [("1d", DAY), ("3600", Duration::from_secs(3600)), ("0", Duration::ZERO)] {
             guard.set(&ocx_env::OCX_UPDATE_CHECK_INTERVAL, value);
             assert_eq!(ResolvedUpdatePolicy::resolve(None).interval, expected, "{value}");
         }

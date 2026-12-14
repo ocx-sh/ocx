@@ -3,7 +3,7 @@
 
 use clap::Parser;
 use ocx_config::exec_state::{Inherited, RootFlags};
-use ocx_console::{ColorMode, ColorModeConfig, DataInterface, Printer};
+use ocx_console::{ColorMode, ColorModeConfig, DataInterface, FormatMode, Printer};
 
 use crate::{api, options};
 
@@ -18,6 +18,7 @@ pub struct ContextOptions {
     ///
     /// The file layers on top of the discovered system, user and `$OCX_HOME` files and of the
     /// managed tier; it does not replace them.
+    // Root-only: a global arg copies its short into every subcommand, and `-c` was `--cascade` (ARGS-EVO-05).
     #[arg(short, long, value_name = "FILE")]
     pub config: Option<std::path::PathBuf>,
 
@@ -43,6 +44,7 @@ pub struct ContextOptions {
     /// Before the subcommand `-g` means `--global`; after it, `-g` means `--group`. Nothing
     /// selects the global toolchain implicitly.
     // `-g` is `--group` after a subcommand (`options/group_selection.rs`); position disambiguates, do not unify.
+    // Root-only for the same reason: `-g` is `--group` on subcommands (ARGS-EVO-05).
     #[arg(short = 'g', long, conflicts_with = "project")]
     pub global: bool,
 
@@ -56,7 +58,7 @@ pub struct ContextOptions {
     /// Combined with `--offline` the result is "pinned-only mode": no source contact. Any
     /// tag-addressed resolution that cannot be satisfied locally errors instead of silently falling
     /// back. Equivalent env var: `OCX_REMOTE`.
-    #[arg(short = 'r', long)]
+    #[arg(short = 'r', long, global = true)]
     pub remote: bool,
 
     /// Disable all network access.
@@ -67,7 +69,7 @@ pub struct ContextOptions {
     /// environments.
     ///
     /// Equivalent env var: `OCX_OFFLINE`.
-    #[arg(long)]
+    #[arg(long, global = true)]
     pub offline: bool,
 
     /// Freeze tag resolution to the local index; never fetch an unknown tag.
@@ -80,7 +82,7 @@ pub struct ContextOptions {
     /// `--offline` and Cargo's `--frozen`, the network stays reachable for known content.
     ///
     /// Conflicts with `--remote`. Env var: `OCX_FROZEN`.
-    #[arg(long, conflicts_with = "remote")]
+    #[arg(long, global = true, conflicts_with = "remote")]
     pub frozen: bool,
 
     #[clap(flatten)]
@@ -91,7 +93,7 @@ pub struct ContextOptions {
     /// When set, the CLI's structured report (table or JSON) is not printed
     /// and no transfer progress is rendered on stderr.
     /// Equivalent env var: `OCX_QUIET`.
-    #[arg(short = 'q', long)]
+    #[arg(short = 'q', long, global = true)]
     pub quiet: bool,
 
     /// Maximum number of root packages to pull concurrently.
@@ -142,6 +144,7 @@ pub struct ContextOptions {
     ///
     /// Default `info`. Logs go to stderr, never stdout. At `info` and below a line reads `error: message` or `warning: message`;
     /// `debug` and `trace` add a timestamp and level. Can also be set via the `OCX_LOG_LEVEL` environment variable.
+    // Root-only for the same reason: `-l` was `--compression-level` (ARGS-EVO-05).
     #[arg(short, long, value_enum)]
     pub log_level: Option<crate::tracing_init::LogLevel>,
 
@@ -150,7 +153,7 @@ pub struct ContextOptions {
     ///
     /// Default `auto`: color only on a terminal. An explicit `--color` outranks `NO_COLOR`,
     /// `CLICOLOR` and `CLICOLOR_FORCE`.
-    #[arg(long, value_enum, value_name = "WHEN", default_value_t = Default::default())]
+    #[arg(long, global = true, value_enum, value_name = "WHEN", default_value_t = Default::default())]
     pub color: ColorMode,
 
     /// The three switches as typed, captured by [`Self::apply_env`] before it folds the environment in.
@@ -166,6 +169,9 @@ struct TypedSwitches {
     frozen: bool,
 }
 
+/// The one refusal text for `--frozen` with `--remote`, shared by the typed and the env-sourced guard.
+pub(crate) const FROZEN_REMOTE_REFUSAL: &str = "--frozen cannot be combined with --remote (OCX_FROZEN and OCX_REMOTE)";
+
 impl ContextOptions {
     /// Turns on each root switch whose environment variable is truthy; a flag on the command line
     /// already won. Kept out of the clap build so the grammar's defaults stay literal.
@@ -175,6 +181,7 @@ impl ContextOptions {
     /// [`ocx_env::InvalidEnv`] when a variable declared to refuse an unparsable value holds one.
     pub fn apply_env(&mut self) -> Result<(), ocx_env::InvalidEnv> {
         ocx_env::check_declared()?;
+        ocx_config::update::check_env()?;
         // An ambient `OCX_*` folded in below must never read back as a flag the user typed, so the
         // first capture stands: a second call would see the first call's fold.
         let typed = *self.typed.get_or_insert(TypedSwitches {
@@ -225,11 +232,28 @@ impl ContextOptions {
         }
     }
 
+    /// Refuses a typed `--frozen` together with a typed `--remote`. clap's `conflicts_with` holds within
+    /// one command level only, so `--frozen version --remote` passes it; the caller closes that gap.
+    ///
+    /// # Errors
+    ///
+    /// [`UsageError`](crate::error::UsageError) (exit `64`) when both were typed.
+    pub fn refuse_frozen_with_remote(&self) -> Result<(), crate::error::UsageError> {
+        let (frozen, remote) = self.typed.map_or((self.frozen, self.remote), |t| (t.frozen, t.remote));
+        if frozen && remote {
+            return Err(crate::error::UsageError::new(FROZEN_REMOTE_REFUSAL));
+        }
+        Ok(())
+    }
+
     /// Builds the reporting [`Api`](api::Api); the only construction, shared by
     /// [`crate::app::Context::try_init`] and Context-free commands (`ocx version`).
     // A second construction site would drop `--color` or drift the format default.
     pub fn build_api(&self, color_config: ColorModeConfig) -> api::Api {
-        let printer = Printer::new(color_config.stdout, color_config.stderr);
+        // JSON is machine output: only an explicit `--color always` colours it, never env or a terminal.
+        let stdout_color =
+            color_config.stdout && (self.format.mode() != FormatMode::Json || matches!(self.color, ColorMode::Always));
+        let printer = Printer::new(stdout_color, color_config.stderr);
         let data = DataInterface::new(printer);
         api::Api::new(self.format.mode(), data, self.quiet)
     }
@@ -255,6 +279,16 @@ mod tests {
     /// semantics are covered there.
     /// The root switches read their variables after parsing, and a flag on the command line
     /// still turns one on when the variable is off.
+    #[test]
+    fn apply_env_refuses_an_invalid_update_interval() {
+        let env = ocx_env::overrides::lock();
+        env.hermetic(std::env::temp_dir());
+        env.set(&ocx_env::OCX_UPDATE_CHECK_INTERVAL, "someday");
+        let mut options = ContextOptions::try_parse_from(["ocx"]).expect("args parse");
+        let error = options.apply_env().expect_err("someday is not a duration");
+        assert_eq!(error.key, "OCX_UPDATE_CHECK_INTERVAL");
+    }
+
     #[test]
     fn apply_env_turns_on_the_switches_whose_variables_are_set() {
         let env = ocx_env::overrides::lock();
@@ -364,7 +398,7 @@ mod tests {
         assert!(options.offline);
     }
 
-    /// A refusing variable's unparsable value is an error naming the key, not a silent off.
+    /// An unparsable closed-grammar value is an error naming the key, not a silent off.
     #[test]
     fn apply_env_refuses_an_unparsable_refusing_variable() {
         let env = ocx_env::overrides::lock();
@@ -374,12 +408,12 @@ mod tests {
         let error = options.apply_env().expect_err("OCX_FROZEN refuses an invalid value");
         assert_eq!(error.key, "OCX_FROZEN");
 
-        // A lenient variable still falls back to off.
+        // Every closed-grammar variable refuses now, not only the hardening switches.
         env.remove(&ocx_env::OCX_FROZEN);
         env.set(&ocx_env::OCX_REMOTE, "maybe");
         let mut options = ContextOptions::try_parse_from(["ocx"]).expect("args parse");
-        options.apply_env().expect("OCX_REMOTE falls back");
-        assert!(!options.remote);
+        let error = options.apply_env().expect_err("OCX_REMOTE refuses an invalid value");
+        assert_eq!(error.key, "OCX_REMOTE");
     }
 
     /// A typed flag is a root flag; the same value arriving through the environment is not.
@@ -442,5 +476,72 @@ mod tests {
         assert!(!is_json(&["ocx"]), "default is plain");
         assert!(is_json(&["ocx", "--json"]));
         assert!(is_json(&["ocx", "--format", "json"]));
+    }
+
+    fn cli(args: &[&str]) -> Result<crate::app::Cli, clap::Error> {
+        <crate::app::Cli as Parser>::try_parse_from(args)
+    }
+
+    /// The seven global flags mean the same after the subcommand as before it.
+    #[test]
+    fn seven_root_flags_parse_after_the_subcommand() {
+        assert!(cli(&["ocx", "version", "--offline"]).expect("offline").context.offline);
+        assert!(cli(&["ocx", "version", "--remote"]).expect("remote").context.remote);
+        assert!(cli(&["ocx", "version", "--frozen"]).expect("frozen").context.frozen);
+        assert!(cli(&["ocx", "version", "--quiet"]).expect("quiet").context.quiet);
+        assert!(cli(&["ocx", "version", "-q"]).expect("-q").context.quiet);
+        let json = cli(&["ocx", "version", "--json"]).expect("json");
+        assert_eq!(json.context.format.mode(), options::FormatMode::Json);
+        let format = cli(&["ocx", "version", "--format", "json"]).expect("format");
+        assert_eq!(format.context.format.mode(), options::FormatMode::Json);
+        let color = cli(&["ocx", "version", "--color", "always"]).expect("color");
+        assert!(matches!(color.context.color, ColorMode::Always));
+    }
+
+    /// A global arg copies its short into subcommands, so these stay root-only (ARGS-EVO-05).
+    #[test]
+    fn root_only_flags_stay_root_only() {
+        assert!(cli(&["ocx", "about", "--config", "c.toml"]).is_err());
+        assert!(cli(&["ocx", "about", "-l", "debug"]).is_err());
+        assert!(cli(&["ocx", "about", "-g"]).is_err());
+        assert!(cli(&["ocx", "package", "push", "-c", "x"]).is_err());
+    }
+
+    /// A global `--json` and `--format` typed on either side of the subcommand both survive parsing,
+    /// so the caller's word on which came last decides (clap reconciles one command level only).
+    #[test]
+    fn last_wins_across_positions() {
+        let mut a = cli(&["ocx", "--json", "about", "--format", "plain"])
+            .expect("parses")
+            .context;
+        a.format.note_format_last();
+        assert_eq!(a.format.mode(), options::FormatMode::Plain);
+        let mut b = cli(&["ocx", "--format", "plain", "about", "--json"])
+            .expect("parses")
+            .context;
+        b.format.note_json_last();
+        assert_eq!(b.format.mode(), options::FormatMode::Json);
+    }
+
+    /// clap does not reconcile `--frozen` before the subcommand with `--remote` after it.
+    #[test]
+    fn typed_frozen_with_typed_remote_is_a_usage_error_across_positions() {
+        let context = cli(&["ocx", "--frozen", "version", "--remote"])
+            .expect("clap parses both")
+            .context;
+        assert!(context.refuse_frozen_with_remote().is_err());
+        let one = cli(&["ocx", "version", "--remote"]).expect("parses").context;
+        assert!(one.refuse_frozen_with_remote().is_ok());
+    }
+
+    /// An ambient `OCX_REMOTE` is not a typed `--remote`.
+    #[test]
+    fn ambient_remote_with_typed_frozen_is_not_refused_here() {
+        let env = ocx_env::overrides::lock();
+        env.hermetic(std::env::temp_dir());
+        env.set(&ocx_env::OCX_REMOTE, "1");
+        let mut context = cli(&["ocx", "--frozen", "version"]).expect("parses").context;
+        context.apply_env().expect("env parses");
+        assert!(context.refuse_frozen_with_remote().is_ok());
     }
 }

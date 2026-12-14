@@ -90,3 +90,21 @@ def test_no_color_overrides_clicolor_force(ocx):
     assert not ANSI_ESCAPE.search(result.stdout), (
         f"Expected no ANSI escapes: NO_COLOR should override CLICOLOR_FORCE, got: {result.stdout!r}"
     )
+
+
+def test_clicolor_force_does_not_colour_json(ocx):
+    """A JSON report holds no ANSI byte under ``CLICOLOR_FORCE`` without ``--color always``."""
+    ocx.env["CLICOLOR_FORCE"] = "1"
+    result = ocx.run("--format", "json", "about", format=None)
+    assert not ANSI_ESCAPE.search(result.stdout), f"ANSI in JSON: {result.stdout!r}"
+
+
+def test_color_always_keeps_ansi_in_json(ocx):
+    """``--color always`` is the one way to get colour in JSON."""
+    result = ocx.run("--color", "always", "--format", "json", "about", format=None)
+    assert ANSI_ESCAPE.search(result.stdout), f"Expected ANSI in JSON, got: {result.stdout!r}"
+
+
+def test_color_never_json_has_no_ansi(ocx):
+    result = ocx.run("--color", "never", "--format", "json", "about", format=None)
+    assert not ANSI_ESCAPE.search(result.stdout), f"ANSI in JSON: {result.stdout!r}"

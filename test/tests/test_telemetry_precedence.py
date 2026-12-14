@@ -51,9 +51,9 @@ def _config_armed(ocx: OcxRunner, collector: OtlpCollector) -> dict[str, str]:
 
 
 def _install(
-    ocx: OcxRunner, pkg: PackageInfo, env: dict[str, str], *flags: str
+    ocx: OcxRunner, pkg: PackageInfo, env: dict[str, str], *flags: str, check: bool = True
 ) -> subprocess.CompletedProcess[str]:
-    return ocx.run(*flags, "package", "install", pkg.short, env_overrides=env)
+    return ocx.run(*flags, "package", "install", pkg.short, env_overrides=env, check=check)
 
 
 def _warnings(result: subprocess.CompletedProcess[str]) -> list[str]:
@@ -366,15 +366,13 @@ def test_log_under_an_unrecognised_do_not_track_keeps_its_one_warning(
 def test_log_is_not_trimmed(
     ocx: OcxRunner, published_package: PackageInfo, otlp_collector: OtlpCollector
 ) -> None:
-    """` log ` is not a spelling of `log`: off, with the one invalid-switch warning and nothing printed."""
-    result = _install(ocx, published_package, _log_env(otlp_collector, OCX_TELEMETRY=" log "))
+    """` log ` is not a spelling of `log`: exit 78 naming the variable, nothing printed, no request sent."""
+    result = _install(ocx, published_package, _log_env(otlp_collector, OCX_TELEMETRY=" log "), check=False)
 
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 78, result.stderr
+    assert "OCX_TELEMETRY" in result.stderr
     assert COMMAND_EVENT not in result.stderr
     assert otlp_collector.requests == []
-    assert _warnings(result) == [
-        "warning: telemetry is off: OCX_TELEMETRY is not a recognised value; set it to true, false or log, or unset it"
-    ], result.stderr
 
 
 @pytest.mark.parametrize("value", ["0", "maybe"])
@@ -384,24 +382,23 @@ def test_switch_off_or_invalid_beats_config_arming(
     otlp_collector: OtlpCollector,
     value: str,
 ) -> None:
-    """`OCX_TELEMETRY=0` and an unrecognized value both silence `[telemetry] enabled = true`.
+    """`OCX_TELEMETRY=0` silences `[telemetry] enabled = true`; an unrecognized value exits 78.
 
     The control is `test_arming_sends_one_request_and_writes_the_id[config]`, on a home of its own.
     """
     _config_armed(ocx, otlp_collector)
 
-    result = _install(ocx, published_package, {"OCX_TELEMETRY": value})
+    result = _install(ocx, published_package, {"OCX_TELEMETRY": value}, check=False)
 
-    assert result.returncode == 0
     assert len(otlp_collector.requests) == 0
     assert not _telemetry_state(ocx).exists()
-    warnings = _warnings(result)
     if value == "maybe":
-        assert len(warnings) == 1, result.stderr
-        assert "OCX_TELEMETRY" in warnings[0]
+        assert result.returncode == 78, result.stderr
+        assert "OCX_TELEMETRY" in result.stderr
         assert "maybe" not in result.stderr
     else:
-        assert warnings == []
+        assert result.returncode == 0
+        assert _warnings(result) == []
 
 
 # --- destination precedence ------------------------------------------
