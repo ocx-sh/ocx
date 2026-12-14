@@ -30,6 +30,17 @@ def test_an_invalid_closed_grammar_value_exits_78(ocx: OcxRunner, key: str, valu
     assert value not in result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("key", ["OCX_LOG_LEVEL", "OCX_LOG_CONSOLE", "RUST_LOG"])
+@pytest.mark.parametrize("argv", [("config", "why"), ("version",)], ids=["logging", "static_bypass"])
+def test_an_invalid_log_filter_exits_78(ocx: OcxRunner, key: str, argv: tuple[str, ...]) -> None:
+    value = "[[bad"
+    result = ocx.run(*argv, check=False, env_overrides={key: value})
+
+    assert result.returncode == 78, result.stderr
+    assert key in result.stderr, result.stderr
+    assert value not in result.stdout + result.stderr
+
+
 @pytest.mark.parametrize(("key", "value"), INVALID, ids=[k for k, _ in INVALID])
 def test_help_survives_an_invalid_value(ocx: OcxRunner, key: str, value: str) -> None:
     result = ocx.run("--help", check=False, env_overrides={key: value})

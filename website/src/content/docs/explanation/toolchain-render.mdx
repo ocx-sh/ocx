@@ -20,7 +20,7 @@ The repair of a stale or absent link is not the pull's alone. Every composing em
 
 A render failure never fails the pull. The command's product is a warmed object store, and that work is finished before the render starts. A read-only checkout, a foreign-owned `.ocx/`, a lock timeout, or a metadata closure an offline invocation cannot walk all leave the warming intact. Whatever the render could not do is a warning on stderr, and `ocx pull` still exits 0. Script against the warmed store, not against the tree.
 
-The render marker that records this run's entry set is written last, after the final entry and the final prune. It lives under `$OCX_HOME/state/`, per project at `state/projects/<key>/render_stamp.v2.json` or directly at `state/render_stamp.v2.json` for the global toolchain. It sits outside the tree so it survives a `toolchain_dir` relocation and a checkout wipe of `<home>/toolchain/` alike.
+The render marker that records this run's entry set is written last, after the final entry and the final prune. It lives under `$OCX_HOME/state/`, per project at `state/projects/<key>/render_marker.json` or directly at `state/render_marker.json` for the global toolchain. It sits outside the tree so it survives a `toolchain_dir` relocation and a checkout wipe of `<home>/toolchain/` alike.
 
 ### When an entry is skipped \{#pull-render-skipped\}
 

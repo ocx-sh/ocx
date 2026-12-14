@@ -758,15 +758,34 @@ mod tests {
         );
     }
 
-    /// Context init refuses an invalid hardening switch before any command work.
+    /// Context init refuses an invalid strict value before any command work.
     ///
     /// Red state: drop the `check_declared` call from `ContextOptions::apply_env`.
     #[tokio::test]
     async fn seam_an_invalid_strict_value_exits_78_naming_the_key_and_never_the_value() {
         let root = tempfile::tempdir().expect("tempdir");
-        let strict: Vec<&str> = ocx_env::all()
+        // Rows refused only when the variable is read, so `status` never reaches them.
+        const READ_TIME: &[&str] = &[
+            // `MirrorConfigError`, when the mirror table is read.
+            "OCX_MIRRORS",
+            // `PatchConfigError`; swallowed when a config tier decides the patch setup.
+            "OCX_PATCHES",
+            // A name pattern with no concrete key; `AuthError::InvalidType` when a registry credential is read.
+            "OCX_AUTH_{REGISTRY}_TYPE",
+        ];
+        let error_rows: Vec<&str> = ocx_env::all()
             .filter(|var| var.on_invalid == ocx_env::OnInvalid::Error)
             .map(|var| var.name)
+            .collect();
+        for name in READ_TIME {
+            assert!(
+                error_rows.contains(name),
+                "stale exemption {name}: no longer an error row"
+            );
+        }
+        let strict: Vec<&str> = error_rows
+            .into_iter()
+            .filter(|name| !READ_TIME.contains(name))
             .collect();
         assert!(
             strict.contains(&"OCX_OFFLINE"),
@@ -774,7 +793,13 @@ mod tests {
         );
         for key in strict {
             let mut env = environment(&[("OCX_HOME", &root.path().join("ocx-home"))], root.path());
-            env.vars.insert(key.into(), "s3cr3t-value".into());
+            // The log rows are free text; `check_env` refuses an unparsable filter.
+            let value = if key.starts_with("OCX_LOG_") || key == "RUST_LOG" {
+                "[[s3cr3t-value"
+            } else {
+                "s3cr3t-value"
+            };
+            env.vars.insert(key.into(), value.into());
             let outcome = drive(&["status"], &env).await;
 
             assert_eq!(outcome.code, ExitCode::from(78), "{key}: stderr: {}", outcome.err);

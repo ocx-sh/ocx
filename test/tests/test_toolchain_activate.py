@@ -1578,8 +1578,8 @@ def test_two_ocx_versions_alternate_on_one_home_and_every_launcher_starts(
     )
     stamp = read_render_stamp(ocx, home)
     assert stamp is not None
-    assert stamp["shell_dir"] == published, (
-        f"S-102 — the new stamp still names the first directory; {stamp['shell_dir']!r} vs {published!r}"
+    assert stamp["render_dir_name"] == published, (
+        f"S-102 — the new stamp still names the first directory; {stamp['render_dir_name']!r} vs {published!r}"
     )
     assert active_shell(home) == published, (
         f"S-102 — the new render re-switches to the stamped directory; `active` names {active_shell(home)!r}"

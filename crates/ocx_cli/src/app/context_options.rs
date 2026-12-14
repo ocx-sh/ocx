@@ -182,6 +182,10 @@ impl ContextOptions {
     pub fn apply_env(&mut self) -> Result<(), ocx_env::InvalidEnv> {
         ocx_env::check_declared()?;
         ocx_config::update::check_env()?;
+        // An explicit `--log-level` outranks the environment filter, so a bad one is then never read.
+        crate::tracing_init::LogSettings::default()
+            .with_console_level(self.log_level)
+            .check_env()?;
         // An ambient `OCX_*` folded in below must never read back as a flag the user typed, so the
         // first capture stands: a second call would see the first call's fold.
         let typed = *self.typed.get_or_insert(TypedSwitches {

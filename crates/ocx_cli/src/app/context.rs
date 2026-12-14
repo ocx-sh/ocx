@@ -250,15 +250,13 @@ impl Context {
             crate::tracing_init::LogSettings::default()
                 .with_console_level(options.log_level)
                 .with_stderr_color(color_config.stderr)
-                .init_with_progress(&progress)
-                .map_err(|e| anyhow::anyhow!("{e}"))?;
+                .init_with_progress(&progress)?;
         }
 
         log::debug!("Creating context with options: {:?}", options);
 
         // Before any other read, so a refused spelling fails here and not as some later symptom.
         let mut env_notices = retired_env_notices()?;
-        check_hardening_env()?;
         env_notices.extend(invalid_boolean_env_notices());
 
         // Decoded once for the whole process: the env slot below and every later accessor read it.
@@ -1875,17 +1873,6 @@ fn retired_env_notices() -> Result<Vec<String>, crate::error::RetiredEnvError> {
     }
 }
 
-/// Refuses an invalid value in a hardening switch, which must never fall open on a typo.
-///
-/// # Errors
-///
-/// [`ocx_env::InvalidEnv`] (exit `78`) naming the first such key.
-fn check_hardening_env() -> Result<(), ocx_env::InvalidEnv> {
-    ocx_env::all()
-        .filter(|var| var.on_invalid == ocx_env::OnInvalid::Error && var.value == ocx_env::EnvValue::Bool)
-        .try_for_each(|var| var.bool_or(false).map(drop))
-}
-
 /// One warning per non-hardening boolean set to a value that is not a boolean, which reads as its
 /// default. Names the key only: the value may be a secret pasted into the wrong variable.
 fn invalid_boolean_env_notices() -> Vec<String> {
@@ -2324,15 +2311,53 @@ mod tests {
         sources.iter().map(|source| source.namespace().to_string()).collect()
     }
 
+    /// A builder that reads `OCX_ALLOW_YANKED` must wait for a test that holds the environment lock with an invalid value.
+    #[test]
+    fn building_index_sources_waits_for_the_environment_lock() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let (locked_tx, locked_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let setter = std::thread::spawn(move || {
+            let env = ocx_env::overrides::lock();
+            env.set(&ocx_env::OCX_ALLOW_YANKED, "SECRET");
+            locked_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        });
+        locked_rx.recv().unwrap();
+
+        let (builder_tx, builder_rx) = mpsc::channel();
+        let builder = std::thread::spawn(move || {
+            let config = config_with_registries(&[("corp.example", Some("https://index.corp.example"))]);
+            let built = build_test_sources(true, &config, &std::collections::BTreeMap::new());
+            builder_tx.send(built.is_ok()).unwrap();
+        });
+
+        assert_eq!(
+            builder_rx.recv_timeout(Duration::from_millis(200)),
+            Err(mpsc::RecvTimeoutError::Timeout),
+            "the builder answered while another test held the lock with an invalid value"
+        );
+        release_tx.send(()).unwrap();
+        setter.join().unwrap();
+        assert!(
+            builder_rx.recv().unwrap(),
+            "after the release the variable is unset and the build succeeds"
+        );
+        builder.join().unwrap();
+    }
+
     /// Calls [`Context::build_index_sources`] with the physical-client inputs the
     /// wiring tests don't vary (an empty registry mirror map, no plain-HTTP hosts,
     /// disabled progress). `online` and the two config maps are what these tests
-    /// exercise.
+    /// exercise. Takes the environment lock: no caller may hold it.
     fn build_test_sources(
         online: bool,
         config: &ocx_config::Config,
         mirrors_index: &std::collections::BTreeMap<String, ocx_oci::client::mirror_map::ParsedMirror>,
     ) -> anyhow::Result<Vec<ocx_index::OcxIndex>> {
+        let _env = ocx_env::overrides::lock();
         Context::build_index_sources(
             online,
             config,
@@ -2431,6 +2456,7 @@ mod tests {
     }
 
     /// Builds the one index source for a served, signed catalog through the production wiring and reads its catalog.
+    /// Takes the environment lock around the synchronous wiring only: no caller may hold it.
     async fn fetch_wired_catalog(
         publisher_pem: &str,
         state: &Path,
@@ -2460,6 +2486,8 @@ mod tests {
         };
         let instances = ocx_trust::SigstoreInstances::default();
         let state = StateStore::new(state);
+        // The wiring reads process environment variables; the guard must end before the fetch awaits.
+        let env = ocx_env::overrides::lock();
         let index_check =
             IndexCheckPosture::new(false, Some(instances.clone()), state.clone()).expect("default rekor url is valid");
         let sources = Context::build_index_sources(
@@ -2487,6 +2515,7 @@ mod tests {
             false,
         )
         .expect("auto-verify builds from the same instances");
+        drop(env);
         (source.fetch_catalog_strict().await, auto_verify)
     }
 
@@ -2525,7 +2554,9 @@ mod tests {
         IndexCheckPosture::new(skip, None, StateStore::new("/ocx/state")).expect("default rekor url is valid")
     }
 
+    /// Takes the environment lock: no caller may hold it.
     fn check_mode_of(config: &ocx_config::Config, skip: bool) -> Option<ocx_config::IndexSignatureMode> {
+        let _env = ocx_env::overrides::lock();
         let built = Context::build_index_sources(
             true,
             config,
@@ -2568,6 +2599,7 @@ mod tests {
     /// `OCX_NO_VERIFY` is held by the posture and resolved per command; it no longer keeps a check off the source.
     #[test]
     fn the_env_opt_out_still_builds_the_check_and_each_command_resolves_it() {
+        let _env = ocx_env::overrides::lock();
         let config = ocx_sh_with("");
         let posture = test_index_check(true);
         let built = Context::build_index_sources(
@@ -2610,6 +2642,7 @@ mod tests {
     /// Enforce and warn sources both keep their verifier when the command's check is on, and lose it when off.
     #[test]
     fn resolved_keeps_the_verifier_of_an_enforce_or_warn_source_only_when_the_check_is_on() {
+        let _env = ocx_env::overrides::lock();
         let enforce = ocx_config::IndexSignatureMode::Enforce;
         let warn = ocx_config::IndexSignatureMode::Warn;
         for (config, mode) in [(enforce_ocx_sh(), enforce), (ocx_sh_with(""), warn)] {
@@ -2643,10 +2676,12 @@ mod tests {
         }
     }
 
+    /// Takes the environment lock: no caller may hold it.
     fn build_online_with_local_mirror(
         config: &ocx_config::Config,
         online: bool,
     ) -> anyhow::Result<Vec<ocx_index::OcxIndex>> {
+        let _env = ocx_env::overrides::lock();
         Context::build_index_sources(
             online,
             config,
@@ -2693,6 +2728,7 @@ mod tests {
 
     #[test]
     fn enforce_without_any_signer_list_fails_the_build() {
+        let _env = ocx_env::overrides::lock();
         let config = {
             let entry: ocx_config::RegistryConfig =
                 toml::from_str("index = \"https://idx.corp.example\"\nindex_signature = \"enforce\"\n").unwrap();
@@ -2851,6 +2887,7 @@ mod tests {
     /// 0 and this reds.
     #[test]
     fn build_index_sources_threads_the_merged_extra_roots_into_the_physical_client() {
+        let _env = ocx_env::overrides::lock();
         let roots = ExtraRoots::from_pem(EXTRA_CA_PEM.as_bytes()).expect("the fixture root parses");
         let config = config_with_registries(&[("corp.example", Some("https://index.corp.example"))]);
 
@@ -3088,13 +3125,14 @@ mod tests {
     /// Builds sources with a mirror map that is present in the MERGED views
     /// (what the OCI client and index-role resolver see) but attributed to a
     /// caller-chosen local view — the seam the locally-authored-only guard
-    /// turns on.
+    /// turns on. Takes the environment lock: no caller may hold it.
     fn build_with_views(
         config: &ocx_config::Config,
         local_mirrors: Option<&std::collections::HashMap<String, ocx_config::mirror::MirrorConfig>>,
         merged_registry_mirror: Option<(&str, &str)>,
         merged_index_mirror: Option<(&str, &str)>,
     ) -> Vec<ocx_index::OcxIndex> {
+        let _env = ocx_env::overrides::lock();
         let registry_mirrors = merged_registry_mirror.map_or_else(ocx_oci::MirrorMap::default, |(host, url)| {
             ocx_oci::MirrorMap::new([(host.to_string(), ocx_config::mirror::parse_url(url).unwrap())])
         });
@@ -4203,34 +4241,6 @@ mod tests {
         );
     }
 
-    /// Every `on_invalid = Error` switch, not a hand list: a new hardening switch is covered on declaration.
-    #[test]
-    fn an_invalid_hardening_value_exits_78_naming_the_key_and_never_the_value() {
-        let hardening: Vec<_> = ocx_env::all()
-            .filter(|var| var.on_invalid == ocx_env::OnInvalid::Error && matches!(var.value, ocx_env::EnvValue::Bool))
-            .collect();
-        assert!(
-            hardening.len() >= 4,
-            "the four hardening switches at minimum: {hardening:?}"
-        );
-        for var in hardening {
-            let env = ocx_env::overrides::lock();
-            env.set(var, SECRET);
-            let error = check_hardening_env().expect_err(var.name);
-            assert_eq!(
-                crate::exit::classify_error(&error),
-                ExitCode::ConfigError,
-                "{}",
-                var.name
-            );
-            let message = error.to_string();
-            assert!(message.contains(var.name), "names the key: {message}");
-            assert!(!message.contains(SECRET), "never the value: {message}");
-
-            env.set(var, "1");
-            assert_eq!(check_hardening_env(), Ok(()), "{} accepts a boolean", var.name);
-        }
-    }
     // ── the managed required gate ──
 
     fn required_tier() -> Option<ocx_config::managed::ResolvedManagedConfig> {

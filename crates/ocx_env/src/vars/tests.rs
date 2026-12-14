@@ -268,11 +268,18 @@ fn the_hardening_switches_still_refuse_invalid_values() {
     }
 }
 
-/// Every public closed-grammar row refuses; a foreign row never does. The rows with a validator
-/// outside `ocx_env` stay `Default` here.
+/// Every public closed-grammar row refuses; a foreign row never does. The labelled rows below are
+/// refused by a reader outside `ocx_env` or by `check_env`.
 #[test]
 fn every_public_closed_grammar_row_refuses_invalid() {
-    const STAYS_DEFAULT: &[&str] = &["OCX_LOG_LEVEL", "OCX_LOG_CONSOLE", "OCX_MIRRORS", "OCX_PATCHES"];
+    const LABELLED_ERROR: &[&str] = &[
+        "OCX_LOG_LEVEL",
+        "OCX_LOG_CONSOLE",
+        "RUST_LOG",
+        "OCX_MIRRORS",
+        "OCX_PATCHES",
+        "OCX_AUTH_{REGISTRY}_TYPE",
+    ];
     for var in live() {
         let closed = matches!(
             var.value,
@@ -282,13 +289,15 @@ fn every_public_closed_grammar_row_refuses_invalid() {
             Visibility::Public if closed && !var.is_pattern() => {
                 assert_eq!(var.on_invalid, OnInvalid::Error, "{} refuses", var.name);
             }
-            Visibility::Foreign => assert_eq!(var.on_invalid, OnInvalid::Default, "{} stays lenient", var.name),
+            Visibility::Foreign if !LABELLED_ERROR.contains(&var.name) => {
+                assert_eq!(var.on_invalid, OnInvalid::Default, "{} stays lenient", var.name)
+            }
             _ => {}
         }
     }
-    for name in STAYS_DEFAULT {
+    for name in LABELLED_ERROR {
         let var = live().into_iter().find(|var| var.name == *name).expect(name);
-        assert_eq!(var.on_invalid, OnInvalid::Default, "{name}");
+        assert_eq!(var.on_invalid, OnInvalid::Error, "{name}");
     }
 }
 

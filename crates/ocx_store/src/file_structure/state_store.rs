@@ -18,8 +18,8 @@ const RENDER_STAMP_FILE: &str = "render_stamp.json";
 /// Any other `v` reads as absent, never an error, or a prompt fails over pure derived state.
 const RENDER_STAMP_VERSION: u8 = 1;
 
-/// A second file beside the v1 stamp, so an older ocx never reads a stamp it does not understand.
-const RENDER_STAMP_V2_FILE: &str = "render_stamp.v2.json";
+/// A second file beside the v1 stamp, under a name an older ocx never opens, so it never reads a marker it does not understand.
+const RENDER_STAMP_V2_FILE: &str = "render_marker.json";
 
 const RENDER_STAMP_V2_VERSION: u8 = 2;
 
@@ -170,24 +170,28 @@ impl RenderStamp {
     }
 }
 
-/// What a render left on disk under the unified launcher model; `render_stamp.v2.json`, written last.
+/// What a render left on disk under the unified launcher model; `render_marker.json`, written last.
 ///
-/// `shell_dir` and `previous_shell_dir` are the two render directories `ocx clean` keeps. No field is `Option`-shaped,
+/// `render_dir_name` and `previous_render_dir_name` (the wire keys of `shell_dir` and `previous_shell_dir`) are the two render directories `ocx clean` keeps. No field is `Option`-shaped,
 /// for the reason [`RenderStamp`] gives.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RenderStampV2 {
     // Private so [`Self::new`] is the only writer of the wire version.
+    #[serde(rename = "schema_version")]
     v: u8,
 
+    #[serde(rename = "toolchain_tree")]
     pub home: PathBuf,
 
     pub scope: RenderStampScope,
 
     /// Name of the directory under `shells/` that `active` named at the commit point, e.g. `default-8d41c2e07a95b3f6`.
+    #[serde(rename = "render_dir_name")]
     pub shell_dir: String,
 
     /// The name `active` named before; `default` when an older ocx rendered last, empty on a first render.
+    #[serde(rename = "previous_render_dir_name")]
     pub previous_shell_dir: String,
 
     /// `render_fingerprint` of the desired state, 64 hex.
@@ -1442,16 +1446,67 @@ mod tests {
 
         assert_eq!(
             store.render_stamp_v2_file(SAMPLE_PROJECT_KEY),
-            PathBuf::from("/ocx/state/projects/0123456789abcdef/render_stamp.v2.json")
+            PathBuf::from("/ocx/state/projects/0123456789abcdef/render_marker.json")
         );
         assert_eq!(
             store.global_render_stamp_v2_file(),
-            PathBuf::from("/ocx/state/render_stamp.v2.json")
+            PathBuf::from("/ocx/state/render_marker.json")
         );
         assert_ne!(
             store.render_stamp_v2_file(SAMPLE_PROJECT_KEY),
             store.render_stamp_file(SAMPLE_PROJECT_KEY)
         );
+    }
+
+    #[test]
+    fn a_v2_stamp_serialises_exactly_the_ruled_key_set() {
+        let value = serde_json::to_value(sample_render_stamp_v2()).unwrap();
+        let keys: BTreeSet<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
+        let ruled: BTreeSet<&str> = [
+            "schema_version",
+            "toolchain_tree",
+            "scope",
+            "render_dir_name",
+            "previous_render_dir_name",
+            "fingerprint",
+            "generation",
+            "names",
+            "bin_fingerprint",
+            "link_fingerprint",
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(keys, ruled);
+        assert_eq!(value["schema_version"], serde_json::json!(2));
+    }
+
+    #[test]
+    fn a_marker_written_with_the_old_keys_at_the_new_path_reads_as_absent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = StateStore::new(tmp.path().join("state"));
+        let path = store.global_render_stamp_v2_file();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+
+        let new_keys = serde_json::to_value(sample_render_stamp_v2()).unwrap();
+        std::fs::write(&path, serde_json::to_vec(&new_keys).unwrap()).unwrap();
+        assert!(
+            store.render_stamp_v2(RenderStampTarget::Global).is_some(),
+            "the new key set must read back, or the refusal below proves nothing"
+        );
+
+        let mut old_keys = new_keys;
+        let map = old_keys.as_object_mut().unwrap();
+        for (new, old) in [
+            ("schema_version", "v"),
+            ("toolchain_tree", "home"),
+            ("render_dir_name", "shell_dir"),
+            ("previous_render_dir_name", "previous_shell_dir"),
+        ] {
+            let value = map.remove(new).unwrap();
+            map.insert(old.to_string(), value);
+        }
+        std::fs::write(&path, serde_json::to_vec(&old_keys).unwrap()).unwrap();
+        assert_eq!(store.render_stamp_v2(RenderStampTarget::Global), None);
     }
 
     #[test]
@@ -1494,7 +1549,7 @@ mod tests {
         value
             .as_object_mut()
             .unwrap()
-            .insert("v".to_string(), serde_json::json!(3));
+            .insert("schema_version".to_string(), serde_json::json!(3));
         std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
         assert_eq!(store.render_stamp_v2(RenderStampTarget::Global), None);
     }

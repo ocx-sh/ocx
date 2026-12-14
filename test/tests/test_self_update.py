@@ -949,7 +949,7 @@ def test_self_update_renders_the_global_toolchain_into_a_new_directory(
         f"V-L42 -- `active` names the new directory; it names {active_shell(home)!r}"
     )
     stamp = read_render_stamp(ocx, home)
-    assert stamp is not None and stamp["shell_dir"] == shells[0], (
+    assert stamp is not None and stamp["render_dir_name"] == shells[0], (
         f"C-136 -- the v2 stamp names the new directory; {stamp}"
     )
     assert (home / "shells" / "default").is_dir(), "C-132 -- the older directory stays"

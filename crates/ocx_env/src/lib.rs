@@ -65,7 +65,8 @@ pub enum EnvValue {
 pub enum OnInvalid {
     /// Falls back to the reader's default.
     Default,
-    /// Refuses with [`InvalidEnv`] naming the key: every variable with a closed grammar never falls open on a typo.
+    /// Refuses with [`InvalidEnv`] naming the key, never falls open on a typo: at startup for a simple
+    /// value, otherwise when the variable is read.
     Error,
 }
 

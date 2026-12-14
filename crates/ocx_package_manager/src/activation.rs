@@ -4268,10 +4268,11 @@ mod bin_mode_entry_tests {
         let file = arena.file_structure.state.render_stamp_v2_file(&arena.project.key);
         let text = std::fs::read_to_string(&file).expect("read the v2 stamp");
         assert!(
-            text.contains("\"v\": 2"),
+            text.contains("\"schema_version\": 2"),
             "the fixture must carry the version it rewrites"
         );
-        std::fs::write(&file, text.replace("\"v\": 2", "\"v\": 9")).expect("rewrite the version");
+        std::fs::write(&file, text.replace("\"schema_version\": 2", "\"schema_version\": 9"))
+            .expect("rewrite the version");
 
         assert_eq!(arena.prompt().await, None);
     }

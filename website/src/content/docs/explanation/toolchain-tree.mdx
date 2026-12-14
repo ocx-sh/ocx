@@ -82,8 +82,8 @@ A rendered tree is only usable if it matches the lock it was rendered from. Walk
 
 | Toolchain | Marker |
 |---|---|
-| Global | `$OCX_HOME/state/render_stamp.v2.json` |
-| Project | `$OCX_HOME/state/projects/<key>/render_stamp.v2.json` |
+| Global | `$OCX_HOME/state/render_marker.json` |
+| Project | `$OCX_HOME/state/projects/<key>/render_marker.json` |
 
 The global marker sits directly under `state/`, not beside the project ones. The directory `state/projects/<key>/` is swept as a unit, and a global marker filed there would be deleted on every [`ocx clean`][cmd-clean]. An absent, unreadable, or unrecognized marker reads as *absent*, never as an error. The answer to an absent marker is "re-render", which is always safe.
 
