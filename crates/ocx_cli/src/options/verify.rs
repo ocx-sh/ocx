@@ -1,23 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-/// Whether `ocx login` verifies credentials against the registry before
-/// storing them: `--verify` / `--no-verify`, POSIX last-wins, on by default.
+/// Whether `ocx login` probes the registry with the credentials before
+/// storing them: `--probe` / `--no-probe`, POSIX last-wins, on by default.
+/// The hidden `--verify` / `--no-verify` are the deprecated spellings
+/// (`command::deprecated`); their ids keep the hyphen the
+/// warning table derives.
 #[derive(clap::Args, Clone, Debug, Default)]
-pub struct Verify {
-    /// Verify the operation against the registry before committing it (default).
-    #[clap(long = "verify", overrides_with = "no_verify")]
+pub struct Probe {
+    /// Probe the registry with the credentials before storing them (default).
+    #[clap(long = "probe", overrides_with_all = ["no_probe", "deprecated_verify", "deprecated_no-verify"])]
+    probe: bool,
+
+    /// Store the credentials without probing the registry.
+    #[clap(long = "no-probe", overrides_with_all = ["probe", "deprecated_verify", "deprecated_no-verify"])]
+    no_probe: bool,
+
+    #[clap(id = "deprecated_verify", long = "verify", hide = true, overrides_with_all = ["probe", "no_probe", "deprecated_no-verify"])]
     verify: bool,
 
-    /// Skip verification.
-    #[clap(long = "no-verify", overrides_with = "verify")]
+    #[clap(id = "deprecated_no-verify", long = "no-verify", hide = true, overrides_with_all = ["probe", "no_probe", "deprecated_verify"])]
     no_verify: bool,
 }
 
-impl Verify {
-    /// Whether verification is enabled; `ocx login` reads no `OCX_NO_VERIFY`.
+impl Probe {
+    /// Whether the probe runs; `ocx login` reads no environment variable.
     pub fn enabled(&self) -> bool {
-        explicit_flag(self.verify, self.no_verify).unwrap_or(true)
+        !(self.no_probe || self.no_verify)
     }
 }
 
@@ -135,7 +144,7 @@ mod tests {
     #[derive(clap::Parser)]
     struct Harness {
         #[clap(flatten)]
-        verify: Verify,
+        verify: Probe,
     }
 
     fn enabled(args: &[&str]) -> bool {
@@ -146,22 +155,22 @@ mod tests {
 
     #[test]
     fn default_is_enabled() {
-        assert!(enabled(&[]), "verification must default on");
+        assert!(enabled(&[]), "probing must default on");
     }
 
     #[test]
-    fn no_verify_disables() {
-        assert!(!enabled(&["--no-verify"]));
+    fn no_probe_disables() {
+        assert!(!enabled(&["--no-probe"]));
     }
 
     #[test]
-    fn explicit_verify_enables() {
-        assert!(enabled(&["--verify"]));
+    fn explicit_probe_enables() {
+        assert!(enabled(&["--probe"]));
     }
 
     #[test]
     fn last_wins() {
-        assert!(!enabled(&["--verify", "--no-verify"]), "--no-verify wins when last");
-        assert!(enabled(&["--no-verify", "--verify"]), "--verify wins when last");
+        assert!(!enabled(&["--probe", "--no-probe"]), "--no-probe wins when last");
+        assert!(enabled(&["--no-probe", "--probe"]), "--probe wins when last");
     }
 }

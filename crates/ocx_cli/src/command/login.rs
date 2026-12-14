@@ -47,10 +47,10 @@ pub struct Login {
     #[allow(dead_code)]
     auth_type: Option<String>,
 
-    /// Verify the credentials against the registry (`GET /v2/`) before storing
-    /// them (default). `--no-verify` stores without a round-trip.
+    /// Probe the registry (`GET /v2/`) with the credentials before storing
+    /// them (default). `--no-probe` stores without a round-trip.
     #[clap(flatten)]
-    verify: options::Verify,
+    probe: options::Probe,
 
     /// Registry hostname (e.g. `ghcr.io`, `registry.example.com`).
     /// Optional - falls back to `OCX_DEFAULT_REGISTRY`.
@@ -58,6 +58,12 @@ pub struct Login {
 }
 
 impl Login {
+    /// Whether the registry is probed before storing; read by the deprecation tests.
+    #[cfg(test)]
+    pub(super) fn probes(&self) -> bool {
+        self.probe.enabled()
+    }
+
     pub async fn execute(&self, context: crate::app::Context) -> anyhow::Result<ExitCode> {
         let registry = self
             .registry
@@ -128,7 +134,7 @@ impl Login {
         let verifying_ping =
             OciClientPing::new(context.insecure_hosts().to_vec(), context.extra_roots_merged().clone());
         // A ping failure means no put, owned by the `MockPing` tests in `auth/login.rs`.
-        let ping: &dyn RegistryPing = if self.verify.enabled() {
+        let ping: &dyn RegistryPing = if self.probe.enabled() {
             &verifying_ping
         } else {
             &NoopPing
@@ -165,7 +171,7 @@ pub fn registry_host(input: &str) -> Result<RegistryHost, UsageError> {
         .map_err(|_| UsageError::new("invalid registry: expected `host[:port]`"))
 }
 
-/// The `--no-verify` ping: always `Ok`, so `login()` stores without a round-trip.
+/// The `--no-probe` ping: always `Ok`, so `login()` stores without a round-trip.
 struct NoopPing;
 
 #[async_trait::async_trait]
@@ -303,22 +309,22 @@ mod tests {
             "user",
             "--password-stdin",
             "--allow-insecure-store",
-            "--no-verify",
+            "--no-probe",
             "ghcr.io",
         ])
         .expect("full flag set must parse");
     }
 
     #[test]
-    fn login_clap_verify_defaults_on() {
+    fn login_clap_probe_defaults_on() {
         let login = Login::try_parse_from(["login", "ghcr.io"]).expect("parse");
-        assert!(login.verify.enabled(), "verification must default on");
+        assert!(login.probe.enabled(), "probing must default on");
     }
 
     #[test]
-    fn login_clap_no_verify_disables() {
-        let login = Login::try_parse_from(["login", "--no-verify", "ghcr.io"]).expect("parse");
-        assert!(!login.verify.enabled(), "--no-verify must disable verification");
+    fn login_clap_no_probe_disables() {
+        let login = Login::try_parse_from(["login", "--no-probe", "ghcr.io"]).expect("parse");
+        assert!(!login.probe.enabled(), "--no-probe must disable probing");
     }
 
     #[test]

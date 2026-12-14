@@ -66,5 +66,5 @@ pub use records::Records;
 pub use referrers::Referrers;
 pub use vendor_output::VendorOutput;
 pub use verification::Verification;
-pub use verify::{CatalogVerify, SignatureVerify, Verify};
+pub use verify::{CatalogVerify, Probe, SignatureVerify};
 pub use with::With;
