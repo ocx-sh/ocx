@@ -24,6 +24,7 @@ mod project_lock;
 pub mod registry;
 pub mod resolve;
 pub mod toolchain_home;
+mod trust_keys;
 
 pub use compose::{
     Origin, PositionalPackage, ResolvedTool, SelectedTool, ToolSource, check_duplicate_selection, compose_tool_set,
@@ -49,6 +50,7 @@ pub use resolve::{
     ResolveLockOptions, expand_touched, lookup_host_leaf, resolve_lock, resolve_lock_reconcile, resolve_lock_touched,
 };
 pub use toolchain_home::resolve_toolchain_home;
+pub use trust_keys::warn_unknown_trust_keys;
 
 /// The crate's own `Result`, keyed to the tier's own [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -86,3 +87,51 @@ def test_status_reports_drift_instead_of_refusing(
         "the binding added since the last lock is the one without platforms"
     )
     assert "platform_digests" in tools[unique_repo], "the already-locked sibling keeps its pins"
+
+
+_TRUST_TYPO = (
+    '\n[[trust.policy]]\nscope = "ghcr.io/acme/*"\nbuider = "ci"\n'
+    'signers = [{ kind = "keyless", identity = "ci@acme.example", oidc_issuer = "https://iss.example" }]\n'
+)
+_TYPO_NOTICE = "unknown key `buider` in `trust.policy[0]`"
+
+
+def test_status_warns_once_on_an_unknown_trust_key(ocx: OcxRunner, tmp_path: Path) -> None:
+    """A misspelled trust key prints one stderr line; stdout and exit code match a correct file.
+
+    Written green: the warning lands in the loader, so the guard here is that
+    the report and the exit code do not move.
+    """
+    project = _project(ocx, tmp_path)
+    config = project / "ocx.toml"
+    clean = config.read_text()
+    control = _run(ocx, project, "--format", "json", "status")
+
+    config.write_text(clean + _TRUST_TYPO)
+    typo = _run(ocx, project, "--format", "json", "status")
+    config.write_text(clean + _TRUST_TYPO.replace("buider", "builder"))
+    fixed = _run(ocx, project, "--format", "json", "status")
+
+    assert typo.returncode == fixed.returncode == control.returncode == EXIT_SUCCESS, typo.stderr
+    assert typo.stderr.count(_TYPO_NOTICE) == 1, typo.stderr
+    assert _TYPO_NOTICE not in fixed.stderr
+    assert typo.stdout == fixed.stdout
+
+
+def test_exec_logs_an_unknown_trust_key_at_debug_and_prints_nothing(ocx: OcxRunner, tmp_path: Path) -> None:
+    """On an environment-evaluation command the notice is a debug log, not a stderr line."""
+    project = _project(ocx, tmp_path)
+    config = project / "ocx.toml"
+    config.write_text(config.read_text() + _TRUST_TYPO)
+    # The lock run of the fixture may print the notice; it is not asserted.
+    _run(ocx, project, "lock")
+    child = ["--", sys.executable, "-c", "print('child-output')"]
+
+    quiet = _run(ocx, project, "exec", *child)
+    assert quiet.returncode == EXIT_SUCCESS, quiet.stderr
+    assert quiet.stdout.strip() == "child-output"
+    assert "unknown key" not in quiet.stderr, quiet.stderr
+
+    loud = _run(ocx, project, "--log-level", "debug", "exec", *child)
+    assert loud.returncode == EXIT_SUCCESS, loud.stderr
+    assert _TYPO_NOTICE in loud.stderr, "the notice is a level decision, not a missing notice"

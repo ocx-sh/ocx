@@ -71,7 +71,12 @@ fn group_tools_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Sc
                 {
                     "type": "object",
                     "description": "Reuse the top-level `[tools]` entry of the same name.",
-                    "properties": { "from": { "const": "default" } },
+                    "properties": {
+                        "from": {
+                            "const": "default",
+                            "description": "The table whose entry of the same name is reused; only `default`, the top-level `[tools]` table, is accepted."
+                        }
+                    },
                     "required": ["from"],
                     "additionalProperties": false
                 }
@@ -542,6 +547,8 @@ impl ProjectConfig {
 
         let packages = validate_package_keys(raw.package, &path)?;
 
+        super::trust_keys::warn_unknown_trust_keys(&path, s);
+
         Ok(Self {
             tools,
             env,
@@ -903,6 +910,24 @@ mod tests {
     //! user-facing contract (the `display_chain_*` tests).
     use super::*;
     use crate::error::ProjectErrorKind;
+
+    #[test]
+    fn a_group_tool_from_node_states_its_description() {
+        let mut generator = schemars::SchemaGenerator::default();
+        let schema = group_tools_schema(&mut generator);
+        let description = schema
+            .as_value()
+            .pointer("/additionalProperties/oneOf/1/properties/from/description")
+            .and_then(|d| d.as_str())
+            .unwrap_or("");
+        for phrase in ["table", "same name", "`default`", "top-level `[tools]`"] {
+            assert!(
+                description.contains(phrase),
+                "the `from` description lacks `{phrase}`: {description}"
+            );
+        }
+        assert!(!description.contains("Names the"), "{description}");
+    }
 
     // ── declaration_hash cache coherence ────────────────────────────────────
 
@@ -3269,5 +3294,12 @@ bogus = 1
             refused.is_err(),
             "[shell] in an ocx.toml must be refused; shell integration is configured in config.toml"
         );
+    }
+
+    #[test]
+    fn a_misspelled_trust_key_still_parses() {
+        let config = ProjectConfig::from_toml_str("[[trust.policy]]\nscope = \"a\"\nbuider = \"x\"\nsigners = []\n")
+            .expect("a misspelled trust key stays tolerated");
+        assert_eq!(config.trust_policies().len(), 1);
     }
 }

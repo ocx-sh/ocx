@@ -194,6 +194,38 @@ def test_project_tier_ocx_toml_policy_match_passes(
     )
 
 
+def test_project_policy_with_a_misspelled_builder_warns_and_still_verifies(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    sigstore_stack: SigstoreStack,
+    identity_token: Path,
+    tmp_path: Path,
+) -> None:
+    """A `buider` key in a project `[[trust.policy]]` is named once on stderr.
+
+    Guards the warning, its count, the exit code and stdout only. Signature mode
+    ignores `builder`, so dropping the pin through the typo cannot move the
+    verdict here; the pin matters in attestation mode, which this case does not run.
+    """
+    pkg = published_package
+    _sign(ocx, sigstore_stack, identity_token, pkg)
+    scope = f"{ocx.registry}/{pkg.repo}"
+    block = _policy_block(scope, sigstore_stack.issuer, identity=sigstore_stack.identity, builder="ci")
+
+    project_toml = tmp_path / "ocx.toml"
+    project_toml.write_text(block)
+    control = _verify(ocx, sigstore_stack, pkg, extra_env={"OCX_PROJECT": str(project_toml)})
+
+    project_toml.write_text(block.replace("builder =", "buider ="))
+    typo = _verify(ocx, sigstore_stack, pkg, extra_env={"OCX_PROJECT": str(project_toml)})
+
+    notice = "unknown key `buider` in `trust.policy[0]`"
+    assert typo.returncode == control.returncode == 0, typo.stderr
+    assert typo.stderr.count(notice) == 1, typo.stderr
+    assert notice not in control.stderr
+    assert typo.stdout == control.stdout
+
+
 def test_regexp_identity_match_passes(
     ocx: OcxRunner,
     published_package: PackageInfo,

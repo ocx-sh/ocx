@@ -749,3 +749,19 @@ fn experimental_commands_carry_the_prefix_and_the_index_lists_them() {
         "the index outgrew the entry cap"
     );
 }
+
+/// The intro of the project file page names `[trust]` as the one table that ignores an unknown key.
+#[test]
+fn the_project_file_intro_names_the_trust_tables_as_the_exception() {
+    let pages = render(model());
+    let body = &page(&pages, "reference/project-file.md").body;
+    let intro = body.split("\n#").next().expect("the page has an intro");
+    assert!(
+        intro.contains("An unknown key is a parse error (exit 78), except in a `[trust]` table"),
+        "the intro states the exception: {intro}"
+    );
+    assert!(
+        intro.contains("stderr"),
+        "the intro says the warning goes to stderr: {intro}"
+    );
+}
