@@ -55,6 +55,7 @@ Each rule names its enforcing lint. A rule with no lint is held by the semantic-
 | An env declaration in `ocx_env` | regenerate `reference/environment.md` (`task website:reference:generate`) | `task website:reference:check`, `crates/ocx_schema/tests/docs.rs` |
 | A flag, argument or command | regenerate `reference/command-line/**` (`task website:reference:generate`) | `task website:reference:check`, `crates/ocx_schema/tests/docs.rs` |
 | A report field or root | the schema golden under `crates/ocx_schema/tests/golden/` | golden byte test |
+| The index wire types (`crates/ocx_index/src/wire.rs`) | `crates/ocx_schema/tests/golden/index.json` (golden-only kind, no served `$id`) | golden byte test |
 | An error slug or exit code | the `error.detail` docs and the registry | registry tests, `ocx_exit` tests |
 | A command's stdout | its `CONTRACT` entry (`command/contract.rs`) | the `CONTRACT` consistency test |
 | The `vendor-manifest` document (`crates/ocx_package/src/vendor.rs`), fourth gated document beside `reports`, `errors`, `cli.json`; it flattens the inspect report, so a `$def` shared with `reports` stays identical | `crates/ocx_schema/tests/golden/vendor-manifest.json`, its baseline, `reference/vendor-manifest.md`, `guides/vendor.mdx`; a break needs a ledger entry and bumped `schema_version`; a version above 1 on an item the baseline lacks needs a ledger entry listing it | the compat gate, golden byte test |

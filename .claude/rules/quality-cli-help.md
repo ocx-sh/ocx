@@ -31,6 +31,7 @@ What it does, how to invoke, what input, when it fails. Only audience = user who
 - **Lead with the action.** "Compose and print the toolchain environment." not "This command is responsible for composing...".
 - **Link out for depth.** Max one or two inline examples; heavy examples and narrative live on the website. Deep-link the page/anchor (model: `crates/ocx_cli/src/options/content_path.rs` -> `https://ocx.sh/docs/reference/command-line#path-resolution`).
 - **Flags state default and env-var equivalent** when they have one ("Defaults to plain." / "Equivalent env var: `OCX_REMOTE`.").
+- **Stability prefix.** An experimental command's short help starts with `(experimental)`, kept equal to the table in `command/stability.rs`; the prefix counts toward the ~70 character limit. An internal command takes no prefix: it is labelled in `cli.json` only. A deprecated spelling is hidden. No runtime gate exists: the level is a label.
 
 ## Applies to every clap surface
 

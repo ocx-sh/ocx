@@ -956,6 +956,7 @@ Cluster rule: a page belongs to the cluster that owns the old page it is split f
 | in-depth/shell-integration.mdx | explanation/shell-consent.mdx | explanation | — | explanation | concepts |
 | in-depth/storage.mdx | explanation/toolchain-render.md | explanation | — | explanation | concepts |
 | — | security.md | explanation | — | misc | project |
+| — | stability.md | explanation | — | misc | project |
 | reference/metadata.md | reference/metadata/index.md | reference | — | misc | reference |
 | reference/metadata.md | reference/metadata/env.md | reference | — | misc | reference |
 | reference/metadata.md | reference/metadata/dependencies.md | reference | — | misc | reference |
@@ -1345,9 +1346,9 @@ Order inside each group is the order in the lists below (the inventory table is 
 
 **Reference** (`reference`): `reference/command-line/index.md`, `reference/command-line/commands.md`, `reference/command-line/config.md`, `reference/command-line/direnv.md`, `reference/command-line/index-commands.md`, `reference/command-line/package-publishing.md`, `reference/command-line/package-consuming.md`, `reference/command-line/patch.md`, `reference/command-line/self.md`, `reference/command-line/shell.md`, `reference/environment.md`, `reference/configuration.md`, `reference/project-file.md`, `reference/exit-codes.md`, `reference/metadata/index.md`, `reference/metadata/env.md`, `reference/metadata/dependencies.md`, `reference/metadata/entry-points.md`, `reference/metadata/integrations.md`, `reference/env-composition.md`, `reference/execution-records.md`, `reference/script-host-api.md`, `reference/platforms.md`, `reference/machine-interface.md`, `reference/dependencies.md`; external link `mirror.yml` to the ocx-mirror docs.
 
-**Project** (`project`): `roadmap.md`, `changelog.md`, `security.md`.
+**Project** (`project`): `roadmap.md`, `changelog.md`, `security.md`, `stability.md`.
 
-"Look things up" holds the Glossary as its last direct child, below the nested groups and outside them, so it is visible without opening one (owner feedback 2026-11-16). The `reference` group shows the command-line pages as one nested group "Command line" (index first), the generated pages next, then the hand-written pages. The `project` group keeps `roadmap`, `changelog` and `security`.
+"Look things up" holds the Glossary as its last direct child, below the nested groups and outside them, so it is visible without opening one (owner feedback 2026-11-16). The `reference` group shows the command-line pages as one nested group "Command line" (index first), the generated pages next, then the hand-written pages. The `project` group keeps `roadmap`, `changelog`, `security` and `stability`.
 
 ## 10. Declaration seed for P5 (old paths, as converted)
 

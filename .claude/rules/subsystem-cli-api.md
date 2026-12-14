@@ -57,13 +57,14 @@ OCX = **backend tool** (`product-context.md`: automation-first). Output split ac
 ## Format authority
 
 Default `Plain` for **all** commands, no exceptions (handshake §3 amended 2026-05-19):
-- Explicit root `--format json` (or `--json`) → JSON
+- Explicit `--format json` (or `--json`) → JSON; one `--format` definition (`options::Format`, flattened once), global, so it also parses after the subcommand; a subcommand never declares its own
+- JSON output holds no ANSI escape unless `--color always` (`ContextOptions::build_api`, `context_options.rs`)
 - `ocx env` / `ocx package env` carry **no subcommand `--format`**, build **no local `Api`**; they report through `context.api()` like every command
 - `--shell[=NAME]` is orthogonal: the only eval-safe form, unaffected by `--format`
 
 ## Semantic intent, not display attributes (Block-tier)
 
-Callers declare **what a line means**, never **how it looks**. Raw ANSI or manual `if color {…}` **must not** appear in `command/*.rs` or `Printable` impls.
+Callers declare **what a line means**, never **how it looks**. JSON colour is decided in `build_api`, never in a `Printable`. Raw ANSI or manual `if color {…}` **must not** appear in `command/*.rs` or `Printable` impls.
 
 - Right: `context.ui().success("Login succeeded")`.
 - Wrong: `println!("{}", console::style("Login succeeded").green().bold())`.

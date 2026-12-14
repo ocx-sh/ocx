@@ -118,13 +118,13 @@ ocx package exec [OPTIONS] <PACKAGES>... -- <COMMAND>...
 
 ## `ocx package import` {#package-import}
 
-Import packages from an export directory or archive without network access.
+(experimental) Import packages from an export directory or archive without network access.
 
 Assembles the packages `ocx package export` wrote in the local object store and pins their tags in the local index, with no registry traffic. It installs nothing: no candidate or `current` symlink is created, so `ocx clean` collects an imported package nothing else holds.
 
 Name packages to import only those; without names every package the export lists is imported, for the host platform unless `--platform` says otherwise. `PATH` is the export root that holds `ocx-export.json`, not its `index` or `blobs` subdirectory, or an archive file written with `--archive`.
 
-A package covered by a trust policy is verified from the signatures the export carries, and fails with exit 79 when the export carries none. A tag the local index already pins to a different digest is kept and reported as `conflict`, unless the package was named, in which case it moves and is reported as `replaced`.
+A package covered by a trust policy is verified from the signatures the export carries, and fails with exit 79 when the export carries none. A tag the local index already pins to a different digest is kept and reported as `skipped_conflict`, unless the package was named, in which case it moves and is reported as `replaced`.
 
 A conflict is a report row and a warning, not an error. A package that fails to import changes nothing.
 
@@ -322,7 +322,7 @@ It is the default whenever `--certificate-identity` or `--certificate-oidc-issue
 
 It is the default when no identity source resolves, and it is what lets `sbom` work with no Sigstore setup.
 
-Naming both flags is not an error (the later wins), but `--no-verify` with an identity exits 64, and so does `--verify` with no identity source at all. An unverified entry carries `verified: false` in plain and JSON output, and `summary.verification` names the mode.
+Naming both flags is not an error (the later wins), but `--no-verify` with an identity exits 64, and so does `--verify` with no identity source at all. An unverified entry carries `verified: false` in plain and JSON output, and the top-level `verification` names the mode.
 
 `--output` and `--summary` are mutually exclusive with each other and with the default listing; `--summary` works in both modes.
 
@@ -330,9 +330,9 @@ With `--platform`, the command reads the platform manifest and the index behind 
 
 A superseded document stays in JSON with `shadowed: true`, while the plain table shows the winner. Two documents of one type on the same subject shadow neither.
 
-Candidates the scan rejected appear in `refused`, never silently. `summary.status` is `partial_failure` whenever `refused` is non-empty, else `success`.
+Candidates the scan rejected appear in `refused`, never silently. `status` is `partial_failure` whenever `refused` is non-empty, else `succeeded`; `candidate_counts` holds the totals.
 
-Each refused entry carries a `reason` and a `reason_kind` slug. Scripts branch on `reason_kind`, never on `reason`.
+Each refused entry carries a `message` and a `detail` slug. Scripts branch on `detail`, never on `message`.
 
 A `--summary` document that cannot be read gets `sbom_summary_failed`.
 
@@ -437,7 +437,7 @@ Trust material carrying only CA anchors cannot verify anything, since the Fulcio
 
 A trusted-root file over 1 MiB, or present but unreadable at `$OCX_HOME/sigstore/trusted-root.json`, exits 74 (`trust_root_unreadable`). An absent `$OCX_HOME/sigstore/trusted-root.json` is not an error: resolution continues down the ladder.
 
-`--format json` reports `digest`, the signer identity and `signatures`, one row per signature found with its `discovery_method`, `signed_at` and `rekor_log_index`.
+`--format json` reports `digest`, the signer identity and `signatures`, one row per signature found with its `discovery_method`, `signed_at` and `transparency_log_index`.
 
 ```text
 ocx package verify [OPTIONS] <IDENTIFIER>

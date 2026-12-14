@@ -100,7 +100,7 @@ Requires network access.
 
 When the host names rule-set sources, it admits and pins each one and reports `pinned`, `unchanged` or `failed` per source, with the rules this OCX cannot evaluate. Every source is attempted; a source that fails keeps its last pin, and the command exits with the code of the first failure.
 
-A failed row carries a `reason` and a `detail` slug, the `error.detail` an error document gives for the same failure.
+A failed row carries a `message` and a `detail` slug, the `error.detail` an error document gives for the same failure.
 
 Without rule-set sources it re-fetches every patch descriptor for all installed packages and the global descriptor, and installs any newly-referenced companion packages.
 
@@ -164,11 +164,11 @@ Resolves the base identifier directly and lists every env var the host's rule se
 
 Traces the surface a consumer of the base sees, or the base's own with `--self`.
 
-The JSON report also names the patch world that answered and the tier that decided it. For rule sets it lists each rule with its outcome (`matched`, `not_matched`, `excluded` or `cannot_evaluate`) and the reason, and the bases that carry no version annotation.
+The JSON report also names the patch world that answered and the tier that decided it. For rule sets it lists each rule with its `status` (`matched`, `not_matched`, `excluded` or `cannot_evaluate`) and the `message`, and the bases that carry no version annotation.
 
 A base with no applicable patch reports an empty result, not an error; a companion that applies but adds no var is named instead.
 
-It never consults `ocx.toml`: the base is resolved against the configured `[patches]` registry. Output follows the root `--format` flag, a `Variable | Rule | Companion` table in plain form and an `items` array of `variable`, `rule`, `companion` objects in JSON.
+It never consults `ocx.toml`: the base is resolved against the configured `[patches]` registry. Output follows the root `--format` flag, a `Variable | Rule | Companion` table in plain form and an `items` array of `key`, `rule`, `companion` objects in JSON.
 
 ```text
 ocx patch why [OPTIONS] <BASE-ID>

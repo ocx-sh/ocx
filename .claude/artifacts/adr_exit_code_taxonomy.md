@@ -93,7 +93,7 @@ Ask in this order; the first yes decides.
 | Question | Code | Examples |
 |---|---|---|
 | Did the CLI reject the option or combination pre-flight, before contacting anything, as a rule of the command's grammar? | 64 | `forge_transport_unsupported`: `--transport git` on a forge driver without a git transport (drop the flag); `forge_transport_operation_unsupported` |
-| Is the data received or supplied of a shape or kind this build cannot process? | 65 | `unsupported_tlog_entry_kind`: a Rekor entry kind the verifier does not process; `rekor_set_absent_tsa_present` (same genus) |
+| Is the data received or supplied of a shape or kind this build cannot process? | 65 | `unsupported_transparency_log_entry_kind`: a Rekor entry kind the verifier does not process; `rekor_set_absent_tsa_present` (same genus) |
 | Otherwise | 82 | `registry_delete_unsupported`: the registry answers 405 to a tag delete; `referrers_unsupported`: no Referrers API and no fallback tag; `unsupported_key_backend`: `awskms://` names a backend this build lacks; `forge_capability_unavailable`: job-token push disabled on the project |
 
 ### Old → new mapping
@@ -114,7 +114,7 @@ No slug is removed. Only `exit_code` values move, and three slugs are added.
 | 83 | Key body over the cap, or not UTF-8 (`pipeline.rs`) | 65 `DataError` | **new** `transparency_log_response_invalid` |
 | 83 | Sign side gets 2xx with no inclusion proof (`bundle.rs`) | 65 | `rekor_set_malformed` (existing) |
 | 83 | Offline with no pinned key (`pipeline.rs`); offline with no trust material at all, or a well-formed trusted root that pins no Rekor key (`trust_resolve.rs`, formerly 78 `trust_root_load`: online the same run fetches it) | 81 | `offline_mode` (existing) |
-| 83 | `rekor_set_absent_tsa_present` | 65 (same genus as `unsupported_tlog_entry_kind`) | kept |
+| 83 | `rekor_set_absent_tsa_present` | 65 (same genus as `unsupported_transparency_log_entry_kind`) | kept |
 | 77 | `offline_sign_refused`, `offline_attest_refused` | 81 (a local policy refusal, like every other offline refusal) | kept |
 
 When several refused referrers share a `failure_rank` tier, the aggregate verify error breaks the tie by how definitive the next action is, so the exit never depends on referrer order: 81 `offline_mode` over 65 `transparency_log_response_invalid` over 69 `transparency_log_key_unavailable` over 75 `transparency_log_unavailable`; the non-retryable outcome wins over the retry.

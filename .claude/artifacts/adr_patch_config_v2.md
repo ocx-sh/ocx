@@ -666,7 +666,7 @@ The offer is evaluated whenever a refresh fetched the document that names the su
 |---|---|---|
 | offered | `A successor configuration is available: <ref>. Run 'ocx config upgrade' to move.` | `{status: "offered", source, reason}` |
 | all candidates fail `requires` | nothing | `{status: "blocked", source, reason: "needs ocx >=0.8.0"}` |
-| none readable / none named | nothing | `{status: "unreadable", reason}` or `{status: "none"}` |
+| none readable / none named | nothing | none readable: the command fails with the exit code of the cause (amended 2026-12-13); none named: `{status: "none"}` |
 
 Reason for silence below the gate: the owner does not want older binaries to "see" a successor. The JSON field lets fleet inventory find hosts that need a newer binary.
 
@@ -682,7 +682,7 @@ Reason for silence below the gate: the owner does not want older binaries to "se
 | No managed seed | `none`, 0 | `none`, 0 | `not_moved`, 0 |
 | Legacy seed, unmoved; a candidate offerable | `moved`, 0 | `offered`, 0 | `not_moved`, 0 |
 | Legacy seed, unmoved; only blocked candidates | `blocked`, 82 `config_requires_newer_ocx` | `blocked`, 0 | `not_moved`, 0 |
-| Legacy seed, unmoved; none named, or none readable | `none` / `unreadable`, 0 | same, 0 | `not_moved`, 0 |
+| Legacy seed, unmoved; none named, or none readable | `none`, 0 / none readable: the exit code of the cause (amended 2026-12-13) | same | `not_moved`, 0 |
 | Moved; the root names an offerable successor | `moved` (to the newer root), 0 | `offered`, 0 | `reverted`, 0 |
 | Moved; nothing further | `none`, 0 | `none`, 0 | `reverted`, 0 |
 | Seeded directly with `config.v2` | follows the root's `[[successor]]` as a moved host does (`moved = true`, bound to the seed) | as left | `reverted` when a move is recorded, else `not_moved`; never reseeds |
@@ -1003,9 +1003,9 @@ Both give a parent and its child different patches on one host. The moving guide
 
 | Command | Grammar | Report (`schema_version` 1 unless noted) |
 |---|---|---|
-| `ocx config upgrade` | `[--check] [--revert]` | `ConfigUpgradeReport { schema_version, status: moved\|offered\|none\|blocked\|unreadable\|reverted\|not_moved, from?, to?, verified_by?[], reason?, config_layers?: [ConfigLayerOut] }` |
+| `ocx config upgrade` | `[--check] [--revert]` | `ConfigUpgradeReport { schema_version, status: moved\|offered\|none\|blocked\|reverted\|not_moved, from?, to?, verified_by?[], reason?, config_layers?: [ConfigLayerOut] }` |
 | `ocx config why` | `[KEY]` (dotted config key) | `ConfigWhyReport` below |
-| `ocx config update` | unchanged: `[VERSION] [--check] [--pause <DURATION>] [--resume]` `[S]` | `ConfigUpdateData` gains optional `successor {status: offered\|blocked\|none\|unreadable, source?, reason?}`, `config_layers[] {reference, manifest_digest, version?, previous_version?, drift: unchanged\|moved\|unreachable\|new, blocked?}`, `rule_sets[]` (the `patch sync` shape), `legacy_refresh? {status: ok\|failed, reason?}`, `last_refreshed_at?` (additive) |
+| `ocx config update` | unchanged: `[VERSION] [--check] [--pause <DURATION>] [--resume]` `[S]` | `ConfigUpdateData` gains optional `successor {status: offered\|blocked\|none, source?, reason?}`, `config_layers[] {reference, manifest_digest, version?, previous_version?, drift: unchanged\|moved\|unreachable\|new, blocked?}`, `rule_sets[]` (the `patch sync` shape), `legacy_refresh? {status: ok\|failed, reason?}`, `last_refreshed_at?` (additive) |
 | `ocx config push` | adds `--legacy-package`, `--deny-notices` and the sign flags; `-p` only with `--legacy-package` | `PushReport` gains optional `kind: package\|config_v2\|patch_v2`, `tags_written[]`, `superseded_bases[] {base, successor}`, `requires_changed? {from?, to?}` (additive) |
 | `ocx config test` | adds `--legacy-package` | gains `config_layers[] {reference, manifest_digest}`, `ignored_keys[] {key, reason}` (additive) |
 | `ocx patch push` | `-i <ID> [--cascade] [sign flags] <FILE>` | `PushReport` (shared shape) plus `lints[] {rule, message}` |
@@ -1451,7 +1451,7 @@ pub struct OcxRequiresGate { /* running version */ } // implements ocx_config::R
 | `signature_invalid` (existing) | 65 | existing | a signature that is present but invalid, or from a signer an applicable policy does not allow |
 | `patch_snapshot_malformed` | 65 | `PatchError` | the patch snapshot file is truncated or malformed; re-run `ocx patch freeze` |
 | `patch_source_unsynced` | 78 | `PatchError` | a source with no pin that counts (§ 7.12.3) that cannot be admitted now; a pinned rule set whose blob is missing and cannot be fetched; a version 3 snapshot that lacks a system-tier source; `ocx patch freeze` with a named source that has no pin |
-| `document_not_found` | 79 | `DocumentError` | a config layer or a rule source whose tag or digest the registry does not serve (refresh, sync; a successor candidate the registry does not serve is `unreadable`, exit 0, § 7.8.3); the seed keeps its existing slug `managed_config_source_not_found` |
+| `document_not_found` | 79 | `DocumentError` | a config layer or a rule source whose tag or digest the registry does not serve (refresh, sync; a successor candidate the registry does not serve fails the command with exit 79, amended 2026-12-13); the seed keeps its existing slug `managed_config_source_not_found` |
 | `patch_snapshot_descriptor_missing` (existing slug of `SnapshotDescriptorMissing`) | 79 | `PatchError` | a snapshot-pinned descriptor or rule set that is neither admitted nor fetchable |
 | `document_signature_required` | 81 | `DocumentTrustError` (`ocx_package_manager/src/tasks/document_trust.rs`) | a `required` registry with no covering policy; an applicable policy and no signature |
 | `document_push_tag_kind_conflict` | 81 | `DocumentPublishError` | kind guard |
@@ -1460,7 +1460,7 @@ pub struct OcxRequiresGate { /* running version */ } // implements ocx_config::R
 | `config_requires_newer_ocx` | 82 | `ManagedConfigError` (`ocx_config/src/managed.rs`) | gate unmet at refresh; at load on a directly seeded host with a required managed tier; `config upgrade` with only blocked candidates |
 | `patch_rule_unsupported` | 82 | `PatchError` | `strict` rule cannot-evaluate with an `unknown_*` or `unsupported_api` mark |
 
-`ocx config upgrade` outcomes `none`, `unreadable` and `not_moved` are report statuses with exit 0, not errors (§ 7.8.3). An unreachable registry keeps today's classification (75, or 69 for a certificate refusal `[S]`).
+`ocx config upgrade` outcomes `none` and `not_moved` are report statuses with exit 0, not errors (§ 7.8.3); a successor that cannot be read or verified fails with the exit code of its cause (amended 2026-12-13). An unreachable registry keeps today's classification (75, or 69 for a certificate refusal `[S]`).
 
 No new exit code (IC-22): every slug sits under an existing next-action code, and each slug's `summary` names the next action (for example "run `ocx patch sync`"). New variants are added only in the stub packages WP0a–WP0f (§ 18); a later work package that needs one re-opens the freeze as a named serial step.
 
@@ -2286,7 +2286,7 @@ None.
 | Finding | Change |
 |---|---|
 | § 7.12.2 `current.toml` stored no record of a pin's replaced digest or of a diamond's other arms, so `ocx config why` (§ 7.14 `pins[]`, `deduplicated[]`) could not be filled from host state | `[[layers]]` gains four additive optional keys written by the refresh: `pin_entry` (the `extends` entry text of the overriding pin), `replaced_digest`, `replaced_in` (the document whose entry the pin replaced) and `also_via` (every non-first path). Readers that predate them ignore them; `format` stays 1 |
-| § 9.7 `document_not_found` row | Listed `config upgrade` among the commands that exit 79 for an absent document, while § 7.8.3 and the closing note of § 9.7 make an unreachable or absent successor candidate `unreadable` with exit 0. The row now follows § 7.8.3; found by a user wave scripting against the codes. |
+| § 9.7 `document_not_found` row | Listed `config upgrade` among the commands that exit 79 for an absent document, while § 7.8.3 and the closing note of § 9.7 made an unreachable or absent successor candidate `unreadable` with exit 0; since 2026-12-13 such a candidate fails the command with the exit code of its cause (79 when absent). found by a user wave scripting against the codes. |
 | § 13.2 "referrers examined per document" = 32 | Document signature verification runs through `ocx_sign`, which examines at most 8 signature candidates per subject (`MAX_SIGNATURE_CANDIDATES`); the stricter shared cap applies, and the unused 32 constant was removed (review R, RF-C) |
 | § 9.7 slug table | Lacked three slugs the binary carries: `config_push_platform_requires_legacy_package` (64), `patch_snapshot_malformed` (65) and `document_push_tag_overwrite_refused` (81). Rows added; the table now matches the exit registry for the config, patch and document families. |
 | § 13.1 rule-set read and declarative matching budgets (3 ms and 1 ms p95) | The design budgets stand. The stored compiled form and the per-rule-set field index are built; matching is within its budget, and the rule-set read carries Amendment A in § 13.1 |

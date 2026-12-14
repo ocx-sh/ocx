@@ -29,13 +29,15 @@ Two tiers. The split is firm.
 
 ## Global Flags (all commands)
 
-`--global` is a root flag: **before** the subcommand name (peer of `--project`), never after. `--config` and `-l/--log-level` are root-only too; `--format`, `--json`, `--offline`, `--remote`, `--frozen`, `--quiet` and `--color` are accepted before or after the subcommand.
+`--global` is a root flag: **before** the subcommand name (peer of `--project`), never after. The root-only flags are `-c/--config`, `--project`, `-g/--global`, `--jobs`, `--index`, `--blob-dir`, `--blob-cache-dir` and `-l/--log-level`; `--format`, `--json`, `--offline`, `--remote`, `--frozen`, `-q/--quiet` and `--color` are accepted before or after the subcommand. Reason (ARGS-EVO-05): a global argument copies its short letter into every subcommand, and `-c` was `--cascade`, `-l` was `--compression-level` and `-g` is `--group` there, so `--config`, `--log-level` and `--global` stay root-only. After the `--` of `package exec` the flags (`-q`, `--json`, `--format`) belong to the child.
 
 | Flag | Env Var | Default | Purpose |
 |------|---------|---------|---------|
 | `--color auto\|always\|never` | `NO_COLOR`, `CLICOLOR`, `CLICOLOR_FORCE` | auto | ANSI color output control |
 | `--remote` | `OCX_REMOTE` | false | Route mutable lookups to remote registry |
 | `--offline` | `OCX_OFFLINE` | false | Disable all network access |
+| `--frozen` | `OCX_FROZEN` | false | Fail instead of re-resolving the lock; accepted before or after the subcommand |
+| `-q/--quiet` | `OCX_QUIET` | false | Suppress progress and status output; accepted before or after the subcommand |
 | `--format plain\|json` | — | plain (all commands, no exceptions) | Output format; `--json` is shorthand for `--format json`; accepted before or after the subcommand |
 | `--index PATH` | `OCX_INDEX` | — | Override local index directory |
 | `--blob-dir PATH` (repeatable) | `OCX_BLOB_DIR` (path list), `[blobs] dirs` | — | Read-only blob directories, searched in order: home, blob directories, blob cache, network. The winning tier (flags, env, config) replaces the others whole |
@@ -117,7 +119,7 @@ See `subsystem-cli.md` § Cross-Cutting: `--global` Toolchain Tier (root flag, p
 **`description` group notes:**
 - Files: `command/package_description.rs` (dispatcher, `DescriptionGroup`) + `package_description_{push,pull}.rs` (`PackageDescriptionPush`/`PackageDescriptionPull`, one leaf per subcommand) — same flat, no-`mod.rs` shape as `cascade`/`patch`, under `package.rs`'s `Description` variant.
 - `push`/`pull` write/read one registry-side object (the `__ocx.desc` tag), spelled with the tier's transport verbs, not `describe`/`info`.
-- Old names `ocx package describe` (→ `push`) and `ocx package info` (→ `pull`) are removed (0.7): plain usage errors.
+- Old names `ocx package describe` (→ `push`) and `ocx package info` (→ `pull`) are removed (0.7): tombstones in `command/removed.rs`, checked before the clap parse and before plugin lookup (exit 64, `error: ... was removed in 0.7.0` then `help: use 'package description push'`, slug `removed_spelling`).
 
 ### Installation Management Commands (`ocx self`)
 
@@ -177,9 +179,9 @@ See `subsystem-cli.md` § Cross-Cutting: `--global` Toolchain Tier (root flag, p
 | Command | Purpose | Key Flags |
 |---------|---------|-----------|
 | `config setup` | Adopt (or clear) the `[managed]` tier — config-only counterpart to `self setup --managed-config`; shares `ocx_setup::apply_managed_config` + the CLI precedence seam `command/config_setup.rs::resolve_managed_config_arg` (flag > `OCX_MANAGED_CONFIG` > seed). Nothing resolved → exit 64 (unlike `self setup`'s no-op); dirty fence → exit 81 | `--managed-config REF`, `--dry-run`, `--force` |
-| `config update [VERSION]` | Fetch + persist the managed-config snapshot (throttle-bypassing); `--check` probes only; `--pause`/`--resume` gate the background tick | `--check`, `--pause`, `--resume` |
+| `config update [VERSION]` | Fetch + persist the managed-config snapshot (throttle-bypassing); `--check` probes only (exit: see the `--check` bullet under Semantics & Gotchas; an unreadable successor fails by cause); `--pause`/`--resume` gate the background tick | `--check`, `--pause`, `--resume` |
 | `config push -i ID CONFIG` | Operator-side publish of a `config.toml` as a `config.v2` document (rolling tags via `cascade()`); `--legacy-package` writes the 0.6.x package form instead | `-i`, `--cascade`, `--legacy-package`, `--deny-notices`, sign flags, `-p` (legacy only) |
-| `config upgrade [--check] [--revert]` | Move the host to the successor named by `[[successor]]` (recorded in host state, seed never rewritten); `config update` only offers it. Not `ocx upgrade` (which moves `ocx.toml` tags) | `--check`, `--revert` |
+| `config upgrade [--check] [--revert]` | Move the host to the successor named by `[[successor]]` (recorded in host state, seed never rewritten); `config update` only offers it. `--check` follows the `--check` exit rule; plain and `--check`, an unreadable successor fails by the code of its cause and a blocked one exits 82. Not `ocx upgrade` (which moves `ocx.toml` tags) | `--check`, `--revert` |
 | `config why [KEY]` | Explain the resolved chain: layers, dedup, pins, per-key origin and shadowing, facts, rule sources, dropped policies (`ConfigWhyReport`) | `KEY` |
 | `config test CONFIG` (`--legacy-package`) | Validate a managed-config payload locally — reports what a fleet would adopt (default registry, registries, mirrors, `[patches]`) plus this machine's `[managed]` posture. Unknown keys are warnings, never failures; keys inside a `[mirrors]` entry are not checked. Nothing is published, adopted or written; exit 78 when the file is not a publishable payload | — |
 
@@ -213,7 +215,7 @@ All `ConfigGroup` variants are exempt from the required-snapshot gate; `config s
 
 ### Deleted vs Deprecated Commands
 
-**Deleted** commands **do not exist** in the current model. Any invocation returns exit 64 (ocx maps clap usage errors → EX_USAGE 64; `app.rs`):
+**Deleted** commands **do not exist** in the current model. Any invocation returns exit 64. The 0.7.0 removals (`run`, `package describe`, `package info` and nine flags; the 12 rows of `command/removed.rs`, published as `cli.json` `removed`) answer with a tombstone (`error: <old> was removed in 0.7.0`, `help: use ...`, slug `removed_spelling`) checked before the clap parse and plugin lookup; the older deletions below have no row and answer as an unknown subcommand (ocx maps clap usage errors → EX_USAGE 64; `app.rs`):
 
 | Deleted command | Replacement |
 |-----------------|-------------|
@@ -230,7 +232,7 @@ All `ConfigGroup` variants are exempt from the required-snapshot gate; `config s
 
 Root `ocx exec` is **not** deleted: the pre-handshake root `exec` moved to `ocx package exec`, and the name was reused by the toolchain-tier command renamed from `ocx run`.
 
-**Deprecated** spellings are a different mechanism: a renamed command or flag is carried during a deprecation window as a hidden variant (never a clap alias, which cannot warn), declared as a `RenamedCommand` or `RenamedFlag` row in `command/deprecated.rs`, published through `cli.json`'s `deprecated` field and swept by `test/lint/test_deprecated_spellings.py`. The file exists only while a window is open and is deleted whole when it closes; one is in flight: `login --verify`/`--no-verify`, removed at 1.0.0.
+**Deprecated** spellings are a different mechanism: a renamed command or flag is carried during a deprecation window as a hidden variant (never a clap alias, which cannot warn), declared as a `RenamedCommand` or `RenamedFlag` row in `command/deprecated.rs`, published through `cli.json`'s `deprecated` field and swept by `test/lint/test_deprecated_spellings.py`. `deprecated.rs` stays until 1.0.0; one window is in flight: `login --verify`/`--no-verify`. At 1.0.0 every spelling in it is removed and becomes a `removed.rs` row; `removed.rs` is permanent (a tombstone row is never deleted).
 
 ---
 
@@ -275,6 +277,7 @@ Rules:
 
 ## Semantics & Gotchas
 
+- **`--check` exit rule** — exit 0 when there is nothing to do, 88 when the plain run would work, else the code of the cause with an error document; a status is never reported at exit 0. Holds for `lock`/`update`/`upgrade`, `self update`, `config update` and `config upgrade`.
 - **`ocx exec` semantics** — `--` mandatory, exit 64 if missing (ocx maps clap usage errors → EX_USAGE 64); default scope = `[tools]` only; `ocx --global exec` = compose global toolchain env for child only, never mutates parent; `ocx exec` (no `--global`) never reads `$OCX_HOME/ocx.toml`; missing `ocx.toml` → exit 64; missing `ocx.lock` → exit 78.
 - **`ocx exec NAME` scopes host-leaf resolution** — `-g` selects the *namespace* for name resolution, not a mandate that every tool in it be available. The phases split selection from resolution: `select_tool_set` (resolution-free) runs whole-scope duplicate-across-groups validation; `filter_by_names` narrows to the requested NAMEs; `resolve_selected_tools` resolves host leaves for the named subset ONLY. A `NoHostLeaf` (exit 78) on an unrelated, unnamed sibling no longer aborts a narrowly-named run; an unnamed invocation (`ocx exec -- …`) still resolves the whole scope. Duplicate-across-groups validation stays whole-scope regardless of what is named.
 - **`ocx env` output format is context-only** — root `--format` (default plain); no subcommand `--format`; no env-specific JSON default (handshake §3 amended 2026-05-19). JSON via `ocx --format json env`. Plain and JSON NOT sourceable; `--shell[=NAME]` is the only eval-safe channel.

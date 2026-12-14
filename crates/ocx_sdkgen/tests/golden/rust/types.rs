@@ -2196,7 +2196,7 @@ pub struct ConfigUpgradeReport {
     /// Signers that verified the successor root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signer_identities: Option<Vec<String>>,
-    /// Why the status is `blocked` or `unreadable`.
+    /// Why the status is `blocked`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     /// The chain after the move.
@@ -2227,8 +2227,6 @@ pub enum ConfigUpgradeStatus {
     NoSuccessor,
     /// Only candidates the running ocx cannot satisfy exist.
     Blocked,
-    /// A named successor could not be read.
-    Unreadable,
     /// `--revert` forgot the recorded move.
     Reverted,
     /// `--revert` found no recorded move.
@@ -2245,7 +2243,6 @@ impl ConfigUpgradeStatus {
             Self::WouldMove => "would_move",
             Self::NoSuccessor => "no_successor",
             Self::Blocked => "blocked",
-            Self::Unreadable => "unreadable",
             Self::Reverted => "reverted",
             Self::Unchanged => "unchanged",
             Self::Unknown(value) => value,
@@ -2259,7 +2256,6 @@ impl ConfigUpgradeStatus {
             "would_move" => Self::WouldMove,
             "no_successor" => Self::NoSuccessor,
             "blocked" => Self::Blocked,
-            "unreadable" => Self::Unreadable,
             "reverted" => Self::Reverted,
             "unchanged" => Self::Unchanged,
             _ => Self::Unknown(value),
@@ -3455,7 +3451,7 @@ pub enum ErrorDetail {
     /// Both extra_ca_certs and extra_ca_certs_pem are declared
     AmbiguousExtraCaCerts,
     /// ocx.lock pins several platforms this host could run, none preferred
-    AmbiguousHostLeaf,
+    AmbiguousHostPlatformManifest,
     /// The payload declares both trusted_root and trusted_root_json
     AmbiguousTrustRoot,
     /// Announcing failed with an unclassified cause
@@ -3509,8 +3505,6 @@ pub enum ErrorDetail {
     BindingAmbiguous,
     /// A group binding's from reference is malformed or has no target
     BindingFromInvalid,
-    /// The named binding is not declared in ocx.toml
-    BindingNotDeclared,
     /// The named binding does not exist in ocx.toml
     BindingNotFound,
     /// The named binding is declared in no selected group
@@ -3519,6 +3513,8 @@ pub enum ErrorDetail {
     BindingValueInvalid,
     /// A binding's identifier names no registry
     BindingValueMissingRegistry,
+    /// Reading or writing a blob directory failed
+    BlobDirIo,
     /// A --blob-dir path does not exist or is not a directory
     BlobDirNotFound,
     /// The registry has no such blob
@@ -3543,10 +3539,10 @@ pub enum ErrorDetail {
     CertificateValidityWindow,
     /// Writing the CI export stream failed
     CiExportWrite,
-    /// Writing a CI export file failed
-    CiFileWrite,
     /// A CI environment variable the export needs is not set
     CiMissingEnv,
+    /// Writing a CI output file failed
+    CiOutputFileWrite,
     /// A registry operation failed with an unclassified cause
     ClientInternal,
     /// Reading or writing a local file during a registry operation failed
@@ -3646,7 +3642,7 @@ pub enum ErrorDetail {
     /// Verifying a dependency pin failed with an unclassified cause
     DependencyPinVerificationFailed,
     /// A dependency is pinned to an image index rather than a platform manifest
-    DependencyPinnedToIndex,
+    DependencyPinnedToImageIndex,
     /// Routing a dependency through the index failed with an unclassified cause
     DependencyRoutingFailed,
     /// Setting up a dependency failed with an unclassified cause
@@ -3664,8 +3660,6 @@ pub enum ErrorDetail {
     /// Downloaded content does not hash to its expected digest; retry the download, or check the
     /// registry content
     DigestMismatch,
-    /// The identifier carries no digest after resolution
-    DigestMissing,
     /// An `any` package pins a dependency by a platform-specific digest
     DirectDigestPinInAnyTarget,
     /// A stored dispatch object does not hash to its claimed digest
@@ -3701,7 +3695,7 @@ pub enum ErrorDetail {
     /// An endpoint host does not resolve
     EndpointUnresolvable,
     /// Two packages declare the same entry point name
-    EntrypointCollision,
+    EntryPointCollision,
     /// An .envrc already exists and --force was not given
     EnvrcExists,
     /// An export directory or archive is not valid
@@ -3752,6 +3746,8 @@ pub enum ErrorDetail {
     ForgeMissingField,
     /// The push was not a fast-forward; another writer moved the branch
     ForgeNonFastForward,
+    /// A proxy refused the forge request's tunnel for want of credentials
+    ForgeProxyAuthFailed,
     /// The publishing project is not on the index project's job-token allowlist
     ForgePublisherNotAllowlisted,
     /// The credential may not push to the repository
@@ -3812,6 +3808,8 @@ pub enum ErrorDetail {
     IdentityMismatch,
     /// The identity token file is readable by group or other
     IdentityTokenFilePermissive,
+    /// The source names an image index by digest, which cannot merge into the target
+    ImageIndexNamedByDigest,
     /// The index catalog's validity window has ended
     IndexCatalogExpired,
     /// The index catalog is older than one already verified
@@ -3827,12 +3825,12 @@ pub enum ErrorDetail {
     IndexHttpTransient,
     /// The registry has no manifest for a tag the index update walked
     IndexManifestNotFound,
-    /// The source names an image index by digest, which cannot merge into the target
-    IndexNamedByDigest,
     /// The signed catalog lists no entry for the package
     IndexPackageNotInCatalog,
     /// A local index path is invalid
     IndexPathInvalid,
+    /// A proxy refused the index request's tunnel for want of credentials
+    IndexProxyAuthFailed,
     /// The index catalog is not signed by a signer that index_publishers lists
     IndexPublisherMismatch,
     /// An index_publishers entry is malformed
@@ -3843,16 +3841,6 @@ pub enum ErrorDetail {
     IndexPublishersUnrecognized,
     /// A local policy refused resolving through the index
     IndexResolutionBlocked,
-    /// A package root differs from the digest its signed catalog lists
-    IndexRootDigestMismatch,
-    /// The committed root document lacks a required field
-    IndexRootMissingField,
-    /// A package the signed catalog lists is not served
-    IndexRootNotFound,
-    /// The committed root document is not a JSON object
-    IndexRootNotObject,
-    /// The committed root document is not valid JSON
-    IndexRootParse,
     /// An index document could not be serialized
     IndexSerialization,
     /// The index catalog's signature does not verify
@@ -3868,7 +3856,7 @@ pub enum ErrorDetail {
     /// The index catalog signature could not be checked: no trust root
     IndexTrustRootUnavailable,
     /// An integration key is invalid
-    IntegrationNamespaceInvalid,
+    IntegrationKeyInvalid,
     /// An integrations payload exceeds its size limit
     IntegrationTooLarge,
     /// A package's integrations exceed the per-package size limit
@@ -3928,8 +3916,6 @@ pub enum ErrorDetail {
     InvalidTag,
     /// A group or binding name carries a character toolchain paths refuse
     InvalidToolchainNameCharset,
-    /// The payload declares an unusable trust-policy entry
-    InvalidTrustPolicy,
     /// The version argument is not a tag, a digest, or a tag pinned to a digest
     InvalidVersionSpec,
     /// The certificate OIDC issuer does not match the required issuer
@@ -3982,8 +3968,6 @@ pub enum ErrorDetail {
     LockStale,
     /// The registry rejected the supplied credentials
     LoginRejected,
-    /// Reading or writing a blob directory failed
-    LookupIo,
     /// An index source served a malformed catalog key
     MalformedCatalogKey,
     /// A fork's full name is malformed
@@ -4054,8 +4038,6 @@ pub enum ErrorDetail {
     MirrorConfigInvalid,
     /// The index base branch does not exist
     MissingBaseRef,
-    /// An identifier the store needs pinned carries no digest
-    MissingDigest,
     /// A concurrent claim's or announce's head carries no root document
     MissingHeadRoot,
     /// A list-valued package env entry omits its separator
@@ -4075,7 +4057,7 @@ pub enum ErrorDetail {
     /// No tag is left to announce once reserved tags are dropped
     NoCuratedTags,
     /// ocx.lock pins no platform this host can run
-    NoHostLeaf,
+    NoHostPlatformManifest,
     /// No signer identity was given by flags or a matching trust policy
     NoIdentityProvided,
     /// The repository carries no tag the index can record
@@ -4136,8 +4118,6 @@ pub enum ErrorDetail {
     PackageKeyMissingRegistry,
     /// Reading or writing an internal package file failed
     PackageManagerInternalFile,
-    /// A package document could not be serialized
-    PackageManagerSerialization,
     /// The package does not exist
     PackageNotFound,
     /// A package document could not be serialized
@@ -4218,6 +4198,8 @@ pub enum ErrorDetail {
     PredicateTypeMismatch,
     /// ocx.toml already exists at the target path
     ProjectAlreadyExists,
+    /// The project directory baked into a launcher is not an absolute path
+    ProjectDirNotAbsolute,
     /// ocx.toml sets an invalid environment variable name
     ProjectEnvInvalidKey,
     /// An ocx.toml environment entry has an unusable list separator
@@ -4315,6 +4297,8 @@ pub enum ErrorDetail {
     /// The registry API cannot delete tags; on ghcr.io, `ocx package prune --forge github` deletes
     /// them
     RegistryDeleteUnsupported,
+    /// A proxy refused the registry request's tunnel for want of credentials
+    RegistryProxyAuthFailed,
     /// A registry operation failed in a way a retry may clear
     RegistryTransient,
     /// A registry operation failed in a way a retry does not clear
@@ -4352,6 +4336,16 @@ pub enum ErrorDetail {
     ResolveTimeout,
     /// A retired OCX environment variable is set
     RetiredEnv,
+    /// A root document differs from the digest its signed catalog lists
+    RootDocumentDigestMismatch,
+    /// The committed root document lacks a required field
+    RootDocumentMissingField,
+    /// A package the signed catalog lists is not served
+    RootDocumentNotFound,
+    /// The committed root document is not a JSON object
+    RootDocumentNotObject,
+    /// The committed root document is not valid JSON
+    RootDocumentParse,
     /// The committed root document names a different package
     RootNameMismatch,
     /// The announce would commit a root that references an object it does not carry
@@ -4416,6 +4410,9 @@ pub enum ErrorDetail {
     SignatureInvalid,
     /// A Sigstore authority is not a valid host and port
     SigstoreAuthorityInvalid,
+    /// A proxy refused the tunnel to the Sigstore, OIDC or TUF endpoint and a rerun will not change
+    /// that
+    SigstoreProxyAuthFailed,
     /// A Sigstore table has no rekor_url to upload a signature to
     SigstoreRekorUrlMissing,
     /// A Sigstore table's fulcio_url names another authority than its key
@@ -4459,7 +4456,7 @@ pub enum ErrorDetail {
     /// The registry has no such tag
     TagNotFound,
     /// A platform was requested but the reference names a single manifest
-    TargetNotAnIndex,
+    TargetNotAnImageIndex,
     /// The reference resolves to no manifest for the requested platform
     TargetNotFound,
     /// A package task panicked
@@ -4490,8 +4487,6 @@ pub enum ErrorDetail {
     TemplateValueTooLarge,
     /// Unsanitized document bytes were bound for a terminal; redirect to a file or a pipe
     TerminalOutputRefused,
-    /// The transparency log entry does not match the received envelope
-    TlogBindingMismatch,
     /// The target has more attestation referrers than the candidate limit
     TooManyAttestations,
     /// The toolchain_dir directory is writable by other users
@@ -4499,7 +4494,7 @@ pub enum ErrorDetail {
     /// The toolchain_dir setting names a path that cannot be inspected
     ToolchainDirInaccessible,
     /// The toolchain_dir setting resolves inside $OCX_HOME/toolchain
-    ToolchainDirInsideGlobalHome,
+    ToolchainDirInsideGlobalToolchainTree,
     /// The toolchain_dir setting names the home directory or OCX_HOME itself
     ToolchainDirIsContainmentAnchor,
     /// No home directory or OCX_HOME exists to contain toolchain_dir
@@ -4518,8 +4513,6 @@ pub enum ErrorDetail {
     ToolchainDirSystemPrefix,
     /// The toolchain_dir setting starts with a '~' that cannot be expanded
     ToolchainDirUnexpandable,
-    /// The toolchain root baked into a launcher is not an absolute path
-    ToolchainHomeNotAbsolute,
     /// A toolchain group or entry name contains a control character
     ToolchainNameControlCharacter,
     /// A toolchain group or entry name is empty
@@ -4534,6 +4527,8 @@ pub enum ErrorDetail {
     ToolchainNameTrailingDotOrSpace,
     /// The transparency log entry belongs to another subject
     TransparencyBodyMismatch,
+    /// The transparency log entry does not match the received envelope
+    TransparencyLogBindingMismatch,
     /// The transparency log answered its public-key request with a client error
     TransparencyLogKeyUnavailable,
     /// The transparency log answered with a public-key body that is oversize or not text
@@ -4585,7 +4580,7 @@ pub enum ErrorDetail {
     /// A file carries an ELF header but cannot be parsed
     UnparseableElf,
     /// A binary names a dynamic loader no libc family claims
-    UnrecognizedInterpreter,
+    UnrecognizedDynamicLoader,
     /// A tag to announce does not exist in the registry
     UnresolvedTag,
     /// The registry named a destination the transport refuses
@@ -4607,7 +4602,7 @@ pub enum ErrorDetail {
     /// A manifest carries an unsupported media type
     UnsupportedMediaType,
     /// The transparency log entry kind is not accepted
-    UnsupportedTlogEntryKind,
+    UnsupportedTransparencyLogEntryKind,
     /// A tag to unyank is not a curated tag
     UnyankTagNotCurated,
     /// ocx.toml declares an \[update\] section, which only config.toml may hold
@@ -4644,7 +4639,7 @@ impl ErrorDetail {
             Self::ActivationFailed => "activation_failed",
             Self::AgnosticPlatformLibcClaim => "agnostic_platform_libc_claim",
             Self::AmbiguousExtraCaCerts => "ambiguous_extra_ca_certs",
-            Self::AmbiguousHostLeaf => "ambiguous_host_leaf",
+            Self::AmbiguousHostPlatformManifest => "ambiguous_host_platform_manifest",
             Self::AmbiguousTrustRoot => "ambiguous_trust_root",
             Self::AnnounceFailed => "announce_failed",
             Self::AnyPinNotAdvertisedAsAny => "any_pin_not_advertised_as_any",
@@ -4671,11 +4666,11 @@ impl ErrorDetail {
             Self::BindingAlreadyExists => "binding_already_exists",
             Self::BindingAmbiguous => "binding_ambiguous",
             Self::BindingFromInvalid => "binding_from_invalid",
-            Self::BindingNotDeclared => "binding_not_declared",
             Self::BindingNotFound => "binding_not_found",
             Self::BindingNotSelected => "binding_not_selected",
             Self::BindingValueInvalid => "binding_value_invalid",
             Self::BindingValueMissingRegistry => "binding_value_missing_registry",
+            Self::BlobDirIo => "blob_dir_io",
             Self::BlobDirNotFound => "blob_dir_not_found",
             Self::BlobNotFound => "blob_not_found",
             Self::BlobPathRelative => "blob_path_relative",
@@ -4688,8 +4683,8 @@ impl ErrorDetail {
             Self::CertChainInvalid => "cert_chain_invalid",
             Self::CertificateValidityWindow => "certificate_validity_window",
             Self::CiExportWrite => "ci_export_write",
-            Self::CiFileWrite => "ci_file_write",
             Self::CiMissingEnv => "ci_missing_env",
+            Self::CiOutputFileWrite => "ci_output_file_write",
             Self::ClientInternal => "client_internal",
             Self::ClientIo => "client_io",
             Self::ClientSerialization => "client_serialization",
@@ -4738,7 +4733,7 @@ impl ErrorDetail {
             Self::DependencyNotFound => "dependency_not_found",
             Self::DependencyPinResolutionFailed => "dependency_pin_resolution_failed",
             Self::DependencyPinVerificationFailed => "dependency_pin_verification_failed",
-            Self::DependencyPinnedToIndex => "dependency_pinned_to_index",
+            Self::DependencyPinnedToImageIndex => "dependency_pinned_to_image_index",
             Self::DependencyRoutingFailed => "dependency_routing_failed",
             Self::DependencySetupFailed => "dependency_setup_failed",
             Self::DescDisappeared => "desc_disappeared",
@@ -4747,7 +4742,6 @@ impl ErrorDetail {
             Self::DestinationNotEmpty => "destination_not_empty",
             Self::DestinationThroughSymlink => "destination_through_symlink",
             Self::DigestMismatch => "digest_mismatch",
-            Self::DigestMissing => "digest_missing",
             Self::DirectDigestPinInAnyTarget => "direct_digest_pin_in_any_target",
             Self::DispatchObjectDigestMismatch => "dispatch_object_digest_mismatch",
             Self::DockerCredentialRetrieval => "docker_credential_retrieval",
@@ -4764,7 +4758,7 @@ impl ErrorDetail {
             Self::EmptyGroupFilter => "empty_group_filter",
             Self::EmptyPushSet => "empty_push_set",
             Self::EndpointUnresolvable => "endpoint_unresolvable",
-            Self::EntrypointCollision => "entrypoint_collision",
+            Self::EntryPointCollision => "entry_point_collision",
             Self::EnvrcExists => "envrc_exists",
             Self::ExportDirInvalid => "export_dir_invalid",
             Self::ExportNotFound => "export_not_found",
@@ -4790,6 +4784,7 @@ impl ErrorDetail {
             Self::ForgeKindUnknown => "forge_kind_unknown",
             Self::ForgeMissingField => "forge_missing_field",
             Self::ForgeNonFastForward => "forge_non_fast_forward",
+            Self::ForgeProxyAuthFailed => "forge_proxy_auth_failed",
             Self::ForgePublisherNotAllowlisted => "forge_publisher_not_allowlisted",
             Self::ForgePushAccessDenied => "forge_push_access_denied",
             Self::ForgePushRefused => "forge_push_refused",
@@ -4820,6 +4815,7 @@ impl ErrorDetail {
             Self::HostResolutionFailed => "host_resolution_failed",
             Self::IdentityMismatch => "identity_mismatch",
             Self::IdentityTokenFilePermissive => "identity_token_file_permissive",
+            Self::ImageIndexNamedByDigest => "image_index_named_by_digest",
             Self::IndexCatalogExpired => "index_catalog_expired",
             Self::IndexCatalogRollback => "index_catalog_rollback",
             Self::IndexCatalogThroughMirror => "index_catalog_through_mirror",
@@ -4827,19 +4823,14 @@ impl ErrorDetail {
             Self::IndexHttpFailed => "index_http_failed",
             Self::IndexHttpTransient => "index_http_transient",
             Self::IndexManifestNotFound => "index_manifest_not_found",
-            Self::IndexNamedByDigest => "index_named_by_digest",
             Self::IndexPackageNotInCatalog => "index_package_not_in_catalog",
             Self::IndexPathInvalid => "index_path_invalid",
+            Self::IndexProxyAuthFailed => "index_proxy_auth_failed",
             Self::IndexPublisherMismatch => "index_publisher_mismatch",
             Self::IndexPublishersInvalid => "index_publishers_invalid",
             Self::IndexPublishersMissing => "index_publishers_missing",
             Self::IndexPublishersUnrecognized => "index_publishers_unrecognized",
             Self::IndexResolutionBlocked => "index_resolution_blocked",
-            Self::IndexRootDigestMismatch => "index_root_digest_mismatch",
-            Self::IndexRootMissingField => "index_root_missing_field",
-            Self::IndexRootNotFound => "index_root_not_found",
-            Self::IndexRootNotObject => "index_root_not_object",
-            Self::IndexRootParse => "index_root_parse",
             Self::IndexSerialization => "index_serialization",
             Self::IndexSignatureInvalid => "index_signature_invalid",
             Self::IndexSignatureNotFound => "index_signature_not_found",
@@ -4847,7 +4838,7 @@ impl ErrorDetail {
             Self::IndexSourceFailed => "index_source_failed",
             Self::IndexSourceNotPublished => "index_source_not_published",
             Self::IndexTrustRootUnavailable => "index_trust_root_unavailable",
-            Self::IntegrationNamespaceInvalid => "integration_namespace_invalid",
+            Self::IntegrationKeyInvalid => "integration_key_invalid",
             Self::IntegrationTooLarge => "integration_too_large",
             Self::IntegrationsTooLarge => "integrations_too_large",
             Self::Internal => "internal",
@@ -4877,7 +4868,6 @@ impl ErrorDetail {
             Self::InvalidRepoCoordinate => "invalid_repo_coordinate",
             Self::InvalidTag => "invalid_tag",
             Self::InvalidToolchainNameCharset => "invalid_toolchain_name_charset",
-            Self::InvalidTrustPolicy => "invalid_trust_policy",
             Self::InvalidVersionSpec => "invalid_version_spec",
             Self::IssuerMismatch => "issuer_mismatch",
             Self::JsonSerialization => "json_serialization",
@@ -4904,7 +4894,6 @@ impl ErrorDetail {
             Self::LockRepositoryNotBare => "lock_repository_not_bare",
             Self::LockStale => "lock_stale",
             Self::LoginRejected => "login_rejected",
-            Self::LookupIo => "lookup_io",
             Self::MalformedCatalogKey => "malformed_catalog_key",
             Self::MalformedForkFullName => "malformed_fork_full_name",
             Self::MalformedIndexDocument => "malformed_index_document",
@@ -4940,7 +4929,6 @@ impl ErrorDetail {
             Self::MetadataRequired => "metadata_required",
             Self::MirrorConfigInvalid => "mirror_config_invalid",
             Self::MissingBaseRef => "missing_base_ref",
-            Self::MissingDigest => "missing_digest",
             Self::MissingHeadRoot => "missing_head_root",
             Self::MissingListSeparator => "missing_list_separator",
             Self::MultipleAttestations => "multiple_attestations",
@@ -4950,7 +4938,7 @@ impl ErrorDetail {
             Self::NoActingIdentity => "no_acting_identity",
             Self::NoCredentialStore => "no_credential_store",
             Self::NoCuratedTags => "no_curated_tags",
-            Self::NoHostLeaf => "no_host_leaf",
+            Self::NoHostPlatformManifest => "no_host_platform_manifest",
             Self::NoIdentityProvided => "no_identity_provided",
             Self::NoIndexableTag => "no_indexable_tag",
             Self::NoMatchingPlatform => "no_matching_platform",
@@ -4981,7 +4969,6 @@ impl ErrorDetail {
             Self::PackageKeyInvalid => "package_key_invalid",
             Self::PackageKeyMissingRegistry => "package_key_missing_registry",
             Self::PackageManagerInternalFile => "package_manager_internal_file",
-            Self::PackageManagerSerialization => "package_manager_serialization",
             Self::PackageNotFound => "package_not_found",
             Self::PackageSerialization => "package_serialization",
             Self::PackageTaskFailed => "package_task_failed",
@@ -5021,6 +5008,7 @@ impl ErrorDetail {
             Self::PredicateTooLarge => "predicate_too_large",
             Self::PredicateTypeMismatch => "predicate_type_mismatch",
             Self::ProjectAlreadyExists => "project_already_exists",
+            Self::ProjectDirNotAbsolute => "project_dir_not_absolute",
             Self::ProjectEnvInvalidKey => "project_env_invalid_key",
             Self::ProjectEnvInvalidSeparator => "project_env_invalid_separator",
             Self::ProjectEnvInvalidValue => "project_env_invalid_value",
@@ -5069,6 +5057,7 @@ impl ErrorDetail {
             Self::ReferrersUnsupported => "referrers_unsupported",
             Self::RegistryAuthFailed => "registry_auth_failed",
             Self::RegistryDeleteUnsupported => "registry_delete_unsupported",
+            Self::RegistryProxyAuthFailed => "registry_proxy_auth_failed",
             Self::RegistryTransient => "registry_transient",
             Self::RegistryUnavailable => "registry_unavailable",
             Self::RegistryUnreachable => "registry_unreachable",
@@ -5087,6 +5076,11 @@ impl ErrorDetail {
             Self::ReservedGroupName => "reserved_group_name",
             Self::ResolveTimeout => "resolve_timeout",
             Self::RetiredEnv => "retired_env",
+            Self::RootDocumentDigestMismatch => "root_document_digest_mismatch",
+            Self::RootDocumentMissingField => "root_document_missing_field",
+            Self::RootDocumentNotFound => "root_document_not_found",
+            Self::RootDocumentNotObject => "root_document_not_object",
+            Self::RootDocumentParse => "root_document_parse",
             Self::RootNameMismatch => "root_name_mismatch",
             Self::RootReferencesUnwrittenObject => "root_references_unwritten_object",
             Self::RootRepositoryMismatch => "root_repository_mismatch",
@@ -5119,6 +5113,7 @@ impl ErrorDetail {
             Self::SidecarRequiresSignature => "sidecar_requires_signature",
             Self::SignatureInvalid => "signature_invalid",
             Self::SigstoreAuthorityInvalid => "sigstore_authority_invalid",
+            Self::SigstoreProxyAuthFailed => "sigstore_proxy_auth_failed",
             Self::SigstoreRekorUrlMissing => "sigstore_rekor_url_missing",
             Self::SigstoreTableKeyMismatch => "sigstore_table_key_mismatch",
             Self::SigstoreTrustedRootMissing => "sigstore_trusted_root_missing",
@@ -5140,7 +5135,7 @@ impl ErrorDetail {
             Self::SystemConfigInvalid => "system_config_invalid",
             Self::TagNotAnImageIndex => "tag_not_an_image_index",
             Self::TagNotFound => "tag_not_found",
-            Self::TargetNotAnIndex => "target_not_an_index",
+            Self::TargetNotAnImageIndex => "target_not_an_image_index",
             Self::TargetNotFound => "target_not_found",
             Self::TaskPanicked => "task_panicked",
             Self::TelemetrySectionInProject => "telemetry_section_in_project",
@@ -5156,11 +5151,10 @@ impl ErrorDetail {
             Self::TemplateUnknownToken => "template_unknown_token",
             Self::TemplateValueTooLarge => "template_value_too_large",
             Self::TerminalOutputRefused => "terminal_output_refused",
-            Self::TlogBindingMismatch => "tlog_binding_mismatch",
             Self::TooManyAttestations => "too_many_attestations",
             Self::ToolchainDirGroupOrWorldWritable => "toolchain_dir_group_or_world_writable",
             Self::ToolchainDirInaccessible => "toolchain_dir_inaccessible",
-            Self::ToolchainDirInsideGlobalHome => "toolchain_dir_inside_global_home",
+            Self::ToolchainDirInsideGlobalToolchainTree => "toolchain_dir_inside_global_toolchain_tree",
             Self::ToolchainDirIsContainmentAnchor => "toolchain_dir_is_containment_anchor",
             Self::ToolchainDirNoContainmentAnchor => "toolchain_dir_no_containment_anchor",
             Self::ToolchainDirNotADirectory => "toolchain_dir_not_a_directory",
@@ -5170,7 +5164,6 @@ impl ErrorDetail {
             Self::ToolchainDirRelative => "toolchain_dir_relative",
             Self::ToolchainDirSystemPrefix => "toolchain_dir_system_prefix",
             Self::ToolchainDirUnexpandable => "toolchain_dir_unexpandable",
-            Self::ToolchainHomeNotAbsolute => "toolchain_home_not_absolute",
             Self::ToolchainNameControlCharacter => "toolchain_name_control_character",
             Self::ToolchainNameEmpty => "toolchain_name_empty",
             Self::ToolchainNamePathPrefix => "toolchain_name_path_prefix",
@@ -5178,6 +5171,7 @@ impl ErrorDetail {
             Self::ToolchainNameSeparator => "toolchain_name_separator",
             Self::ToolchainNameTrailingDotOrSpace => "toolchain_name_trailing_dot_or_space",
             Self::TransparencyBodyMismatch => "transparency_body_mismatch",
+            Self::TransparencyLogBindingMismatch => "transparency_log_binding_mismatch",
             Self::TransparencyLogKeyUnavailable => "transparency_log_key_unavailable",
             Self::TransparencyLogResponseInvalid => "transparency_log_response_invalid",
             Self::TransparencyLogUnavailable => "transparency_log_unavailable",
@@ -5203,7 +5197,7 @@ impl ErrorDetail {
             Self::UnknownGroup => "unknown_group",
             Self::UnknownGroupSection => "unknown_group_section",
             Self::UnparseableElf => "unparseable_elf",
-            Self::UnrecognizedInterpreter => "unrecognized_interpreter",
+            Self::UnrecognizedDynamicLoader => "unrecognized_dynamic_loader",
             Self::UnresolvedTag => "unresolved_tag",
             Self::UnsafeDestination => "unsafe_destination",
             Self::UnsignedRejectedByPolicy => "unsigned_rejected_by_policy",
@@ -5214,7 +5208,7 @@ impl ErrorDetail {
             Self::UnsupportedLockVersion => "unsupported_lock_version",
             Self::UnsupportedLogoFormat => "unsupported_logo_format",
             Self::UnsupportedMediaType => "unsupported_media_type",
-            Self::UnsupportedTlogEntryKind => "unsupported_tlog_entry_kind",
+            Self::UnsupportedTransparencyLogEntryKind => "unsupported_transparency_log_entry_kind",
             Self::UnyankTagNotCurated => "unyank_tag_not_curated",
             Self::UpdateSectionInProject => "update_section_in_project",
             Self::Usage => "usage",
@@ -5237,7 +5231,7 @@ impl ErrorDetail {
             "activation_failed" => Self::ActivationFailed,
             "agnostic_platform_libc_claim" => Self::AgnosticPlatformLibcClaim,
             "ambiguous_extra_ca_certs" => Self::AmbiguousExtraCaCerts,
-            "ambiguous_host_leaf" => Self::AmbiguousHostLeaf,
+            "ambiguous_host_platform_manifest" => Self::AmbiguousHostPlatformManifest,
             "ambiguous_trust_root" => Self::AmbiguousTrustRoot,
             "announce_failed" => Self::AnnounceFailed,
             "any_pin_not_advertised_as_any" => Self::AnyPinNotAdvertisedAsAny,
@@ -5264,11 +5258,11 @@ impl ErrorDetail {
             "binding_already_exists" => Self::BindingAlreadyExists,
             "binding_ambiguous" => Self::BindingAmbiguous,
             "binding_from_invalid" => Self::BindingFromInvalid,
-            "binding_not_declared" => Self::BindingNotDeclared,
             "binding_not_found" => Self::BindingNotFound,
             "binding_not_selected" => Self::BindingNotSelected,
             "binding_value_invalid" => Self::BindingValueInvalid,
             "binding_value_missing_registry" => Self::BindingValueMissingRegistry,
+            "blob_dir_io" => Self::BlobDirIo,
             "blob_dir_not_found" => Self::BlobDirNotFound,
             "blob_not_found" => Self::BlobNotFound,
             "blob_path_relative" => Self::BlobPathRelative,
@@ -5281,8 +5275,8 @@ impl ErrorDetail {
             "cert_chain_invalid" => Self::CertChainInvalid,
             "certificate_validity_window" => Self::CertificateValidityWindow,
             "ci_export_write" => Self::CiExportWrite,
-            "ci_file_write" => Self::CiFileWrite,
             "ci_missing_env" => Self::CiMissingEnv,
+            "ci_output_file_write" => Self::CiOutputFileWrite,
             "client_internal" => Self::ClientInternal,
             "client_io" => Self::ClientIo,
             "client_serialization" => Self::ClientSerialization,
@@ -5331,7 +5325,7 @@ impl ErrorDetail {
             "dependency_not_found" => Self::DependencyNotFound,
             "dependency_pin_resolution_failed" => Self::DependencyPinResolutionFailed,
             "dependency_pin_verification_failed" => Self::DependencyPinVerificationFailed,
-            "dependency_pinned_to_index" => Self::DependencyPinnedToIndex,
+            "dependency_pinned_to_image_index" => Self::DependencyPinnedToImageIndex,
             "dependency_routing_failed" => Self::DependencyRoutingFailed,
             "dependency_setup_failed" => Self::DependencySetupFailed,
             "desc_disappeared" => Self::DescDisappeared,
@@ -5340,7 +5334,6 @@ impl ErrorDetail {
             "destination_not_empty" => Self::DestinationNotEmpty,
             "destination_through_symlink" => Self::DestinationThroughSymlink,
             "digest_mismatch" => Self::DigestMismatch,
-            "digest_missing" => Self::DigestMissing,
             "direct_digest_pin_in_any_target" => Self::DirectDigestPinInAnyTarget,
             "dispatch_object_digest_mismatch" => Self::DispatchObjectDigestMismatch,
             "docker_credential_retrieval" => Self::DockerCredentialRetrieval,
@@ -5357,7 +5350,7 @@ impl ErrorDetail {
             "empty_group_filter" => Self::EmptyGroupFilter,
             "empty_push_set" => Self::EmptyPushSet,
             "endpoint_unresolvable" => Self::EndpointUnresolvable,
-            "entrypoint_collision" => Self::EntrypointCollision,
+            "entry_point_collision" => Self::EntryPointCollision,
             "envrc_exists" => Self::EnvrcExists,
             "export_dir_invalid" => Self::ExportDirInvalid,
             "export_not_found" => Self::ExportNotFound,
@@ -5383,6 +5376,7 @@ impl ErrorDetail {
             "forge_kind_unknown" => Self::ForgeKindUnknown,
             "forge_missing_field" => Self::ForgeMissingField,
             "forge_non_fast_forward" => Self::ForgeNonFastForward,
+            "forge_proxy_auth_failed" => Self::ForgeProxyAuthFailed,
             "forge_publisher_not_allowlisted" => Self::ForgePublisherNotAllowlisted,
             "forge_push_access_denied" => Self::ForgePushAccessDenied,
             "forge_push_refused" => Self::ForgePushRefused,
@@ -5413,6 +5407,7 @@ impl ErrorDetail {
             "host_resolution_failed" => Self::HostResolutionFailed,
             "identity_mismatch" => Self::IdentityMismatch,
             "identity_token_file_permissive" => Self::IdentityTokenFilePermissive,
+            "image_index_named_by_digest" => Self::ImageIndexNamedByDigest,
             "index_catalog_expired" => Self::IndexCatalogExpired,
             "index_catalog_rollback" => Self::IndexCatalogRollback,
             "index_catalog_through_mirror" => Self::IndexCatalogThroughMirror,
@@ -5420,19 +5415,14 @@ impl ErrorDetail {
             "index_http_failed" => Self::IndexHttpFailed,
             "index_http_transient" => Self::IndexHttpTransient,
             "index_manifest_not_found" => Self::IndexManifestNotFound,
-            "index_named_by_digest" => Self::IndexNamedByDigest,
             "index_package_not_in_catalog" => Self::IndexPackageNotInCatalog,
             "index_path_invalid" => Self::IndexPathInvalid,
+            "index_proxy_auth_failed" => Self::IndexProxyAuthFailed,
             "index_publisher_mismatch" => Self::IndexPublisherMismatch,
             "index_publishers_invalid" => Self::IndexPublishersInvalid,
             "index_publishers_missing" => Self::IndexPublishersMissing,
             "index_publishers_unrecognized" => Self::IndexPublishersUnrecognized,
             "index_resolution_blocked" => Self::IndexResolutionBlocked,
-            "index_root_digest_mismatch" => Self::IndexRootDigestMismatch,
-            "index_root_missing_field" => Self::IndexRootMissingField,
-            "index_root_not_found" => Self::IndexRootNotFound,
-            "index_root_not_object" => Self::IndexRootNotObject,
-            "index_root_parse" => Self::IndexRootParse,
             "index_serialization" => Self::IndexSerialization,
             "index_signature_invalid" => Self::IndexSignatureInvalid,
             "index_signature_not_found" => Self::IndexSignatureNotFound,
@@ -5440,7 +5430,7 @@ impl ErrorDetail {
             "index_source_failed" => Self::IndexSourceFailed,
             "index_source_not_published" => Self::IndexSourceNotPublished,
             "index_trust_root_unavailable" => Self::IndexTrustRootUnavailable,
-            "integration_namespace_invalid" => Self::IntegrationNamespaceInvalid,
+            "integration_key_invalid" => Self::IntegrationKeyInvalid,
             "integration_too_large" => Self::IntegrationTooLarge,
             "integrations_too_large" => Self::IntegrationsTooLarge,
             "internal" => Self::Internal,
@@ -5470,7 +5460,6 @@ impl ErrorDetail {
             "invalid_repo_coordinate" => Self::InvalidRepoCoordinate,
             "invalid_tag" => Self::InvalidTag,
             "invalid_toolchain_name_charset" => Self::InvalidToolchainNameCharset,
-            "invalid_trust_policy" => Self::InvalidTrustPolicy,
             "invalid_version_spec" => Self::InvalidVersionSpec,
             "issuer_mismatch" => Self::IssuerMismatch,
             "json_serialization" => Self::JsonSerialization,
@@ -5497,7 +5486,6 @@ impl ErrorDetail {
             "lock_repository_not_bare" => Self::LockRepositoryNotBare,
             "lock_stale" => Self::LockStale,
             "login_rejected" => Self::LoginRejected,
-            "lookup_io" => Self::LookupIo,
             "malformed_catalog_key" => Self::MalformedCatalogKey,
             "malformed_fork_full_name" => Self::MalformedForkFullName,
             "malformed_index_document" => Self::MalformedIndexDocument,
@@ -5533,7 +5521,6 @@ impl ErrorDetail {
             "metadata_required" => Self::MetadataRequired,
             "mirror_config_invalid" => Self::MirrorConfigInvalid,
             "missing_base_ref" => Self::MissingBaseRef,
-            "missing_digest" => Self::MissingDigest,
             "missing_head_root" => Self::MissingHeadRoot,
             "missing_list_separator" => Self::MissingListSeparator,
             "multiple_attestations" => Self::MultipleAttestations,
@@ -5543,7 +5530,7 @@ impl ErrorDetail {
             "no_acting_identity" => Self::NoActingIdentity,
             "no_credential_store" => Self::NoCredentialStore,
             "no_curated_tags" => Self::NoCuratedTags,
-            "no_host_leaf" => Self::NoHostLeaf,
+            "no_host_platform_manifest" => Self::NoHostPlatformManifest,
             "no_identity_provided" => Self::NoIdentityProvided,
             "no_indexable_tag" => Self::NoIndexableTag,
             "no_matching_platform" => Self::NoMatchingPlatform,
@@ -5574,7 +5561,6 @@ impl ErrorDetail {
             "package_key_invalid" => Self::PackageKeyInvalid,
             "package_key_missing_registry" => Self::PackageKeyMissingRegistry,
             "package_manager_internal_file" => Self::PackageManagerInternalFile,
-            "package_manager_serialization" => Self::PackageManagerSerialization,
             "package_not_found" => Self::PackageNotFound,
             "package_serialization" => Self::PackageSerialization,
             "package_task_failed" => Self::PackageTaskFailed,
@@ -5614,6 +5600,7 @@ impl ErrorDetail {
             "predicate_too_large" => Self::PredicateTooLarge,
             "predicate_type_mismatch" => Self::PredicateTypeMismatch,
             "project_already_exists" => Self::ProjectAlreadyExists,
+            "project_dir_not_absolute" => Self::ProjectDirNotAbsolute,
             "project_env_invalid_key" => Self::ProjectEnvInvalidKey,
             "project_env_invalid_separator" => Self::ProjectEnvInvalidSeparator,
             "project_env_invalid_value" => Self::ProjectEnvInvalidValue,
@@ -5662,6 +5649,7 @@ impl ErrorDetail {
             "referrers_unsupported" => Self::ReferrersUnsupported,
             "registry_auth_failed" => Self::RegistryAuthFailed,
             "registry_delete_unsupported" => Self::RegistryDeleteUnsupported,
+            "registry_proxy_auth_failed" => Self::RegistryProxyAuthFailed,
             "registry_transient" => Self::RegistryTransient,
             "registry_unavailable" => Self::RegistryUnavailable,
             "registry_unreachable" => Self::RegistryUnreachable,
@@ -5680,6 +5668,11 @@ impl ErrorDetail {
             "reserved_group_name" => Self::ReservedGroupName,
             "resolve_timeout" => Self::ResolveTimeout,
             "retired_env" => Self::RetiredEnv,
+            "root_document_digest_mismatch" => Self::RootDocumentDigestMismatch,
+            "root_document_missing_field" => Self::RootDocumentMissingField,
+            "root_document_not_found" => Self::RootDocumentNotFound,
+            "root_document_not_object" => Self::RootDocumentNotObject,
+            "root_document_parse" => Self::RootDocumentParse,
             "root_name_mismatch" => Self::RootNameMismatch,
             "root_references_unwritten_object" => Self::RootReferencesUnwrittenObject,
             "root_repository_mismatch" => Self::RootRepositoryMismatch,
@@ -5712,6 +5705,7 @@ impl ErrorDetail {
             "sidecar_requires_signature" => Self::SidecarRequiresSignature,
             "signature_invalid" => Self::SignatureInvalid,
             "sigstore_authority_invalid" => Self::SigstoreAuthorityInvalid,
+            "sigstore_proxy_auth_failed" => Self::SigstoreProxyAuthFailed,
             "sigstore_rekor_url_missing" => Self::SigstoreRekorUrlMissing,
             "sigstore_table_key_mismatch" => Self::SigstoreTableKeyMismatch,
             "sigstore_trusted_root_missing" => Self::SigstoreTrustedRootMissing,
@@ -5733,7 +5727,7 @@ impl ErrorDetail {
             "system_config_invalid" => Self::SystemConfigInvalid,
             "tag_not_an_image_index" => Self::TagNotAnImageIndex,
             "tag_not_found" => Self::TagNotFound,
-            "target_not_an_index" => Self::TargetNotAnIndex,
+            "target_not_an_image_index" => Self::TargetNotAnImageIndex,
             "target_not_found" => Self::TargetNotFound,
             "task_panicked" => Self::TaskPanicked,
             "telemetry_section_in_project" => Self::TelemetrySectionInProject,
@@ -5749,11 +5743,10 @@ impl ErrorDetail {
             "template_unknown_token" => Self::TemplateUnknownToken,
             "template_value_too_large" => Self::TemplateValueTooLarge,
             "terminal_output_refused" => Self::TerminalOutputRefused,
-            "tlog_binding_mismatch" => Self::TlogBindingMismatch,
             "too_many_attestations" => Self::TooManyAttestations,
             "toolchain_dir_group_or_world_writable" => Self::ToolchainDirGroupOrWorldWritable,
             "toolchain_dir_inaccessible" => Self::ToolchainDirInaccessible,
-            "toolchain_dir_inside_global_home" => Self::ToolchainDirInsideGlobalHome,
+            "toolchain_dir_inside_global_toolchain_tree" => Self::ToolchainDirInsideGlobalToolchainTree,
             "toolchain_dir_is_containment_anchor" => Self::ToolchainDirIsContainmentAnchor,
             "toolchain_dir_no_containment_anchor" => Self::ToolchainDirNoContainmentAnchor,
             "toolchain_dir_not_a_directory" => Self::ToolchainDirNotADirectory,
@@ -5763,7 +5756,6 @@ impl ErrorDetail {
             "toolchain_dir_relative" => Self::ToolchainDirRelative,
             "toolchain_dir_system_prefix" => Self::ToolchainDirSystemPrefix,
             "toolchain_dir_unexpandable" => Self::ToolchainDirUnexpandable,
-            "toolchain_home_not_absolute" => Self::ToolchainHomeNotAbsolute,
             "toolchain_name_control_character" => Self::ToolchainNameControlCharacter,
             "toolchain_name_empty" => Self::ToolchainNameEmpty,
             "toolchain_name_path_prefix" => Self::ToolchainNamePathPrefix,
@@ -5771,6 +5763,7 @@ impl ErrorDetail {
             "toolchain_name_separator" => Self::ToolchainNameSeparator,
             "toolchain_name_trailing_dot_or_space" => Self::ToolchainNameTrailingDotOrSpace,
             "transparency_body_mismatch" => Self::TransparencyBodyMismatch,
+            "transparency_log_binding_mismatch" => Self::TransparencyLogBindingMismatch,
             "transparency_log_key_unavailable" => Self::TransparencyLogKeyUnavailable,
             "transparency_log_response_invalid" => Self::TransparencyLogResponseInvalid,
             "transparency_log_unavailable" => Self::TransparencyLogUnavailable,
@@ -5796,7 +5789,7 @@ impl ErrorDetail {
             "unknown_group" => Self::UnknownGroup,
             "unknown_group_section" => Self::UnknownGroupSection,
             "unparseable_elf" => Self::UnparseableElf,
-            "unrecognized_interpreter" => Self::UnrecognizedInterpreter,
+            "unrecognized_dynamic_loader" => Self::UnrecognizedDynamicLoader,
             "unresolved_tag" => Self::UnresolvedTag,
             "unsafe_destination" => Self::UnsafeDestination,
             "unsigned_rejected_by_policy" => Self::UnsignedRejectedByPolicy,
@@ -5807,7 +5800,7 @@ impl ErrorDetail {
             "unsupported_lock_version" => Self::UnsupportedLockVersion,
             "unsupported_logo_format" => Self::UnsupportedLogoFormat,
             "unsupported_media_type" => Self::UnsupportedMediaType,
-            "unsupported_tlog_entry_kind" => Self::UnsupportedTlogEntryKind,
+            "unsupported_transparency_log_entry_kind" => Self::UnsupportedTransparencyLogEntryKind,
             "unyank_tag_not_curated" => Self::UnyankTagNotCurated,
             "update_section_in_project" => Self::UpdateSectionInProject,
             "usage" => Self::Usage,
@@ -12610,12 +12603,12 @@ impl Unknowns for StatusReport {
 /// The successor a refresh found.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SuccessorOut {
-    /// Whether a successor is offered, blocked, absent or unreadable.
+    /// Whether a successor is offered, blocked or absent.
     pub status: SuccessorStatus,
     /// The successor root reference, when one is named.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
-    /// Why the successor is blocked or unreadable.
+    /// Why the successor is blocked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
@@ -12638,8 +12631,6 @@ pub enum SuccessorStatus {
     Blocked,
     /// No successor is named.
     NoSuccessor,
-    /// The successor could not be read.
-    Unreadable,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -12651,7 +12642,6 @@ impl SuccessorStatus {
             Self::Offered => "offered",
             Self::Blocked => "blocked",
             Self::NoSuccessor => "no_successor",
-            Self::Unreadable => "unreadable",
             Self::Unknown(value) => value,
         }
     }
@@ -12662,7 +12652,6 @@ impl SuccessorStatus {
             "offered" => Self::Offered,
             "blocked" => Self::Blocked,
             "no_successor" => Self::NoSuccessor,
-            "unreadable" => Self::Unreadable,
             _ => Self::Unknown(value),
         }
     }

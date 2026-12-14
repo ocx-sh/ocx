@@ -5,7 +5,7 @@ title: "Exit codes"
 
 Codes follow BSD sysexits.h where one fits. Codes 79 to 82 and 88 are specific to OCX.
 
-Values are stable across releases, so branching on `$?` is supported. Exit numbers 83, 84, 85, 86, 87 are retired and never reused.
+Values are frozen from 0.7.0 ([stability](../stability.md#release-line)), so branching on `$?` is supported. Exit numbers 83, 84, 85, 86, 87 are retired and never reused.
 
 Under `--format json` a failure names its code's kind and its slug in the [error document](./machine-interface.md#machine-interface-error-document).
 
@@ -48,9 +48,6 @@ The command failed and no more specific code applies.
 | `git_command_failed` | A git command failed |
 | `git_push_failed` | A git push failed for an unrecognised reason |
 | `index_path_invalid` | A local index path is invalid |
-| `index_root_missing_field` | The committed root document lacks a required field |
-| `index_root_not_object` | The committed root document is not a JSON object |
-| `index_root_parse` | The committed root document is not valid JSON |
 | `index_singleflight_failed` | A shared index operation failed with an unclassified cause |
 | `index_source_failed` | An index source failed with an unclassified cause |
 | `index_trust_root_unavailable` | The index catalog signature could not be checked: no trust root |
@@ -72,6 +69,9 @@ The command failed and no more specific code applies.
 | `project_manifest_edit_diverged` | The edited ocx.toml no longer matches the staged configuration |
 | `push_option_refused` | The forge refused a git push option |
 | `record_inputs_incomplete` | An execution record frame carries no argv |
+| `root_document_missing_field` | The committed root document lacks a required field |
+| `root_document_not_object` | The committed root document is not a JSON object |
+| `root_document_parse` | The committed root document is not valid JSON |
 | `setup_bootstrap_failed` | Installing OCX into the object store failed with an unclassified cause |
 | `singleflight_abandoned` | The leader of shared in-flight work stopped without a result |
 | `singleflight_failed` | Shared in-flight work failed with an unclassified cause |
@@ -107,7 +107,7 @@ The command line is invalid: unknown flag, wrong argument count or bad syntax.
 | `forge_transport_operation_unsupported` | The selected transport does not support this operation |
 | `forge_transport_unsupported` | The forge does not support the selected transport |
 | `fork_host_mismatch` | The fork lives on another host than the index |
-| `index_named_by_digest` | The source names an image index by digest, which cannot merge into the target |
+| `image_index_named_by_digest` | The source names an image index by digest, which cannot merge into the target |
 | `invalid_binding_name` | A binding name carries a character outside the allowed set |
 | `invalid_command_line` | The command line names an unknown flag or nested subcommand, or a missing or malformed argument |
 | `invalid_endpoint_url` | A Sigstore endpoint URL failed validation |
@@ -159,7 +159,7 @@ Input data is malformed or fails verification.
 | Slug | Meaning |
 | --- | --- |
 | `agnostic_platform_libc_claim` | A libc-agnostic platform ships a binary that needs a libc |
-| `ambiguous_host_leaf` | ocx.lock pins several platforms this host could run, none preferred |
+| `ambiguous_host_platform_manifest` | ocx.lock pins several platforms this host could run, none preferred |
 | `any_pin_not_advertised_as_any` | A dependency pinned as `any` is not published for any platform |
 | `archive_entry_escape` | An archive entry path escapes the extraction root |
 | `archive_extracted_no_entries` | The archive extracted no entries |
@@ -196,17 +196,16 @@ Input data is malformed or fails verification.
 | `dependency_conflict` | Dependencies pin conflicting versions of one repository |
 | `dependency_declaration_invalid` | A package declares its dependencies invalidly |
 | `dependency_no_compatible_platform` | A dependency is published for no platform compatible with the target |
-| `dependency_pinned_to_index` | A dependency is pinned to an image index rather than a platform manifest |
+| `dependency_pinned_to_image_index` | A dependency is pinned to an image index rather than a platform manifest |
 | `desc_disappeared` | The package description vanished between two reads |
 | `digest_mismatch` | Downloaded content does not hash to its expected digest; retry the download, or check the registry content |
-| `digest_missing` | The identifier carries no digest after resolution |
 | `direct_digest_pin_in_any_target` | An `any` package pins a dependency by a platform-specific digest |
 | `dispatch_object_digest_mismatch` | A stored dispatch object does not hash to its claimed digest |
 | `document_artifact_unexpected` | A reference does not hold the expected document artifact; check the reference or run `ocx config setup` |
 | `document_too_large` | A document artifact exceeds its size or annotation cap; use a smaller document |
 | `duplicate_platform_key` | ocx.lock lists the same platform twice for one binding |
 | `empty_push_set` | A push names no target platform |
-| `entrypoint_collision` | Two packages declare the same entry point name |
+| `entry_point_collision` | Two packages declare the same entry point name |
 | `export_dir_invalid` | An export directory or archive is not valid |
 | `extra_ca_certs_invalid` | The extra CA bundle the payload names is not usable |
 | `extra_ca_certs_not_utf8` | The extra CA bundle is not UTF-8 and cannot be persisted |
@@ -214,10 +213,9 @@ Input data is malformed or fails verification.
 | `feature_mismatch` | The package needs a platform feature this host lacks |
 | `index_catalog_rollback` | The index catalog is older than one already verified |
 | `index_dispatch_digest_mismatch` | A dispatch object does not hash to the digest its root claims |
-| `index_root_digest_mismatch` | A package root differs from the digest its signed catalog lists |
 | `index_serialization` | An index document could not be serialized |
 | `index_signature_invalid` | The index catalog's signature does not verify |
-| `integration_namespace_invalid` | An integration key is invalid |
+| `integration_key_invalid` | An integration key is invalid |
 | `integration_too_large` | An integrations payload exceeds its size limit |
 | `integrations_too_large` | A package's integrations exceed the per-package size limit |
 | `invalid_binary_name` | A binary name is not valid |
@@ -258,7 +256,6 @@ Input data is malformed or fails verification.
 | `managed_config_no_gzip_layer` | The managed-config package has no tar+gzip layer |
 | `managed_config_unexpected_manifest` | The managed-config package has an unexpected manifest shape |
 | `metadata_blob_too_large` | A package metadata blob exceeds the size cap |
-| `missing_digest` | An identifier the store needs pinned carries no digest |
 | `missing_list_separator` | A list-valued package env entry omits its separator |
 | `multiple_attestations` | More than one verified attestation matched |
 | `multiple_signatures` | The envelope carries other than exactly one signature |
@@ -267,7 +264,6 @@ Input data is malformed or fails verification.
 | `noncanonical_platform_key` | ocx.lock records a platform key not in canonical form |
 | `not_a_manifest` | The registry did not answer with a manifest |
 | `package_authoring_invalid` | Package metadata cannot be authored as given |
-| `package_manager_serialization` | A package document could not be serialized |
 | `package_serialization` | A package document could not be serialized |
 | `patch_descriptor_invalid_json` | A patch descriptor is not valid JSON of the expected shape |
 | `patch_descriptor_too_large` | A patch descriptor exceeds its structural limits |
@@ -290,6 +286,7 @@ Input data is malformed or fails verification.
 | `predicate_not_json` | The predicate file is not JSON |
 | `predicate_too_large` | The predicate or statement exceeds its size limit |
 | `predicate_type_mismatch` | The signed predicate type is not the requested one |
+| `project_dir_not_absolute` | The project directory baked into a launcher is not an absolute path |
 | `project_env_path_separator_in_value` | An ocx.toml path value contains the platform path separator |
 | `publishers_invalid` | The index lists publishers that are malformed |
 | `pull_request_unmergeable` | The open announce pull request conflicts with the index |
@@ -300,6 +297,7 @@ Input data is malformed or fails verification.
 | `repository_escapes_index_home` | An index repository path escapes its source directory |
 | `repository_mismatch` | A re-claim supplied a repository other than the committed one |
 | `reserved_env_key` | A package env entry sets a reserved OCX key |
+| `root_document_digest_mismatch` | A root document differs from the digest its signed catalog lists |
 | `root_name_mismatch` | The committed root document names a different package |
 | `root_references_unwritten_object` | The announce would commit a root that references an object it does not carry |
 | `root_repository_mismatch` | A derived root document points at another repository |
@@ -335,10 +333,9 @@ Input data is malformed or fails verification.
 | `template_unknown_modifier` | An interpolation token carries an unknown modifier |
 | `template_unknown_token` | An interpolation token is not recognised |
 | `template_value_too_large` | An interpolated value exceeds its size budget |
-| `tlog_binding_mismatch` | The transparency log entry does not match the received envelope |
 | `too_many_attestations` | The target has more attestation referrers than the candidate limit |
-| `toolchain_home_not_absolute` | The toolchain root baked into a launcher is not an absolute path |
 | `transparency_body_mismatch` | The transparency log entry belongs to another subject |
+| `transparency_log_binding_mismatch` | The transparency log entry does not match the received envelope |
 | `transparency_log_response_invalid` | The transparency log answered with a public-key body that is oversize or not text |
 | `traversal_limit_exceeded` | Copying a manifest graph exceeded a traversal limit |
 | `undeclared_binary` | A scanned executable is not declared in binaries |
@@ -349,12 +346,12 @@ Input data is malformed or fails verification.
 | `unfollowed_redirect` | The registry answered with a redirect the transport did not follow |
 | `unknown_env_modifier` | A package env entry declares a type this build does not know |
 | `unparseable_elf` | A file carries an ELF header but cannot be parsed |
-| `unrecognized_interpreter` | A binary names a dynamic loader no libc family claims |
+| `unrecognized_dynamic_loader` | A binary names a dynamic loader no libc family claims |
 | `unsafe_destination` | The registry named a destination the transport refuses |
 | `unsupported_index_format` | The index format version is not supported |
 | `unsupported_logo_format` | The logo file has an unsupported format |
 | `unsupported_media_type` | A manifest carries an unsupported media type |
-| `unsupported_tlog_entry_kind` | The transparency log entry kind is not accepted |
+| `unsupported_transparency_log_entry_kind` | The transparency log entry kind is not accepted |
 | `vendor_path_unrepresentable` | A symbolic link dangles, escapes its package, loops, forms a cycle or exceeds the copy limit, or a name or path breaks the manifest's path rules |
 | `version_invalid` | A package version does not parse; fix the version string |
 | `walked_digest_mismatch` | A source answered a digest request with different content |
@@ -370,7 +367,6 @@ A required service is unavailable and rerunning will not help.
 | Slug | Meaning |
 | --- | --- |
 | `catalog_document_absent` | The index source serves no catalog document |
-| `endpoint_unresolvable` | An endpoint host does not resolve |
 | `forge_transport_failed` | The forge could not be reached |
 | `forge_unavailable` | The forge answered with a server error |
 | `git_unavailable` | The git executable the transport needs is unavailable |
@@ -390,8 +386,9 @@ A filesystem read or write failed.
 | Slug | Meaning |
 | --- | --- |
 | `archive_io` | Reading or writing an archive entry failed |
+| `blob_dir_io` | Reading or writing a blob directory failed |
 | `ci_export_write` | Writing the CI export stream failed |
-| `ci_file_write` | Writing a CI export file failed |
+| `ci_output_file_write` | Writing a CI output file failed |
 | `client_io` | Reading or writing a local file during a registry operation failed |
 | `compression_create` | Creating compressed output failed |
 | `compression_io` | A compression stream failed to read or write |
@@ -408,7 +405,6 @@ A filesystem read or write failed.
 | `file_io` | Reading or writing an internal file failed |
 | `key_unreadable` | A signing or verification key could not be read from its location |
 | `libc_lint_read` | Reading a file while checking its libc requirement failed |
-| `lookup_io` | Reading or writing a blob directory failed |
 | `managed_config_payload_read_failed` | Reading the managed-config payload failed |
 | `managed_config_snapshot_write` | Writing the managed-config snapshot failed |
 | `managed_config_stage_failed` | Staging the managed-config payload for publishing failed |
@@ -440,6 +436,7 @@ A transient failure; the same command may succeed on retry.
 | `config_edit_locked` | Another process holds the lock on the config file being edited |
 | `credential_helper_timeout` | The credential helper did not answer in time |
 | `credential_lookup_aborted` | The registry credential lookup was cancelled before it finished |
+| `endpoint_unresolvable` | An endpoint host does not resolve |
 | `forge_non_fast_forward` | The push was not a fast-forward; another writer moved the branch |
 | `forge_stale_lease` | The branch moved since it was read |
 | `forge_transient` | The forge answered with a status a retry may clear |
@@ -521,7 +518,6 @@ Configuration is invalid or incomplete.
 | `invalid_index_url` | A configured index URL is invalid |
 | `invalid_managed_config_source` | The managed-config source is not a valid identifier |
 | `invalid_toolchain_name_charset` | A group or binding name carries a character toolchain paths refuse |
-| `invalid_trust_policy` | The payload declares an unusable trust-policy entry |
 | `lock_declared_mismatch` | ocx.lock records a declared spelling its version does not allow |
 | `lock_missing` | ocx.lock does not exist |
 | `lock_repository_not_bare` | ocx.lock records a repository carrying a tag or digest |
@@ -532,7 +528,7 @@ Configuration is invalid or incomplete.
 | `managed_config_payload_too_large` | The managed-config payload exceeds the allowed size |
 | `mirror_config_invalid` | A registry mirror setting is invalid |
 | `no_credential_store` | No credential helper or store is available to save credentials in |
-| `no_host_leaf` | ocx.lock pins no platform this host can run |
+| `no_host_platform_manifest` | ocx.lock pins no platform this host can run |
 | `package_key_invalid` | A package key is not a valid identifier |
 | `package_key_missing_registry` | A package key names no registry |
 | `patch_config_invalid` | A patch-tier setting is invalid |
@@ -574,7 +570,7 @@ Configuration is invalid or incomplete.
 | `telemetry_section_in_project` | ocx.toml declares a [telemetry] section, which only config.toml may hold |
 | `toolchain_dir_group_or_world_writable` | The toolchain_dir directory is writable by other users |
 | `toolchain_dir_inaccessible` | The toolchain_dir setting names a path that cannot be inspected |
-| `toolchain_dir_inside_global_home` | The toolchain_dir setting resolves inside $OCX_HOME/toolchain |
+| `toolchain_dir_inside_global_toolchain_tree` | The toolchain_dir setting resolves inside $OCX_HOME/toolchain |
 | `toolchain_dir_is_containment_anchor` | The toolchain_dir setting names the home directory or OCX_HOME itself |
 | `toolchain_dir_no_containment_anchor` | No home directory or OCX_HOME exists to contain toolchain_dir |
 | `toolchain_dir_not_a_directory` | The toolchain_dir setting names something other than a directory |
@@ -609,7 +605,6 @@ A named package, tag, file or resource does not exist.
 | Slug | Meaning |
 | --- | --- |
 | `attestation_not_found` | No verified attestation matches the requested predicate type |
-| `binding_not_declared` | The named binding is not declared in ocx.toml |
 | `binding_not_found` | The named binding does not exist in ocx.toml |
 | `blob_dir_not_found` | A --blob-dir path does not exist or is not a directory |
 | `blob_not_found` | The registry has no such blob |
@@ -621,7 +616,6 @@ A named package, tag, file or resource does not exist.
 | `export_not_found` | The export directory lacks something that was asked for |
 | `index_manifest_not_found` | The registry has no manifest for a tag the index update walked |
 | `index_package_not_in_catalog` | The signed catalog lists no entry for the package |
-| `index_root_not_found` | A package the signed catalog lists is not served |
 | `index_signature_not_found` | The index serves no signature for its catalog |
 | `managed_config_input_not_found` | A file the managed-config payload names does not exist |
 | `managed_config_source_not_found` | The registry has no managed-config package at the configured source |
@@ -636,10 +630,11 @@ A named package, tag, file or resource does not exist.
 | `patch_snapshot_descriptor_missing` | The patch snapshot names a descriptor that is not stored locally; run again without --offline to fetch it |
 | `repository_not_found` | The registry has no such repository |
 | `required_path_missing` | A required path does not exist |
+| `root_document_not_found` | A package the signed catalog lists is not served |
 | `self_update_no_release` | The registry lists no release version of OCX |
 | `symlink_not_found` | The package has no candidate or current symlink to resolve |
 | `tag_not_found` | The registry has no such tag |
-| `target_not_an_index` | A platform was requested but the reference names a single manifest |
+| `target_not_an_image_index` | A platform was requested but the reference names a single manifest |
 | `target_not_found` | The reference resolves to no manifest for the requested platform |
 | `template_dependency_not_installed` | An interpolation token names a dependency that is not installed |
 | `unclaimed_package` | The package has no index entry to announce into |
@@ -657,10 +652,14 @@ Authentication failed or credentials are missing.
 | `docker_credential_retrieval` | Reading Docker credentials failed |
 | `forge_auth_failed` | The forge rejected the request's credentials |
 | `forge_credential_missing` | A forge write found no API credential to authenticate with |
+| `forge_proxy_auth_failed` | A proxy refused the forge request's tunnel for want of credentials |
 | `forge_push_access_denied` | The credential may not push to the repository |
+| `index_proxy_auth_failed` | A proxy refused the index request's tunnel for want of credentials |
 | `login_rejected` | The registry rejected the supplied credentials |
 | `oidc_token_rejected` | The certificate authority rejected the OIDC token |
 | `registry_auth_failed` | The registry rejected the request's authentication |
+| `registry_proxy_auth_failed` | A proxy refused the registry request's tunnel for want of credentials |
+| `sigstore_proxy_auth_failed` | A proxy refused the tunnel to the Sigstore, OIDC or TUF endpoint and a rerun will not change that |
 
 ## `81` PolicyBlocked {#exit-81}
 

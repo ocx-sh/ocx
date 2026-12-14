@@ -23,13 +23,21 @@
       "items": {
         "$ref": "#/$defs/RetiredSpec"
       }
+    },
+    "removed": {
+      "description": "Command and flag spellings that no longer exist; each stays at least two releases.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RemovedSpec"
+      }
     }
   },
   "required": [
     "schema_version",
     "root",
     "env",
-    "retired"
+    "retired",
+    "removed"
   ],
   "$defs": {
     "CommandSpec": {
@@ -54,6 +62,17 @@
         },
         "hidden": {
           "type": "boolean"
+        },
+        "stability": {
+          "description": "`stable`, `experimental` or `internal`.",
+          "type": "string"
+        },
+        "aliases": {
+          "description": "Visible alternative names of the command.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "deprecated": {
           "anyOf": [
@@ -99,6 +118,7 @@
         "version",
         "summary",
         "hidden",
+        "stability",
         "external_subcommands",
         "output",
         "args",
@@ -246,6 +266,13 @@
         "value": {
           "$ref": "#/$defs/ValueSpec"
         },
+        "value_name": {
+          "description": "The placeholder the help names the value by; absent for a switch and a counter.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "required": {
           "type": "boolean"
         },
@@ -269,6 +296,10 @@
         },
         "hidden": {
           "type": "boolean"
+        },
+        "stability": {
+          "description": "`internal` for a hidden argument outside a deprecation window, else `stable`.",
+          "type": "string"
         },
         "deprecated": {
           "anyOf": [
@@ -339,6 +370,13 @@
             "string",
             "null"
           ]
+        },
+        "config_key": {
+          "description": "The dotted config key this flag also sets.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -349,6 +387,7 @@
         "num_args",
         "global",
         "hidden",
+        "stability",
         "default",
         "requires",
         "conflicts",
@@ -611,7 +650,11 @@
           "type": "string"
         },
         "on_invalid": {
-          "description": "What a value outside the grammar does: `default` falls back, `error` refuses.",
+          "description": "What a value outside the grammar does: `default` falls back, `error` refuses. A refusal happens at\nstartup for simple values and otherwise when the variable is read.",
+          "type": "string"
+        },
+        "stability": {
+          "description": "`internal` for a plumbing variable, else `stable`.",
           "type": "string"
         }
       },
@@ -623,7 +666,8 @@
         "secret",
         "accepts_reference",
         "propagation",
-        "on_invalid"
+        "on_invalid",
+        "stability"
       ]
     },
     "RetiredSpec": {
@@ -656,6 +700,37 @@
         "replacement",
         "change",
         "status"
+      ]
+    },
+    "RemovedSpec": {
+      "description": "A command or flag spelling that no longer exists.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Words of the command the spelling belonged to or sat under; empty for a top-level command.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "spelling": {
+          "description": "The spelling as typed: a command name, `-c` or `--tags`.",
+          "type": "string"
+        },
+        "release": {
+          "description": "The release that removed it.",
+          "type": "string"
+        },
+        "replacement": {
+          "description": "What to type instead, without quotes around a spelling.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "spelling",
+        "release",
+        "replacement"
       ]
     }
   },

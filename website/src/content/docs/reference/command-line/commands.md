@@ -17,7 +17,7 @@ NixOS is detected only while nix-ld is active.
 
 The `Platform` row is the bare `os/arch` of the host.
 
-`--format json` emits `platforms`, `features`, `libc`, `shell` and `home`, plus the `commit`, `build` and `ci` blocks when baked in. `platforms[0]` is the host as an OCI platform object with its `os.features`.
+`--format json` emits `platforms`, `features`, `libc`, `shell`, `default_registry` and `ocx_home`, plus the `commit`, `build` and `ci` blocks when baked in. `platforms[0]` is the host as an OCI platform object with its `os.features`.
 
 `features` lists those `os.features`, and `libc` is its libc subset. A package runs on the host when its offered features are a subset of `features`.
 
@@ -76,7 +76,9 @@ Projects register in the `$OCX_HOME/projects/` ledger when `ocx lock` or `ocx ad
 
 Dependencies of a removed package become unreferenced and are collected in the same pass.
 
-With `--format json`, each item carries `kind`, `dry_run`, `path` and `held_by`. A dry run adds a `Held By` column naming the projects that pin an object it keeps.
+With `--format json`, each item carries `kind`, `status`, `path` and `held_by`. `status` is `deleted`, `would_delete` or `skipped_held`.
+
+A dry run adds a `Held By` column naming the projects that pin an object it keeps.
 
 The rendered project toolchain under `<home>/toolchain/` is derived state that `ocx pull` rewrites from `ocx.lock`; `clean` never collects packages through its links. Every run also removes the consent stamp of any project whose directory no longer exists, and `--dry-run` lists those stamps without removing them.
 
@@ -180,7 +182,7 @@ ocx exec [OPTIONS] [NAMES]... -- <ARGV>...
 
 ## `ocx export` {#export}
 
-Write every package the project lock pins to a directory or archive file.
+(experimental) Write every package the project lock pins to a directory or archive file.
 
 Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` (the walk `--project` describes, or `$OCX_HOME/ocx.lock` under `--global`) and writes each pinned platform leaf, its dependencies and, unless `--no-referrers` is given, its signatures, SBOMs and attestations to the `-o` PATH, with a marker. Unlike `ocx pull`, no `-g` selects every group, since the machine that imports the directory cannot ask for more; `--platform` narrows it to the named platforms.
 
@@ -207,7 +209,7 @@ ocx export [OPTIONS] --output <PATH>
 
 ## `ocx import` {#import}
 
-Assemble the project lock's packages from an export directory or archive, offline.
+(experimental) Assemble the project lock's packages from an export directory or archive, offline.
 
 Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` (the walk `--project` describes, or `$OCX_HOME/ocx.lock` under `--global`) and assembles the locked packages of the selected groups from the directory or archive file `ocx export` wrote (the `PATH` argument), with no registry traffic. Without `-g` that is the default group, as for `ocx pull`; `--platform` defaults to the host platform.
 
@@ -425,7 +427,7 @@ There is no `-g` and no NAME argument: the report is a keyed object a caller nar
 
 Plain output marks a binding only where something needs attention: `not locked`, `not locked for this platform`, `ambiguous for this platform` or `orphaned in ocx.lock`. Group headings appear once the project declares more than one group.
 
-The JSON report carries `lock` (with `current` and `declaration_hash`), `groups.<name>.tools` and `package_settings`; the published reports schema describes it.
+The JSON report carries `lock` (with `current`, one of `current`, `stale` or `no_lock`, and `declaration_hash`), `groups.<name>.tools` and `package_settings`; the published reports schema describes it.
 
 For what the declarations resolve to on this host, use `ocx inspect`.
 
@@ -519,7 +521,7 @@ ocx upgrade [OPTIONS] [NAMES]...
 
 ## `ocx vendor` {#vendor}
 
-Write the project's tools, entry points and a manifest to a relocatable directory.
+(experimental) Write the project's tools, entry points and a manifest to a relocatable directory.
 
 Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` and writes the selected tools' packages, one launcher per exposed name and `manifest.json` to DIR. The directory runs from wherever it is moved; nothing in it names this machine.
 

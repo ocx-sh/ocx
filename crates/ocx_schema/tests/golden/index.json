@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OCX index wire",
+  "description": "The index wire: `config.json`, the `c/index.json` catalog and a `p/<ns>/<pkg>.json` root.\n\nOne wrapper so `$defs` carries every wire type of `ocx_index`. It is a schema root only and never a document on\nthe wire. The dispatch object (`p/<pkg>/o/<algo>/<hex>.json`) is a raw OCI image index and is not modelled.",
+  "type": "object",
+  "properties": {
+    "config": {
+      "description": "The index format's `config.json`.",
+      "$ref": "#/$defs/IndexFormatConfig"
+    },
+    "catalog": {
+      "description": "The signed catalog document `c/index.json`.",
+      "$ref": "#/$defs/CatalogDocument"
+    },
+    "root": {
+      "description": "One package root document.",
+      "$ref": "#/$defs/IndexRoot"
+    }
+  },
+  "required": [
+    "config",
+    "catalog",
+    "root"
+  ],
+  "$defs": {
+    "IndexFormatConfig": {
+      "description": "`config.json` (● `{\"format_version\": 1}`); an absent document reads as [`Self::assumed_v1`].",
+      "type": "object",
+      "properties": {
+        "format_version": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "name_segments": {
+          "description": "Slash-separated segment count a package name must have within the\nnamespace; absent = no constraint. Never a security control.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "format_version"
+      ]
+    },
+    "CatalogDocument": {
+      "description": "`c/index.json` catalog document (● `{\"format_version\": 1, \"packages\": {…}}`).",
+      "type": "object",
+      "properties": {
+        "format_version": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "packages": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "expires_at": {
+          "description": "When the signer stops vouching for this catalog; absent on an unsigned catalog.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "format_version"
+      ]
+    },
+    "IndexRoot": {
+      "description": "`p/<ns>/<pkg>.json` root document (●): machine lane `tags`, the rest human-governed.",
+      "type": "object",
+      "properties": {
+        "repository": {
+          "description": "Physical `oci://host/path` location content is fetched from; transport-only, never a storage key.",
+          "type": "string"
+        },
+        "tags": {
+          "description": "Machine lane: tag → dispatch-object pointer.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/RootTag"
+          }
+        },
+        "status": {
+          "description": "Human lane: package-level status (`\"yanked\"` / `\"deprecated\"` / …).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "deprecated_message": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "superseded_by": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "publishers": {
+          "description": "Raw `publishers`, uninterpreted here; `ocx_trust::parse_publishers` decides.\n\nPresence-preserving: `null` is `Some(Value::Null)`, absent is `None`, and no value fails the root parse.",
+          "default": null
+        }
+      },
+      "required": [
+        "repository"
+      ]
+    },
+    "RootTag": {
+      "description": "A single tag pointer in a root's machine lane (●).",
+      "type": "object",
+      "properties": {
+        "content": {
+          "description": "Digest of the OCI image index this tag resolved to; a malformed value\nfails the whole [`IndexRoot`], unlike [`CatalogIndex`].",
+          "$ref": "#/$defs/Digest"
+        },
+        "yanked": {
+          "description": "Per-tag yank marker; absence means not yanked.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/YankMarker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ephemeral": {
+          "description": "Whether the publisher marked this tag as a moving pointer with no retention promise.\nOnly a JSON `true` counts; any other value reads as durable and never fails the root parse.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "content"
+      ]
+    },
+    "Digest": {
+      "description": "OCI content-addressed digest (e.g. 'sha256:abcdef...').",
+      "type": "string",
+      "pattern": "^sha(256|384|512):[0-9a-f]+$"
+    },
+    "YankMarker": {
+      "description": "Per-tag yank marker wire object (●); callers act on presence alone, the fields\nonly surface to the user.",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "default": ""
+        },
+        "at": {
+          "type": "string",
+          "default": ""
+        }
+      }
+    }
+  },
+  "$id": "https://ocx.sh/schemas/index/v1.json"
+}
