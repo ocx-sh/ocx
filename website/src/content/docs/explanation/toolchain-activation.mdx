@@ -24,13 +24,9 @@ activate = "bin"
 | `"bin"` | Only `<home>/toolchain/active/bin` goes on `PATH`. Nothing else is composed; a binary is resolved by its [trampoline][env-composition-activation] when it runs, and the trampoline composes the environment at that moment. |
 | `"none"` | Neither. The shell hook withdraws whatever it owns and adds nothing. |
 
-An unrecognized value in `ocx.toml` is a parse error, exit 78, for every command that loads the file; `lazy-mode` gets the same treatment. [`OCX_TOOLCHAIN_ACTIVATE`][env-ocx-toolchain-activate] is deliberately not symmetric. An unrecognized value there warns on stderr and falls through to the next rung, exit 0:
+An unrecognized value in `ocx.toml` is a parse error, exit 78, for every command that loads the file; `lazy-mode` gets the same treatment. [`OCX_TOOLCHAIN_ACTIVATE`][env-ocx-toolchain-activate] is the same: an unrecognized value exits 78 and names the variable.
 
-```text
-Environment variable 'OCX_TOOLCHAIN_ACTIVATE' ignored: invalid activate mode 'shim' (expected 'env', 'bin' or 'none')
-```
-
-A file you own may fail loudly; an inherited variable may not break every prompt in every project.
+A typo in an exported variable stops the command, so the mistake shows at once. Neither the file key nor the variable is silently skipped.
 
 ### The hook fails open \{#activate-fail-open\}
 
@@ -109,7 +105,7 @@ The surprising part of `bin` mode is that a trampoline in `<home>/toolchain/acti
 [mise][mise-shims] ships both shapes and names them the same way round. `mise activate` recomposes the environment on every prompt, and `mise activate --shims` puts one shim directory on `PATH` instead. By contrast, [rustup][rustup-proxies] only ever ships the second, where `~/.cargo/bin/cargo` is a proxy that forwards to whichever toolchain is active. `env` and `bin` are those two positions, chosen per toolchain rather than once per install.
 :::
 
-A trampoline is the native launcher plus a record `<name>.launch` of kind `toolchain`, the same pair on Linux, macOS and Windows. The record is short, and what it stores is the entire story:
+A trampoline is the native launcher plus a record `<name>.launch` whose `type` is `toolchain`, the same pair on Linux, macOS and Windows. The record is short, and what it stores is the entire story:
 
 ```json title="node.launch"
 {"type":"toolchain","schema_version":1,"tier":"project","project_dir":"/home/dana/work/api","ocx_path":"/home/dana/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx"}
@@ -142,9 +138,9 @@ Each key resolves down a ladder, strongest rung first:
 
 The environment rung is the weakest, not an override. An exported `OCX_TOOLCHAIN_ACTIVATE=none` loses to a file that states `activate = "env"`; the variable decides only where no file states the key. This is the opposite of the usual "environment beats config" reflex, and it is what makes the key mean something a collaborator can rely on. The same rule holds for `pinned`, for the same reason.
 
-Both variables parse leniently, on purpose. `OCX_TOOLCHAIN_ACTIVATE` is case-insensitive (`Bin`, `BIN` and `bin` are equivalent) but does not trim whitespace, so `" bin"` is an unrecognized value, not `bin`. `OCX_TOOLCHAIN_PINNED` takes the truthy and falsy spellings.
+Both variables are parsed strictly. `OCX_TOOLCHAIN_ACTIVATE` is case-insensitive (`Bin`, `BIN` and `bin` are equivalent) but does not trim whitespace, so `" bin"` is an unrecognized value, not `bin`. `OCX_TOOLCHAIN_PINNED` takes the truthy and falsy spellings.
 
-For both, an empty value reads as unset, and an unparseable one warns and falls through to the next rung with exit 0. The `ocx.toml` keys are stricter: lowercase only, and an unrecognized value is a parse error. A typo in a file you committed should stop the build. A typo in a variable a CI image exported should not take every project on that runner down with it.
+For both, an empty value reads as unset, and an unparseable one exits 78 and names the variable. The `ocx.toml` keys are stricter on case: lowercase only. A typo in either place stops the command instead of silently picking another mode.
 
 "Unset" and "explicitly false" are different answers for `pinned`. `OCX_TOOLCHAIN_PINNED=false` *states* the link lane and beats the ladder's floor, while an unset variable states nothing and lets a lower rung answer.
 

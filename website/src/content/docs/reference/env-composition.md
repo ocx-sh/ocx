@@ -163,7 +163,7 @@ See [`self.env`][metadata-env-self-env] and [Interpolation Tokens][metadata-env-
 
 ## Integrations {#integrations}
 
-Package metadata can declare vendor-namespaced [`integrations`][metadata-integrations] blocks, and composition carries them as attributed rows without interpreting them. Two packages that declare the same namespace produce two independent rows, and OCX never merges them.
+Package metadata can declare vendor-namespaced [`integrations`][metadata-integrations] blocks, and composition carries them as attributed rows without interpreting them. Two packages that declare the same integration key produce two independent rows, and OCX never merges them.
 
 See [What composition does][explanation-integrations-composition].
 
@@ -193,7 +193,7 @@ See [What composition does][explanation-integrations-composition].
 
 ### Ordering {#integrations-ordering}
 
-Rows follow the admitted-set walk order of [Composition Order](#composition-order): for each root, its admitted dependencies first in topological order, then the root itself. Roots keep the order the package set produced them in, and namespaces within one package's contribution are ordered lexicographically.
+Rows follow the admitted-set walk order of [Composition Order](#composition-order): for each root, its admitted dependencies first in topological order, then the root itself. Roots keep the order the package set produced them in, and integration keys within one package's contribution are ordered lexicographically.
 
 - Diamond: a dependency reached by two roots contributes once, at its first-seen position
 

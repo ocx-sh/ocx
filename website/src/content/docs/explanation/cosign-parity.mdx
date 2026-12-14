@@ -213,7 +213,7 @@ The reason is the certificate's lifetime. [Fulcio][fulcio] issues a certificate 
 
 **What still runs.** The certificate chain to the trust root, the SCT, the signature over the subject digest, and identity matching all still run. Identity matching uses `--certificate-identity` and `--certificate-oidc-issuer`, or a matching [`[[trust.policy]]`][config-trust]. On an `.att`, the statement's subject binding and any `builder` pin the policy carries run too. A tampered signature is still refused under the flag.
 
-The practical consequence is this. Under `--allow-unlogged-signature` a signature is proven to come from a certificate the trust root vouches for. It is not proven to have been made while that certificate was valid. An accepted signature reports neither `signed_at` nor `rekor_log_index`, because there is no timestamp to report. The absence of those fields is how a downstream consumer tells the two cases apart.
+The practical consequence is this. Under `--allow-unlogged-signature` a signature is proven to come from a certificate the trust root vouches for. It is not proven to have been made while that certificate was valid. An accepted signature reports neither `signed_at` nor `transparency_log_index`, because there is no timestamp to report. The absence of those fields is how a downstream consumer tells the two cases apart.
 
 The flag is inert everywhere else. It does not affect the bundle path, where transparency evidence stays mandatory under keyless. It does not affect key-mode verification of either sidecar shape, which never reads the annotation. A key signature's trust rests on the committed public key rather than on a signing instant.
 

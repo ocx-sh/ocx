@@ -41,7 +41,7 @@ The tree lives at `$OCX_HOME/toolchain/` for the global toolchain and at `<proje
           <Description slot="description">the native launcher program (<code>node.exe</code> on Windows), the same on every platform</Description>
         </Node>
         <Node name="node.launch">
-          <Description slot="description">its record: kind <code>toolchain</code>, the tier and, for a project, the project root</Description>
+          <Description slot="description">its record: <code>type</code> <code>toolchain</code>, the tier and, for a project, the project root</Description>
         </Node>
       </Node>
     </Node>
@@ -91,7 +91,7 @@ The global marker sits directly under `state/`, not beside the project ones. The
 
 The rendered tree is **pure derived state, outside the blobs, layers and packages that GC walks**. It takes no reference-counting back-refs, and nothing in it is a GC root.
 
-[`ocx clean`][cmd-clean] does retire superseded render directories under `shells/`. It keeps the directory the marker names and the one before it, and reports each retired directory as kind `launchers`.
+[`ocx clean`][cmd-clean] does retire superseded render directories under `shells/`. It keeps the directory the marker names and the one before it, and reports each retired directory as kind `launcher`.
 
 Deleting it is safe. The next [`ocx pull`][cmd-pull] rebuilds it from `ocx.toml` and `ocx.lock`. Until then a `bin`-mode prompt withholds the `PATH` entry and prints one line telling you to run exactly that. A superseded tree is litter, accepted by design. The [index][storage-index] takes the same posture.
 

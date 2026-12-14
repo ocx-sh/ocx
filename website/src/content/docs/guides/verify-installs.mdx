@@ -140,7 +140,7 @@ An index catalog check that verified also seeds that cache. It writes only after
 
 Config layers and patch rule sets are signed artifacts too. The checks run when a document enters the host, not on every command. `ocx config update`, `ocx patch sync`, patch discovery at install and `ocx import` verify every layer or rule set they resolve, changed or not. A load or a compose only reads the recorded result.
 
-Your host-local policy decides what is checked, as [Pin signer identity](./pin-signer-identity.mdx#supply-chain-document-policy) describes. A document that passes is recorded with `verified_by`. The `--format json` reports of [`ocx config why`][cmd-config-why], [`ocx patch why`][cmd-patch-why] and `ocx patch sync` list it. A document that no policy covers is accepted and carries no `verified_by`.
+Your host-local policy decides what is checked, as [Pin signer identity](./pin-signer-identity.mdx#supply-chain-document-policy) describes. A document that passes is recorded with `signer_identities`. The `--format json` reports of [`ocx config why`][cmd-config-why], [`ocx patch why`][cmd-patch-why] and `ocx patch sync` list it. A document that no policy covers is accepted and carries no `signer_identities`.
 
 | Exit code | Meaning for a document |
 |---|---|

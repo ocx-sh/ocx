@@ -106,7 +106,7 @@ Never bake a token into an image with `ENV` or `ARG`. The [Docker page][p-docker
 
 ## When a job still gets 401 \{#auth-troubleshoot\}
 
-A refused credential exits 80 (`AuthError`). [`ocx login`][cmd-login] checks the credential against the registry first unless you pass `--no-verify`. Check these in order:
+A refused credential exits 80 (`AuthError`). [`ocx login`][cmd-login] checks the credential against the registry first unless you pass `--no-probe`. Check these in order:
 
 1. The variable name matches the registry host after the `_` substitution, including the account id and region for ECR.
 2. `TYPE` is `basic` for a user and password pair, and `bearer` or `token` for a bare token.

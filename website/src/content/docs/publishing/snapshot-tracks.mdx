@@ -152,7 +152,7 @@ Prune checks every selected tag against the served root document before the firs
 | Listed with the ephemeral marker | Deleted |
 | Listed without the marker | Exit 81. The run stops and nothing is deleted |
 | Not listed, but in the registry | Exit 75. The run stops and nothing is deleted |
-| Not listed and not in the registry | Reported as `absent` |
+| Not listed and not in the registry | Reported as `unchanged` |
 
 Exit 81 protects releases. `--force` deletes such a tag anyway, and the index row stays until a reviewed announce removes it. Without an index to ask, prune also exits 81 until you pass `--force`.
 

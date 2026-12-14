@@ -63,7 +63,7 @@ modify_path = false
 
 The opt-out suppresses both PATH surfaces on all three platforms. One surface is the managed block in your shell profiles. The other is the [session-level registration][cmd-self-setup-session-path]: the Windows user environment, a systemd [`environment.d`][systemd-environment-d] drop-in on Linux and a login [LaunchAgent][launchd-agents] on macOS. The writers are never called. Each location still appears in the run summary with outcome `skipped_opt_out`, so you can see what was not touched.
 
-`OCX_NO_MODIFY_PATH` follows the truthy rules. Only `1`, `y`, `yes`, `on` and `true`, case-insensitive, enable it. An unrecognized non-empty value such as `skip` logs a warning and is read as `false`, so both PATH surfaces are written. An empty string is also `false`.
+`OCX_NO_MODIFY_PATH` follows the truthy rules. Only `1`, `y`, `yes`, `on` and `true`, case-insensitive, enable it. An unrecognized value such as `skip` exits 78 and names the variable.
 
 With the opt-out set, you give up reaching what no profile reaches. Activation through `$OCX_HOME/env.*` takes effect only in interactive PowerShell and POSIX shell sessions that source the login profile. The `cmd.exe` shell, desktop launchers, IDEs and background services never do. To make ocx-managed binaries visible to those, put the two directories above on `PATH` yourself. Use System Properties or Group Policy on Windows, an `environment.d` drop-in on Linux, or a LaunchAgent on macOS.
 
