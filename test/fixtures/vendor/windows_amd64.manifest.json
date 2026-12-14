@@ -9,7 +9,7 @@
       "name": "tool",
       "identifier": "@REGISTRY@/@REPO@:1.0.0",
       "pinned_identifier": "@REGISTRY@/@REPO@:1.0.0@sha256:@DIGEST64@",
-      "pinned_digest": "sha256:@DIGEST64@",
+      "digest": "sha256:@DIGEST64@",
       "platform": {
         "architecture": "amd64",
         "os": "windows"
@@ -102,13 +102,15 @@
   ],
   "env": [],
   "vendor": {
-    "link_mode": {
+    "link_modes": {
       "symlink": "keep",
       "hardlink": "keep"
     },
     "packages": [
       {
-        "identifier": "@REGISTRY@/@REPO@:1.0.0@sha256:@DIGEST64@",
+        "identifier": "@REGISTRY@/@REPO@:1.0.0",
+        "pinned_identifier": "@REGISTRY@/@REPO@:1.0.0@sha256:@DIGEST64@",
+        "digest": "sha256:@DIGEST64@",
         "package_dir": "p/@HEX16@",
         "content_dir": "p/@HEX16@/c",
         "symlinks": [],

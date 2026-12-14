@@ -24,7 +24,7 @@ use ocx_package_manager::report::{env_entries, package_inspect, package_inspect_
 /// Reports the `ocx package inspect` view per selected binding, then the
 /// project `[env]`, group envs and `--env` overrides in application order.
 /// Read-only. By default lists the platform candidates `ocx.lock` pins, with no
-/// `media_type`, `size`, `pinned_identifier` or `pinned_digest`; `--resolve`
+/// `media_type`, `size`, `pinned_identifier` or `digest`; `--resolve`
 /// selects this host's leaf, and `--closure` adds the dependency set and `PATH`
 /// surface, reporting collisions between packages (exit 65, still in full).
 /// Needs a current `ocx.lock` (78 absent, 65 stale); `ocx status` shows the

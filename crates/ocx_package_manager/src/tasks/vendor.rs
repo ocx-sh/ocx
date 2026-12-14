@@ -12,7 +12,7 @@ use futures::{StreamExt, TryStreamExt};
 use ocx_launch::launch::{
     DependencyRow, DirectRecord, EnvVarAttribution, LaunchKind, NameAttribution, PackageRow, RECORD_EXTENSION,
 };
-use ocx_oci::{Digest, OperatingSystem, PackageRef, PinnedPackageRef, Platform};
+use ocx_oci::{Digest, OperatingSystem, PackageRef, PinnedIdentity, PinnedPackageRef, Platform};
 use ocx_package::install_info::InstallInfo;
 use ocx_package::metadata::env::apply::{ListSeparatorError, reconcile_list_separators};
 use ocx_package::metadata::env::entry::Entry;
@@ -25,6 +25,7 @@ use ocx_package::vendor::{
 };
 use ocx_project::{SelectedTool, ToolSource, resolve_selected_tools};
 use ocx_store::file_structure::{PackageKey, StagedTree, VendorLayout, normalise_written_file};
+use ocx_util::fs::path::RelativePath;
 use ocx_util::fs::{EmptyOrAbsentError, ensure_empty_or_absent};
 
 use super::closure::ClosureNode;
@@ -77,7 +78,7 @@ pub enum VendorContent {
 #[derive(Debug, Clone)]
 pub struct VendoredPackage {
     pub identifier: PackageRef,
-    pub digest: Digest,
+    pub pinned: PinnedPackageRef,
 }
 
 #[derive(Debug, Clone)]
@@ -456,13 +457,20 @@ fn refuse_record_name(name: &str) -> Result<(), VendorError> {
 }
 
 /// `path` when it obeys the manifest's path rules for the target.
-fn checked_path(path: String, windows: bool) -> Result<String, VendorError> {
-    match VendorLayout::check_relative_path(&path, windows) {
-        Ok(()) => Ok(path),
-        Err(violation) => Err(VendorError::PathUnrepresentable {
+fn checked_path(path: String, windows: bool) -> Result<RelativePath, VendorError> {
+    if let Err(violation) = VendorLayout::check_relative_path(&path, windows) {
+        return Err(VendorError::PathUnrepresentable {
             path: format!("{path} ({violation:?})"),
-        }),
+        });
     }
+    relative(&path)
+}
+
+/// `path` as the manifest's typed relative path.
+fn relative(path: &str) -> Result<RelativePath, VendorError> {
+    RelativePath::parse(path).map_err(|violation| VendorError::PathUnrepresentable {
+        path: format!("{path} ({violation})"),
+    })
 }
 
 /// Each root of `closures` as a compose root over its own closure; no package directory is read.
@@ -548,8 +556,8 @@ fn manifest_packages(selection: &Selection) -> Vec<VendoredPackage> {
         packages
             .entry(node.identifier.digest().to_string())
             .or_insert_with(|| VendoredPackage {
-                identifier: node.identifier.as_identifier().clone(),
-                digest: node.identifier.digest(),
+                identifier: node.identifier.as_identifier().without_digest(),
+                pinned: node.identifier.clone(),
             });
     }
     packages.into_values().collect()
@@ -712,11 +720,13 @@ async fn place_package(
         .collect();
     hardlinks.sort_by(|a, b| a.paths.cmp(&b.paths));
     Ok(VendorPackage {
-        identifier: node.identifier.to_string(),
-        package_dir: VendorLayout::relative_package_dir(key),
-        content_dir: VendorLayout::relative_content_dir(key),
+        identity: PinnedIdentity::from_pinned(&node.identifier),
+        package_dir: relative(&VendorLayout::relative_package_dir(key))?,
+        content_dir: relative(&VendorLayout::relative_content_dir(key))?,
         // Entry-point launchers need a blob; without one `e/` is never written.
-        entrypoints_dir: (has_blob && !node.entrypoints.is_empty()).then(|| VendorLayout::relative_entrypoint_dir(key)),
+        entrypoints_dir: (has_blob && !node.entrypoints.is_empty())
+            .then(|| relative(&VendorLayout::relative_entrypoint_dir(key)))
+            .transpose()?,
         symlinks,
         hardlinks,
     })
@@ -764,7 +774,7 @@ async fn write_launchers(
 
     for package in &tree.packages {
         if let Some(dir) = &package.entrypoints_dir {
-            writer.write_entrypoints(package, dir).await?;
+            writer.write_entrypoints(package, &dir.to_wire()).await?;
         }
     }
     Ok(())
@@ -927,8 +937,8 @@ impl RecordWriter<'_> {
             .tree
             .packages
             .iter()
-            .find(|package| package.content_dir == content_dir)
-            .and_then(|package| package.entrypoints_dir.clone());
+            .find(|package| package.content_dir.to_wire() == content_dir)
+            .and_then(|package| package.entrypoints_dir.as_ref().map(RelativePath::to_wire));
         Ok(PackageRow {
             identifier: identifier.to_string(),
             content_dir,
@@ -949,13 +959,10 @@ impl RecordWriter<'_> {
     /// Writes `<dir>/NAME` and its record per entry point of `package`, composed on the package's private surface as
     /// `ocx launcher exec` composes it, starting the entry point's dispatch command.
     async fn write_entrypoints(&self, package: &VendorPackage, dir: &str) -> Result<(), VendorError> {
-        let Some(node) = self
-            .selection
-            .closures
-            .surface
-            .iter()
-            .find(|node| node.identifier.to_string() == package.identifier)
-        else {
+        let Some(node) = self.selection.closures.surface.iter().find(|node| {
+            key_of(&self.selection.keys, &node.identifier.digest())
+                .is_ok_and(|key| VendorLayout::relative_content_dir(key) == package.content_dir.to_wire())
+        }) else {
             return Ok(());
         };
         let root = entrypoint_root(self.manager, &self.roots, node, self.platform).await?;
@@ -1651,17 +1658,23 @@ mod tests {
             .expect("vendor object")
             .launchers
             .iter()
-            .map(|row| (row.name.as_str(), row.launcher_path.as_str(), row.record_path.as_str()))
+            .map(|row| {
+                (
+                    row.name.as_str(),
+                    row.launcher_path.to_wire(),
+                    row.record_path.to_wire(),
+                )
+            })
             .collect();
         assert_eq!(
             launchers,
             [
-                ("cmake", "l/cmake", "l/cmake.launch"),
-                ("hello", "l/hello", "l/hello.launch")
+                ("cmake", "l/cmake".to_owned(), "l/cmake.launch".to_owned()),
+                ("hello", "l/hello".to_owned(), "l/hello.launch".to_owned())
             ]
         );
         let chain = &json_of(&manifest)["packages"][0]["resolution"]["chain"];
-        assert_eq!(chain[0]["role"], "index", "{chain}");
+        assert_eq!(chain[0]["role"], "image_index", "{chain}");
         assert_eq!(chain[0]["digest"], index.to_string());
         let digests: Vec<_> = chain
             .as_array()
@@ -1780,7 +1793,8 @@ mod tests {
 
             let launchers = &manifest.vendor.as_ref().expect("vendor object").launchers;
             assert_eq!(launchers.len(), expected, "{platform}");
-            let records: std::collections::BTreeSet<_> = launchers.iter().map(|row| row.record_path.clone()).collect();
+            let records: std::collections::BTreeSet<_> =
+                launchers.iter().map(|row| row.record_path.to_wire()).collect();
             assert_eq!(records.len(), expected, "{platform}: every record is its own file");
         }
     }
@@ -2398,13 +2412,10 @@ mod tests {
         assert_eq!(rows.len(), 2, "{written}");
         for (row, digest) in rows.iter().zip(&digests) {
             let key = package_key(digest);
-            assert!(
-                row["identifier"]
-                    .as_str()
-                    .expect("identifier")
-                    .ends_with(&digest.to_string()),
-                "{row}"
-            );
+            assert_eq!(row["digest"], digest.to_string(), "{row}");
+            let identifier = row["identifier"].as_str().expect("identifier");
+            assert!(!identifier.contains('@'), "{row}");
+            assert_eq!(row["pinned_identifier"], format!("{identifier}@{digest}"), "{row}");
             assert_eq!(row["package_dir"], VendorLayout::relative_package_dir(&key));
             assert_eq!(row["content_dir"], VendorLayout::relative_content_dir(&key));
             assert!(row.get("entrypoints_dir").is_none(), "{row}");
@@ -2413,7 +2424,7 @@ mod tests {
         }
         assert_eq!(written["vendor"]["launchers"], serde_json::json!([]));
         assert_eq!(
-            written["vendor"]["link_mode"],
+            written["vendor"]["link_modes"],
             serde_json::json!({"symlink": "keep", "hardlink": "keep"})
         );
     }

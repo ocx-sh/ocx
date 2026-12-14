@@ -27,7 +27,7 @@ macro_rules! cli_version {
 }
 macro_rules! errors_version {
     () => {
-        1
+        2
     };
 }
 macro_rules! reports_version {

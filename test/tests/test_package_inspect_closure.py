@@ -35,7 +35,7 @@ pytestmark = pytest.mark.command("package_inspect")
 
 def _node(deps: list[dict], repo: str) -> dict:
     """Find the one closure['deps'] node whose identifier names `repo`."""
-    matches = [n for n in deps if f"/{repo}:" in n["identifier"] or f"/{repo}@" in n["identifier"]]
+    matches = [n for n in deps if f"/{repo}:" in n["pinned_identifier"] or f"/{repo}@" in n["pinned_identifier"]]
     assert len(matches) == 1, f"expected exactly one node for {repo!r}, got {matches}"
     return matches[0]
 
@@ -92,16 +92,17 @@ def test_inspect_closure_closure_and_surface(
 
     deps = data["closure"]["deps"]
     assert len(deps) == 2, deps
-    assert not any(f"/{unique_repo}:" in d["identifier"] for d in deps), (
+    assert not any(f"/{unique_repo}:" in d["pinned_identifier"] for d in deps), (
         "the root must never appear in closure.deps"
     )
     for dep in deps:
-        assert "@sha256:" in dep["identifier"], (
-            f"a closure node is a resolved artifact, never a bare tag: {dep['identifier']}"
+        assert "@sha256:" in dep["pinned_identifier"], (
+            f"a closure node is a resolved artifact, never a bare tag: {dep['pinned_identifier']}"
         )
-        assert "digest" not in dep, (
-            f"no separate digest key — it could only repeat the tail of identifier: {dep}"
+        assert "@" not in dep["identifier"], (
+            f"identifier is the package reference, never digest-bearing: {dep['identifier']}"
         )
+        assert dep["pinned_identifier"].endswith(f"@{dep['digest']}"), dep
 
     pub_node = _node(deps, f"{unique_repo}_pub")
     assert pub_node["effective_visibility"] == "public"
@@ -113,7 +114,7 @@ def test_inspect_closure_closure_and_surface(
 
     interface = data["closure"]["surface"]["interface"]
     binary_names = {(b["name"], b["package"]) for b in interface["binaries"]}
-    assert ("pub-bin", pub_node["identifier"]) in binary_names
+    assert ("pub-bin", pub_node["pinned_identifier"]) in binary_names
     assert not any(name == "sealed-bin" for name, _ in binary_names), (
         "sealed dep must be excluded from the interface surface (node admission gate)"
     )
@@ -126,7 +127,7 @@ def test_inspect_closure_closure_and_surface(
     # excluded from private too, same as it is from interface.
     private = data["closure"]["surface"]["private"]
     private_binary_names = {(b["name"], b["package"]) for b in private["binaries"]}
-    assert ("pub-bin", pub_node["identifier"]) in private_binary_names, (
+    assert ("pub-bin", pub_node["pinned_identifier"]) in private_binary_names, (
         "a public dep crosses both axes — admitted to interface AND private"
     )
     assert not any(name == "sealed-bin" for name, _ in private_binary_names), (
@@ -256,7 +257,7 @@ def test_inspect_closure_diamond_lists_shared_dep_once(
     )
     deps = data["closure"]["deps"]
     assert len(deps) == 3, deps  # leaf, left, right — app (root) excluded
-    leaf_nodes = [n for n in deps if f"/{unique_repo}_leaf:" in n["identifier"]]
+    leaf_nodes = [n for n in deps if f"/{unique_repo}_leaf:" in n["pinned_identifier"]]
     assert len(leaf_nodes) == 1
 
     plain = ocx.plain("package", "inspect", "--closure", app.short)
@@ -351,7 +352,7 @@ def test_inspect_closure_entrypoints_admitted_to_surface(
     assert dep_node["entrypoints"] == ["ep-tool"]
 
     interface = data["closure"]["surface"]["interface"]
-    assert {"name": "ep-tool", "package": dep_node["identifier"]} in interface["entrypoints"]
+    assert {"name": "ep-tool", "package": dep_node["pinned_identifier"]} in interface["entrypoints"]
     assert interface["binaries_complete"] is True
 
 
@@ -413,12 +414,12 @@ def _integrations_by_digest(items: list[dict]) -> list[tuple[str, str]]:
     """(namespace, digest) pairs for an integrations attribution list.
 
     One helper for both envelopes: the closure ``SurfaceOut`` shape
-    (``{namespace, package}``, D16) and the composed ``EnvVars`` shape
-    (``{namespace, package, payload}``, C-014) spell the key the same way, so the
+    (``{integration_key, package}``, D16) and the composed ``EnvVars`` shape
+    (``{integration_key, package, payload}``, C-014) spell the key the same way, so the
     oracle below compares like with like instead of translating between two
     names for one concept.
     """
-    return sorted((item["namespace"], _digest_of(item.get("package"))) for item in items)
+    return sorted((item["integration_key"], _digest_of(item.get("package"))) for item in items)
 
 
 def test_inspect_closure_surface_equals_env_and_env_self(ocx: OcxRunner, unique_repo: str, tmp_path: Path) -> None:
@@ -507,12 +508,12 @@ def test_inspect_closure_surface_equals_env_and_env_self(ocx: OcxRunner, unique_
     # cross-root/cross-path dedup on the integrations carrier). Compared
     # by the (namespace, package) SET, never the payload — the closure
     # carries no payload (C-016).
-    # D16: the closure row spells the key `namespace`, the same word the flat
+    # D16: the closure row spells the key `integration_key`, the same word the flat
     # env envelope uses. Asserted on the raw row before the oracle compares
     # them: the helper below would raise `KeyError` on a regression to `name`,
     # but a crash names the line, not the contract.
     for row in surface["interface"]["integrations"]:
-        assert "namespace" in row, f"D16: the closure integrations key is `namespace`, got {row}"
+        assert "integration_key" in row, f"D16: the closure integrations key is `integration_key`, got {row}"
         assert "name" not in row, f"D16: `name` is the binaries/entrypoints spelling, got {row}"
         assert "value" not in row, f"C-016: the closure envelope is payload-free, got {row}"
 

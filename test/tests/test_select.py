@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from uuid import uuid4
 
@@ -10,7 +11,8 @@ from src import (
     assert_symlink_exists,
     registry_dir,
 )
-from src.helpers import make_package
+from src.helpers import assert_identity_triple, make_package
+from src.index_signing import assert_refused
 
 pytestmark = pytest.mark.command("select", "deselect", "install")
 
@@ -23,8 +25,8 @@ def test_select_switches_current_symlink(
     ocx.json("package", "install", "-s", v1.short)
     ocx.json("package", "install", v2.short)
 
-    install_v2 = ocx.json("package", "install", v2.short)["packages"]
-    content_v2 = Path(install_v2[v2.short]["path"])
+    install_v2 = ocx.json("package", "install", v2.short)["items"]
+    content_v2 = Path(install_v2[0]["path"])
 
     ocx.plain("package", "select", v2.short)
 
@@ -36,6 +38,19 @@ def test_select_switches_current_symlink(
         / "current"
     )
     assert current.resolve() == content_v2.resolve()
+
+
+def test_select_report_pins_exactly_the_digest_it_selected(
+    ocx: OcxRunner, published_package: PackageInfo
+):
+    """The select row is `identifier`, then `identifier@digest` with that same digest."""
+    pkg = published_package
+    ocx.json("package", "install", pkg.short)
+
+    row = ocx.json("package", "select", pkg.short)["items"][0]
+
+    assert row["identifier"] == pkg.fq, row
+    assert_identity_triple(row)
 
 
 def test_deselect_removes_current_symlink(
@@ -85,16 +100,16 @@ def test_select_multiple_packages_switches_both_current_symlinks(
     repo_b = f"t_{uuid4().hex[:8]}_select_multi_b"
     a = make_package(ocx, repo_a, "1.0.0", tmp_path)
     b = make_package(ocx, repo_b, "1.0.0", tmp_path)
-    install_a = ocx.json("package", "install", a.short)["packages"]
-    install_b = ocx.json("package", "install", b.short)["packages"]
+    install_a = ocx.json("package", "install", a.short)["items"]
+    install_b = ocx.json("package", "install", b.short)["items"]
 
     ocx.plain("package", "select", a.short, b.short)
 
     reg = registry_dir(ocx.registry)
     current_a = Path(ocx.env["OCX_HOME"]) / "symlinks" / reg / repo_a / "current"
     current_b = Path(ocx.env["OCX_HOME"]) / "symlinks" / reg / repo_b / "current"
-    assert current_a.resolve() == Path(install_a[a.short]["path"]).resolve()
-    assert current_b.resolve() == Path(install_b[b.short]["path"]).resolve()
+    assert current_a.resolve() == Path(install_a[0]["path"]).resolve()
+    assert current_b.resolve() == Path(install_b[0]["path"]).resolve()
 
 
 def test_select_partial_failure_exits_nonzero(
@@ -163,3 +178,28 @@ def test_select_multiple_wire_failures_aggregate_all(ocx: OcxRunner, tmp_path: P
     assert repo_a in result.stderr, f"repo_a missing from aggregated error: {result.stderr}"
     assert repo_b in result.stderr, f"repo_b missing from aggregated error: {result.stderr}"
     assert repo_b in result.stderr
+
+
+def test_deselect_of_an_absent_package_reports_one_unchanged_row(
+    ocx: OcxRunner, published_package: PackageInfo
+):
+    """A package with no current link gives one `unchanged` row with the qualified identifier."""
+    pkg = published_package
+    report = ocx.json("package", "deselect", pkg.short)
+    assert report["items"] == [
+        {"identifier": f"{ocx.registry}/{pkg.repo}:{pkg.tag}", "status": "unchanged"}
+    ]
+
+
+@pytest.mark.parametrize("suffix", ["@{digest}", ":1.0.0@{digest}"])
+def test_deselect_refuses_a_digest_reference_with_a_usage_error(
+    ocx: OcxRunner, unique_repo: str, suffix: str
+):
+    """A symlink-based command cannot take a digest: exit 64, `symlink_requires_tag`."""
+    digest = "sha256:" + "ab" * 32
+    reference = f"{unique_repo}{suffix.format(digest=digest)}"
+
+    result = ocx.run("package", "deselect", reference, check=False)
+
+    assert_refused(result, 64, "symlink_requires_tag")
+    assert json.loads(result.stdout)["error"]["kind"] == "usage_error", result.stdout

@@ -135,7 +135,7 @@ For what the declarations resolve to on this host, use [`ocx inspect`][cmd-inspe
 <ShellSession>
 
 ```shell {"1":1} {"2":2} {"3":3} {"4":4}
-ocx --format json inspect | jq -r '.packages[] | .name as $n | .candidates[] | "\($n) \(.platform) \(.pinned)"'
+ocx --format json inspect | jq -r '.packages[] | .name as $n | .candidates[] | "\($n) \(.platform) \(.pinned_identifier)"'
 ocx --format json inspect --resolve | jq -r '.packages[] | "\(.name) \(.pinned_identifier)"'
 ocx --format json inspect -g all --closure | jq '.packages[].closure.surface.interface.binaries'
 ocx --format json inspect -g all --closure | jq '.packages[] | select(.closure.conflicts.entrypoints != [])'

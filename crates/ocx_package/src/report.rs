@@ -77,11 +77,12 @@ pub struct EnvEntry {
 /// interpret. An absent `package` means "attribution unknown", never "no
 /// payload". One row per (package, namespace) pair: an array longer than the
 /// distinct-namespace count is the structural guarantee that nothing merged.
-// `namespace`, not `name`: an integration row is a keyed payload, not a `PATH` name claim
+// `integration_key`, not `name`: an integration row is a keyed payload, not a `PATH` name claim
 // (`adr_package_integrations.md`).
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct IntegrationAttribution {
-    /// The integration namespace the payload is keyed under.
+    /// The integration key the payload is keyed under.
+    #[serde(rename = "integration_key")]
     pub namespace: String,
     /// The declaring package; absent when attribution is unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -91,7 +92,7 @@ pub struct IntegrationAttribution {
 }
 
 /// Read-only view of a package, one `Body` variant per shape of reference and `--resolve`.
-/// A shape that selected one artifact adds `pinned_identifier` and `pinned_digest`.
+/// A shape that selected one artifact adds `pinned_identifier` and `digest`.
 pub struct PackageInspect {
     pub name: String,
     pub identifier: ocx_oci::PackageRef,
@@ -153,10 +154,13 @@ pub struct ClosureDepOut {
     /// Short display name — the repository's final path segment (e.g.
     /// `deps-mid`). The flat plain tree labels each dep by this.
     pub name: String,
-    /// Always digest-pinned — a closure node is a resolved artifact, never a
-    /// tag. There is no separate `digest` key because this one already ends in
-    /// it.
-    pub identifier: PinnedPackageRef,
+    /// The node as the registry-qualified package reference, never digest-bearing.
+    pub identifier: ocx_oci::PackageRef,
+    /// The artifact the node resolved to. A closure node is a resolved artifact, so
+    /// `identifier`, `pinned_identifier` and `digest` are always all present.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The digest of `pinned_identifier`.
+    pub digest: Digest,
     /// The visibility composed from the root down to this dependency.
     // Set on every dep: the root, whose axis is undefined, is excluded from `deps`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -182,6 +186,7 @@ pub struct ClosureDepOut {
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct ClosureEdgeOut {
     /// The dependency, digest-pinned.
+    #[serde(rename = "pinned_identifier")]
     pub identifier: PinnedPackageRef,
     /// The visibility the edge declares.
     pub visibility: Visibility,
@@ -224,7 +229,7 @@ pub struct SurfaceOut {
     pub binaries_complete: bool,
 }
 
-// `namespace` matches the flat `ocx env` envelope's key: one concept, one spelling (`adr_package_integrations.md`).
+// `integration_key` matches the flat `ocx env` envelope's key: one concept, one spelling (`adr_package_integrations.md`).
 /// One integration namespace a closure node declares, attributed to the
 /// declaring package.
 ///
@@ -232,7 +237,8 @@ pub struct SurfaceOut {
 /// installed, so `${installPath}` has no value.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct NamespaceAttribution {
-    /// The integration namespace key.
+    /// The integration key.
+    #[serde(rename = "integration_key")]
     pub namespace: String,
     /// The declaring package.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -276,10 +282,9 @@ pub struct CandidateOut {
     /// The candidate manifest's digest.
     pub digest: Digest,
     /// This candidate as a pullable reference — the entry's identifier with
-    /// this child's digest attached. Emitted for the same reason the entry
-    /// carries `pinned_identifier`: splicing one by hand means knowing where
-    /// the tag goes relative to the digest.
-    // `pinned`, not `pinned_identifier`: a candidate has one digest, nothing to disambiguate.
+    /// this child's digest attached. A candidate carries no `identifier`: it is a child of the
+    /// entry that has one. Its digest is the shared `digest` key.
+    #[serde(rename = "pinned_identifier")]
     pub pinned: PinnedPackageRef,
     /// The platform the candidate serves.
     pub platform: Platform,
@@ -298,6 +303,7 @@ pub struct CandidateOut {
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct Resolution {
     /// The resolved artifact, digest-pinned.
+    #[serde(rename = "pinned_identifier")]
     pub pinned: PinnedPackageRef,
     /// The blobs walked, in order: index when there is one, manifest, config.
     pub chain: Vec<ChainOut>,
@@ -310,7 +316,7 @@ pub struct Resolution {
 pub struct ChainOut {
     /// The blob's digest.
     pub digest: Digest,
-    /// What the blob is in the walk: `index`, `manifest` or `config`.
+    /// What the blob is in the walk: `image_index`, `manifest` or `config`.
     pub role: String,
     /// The blob's media type.
     pub media_type: String,
@@ -356,8 +362,12 @@ impl Serialize for PackageInspect {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         // Keep `len` in step with the fields written below, per body shape.
         let pinned = self.pinned_identifier();
-        let len = 2
-            + 2 * usize::from(pinned.is_some())
+        let identity = match pinned {
+            Some(pinned) => ocx_oci::PackageIdentity::at_digest(self.identifier.clone(), pinned.digest()),
+            None => ocx_oci::PackageIdentity::unpinned(self.identifier.clone()),
+        };
+        let len = 1
+            + identity.field_count()
             + match &self.body {
                 Body::Locked { .. } => 1,
                 Body::Candidates { annotations, .. } => 1 + usize::from(!annotations.is_empty()),
@@ -370,11 +380,7 @@ impl Serialize for PackageInspect {
             };
         let mut s = serializer.serialize_struct("PackageInspect", len)?;
         s.serialize_field("name", &self.name)?;
-        s.serialize_field("identifier", &self.identifier)?;
-        if let Some(pinned) = pinned {
-            s.serialize_field("pinned_identifier", pinned)?;
-            s.serialize_field("pinned_digest", &pinned.digest())?;
-        }
+        identity.serialize_fields(&mut s)?;
         match &self.body {
             Body::Locked { candidates } => s.serialize_field("candidates", candidates)?,
             Body::Candidates {
@@ -518,26 +524,14 @@ impl schemars::JsonSchema for PackageInspect {
     }
 
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({
+        let mut schema = schemars::json_schema!({
             "type": "object",
-            "description": "One inspected package. `pinned_identifier` and `pinned_digest` appear together, \
+            "description": "One inspected package. `pinned_identifier` and `digest` appear together, \
         only when the entry pinned one artifact. The other keys come from one shape: `candidates` (an image \
         index or an `ocx.lock` binding), `metadata` + `layers` (a manifest), or `platform` + `metadata` + \
         `layers` + `resolution` (a resolved package); `closure` joins the last two under `--closure`.",
             "properties": {
                 "name": {"type": "string", "description": "The package as the caller addressed it."},
-                "identifier": described(
-                    generator.subschema_for::<ocx_oci::PackageRef>(),
-                    "The expanded request.",
-                ),
-                "pinned_identifier": described(
-                    generator.subschema_for::<PinnedPackageRef>(),
-                    "The one artifact this entry pinned.",
-                ),
-                "pinned_digest": described(
-                    generator.subschema_for::<Digest>(),
-                    "The digest of `pinned_identifier`.",
-                ),
                 "candidates": described(
                     generator.subschema_for::<Vec<CandidateOut>>(),
                     "The platform children of an image index, or the platforms an `ocx.lock` binding pins.",
@@ -566,6 +560,11 @@ impl schemars::JsonSchema for PackageInspect {
                 ),
             },
             "required": ["name", "identifier"],
-        })
+        });
+        // The identity keys come from the type every report row shares.
+        if let Some(properties) = schema.get_mut("properties").and_then(serde_json::Value::as_object_mut) {
+            properties.extend(ocx_oci::PackageIdentity::schema_properties(generator));
+        }
+        schema
     }
 }

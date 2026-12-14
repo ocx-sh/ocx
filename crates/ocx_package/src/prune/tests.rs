@@ -66,7 +66,7 @@ fn root(rows: &[(&str, bool)]) -> IndexRoot {
     .expect("a root parses")
 }
 
-fn root_sha256() -> Digest {
+fn root_digest() -> Digest {
     Algorithm::Sha256.hash(b"served root bytes")
 }
 
@@ -77,7 +77,7 @@ fn target(rows: &[(&str, bool)]) -> PruneTarget {
         repository: repository(),
         index: Some(IndexedRoot {
             url: INDEX_URL.to_string(),
-            root_sha256: root_sha256(),
+            root_digest: root_digest(),
             root: root(rows),
         }),
     }
@@ -161,7 +161,7 @@ fn explicit(tags: &[&str]) -> PruneRequest {
     }
 }
 
-fn family(prerelease: &str, keep_builds: Option<u32>) -> PruneRequest {
+fn family(prerelease: &str, keep_builds: u32) -> PruneRequest {
     PruneRequest {
         selection: PruneSelection::Prerelease {
             prerelease: Version::parse(prerelease).expect("the fixture pre-release parses"),
@@ -188,7 +188,7 @@ fn rows(run: &PruneRun) -> Vec<(&str, PruneAction, Option<PruneReason>)> {
     run.outcome
         .tags
         .iter()
-        .map(|row| (row.tag.as_str(), row.action, row.reason))
+        .map(|row| (row.tag.as_str(), row.status, row.reason))
         .collect()
 }
 
@@ -465,7 +465,7 @@ async fn locate_records_the_index_url_and_the_hash_of_the_served_bytes() {
 
     let indexed = located.index.expect("a configured index is recorded");
     assert_eq!(indexed.url, INDEX_URL);
-    assert_eq!(indexed.root_sha256, Algorithm::Sha256.hash(served.as_bytes()));
+    assert_eq!(indexed.root_digest, Algorithm::Sha256.hash(served.as_bytes()));
     assert!(indexed.root.tags.contains_key("0.5.0-canary_20260101000000"));
 }
 
@@ -657,7 +657,7 @@ async fn a_family_selects_its_builds_oldest_first_and_its_rolling_tag_last() {
     set_listing(&registry, &mixed_listing());
     let target = target_for(&ephemeral_family(&[1, 2, 3]));
 
-    let run = registry.run(&target, &dry_run(family("0.5.0-canary", None))).await;
+    let run = registry.run(&target, &dry_run(family("0.5.0-canary", 0))).await;
 
     assert!(run.error.is_none(), "got {:?}", run.error);
     assert_eq!(
@@ -682,7 +682,7 @@ async fn a_family_leaves_other_variants_pre_releases_releases_and_non_versions_a
     set_listing(&registry, &mixed_listing());
     let target = target_for(&ephemeral_family(&[1, 2, 3]));
 
-    let run = registry.run(&target, &dry_run(family("0.5.0-canary", None))).await;
+    let run = registry.run(&target, &dry_run(family("0.5.0-canary", 0))).await;
 
     let selected = tag_names(&run);
     for untouched in [
@@ -712,7 +712,7 @@ async fn a_variant_family_selects_only_that_variant() {
     set_listing(&registry, &mixed_listing());
     let target = target(&[("slim-0.5.0-canary_20260101000000", true), ("slim-0.5.0-canary", true)]);
 
-    let run = registry.run(&target, &dry_run(family("slim-0.5.0-canary", None))).await;
+    let run = registry.run(&target, &dry_run(family("slim-0.5.0-canary", 0))).await;
 
     assert!(run.error.is_none(), "got {:?}", run.error);
     assert_eq!(
@@ -728,7 +728,7 @@ async fn a_rolling_tag_the_listing_lacks_is_not_selected() {
     set_listing(&registry, &listing);
     let target = target_for(&ephemeral_family(&[1, 2, 3]));
 
-    let run = registry.run(&target, &dry_run(family("0.5.0-canary", None))).await;
+    let run = registry.run(&target, &dry_run(family("0.5.0-canary", 0))).await;
 
     assert!(run.error.is_none(), "got {:?}", run.error);
     assert_eq!(tag_names(&run), vec![build(1), build(2), build(3)]);
@@ -743,7 +743,7 @@ async fn keep_builds_keeps_the_newest_builds_by_version_order_and_the_rolling_ta
     set_listing(&registry, &listing);
     let target = target_for(&ephemeral_family(&[1, 2, 3, 4, 5]));
 
-    let run = registry.run(&target, &dry_run(family("0.5.0-canary", Some(2)))).await;
+    let run = registry.run(&target, &dry_run(family("0.5.0-canary", 2))).await;
 
     assert!(run.error.is_none(), "got {:?}", run.error);
     assert_eq!(
@@ -766,7 +766,7 @@ async fn keep_builds_beyond_the_number_of_builds_deletes_nothing() {
     set_listing(&registry, &mixed_listing());
     let target = target_for(&ephemeral_family(&[1, 2, 3]));
 
-    let run = registry.run(&target, &family("0.5.0-canary", Some(10))).await;
+    let run = registry.run(&target, &family("0.5.0-canary", 10)).await;
 
     assert!(run.error.is_none(), "got {:?}", run.error);
     assert_eq!(
@@ -786,7 +786,7 @@ async fn a_family_with_no_matching_tag_selects_nothing_and_still_owes_a_tags_fil
     let registry = Registry::new();
     registry.listing(&["0.5.0", "latest", "0.5.0-other_20260101000000"]);
 
-    let run = registry.run(&target(&[]), &family("0.5.0-canary", None)).await;
+    let run = registry.run(&target(&[]), &family("0.5.0-canary", 0)).await;
 
     assert!(run.error.is_none(), "got {:?}", run.error);
     assert!(run.outcome.tags.is_empty());
@@ -799,7 +799,7 @@ async fn a_repository_the_registry_does_not_know_holds_an_empty_family() {
     let registry = Registry::new();
     registry.data.write().list_tags_results = vec![Err(ClientError::RepositoryNotFound(REPOSITORY.into()))];
 
-    let run = registry.run(&target(&[]), &family("0.5.0-canary", None)).await;
+    let run = registry.run(&target(&[]), &family("0.5.0-canary", 0)).await;
 
     assert!(run.error.is_none(), "got {:?}", run.error);
     assert!(run.outcome.tags.is_empty());
@@ -812,7 +812,7 @@ async fn a_failed_listing_ends_the_run_before_selection_and_owes_no_tags_file() 
     let registry = Registry::new();
     registry.data.write().list_tags_results = vec![Err(ClientError::Registry("registry unreachable".into()))];
 
-    let run = registry.run(&target(&[]), &family("0.5.0-canary", None)).await;
+    let run = registry.run(&target(&[]), &family("0.5.0-canary", 0)).await;
 
     assert!(
         matches!(run.error, Some(PruneError::Registry(_))),
@@ -945,7 +945,7 @@ async fn a_tag_absent_from_root_and_registry_is_skipped_without_refusal() {
     let run = registry.run(&target(&[]), &explicit(&["ghost"])).await;
 
     assert!(run.error.is_none(), "got {:?}", run.error);
-    assert_eq!(rows(&run), vec![("ghost", PruneAction::Absent, None)]);
+    assert_eq!(rows(&run), vec![("ghost", PruneAction::Unchanged, None)]);
     assert_eq!(row(&run, "ghost").digest, None);
     assert!(registry.delete_calls().is_empty(), "there is nothing to delete");
 }
@@ -1077,7 +1077,7 @@ async fn force_leaves_a_tag_absent_everywhere_absent() {
     let run = registry.run(&target(&[]), &forced(explicit(&["ghost"]))).await;
 
     assert!(run.error.is_none(), "got {:?}", run.error);
-    assert_eq!(rows(&run), vec![("ghost", PruneAction::Absent, None)]);
+    assert_eq!(rows(&run), vec![("ghost", PruneAction::Unchanged, None)]);
     assert!(registry.delete_calls().is_empty());
 }
 
@@ -1091,7 +1091,7 @@ async fn builds_are_deleted_oldest_first_and_the_rolling_tag_last_each_confirmed
     registry.probes(vec![absent(), absent(), absent(), absent()]);
     let target = target_for(&ephemeral_family(&[1, 2, 3]));
 
-    let run = registry.run(&target, &family("0.5.0-canary", None)).await;
+    let run = registry.run(&target, &family("0.5.0-canary", 0)).await;
 
     assert!(run.error.is_none(), "got {:?}", run.error);
     assert_eq!(
@@ -1153,7 +1153,7 @@ async fn a_tag_still_present_after_three_confirmations_stops_the_run() {
     );
     assert_eq!(registry.probe_count(), 3, "exactly three confirmations");
     assert_eq!(registry.delete_calls().len(), 1, "the second tag is never attempted");
-    assert_eq!(row(&run, "second").action, PruneAction::NotAttempted);
+    assert_eq!(row(&run, "second").status, PruneAction::NotAttempted);
     assert_eq!(
         run.outcome.tags_file_entries(),
         Some(Vec::new()),
@@ -1192,7 +1192,7 @@ async fn a_tag_already_absent_is_still_confirmed_and_reported_absent_when_gone()
     let run = registry.run(&target(&[("snap", true)]), &explicit(&["snap"])).await;
 
     assert!(run.error.is_none(), "got {:?}", run.error);
-    assert_eq!(rows(&run), vec![("snap", PruneAction::Absent, None)]);
+    assert_eq!(rows(&run), vec![("snap", PruneAction::Unchanged, None)]);
     assert_eq!(
         registry.probe_count(),
         1,
@@ -1230,7 +1230,7 @@ async fn a_credential_refused_on_the_first_delete_stops_the_run() {
         run.error
     );
     assert_eq!(registry.delete_calls().len(), 1);
-    assert_eq!(row(&run, "second").action, PruneAction::NotAttempted);
+    assert_eq!(row(&run, "second").status, PruneAction::NotAttempted);
     assert!(
         !rows(&run).iter().any(|(_, action, _)| *action == PruneAction::Deleted),
         "nothing was deleted"
@@ -1278,9 +1278,9 @@ async fn an_error_mid_loop_leaves_the_rest_not_attempted_and_keeps_what_is_gone(
         "got {:?}",
         run.error
     );
-    assert_eq!(row(&run, "a").action, PruneAction::Deleted);
-    assert_eq!(row(&run, "b").action, PruneAction::NotAttempted);
-    assert_eq!(row(&run, "c").action, PruneAction::NotAttempted);
+    assert_eq!(row(&run, "a").status, PruneAction::Deleted);
+    assert_eq!(row(&run, "b").status, PruneAction::NotAttempted);
+    assert_eq!(row(&run, "c").status, PruneAction::NotAttempted);
     assert_eq!(
         run.outcome.tags_file_entries(),
         Some(vec!["a".to_string()]),
@@ -1303,8 +1303,8 @@ async fn the_tags_file_lists_deleted_tags_and_tags_gone_but_still_in_the_root() 
         rows(&run),
         vec![
             ("a", PruneAction::Deleted, None),
-            ("b", PruneAction::Absent, None),
-            ("c", PruneAction::Absent, None),
+            ("b", PruneAction::Unchanged, None),
+            ("c", PruneAction::Unchanged, None),
         ]
     );
     assert_eq!(
@@ -1323,7 +1323,7 @@ async fn every_registry_call_goes_to_the_canonical_host_never_a_mirror() {
     data.write().probe_results = vec![absent(), absent()];
     let target = target_for(&ephemeral_family(&[1]));
 
-    let run = prune(&client, &target, &family("0.5.0-canary", None)).await;
+    let run = prune(&client, &target, &family("0.5.0-canary", 0)).await;
 
     assert!(run.error.is_none(), "got {:?}", run.error);
     let inner = data.read();
@@ -1368,7 +1368,7 @@ async fn the_outcome_echoes_the_request_and_the_target() {
     assert!(run.outcome.dry_run);
     let index = run.outcome.index.expect("a located root is reported");
     assert_eq!(index.url, INDEX_URL);
-    assert_eq!(index.root_sha256, root_sha256());
+    assert_eq!(index.root_digest, root_digest());
 }
 
 #[tokio::test]
@@ -1388,18 +1388,7 @@ async fn the_report_document_has_the_documented_shape() {
         .map(String::as_str)
         .collect();
     keys.sort_unstable();
-    assert_eq!(
-        keys,
-        [
-            "dry_run",
-            "force",
-            "index",
-            "package",
-            "repository",
-            "selection",
-            "tags"
-        ]
-    );
+    assert_eq!(keys, ["force", "index", "package", "repository", "selection", "tags"]);
     assert_eq!(
         document["package"],
         serde_json::to_value(package()).expect("serialises")
@@ -1413,19 +1402,42 @@ async fn the_report_document_has_the_documented_shape() {
         serde_json::json!({"type": "tags", "tags": ["old"]})
     );
     assert_eq!(document["force"], false);
-    assert_eq!(document["dry_run"], false);
     assert_eq!(
         document["index"],
-        serde_json::json!({"url": INDEX_URL, "root_sha256": root_sha256().to_string()})
+        serde_json::json!({"url": INDEX_URL, "root_digest": root_digest().to_string()})
     );
     assert_eq!(
         document["tags"],
         serde_json::json!([{
             "tag": "old",
             "digest": root_content("old").to_string(),
-            "action": "deleted",
+            "status": "deleted",
         }])
     );
+}
+
+#[tokio::test]
+async fn the_status_of_a_tag_already_gone_is_unchanged() {
+    let registry = Registry::new();
+    registry.deletes(vec![Ok(DeleteOutcome::AlreadyAbsent)]);
+    registry.probes(vec![absent()]);
+
+    let run = registry.run(&target(&[("snap", true)]), &explicit(&["snap"])).await;
+
+    let document = serde_json::to_value(&run.outcome).expect("the outcome serialises");
+    assert_eq!(document["tags"][0]["status"], "unchanged");
+}
+
+#[tokio::test]
+async fn a_prerelease_selection_serialises_keep_build_count() {
+    let registry = Registry::new();
+    registry.listing(&[]);
+
+    let run = registry.run(&target(&[]), &dry_run(family("0.5.0-canary", 3))).await;
+
+    let document = serde_json::to_value(&run.outcome).expect("the outcome serialises");
+    assert_eq!(document["selection"]["keep_build_count"], 3);
+    assert!(document["selection"].get("keep_builds").is_none());
 }
 
 #[tokio::test]
@@ -1435,14 +1447,14 @@ async fn action_and_reason_serialise_as_their_documented_words() {
     set_listing(&registry, &listing);
     let target = target_for(&ephemeral_family(&[1, 2]));
 
-    let run = registry.run(&target, &dry_run(family("0.5.0-canary", Some(1)))).await;
+    let run = registry.run(&target, &dry_run(family("0.5.0-canary", 1))).await;
     let document = serde_json::to_value(&run.outcome).expect("the outcome serialises");
 
     let words: Vec<(&str, &serde_json::Value)> = document["tags"]
         .as_array()
         .expect("tags is an array")
         .iter()
-        .map(|entry| (entry["action"].as_str().expect("action"), &entry["reason"]))
+        .map(|entry| (entry["status"].as_str().expect("status"), &entry["reason"]))
         .collect();
     assert_eq!(
         words,
@@ -1462,9 +1474,20 @@ async fn a_refusal_serialises_its_reason_and_the_skipped_rows_as_not_attempted()
     let run = registry.run(&target, &explicit(&["snap", "release"])).await;
     let document = serde_json::to_value(&run.outcome).expect("the outcome serialises");
 
-    assert_eq!(document["tags"][0]["action"], "not_attempted");
-    assert_eq!(document["tags"][1]["action"], "refused");
+    assert_eq!(document["tags"][0]["status"], "not_attempted");
+    assert_eq!(document["tags"][1]["status"], "refused");
     assert_eq!(document["tags"][1]["reason"], "durable");
+}
+
+#[tokio::test]
+async fn a_selection_of_every_build_serialises_keep_build_count_as_zero() {
+    let registry = Registry::new();
+    registry.listing(&[]);
+
+    let run = registry.run(&target(&[]), &dry_run(family("0.5.0-canary", 0))).await;
+
+    let document = serde_json::to_value(&run.outcome).expect("the outcome serialises");
+    assert_eq!(document["selection"]["keep_build_count"], 0);
 }
 
 #[tokio::test]
@@ -1472,14 +1495,12 @@ async fn the_family_selection_serialises_with_its_keep_builds() {
     let registry = Registry::new();
     registry.listing(&[]);
 
-    let with_keep = registry
-        .run(&target(&[]), &dry_run(family("0.5.0-canary", Some(3))))
-        .await;
+    let with_keep = registry.run(&target(&[]), &dry_run(family("0.5.0-canary", 3))).await;
     let document = serde_json::to_value(&with_keep.outcome).expect("the outcome serialises");
 
     assert_eq!(
         document["selection"],
-        serde_json::json!({"type": "prerelease", "prerelease": "0.5.0-canary", "keep_builds": 3})
+        serde_json::json!({"type": "prerelease", "prerelease": "0.5.0-canary", "keep_build_count": 3})
     );
 }
 

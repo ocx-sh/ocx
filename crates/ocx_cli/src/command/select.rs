@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-use std::{collections::HashMap, process::ExitCode};
+use std::process::ExitCode;
 
 use clap::Parser;
 
@@ -33,20 +33,24 @@ impl Select {
         let platform = conventions::platform_or_default(self.platform.platform.clone());
 
         // The zip below relies on `select_all` returning results in input order.
-        let results = context.manager().select_all(identifiers, platform).await?;
+        let results = context.manager().select_all(identifiers.clone(), platform).await?;
 
-        let mut packages = HashMap::with_capacity(results.len());
-
-        for (raw, (info, outcome)) in self.packages.iter().zip(results.iter()) {
-            packages.insert(
-                raw.raw().to_string(),
+        let packages = identifiers
+            .iter()
+            .zip(self.packages.iter())
+            .zip(results.iter())
+            .map(|((oci_pkg, raw), (info, outcome))| {
+                let pinned = info.identifier().clone();
+                let resolved: ocx_oci::PackageRef = pinned.clone().into();
                 api::data::install::InstallEntry {
-                    identifier: info.identifier().clone().into(),
+                    identity: ocx_oci::PinnedIdentity::new(oci_pkg.clone(), pinned.digest()),
                     metadata: info.metadata().clone(),
                     path: outcome.current.clone(),
-                },
-            );
-        }
+                    requested: raw.raw().to_string(),
+                    resolved: resolved.without_digest(),
+                }
+            })
+            .collect();
 
         context.api().report(&api::data::install::Installs::new(packages))?;
 

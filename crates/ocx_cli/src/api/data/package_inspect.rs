@@ -349,7 +349,7 @@ fn closure_node(closure: &ClosureOut) -> Node {
 
 /// One dependency as a flat leaf: short name, digest-inked identifier and composed visibility.
 fn closure_dep_leaf(dep: &ClosureDepOut) -> Node {
-    let mut leaf = Node::leaf(dep.name.clone()).with_digest(dep.identifier.to_string());
+    let mut leaf = Node::leaf(dep.name.clone()).with_digest(dep.pinned_identifier.to_string());
     if let Some(visibility) = dep.effective_visibility {
         leaf = leaf.with_visibility(visibility);
     }
@@ -437,7 +437,7 @@ fn env_var_attribution_leaf(attribution: &EnvVarAttribution) -> Node {
 }
 
 impl Printable for InspectReport {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "InspectReport";
 
     fn print_plain(&self, data: &DataInterface) {
@@ -452,6 +452,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use ocx_oci::PinnedPackageRef;
+    use ocx_package::metadata::dependency::DependencyName;
     use ocx_package::metadata::{
         BinaryName, Entrypoints, ValidMetadata,
         bundle::{Bundle, Version},
@@ -463,7 +464,9 @@ mod tests {
         binary_attributions, env_var_attributions, layers_from_descriptors, namespace_attributions, package_inspect,
         package_inspect_locked,
     };
-    use ocx_package_manager::{ClosureConflicts, ClosureEnvVar, ClosureNode, InspectClosure, InspectResult, Surface};
+    use ocx_package_manager::{
+        ClosureConflicts, ClosureEdge, ClosureEnvVar, ClosureNode, InspectClosure, InspectResult, Surface,
+    };
 
     use super::*;
 
@@ -693,14 +696,14 @@ mod tests {
             "candidates follow the lock's canonical platform-key order: {candidates:?}"
         );
         assert_eq!(
-            candidates[1]["pinned"],
+            candidates[1]["pinned_identifier"],
             format!("example.com/toolchain:1.0@sha256:{}", "a".repeat(64)),
             "each candidate is a pullable reference"
         );
     }
 
     /// Nothing was selected, so nothing is pinned at the entry level and no
-    /// descriptor was read: `pinned_identifier`, `pinned_digest`, `media_type`
+    /// descriptor was read: `pinned_identifier`, `digest`, `media_type`
     /// and `size` are all absent rather than faked.
     ///
     /// Absence is the signal — the same convention `ClosureDepOut.binaries`
@@ -716,7 +719,7 @@ mod tests {
         let object = value.as_object().expect("top-level JSON is an object");
 
         assert!(
-            !object.contains_key("pinned_identifier") && !object.contains_key("pinned_digest"),
+            !object.contains_key("pinned_identifier") && !object.contains_key("digest"),
             "a lock projection selects no artifact, so it pins none: {value}"
         );
         let candidate = value["candidates"][0].as_object().expect("candidate is an object");
@@ -777,6 +780,63 @@ mod tests {
     }
 
     // ── JSON projection ───────────────────────────────────────────────────
+
+    /// Every row that names a package carries `identifier`, and a pinned row adds
+    /// `pinned_identifier` and `digest` with it: the entry, each closure node and each candidate.
+    /// The old keys (`pinned_digest`, `pinned`, a digest-bearing closure `identifier`) are gone.
+    #[test]
+    fn json_pinned_entry_carries_identifier_pinned_identifier_and_digest() {
+        let root = pinned("toolchain", 'a');
+        let dep = pinned("dep", 'b');
+        let mut dep_node = dep_node(dep.clone(), Visibility::PUBLIC);
+        dep_node.dependencies = vec![ClosureEdge {
+            identifier: pinned("leaf", 'c'),
+            visibility: Visibility::PUBLIC,
+            name: DependencyName::try_from("leaf").expect("valid dependency name"),
+        }];
+        let closure = closure_of(
+            vec![dep_node, root_node(root.clone())],
+            empty_surface(true),
+            empty_surface(true),
+        );
+        let report = package_inspect(
+            "test".into(),
+            test_identifier(),
+            test_platform(),
+            manifest_result(root.clone(), Some(closure)),
+        )
+        .expect("well-formed layer digests");
+        let value = serde_json::to_value(&report).expect("PackageInspect always serializes");
+
+        assert_eq!(value["identifier"], "example.com/toolchain:1.0");
+        // The pin is the identifier as named plus the digest, whatever tag the resolved reference carried.
+        assert_eq!(
+            value["pinned_identifier"],
+            format!("example.com/toolchain:1.0@{}", root.digest())
+        );
+        assert_eq!(value["digest"], root.digest().to_string());
+        assert!(value.get("pinned_digest").is_none(), "old key survived: {value}");
+
+        let node = &value["closure"]["deps"][0];
+        assert_eq!(node["identifier"], "example.com/dep");
+        assert_eq!(node["pinned_identifier"], dep.to_string());
+        assert_eq!(node["digest"], dep.digest().to_string());
+        let edge = &node["dependencies"][0];
+        assert_eq!(edge["pinned_identifier"], pinned("leaf", 'c').to_string());
+        assert!(edge.get("identifier").is_none(), "an edge names its pin only: {edge}");
+
+        let platforms =
+            std::collections::BTreeMap::from([("linux/amd64".to_string(), ocx_oci::Digest::Sha256("a".repeat(64)))]);
+        let locked = package_inspect_locked("toolchain".into(), test_identifier(), &platforms).expect("canonical");
+        let locked = serde_json::to_value(&locked).expect("PackageInspect always serializes");
+        let candidate = locked["candidates"][0].as_object().expect("candidate is an object");
+        assert_eq!(
+            candidate["pinned_identifier"],
+            format!("example.com/toolchain:1.0@sha256:{}", "a".repeat(64))
+        );
+        assert_eq!(candidate["digest"], format!("sha256:{}", "a".repeat(64)));
+        assert!(!candidate.contains_key("pinned"), "old key survived: {candidate:?}");
+    }
 
     /// Backward-compat pin ("existing inspect bodies byte-unchanged without
     /// `--closure`"): with no closure requested, the top-level JSON object
@@ -1122,16 +1182,16 @@ mod tests {
         );
     }
 
-    /// D16: the closure surface spells the attributed key `namespace` — the
+    /// The closure surface spells the attributed key `integration_key` — the
     /// same word the flat `ocx env` / `ocx package env` envelope uses — and
     /// carries no payload.
     ///
     /// The literal key is asserted, not just the pair's presence: a consumer
-    /// filters with `select(.namespace=="...")`, and `jq` answers `null` for a
-    /// missing key instead of erroring, so a regression to `name` would be
-    /// silent on the consumer side.
+    /// filters with `select(.integration_key=="...")`, and `jq` answers `null`
+    /// for a missing key instead of erroring, so a regression would be silent
+    /// on the consumer side.
     #[test]
-    fn json_closure_surface_integrations_key_is_namespace() {
+    fn json_closure_surface_integrations_key_is_integration_key() {
         let root = pinned("root", 'a');
         let interface = Surface {
             integrations: vec![(root.clone(), "com.example.tool".to_string())],
@@ -1155,9 +1215,13 @@ mod tests {
             .unwrap_or_else(|| panic!("one admitted namespace projects one row: {integrations:?}"));
 
         assert_eq!(
-            entry.get("namespace").and_then(serde_json::Value::as_str),
+            entry.get("integration_key").and_then(serde_json::Value::as_str),
             Some("com.example.tool"),
-            "the namespace key is spelled `namespace`, matching the flat env envelope: {entry:?}"
+            "the key is spelled `integration_key`, matching the flat env envelope: {entry:?}"
+        );
+        assert!(
+            !entry.contains_key("namespace"),
+            "`namespace` is the retired spelling: {entry:?}"
         );
         assert!(
             !entry.contains_key("name"),
@@ -1236,7 +1300,9 @@ mod tests {
         let digest = ocx_oci::Digest::try_from(fake_digest(hex).as_str()).expect("valid digest");
         ClosureDepOut {
             name: name.to_string(),
-            identifier: PinnedPackageRef::pin(&identifier, digest),
+            identifier: identifier.clone(),
+            pinned_identifier: PinnedPackageRef::pin(&identifier, digest.clone()),
+            digest,
             effective_visibility: Some(visibility),
             binaries: None,
             entrypoints: vec![],

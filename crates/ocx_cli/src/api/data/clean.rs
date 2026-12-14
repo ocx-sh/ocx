@@ -26,7 +26,7 @@ pub enum CleanKind {
     // everything except the part a user would want to stop.
     Consent,
     /// A superseded launcher generation directory.
-    Launchers,
+    Launcher,
 }
 
 impl fmt::Display for CleanKind {
@@ -35,9 +35,21 @@ impl fmt::Display for CleanKind {
             CleanKind::Object => write!(f, "object"),
             CleanKind::Temp => write!(f, "temp"),
             CleanKind::Consent => write!(f, "consent"),
-            CleanKind::Launchers => write!(f, "launchers"),
+            CleanKind::Launcher => write!(f, "launcher"),
         }
     }
+}
+
+/// What a clean did, or on a dry run would do, with one resource.
+#[derive(Serialize, schemars::JsonSchema, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum CleanStatus {
+    /// The resource was removed.
+    Deleted,
+    /// A dry run: the resource would be removed.
+    WouldDelete,
+    /// A dry run: a registered project holds the resource, so a clean keeps it.
+    SkippedHeld,
 }
 
 /// A single cleaned-up resource entry.
@@ -52,8 +64,8 @@ impl fmt::Display for CleanKind {
 pub struct CleanEntry {
     /// What kind of resource this is.
     pub kind: CleanKind,
-    /// Whether the run was a dry run, so nothing was removed.
-    pub dry_run: bool,
+    /// Whether the resource was removed, would be removed, or is held and kept.
+    pub status: CleanStatus,
     /// Where the resource is, or was.
     pub path: PathBuf,
     /// Project `ocx.lock` paths holding this entry. Empty when the entry is not
@@ -78,11 +90,22 @@ impl Clean {
         launchers: Vec<PathBuf>,
         dry_run: bool,
     ) -> Self {
+        let status = if dry_run {
+            CleanStatus::WouldDelete
+        } else {
+            CleanStatus::Deleted
+        };
         let mut entries = Vec::with_capacity(objects.len() + temp.len() + consent.len() + launchers.len());
         for obj in objects {
             entries.push(CleanEntry {
                 kind: CleanKind::Object,
-                dry_run,
+                status: if !dry_run {
+                    CleanStatus::Deleted
+                } else if obj.held_by.is_empty() {
+                    CleanStatus::WouldDelete
+                } else {
+                    CleanStatus::SkippedHeld
+                },
                 path: obj.path,
                 held_by: obj.held_by,
             });
@@ -90,7 +113,7 @@ impl Clean {
         for path in temp {
             entries.push(CleanEntry {
                 kind: CleanKind::Temp,
-                dry_run,
+                status,
                 path,
                 held_by: Vec::new(),
             });
@@ -98,15 +121,15 @@ impl Clean {
         for path in consent {
             entries.push(CleanEntry {
                 kind: CleanKind::Consent,
-                dry_run,
+                status,
                 path,
                 held_by: Vec::new(),
             });
         }
         for path in launchers {
             entries.push(CleanEntry {
-                kind: CleanKind::Launchers,
-                dry_run,
+                kind: CleanKind::Launcher,
+                status,
                 path,
                 held_by: Vec::new(),
             });
@@ -116,7 +139,7 @@ impl Clean {
 }
 
 impl Printable for Clean {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "Clean";
 
     /// `Type | Held By | Path` when any entry carries `held_by`, else `Type | Path`
@@ -162,8 +185,39 @@ mod tests {
 
     #[test]
     fn clean_kind_launchers_displays_and_serializes_as_launchers() {
-        assert_eq!(CleanKind::Launchers.to_string(), "launchers");
-        assert_eq!(serde_json::to_string(&CleanKind::Launchers).unwrap(), "\"launchers\"");
+        assert_eq!(CleanKind::Launcher.to_string(), "launcher");
+        assert_eq!(serde_json::to_string(&CleanKind::Launcher).unwrap(), "\"launcher\"");
+    }
+
+    fn status_of(clean: &Clean) -> Vec<serde_json::Value> {
+        clean
+            .items
+            .iter()
+            .map(|e| {
+                let v = serde_json::to_value(e).unwrap();
+                assert!(v.get("dry_run").is_none(), "dry_run key must be gone: {v}");
+                v["status"].clone()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_dry_run_entry_reports_would_delete_and_no_dry_run_key() {
+        let dry = Clean::new(vec![], vec![PathBuf::from("/t")], vec![], vec![], true);
+        assert_eq!(status_of(&dry), ["would_delete"]);
+        let live = Clean::new(vec![], vec![PathBuf::from("/t")], vec![], vec![], false);
+        assert_eq!(status_of(&live), ["deleted"]);
+    }
+
+    #[test]
+    fn a_held_entry_on_a_dry_run_reports_skipped_held_and_keeps_held_by() {
+        let held = CleanedObject {
+            path: PathBuf::from("/o"),
+            held_by: vec![PathBuf::from("/p/ocx.lock")],
+        };
+        let clean = Clean::new(vec![held], vec![], vec![], vec![], true);
+        assert_eq!(status_of(&clean), ["skipped_held"]);
+        assert_eq!(clean.items[0].held_by, [PathBuf::from("/p/ocx.lock")]);
     }
 
     #[test]
@@ -176,7 +230,7 @@ mod tests {
             false,
         );
         let kinds: Vec<_> = clean.items.iter().map(|e| e.kind.to_string()).collect();
-        assert_eq!(kinds, ["consent", "launchers"]);
+        assert_eq!(kinds, ["consent", "launcher"]);
         assert_eq!(clean.items[1].path, PathBuf::from("/l/b"));
     }
 }

@@ -333,7 +333,11 @@ def test_vendor_writes_manifest_content_and_launchers(
     result = _vendor(ocx, project, out, *HOST)
 
     report = json.loads(result.stdout)
-    assert report["output_dir"] == str(out)
+    assert report["output_path"] == str(out)
+    assert not {"output_dir", "tool_count", "written_size"} & report.keys(), report
+    assert isinstance(report["launcher_count"], int) and report["written_bytes"] > 0
+    for row in report["packages"]:
+        assert row["pinned_identifier"] == f"{row['identifier']}@{row['digest']}", row
     assert report["manifest_path"] == str(out / "manifest.json")
     manifest = _manifest(out)
     assert manifest["schema_version"] == 1
@@ -369,10 +373,13 @@ def test_closure_and_entrypoints_land_in_the_short_layout(
     manifest = _manifest(out)
     assert len(manifest["vendor"]["packages"]) == 3
     assert_short_layout(out, manifest)
+    for package in manifest["vendor"]["packages"]:
+        assert "@" not in package["identifier"], package
+        assert package["pinned_identifier"].startswith(package["identifier"] + "@sha256:"), package
     (entry_package,) = [
         p for p in manifest["vendor"]["packages"] if "entrypoints_dir" in p
     ]
-    short = package_dir_of(entry_package["identifier"])
+    short = package_dir_of(entry_package["pinned_identifier"])
     assert entry_package["entrypoints_dir"] == f"{short}/e"
     for name in ("alpha", "gamma"):
         assert (out / short / "e" / f"{name}.launch").is_file()
@@ -647,7 +654,9 @@ def test_manifest_only_fetches_no_layer_and_equals_the_inspect_report(
     assert "vendor" not in manifest_only
 
     report = _inspect(ocx, project, pkg.platform)
-    assert report["schema_version"] == manifest_only["schema_version"] == 1
+    # The inspect report is at 2; the manifest keeps its own version.
+    assert report["schema_version"] == 2
+    assert manifest_only["schema_version"] == 1
     assert _without_schema_version(manifest_only) == _without_schema_version(report)
 
     with record_requests() as recorder:
@@ -1095,7 +1104,7 @@ def test_link_modes_write_per_the_mode_and_the_manifest_lists_both_kinds(
     _vendor(ocx, _project(ocx, tmp_path / "proj", {"tool": pkg}), out, *flags, *HOST)
 
     manifest = _manifest(out)
-    assert manifest["vendor"]["link_mode"] == {
+    assert manifest["vendor"]["link_modes"] == {
         "symlink": applied[0],
         "hardlink": applied[1],
     }
@@ -1106,12 +1115,12 @@ def test_link_modes_write_per_the_mode_and_the_manifest_lists_both_kinds(
         entry["path"].removeprefix(package["content_dir"] + "/")
         for entry in package["symlinks"]
     ) == ["bin/tool-alias", "lib/current"]
-    assert sorted(entry["target"] for entry in package["symlinks"]) == ["real", "tool"]
+    assert sorted(entry["link_target"] for entry in package["symlinks"]) == ["real", "tool"]
     (group,) = package["hardlinks"]
-    names = sorted(p.removeprefix(package["content_dir"] + "/") for p in group["paths"])
+    names = sorted(p.removeprefix(package["content_dir"] + "/") for p in group["files"])
     assert names == ["bin/tool", "bin/tool-hard"]
-    first = out / group["paths"][0]
-    second = out / group["paths"][1]
+    first = out / group["files"][0]
+    second = out / group["files"][1]
     assert first.is_file() and not first.is_symlink(), (
         "the first name is always written"
     )
@@ -1192,7 +1201,7 @@ def test_link_targets_must_be_relative_and_inside_content(
             for p in _manifest(out)["vendor"]["packages"]
             for entry in p["symlinks"]
         ]
-        assert [entry["target"] for entry in links] == ["tool"]
+        assert [entry["link_target"] for entry in links] == ["tool"]
         return
     # Install refuses such a link first, so only the exit code is the contract here.
     assert result.returncode == EXIT_DATA, result.stderr
@@ -1208,7 +1217,7 @@ def test_links_package_lists_relative_symlinks_with_their_targets(
     _vendor(ocx, _project(ocx, tmp_path / "proj", {"tool": pkg}), out, *HOST)
 
     (package,) = _manifest(out)["vendor"]["packages"]
-    assert sorted(entry["target"] for entry in package["symlinks"]) == [
+    assert sorted(entry["link_target"] for entry in package["symlinks"]) == [
         "../lib/real/data.txt",
         "real",
         "tool",

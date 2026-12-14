@@ -22,7 +22,7 @@ use crate::options;
 /// `--dry-run`.
 #[derive(Parser, Clone)]
 pub struct Pull {
-    /// Preview which locked packages are cached vs. would be fetched.
+    /// Preview which locked packages are unchanged vs. would be pulled.
     ///
     /// Walks `ocx.lock`, resolves each entry through the local index
     /// (cache-first), and checks the store for the resolved digest.
@@ -100,13 +100,15 @@ impl Pull {
 
         let mut warmed: Vec<api::data::warmed_paths::WarmedPath> = Vec::with_capacity(identifiers.len());
         let mut advisories: Vec<ocx_package_manager::LazyAdvisory> = Vec::new();
-        for (identifier, mode) in identifiers.iter().zip(modes.iter()) {
+        for ((identifier, mode), pin) in identifiers.iter().zip(modes.iter()).zip(pinned.iter()) {
+            let identity = ocx_oci::PinnedIdentity::new(identifier.clone(), pin.digest());
             let entry = if *mode == ocx_project::lazy::LazyMode::Never {
                 // A missing result is a `pull_all` bug; skipped rather than reported with a fabricated path.
                 let Some(info) = eager_paths.get(identifier) else {
                     continue;
                 };
                 api::data::warmed_paths::WarmedPath {
+                    identity,
                     package: report_key(identifier),
                     path: info.dir().root().to_path_buf(),
                     kind: api::data::path_kind::PathKind::Package,
@@ -128,6 +130,7 @@ impl Pull {
                 advisories.extend(prepared.advisories);
                 // The shim directory: this run did not create the package directory.
                 api::data::warmed_paths::WarmedPath {
+                    identity,
                     package: report_key(identifier),
                     path: prepared.shim.root().to_path_buf(),
                     kind: api::data::path_kind::PathKind::Shim,
@@ -239,11 +242,11 @@ pub(super) async fn render_and_warn(
     }
 }
 
-/// One dry-run probe: cached / would_fetch, plus the store path when present.
+/// One dry-run probe: unchanged / would_pull, plus the store path when present.
 type DryRunProbe = (api::data::pull_dry_run::PullStatus, Option<std::path::PathBuf>);
 
-/// Reports cached / would_fetch per pinned id without writing the store; a resolution failure
-/// reads as would_fetch. Resolves before `find_plain`, since the lock pins the image index and the
+/// Reports unchanged / would_pull per pinned id without writing the store; a resolution failure
+/// reads as would_pull. Resolves before `find_plain`, since the lock pins the image index and the
 /// store keys by platform manifest, so a direct probe misses every multi-platform package.
 async fn run_dry_run(
     context: &crate::app::Context,
@@ -266,10 +269,10 @@ async fn run_dry_run(
                 };
                 match resolved {
                     Some(pinned) => match manager.find_plain(&pinned).await? {
-                        Some(info) => Ok((PullStatus::Cached, Some(info.dir().root().to_path_buf()))),
-                        None => Ok((PullStatus::WouldFetch, None)),
+                        Some(info) => Ok((PullStatus::Unchanged, Some(info.dir().root().to_path_buf()))),
+                        None => Ok((PullStatus::WouldPull, None)),
                     },
-                    None => Ok((PullStatus::WouldFetch, None)),
+                    None => Ok((PullStatus::WouldPull, None)),
                 }
             }
             .await;

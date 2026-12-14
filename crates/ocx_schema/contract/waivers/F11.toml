@@ -1,6 +1,1 @@
-waiver = [
-    { rule = "L22", document = "reports", pointer = "/$defs/PruneIndexReport/properties/root_sha256", reason = "the digest property is renamed by family F11" },
-    { rule = "L18", document = "reports", pointer = "/$defs/CleanEntry/properties/dry_run", reason = "the status-restating property is removed by family F11" },
-    { rule = "L18", document = "reports", pointer = "/$defs/PruneOutcome/properties/dry_run", reason = "the status-restating property is removed by family F11" },
-    { rule = "L18", document = "reports", pointer = "/$defs/PruneOutcomeRoot/properties/dry_run", reason = "the status-restating property is removed by family F11" },
-]
+waiver = []

@@ -199,7 +199,7 @@ def _installed_content(ocx: OcxRunner, manifest: dict[str, Any]) -> Path:
     """`content/` of an ordinary pull of the vendored package: vendoring installs nothing in the home."""
     package = manifest["packages"][0]
     _ocx(ocx, ocx.ocx_home, "package", "pull", *HOST, package["pinned_identifier"])
-    algorithm, _, hex_part = package["pinned_digest"].partition(":")
+    algorithm, _, hex_part = package["digest"].partition(":")
     (content,) = (ocx.ocx_home / "packages").glob(
         f"*/{algorithm}/{hex_part[:2]}/{hex_part[2:32]}/content"
     )
@@ -351,7 +351,7 @@ def test_vendored_links_follow_link_mode(
                 assert (copy / "data.txt").read_bytes() == (
                     target / "data.txt"
                 ).read_bytes(), rel
-    assert manifest["vendor"]["link_mode"] == {"symlink": mode, "hardlink": mode}
+    assert manifest["vendor"]["link_modes"] == {"symlink": mode, "hardlink": mode}
     # The manifest lists every link in every mode.
     listed = {
         link["path"].removeprefix(package["content_dir"] + "/")

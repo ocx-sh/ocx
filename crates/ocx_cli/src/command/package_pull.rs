@@ -47,10 +47,12 @@ impl PackagePull {
         let entries = self
             .packages
             .iter()
+            .zip(oci_packages.iter())
             .zip(install_infos.iter())
-            .map(|(raw, info)| api::data::paths::PathEntry {
-                package: raw.raw().to_string(),
+            .map(|((raw, oci_pkg), info)| api::data::paths::PathEntry {
+                identity: ocx_oci::PinnedIdentity::new(oci_pkg.clone(), info.identifier().digest()),
                 path: info.dir().root().to_path_buf(),
+                package: raw.raw().to_string(),
             })
             .collect();
         let paths = api::data::paths::Paths::new(entries);

@@ -93,14 +93,15 @@ impl Install {
                 } else {
                     Some(fs.symlinks.candidate(oci_pkg))
                 };
-                (
-                    raw.raw().to_string(),
-                    api::data::install::InstallEntry {
-                        identifier: info.identifier().clone().into(),
-                        metadata: info.metadata().clone(),
-                        path,
-                    },
-                )
+                let pinned = info.identifier().clone();
+                let resolved: ocx_oci::PackageRef = pinned.clone().into();
+                api::data::install::InstallEntry {
+                    identity: ocx_oci::PinnedIdentity::new(oci_pkg.clone(), pinned.digest()),
+                    metadata: info.metadata().clone(),
+                    path,
+                    requested: raw.raw().to_string(),
+                    resolved: resolved.without_digest(),
+                }
             })
             .collect();
         let install_data = api::data::install::Installs::new(packages);

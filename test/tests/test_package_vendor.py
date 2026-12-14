@@ -156,7 +156,7 @@ def test_package_vendor_writes_manifest_content_and_launchers(
     result = _pvendor(ocx, out, *HOST, pkg.fq)
 
     report = json.loads(result.stdout)
-    assert report["output_dir"] == str(out)
+    assert report["output_path"] == str(out)
     assert report["manifest_path"] == str(out / "manifest.json")
     manifest = _manifest(out)
     assert manifest["schema_version"] == 1
@@ -302,7 +302,7 @@ def test_package_manifest_only_fetches_no_layer_and_equals_the_inspect_report(
     assert "vendor" not in manifest_only
 
     report = _inspect(ocx, pkg.platform, pkg.fq)
-    assert report["schema_version"] == manifest_only["schema_version"] == 1
+    assert report["schema_version"] == 2 and manifest_only["schema_version"] == 1
     assert _without_schema_version(manifest_only) == _without_schema_version(report)
 
     with record_requests() as recorder:
@@ -366,11 +366,11 @@ def test_package_vendor_brings_dependency_closure_and_the_dependency_path(
     path_rows = [
         row
         for row in record["env"]
-        if row["key"] == "PATH" and row["package"] == ccache_package["identifier"]
+        if row["key"] == "PATH" and row["package"] == ccache_package["pinned_identifier"]
     ]
     assert path_rows, record["env"]
     (row,) = [
-        p for p in record["packages"] if p["pinned_identifier"] == ccache_package["identifier"]
+        p for p in record["packages"] if p["pinned_identifier"] == ccache_package["pinned_identifier"]
     ]
     assert row["content_dir"] == ccache_package["content_dir"]
 
@@ -440,7 +440,7 @@ def test_package_vendor_link_modes_write_per_the_mode_and_list_both_kinds(
     _pvendor(ocx, out, *flags, *HOST, pkg.fq)
 
     manifest = _manifest(out)
-    assert manifest["vendor"]["link_mode"] == {
+    assert manifest["vendor"]["link_modes"] == {
         "symlink": applied[0],
         "hardlink": applied[1],
     }
@@ -452,7 +452,7 @@ def test_package_vendor_link_modes_write_per_the_mode_and_list_both_kinds(
         for entry in package["symlinks"]
     ) == ["bin/tool-alias", "lib/current"]
     (group,) = package["hardlinks"]
-    first, second = (out / path for path in sorted(group["paths"]))
+    first, second = (out / path for path in sorted(group["files"]))
     assert first.is_file() and not first.is_symlink(), "the first name is written"
 
     link = content / "bin" / "tool-alias"
@@ -575,14 +575,17 @@ def test_manifest_packages_carry_no_digest_or_index_digest_field(
     assert len(manifest["packages"]) == 1
     assert len(manifest["vendor"]["packages"]) == 2
     for package in [*manifest["packages"], *manifest["vendor"]["packages"]]:
-        assert "digest" not in package, package
         assert "index_digest" not in package, package
+        assert "pinned_digest" not in package, package
+    for package in manifest["vendor"]["packages"]:
+        assert package["pinned_identifier"] == f"{package['identifier']}@{package['digest']}", package
+        assert "@" not in package["identifier"], package
     for package in manifest["packages"]:
-        assert package["pinned_digest"].startswith("sha256:")
+        assert package["digest"].startswith("sha256:")
     # The pinned digest is the platform manifest, never the index (a lock holds no index).
     (root,) = manifest["packages"]
     index = fetch_manifest_digest(ocx.registry, cmake.repo, cmake.tag)
-    assert root["pinned_digest"] != index
+    assert root["digest"] != index
 
 
 def test_platform_manifest_identifier_pins_the_leaf_it_names(
@@ -596,7 +599,7 @@ def test_platform_manifest_identifier_pins_the_leaf_it_names(
 
     manifest = _manifest(out)
     (package,) = manifest["packages"]
-    assert package["pinned_digest"] == leaf
+    assert package["digest"] == leaf
     assert "index_digest" not in package, package
     assert manifest["platform"]["os"] == current_platform().split("/")[0]
     assert "hello" in _launchers(manifest)

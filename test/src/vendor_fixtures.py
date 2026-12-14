@@ -152,7 +152,7 @@ def assert_short_layout(out: Path, manifest: dict) -> None:
     shorts: set[str] = set()
 
     for package in vendor["packages"]:
-        short = package_dir_of(package["identifier"])
+        short = package_dir_of(package["pinned_identifier"])
         shorts.add(short)
         assert package["package_dir"] == short, package["package_dir"]
         assert package["content_dir"] == f"{short}/c", package["content_dir"]
@@ -160,7 +160,7 @@ def assert_short_layout(out: Path, manifest: dict) -> None:
         for entry in package["symlinks"]:
             assert entry["path"].startswith(f"{short}/c/"), entry["path"]
         for group in package["hardlinks"]:
-            for path in group["paths"]:
+            for path in group["files"]:
                 assert path.startswith(f"{short}/c/"), path
         entrypoints_dir = package.get("entrypoints_dir")
         if entrypoints_dir is None:

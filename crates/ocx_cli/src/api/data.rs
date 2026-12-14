@@ -17,6 +17,8 @@ pub mod env;
 pub mod export;
 /// Report vocabulary shared by `package claim` and `package announce`; no `Printable`, so no root in `visit_report_roots`.
 pub mod forge_report;
+#[cfg(test)]
+mod identity_rows;
 pub mod import;
 pub mod index;
 pub mod index_sign;

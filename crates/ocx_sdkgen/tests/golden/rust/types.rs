@@ -18,7 +18,7 @@ pub struct About {
     /// The version ocx reports for itself.
     pub version: String,
     /// The default registry a bare identifier resolves against.
-    pub registry: RegistryHost,
+    pub default_registry: RegistryHost,
     /// The host platform as ocx matches it, `os.features` included.
     pub platforms: Vec<Platform>,
     /// The host's full `os.features` (a superset of `libc`); a package is runnable when its offered
@@ -33,7 +33,7 @@ pub struct About {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell: Option<String>,
     /// The ocx home directory.
-    pub home: AbsolutePath,
+    pub ocx_home: AbsolutePath,
     /// The release channel the binary was built for (`dev`, `stable`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<String>,
@@ -51,12 +51,12 @@ pub struct About {
 impl Unknowns for About {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "version", &self.version);
-        field(pointer, out, "registry", &self.registry);
+        field(pointer, out, "default_registry", &self.default_registry);
         field(pointer, out, "platforms", &self.platforms);
         field(pointer, out, "features", &self.features);
         field(pointer, out, "libc", &self.libc);
         field(pointer, out, "shell", &self.shell);
-        field(pointer, out, "home", &self.home);
+        field(pointer, out, "ocx_home", &self.ocx_home);
         field(pointer, out, "channel", &self.channel);
         field(pointer, out, "commit", &self.commit);
         field(pointer, out, "build", &self.build);
@@ -142,16 +142,16 @@ pub enum AliasState {
     /// and every expected platform reads as missing.
     NotAnIndex {
         /// The bare manifest the tag resolves to.
-        digest: Digest,
+        observed_digest: Digest,
     },
     /// An image index whose slots are all right, but which is not the bytes of the one build it is
     /// made of: the same entries in another order, or with other index-level fields. Repair points
     /// it at that build's own index.
     Diverged {
         /// The index the alias holds now.
-        digest: Digest,
+        observed_digest: Digest,
         /// The build whose entries make up the whole alias.
-        source: PackageVersion,
+        source_version: PackageVersion,
         /// The digest of that build's own index.
         source_digest: Digest,
     },
@@ -172,21 +172,23 @@ impl Serialize for AliasState {
                 object.serialize_entry("type", "absent")?;
                 object.end()
             }
-            Self::NotAnIndex { digest: field_0 } => {
+            Self::NotAnIndex {
+                observed_digest: field_0,
+            } => {
                 let mut object = serializer.serialize_map(None)?;
                 object.serialize_entry("type", "not_an_index")?;
-                object.serialize_entry("digest", field_0)?;
+                object.serialize_entry("observed_digest", field_0)?;
                 object.end()
             }
             Self::Diverged {
-                digest: field_0,
-                source: field_1,
+                observed_digest: field_0,
+                source_version: field_1,
                 source_digest: field_2,
             } => {
                 let mut object = serializer.serialize_map(None)?;
                 object.serialize_entry("type", "diverged")?;
-                object.serialize_entry("digest", field_0)?;
-                object.serialize_entry("source", field_1)?;
+                object.serialize_entry("observed_digest", field_0)?;
+                object.serialize_entry("source_version", field_1)?;
                 object.serialize_entry("source_digest", field_2)?;
                 object.end()
             }
@@ -207,22 +209,24 @@ impl<'de> Deserialize<'de> for AliasState {
             "not_an_index" => {
                 #[derive(Deserialize)]
                 struct Fields {
-                    digest: Digest,
+                    observed_digest: Digest,
                 }
                 let fields = payload::<Fields, D::Error>("not_an_index", value)?;
-                Ok(Self::NotAnIndex { digest: fields.digest })
+                Ok(Self::NotAnIndex {
+                    observed_digest: fields.observed_digest,
+                })
             }
             "diverged" => {
                 #[derive(Deserialize)]
                 struct Fields {
-                    digest: Digest,
-                    source: PackageVersion,
+                    observed_digest: Digest,
+                    source_version: PackageVersion,
                     source_digest: Digest,
                 }
                 let fields = payload::<Fields, D::Error>("diverged", value)?;
                 Ok(Self::Diverged {
-                    digest: fields.digest,
-                    source: fields.source,
+                    observed_digest: fields.observed_digest,
+                    source_version: fields.source_version,
                     source_digest: fields.source_digest,
                 })
             }
@@ -236,16 +240,18 @@ impl Unknowns for AliasState {
         match self {
             Self::Present => {}
             Self::Absent => {}
-            Self::NotAnIndex { digest: field_0 } => {
-                field(pointer, out, "digest", field_0);
+            Self::NotAnIndex {
+                observed_digest: field_0,
+            } => {
+                field(pointer, out, "observed_digest", field_0);
             }
             Self::Diverged {
-                digest: field_0,
-                source: field_1,
+                observed_digest: field_0,
+                source_version: field_1,
                 source_digest: field_2,
             } => {
-                field(pointer, out, "digest", field_0);
-                field(pointer, out, "source", field_1);
+                field(pointer, out, "observed_digest", field_0);
+                field(pointer, out, "source_version", field_1);
                 field(pointer, out, "source_digest", field_2);
             }
             Self::Unknown(_) => out.push(pointer.clone()),
@@ -256,18 +262,34 @@ impl Unknowns for AliasState {
 /// The registry tag itself, e.g. latest, 3, 3.28, 3.28.1, or a variant name.
 pub type AliasTag = String;
 
+/// One OCI annotation a push wrote.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AnnotationRow {
+    /// The annotation key.
+    pub key: String,
+    /// The annotation value.
+    pub value: String,
+}
+
+impl Unknowns for AnnotationRow {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "key", &self.key);
+        field(pointer, out, "value", &self.value);
+    }
+}
+
 /// Result of a successful `ocx package announce`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AnnounceReport {
-    /// The announced `<namespace>/<package>` identifier.
-    pub package: String,
+    /// The announced package, registry-qualified; never pinned.
+    pub identifier: PackageRef,
     /// `unchanged` when the rebuilt root was byte-identical to the committed one and the base
     /// already carries every object it references, so nothing was committed; `updated` otherwise.
     pub status: WriteStatus,
     /// `updated` when the package's `__ocx.desc` artifact moved, so the root's `desc` object was
     /// rebuilt and its readme (and logo) written as new content-addressed objects; `unchanged` when
     /// the description sits where the committed root already recorded it, or there is none.
-    pub desc_status: WriteStatus,
+    pub description_status: WriteStatus,
     /// The resolved forge kind, after `--forge`.
     pub forge: Forge,
     /// The selected write transport.
@@ -329,9 +351,9 @@ pub struct AnnounceReport {
 
 impl Unknowns for AnnounceReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "package", &self.package);
+        field(pointer, out, "identifier", &self.identifier);
         field(pointer, out, "status", &self.status);
-        field(pointer, out, "desc_status", &self.desc_status);
+        field(pointer, out, "description_status", &self.description_status);
         field(pointer, out, "forge", &self.forge);
         field(pointer, out, "transport", &self.transport);
         field(pointer, out, "credential_kind", &self.credential_kind);
@@ -366,8 +388,7 @@ pub struct AppliedReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub separator: Option<String>,
     /// The element was already present and was only moved; reverting keeps it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pre_existing: Option<bool>,
+    pub pre_existing: bool,
     /// Who applied it.
     pub owner: OwnerReport,
     /// The scope of a session record.
@@ -375,7 +396,7 @@ pub struct AppliedReport {
     pub scope: Option<ScopeIdReport>,
     /// The origin of a session record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<SourceReport>,
+    pub origin: Option<OriginReport>,
     /// What a constant held before; absent for a path or list record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prior: Option<PriorReport>,
@@ -390,7 +411,7 @@ impl Unknowns for AppliedReport {
         field(pointer, out, "pre_existing", &self.pre_existing);
         field(pointer, out, "owner", &self.owner);
         field(pointer, out, "scope", &self.scope);
-        field(pointer, out, "source", &self.source);
+        field(pointer, out, "origin", &self.origin);
         field(pointer, out, "prior", &self.prior);
     }
 }
@@ -436,8 +457,7 @@ pub struct AttestationOutcome {
     /// Whether the referrer carries a signature. `false` means the SBOM was attached raw because
     /// the run had no signing identity available — the push still succeeded, and nothing vouches
     /// for the document.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub signed: Option<bool>,
+    pub signed: bool,
 }
 
 impl Unknowns for AttestationOutcome {
@@ -453,20 +473,22 @@ impl Unknowns for AttestationOutcome {
 /// Summary of a successful keyless attestation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AttestationReport {
-    /// The package that was attested, resolved against the default registry.
+    /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The digest of `pinned_identifier`.
+    pub digest: Digest,
     /// The `--platform` the run narrowed into; absent when none was given and the run attested
     /// whatever the identifier resolved to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub platform: Option<Platform>,
-    /// Digest of the subject manifest the Statement names.
-    pub subject_digest: Digest,
     /// The resolved `predicateType` URI written into the Statement.
     pub predicate_type: String,
     /// Digest of the referrer's layer content: the Sigstore bundle blob on a signed attach, the
-    /// SBOM document itself on an unsigned one. The JSON key keeps its shipped name.
+    /// SBOM document itself on an unsigned one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bundle_digest: Option<Digest>,
+    pub payload_digest: Option<Digest>,
     /// Digest of the published OCI referrer manifest wrapping the payload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub referrer_digest: Option<Digest>,
@@ -499,10 +521,11 @@ pub struct AttestationReport {
 impl Unknowns for AttestationReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "platform", &self.platform);
-        field(pointer, out, "subject_digest", &self.subject_digest);
         field(pointer, out, "predicate_type", &self.predicate_type);
-        field(pointer, out, "bundle_digest", &self.bundle_digest);
+        field(pointer, out, "payload_digest", &self.payload_digest);
         field(pointer, out, "referrer_digest", &self.referrer_digest);
         field(pointer, out, "sidecar_digest", &self.sidecar_digest);
         field(pointer, out, "signed", &self.signed);
@@ -540,10 +563,14 @@ pub struct AttestationReportSweptTag {
     /// leg landed and one did not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<AttestationReport>,
-    /// The error's slug, else its category: the `error.detail`, else the `error.kind`, its error
-    /// document would carry. Present exactly when `status` is `failed`.
+    /// The error's category: the `error.kind` its error document would carry. Present exactly when
+    /// `status` is `failed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// The error's slug: the `error.detail` its error document would carry. Present on a `failed`
+    /// row whose error has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
     /// Human-readable cause, sanitized for the terminal (CWE-150). Present exactly when `status` is
     /// `failed` or `covered` — for a `covered` row it names the tag whose run wrote the referrer,
     /// not a failure.
@@ -557,6 +584,7 @@ impl Unknowns for AttestationReportSweptTag {
         field(pointer, out, "status", &self.status);
         field(pointer, out, "report", &self.report);
         field(pointer, out, "kind", &self.kind);
+        field(pointer, out, "detail", &self.detail);
         field(pointer, out, "message", &self.message);
     }
 }
@@ -667,7 +695,7 @@ pub struct BinaryPinReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     /// Whether the pinned path exists.
-    pub exists: bool,
+    pub present: bool,
     /// Whether the pinned path and the running binary canonicalise to one file.
     pub matches_running: bool,
 }
@@ -675,7 +703,7 @@ pub struct BinaryPinReport {
 impl Unknowns for BinaryPinReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "path", &self.path);
-        field(pointer, out, "exists", &self.exists);
+        field(pointer, out, "present", &self.present);
         field(pointer, out, "matches_running", &self.matches_running);
     }
 }
@@ -694,10 +722,10 @@ pub struct BindingChange {
     pub tag: Option<String>,
     /// Pull identifier before the update; absent when newly pinned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub from: Option<PackageRef>,
+    pub from_pinned_identifier: Option<PinnedPackageRef>,
     /// Pull identifier after the update; absent when dropped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub to: Option<PackageRef>,
+    pub to_pinned_identifier: Option<PinnedPackageRef>,
     /// The release `tag` named before the update (`3` -> `3.28.3`); absent when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_version: Option<String>,
@@ -712,8 +740,8 @@ impl Unknowns for BindingChange {
         field(pointer, out, "group", &self.group);
         field(pointer, out, "platform", &self.platform);
         field(pointer, out, "tag", &self.tag);
-        field(pointer, out, "from", &self.from);
-        field(pointer, out, "to", &self.to);
+        field(pointer, out, "from_pinned_identifier", &self.from_pinned_identifier);
+        field(pointer, out, "to_pinned_identifier", &self.to_pinned_identifier);
         field(pointer, out, "from_version", &self.from_version);
         field(pointer, out, "to_version", &self.to_version);
     }
@@ -732,8 +760,9 @@ pub struct BindingState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
     /// The unchanged pull identifier — the same `registry/repository@sha256:<hex>` form
-    /// `changes\[\].from` / `to` carry, so the two arrays are directly comparable.
-    pub identifier: PackageRef,
+    /// `changes\[\].from_pinned_identifier` / `to_pinned_identifier` carry, so the two arrays are
+    /// directly comparable.
+    pub pinned_identifier: PinnedPackageRef,
     /// The release `tag` names (`3` -> `3.28.4`); absent when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
@@ -745,27 +774,27 @@ impl Unknowns for BindingState {
         field(pointer, out, "group", &self.group);
         field(pointer, out, "platform", &self.platform);
         field(pointer, out, "tag", &self.tag);
-        field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
         field(pointer, out, "version", &self.version);
     }
 }
 
 /// Blob traffic, summed over every platform.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct BlobSummary {
+pub struct BlobCounts {
     /// Already at the target — nothing transferred.
-    pub present: i64,
+    pub present_count: i64,
     /// Mounted from another repository in the same registry.
-    pub mounted: i64,
+    pub mounted_count: i64,
     /// Downloaded from the source and uploaded to the target.
-    pub uploaded: i64,
+    pub uploaded_count: i64,
 }
 
-impl Unknowns for BlobSummary {
+impl Unknowns for BlobCounts {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "present", &self.present);
-        field(pointer, out, "mounted", &self.mounted);
-        field(pointer, out, "uploaded", &self.uploaded);
+        field(pointer, out, "present_count", &self.present_count);
+        field(pointer, out, "mounted_count", &self.mounted_count);
+        field(pointer, out, "uploaded_count", &self.uploaded_count);
     }
 }
 
@@ -795,7 +824,7 @@ impl Unknowns for BootstrapEntry {
 #[non_exhaustive]
 pub enum BootstrapStatus {
     /// The requested ocx was already installed.
-    AlreadyPresent,
+    Unchanged,
     /// The requested ocx was pulled.
     Pulled,
     /// Dry run: the requested ocx would be pulled.
@@ -808,7 +837,7 @@ impl BootstrapStatus {
     /// The wire value.
     pub fn as_str(&self) -> &str {
         match self {
-            Self::AlreadyPresent => "already_present",
+            Self::Unchanged => "unchanged",
             Self::Pulled => "pulled",
             Self::WouldPull => "would_pull",
             Self::Unknown(value) => value,
@@ -818,7 +847,7 @@ impl BootstrapStatus {
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
-            "already_present" => Self::AlreadyPresent,
+            "unchanged" => Self::Unchanged,
             "pulled" => Self::Pulled,
             "would_pull" => Self::WouldPull,
             _ => Self::Unknown(value),
@@ -984,21 +1013,21 @@ impl Unknowns for BranchState {
 /// Build environment metadata (timestamp, profile, target, rustc).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BuildInfo {
-    /// ISO-8601 UTC build timestamp.
-    pub timestamp: String,
+    /// Build time, whole seconds, UTC.
+    pub built_at: Timestamp,
     /// `"release"` or `"debug"` — derived from the `CARGO_DEBUG` flag.
     pub profile: String,
     /// Target triple the binary was compiled for.
-    pub target: String,
+    pub target_triple: String,
     /// `rustc` version that compiled the binary.
     pub rustc: String,
 }
 
 impl Unknowns for BuildInfo {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "timestamp", &self.timestamp);
+        field(pointer, out, "built_at", &self.built_at);
         field(pointer, out, "profile", &self.profile);
-        field(pointer, out, "target", &self.target);
+        field(pointer, out, "target_triple", &self.target_triple);
         field(pointer, out, "rustc", &self.rustc);
     }
 }
@@ -1054,15 +1083,39 @@ impl Unknowns for BundleMetadataVersion {
 /// Size in bytes.
 pub type ByteSize = i64;
 
+/// The counts a script branches on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CandidateCounts {
+    /// `verified + unverified + refused` — every candidate the scan examined.
+    pub total_count: i64,
+    /// Attestations that passed every check.
+    pub verified_count: i64,
+    /// Documents no signature was checked for. Counted apart from `verified_count` so a script
+    /// branches on the trust class instead of filtering the array — an unverified document is a
+    /// real answer to "what SBOMs does this carry" and not a real answer to "who vouches for them".
+    pub unverified_count: i64,
+    /// Candidates examined and refused.
+    pub refused_count: i64,
+}
+
+impl Unknowns for CandidateCounts {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "total_count", &self.total_count);
+        field(pointer, out, "verified_count", &self.verified_count);
+        field(pointer, out, "unverified_count", &self.unverified_count);
+        field(pointer, out, "refused_count", &self.refused_count);
+    }
+}
+
 /// One platform child of an image index, or one locked platform leaf.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CandidateOut {
     /// The candidate manifest's digest.
     pub digest: Digest,
     /// This candidate as a pullable reference — the entry's identifier with this child's digest
-    /// attached. Emitted for the same reason the entry carries `pinned_identifier`: splicing one by
-    /// hand means knowing where the tag goes relative to the digest.
-    pub pinned: PinnedPackageRef,
+    /// attached. A candidate carries no `identifier`: it is a child of the entry that has one. Its
+    /// digest is the shared `digest` key.
+    pub pinned_identifier: PinnedPackageRef,
     /// The platform the candidate serves.
     pub platform: Platform,
     /// Absent for a lock-projected candidate: `ocx.lock` records the leaf digest per platform, not
@@ -1077,7 +1130,7 @@ pub struct CandidateOut {
 impl Unknowns for CandidateOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "digest", &self.digest);
-        field(pointer, out, "pinned", &self.pinned);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
         field(pointer, out, "platform", &self.platform);
         field(pointer, out, "media_type", &self.media_type);
         field(pointer, out, "size", &self.size);
@@ -1159,14 +1212,14 @@ pub struct CapabilityCheckEntry {
     pub status: CapabilityStatus,
     /// A human-readable qualifier where the forge exposes one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
+    pub message: Option<String>,
 }
 
 impl Unknowns for CapabilityCheckEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "name", &self.name);
         field(pointer, out, "status", &self.status);
-        field(pointer, out, "detail", &self.detail);
+        field(pointer, out, "message", &self.message);
     }
 }
 
@@ -1240,9 +1293,9 @@ pub struct CascadeReport {
     pub identifier: PackageRef,
     /// The logical name the user asked for, when it differed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub logical: Option<PackageRef>,
+    pub logical_identifier: Option<PackageRef>,
     /// Per alias, what the registry holds as a whole.
-    pub aliases: BTreeMap<String, AliasState>,
+    pub rolling_tags: BTreeMap<String, AliasState>,
     /// Per-slot rows, sorted by (tag, platform). Includes `Ok` rows so a reader sees the whole
     /// graph, not only its damage.
     pub rows: Vec<SlotRow>,
@@ -1257,8 +1310,8 @@ pub struct CascadeReport {
 impl Unknowns for CascadeReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
-        field(pointer, out, "logical", &self.logical);
-        field(pointer, out, "aliases", &self.aliases);
+        field(pointer, out, "logical_identifier", &self.logical_identifier);
+        field(pointer, out, "rolling_tags", &self.rolling_tags);
         field(pointer, out, "rows", &self.rows);
         field(pointer, out, "index_findings", &self.index_findings);
         field(pointer, out, "ignored_tags", &self.ignored_tags);
@@ -1332,7 +1385,7 @@ impl Unknowns for CatalogPreviewEntry {
 pub struct ChainOut {
     /// The blob's digest.
     pub digest: Digest,
-    /// What the blob is in the walk: `index`, `manifest` or `config`.
+    /// What the blob is in the walk: `image_index`, `manifest` or `config`.
     pub role: String,
     /// The blob's media type.
     pub media_type: String,
@@ -1383,10 +1436,8 @@ impl Unknowns for CiInfo {
 /// Result of a successful `ocx package claim`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ClaimReport {
-    /// The claimed `<namespace>/<package>` identifier, as given.
-    pub package: String,
-    /// The logical name written into the root.
-    pub name: String,
+    /// The claimed package, registry-qualified; never pinned.
+    pub identifier: PackageRef,
     /// `unchanged` when the open claim branch already carries a byte-identical root; `updated`
     /// otherwise, which `--output` always is.
     pub status: WriteStatus,
@@ -1436,8 +1487,7 @@ pub struct ClaimReport {
 
 impl Unknowns for ClaimReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "package", &self.package);
-        field(pointer, out, "name", &self.name);
+        field(pointer, out, "identifier", &self.identifier);
         field(pointer, out, "status", &self.status);
         field(pointer, out, "forge", &self.forge);
         field(pointer, out, "transport", &self.transport);
@@ -1476,8 +1526,8 @@ impl Unknowns for Clean {
 pub struct CleanEntry {
     /// What kind of resource this is.
     pub kind: CleanKind,
-    /// Whether the run was a dry run, so nothing was removed.
-    pub dry_run: bool,
+    /// Whether the resource was removed, would be removed, or is held and kept.
+    pub status: CleanStatus,
     /// Where the resource is, or was.
     pub path: String,
     /// Project `ocx.lock` paths holding this entry. Empty when the entry is not protected by any
@@ -1488,7 +1538,7 @@ pub struct CleanEntry {
 impl Unknowns for CleanEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "kind", &self.kind);
-        field(pointer, out, "dry_run", &self.dry_run);
+        field(pointer, out, "status", &self.status);
         field(pointer, out, "path", &self.path);
         field(pointer, out, "held_by", &self.held_by);
     }
@@ -1505,7 +1555,7 @@ pub enum CleanKind {
     /// A `state/projects/<key>/` directory whose consent stamp was swept.
     Consent,
     /// A superseded launcher generation directory.
-    Launchers,
+    Launcher,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -1517,7 +1567,7 @@ impl CleanKind {
             Self::Object => "object",
             Self::Temp => "temp",
             Self::Consent => "consent",
-            Self::Launchers => "launchers",
+            Self::Launcher => "launcher",
             Self::Unknown(value) => value,
         }
     }
@@ -1528,7 +1578,7 @@ impl CleanKind {
             "object" => Self::Object,
             "temp" => Self::Temp,
             "consent" => Self::Consent,
-            "launchers" => Self::Launchers,
+            "launcher" => Self::Launcher,
             _ => Self::Unknown(value),
         }
     }
@@ -1560,15 +1610,81 @@ impl Unknowns for CleanKind {
     }
 }
 
+/// What a clean did, or on a dry run would do, with one resource.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum CleanStatus {
+    /// The resource was removed.
+    Deleted,
+    /// A dry run: the resource would be removed.
+    WouldDelete,
+    /// A dry run: a registered project holds the resource, so a clean keeps it.
+    SkippedHeld,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl CleanStatus {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Deleted => "deleted",
+            Self::WouldDelete => "would_delete",
+            Self::SkippedHeld => "skipped_held",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "deleted" => Self::Deleted,
+            "would_delete" => Self::WouldDelete,
+            "skipped_held" => Self::SkippedHeld,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for CleanStatus {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for CleanStatus {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for CleanStatus {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for CleanStatus {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
+    }
+}
+
 /// One transitive dependency in the `--closure` object, in transitive-closure order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ClosureDepOut {
     /// Short display name — the repository's final path segment (e.g. `deps-mid`). The flat plain
     /// tree labels each dep by this.
     pub name: String,
-    /// Always digest-pinned — a closure node is a resolved artifact, never a tag. There is no
-    /// separate `digest` key because this one already ends in it.
-    pub identifier: PinnedPackageRef,
+    /// The node as the registry-qualified package reference, never digest-bearing.
+    pub identifier: PackageRef,
+    /// The artifact the node resolved to. A closure node is a resolved artifact, so `identifier`,
+    /// `pinned_identifier` and `digest` are always all present.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The digest of `pinned_identifier`.
+    pub digest: Digest,
     /// The visibility composed from the root down to this dependency.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effective_visibility: Option<Visibility>,
@@ -1592,6 +1708,8 @@ impl Unknowns for ClosureDepOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "name", &self.name);
         field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "effective_visibility", &self.effective_visibility);
         field(pointer, out, "binaries", &self.binaries);
         field(pointer, out, "entrypoints", &self.entrypoints);
@@ -1604,7 +1722,7 @@ impl Unknowns for ClosureDepOut {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ClosureEdgeOut {
     /// The dependency, digest-pinned.
-    pub identifier: PinnedPackageRef,
+    pub pinned_identifier: PinnedPackageRef,
     /// The visibility the edge declares.
     pub visibility: Visibility,
     /// The dependency's name as the edge declares it.
@@ -1613,7 +1731,7 @@ pub struct ClosureEdgeOut {
 
 impl Unknowns for ClosureEdgeOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
         field(pointer, out, "visibility", &self.visibility);
         field(pointer, out, "name", &self.name);
     }
@@ -1653,9 +1771,9 @@ pub struct CommitInfo {
     pub describe: String,
     /// `true` if the working tree had uncommitted changes when built.
     pub dirty: bool,
-    /// ISO-8601 commit timestamp (author date).
+    /// Commit time (author date), whole seconds, UTC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timestamp: Option<String>,
+    pub committed_at: Option<Timestamp>,
     /// The branch the binary was built from, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
@@ -1667,7 +1785,7 @@ impl Unknowns for CommitInfo {
         field(pointer, out, "short", &self.short);
         field(pointer, out, "describe", &self.describe);
         field(pointer, out, "dirty", &self.dirty);
-        field(pointer, out, "timestamp", &self.timestamp);
+        field(pointer, out, "committed_at", &self.committed_at);
         field(pointer, out, "branch", &self.branch);
     }
 }
@@ -1742,7 +1860,7 @@ pub struct ConfigLayerOut {
     pub version: Option<String>,
     /// Signers that verified the document; absent when it is unverified.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub verified_by: Option<Vec<String>>,
+    pub signer_identities: Option<Vec<String>>,
     /// The document or rule that pins this layer's version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_by: Option<String>,
@@ -1757,7 +1875,7 @@ impl Unknowns for ConfigLayerOut {
         field(pointer, out, "reference", &self.reference);
         field(pointer, out, "manifest_digest", &self.manifest_digest);
         field(pointer, out, "version", &self.version);
-        field(pointer, out, "verified_by", &self.verified_by);
+        field(pointer, out, "signer_identities", &self.signer_identities);
         field(pointer, out, "pinned_by", &self.pinned_by);
         field(pointer, out, "first_path", &self.first_path);
         field(pointer, out, "unverified_keys", &self.unverified_keys);
@@ -1856,7 +1974,7 @@ pub struct ConfigTestData {
     pub valid: bool,
     /// Effective `\[registry\] default`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub registry_default: Option<String>,
+    pub default_registry: Option<String>,
     /// Effective `\[registries.<name>\]` keys, sorted.
     pub registries: Vec<String>,
     /// Effective `\[mirrors."<host>"\]` keys, sorted.
@@ -1886,7 +2004,7 @@ impl Unknowns for ConfigTestData {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "candidate", &self.candidate);
         field(pointer, out, "valid", &self.valid);
-        field(pointer, out, "registry_default", &self.registry_default);
+        field(pointer, out, "default_registry", &self.default_registry);
         field(pointer, out, "registries", &self.registries);
         field(pointer, out, "mirrors", &self.mirrors);
         field(pointer, out, "plain_http", &self.plain_http);
@@ -1931,14 +2049,13 @@ pub struct ConfigUpdateData {
     pub fetched_at: Option<Timestamp>,
     /// The tier's refresh policy (`apply` / `notify` / `manual`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub policy: Option<String>,
+    pub refresh: Option<String>,
     /// Active kill switches (e.g. `OCX_NO_CONFIG_REFRESH`), by env-var name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kill_switches: Option<Vec<String>>,
-    /// Whether the registry's current digest differs from the local snapshot; present only when
-    /// reachable (`--check`, online).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub drift: Option<bool>,
+    /// Whether the registry's current digest differs from the local snapshot; `false` unless a
+    /// `--check` probe detected drift.
+    pub drift: bool,
     /// The tag the local snapshot was fetched under (snapshot v2 bookkeeping — shows which
     /// floating/pinned tag the tier tracks).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1950,17 +2067,16 @@ pub struct ConfigUpdateData {
     /// The version spec pinned alongside an in-force pause (`--pause <d> <VERSION>`); absent when
     /// the pause carries no pin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pinned: Option<String>,
+    pub pinned_version: Option<String>,
     /// The successor a refresh found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub successor: Option<SuccessorOut>,
     /// One row per chain document after the refresh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_layers: Option<Vec<UpdateLayerOut>>,
-    /// `--check` only: whether any document is blocked, so a script needs no walk of
+    /// Whether any document is blocked (`false` outside `--check`), so a script needs no walk of
     /// `config_layers`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blocked: Option<bool>,
+    pub blocked: bool,
     /// One row per rule source, the `ocx patch sync` shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule_sets: Option<Vec<RuleSetOut>>,
@@ -1973,7 +2089,7 @@ pub struct ConfigUpdateData {
     /// `--check` only: why the stored chain does not apply (a deleted document, a torn pointer);
     /// absent when it does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chain_unusable: Option<String>,
+    pub message: Option<String>,
 }
 
 impl Unknowns for ConfigUpdateData {
@@ -1982,19 +2098,19 @@ impl Unknowns for ConfigUpdateData {
         field(pointer, out, "source", &self.source);
         field(pointer, out, "digest", &self.digest);
         field(pointer, out, "fetched_at", &self.fetched_at);
-        field(pointer, out, "policy", &self.policy);
+        field(pointer, out, "refresh", &self.refresh);
         field(pointer, out, "kill_switches", &self.kill_switches);
         field(pointer, out, "drift", &self.drift);
         field(pointer, out, "tag", &self.tag);
         field(pointer, out, "pause_ends_at", &self.pause_ends_at);
-        field(pointer, out, "pinned", &self.pinned);
+        field(pointer, out, "pinned_version", &self.pinned_version);
         field(pointer, out, "successor", &self.successor);
         field(pointer, out, "config_layers", &self.config_layers);
         field(pointer, out, "blocked", &self.blocked);
         field(pointer, out, "rule_sets", &self.rule_sets);
         field(pointer, out, "legacy_refresh", &self.legacy_refresh);
         field(pointer, out, "last_refreshed_at", &self.last_refreshed_at);
-        field(pointer, out, "chain_unusable", &self.chain_unusable);
+        field(pointer, out, "message", &self.message);
     }
 }
 
@@ -2006,16 +2122,12 @@ pub enum ConfigUpdateStatus {
     NotConfigured,
     /// The registry was probed and its digest matches the local snapshot — verified current.
     /// Reported only when the probe actually ran.
-    AlreadyCurrent,
+    Unchanged,
     /// A new snapshot was fetched and persisted (full-update path only).
     Updated,
-    /// A probe-only report (`--check`) that ran and detected drift — no swap was attempted.
-    Checked,
-    /// A probe-only report (`--check`) whose registry probe could NOT run — offline, no client,
-    /// source absent, auth failure, or a registry error. Distinct from `already_current` so
-    /// operators can tell "verified current" apart from "couldn't check" — the report degrades to
-    /// local-state only (source/digest/fetched-at, no live drift).
-    CheckUnavailable,
+    /// A probe-only report (`--check`) that found work the plain run would do — no swap was
+    /// attempted. A check that cannot be made is an error, never a status.
+    WouldUpdate,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -2025,10 +2137,9 @@ impl ConfigUpdateStatus {
     pub fn as_str(&self) -> &str {
         match self {
             Self::NotConfigured => "not_configured",
-            Self::AlreadyCurrent => "already_current",
+            Self::Unchanged => "unchanged",
             Self::Updated => "updated",
-            Self::Checked => "checked",
-            Self::CheckUnavailable => "check_unavailable",
+            Self::WouldUpdate => "would_update",
             Self::Unknown(value) => value,
         }
     }
@@ -2037,10 +2148,9 @@ impl ConfigUpdateStatus {
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "not_configured" => Self::NotConfigured,
-            "already_current" => Self::AlreadyCurrent,
+            "unchanged" => Self::Unchanged,
             "updated" => Self::Updated,
-            "checked" => Self::Checked,
-            "check_unavailable" => Self::CheckUnavailable,
+            "would_update" => Self::WouldUpdate,
             _ => Self::Unknown(value),
         }
     }
@@ -2085,10 +2195,10 @@ pub struct ConfigUpgradeReport {
     pub to: Option<String>,
     /// Signers that verified the successor root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub verified_by: Option<Vec<String>>,
+    pub signer_identities: Option<Vec<String>>,
     /// Why the status is `blocked` or `unreadable`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
+    pub message: Option<String>,
     /// The chain after the move.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_layers: Option<Vec<ConfigLayerOut>>,
@@ -2099,8 +2209,8 @@ impl Unknowns for ConfigUpgradeReport {
         field(pointer, out, "status", &self.status);
         field(pointer, out, "from", &self.from);
         field(pointer, out, "to", &self.to);
-        field(pointer, out, "verified_by", &self.verified_by);
-        field(pointer, out, "reason", &self.reason);
+        field(pointer, out, "signer_identities", &self.signer_identities);
+        field(pointer, out, "message", &self.message);
         field(pointer, out, "config_layers", &self.config_layers);
     }
 }
@@ -2112,9 +2222,9 @@ pub enum ConfigUpgradeStatus {
     /// The host moved to the successor.
     Moved,
     /// `--check`: a successor is offered.
-    Offered,
+    WouldMove,
     /// No successor is named.
-    None,
+    NoSuccessor,
     /// Only candidates the running ocx cannot satisfy exist.
     Blocked,
     /// A named successor could not be read.
@@ -2122,7 +2232,7 @@ pub enum ConfigUpgradeStatus {
     /// `--revert` forgot the recorded move.
     Reverted,
     /// `--revert` found no recorded move.
-    NotMoved,
+    Unchanged,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -2132,12 +2242,12 @@ impl ConfigUpgradeStatus {
     pub fn as_str(&self) -> &str {
         match self {
             Self::Moved => "moved",
-            Self::Offered => "offered",
-            Self::None => "none",
+            Self::WouldMove => "would_move",
+            Self::NoSuccessor => "no_successor",
             Self::Blocked => "blocked",
             Self::Unreadable => "unreadable",
             Self::Reverted => "reverted",
-            Self::NotMoved => "not_moved",
+            Self::Unchanged => "unchanged",
             Self::Unknown(value) => value,
         }
     }
@@ -2146,12 +2256,12 @@ impl ConfigUpgradeStatus {
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "moved" => Self::Moved,
-            "offered" => Self::Offered,
-            "none" => Self::None,
+            "would_move" => Self::WouldMove,
+            "no_successor" => Self::NoSuccessor,
             "blocked" => Self::Blocked,
             "unreadable" => Self::Unreadable,
             "reverted" => Self::Reverted,
-            "not_moved" => Self::NotMoved,
+            "unchanged" => Self::Unchanged,
             _ => Self::Unknown(value),
         }
     }
@@ -2194,16 +2304,15 @@ pub struct ConfigWhyReport {
     /// The chain's root document reference.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
-    /// Whether the host moved to a successor.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub moved: Option<bool>,
+    /// Whether the host moved to a successor; `false` when no chain applies.
+    pub moved: bool,
     /// Why the configuration fell back to an earlier tier.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fallback: Option<String>,
+    pub message: Option<String>,
     /// The resolved chain, root first.
     pub config_layers: Vec<ConfigLayerOut>,
     /// Repositories reached by several paths that resolved to one digest.
-    pub deduplicated: Vec<DeduplicatedOut>,
+    pub deduplicated_repositories: Vec<DeduplicatedOut>,
     /// Version pins that replaced another document's digest.
     pub pins: Vec<PinOut>,
     /// Every effective key and the layer that decided it.
@@ -2222,9 +2331,14 @@ impl Unknowns for ConfigWhyReport {
         field(pointer, out, "seed", &self.seed);
         field(pointer, out, "root", &self.root);
         field(pointer, out, "moved", &self.moved);
-        field(pointer, out, "fallback", &self.fallback);
+        field(pointer, out, "message", &self.message);
         field(pointer, out, "config_layers", &self.config_layers);
-        field(pointer, out, "deduplicated", &self.deduplicated);
+        field(
+            pointer,
+            out,
+            "deduplicated_repositories",
+            &self.deduplicated_repositories,
+        );
         field(pointer, out, "pins", &self.pins);
         field(pointer, out, "keys", &self.keys);
         field(pointer, out, "facts", &self.facts);
@@ -2279,16 +2393,16 @@ pub struct CopiedPlatformRow {
     /// The leaf digest the target serves for this platform. For a `kept_not_in_source` row this is
     /// the digest it already had.
     pub digest: Digest,
-    /// Typed, so JSON carries `added` / `unchanged` / `replaced` / `kept_not_in_source` while the
-    /// table renders the prose.
-    pub disposition: Disposition,
+    /// What became of this platform at the target: `added`, `unchanged`, `replaced` or
+    /// `kept_not_in_source`. Typed, so the table renders prose.
+    pub status: Disposition,
 }
 
 impl Unknowns for CopiedPlatformRow {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "platform", &self.platform);
         field(pointer, out, "digest", &self.digest);
-        field(pointer, out, "disposition", &self.disposition);
+        field(pointer, out, "status", &self.status);
     }
 }
 
@@ -2299,27 +2413,27 @@ pub struct CopyReport {
     pub source: String,
     /// The resolved target reference.
     pub target: String,
-    /// `copied`, or `planned` under `--dry-run`.
+    /// `copied`, or `would_copy` under `--dry-run`.
     pub status: CopyStatus,
     /// One row per platform manifest the target offers after this copy, including any it already
     /// had that the source does not ship.
     pub manifests: Vec<CopiedPlatformRow>,
     /// Rolling tags written in addition to the target's own tag.
-    pub cascade_tags_written: Vec<String>,
+    pub rolling_tags_written: Vec<String>,
     /// Digest-named `__ocx.keep.<algorithm>-<hex>` tags written, one per distinct manifest.
     pub keep_tags_written: Vec<String>,
     /// Referrer manifests carried over — signatures, SBOMs, attestations.
-    pub referrers_copied: i64,
+    pub copied_referrer_count: i64,
     /// cosign `<algorithm>-<hex>.{sig,att,sbom}` sidecar tags carried over.
-    pub sidecars_copied: i64,
+    pub copied_sidecar_count: i64,
     /// Sidecar tags the target already held under a different manifest, and this copy therefore
     /// refused to overwrite. Non-empty means exit 65.
     pub sidecar_conflicts: Vec<String>,
     /// Blob traffic, summed over every platform.
-    pub blobs: BlobSummary,
+    pub blob_counts: BlobCounts,
     /// What became of the repository description; absent when `--with-description` was not passed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<DescriptionOutcome>,
+    pub description_status: Option<DescriptionOutcome>,
 }
 
 impl Unknowns for CopyReport {
@@ -2328,24 +2442,24 @@ impl Unknowns for CopyReport {
         field(pointer, out, "target", &self.target);
         field(pointer, out, "status", &self.status);
         field(pointer, out, "manifests", &self.manifests);
-        field(pointer, out, "cascade_tags_written", &self.cascade_tags_written);
+        field(pointer, out, "rolling_tags_written", &self.rolling_tags_written);
         field(pointer, out, "keep_tags_written", &self.keep_tags_written);
-        field(pointer, out, "referrers_copied", &self.referrers_copied);
-        field(pointer, out, "sidecars_copied", &self.sidecars_copied);
+        field(pointer, out, "copied_referrer_count", &self.copied_referrer_count);
+        field(pointer, out, "copied_sidecar_count", &self.copied_sidecar_count);
         field(pointer, out, "sidecar_conflicts", &self.sidecar_conflicts);
-        field(pointer, out, "blobs", &self.blobs);
-        field(pointer, out, "description", &self.description);
+        field(pointer, out, "blob_counts", &self.blob_counts);
+        field(pointer, out, "description_status", &self.description_status);
     }
 }
 
-/// Whether this run copied or only planned.
+/// Whether this run copied or only would copy.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum CopyStatus {
     /// The copy was written to the target.
     Copied,
     /// `--dry-run`: the copy was planned and nothing was written.
-    Planned,
+    WouldCopy,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -2355,7 +2469,7 @@ impl CopyStatus {
     pub fn as_str(&self) -> &str {
         match self {
             Self::Copied => "copied",
-            Self::Planned => "planned",
+            Self::WouldCopy => "would_copy",
             Self::Unknown(value) => value,
         }
     }
@@ -2364,7 +2478,7 @@ impl CopyStatus {
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "copied" => Self::Copied,
-            "planned" => Self::Planned,
+            "would_copy" => Self::WouldCopy,
             _ => Self::Unknown(value),
         }
     }
@@ -2464,13 +2578,13 @@ pub struct DecidingOut {
     /// The condition list that decided.
     pub list: ConditionList,
     /// Zero-based position of the deciding condition in its list.
-    pub index: i64,
+    pub position: i64,
 }
 
 impl Unknowns for DecidingOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "list", &self.list);
-        field(pointer, out, "index", &self.index);
+        field(pointer, out, "position", &self.position);
     }
 }
 
@@ -2496,19 +2610,19 @@ impl Unknowns for DeduplicatedOut {
 /// Ordered list of package dependencies; array position is the environment import order.
 pub type Dependencies = Vec<Dependency>;
 
-/// Why view — all paths from roots to a target dependency.
+/// Why view: all paths from roots to a target dependency.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DependenciesTrace {
-    /// Every path from a requested root to the target, root first.
-    pub paths: Vec<Vec<PackageRef>>,
-    /// Why no path was found; present only when `paths` is empty.
+    /// Every path from a requested root to the target.
+    pub items: Vec<TracePath>,
+    /// Why no path was found; present only when `items` is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
 
 impl Unknowns for DependenciesTrace {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "paths", &self.paths);
+        field(pointer, out, "items", &self.items);
         field(pointer, out, "message", &self.message);
     }
 }
@@ -2541,8 +2655,12 @@ pub type DependencyName = String;
 /// A node in the dependency tree (for tree view output).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DependencyNode {
-    /// The package, digest-pinned.
+    /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The digest of `pinned_identifier`.
+    pub digest: Digest,
     /// Whether this package already appeared earlier in the tree; its dependencies are listed
     /// there.
     pub repeated: bool,
@@ -2557,6 +2675,8 @@ pub struct DependencyNode {
 impl Unknowns for DependencyNode {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "repeated", &self.repeated);
         field(pointer, out, "visibility", &self.visibility);
         field(pointer, out, "dependencies", &self.dependencies);
@@ -2586,7 +2706,7 @@ pub enum DescriptionOutcome {
     /// repository-level prose and legitimately absent.
     Absent,
     /// `--dry-run` was in force, so the description was not read or written.
-    SkippedDryRun,
+    WouldCopy,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -2597,7 +2717,7 @@ impl DescriptionOutcome {
         match self {
             Self::Copied => "copied",
             Self::Absent => "absent",
-            Self::SkippedDryRun => "skipped_dry_run",
+            Self::WouldCopy => "would_copy",
             Self::Unknown(value) => value,
         }
     }
@@ -2607,7 +2727,7 @@ impl DescriptionOutcome {
         match value.as_str() {
             "copied" => Self::Copied,
             "absent" => Self::Absent,
-            "skipped_dry_run" => Self::SkippedDryRun,
+            "would_copy" => Self::WouldCopy,
             _ => Self::Unknown(value),
         }
     }
@@ -2775,24 +2895,28 @@ impl Unknowns for Disposition {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DroppedPolicyOut {
     /// The overridden config key, e.g. `registries.<name>.signatures`.
-    pub scope: String,
+    pub key: String,
     /// The layer reference that set the key.
-    pub from: String,
+    pub set_by: String,
 }
 
 impl Unknowns for DroppedPolicyOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "scope", &self.scope);
-        field(pointer, out, "from", &self.from);
+        field(pointer, out, "key", &self.key);
+        field(pointer, out, "set_by", &self.set_by);
     }
 }
 
 /// A single dry-run preview row.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DryRunEntry {
-    /// The locked tool's pinned identifier.
-    pub package: PinnedPackageRef,
-    /// Whether the tool is cached or would be fetched.
+    /// The package as the caller addressed it, without a digest.
+    pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The digest of `pinned_identifier`.
+    pub digest: Digest,
+    /// Whether the tool is already in the store or would be pulled.
     pub status: PullStatus,
     /// The package root; absent when nothing is materialised yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2801,7 +2925,9 @@ pub struct DryRunEntry {
 
 impl Unknowns for DryRunEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "package", &self.package);
+        field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "status", &self.status);
         field(pointer, out, "path", &self.path);
     }
@@ -2990,14 +3116,14 @@ pub struct EnvStateReport {
     pub narrowing: Option<Vec<NarrowingName>>,
     /// The `OCX_HOME` the header carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub home: Option<AbsolutePath>,
+    pub ocx_home: Option<AbsolutePath>,
     /// What was dropped to fit the size cap; omitted when nothing was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub truncated: Option<TruncationReport>,
+    pub truncation: Option<TruncationReport>,
     /// The inherited settings that are set; present when readable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<PolicyReport>,
-    /// The set settings that relax a protection, plus `home`, sorted.
+    /// The set settings that relax a protection, plus `ocx_home`, sorted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relaxing_policy: Option<Vec<String>>,
     /// Whether a shell instance claimed the session; the token itself is not published.
@@ -3008,9 +3134,8 @@ pub struct EnvStateReport {
     /// What was applied, oldest first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied: Option<Vec<AppliedReport>>,
-    /// Counts of the records launchers replay; present when readable.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub replay: Option<ReplayCounts>,
+    /// Counts of the records launchers replay; zero when the state is absent or unreadable.
+    pub replay_counts: ReplayCounts,
     /// What the writing invocation selected; present when readable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<SelectionReport>,
@@ -3023,14 +3148,14 @@ impl Unknowns for EnvStateReport {
         field(pointer, out, "minor", &self.minor);
         field(pointer, out, "found_major", &self.found_major);
         field(pointer, out, "narrowing", &self.narrowing);
-        field(pointer, out, "home", &self.home);
-        field(pointer, out, "truncated", &self.truncated);
+        field(pointer, out, "ocx_home", &self.ocx_home);
+        field(pointer, out, "truncation", &self.truncation);
         field(pointer, out, "policy", &self.policy);
         field(pointer, out, "relaxing_policy", &self.relaxing_policy);
         field(pointer, out, "session_claimed", &self.session_claimed);
         field(pointer, out, "inherited_scopes", &self.inherited_scopes);
         field(pointer, out, "applied", &self.applied);
-        field(pointer, out, "replay", &self.replay);
+        field(pointer, out, "replay_counts", &self.replay_counts);
         field(pointer, out, "selection", &self.selection);
     }
 }
@@ -3186,6 +3311,8 @@ pub struct ErrorBody {
     pub detail: Option<ErrorDetail>,
     /// Full user-facing message.
     pub message: String,
+    /// Whether the same command may succeed if run again unchanged.
+    pub retryable: bool,
     /// The packages the failure is about; always emitted, possibly empty.
     pub context: ErrorContext,
 }
@@ -3195,6 +3322,7 @@ impl Unknowns for ErrorBody {
         field(pointer, out, "kind", &self.kind);
         field(pointer, out, "detail", &self.detail);
         field(pointer, out, "message", &self.message);
+        field(pointer, out, "retryable", &self.retryable);
         field(pointer, out, "context", &self.context);
     }
 }
@@ -4246,6 +4374,14 @@ pub enum ErrorDetail {
     SelectionAmbiguous,
     /// The fork namespace is the upstream's own
     SelfForkRefused,
+    /// The newest release tag of OCX is not a version
+    SelfReleaseUnparseable,
+    /// The registry lists no release version of OCX
+    SelfUpdateNoRelease,
+    /// The installed OCX reported a version that is not a version
+    SelfVersionUnparseable,
+    /// The installed OCX could not report its own version
+    SelfVersionUnreadable,
     /// A package list value starts or ends with its separator
     SeparatorEdgedListValue,
     /// A session PATH entry is not an absolute path
@@ -4962,6 +5098,10 @@ impl ErrorDetail {
             Self::SecretReferenceUnreadable => "secret_reference_unreadable",
             Self::SelectionAmbiguous => "selection_ambiguous",
             Self::SelfForkRefused => "self_fork_refused",
+            Self::SelfReleaseUnparseable => "self_release_unparseable",
+            Self::SelfUpdateNoRelease => "self_update_no_release",
+            Self::SelfVersionUnparseable => "self_version_unparseable",
+            Self::SelfVersionUnreadable => "self_version_unreadable",
             Self::SeparatorEdgedListValue => "separator_edged_list_value",
             Self::SessionPathNotAbsolute => "session_path_not_absolute",
             Self::SessionPathNotUtf8 => "session_path_not_utf8",
@@ -5551,6 +5691,10 @@ impl ErrorDetail {
             "secret_reference_unreadable" => Self::SecretReferenceUnreadable,
             "selection_ambiguous" => Self::SelectionAmbiguous,
             "self_fork_refused" => Self::SelfForkRefused,
+            "self_release_unparseable" => Self::SelfReleaseUnparseable,
+            "self_update_no_release" => Self::SelfUpdateNoRelease,
+            "self_version_unparseable" => Self::SelfVersionUnparseable,
+            "self_version_unreadable" => Self::SelfVersionUnreadable,
             "separator_edged_list_value" => Self::SeparatorEdgedListValue,
             "session_path_not_absolute" => Self::SessionPathNotAbsolute,
             "session_path_not_utf8" => Self::SessionPathNotUtf8,
@@ -5758,7 +5902,8 @@ pub enum ExitCode {
     /// The operation as requested is not supported or not enabled by this registry, forge or build;
     /// retrying will not help
     Unsupported,
-    /// A --check found work pending; run the command without --check to apply it
+    /// A --check found work pending; run the command without --check to apply it. A --check that
+    /// could not run fails with the code of its cause instead
     PendingWork,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(i64),
@@ -5835,7 +5980,7 @@ pub enum ExportPlatformWord {
     /// The blobs were written by this run.
     Written,
     /// The directory held them already.
-    Present,
+    Unchanged,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -5845,7 +5990,7 @@ impl ExportPlatformWord {
     pub fn as_str(&self) -> &str {
         match self {
             Self::Written => "written",
-            Self::Present => "present",
+            Self::Unchanged => "unchanged",
             Self::Unknown(value) => value,
         }
     }
@@ -5854,7 +5999,7 @@ impl ExportPlatformWord {
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "written" => Self::Written,
-            "present" => Self::Present,
+            "unchanged" => Self::Unchanged,
             _ => Self::Unknown(value),
         }
     }
@@ -5890,29 +6035,35 @@ impl Unknowns for ExportPlatformWord {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ExportReport {
     /// The export directory, or the archive file under `--archive`; absolute.
-    pub output_dir: AbsolutePath,
+    pub output_path: AbsolutePath,
     /// One entry per package, in request order.
     pub packages: Vec<ExportedPackageRow>,
     /// Blobs this run wrote.
     pub blob_count: i64,
     /// Bytes this run wrote.
-    pub written_size: ByteSize,
+    pub written_bytes: ByteSize,
 }
 
 impl Unknowns for ExportReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "output_dir", &self.output_dir);
+        field(pointer, out, "output_path", &self.output_path);
         field(pointer, out, "packages", &self.packages);
         field(pointer, out, "blob_count", &self.blob_count);
-        field(pointer, out, "written_size", &self.written_size);
+        field(pointer, out, "written_bytes", &self.written_bytes);
     }
 }
 
 /// One package of an export.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ExportedPackageRow {
-    /// The package as named; a lock pin reads `registry/repository@sha256:...`.
+    /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_identifier: Option<PinnedPackageRef>,
+    /// The digest of `pinned_identifier`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<Digest>,
     /// The tags written to the export's index; absent for a digest identifier and a lock pin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tags: Option<Vec<ExportedTag>>,
@@ -5925,6 +6076,8 @@ pub struct ExportedPackageRow {
 impl Unknowns for ExportedPackageRow {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "tags", &self.tags);
         field(pointer, out, "manifests", &self.manifests);
         field(pointer, out, "referrer_count", &self.referrer_count);
@@ -5957,7 +6110,7 @@ pub struct ExportedTag {
     pub tag: String,
     /// The image index digest the tag pins.
     pub digest: Digest,
-    /// `added`, `replaced` or `unchanged`; an export never reports `conflict`.
+    /// `added`, `replaced` or `unchanged`; an export never reports `skipped_conflict`.
     pub status: TagStatus,
 }
 
@@ -5974,16 +6127,14 @@ impl Unknowns for ExportedTag {
 pub struct ExtraCaCertsEntry {
     /// What the run did with the extra CA roots.
     pub status: ExtraCaCertsStatusKind,
-    /// How many certificates the resolved value holds; absent on `not_configured` and
-    /// `system_locked`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub certificates: Option<i64>,
+    /// How many certificates the resolved value holds; 0 on `not_configured` and `system_locked`.
+    pub certificate_count: i64,
 }
 
 impl Unknowns for ExtraCaCertsEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "status", &self.status);
-        field(pointer, out, "certificates", &self.certificates);
+        field(pointer, out, "certificate_count", &self.certificate_count);
     }
 }
 
@@ -6065,17 +6216,79 @@ pub struct FactOut {
     /// The fact value.
     pub value: String,
     /// The layer reference that decided the fact.
-    pub from: String,
+    pub set_by: String,
     /// Lower-ranked sources that also set the fact.
-    pub shadowed: Vec<ShadowedOut>,
+    pub shadowed_values: Vec<ShadowedOut>,
 }
 
 impl Unknowns for FactOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "name", &self.name);
         field(pointer, out, "value", &self.value);
-        field(pointer, out, "from", &self.from);
-        field(pointer, out, "shadowed", &self.shadowed);
+        field(pointer, out, "set_by", &self.set_by);
+        field(pointer, out, "shadowed_values", &self.shadowed_values);
+    }
+}
+
+/// Whether the recorded fingerprint still matches the watch set.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum FingerprintStatus {
+    /// The recorded fingerprint matches the watch set now.
+    Current,
+    /// The watch set changed since the fingerprint was recorded.
+    Stale,
+    /// There was nothing to compare.
+    NotCompared,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl FingerprintStatus {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Current => "current",
+            Self::Stale => "stale",
+            Self::NotCompared => "not_compared",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "current" => Self::Current,
+            "stale" => Self::Stale,
+            "not_compared" => Self::NotCompared,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for FingerprintStatus {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for FingerprintStatus {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for FingerprintStatus {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for FingerprintStatus {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
     }
 }
 
@@ -6095,8 +6308,12 @@ impl Unknowns for FlatDependencies {
 /// One dependency in the flat view.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FlatDependency {
-    /// The package, digest-pinned.
+    /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The digest of `pinned_identifier`.
+    pub digest: Digest,
     /// The dependency's resolved visibility; a requested root is `public`.
     pub visibility: Visibility,
 }
@@ -6104,6 +6321,8 @@ pub struct FlatDependency {
 impl Unknowns for FlatDependency {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "visibility", &self.visibility);
     }
 }
@@ -6257,7 +6476,7 @@ pub enum HandoffFailure {
     /// The new binary could not be started.
     SpawnFailed {
         /// The underlying error.
-        detail: String,
+        message: String,
     },
     /// The new binary's setup exited non-zero; `81` means it left a user-edited profile alone.
     Exited {
@@ -6276,10 +6495,10 @@ pub enum HandoffFailure {
 impl Serialize for HandoffFailure {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
-            Self::SpawnFailed { detail: field_0 } => {
+            Self::SpawnFailed { message: field_0 } => {
                 let mut object = serializer.serialize_map(None)?;
                 object.serialize_entry("type", "spawn_failed")?;
-                object.serialize_entry("detail", field_0)?;
+                object.serialize_entry("message", field_0)?;
                 object.end()
             }
             Self::Exited { exit_code: field_0 } => {
@@ -6309,10 +6528,12 @@ impl<'de> Deserialize<'de> for HandoffFailure {
             "spawn_failed" => {
                 #[derive(Deserialize)]
                 struct Fields {
-                    detail: String,
+                    message: String,
                 }
                 let fields = payload::<Fields, D::Error>("spawn_failed", value)?;
-                Ok(Self::SpawnFailed { detail: fields.detail })
+                Ok(Self::SpawnFailed {
+                    message: fields.message,
+                })
             }
             "exited" => {
                 #[derive(Deserialize)]
@@ -6340,8 +6561,8 @@ impl<'de> Deserialize<'de> for HandoffFailure {
 impl Unknowns for HandoffFailure {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
-            Self::SpawnFailed { detail: field_0 } => {
-                field(pointer, out, "detail", field_0);
+            Self::SpawnFailed { message: field_0 } => {
+                field(pointer, out, "message", field_0);
             }
             Self::Exited { exit_code: field_0 } => {
                 field(pointer, out, "exit_code", field_0);
@@ -6354,6 +6575,68 @@ impl Unknowns for HandoffFailure {
     }
 }
 
+/// The hook's resolved enablement.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum HookEnabled {
+    /// The hook runs.
+    On,
+    /// The hook is switched off.
+    Off,
+    /// Decided per shell at startup.
+    Auto,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl HookEnabled {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::On => "on",
+            Self::Off => "off",
+            Self::Auto => "auto",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "on" => Self::On,
+            "off" => Self::Off,
+            "auto" => Self::Auto,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for HookEnabled {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for HookEnabled {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for HookEnabled {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for HookEnabled {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
+    }
+}
+
 /// The per-prompt hook's enablement, as its ladder resolved it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HookStatus {
@@ -6362,10 +6645,9 @@ pub struct HookStatus {
     /// The config tier that **actually** set it; present only when rung 4 decided.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tier: Option<String>,
-    /// The resolved answer; absent on rung 5, where "auto" is decided shell-side by the shim's
+    /// The resolved answer; `auto` on rung 5, where it is decided shell-side by the shim's
     /// interactivity probe, which a diagnostic cannot observe.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub enabled: Option<bool>,
+    pub enabled: HookEnabled,
 }
 
 impl Unknowns for HookStatus {
@@ -6444,13 +6726,13 @@ pub struct IgnoredKey {
     /// The ignored configuration key.
     pub key: String,
     /// Why the loader ignores the key.
-    pub reason: String,
+    pub message: String,
 }
 
 impl Unknowns for IgnoredKey {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "key", &self.key);
-        field(pointer, out, "reason", &self.reason);
+        field(pointer, out, "message", &self.message);
     }
 }
 
@@ -6460,13 +6742,13 @@ pub struct IgnoredOut {
     /// The ignored patch key.
     pub key: String,
     /// The tier that set the ignored key.
-    pub from: String,
+    pub tier: String,
 }
 
 impl Unknowns for IgnoredOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "key", &self.key);
-        field(pointer, out, "from", &self.from);
+        field(pointer, out, "tier", &self.tier);
     }
 }
 
@@ -6477,7 +6759,7 @@ pub enum ImportPlatformWord {
     /// This run assembled the package in the home.
     Materialized,
     /// The home held it already.
-    Present,
+    Unchanged,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -6487,7 +6769,7 @@ impl ImportPlatformWord {
     pub fn as_str(&self) -> &str {
         match self {
             Self::Materialized => "materialized",
-            Self::Present => "present",
+            Self::Unchanged => "unchanged",
             Self::Unknown(value) => value,
         }
     }
@@ -6496,7 +6778,7 @@ impl ImportPlatformWord {
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "materialized" => Self::Materialized,
-            "present" => Self::Present,
+            "unchanged" => Self::Unchanged,
             _ => Self::Unknown(value),
         }
     }
@@ -6544,19 +6826,27 @@ impl Unknowns for ImportReport {
 /// One package of an import.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ImportedItem {
-    /// The package as listed; a root import reads the lock pin, `registry/repository@sha256:...`.
+    /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_identifier: Option<PinnedPackageRef>,
+    /// The digest of `pinned_identifier`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<Digest>,
     /// The tags the export lists; absent for a digest identifier and a root import.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tags: Option<Vec<ImportedTag>>,
-    /// Platforms assembled for `added`, `unchanged` and `replaced` tags; a `conflict` tag adds
-    /// none.
+    /// Platforms assembled for `added`, `unchanged` and `replaced` tags; a `skipped_conflict` tag
+    /// adds none.
     pub manifests: Vec<ImportedPlatformRow>,
 }
 
 impl Unknowns for ImportedItem {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "tags", &self.tags);
         field(pointer, out, "manifests", &self.manifests);
     }
@@ -6588,9 +6878,11 @@ pub struct ImportedTag {
     pub tag: String,
     /// The digest the export pins the tag to.
     pub digest: Digest,
-    /// What the import did with the tag; `conflict` leaves the home's pin alone and exits 0.
+    /// What the import did with the tag; `skipped_conflict` leaves the home's pin alone and exits
+    /// 0.
     pub status: TagStatus,
-    /// The digest the home pinned before (`replaced`) or still pins (`conflict`); absent otherwise.
+    /// The digest the home pinned before (`replaced`) or still pins (`skipped_conflict`); absent
+    /// otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_digest: Option<Digest>,
 }
@@ -6614,9 +6906,9 @@ pub enum IndexFinding {
         /// The alias tag.
         tag: AliasTag,
         /// The digest the index committed.
-        committed: Digest,
+        committed_digest: Digest,
         /// The digest the alias points at today.
-        live: Digest,
+        observed_digest: Digest,
     },
     /// The registry carries the alias and the index has never recorded it.
     NotCommitted {
@@ -6632,14 +6924,14 @@ impl Serialize for IndexFinding {
         match self {
             Self::Stale {
                 tag: field_0,
-                committed: field_1,
-                live: field_2,
+                committed_digest: field_1,
+                observed_digest: field_2,
             } => {
                 let mut object = serializer.serialize_map(None)?;
                 object.serialize_entry("type", "stale")?;
                 object.serialize_entry("tag", field_0)?;
-                object.serialize_entry("committed", field_1)?;
-                object.serialize_entry("live", field_2)?;
+                object.serialize_entry("committed_digest", field_1)?;
+                object.serialize_entry("observed_digest", field_2)?;
                 object.end()
             }
             Self::NotCommitted { tag: field_0 } => {
@@ -6664,14 +6956,14 @@ impl<'de> Deserialize<'de> for IndexFinding {
                 #[derive(Deserialize)]
                 struct Fields {
                     tag: AliasTag,
-                    committed: Digest,
-                    live: Digest,
+                    committed_digest: Digest,
+                    observed_digest: Digest,
                 }
                 let fields = payload::<Fields, D::Error>("stale", value)?;
                 Ok(Self::Stale {
                     tag: fields.tag,
-                    committed: fields.committed,
-                    live: fields.live,
+                    committed_digest: fields.committed_digest,
+                    observed_digest: fields.observed_digest,
                 })
             }
             "not_committed" => {
@@ -6692,12 +6984,12 @@ impl Unknowns for IndexFinding {
         match self {
             Self::Stale {
                 tag: field_0,
-                committed: field_1,
-                live: field_2,
+                committed_digest: field_1,
+                observed_digest: field_2,
             } => {
                 field(pointer, out, "tag", field_0);
-                field(pointer, out, "committed", field_1);
-                field(pointer, out, "live", field_2);
+                field(pointer, out, "committed_digest", field_1);
+                field(pointer, out, "observed_digest", field_2);
             }
             Self::NotCommitted { tag: field_0 } => {
                 field(pointer, out, "tag", field_0);
@@ -6710,7 +7002,7 @@ impl Unknowns for IndexFinding {
 /// What `ocx index sign` wrote.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct IndexSignReport {
-    /// The catalog file that was rewritten with its new `expires`.
+    /// The catalog file that was rewritten with its new `expires_at`.
     pub catalog_path: AbsolutePath,
     /// The detached signature file beside it.
     pub signature_path: AbsolutePath,
@@ -6731,9 +7023,9 @@ pub struct IndexSignReport {
     /// The signing key's cosign hint, in key mode only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_key_hint: Option<String>,
-    /// The Rekor log index; absent when no upload happened.
+    /// The Rekor transparency log index; absent when no upload happened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tlog_index: Option<i64>,
+    pub transparency_log_index: Option<i64>,
 }
 
 impl Unknowns for IndexSignReport {
@@ -6747,7 +7039,7 @@ impl Unknowns for IndexSignReport {
         field(pointer, out, "certificate_oidc_issuer", &self.certificate_oidc_issuer);
         field(pointer, out, "key_backend", &self.key_backend);
         field(pointer, out, "public_key_hint", &self.public_key_hint);
-        field(pointer, out, "tlog_index", &self.tlog_index);
+        field(pointer, out, "transparency_log_index", &self.transparency_log_index);
     }
 }
 
@@ -6774,8 +7066,12 @@ impl Unknowns for InspectReport {
 /// A single install or select result entry for CLI output.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InstallEntry {
-    /// The pinned identifier the package resolved to.
+    /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The digest of `pinned_identifier`.
+    pub digest: Digest,
     /// The installed package's metadata.
     pub metadata: Metadata,
     /// The symlink written; absent when no host symlink was written.
@@ -6786,6 +7082,8 @@ pub struct InstallEntry {
 impl Unknowns for InstallEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "metadata", &self.metadata);
         field(pointer, out, "path", &self.path);
     }
@@ -6794,21 +7092,21 @@ impl Unknowns for InstallEntry {
 /// Installed or selected packages.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Installs {
-    /// One entry per package, keyed by the identifier as given, sorted by key.
-    pub packages: BTreeMap<String, InstallEntry>,
+    /// One row per requested package, in request order.
+    pub items: Vec<InstallEntry>,
 }
 
 impl Unknowns for Installs {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "packages", &self.packages);
+        field(pointer, out, "items", &self.items);
     }
 }
 
 /// One admitted integration contribution, attributed to the declaring package.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct IntegrationAttribution {
-    /// The integration namespace the payload is keyed under.
-    pub namespace: String,
+    /// The integration key the payload is keyed under.
+    pub integration_key: String,
     /// The declaring package; absent when attribution is unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package: Option<String>,
@@ -6818,7 +7116,7 @@ pub struct IntegrationAttribution {
 
 impl Unknowns for IntegrationAttribution {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "namespace", &self.namespace);
+        field(pointer, out, "integration_key", &self.integration_key);
         field(pointer, out, "package", &self.package);
         field(pointer, out, "payload", &self.payload);
     }
@@ -6919,17 +7217,17 @@ pub struct KeyOut {
     /// `facts\[\].value` is the raw text.
     pub value: String,
     /// A config-layer reference or a tier name.
-    pub from: String,
+    pub set_by: String,
     /// Values from lower-ranked layers this key overrode.
-    pub shadowed: Vec<ShadowedOut>,
+    pub shadowed_values: Vec<ShadowedOut>,
 }
 
 impl Unknowns for KeyOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "key", &self.key);
         field(pointer, out, "value", &self.value);
-        field(pointer, out, "from", &self.from);
-        field(pointer, out, "shadowed", &self.shadowed);
+        field(pointer, out, "set_by", &self.set_by);
+        field(pointer, out, "shadowed_values", &self.shadowed_values);
     }
 }
 
@@ -6958,18 +7256,18 @@ impl Unknowns for Layer {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LayerCounts {
     /// Layers a cross-repository blob mount placed in the target repository without any upload.
-    pub mounted: i64,
+    pub mounted_count: i64,
     /// Layers uploaded rather than mounted or verified.
-    pub uploaded: i64,
+    pub uploaded_count: i64,
     /// Layers referenced by digest and confirmed already present in the registry.
-    pub verified: i64,
+    pub verified_count: i64,
 }
 
 impl Unknowns for LayerCounts {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "mounted", &self.mounted);
-        field(pointer, out, "uploaded", &self.uploaded);
-        field(pointer, out, "verified", &self.verified);
+        field(pointer, out, "mounted_count", &self.mounted_count);
+        field(pointer, out, "uploaded_count", &self.uploaded_count);
+        field(pointer, out, "verified_count", &self.verified_count);
     }
 }
 
@@ -6981,12 +7279,8 @@ pub enum LayerDrift {
     Unchanged,
     /// The document's tag now resolves to a different digest.
     Moved,
-    /// The registry could not be reached for this document.
-    Unreachable,
-    /// The registry answered, and no longer serves this document.
-    NotFound,
     /// The document was not in the chain before this refresh.
-    New,
+    Added,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -6997,9 +7291,7 @@ impl LayerDrift {
         match self {
             Self::Unchanged => "unchanged",
             Self::Moved => "moved",
-            Self::Unreachable => "unreachable",
-            Self::NotFound => "not_found",
-            Self::New => "new",
+            Self::Added => "added",
             Self::Unknown(value) => value,
         }
     }
@@ -7009,9 +7301,7 @@ impl LayerDrift {
         match value.as_str() {
             "unchanged" => Self::Unchanged,
             "moved" => Self::Moved,
-            "unreachable" => Self::Unreachable,
-            "not_found" => Self::NotFound,
-            "new" => Self::New,
+            "added" => Self::Added,
             _ => Self::Unknown(value),
         }
     }
@@ -7137,13 +7427,13 @@ pub struct LegacyRefreshOut {
     pub status: LegacyRefreshStatus,
     /// Why the legacy refresh failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
+    pub message: Option<String>,
 }
 
 impl Unknowns for LegacyRefreshOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "status", &self.status);
-        field(pointer, out, "reason", &self.reason);
+        field(pointer, out, "message", &self.message);
     }
 }
 
@@ -7152,7 +7442,7 @@ impl Unknowns for LegacyRefreshOut {
 #[non_exhaustive]
 pub enum LegacyRefreshStatus {
     /// The legacy refresh completed.
-    Ok,
+    Refreshed,
     /// The legacy refresh failed; `reason` says why.
     Failed,
     /// A value this SDK was not generated for, kept as sent.
@@ -7163,7 +7453,7 @@ impl LegacyRefreshStatus {
     /// The wire value.
     pub fn as_str(&self) -> &str {
         match self {
-            Self::Ok => "ok",
+            Self::Refreshed => "refreshed",
             Self::Failed => "failed",
             Self::Unknown(value) => value,
         }
@@ -7172,7 +7462,7 @@ impl LegacyRefreshStatus {
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
-            "ok" => Self::Ok,
+            "refreshed" => Self::Refreshed,
             "failed" => Self::Failed,
             _ => Self::Unknown(value),
         }
@@ -7226,7 +7516,7 @@ impl Unknowns for LintOut {
 #[non_exhaustive]
 pub enum ListingStatus {
     /// Nothing was refused.
-    Success,
+    Succeeded,
     /// At least one candidate was refused; see `refused`.
     PartialFailure,
     /// A value this SDK was not generated for, kept as sent.
@@ -7237,7 +7527,7 @@ impl ListingStatus {
     /// The wire value.
     pub fn as_str(&self) -> &str {
         match self {
-            Self::Success => "success",
+            Self::Succeeded => "succeeded",
             Self::PartialFailure => "partial_failure",
             Self::Unknown(value) => value,
         }
@@ -7246,7 +7536,7 @@ impl ListingStatus {
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
-            "success" => Self::Success,
+            "succeeded" => Self::Succeeded,
             "partial_failure" => Self::PartialFailure,
             _ => Self::Unknown(value),
         }
@@ -7276,36 +7566,6 @@ impl Unknowns for ListingStatus {
         if matches!(self, Self::Unknown(_)) {
             out.push(pointer.clone());
         }
-    }
-}
-
-/// The counts and the status a script branches on.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ListingSummary {
-    /// Whether any candidate was refused.
-    pub status: ListingStatus,
-    /// Which trust contract produced this listing: `verified` or `unverified`.
-    pub verification: ListingVerification,
-    /// `verified + unverified + refused` — every candidate the scan examined.
-    pub total: i64,
-    /// Attestations that passed every check.
-    pub verified: i64,
-    /// Documents no signature was checked for. Counted apart from `verified` so a script branches
-    /// on the trust class instead of filtering the array — an unverified document is a real
-    /// answer to "what SBOMs does this carry" and not a real answer to "who vouches for them".
-    pub unverified: i64,
-    /// Candidates examined and refused.
-    pub refused: i64,
-}
-
-impl Unknowns for ListingSummary {
-    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "status", &self.status);
-        field(pointer, out, "verification", &self.verification);
-        field(pointer, out, "total", &self.total);
-        field(pointer, out, "verified", &self.verified);
-        field(pointer, out, "unverified", &self.unverified);
-        field(pointer, out, "refused", &self.refused);
     }
 }
 
@@ -7371,6 +7631,12 @@ impl Unknowns for ListingVerification {
 /// directory that is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LocatedPath {
+    /// The package as the caller addressed it, without a digest.
+    pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The digest of `pinned_identifier`.
+    pub digest: Digest,
     /// The located directory.
     pub path: String,
     /// Whether `path` is a package root or a shim tree.
@@ -7379,6 +7645,9 @@ pub struct LocatedPath {
 
 impl Unknowns for LocatedPath {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "path", &self.path);
         field(pointer, out, "kind", &self.kind);
     }
@@ -7387,13 +7656,13 @@ impl Unknowns for LocatedPath {
 /// Located packages for `ocx package which`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LocatedPaths {
-    /// Each located package, keyed by the identifier as given, in request order.
-    pub paths: BTreeMap<String, LocatedPath>,
+    /// One row per requested package, in request order.
+    pub items: Vec<LocatedPath>,
 }
 
 impl Unknowns for LocatedPaths {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "paths", &self.paths);
+        field(pointer, out, "items", &self.items);
     }
 }
 
@@ -7401,7 +7670,7 @@ impl Unknowns for LocatedPaths {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LockEntry {
     /// The binding's key in `ocx.toml`.
-    pub binding: String,
+    pub name: String,
     /// The owning group: `default` for the top-level `\[tools\]` table, else the `\[group.*\]` key.
     pub group: String,
     /// The host platform's leaf digest; absent when no leaf, or more than one, fits the host.
@@ -7414,7 +7683,7 @@ pub struct LockEntry {
 
 impl Unknowns for LockEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "binding", &self.binding);
+        field(pointer, out, "name", &self.name);
         field(pointer, out, "group", &self.group);
         field(pointer, out, "digest", &self.digest);
         field(pointer, out, "platform_digests", &self.platform_digests);
@@ -7443,11 +7712,9 @@ pub struct LockStatus {
     /// boolean, which could only ever repeat what this key already says. The header fields and
     /// every binding's `platform_digests` are absent alongside it: nothing was read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-    /// `true` when the lock binds to `ocx.toml`: its stored `declaration_hash` matches and every
-    /// entry names its declared repository. `false` is the lock `ocx pull` and `ocx exec` refuse.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub current: Option<bool>,
+    pub message: Option<String>,
+    /// Whether the lock binds to `ocx.toml`; `no_lock` when there is nothing readable to compare.
+    pub current: LockVerdict,
     /// The lock file format version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock_version: Option<i64>,
@@ -7455,7 +7722,7 @@ pub struct LockStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declaration_hash: Option<String>,
     /// The hash recomputed from `ocx.toml` — what the lock's stored hash would have to be for
-    /// `current` to hold, so a consumer sees *why* `current` is false without recomputing the
+    /// `current` to be `current`, so a consumer sees *why* it is `stale` without recomputing the
     /// project's canonicalization.
     pub declaration_hash_expected: String,
     /// The ocx version that wrote the lock.
@@ -7469,7 +7736,7 @@ pub struct LockStatus {
 impl Unknowns for LockStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "present", &self.present);
-        field(pointer, out, "error", &self.error);
+        field(pointer, out, "message", &self.message);
         field(pointer, out, "current", &self.current);
         field(pointer, out, "lock_version", &self.lock_version);
         field(pointer, out, "declaration_hash", &self.declaration_hash);
@@ -7481,6 +7748,70 @@ impl Unknowns for LockStatus {
         );
         field(pointer, out, "generated_by", &self.generated_by);
         field(pointer, out, "generated_at", &self.generated_at);
+    }
+}
+
+/// Whether `ocx.lock` agrees with `ocx.toml`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum LockVerdict {
+    /// The lock binds to `ocx.toml`: its stored `declaration_hash` matches and every entry names
+    /// its declared repository.
+    Current,
+    /// The lock is present and readable but does not bind to `ocx.toml`: the lock `ocx pull` and
+    /// `ocx exec` refuse.
+    Stale,
+    /// There is no verdict: no `ocx.lock` exists, or it could not be parsed (`message` says why).
+    NoLock,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl LockVerdict {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Current => "current",
+            Self::Stale => "stale",
+            Self::NoLock => "no_lock",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "current" => Self::Current,
+            "stale" => Self::Stale,
+            "no_lock" => Self::NoLock,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for LockVerdict {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for LockVerdict {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for LockVerdict {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for LockVerdict {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
     }
 }
 
@@ -7526,7 +7857,7 @@ pub struct ManagedConfigEntry {
     pub previous_digest: Option<Digest>,
     /// Why a `refresh_unavailable` run could not reach the registry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
+    pub message: Option<String>,
 }
 
 impl Unknowns for ManagedConfigEntry {
@@ -7534,7 +7865,7 @@ impl Unknowns for ManagedConfigEntry {
         field(pointer, out, "status", &self.status);
         field(pointer, out, "digest", &self.digest);
         field(pointer, out, "previous_digest", &self.previous_digest);
-        field(pointer, out, "reason", &self.reason);
+        field(pointer, out, "message", &self.message);
     }
 }
 
@@ -7545,7 +7876,7 @@ pub enum ManagedConfigStatusKind {
     /// No managed config is configured.
     NotConfigured,
     /// The snapshot was already adopted and current.
-    AlreadyAdopted,
+    Unchanged,
     /// A snapshot was fetched and adopted.
     Adopted,
     /// The adopted snapshot was replaced by a newer one.
@@ -7555,7 +7886,7 @@ pub enum ManagedConfigStatusKind {
     /// The managed-config tier was removed.
     Cleared,
     /// The managed block in `config.toml` carried user edits and was left untouched.
-    Dirty,
+    SkippedDirty,
     /// Dry run: a snapshot would be adopted.
     WouldAdopt,
     /// Dry run: the adopted snapshot would be refreshed.
@@ -7569,12 +7900,12 @@ impl ManagedConfigStatusKind {
     pub fn as_str(&self) -> &str {
         match self {
             Self::NotConfigured => "not_configured",
-            Self::AlreadyAdopted => "already_adopted",
+            Self::Unchanged => "unchanged",
             Self::Adopted => "adopted",
             Self::Refreshed => "refreshed",
             Self::RefreshUnavailable => "refresh_unavailable",
             Self::Cleared => "cleared",
-            Self::Dirty => "dirty",
+            Self::SkippedDirty => "skipped_dirty",
             Self::WouldAdopt => "would_adopt",
             Self::WouldRefresh => "would_refresh",
             Self::Unknown(value) => value,
@@ -7585,12 +7916,12 @@ impl ManagedConfigStatusKind {
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "not_configured" => Self::NotConfigured,
-            "already_adopted" => Self::AlreadyAdopted,
+            "unchanged" => Self::Unchanged,
             "adopted" => Self::Adopted,
             "refreshed" => Self::Refreshed,
             "refresh_unavailable" => Self::RefreshUnavailable,
             "cleared" => Self::Cleared,
-            "dirty" => Self::Dirty,
+            "skipped_dirty" => Self::SkippedDirty,
             "would_adopt" => Self::WouldAdopt,
             "would_refresh" => Self::WouldRefresh,
             _ => Self::Unknown(value),
@@ -7847,8 +8178,8 @@ impl Unknowns for ModifierKind {
 /// One integration namespace a closure node declares, attributed to the declaring package.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NamespaceAttribution {
-    /// The integration namespace key.
-    pub namespace: String,
+    /// The integration key.
+    pub integration_key: String,
     /// The declaring package.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package: Option<String>,
@@ -7856,7 +8187,7 @@ pub struct NamespaceAttribution {
 
 impl Unknowns for NamespaceAttribution {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "namespace", &self.namespace);
+        field(pointer, out, "integration_key", &self.integration_key);
         field(pointer, out, "package", &self.package);
     }
 }
@@ -7949,7 +8280,7 @@ pub enum Note {
     /// canonicalization failure).
     ProjectUnresolved {
         /// The resolution failure, rendered for a human.
-        detail: String,
+        message: String,
     },
     /// A `paths` entry that would grant `canonical` if the compare folded ASCII case.
     PathsNearMiss {
@@ -7963,7 +8294,7 @@ pub enum Note {
         /// The malformed entry.
         entry: String,
         /// What is wrong with the entry, rendered for a human.
-        defect: String,
+        message: String,
     },
     /// The `ocx.toml` that answers for the reported scope exists but will not parse.
     ToolchainManifestUnparsed {
@@ -7971,7 +8302,7 @@ pub enum Note {
         /// project's own otherwise.
         manifest: String,
         /// The parse failure, rendered for a human.
-        detail: String,
+        message: String,
     },
     /// `__OCX_ENV_STATE` is set and cannot be read, so its payload is ignored.
     EnvStateUnreadable {
@@ -7989,7 +8320,7 @@ pub enum Note {
     /// The state dropped data to fit the size cap.
     EnvStateTruncated {
         /// What was dropped.
-        truncated: TruncationReport,
+        truncation: TruncationReport,
     },
     /// The inherited state carries settings that relax a protection.
     RelaxingPolicy {
@@ -8030,10 +8361,10 @@ impl Serialize for Note {
                 object.serialize_entry("entry", field_0)?;
                 object.end()
             }
-            Self::ProjectUnresolved { detail: field_0 } => {
+            Self::ProjectUnresolved { message: field_0 } => {
                 let mut object = serializer.serialize_map(None)?;
                 object.serialize_entry("type", "project_unresolved")?;
-                object.serialize_entry("detail", field_0)?;
+                object.serialize_entry("message", field_0)?;
                 object.end()
             }
             Self::PathsNearMiss {
@@ -8048,22 +8379,22 @@ impl Serialize for Note {
             }
             Self::PathsDefect {
                 entry: field_0,
-                defect: field_1,
+                message: field_1,
             } => {
                 let mut object = serializer.serialize_map(None)?;
                 object.serialize_entry("type", "paths_defect")?;
                 object.serialize_entry("entry", field_0)?;
-                object.serialize_entry("defect", field_1)?;
+                object.serialize_entry("message", field_1)?;
                 object.end()
             }
             Self::ToolchainManifestUnparsed {
                 manifest: field_0,
-                detail: field_1,
+                message: field_1,
             } => {
                 let mut object = serializer.serialize_map(None)?;
                 object.serialize_entry("type", "toolchain_manifest_unparsed")?;
                 object.serialize_entry("manifest", field_0)?;
-                object.serialize_entry("detail", field_1)?;
+                object.serialize_entry("message", field_1)?;
                 object.end()
             }
             Self::EnvStateUnreadable {
@@ -8089,10 +8420,10 @@ impl Serialize for Note {
                 object.serialize_entry("type", "env_state_stood_down")?;
                 object.end()
             }
-            Self::EnvStateTruncated { truncated: field_0 } => {
+            Self::EnvStateTruncated { truncation: field_0 } => {
                 let mut object = serializer.serialize_map(None)?;
                 object.serialize_entry("type", "env_state_truncated")?;
-                object.serialize_entry("truncated", field_0)?;
+                object.serialize_entry("truncation", field_0)?;
                 object.end()
             }
             Self::RelaxingPolicy { names: field_0 } => {
@@ -8148,10 +8479,12 @@ impl<'de> Deserialize<'de> for Note {
             "project_unresolved" => {
                 #[derive(Deserialize)]
                 struct Fields {
-                    detail: String,
+                    message: String,
                 }
                 let fields = payload::<Fields, D::Error>("project_unresolved", value)?;
-                Ok(Self::ProjectUnresolved { detail: fields.detail })
+                Ok(Self::ProjectUnresolved {
+                    message: fields.message,
+                })
             }
             "paths_near_miss" => {
                 #[derive(Deserialize)]
@@ -8169,24 +8502,24 @@ impl<'de> Deserialize<'de> for Note {
                 #[derive(Deserialize)]
                 struct Fields {
                     entry: String,
-                    defect: String,
+                    message: String,
                 }
                 let fields = payload::<Fields, D::Error>("paths_defect", value)?;
                 Ok(Self::PathsDefect {
                     entry: fields.entry,
-                    defect: fields.defect,
+                    message: fields.message,
                 })
             }
             "toolchain_manifest_unparsed" => {
                 #[derive(Deserialize)]
                 struct Fields {
                     manifest: String,
-                    detail: String,
+                    message: String,
                 }
                 let fields = payload::<Fields, D::Error>("toolchain_manifest_unparsed", value)?;
                 Ok(Self::ToolchainManifestUnparsed {
                     manifest: fields.manifest,
-                    detail: fields.detail,
+                    message: fields.message,
                 })
             }
             "env_state_unreadable" => {
@@ -8211,11 +8544,11 @@ impl<'de> Deserialize<'de> for Note {
             "env_state_truncated" => {
                 #[derive(Deserialize)]
                 struct Fields {
-                    truncated: TruncationReport,
+                    truncation: TruncationReport,
                 }
                 let fields = payload::<Fields, D::Error>("env_state_truncated", value)?;
                 Ok(Self::EnvStateTruncated {
-                    truncated: fields.truncated,
+                    truncation: fields.truncation,
                 })
             }
             "relaxing_policy" => {
@@ -8260,8 +8593,8 @@ impl Unknowns for Note {
             Self::ActiveViaPathsGrant { entry: field_0 } => {
                 field(pointer, out, "entry", field_0);
             }
-            Self::ProjectUnresolved { detail: field_0 } => {
-                field(pointer, out, "detail", field_0);
+            Self::ProjectUnresolved { message: field_0 } => {
+                field(pointer, out, "message", field_0);
             }
             Self::PathsNearMiss {
                 entry: field_0,
@@ -8272,17 +8605,17 @@ impl Unknowns for Note {
             }
             Self::PathsDefect {
                 entry: field_0,
-                defect: field_1,
+                message: field_1,
             } => {
                 field(pointer, out, "entry", field_0);
-                field(pointer, out, "defect", field_1);
+                field(pointer, out, "message", field_1);
             }
             Self::ToolchainManifestUnparsed {
                 manifest: field_0,
-                detail: field_1,
+                message: field_1,
             } => {
                 field(pointer, out, "manifest", field_0);
-                field(pointer, out, "detail", field_1);
+                field(pointer, out, "message", field_1);
             }
             Self::EnvStateUnreadable {
                 major: field_0,
@@ -8296,8 +8629,8 @@ impl Unknowns for Note {
                 field(pointer, out, "field", field_3);
             }
             Self::EnvStateStoodDown => {}
-            Self::EnvStateTruncated { truncated: field_0 } => {
-                field(pointer, out, "truncated", field_0);
+            Self::EnvStateTruncated { truncation: field_0 } => {
+                field(pointer, out, "truncation", field_0);
             }
             Self::RelaxingPolicy { names: field_0 } => {
                 field(pointer, out, "names", field_0);
@@ -8334,6 +8667,64 @@ pub type OciIdentifier = String;
 
 /// Publisher-supplied JSON, passed through unchanged.
 pub type OpaqueJson = Value;
+
+/// Where a session record came from.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OriginReport {
+    /// From `ocx.toml` groups or the global tier; refreshed each prompt.
+    Composed,
+    /// From `ocx shell --with` or `--env`; removed, never refreshed.
+    Invocation,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl OriginReport {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Composed => "composed",
+            Self::Invocation => "invocation",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "composed" => Self::Composed,
+            "invocation" => Self::Invocation,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for OriginReport {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for OriginReport {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for OriginReport {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for OriginReport {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
+    }
+}
 
 /// One forge account, as the claim root spells it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -8429,8 +8820,6 @@ pub struct PackageCascadeRepair {
     /// One entry per package: the finding report, the planned writes, their outcomes and the `tags`
     /// this run left present.
     pub items: Vec<RepairEntry>,
-    /// True when nothing was written because the run was a preview.
-    pub dry_run: bool,
     /// Where `--tags-file` was written; absent when the flag was not passed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tags_file: Option<String>,
@@ -8439,7 +8828,6 @@ pub struct PackageCascadeRepair {
 impl Unknowns for PackageCascadeRepair {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "items", &self.items);
-        field(pointer, out, "dry_run", &self.dry_run);
         field(pointer, out, "tags_file", &self.tags_file);
     }
 }
@@ -8447,6 +8835,8 @@ impl Unknowns for PackageCascadeRepair {
 /// One package's repository description.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PackageDescription {
+    /// The package as requested.
+    pub identifier: PackageRef,
     /// Whether the repository publishes a description; when `false` the three fields below are
     /// absent.
     pub published: bool,
@@ -8463,6 +8853,7 @@ pub struct PackageDescription {
 
 impl Unknowns for PackageDescription {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "identifier", &self.identifier);
         field(pointer, out, "published", &self.published);
         field(pointer, out, "title", &self.title);
         field(pointer, out, "description", &self.description);
@@ -8473,32 +8864,24 @@ impl Unknowns for PackageDescription {
 /// The descriptions of every requested package.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PackageDescriptions {
-    /// One entry per requested package, keyed by the identifier as given, in request order.
-    pub descriptions: BTreeMap<String, PackageDescription>,
+    /// One row per requested package, in request order.
+    pub items: Vec<PackageDescription>,
 }
 
 impl Unknowns for PackageDescriptions {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "descriptions", &self.descriptions);
+        field(pointer, out, "items", &self.items);
     }
 }
 
-/// One inspected package. `pinned_identifier` and `pinned_digest` appear together, only when the
-/// entry pinned one artifact. The other keys come from one shape: `candidates` (an image index or
-/// an `ocx.lock` binding), `metadata` + `layers` (a manifest), or `platform` + `metadata` +
-/// `layers` + `resolution` (a resolved package); `closure` joins the last two under `--closure`.
+/// One inspected package. `pinned_identifier` and `digest` appear together, only when the entry
+/// pinned one artifact. The other keys come from one shape: `candidates` (an image index or an
+/// `ocx.lock` binding), `metadata` + `layers` (a manifest), or `platform` + `metadata` + `layers` +
+/// `resolution` (a resolved package); `closure` joins the last two under `--closure`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PackageInspect {
     /// The package as the caller addressed it.
     pub name: String,
-    /// The expanded request.
-    pub identifier: PackageRef,
-    /// The one artifact this entry pinned.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pinned_identifier: Option<PinnedPackageRef>,
-    /// The digest of `pinned_identifier`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pinned_digest: Option<Digest>,
     /// The platform children of an image index, or the platforms an `ocx.lock` binding pins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidates: Option<Vec<CandidateOut>>,
@@ -8520,14 +8903,19 @@ pub struct PackageInspect {
     /// The dependency closure `--closure` computed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closure: Option<ClosureOut>,
+    /// The package as the caller addressed it, without a digest.
+    pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_identifier: Option<PinnedPackageRef>,
+    /// The digest of `pinned_identifier`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<Digest>,
 }
 
 impl Unknowns for PackageInspect {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "name", &self.name);
-        field(pointer, out, "identifier", &self.identifier);
-        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
-        field(pointer, out, "pinned_digest", &self.pinned_digest);
         field(pointer, out, "candidates", &self.candidates);
         field(pointer, out, "platform", &self.platform);
         field(pointer, out, "metadata", &self.metadata);
@@ -8535,6 +8923,9 @@ impl Unknowns for PackageInspect {
         field(pointer, out, "annotations", &self.annotations);
         field(pointer, out, "resolution", &self.resolution);
         field(pointer, out, "closure", &self.closure);
+        field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
     }
 }
 
@@ -8580,14 +8971,15 @@ pub type PackageVersion = String;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PatchFreezeReport {
     /// Number of companion packages pinned by the snapshot.
-    pub companions: i64,
+    pub companion_count: i64,
     /// Number of descriptor blobs pinned by the snapshot.
-    pub descriptors: i64,
+    pub descriptor_count: i64,
     /// Absolute path of the written `patches.snapshot.json` file.
     pub path: String,
-    /// The snapshot's `format_version` (2 or 3); omitted until the freeze reports it.
+    /// The snapshot file's own `version` (2 or 3), reported as `snapshot_version`; omitted until
+    /// the freeze reports it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub format_version: Option<i64>,
+    pub snapshot_version: Option<i64>,
     /// The patch world the snapshot pins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub world: Option<PatchWorld>,
@@ -8595,10 +8987,10 @@ pub struct PatchFreezeReport {
 
 impl Unknowns for PatchFreezeReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "companions", &self.companions);
-        field(pointer, out, "descriptors", &self.descriptors);
+        field(pointer, out, "companion_count", &self.companion_count);
+        field(pointer, out, "descriptor_count", &self.descriptor_count);
         field(pointer, out, "path", &self.path);
-        field(pointer, out, "format_version", &self.format_version);
+        field(pointer, out, "snapshot_version", &self.snapshot_version);
         field(pointer, out, "world", &self.world);
     }
 }
@@ -8611,14 +9003,14 @@ pub struct PatchPublishReport {
     /// Manifest digest of the pushed `__ocx.patch` artifact.
     pub manifest_digest: Digest,
     /// Number of rules in the published descriptor.
-    pub rules: i64,
+    pub rule_count: i64,
 }
 
 impl Unknowns for PatchPublishReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "reference", &self.reference);
         field(pointer, out, "manifest_digest", &self.manifest_digest);
-        field(pointer, out, "rules", &self.rules);
+        field(pointer, out, "rule_count", &self.rule_count);
     }
 }
 
@@ -8626,15 +9018,15 @@ impl Unknowns for PatchPublishReport {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PatchSourceOut {
     /// The rule source reference.
-    pub reference: String,
+    pub source: String,
     /// The layer reference that names the source.
-    pub from: String,
+    pub set_by: String,
 }
 
 impl Unknowns for PatchSourceOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "reference", &self.reference);
-        field(pointer, out, "from", &self.from);
+        field(pointer, out, "source", &self.source);
+        field(pointer, out, "set_by", &self.set_by);
     }
 }
 
@@ -8642,11 +9034,11 @@ impl Unknowns for PatchSourceOut {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PatchSyncReport {
     /// Number of installed bases (plus global root) that were checked.
-    pub bases_checked: i64,
+    pub checked_base_count: i64,
     /// Number of descriptor blobs where the upstream digest advanced.
-    pub descriptors_updated: i64,
+    pub updated_descriptor_count: i64,
     /// Number of companion packages installed or re-installed.
-    pub companions_installed: i64,
+    pub installed_companion_count: i64,
     /// One row per configured rule source; omitted when the host names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule_sets: Option<Vec<RuleSetOut>>,
@@ -8654,9 +9046,14 @@ pub struct PatchSyncReport {
 
 impl Unknowns for PatchSyncReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "bases_checked", &self.bases_checked);
-        field(pointer, out, "descriptors_updated", &self.descriptors_updated);
-        field(pointer, out, "companions_installed", &self.companions_installed);
+        field(pointer, out, "checked_base_count", &self.checked_base_count);
+        field(pointer, out, "updated_descriptor_count", &self.updated_descriptor_count);
+        field(
+            pointer,
+            out,
+            "installed_companion_count",
+            &self.installed_companion_count,
+        );
         field(pointer, out, "rule_sets", &self.rule_sets);
     }
 }
@@ -8703,7 +9100,7 @@ pub struct PatchTestReport {
     pub rules: Option<Vec<RuleOut>>,
     /// Base identities that carry no version annotation; JSON only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unannotated: Option<Vec<String>>,
+    pub unannotated_bases: Option<Vec<String>>,
 }
 
 impl Unknowns for PatchTestReport {
@@ -8712,7 +9109,7 @@ impl Unknowns for PatchTestReport {
         field(pointer, out, "companions", &self.companions);
         field(pointer, out, "items", &self.items);
         field(pointer, out, "rules", &self.rules);
-        field(pointer, out, "unannotated", &self.unannotated);
+        field(pointer, out, "unannotated_bases", &self.unannotated_bases);
     }
 }
 
@@ -8720,7 +9117,7 @@ impl Unknowns for PatchTestReport {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PatchWhyEntry {
     /// The env var name.
-    pub variable: String,
+    pub key: String,
     /// The descriptor rule `match` glob that admitted the companion.
     pub rule: String,
     /// The companion that produced the var.
@@ -8729,7 +9126,7 @@ pub struct PatchWhyEntry {
 
 impl Unknowns for PatchWhyEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "variable", &self.variable);
+        field(pointer, out, "key", &self.key);
         field(pointer, out, "rule", &self.rule);
         field(pointer, out, "companion", &self.companion);
     }
@@ -8750,16 +9147,16 @@ pub struct PatchWhyReport {
     pub decided_by: Option<String>,
     /// Statements of the other world this host ignores; JSON only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ignored: Option<Vec<IgnoredOut>>,
+    pub ignored_statements: Option<Vec<IgnoredOut>>,
     /// Why the configuration fell back to an earlier tier; JSON only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fallback: Option<String>,
+    pub message: Option<String>,
     /// Every rule set consulted, with its rules; JSON only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule_sets: Option<Vec<RuleSetWhyOut>>,
     /// Base identities that carry no version annotation; JSON only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unannotated: Option<Vec<String>>,
+    pub unannotated_bases: Option<Vec<String>>,
 }
 
 impl Unknowns for PatchWhyReport {
@@ -8767,10 +9164,10 @@ impl Unknowns for PatchWhyReport {
         field(pointer, out, "items", &self.items);
         field(pointer, out, "world", &self.world);
         field(pointer, out, "decided_by", &self.decided_by);
-        field(pointer, out, "ignored", &self.ignored);
-        field(pointer, out, "fallback", &self.fallback);
+        field(pointer, out, "ignored_statements", &self.ignored_statements);
+        field(pointer, out, "message", &self.message);
         field(pointer, out, "rule_sets", &self.rule_sets);
-        field(pointer, out, "unannotated", &self.unannotated);
+        field(pointer, out, "unannotated_bases", &self.unannotated_bases);
     }
 }
 
@@ -8853,6 +9250,28 @@ impl Unknowns for PatchesView {
     }
 }
 
+/// A resolved package and its package root, the parent of `content/` and `launchers/`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PathEntry {
+    /// The package as the caller addressed it, without a digest.
+    pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The digest of `pinned_identifier`.
+    pub digest: Digest,
+    /// The package root.
+    pub path: String,
+}
+
+impl Unknowns for PathEntry {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
+        field(pointer, out, "path", &self.path);
+    }
+}
+
 /// What kind of directory a reported `path` names.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -8915,13 +9334,13 @@ impl Unknowns for PathKind {
 /// Resolved package roots for `ocx package pull`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Paths {
-    /// Each package root, keyed by the identifier as given, in request order.
-    pub paths: BTreeMap<String, String>,
+    /// One row per requested package, in request order.
+    pub items: Vec<PathEntry>,
 }
 
 impl Unknowns for Paths {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "paths", &self.paths);
+        field(pointer, out, "items", &self.items);
     }
 }
 
@@ -8958,7 +9377,7 @@ pub struct PlannedWrite {
     /// The alias tag to write.
     pub tag: AliasTag,
     /// The complete index to PUT at `tag`.
-    pub index: Value,
+    pub image_index: Value,
     /// The digest the alias points at now — absent when the alias does not exist yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_digest: Option<Digest>,
@@ -8969,19 +9388,19 @@ pub struct PlannedWrite {
     /// alias. Apply then writes that index's stored bytes, so the alias digest equals this one
     /// whatever serialiser produced it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub copy_of: Option<Digest>,
+    pub source_digest: Option<Digest>,
     /// The rows that justify the write — what the user is being told changed.
-    pub reasons: Vec<SlotRow>,
+    pub rows: Vec<SlotRow>,
 }
 
 impl Unknowns for PlannedWrite {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "tag", &self.tag);
-        field(pointer, out, "index", &self.index);
+        field(pointer, out, "image_index", &self.image_index);
         field(pointer, out, "observed_digest", &self.observed_digest);
         field(pointer, out, "referenced_digests", &self.referenced_digests);
-        field(pointer, out, "copy_of", &self.copy_of);
-        field(pointer, out, "reasons", &self.reasons);
+        field(pointer, out, "source_digest", &self.source_digest);
+        field(pointer, out, "rows", &self.rows);
     }
 }
 
@@ -9013,28 +9432,24 @@ impl Unknowns for Platform {
     }
 }
 
-/// The inherited settings that are set; same names as the state's `policy`.
+/// The inherited settings; same names as the state's `policy`. A flag the parent did not record is
+/// `false`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PolicyReport {
-    /// `OCX_REMOTE`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub remote: Option<bool>,
-    /// `OCX_NO_PROJECT`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub no_project: Option<bool>,
-    /// `OCX_NO_CONFIG_REFRESH`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub no_config_refresh: Option<bool>,
-    /// `OCX_NO_UPDATE_CHECK`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub no_update_check: Option<bool>,
+    /// `OCX_REMOTE`; `false` when the parent did not record it.
+    pub remote: bool,
+    /// `OCX_NO_PROJECT`; `false` when the parent did not record it.
+    pub no_project: bool,
+    /// `OCX_NO_CONFIG_REFRESH`; `false` when the parent did not record it.
+    pub no_config_refresh: bool,
+    /// `OCX_NO_UPDATE_CHECK`; `false` when the parent did not record it.
+    pub no_update_check: bool,
     /// The config files the parent named, in order: `OCX_CONFIG`'s list and/or `--config`. Omitted
     /// when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_paths: Option<Vec<AbsolutePath>>,
-    /// `OCX_NO_CONFIG`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub no_config: Option<bool>,
+    /// `OCX_NO_CONFIG`; `false` when the parent did not record it.
+    pub no_config: bool,
     /// `OCX_INDEX`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index_dir: Option<AbsolutePath>,
@@ -9053,18 +9468,16 @@ pub struct PolicyReport {
     /// `OCX_MANAGED_CONFIG`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub managed_config: Option<String>,
-    /// `OCX_NO_VERIFY`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub no_verify: Option<bool>,
+    /// `OCX_NO_VERIFY`; `false` when the parent did not record it.
+    pub no_verify: bool,
     /// `OCX_RECORDS_DIR`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub records_dir: Option<AbsolutePath>,
     /// `OCX_RECORDS_NAME`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub records_name: Option<String>,
-    /// `OCX_ALLOW_YANKED`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub allow_yanked: Option<bool>,
+    /// `OCX_ALLOW_YANKED`; `false` when the parent did not record it.
+    pub allow_yanked: bool,
     /// `OCX_DEFAULT_REGISTRY`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_registry: Option<String>,
@@ -9203,13 +9616,13 @@ pub struct ProfileEntry {
     /// The profile file.
     pub path: String,
     /// What this run did to the profile's managed block.
-    pub outcome: ProfileOutcomeKind,
+    pub status: ProfileOutcomeKind,
 }
 
 impl Unknowns for ProfileEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "path", &self.path);
-        field(pointer, out, "outcome", &self.outcome);
+        field(pointer, out, "status", &self.status);
     }
 }
 
@@ -9218,9 +9631,9 @@ impl Unknowns for ProfileEntry {
 #[non_exhaustive]
 pub enum ProfileOutcomeKind {
     /// The managed block was written or upgraded.
-    Completed,
+    Written,
     /// The managed block was already current.
-    NoOp,
+    Unchanged,
     /// The managed block carried user edits and was left untouched.
     SkippedDirty,
     /// The profile could not be written and was left untouched.
@@ -9233,8 +9646,8 @@ impl ProfileOutcomeKind {
     /// The wire value.
     pub fn as_str(&self) -> &str {
         match self {
-            Self::Completed => "completed",
-            Self::NoOp => "no_op",
+            Self::Written => "written",
+            Self::Unchanged => "unchanged",
             Self::SkippedDirty => "skipped_dirty",
             Self::SkippedUnwritable => "skipped_unwritable",
             Self::Unknown(value) => value,
@@ -9244,8 +9657,8 @@ impl ProfileOutcomeKind {
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
-            "completed" => Self::Completed,
-            "no_op" => Self::NoOp,
+            "written" => Self::Written,
+            "unchanged" => Self::Unchanged,
             "skipped_dirty" => Self::SkippedDirty,
             "skipped_unwritable" => Self::SkippedUnwritable,
             _ => Self::Unknown(value),
@@ -9285,8 +9698,8 @@ impl Unknowns for ProfileOutcomeKind {
 pub enum PruneAction {
     /// This run deleted it.
     Deleted,
-    /// Already gone from the registry.
-    Absent,
+    /// Nothing to delete: the registry already has no such tag.
+    Unchanged,
     /// A dry run would delete it.
     WouldDelete,
     /// Selected, then kept by `--keep-builds`.
@@ -9304,7 +9717,7 @@ impl PruneAction {
     pub fn as_str(&self) -> &str {
         match self {
             Self::Deleted => "deleted",
-            Self::Absent => "absent",
+            Self::Unchanged => "unchanged",
             Self::WouldDelete => "would_delete",
             Self::Kept => "kept",
             Self::Refused => "refused",
@@ -9317,7 +9730,7 @@ impl PruneAction {
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "deleted" => Self::Deleted,
-            "absent" => Self::Absent,
+            "unchanged" => Self::Unchanged,
             "would_delete" => Self::WouldDelete,
             "kept" => Self::Kept,
             "refused" => Self::Refused,
@@ -9359,13 +9772,13 @@ pub struct PruneIndexReport {
     /// Where the served root was read from.
     pub url: String,
     /// sha256 of the root bytes as served.
-    pub root_sha256: Digest,
+    pub root_digest: Digest,
 }
 
 impl Unknowns for PruneIndexReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "url", &self.url);
-        field(pointer, out, "root_sha256", &self.root_sha256);
+        field(pointer, out, "root_digest", &self.root_digest);
     }
 }
 
@@ -9380,8 +9793,6 @@ pub struct PruneOutcome {
     pub selection: PruneSelection,
     /// Whether `--force` overrode the index safeguard.
     pub force: bool,
-    /// Whether `--dry-run` was in force, so nothing was deleted.
-    pub dry_run: bool,
     /// The index the safeguard judged; absent for a namespace with no configured index.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<PruneIndexReport>,
@@ -9395,7 +9806,6 @@ impl Unknowns for PruneOutcome {
         field(pointer, out, "repository", &self.repository);
         field(pointer, out, "selection", &self.selection);
         field(pointer, out, "force", &self.force);
-        field(pointer, out, "dry_run", &self.dry_run);
         field(pointer, out, "index", &self.index);
         field(pointer, out, "tags", &self.tags);
     }
@@ -9484,9 +9894,8 @@ pub enum PruneSelection {
     Prerelease {
         /// A pre-release without a build, e.g. `0.5.0-canary`.
         prerelease: PackageVersion,
-        /// Keep the newest this many builds and the rolling tag; at least 1. Absent when every
-        /// build is selected.
-        keep_builds: Option<i64>,
+        /// Keep the newest this many builds and the rolling tag; 0 selects every build.
+        keep_build_count: i64,
     },
     /// A variant this SDK was not generated for: the whole object, as sent.
     Unknown(Value),
@@ -9503,14 +9912,12 @@ impl Serialize for PruneSelection {
             }
             Self::Prerelease {
                 prerelease: field_0,
-                keep_builds: field_1,
+                keep_build_count: field_1,
             } => {
                 let mut object = serializer.serialize_map(None)?;
                 object.serialize_entry("type", "prerelease")?;
                 object.serialize_entry("prerelease", field_0)?;
-                if let Some(field_1) = field_1 {
-                    object.serialize_entry("keep_builds", field_1)?;
-                }
+                object.serialize_entry("keep_build_count", field_1)?;
                 object.end()
             }
             Self::Unknown(value) => value.serialize(serializer),
@@ -9537,13 +9944,12 @@ impl<'de> Deserialize<'de> for PruneSelection {
                 #[derive(Deserialize)]
                 struct Fields {
                     prerelease: PackageVersion,
-                    #[serde(default, skip_serializing_if = "Option::is_none")]
-                    keep_builds: Option<i64>,
+                    keep_build_count: i64,
                 }
                 let fields = payload::<Fields, D::Error>("prerelease", value)?;
                 Ok(Self::Prerelease {
                     prerelease: fields.prerelease,
-                    keep_builds: fields.keep_builds,
+                    keep_build_count: fields.keep_build_count,
                 })
             }
             _ => Ok(Self::Unknown(value)),
@@ -9559,10 +9965,10 @@ impl Unknowns for PruneSelection {
             }
             Self::Prerelease {
                 prerelease: field_0,
-                keep_builds: field_1,
+                keep_build_count: field_1,
             } => {
                 field(pointer, out, "prerelease", field_0);
-                field(pointer, out, "keep_builds", field_1);
+                field(pointer, out, "keep_build_count", field_1);
             }
             Self::Unknown(_) => out.push(pointer.clone()),
         }
@@ -9578,7 +9984,7 @@ pub struct PruneTag {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub digest: Option<Digest>,
     /// The tag's final state.
-    pub action: PruneAction,
+    pub status: PruneAction,
     /// Why the tag was kept or refused; absent for every other action.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<PruneReason>,
@@ -9588,7 +9994,7 @@ impl Unknowns for PruneTag {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "tag", &self.tag);
         field(pointer, out, "digest", &self.digest);
-        field(pointer, out, "action", &self.action);
+        field(pointer, out, "status", &self.status);
         field(pointer, out, "reason", &self.reason);
     }
 }
@@ -9606,14 +10012,14 @@ impl Unknowns for PullDryRun {
     }
 }
 
-/// Whether a locked tool is already in the object store or would be fetched on a real `ocx pull`.
+/// Whether a locked tool is already in the object store or would be pulled by a real `ocx pull`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum PullStatus {
     /// Already in the object store.
-    Cached,
+    Unchanged,
     /// A real `ocx pull` would download it.
-    WouldFetch,
+    WouldPull,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -9622,8 +10028,8 @@ impl PullStatus {
     /// The wire value.
     pub fn as_str(&self) -> &str {
         match self {
-            Self::Cached => "cached",
-            Self::WouldFetch => "would_fetch",
+            Self::Unchanged => "unchanged",
+            Self::WouldPull => "would_pull",
             Self::Unknown(value) => value,
         }
     }
@@ -9631,8 +10037,8 @@ impl PullStatus {
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
-            "cached" => Self::Cached,
-            "would_fetch" => Self::WouldFetch,
+            "unchanged" => Self::Unchanged,
+            "would_pull" => Self::WouldPull,
             _ => Self::Unknown(value),
         }
     }
@@ -9791,16 +10197,17 @@ impl Unknowns for PushKind {
 /// Result of a successful `ocx package push`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PushReport {
-    /// The pushed package, carrying the tag actually written — the `--build-timestamp` suffix
-    /// included — not the tag the caller passed.
+    /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The digest of `pinned_identifier`.
+    pub digest: Digest,
     /// Outcome of the push.
     pub status: PushStatus,
-    /// Digest of the pushed multi-platform image index.
-    pub manifest_digest: Digest,
     /// Rolling cascade tags written in addition to the primary version tag (e.g. `3.28`, `3`,
     /// `latest`). Empty for a non-cascade push.
-    pub cascade_tags_written: Vec<String>,
+    pub rolling_tags_written: Vec<String>,
     /// Digest-named `__ocx.keep.<algorithm>-<hex>` tags this push wrote, in push order, one per
     /// distinct platform manifest — platforms whose manifest is identical share a single tag, so
     /// this does not zip against the pushed platform list. Empty under `--no-keep-tag`. Reports
@@ -9808,7 +10215,7 @@ pub struct PushReport {
     pub keep_tags_written: Vec<String>,
     /// Counts of layer-push outcomes (mounted/uploaded/verified), summed over every platform this
     /// push fanned out to. Layer blobs only — the config blob and manifest are not layers.
-    pub layers: LayerCounts,
+    pub layer_counts: LayerCounts,
     /// Platform manifest digests this push produced, keyed by the canonical platform string
     /// (`os/arch\[/variant\]\[+feature,…\]`), sorted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -9817,13 +10224,13 @@ pub struct PushReport {
     /// `--ci-annotations` set with the explicit `--annotation` pairs laid over it. Empty (and
     /// omitted) for a push that annotates nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub annotations_written: Option<BTreeMap<String, String>>,
+    pub annotations: Option<Vec<AnnotationRow>>,
     /// The un-prefixed track tags `--default` aliased onto this push, bare version first (`1.2.3`,
     /// then `1.2`, `1`, `latest` under `--cascade`). Empty (and omitted) without the flag, and for
     /// a push whose tag carries no variant. JSON only. Each alias is an index write onto manifests
     /// this push already uploaded, never a second upload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub aliases_written: Option<Vec<String>>,
+    pub default_tags_written: Option<Vec<String>>,
     /// One row per platform manifest `--sign` signed inline, in push order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signatures: Option<Vec<SignedPlatformReport>>,
@@ -9841,7 +10248,7 @@ pub struct PushReport {
     pub superseded_bases: Option<Vec<SupersededBase>>,
     /// The `requires` value this push changed relative to the tag it replaced. JSON only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub requires_changed: Option<RequiresChanged>,
+    pub requires_change: Option<RequiresChanged>,
     /// Authoring lints of a `patch push`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lints: Option<Vec<LintOut>>,
@@ -9853,20 +10260,21 @@ pub struct PushReport {
 impl Unknowns for PushReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "status", &self.status);
-        field(pointer, out, "manifest_digest", &self.manifest_digest);
-        field(pointer, out, "cascade_tags_written", &self.cascade_tags_written);
+        field(pointer, out, "rolling_tags_written", &self.rolling_tags_written);
         field(pointer, out, "keep_tags_written", &self.keep_tags_written);
-        field(pointer, out, "layers", &self.layers);
+        field(pointer, out, "layer_counts", &self.layer_counts);
         field(pointer, out, "platform_digests", &self.platform_digests);
-        field(pointer, out, "annotations_written", &self.annotations_written);
-        field(pointer, out, "aliases_written", &self.aliases_written);
+        field(pointer, out, "annotations", &self.annotations);
+        field(pointer, out, "default_tags_written", &self.default_tags_written);
         field(pointer, out, "signatures", &self.signatures);
         field(pointer, out, "attestation", &self.attestation);
         field(pointer, out, "kind", &self.kind);
         field(pointer, out, "tags_written", &self.tags_written);
         field(pointer, out, "superseded_bases", &self.superseded_bases);
-        field(pointer, out, "requires_changed", &self.requires_changed);
+        field(pointer, out, "requires_change", &self.requires_change);
         field(pointer, out, "lints", &self.lints);
         field(pointer, out, "signature", &self.signature);
     }
@@ -10171,25 +10579,26 @@ impl Unknowns for Reason {
 /// One candidate that was examined and refused.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RefusedEntry {
-    /// The package whose candidate was refused.
-    pub package: PackageRef,
+    /// The package whose candidate was refused. Unpinned: only the refused referrer's digest is
+    /// known.
+    pub identifier: PackageRef,
     /// The referrer's digest as the registry listed it. Absent when no well-formed digest names the
     /// candidate: a budget-stop row, or a registry listing a malformed digest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub referrer_digest: Option<Digest>,
     /// Why this candidate was refused, as prose for a human. Registry-sourced either way: several
     /// kinds quote a field read off the wire.
-    pub reason: String,
+    pub message: String,
     /// The same refusal as a frozen slug.
-    pub reason_kind: String,
+    pub detail: String,
 }
 
 impl Unknowns for RefusedEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "package", &self.package);
+        field(pointer, out, "identifier", &self.identifier);
         field(pointer, out, "referrer_digest", &self.referrer_digest);
-        field(pointer, out, "reason", &self.reason);
-        field(pointer, out, "reason_kind", &self.reason_kind);
+        field(pointer, out, "message", &self.message);
+        field(pointer, out, "detail", &self.detail);
     }
 }
 
@@ -10199,7 +10608,7 @@ pub struct RegenerateEntry {
     /// The registry whose catalog was rebuilt.
     pub registry: RegistryHost,
     /// The root documents the `p/` walk found.
-    pub roots: i64,
+    pub root_document_count: i64,
     /// Packages the catalog gained.
     pub added: Vec<String>,
     /// Packages whose catalog row was rewritten.
@@ -10211,7 +10620,7 @@ pub struct RegenerateEntry {
 impl Unknowns for RegenerateEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "registry", &self.registry);
-        field(pointer, out, "roots", &self.roots);
+        field(pointer, out, "root_document_count", &self.root_document_count);
         field(pointer, out, "added", &self.added);
         field(pointer, out, "corrected", &self.corrected);
         field(pointer, out, "removed", &self.removed);
@@ -10251,8 +10660,14 @@ impl Unknowns for Removed {
 /// A single uninstall or deselect result entry.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RemovedEntry {
-    /// The package as requested.
-    pub package: String,
+    /// The package as the caller addressed it, without a digest.
+    pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_identifier: Option<PinnedPackageRef>,
+    /// The digest of `pinned_identifier`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<Digest>,
     /// What happened to it.
     pub status: RemovedStatus,
     /// What was removed; absent when nothing was.
@@ -10262,13 +10677,15 @@ pub struct RemovedEntry {
 
 impl Unknowns for RemovedEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "package", &self.package);
+        field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "status", &self.status);
         field(pointer, out, "path", &self.path);
     }
 }
 
-/// Whether the resource was actually removed, purged, or was already absent.
+/// Whether the resource was actually removed, purged, or was already gone.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum RemovedStatus {
@@ -10276,8 +10693,8 @@ pub enum RemovedStatus {
     Removed,
     /// The package's object directory was deleted.
     Purged,
-    /// Nothing was there to remove.
-    Absent,
+    /// Nothing was there to remove, so nothing changed.
+    Unchanged,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -10288,7 +10705,7 @@ impl RemovedStatus {
         match self {
             Self::Removed => "removed",
             Self::Purged => "purged",
-            Self::Absent => "absent",
+            Self::Unchanged => "unchanged",
             Self::Unknown(value) => value,
         }
     }
@@ -10298,7 +10715,7 @@ impl RemovedStatus {
         match value.as_str() {
             "removed" => Self::Removed,
             "purged" => Self::Purged,
-            "absent" => Self::Absent,
+            "unchanged" => Self::Unchanged,
             _ => Self::Unknown(value),
         }
     }
@@ -10333,6 +10750,8 @@ impl Unknowns for RemovedStatus {
 /// One package's repair run: what was wrong, what the run planned, and what the registry accepted.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RepairEntry {
+    /// What the run did for this package.
+    pub status: RepairStatus,
     /// The package's findings, the same report `cascade check` prints.
     pub report: CascadeReport,
     /// The alias writes this run planned.
@@ -10346,6 +10765,7 @@ pub struct RepairEntry {
 
 impl Unknowns for RepairEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "status", &self.status);
         field(pointer, out, "report", &self.report);
         field(pointer, out, "planned", &self.planned);
         field(pointer, out, "outcomes", &self.outcomes);
@@ -10359,13 +10779,75 @@ pub struct RepairOutcome {
     /// The alias tag.
     pub tag: AliasTag,
     /// What the write did.
-    pub outcome: WriteOutcome,
+    pub result: WriteOutcome,
 }
 
 impl Unknowns for RepairOutcome {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "tag", &self.tag);
-        field(pointer, out, "outcome", &self.outcome);
+        field(pointer, out, "result", &self.result);
+    }
+}
+
+/// What a repair run did, or in a preview would do, for one package.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RepairStatus {
+    /// At least one alias write landed.
+    Repaired,
+    /// A preview that planned at least one alias write; nothing was written.
+    WouldRepair,
+    /// Nothing was written: no alias needed a write, or every write was refused, raced or failed.
+    Unchanged,
+    /// A value this SDK was not generated for, kept as sent.
+    Unknown(String),
+}
+
+impl RepairStatus {
+    /// The wire value.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Repaired => "repaired",
+            Self::WouldRepair => "would_repair",
+            Self::Unchanged => "unchanged",
+            Self::Unknown(value) => value,
+        }
+    }
+
+    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    pub fn from_value(value: String) -> Self {
+        match value.as_str() {
+            "repaired" => Self::Repaired,
+            "would_repair" => Self::WouldRepair,
+            "unchanged" => Self::Unchanged,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+
+impl std::fmt::Display for RepairStatus {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl Serialize for RepairStatus {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for RepairStatus {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(Self::from_value(String::deserialize(deserializer)?))
+    }
+}
+
+impl Unknowns for RepairStatus {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        if matches!(self, Self::Unknown(_)) {
+            out.push(pointer.clone());
+        }
     }
 }
 
@@ -10425,14 +10907,14 @@ impl Unknowns for RequiresChanged {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Resolution {
     /// The resolved artifact, digest-pinned.
-    pub pinned: PinnedPackageRef,
+    pub pinned_identifier: PinnedPackageRef,
     /// The blobs walked, in order: index when there is one, manifest, config.
     pub chain: Vec<ChainOut>,
 }
 
 impl Unknowns for Resolution {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "pinned", &self.pinned);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
         field(pointer, out, "chain", &self.chain);
     }
 }
@@ -10445,15 +10927,15 @@ pub struct RuleOut {
     /// The rule's declared `mode` (an open set).
     pub mode: String,
     /// How the rule applied to the base.
-    pub outcome: RuleOutcome,
+    pub status: RuleOutcome,
     /// The condition that decided the rule; absent when none did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deciding: Option<DecidingOut>,
+    pub deciding_condition: Option<DecidingOut>,
     /// The stable reason a rule could not be evaluated (an open set).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mark: Option<String>,
+    pub detail: Option<String>,
     /// Free text for people; carries no promise.
-    pub reason: String,
+    pub message: String,
     /// Companion packages the rule adds.
     pub packages: Vec<String>,
 }
@@ -10462,10 +10944,10 @@ impl Unknowns for RuleOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "name", &self.name);
         field(pointer, out, "mode", &self.mode);
-        field(pointer, out, "outcome", &self.outcome);
-        field(pointer, out, "deciding", &self.deciding);
-        field(pointer, out, "mark", &self.mark);
-        field(pointer, out, "reason", &self.reason);
+        field(pointer, out, "status", &self.status);
+        field(pointer, out, "deciding_condition", &self.deciding_condition);
+        field(pointer, out, "detail", &self.detail);
+        field(pointer, out, "message", &self.message);
         field(pointer, out, "packages", &self.packages);
     }
 }
@@ -10551,12 +11033,12 @@ pub struct RuleSetOut {
     pub status: RuleSetStatus,
     /// Signers that verified the rule set; absent when unverified.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub verified_by: Option<Vec<String>>,
+    pub signer_identities: Option<Vec<String>>,
     /// Rules the running ocx cannot evaluate.
     pub unsupported_rules: Vec<UnsupportedRuleOut>,
     /// Why the rule set failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
+    pub message: Option<String>,
     /// Stable machine slug naming why the rule set failed: the `error.detail` an error document
     /// carries for the same failure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -10569,9 +11051,9 @@ impl Unknowns for RuleSetOut {
         field(pointer, out, "digest", &self.digest);
         field(pointer, out, "version", &self.version);
         field(pointer, out, "status", &self.status);
-        field(pointer, out, "verified_by", &self.verified_by);
+        field(pointer, out, "signer_identities", &self.signer_identities);
         field(pointer, out, "unsupported_rules", &self.unsupported_rules);
-        field(pointer, out, "reason", &self.reason);
+        field(pointer, out, "message", &self.message);
         field(pointer, out, "detail", &self.detail);
     }
 }
@@ -10650,7 +11132,7 @@ pub struct RuleSetWhyOut {
     pub version: Option<String>,
     /// Signers that verified the rule set; absent when unverified.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub verified_by: Option<Vec<String>>,
+    pub signer_identities: Option<Vec<String>>,
     /// The rules the set contributed.
     pub rules: Vec<RuleOut>,
 }
@@ -10660,7 +11142,7 @@ impl Unknowns for RuleSetWhyOut {
         field(pointer, out, "source", &self.source);
         field(pointer, out, "digest", &self.digest);
         field(pointer, out, "version", &self.version);
-        field(pointer, out, "verified_by", &self.verified_by);
+        field(pointer, out, "signer_identities", &self.signer_identities);
         field(pointer, out, "rules", &self.rules);
     }
 }
@@ -10690,11 +11172,16 @@ impl Unknowns for RunSummary {
     }
 }
 
-/// One verified attestation.
+/// One attestation, verified or not: `digest` and `pinned_identifier` are proven by the signed
+/// statement only when `verified` is true, and claimed by the referrer otherwise.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SbomEntry {
-    /// The package whose attestation this is.
-    pub package: PackageRef,
+    /// The package as the caller addressed it, without a digest.
+    pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The digest of `pinned_identifier`.
+    pub digest: Digest,
     /// predicateType. Read out of the **signed** payload when `verified`; derived from the
     /// referrer's `artifactType` otherwise, since an unsigned referrer states its type nowhere
     /// else.
@@ -10705,9 +11192,6 @@ pub struct SbomEntry {
     /// one. A shadowed entry stays listed under `--format json`; only the human default collapses
     /// to the preferred one.
     pub shadowed: bool,
-    /// The target digest. Proven bound by the signed Statement when `verified`; claimed by the
-    /// referrer otherwise.
-    pub subject_digest: Digest,
     /// What carried the document — **not always a manifest**.
     pub referrer_digest: Digest,
     /// Certificate SAN (identity) embedded in the Fulcio cert.
@@ -10727,11 +11211,12 @@ pub struct SbomEntry {
 
 impl Unknowns for SbomEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "package", &self.package);
+        field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "predicate_type", &self.predicate_type);
         field(pointer, out, "verified", &self.verified);
         field(pointer, out, "shadowed", &self.shadowed);
-        field(pointer, out, "subject_digest", &self.subject_digest);
         field(pointer, out, "referrer_digest", &self.referrer_digest);
         field(pointer, out, "certificate_identity", &self.certificate_identity);
         field(pointer, out, "certificate_oidc_issuer", &self.certificate_oidc_issuer);
@@ -10743,8 +11228,12 @@ impl Unknowns for SbomEntry {
 /// Every verified attestation a package carries, plus what was refused.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SbomListingReport {
+    /// Whether any candidate was refused.
+    pub status: ListingStatus,
+    /// Which trust contract produced this listing: `verified` or `unverified`.
+    pub verification: ListingVerification,
     /// One-glance counts, so a consumer branches on a field instead of measuring an array.
-    pub summary: ListingSummary,
+    pub candidate_counts: CandidateCounts,
     /// One entry per listed attestation, in listing order.
     pub attestations: Vec<SbomEntry>,
     /// Every candidate examined and refused, in listing order. Never truncated in JSON.
@@ -10753,7 +11242,9 @@ pub struct SbomListingReport {
 
 impl Unknowns for SbomListingReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "summary", &self.summary);
+        field(pointer, out, "status", &self.status);
+        field(pointer, out, "verification", &self.verification);
+        field(pointer, out, "candidate_counts", &self.candidate_counts);
         field(pointer, out, "attestations", &self.attestations);
         field(pointer, out, "refused", &self.refused);
     }
@@ -10908,7 +11399,7 @@ pub enum ScopeReport {
     /// A project, by the root it was composed from.
     Project {
         /// The project directory as the state recorded it.
-        root: String,
+        project_dir: AbsolutePath,
     },
     /// A variant this SDK was not generated for: the whole object, as sent.
     Unknown(Value),
@@ -10922,10 +11413,10 @@ impl Serialize for ScopeReport {
                 object.serialize_entry("type", "global")?;
                 object.end()
             }
-            Self::Project { root: field_0 } => {
+            Self::Project { project_dir: field_0 } => {
                 let mut object = serializer.serialize_map(None)?;
                 object.serialize_entry("type", "project")?;
-                object.serialize_entry("root", field_0)?;
+                object.serialize_entry("project_dir", field_0)?;
                 object.end()
             }
             Self::Unknown(value) => value.serialize(serializer),
@@ -10944,10 +11435,12 @@ impl<'de> Deserialize<'de> for ScopeReport {
             "project" => {
                 #[derive(Deserialize)]
                 struct Fields {
-                    root: String,
+                    project_dir: AbsolutePath,
                 }
                 let fields = payload::<Fields, D::Error>("project", value)?;
-                Ok(Self::Project { root: fields.root })
+                Ok(Self::Project {
+                    project_dir: fields.project_dir,
+                })
             }
             _ => Ok(Self::Unknown(value)),
         }
@@ -10958,8 +11451,8 @@ impl Unknowns for ScopeReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
             Self::Global => {}
-            Self::Project { root: field_0 } => {
-                field(pointer, out, "root", field_0);
+            Self::Project { project_dir: field_0 } => {
+                field(pointer, out, "project_dir", field_0);
             }
             Self::Unknown(_) => out.push(pointer.clone()),
         }
@@ -11075,7 +11568,7 @@ pub enum SelectionReport {
         /// The pinned groups.
         groups: Vec<String>,
         /// `--with` identifiers as typed.
-        with_names: Option<Vec<String>>,
+        with_packages: Option<Vec<String>>,
         /// `--env` keys; never their values.
         env_keys: Option<Vec<String>>,
     },
@@ -11099,7 +11592,7 @@ impl Serialize for SelectionReport {
             Self::PinnedProject {
                 project_dir: field_0,
                 groups: field_1,
-                with_names: field_2,
+                with_packages: field_2,
                 env_keys: field_3,
             } => {
                 let mut object = serializer.serialize_map(None)?;
@@ -11107,7 +11600,7 @@ impl Serialize for SelectionReport {
                 object.serialize_entry("project_dir", field_0)?;
                 object.serialize_entry("groups", field_1)?;
                 if let Some(field_2) = field_2 {
-                    object.serialize_entry("with_names", field_2)?;
+                    object.serialize_entry("with_packages", field_2)?;
                 }
                 if let Some(field_3) = field_3 {
                     object.serialize_entry("env_keys", field_3)?;
@@ -11139,7 +11632,7 @@ impl<'de> Deserialize<'de> for SelectionReport {
                     project_dir: AbsolutePath,
                     groups: Vec<String>,
                     #[serde(default, skip_serializing_if = "Option::is_none")]
-                    with_names: Option<Vec<String>>,
+                    with_packages: Option<Vec<String>>,
                     #[serde(default, skip_serializing_if = "Option::is_none")]
                     env_keys: Option<Vec<String>>,
                 }
@@ -11147,7 +11640,7 @@ impl<'de> Deserialize<'de> for SelectionReport {
                 Ok(Self::PinnedProject {
                     project_dir: fields.project_dir,
                     groups: fields.groups,
-                    with_names: fields.with_names,
+                    with_packages: fields.with_packages,
                     env_keys: fields.env_keys,
                 })
             }
@@ -11171,12 +11664,12 @@ impl Unknowns for SelectionReport {
             Self::PinnedProject {
                 project_dir: field_0,
                 groups: field_1,
-                with_names: field_2,
+                with_packages: field_2,
                 env_keys: field_3,
             } => {
                 field(pointer, out, "project_dir", field_0);
                 field(pointer, out, "groups", field_1);
-                field(pointer, out, "with_names", field_2);
+                field(pointer, out, "with_packages", field_2);
                 field(pointer, out, "env_keys", field_3);
             }
             Self::PinnedGlobal { groups: field_0 } => {
@@ -11190,19 +11683,20 @@ impl Unknowns for SelectionReport {
 /// Report of `ocx self setup`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SelfSetupData {
-    /// The run's overall outcome; `skipped` when a managed block was left dirty.
+    /// The run's overall outcome; `skipped_dirty` when a managed block was left dirty.
     pub status: SelfSetupStatus,
     /// Whether this run installed ocx into its own content store.
     pub bootstrap: BootstrapEntry,
-    /// The env shim files this run wrote.
-    pub shims: Vec<String>,
+    /// The env files this run wrote.
+    pub env_files: Vec<String>,
     /// One entry per shell profile this run considered.
     pub profiles: Vec<ProfileEntry>,
     /// One entry per session-PATH store this host owns, the skipped ones included; empty only where
     /// the platform has no session-PATH facility.
     pub session_path_stores: Vec<SessionPathEntry>,
-    /// Profiles skipped because the user edited the managed block; present iff status = `skipped`.
-    /// Carried separately for a script to `case` on without scanning the `profiles` list.
+    /// Profiles skipped because the user edited the managed block; present iff status =
+    /// `skipped_dirty`. Carried separately for a script to `case` on without scanning the
+    /// `profiles` list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dirty_profiles: Option<Vec<String>>,
     /// Windows execution-policy `Restricted` advisory, if applicable.
@@ -11214,8 +11708,7 @@ pub struct SelfSetupData {
     /// Whether this run changed a PATH surface that the user must act on: a shim or managed profile
     /// block (re-source the shell), or a session-PATH store (log out and back in, so programs
     /// started outside a shell see it too).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reload_hint: Option<bool>,
+    pub reload_hint: bool,
     /// Result of adopting/clearing the `--managed-config` tier.
     pub managed_config: ManagedConfigEntry,
     /// Result of persisting `OCX_EXTRA_CA_CERTS` into `config.toml`.
@@ -11226,7 +11719,7 @@ impl Unknowns for SelfSetupData {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "status", &self.status);
         field(pointer, out, "bootstrap", &self.bootstrap);
-        field(pointer, out, "shims", &self.shims);
+        field(pointer, out, "env_files", &self.env_files);
         field(pointer, out, "profiles", &self.profiles);
         field(pointer, out, "session_path_stores", &self.session_path_stores);
         field(pointer, out, "dirty_profiles", &self.dirty_profiles);
@@ -11238,16 +11731,16 @@ impl Unknowns for SelfSetupData {
     }
 }
 
-/// The overall outcome of an `ocx self setup` run; `skipped` exits 81, every other status 0.
+/// The overall outcome of an `ocx self setup` run; `skipped_dirty` exits 81, every other status 0.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SelfSetupStatus {
-    /// Shims and/or profiles were written or upgraded.
-    Completed,
-    /// Nothing changed — every shim and profile was already current.
-    NoOp,
+    /// Env files and/or profiles were written or upgraded.
+    Written,
+    /// Nothing changed — every env file and profile was already current.
+    Unchanged,
     /// At least one profile carried user edits and was left untouched.
-    Skipped,
+    SkippedDirty,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -11256,9 +11749,9 @@ impl SelfSetupStatus {
     /// The wire value.
     pub fn as_str(&self) -> &str {
         match self {
-            Self::Completed => "completed",
-            Self::NoOp => "no_op",
-            Self::Skipped => "skipped",
+            Self::Written => "written",
+            Self::Unchanged => "unchanged",
+            Self::SkippedDirty => "skipped_dirty",
             Self::Unknown(value) => value,
         }
     }
@@ -11266,9 +11759,9 @@ impl SelfSetupStatus {
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
-            "completed" => Self::Completed,
-            "no_op" => Self::NoOp,
-            "skipped" => Self::Skipped,
+            "written" => Self::Written,
+            "unchanged" => Self::Unchanged,
+            "skipped_dirty" => Self::SkippedDirty,
             _ => Self::Unknown(value),
         }
     }
@@ -11313,9 +11806,6 @@ pub struct SelfUpdateData {
     /// Newly downloaded version; present iff status is `installed` or `pulled`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
-    /// Why the update was skipped; present iff status = `skipped`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub skipped_reason: Option<SkippedReason>,
     /// How the hand-off to the new binary's own `ocx self setup` ended, when it did not end
     /// cleanly. Present on `installed` (the swap landed, some setup surface may not have been
     /// written) and on `pulled` (nothing was activated); absent whenever the child completed.
@@ -11328,7 +11818,6 @@ impl Unknowns for SelfUpdateData {
         field(pointer, out, "status", &self.status);
         field(pointer, out, "from", &self.from);
         field(pointer, out, "to", &self.to);
-        field(pointer, out, "skipped_reason", &self.skipped_reason);
         field(pointer, out, "handoff", &self.handoff);
     }
 }
@@ -11338,9 +11827,7 @@ impl Unknowns for SelfUpdateData {
 #[non_exhaustive]
 pub enum SelfUpdateStatus {
     /// The installed version is the latest.
-    UpToDate,
-    /// The check did not run; `skipped_reason` says why.
-    Skipped,
+    Unchanged,
     /// A newer version is available (`--check`).
     UpdateAvailable,
     /// A newer version was pulled and activated.
@@ -11356,8 +11843,7 @@ impl SelfUpdateStatus {
     /// The wire value.
     pub fn as_str(&self) -> &str {
         match self {
-            Self::UpToDate => "up_to_date",
-            Self::Skipped => "skipped",
+            Self::Unchanged => "unchanged",
             Self::UpdateAvailable => "update_available",
             Self::Installed => "installed",
             Self::Pulled => "pulled",
@@ -11368,8 +11854,7 @@ impl SelfUpdateStatus {
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
-            "up_to_date" => Self::UpToDate,
-            "skipped" => Self::Skipped,
+            "unchanged" => Self::Unchanged,
             "update_available" => Self::UpdateAvailable,
             "installed" => Self::Installed,
             "pulled" => Self::Pulled,
@@ -11410,13 +11895,13 @@ pub struct SessionPathEntry {
     /// Where the store lives: a file, or a registry location on Windows.
     pub location: String,
     /// What this run did to the store.
-    pub outcome: SessionPathOutcomeKind,
+    pub status: SessionPathOutcomeKind,
 }
 
 impl Unknowns for SessionPathEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "location", &self.location);
-        field(pointer, out, "outcome", &self.outcome);
+        field(pointer, out, "status", &self.status);
     }
 }
 
@@ -11500,13 +11985,13 @@ pub struct ShadowedOut {
     /// TOML inline rendering of the shadowed value.
     pub value: String,
     /// The layer reference or tier name that set the shadowed value.
-    pub from: String,
+    pub set_by: String,
 }
 
 impl Unknowns for ShadowedOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "value", &self.value);
-        field(pointer, out, "from", &self.from);
+        field(pointer, out, "set_by", &self.set_by);
     }
 }
 
@@ -11519,8 +12004,8 @@ pub struct ShellStateReport {
     pub ocx_home_present: bool,
     /// Whether `ocx self setup` has ever wired this machine's shell.
     pub shell_integration_installed: bool,
-    /// The **resolved toolchain home**, a machine-readable contract field.
-    pub toolchain_home: AbsolutePath,
+    /// The **resolved toolchain tree**, a machine-readable contract field.
+    pub toolchain_tree: AbsolutePath,
     /// The **PATH-facing trampoline directory** for the same tier, which a consumer outside ocx
     /// puts on `PATH`.
     pub toolchain_bin: String,
@@ -11540,8 +12025,7 @@ pub struct ShellStateReport {
     /// The `ocx` binary generated launchers re-enter, and whether it is still there.
     pub binary_pin: BinaryPinReport,
     /// Whether the state's recorded `fp` still matches the watch set on disk now.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fingerprint_current: Option<bool>,
+    pub fingerprint_current: FingerprintStatus,
     /// The watch set, with each member's presence, size and modification time.
     pub watch_set: Vec<WatchMember>,
     /// The project the CWD walk resolved, canonicalized; absent when none resolved.
@@ -11582,7 +12066,7 @@ impl Unknowns for ShellStateReport {
             "shell_integration_installed",
             &self.shell_integration_installed,
         );
-        field(pointer, out, "toolchain_home", &self.toolchain_home);
+        field(pointer, out, "toolchain_tree", &self.toolchain_tree);
         field(pointer, out, "toolchain_bin", &self.toolchain_bin);
         field(pointer, out, "activate", &self.activate);
         field(pointer, out, "pinned", &self.pinned);
@@ -11630,7 +12114,7 @@ pub struct SignatureEntry {
     pub signed_at: Option<Timestamp>,
     /// Rekor log index, the dedup key when present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rekor_log_index: Option<i64>,
+    pub transparency_log_index: Option<i64>,
 }
 
 impl Unknowns for SignatureEntry {
@@ -11642,7 +12126,7 @@ impl Unknowns for SignatureEntry {
         field(pointer, out, "certificate_identity", &self.certificate_identity);
         field(pointer, out, "certificate_oidc_issuer", &self.certificate_oidc_issuer);
         field(pointer, out, "signed_at", &self.signed_at);
-        field(pointer, out, "rekor_log_index", &self.rekor_log_index);
+        field(pointer, out, "transparency_log_index", &self.transparency_log_index);
     }
 }
 
@@ -11713,7 +12197,7 @@ impl Unknowns for SignatureFormat {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SignatureLegReport {
     /// The shape: `bundle` or `simplesigning`.
-    pub format: SignatureFormat,
+    pub signature_format: SignatureFormat,
     /// Digest of the signed payload blob — the Sigstore bundle under `bundle`, the simplesigning
     /// claim under `simplesigning`. Absent when the leg failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -11724,25 +12208,27 @@ pub struct SignatureLegReport {
     pub manifest_digest: Option<Digest>,
     /// Why the leg failed, when it did. `None` means it was written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
+    pub message: Option<String>,
 }
 
 impl Unknowns for SignatureLegReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "format", &self.format);
+        field(pointer, out, "signature_format", &self.signature_format);
         field(pointer, out, "payload_digest", &self.payload_digest);
         field(pointer, out, "manifest_digest", &self.manifest_digest);
-        field(pointer, out, "error", &self.error);
+        field(pointer, out, "message", &self.message);
     }
 }
 
 /// Summary of a signing operation, keyless or under a key.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SignatureReport {
-    /// The package that was signed, resolved against the default registry.
+    /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
-    /// Digest of the subject manifest that the bundle signs.
-    pub subject_digest: Digest,
+    /// The one artifact the identity pinned.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The digest of `pinned_identifier`.
+    pub digest: Digest,
     /// One entry per wire shape that was written or attempted, in write order.
     pub legs: Vec<SignatureLegReport>,
     /// The `--platform` the run narrowed into; absent when none was given and the run signed
@@ -11772,7 +12258,8 @@ pub struct SignatureReport {
 impl Unknowns for SignatureReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
-        field(pointer, out, "subject_digest", &self.subject_digest);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "legs", &self.legs);
         field(pointer, out, "platform", &self.platform);
         field(pointer, out, "signer", &self.signer);
@@ -11810,10 +12297,14 @@ pub struct SignatureReportSweptTag {
     /// leg landed and one did not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<SignatureReport>,
-    /// The error's slug, else its category: the `error.detail`, else the `error.kind`, its error
-    /// document would carry. Present exactly when `status` is `failed`.
+    /// The error's category: the `error.kind` its error document would carry. Present exactly when
+    /// `status` is `failed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// The error's slug: the `error.detail` its error document would carry. Present on a `failed`
+    /// row whose error has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
     /// Human-readable cause, sanitized for the terminal (CWE-150). Present exactly when `status` is
     /// `failed` or `covered` — for a `covered` row it names the tag whose run wrote the referrer,
     /// not a failure.
@@ -11827,6 +12318,7 @@ impl Unknowns for SignatureReportSweptTag {
         field(pointer, out, "status", &self.status);
         field(pointer, out, "report", &self.report);
         field(pointer, out, "kind", &self.kind);
+        field(pointer, out, "detail", &self.detail);
         field(pointer, out, "message", &self.message);
     }
 }
@@ -11843,10 +12335,14 @@ pub struct SignedPlatformReport {
     /// one did not is a failure that still carries the leg that landed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<SignatureReport>,
-    /// The error's slug, else its category: the `error.detail`, else the `error.kind`, its error
-    /// document would carry. Present exactly when `status` is `failed`.
+    /// The error's category: the `error.kind` its error document would carry. Present exactly when
+    /// `status` is `failed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// The error's slug: the `error.detail` its error document would carry. Present on a `failed`
+    /// row whose error has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
     /// Human-readable cause, sanitized for the terminal (CWE-150). Present exactly when `status` is
     /// `failed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -11859,6 +12355,7 @@ impl Unknowns for SignedPlatformReport {
         field(pointer, out, "status", &self.status);
         field(pointer, out, "report", &self.report);
         field(pointer, out, "kind", &self.kind);
+        field(pointer, out, "detail", &self.detail);
         field(pointer, out, "message", &self.message);
     }
 }
@@ -11956,142 +12453,6 @@ impl Unknowns for SkippedBinding {
     }
 }
 
-/// Why an update check was skipped.
-#[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
-pub enum SkippedReason {
-    /// The installed version could not be queried, so the check cannot compare versions.
-    Bootstrap,
-    /// Offline mode blocked the registry probe.
-    Offline,
-    /// The 24-hour throttle window has not elapsed since the last probe.
-    Throttled,
-    /// The registry probe failed.
-    RegistryProbeFailed {
-        /// The probe error.
-        detail: String,
-    },
-    /// The package was not found in the registry.
-    NotFound,
-    /// The installed version string is not a version.
-    UnparseableCurrent {
-        /// The installed version string.
-        version: String,
-    },
-    /// The registry's latest tag is not a version.
-    UnparseableLatest,
-    /// The registry lists no `major.minor.patch` release tag.
-    NoReleaseTag,
-    /// A variant this SDK was not generated for: the whole object, as sent.
-    Unknown(Value),
-}
-
-impl Serialize for SkippedReason {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Self::Bootstrap => {
-                let mut object = serializer.serialize_map(None)?;
-                object.serialize_entry("type", "bootstrap")?;
-                object.end()
-            }
-            Self::Offline => {
-                let mut object = serializer.serialize_map(None)?;
-                object.serialize_entry("type", "offline")?;
-                object.end()
-            }
-            Self::Throttled => {
-                let mut object = serializer.serialize_map(None)?;
-                object.serialize_entry("type", "throttled")?;
-                object.end()
-            }
-            Self::RegistryProbeFailed { detail: field_0 } => {
-                let mut object = serializer.serialize_map(None)?;
-                object.serialize_entry("type", "registry_probe_failed")?;
-                object.serialize_entry("detail", field_0)?;
-                object.end()
-            }
-            Self::NotFound => {
-                let mut object = serializer.serialize_map(None)?;
-                object.serialize_entry("type", "not_found")?;
-                object.end()
-            }
-            Self::UnparseableCurrent { version: field_0 } => {
-                let mut object = serializer.serialize_map(None)?;
-                object.serialize_entry("type", "unparseable_current")?;
-                object.serialize_entry("version", field_0)?;
-                object.end()
-            }
-            Self::UnparseableLatest => {
-                let mut object = serializer.serialize_map(None)?;
-                object.serialize_entry("type", "unparseable_latest")?;
-                object.end()
-            }
-            Self::NoReleaseTag => {
-                let mut object = serializer.serialize_map(None)?;
-                object.serialize_entry("type", "no_release_tag")?;
-                object.end()
-            }
-            Self::Unknown(value) => value.serialize(serializer),
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for SkippedReason {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = Value::deserialize(deserializer)?;
-        let Some(tag) = value.get("type").and_then(Value::as_str) else {
-            return Err(D::Error::custom("a union object needs a string `type`"));
-        };
-        match tag {
-            "bootstrap" => Ok(Self::Bootstrap),
-            "offline" => Ok(Self::Offline),
-            "throttled" => Ok(Self::Throttled),
-            "registry_probe_failed" => {
-                #[derive(Deserialize)]
-                struct Fields {
-                    detail: String,
-                }
-                let fields = payload::<Fields, D::Error>("registry_probe_failed", value)?;
-                Ok(Self::RegistryProbeFailed { detail: fields.detail })
-            }
-            "not_found" => Ok(Self::NotFound),
-            "unparseable_current" => {
-                #[derive(Deserialize)]
-                struct Fields {
-                    version: String,
-                }
-                let fields = payload::<Fields, D::Error>("unparseable_current", value)?;
-                Ok(Self::UnparseableCurrent {
-                    version: fields.version,
-                })
-            }
-            "unparseable_latest" => Ok(Self::UnparseableLatest),
-            "no_release_tag" => Ok(Self::NoReleaseTag),
-            _ => Ok(Self::Unknown(value)),
-        }
-    }
-}
-
-impl Unknowns for SkippedReason {
-    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        match self {
-            Self::Bootstrap => {}
-            Self::Offline => {}
-            Self::Throttled => {}
-            Self::RegistryProbeFailed { detail: field_0 } => {
-                field(pointer, out, "detail", field_0);
-            }
-            Self::NotFound => {}
-            Self::UnparseableCurrent { version: field_0 } => {
-                field(pointer, out, "version", field_0);
-            }
-            Self::UnparseableLatest => {}
-            Self::NoReleaseTag => {}
-            Self::Unknown(_) => out.push(pointer.clone()),
-        }
-    }
-}
-
 /// One row of the diff: what one alias holds for one platform versus what the fold says it should
 /// hold.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -12110,7 +12471,7 @@ pub struct SlotRow {
     pub expected: Option<String>,
     /// The version the expectation was folded from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<PackageVersion>,
+    pub source_version: Option<PackageVersion>,
     /// The version the observed digest belongs to, when the observed content is recognisable as
     /// some published version's — absent when the alias points at content no observed leaf
     /// carries.
@@ -12125,7 +12486,7 @@ impl Unknowns for SlotRow {
         field(pointer, out, "status", &self.status);
         field(pointer, out, "observed", &self.observed);
         field(pointer, out, "expected", &self.expected);
-        field(pointer, out, "source", &self.source);
+        field(pointer, out, "source_version", &self.source_version);
         field(pointer, out, "observed_source", &self.observed_source);
     }
 }
@@ -12135,7 +12496,7 @@ impl Unknowns for SlotRow {
 #[non_exhaustive]
 pub enum SlotStatus {
     /// The alias carries exactly the expected entry.
-    Ok,
+    Unchanged,
     /// The alias should carry a platform it does not carry at all.
     Missing,
     /// The alias carries this platform, but not the expected content.
@@ -12156,7 +12517,7 @@ impl SlotStatus {
     /// The wire value.
     pub fn as_str(&self) -> &str {
         match self {
-            Self::Ok => "ok",
+            Self::Unchanged => "unchanged",
             Self::Missing => "missing",
             Self::Stale => "stale",
             Self::Orphan => "orphan",
@@ -12168,7 +12529,7 @@ impl SlotStatus {
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
-            "ok" => Self::Ok,
+            "unchanged" => Self::Unchanged,
             "missing" => Self::Missing,
             "stale" => Self::Stale,
             "orphan" => Self::Orphan,
@@ -12223,64 +12584,6 @@ impl Unknowns for SourceLocation {
     }
 }
 
-/// Where a session record came from.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum SourceReport {
-    /// From `ocx.toml` groups or the global tier; refreshed each prompt.
-    Composed,
-    /// From `ocx shell --with` or `--env`; removed, never refreshed.
-    Invocation,
-    /// A value this SDK was not generated for, kept as sent.
-    Unknown(String),
-}
-
-impl SourceReport {
-    /// The wire value.
-    pub fn as_str(&self) -> &str {
-        match self {
-            Self::Composed => "composed",
-            Self::Invocation => "invocation",
-            Self::Unknown(value) => value,
-        }
-    }
-
-    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
-    pub fn from_value(value: String) -> Self {
-        match value.as_str() {
-            "composed" => Self::Composed,
-            "invocation" => Self::Invocation,
-            _ => Self::Unknown(value),
-        }
-    }
-}
-
-impl std::fmt::Display for SourceReport {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(self.as_str())
-    }
-}
-
-impl Serialize for SourceReport {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.as_str())
-    }
-}
-
-impl<'de> Deserialize<'de> for SourceReport {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Ok(Self::from_value(String::deserialize(deserializer)?))
-    }
-}
-
-impl Unknowns for SourceReport {
-    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        if matches!(self, Self::Unknown(_)) {
-            out.push(pointer.clone());
-        }
-    }
-}
-
 /// Report emitted by `ocx status`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StatusReport {
@@ -12314,14 +12617,14 @@ pub struct SuccessorOut {
     pub source: Option<String>,
     /// Why the successor is blocked or unreadable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
+    pub message: Option<String>,
 }
 
 impl Unknowns for SuccessorOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "status", &self.status);
         field(pointer, out, "source", &self.source);
-        field(pointer, out, "reason", &self.reason);
+        field(pointer, out, "message", &self.message);
     }
 }
 
@@ -12334,7 +12637,7 @@ pub enum SuccessorStatus {
     /// A successor exists but policy or trust blocks it.
     Blocked,
     /// No successor is named.
-    None,
+    NoSuccessor,
     /// The successor could not be read.
     Unreadable,
     /// A value this SDK was not generated for, kept as sent.
@@ -12347,7 +12650,7 @@ impl SuccessorStatus {
         match self {
             Self::Offered => "offered",
             Self::Blocked => "blocked",
-            Self::None => "none",
+            Self::NoSuccessor => "no_successor",
             Self::Unreadable => "unreadable",
             Self::Unknown(value) => value,
         }
@@ -12358,7 +12661,7 @@ impl SuccessorStatus {
         match value.as_str() {
             "offered" => Self::Offered,
             "blocked" => Self::Blocked,
-            "none" => Self::None,
+            "no_successor" => Self::NoSuccessor,
             "unreadable" => Self::Unreadable,
             _ => Self::Unknown(value),
         }
@@ -12461,7 +12764,7 @@ impl Unknowns for SurfacesOut {
 #[non_exhaustive]
 pub enum SweptStatus {
     /// The tag's index was acted on; `report` carries the outcome.
-    Completed,
+    Succeeded,
     /// The tag resolved to a bare manifest, so the sweep left it alone.
     Skipped,
     /// The tag names the index another tag in this same sweep already acted on, so one referrer
@@ -12477,7 +12780,7 @@ impl SweptStatus {
     /// The wire value.
     pub fn as_str(&self) -> &str {
         match self {
-            Self::Completed => "completed",
+            Self::Succeeded => "succeeded",
             Self::Skipped => "skipped",
             Self::Covered => "covered",
             Self::Failed => "failed",
@@ -12488,7 +12791,7 @@ impl SweptStatus {
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
-            "completed" => Self::Completed,
+            "succeeded" => Self::Succeeded,
             "skipped" => Self::Skipped,
             "covered" => Self::Covered,
             "failed" => Self::Failed,
@@ -12536,7 +12839,7 @@ pub enum TagStatus {
     Replaced,
     /// The tag is pinned to another digest and was kept; `home_digest` names it. Import only, never
     /// for a named package.
-    Conflict,
+    SkippedConflict,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
 }
@@ -12548,7 +12851,7 @@ impl TagStatus {
             Self::Added => "added",
             Self::Unchanged => "unchanged",
             Self::Replaced => "replaced",
-            Self::Conflict => "conflict",
+            Self::SkippedConflict => "skipped_conflict",
             Self::Unknown(value) => value,
         }
     }
@@ -12559,7 +12862,7 @@ impl TagStatus {
             "added" => Self::Added,
             "unchanged" => Self::Unchanged,
             "replaced" => Self::Replaced,
-            "conflict" => Self::Conflict,
+            "skipped_conflict" => Self::SkippedConflict,
             _ => Self::Unknown(value),
         }
     }
@@ -12616,7 +12919,8 @@ impl Unknowns for TagUpgrade {
 /// Tag listing for one or more packages, optionally including platform or variant details.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tags {
-    /// One entry per package, sorted by package.
+    /// One entry per requested package, in request order; a repeated argument gives a repeated
+    /// entry.
     pub items: Vec<TagsEntry>,
 }
 
@@ -12630,8 +12934,14 @@ impl Unknowns for Tags {
 /// the flag.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TagsEntry {
-    /// The package as given.
-    pub package: String,
+    /// The package as the caller addressed it, without a digest.
+    pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_identifier: Option<PinnedPackageRef>,
+    /// The digest of `pinned_identifier`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<Digest>,
     /// Its tags, sorted; present without `--platforms` and `--variants`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tags: Option<Vec<String>>,
@@ -12645,7 +12955,9 @@ pub struct TagsEntry {
 
 impl Unknowns for TagsEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "package", &self.package);
+        field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "tags", &self.tags);
         field(pointer, out, "platforms", &self.platforms);
         field(pointer, out, "variants", &self.variants);
@@ -12731,6 +13043,19 @@ impl Unknowns for ToolStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "declared", &self.declared);
         field(pointer, out, "platform_digests", &self.platform_digests);
+    }
+}
+
+/// One path from a requested root to the target.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TracePath {
+    /// The packages on the path as declared, root first.
+    pub identifiers: Vec<PackageRef>,
+}
+
+impl Unknowns for TracePath {
+    fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "identifiers", &self.identifiers);
     }
 }
 
@@ -12995,13 +13320,13 @@ pub struct UnsupportedRuleOut {
     /// The rule name.
     pub name: String,
     /// The stable machine reason (an open set).
-    pub mark: String,
+    pub detail: String,
 }
 
 impl Unknowns for UnsupportedRuleOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "name", &self.name);
-        field(pointer, out, "mark", &self.mark);
+        field(pointer, out, "detail", &self.detail);
     }
 }
 
@@ -13013,16 +13338,12 @@ pub struct UpdateCheckData {
     /// Identifier of the available update; present iff status = `update_available`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identifier: Option<PackageRef>,
-    /// Why the check was skipped; present iff status = `skipped`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub skipped_reason: Option<SkippedReason>,
 }
 
 impl Unknowns for UpdateCheckData {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "status", &self.status);
         field(pointer, out, "identifier", &self.identifier);
-        field(pointer, out, "skipped_reason", &self.skipped_reason);
     }
 }
 
@@ -13040,10 +13361,10 @@ pub struct UpdateLayerOut {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub previous_version: Option<String>,
     /// What the refresh did to this document.
-    pub drift: LayerDrift,
+    pub status: LayerDrift,
     /// Why the document is blocked, when it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blocked: Option<String>,
+    pub message: Option<String>,
 }
 
 impl Unknowns for UpdateLayerOut {
@@ -13052,12 +13373,12 @@ impl Unknowns for UpdateLayerOut {
         field(pointer, out, "manifest_digest", &self.manifest_digest);
         field(pointer, out, "version", &self.version);
         field(pointer, out, "previous_version", &self.previous_version);
-        field(pointer, out, "drift", &self.drift);
-        field(pointer, out, "blocked", &self.blocked);
+        field(pointer, out, "status", &self.status);
+        field(pointer, out, "message", &self.message);
     }
 }
 
-/// Report emitted by `ocx update` (and by `ocx update --check` before it exits 65).
+/// Report emitted by `ocx update` (and by `ocx update --check` before it exits 88).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UpdateReport {
     /// Pins whose pull identifier differs between the two locks, ordered by `(group, name,
@@ -13080,7 +13401,7 @@ impl Unknowns for UpdateReport {
     }
 }
 
-/// Report emitted by `ocx upgrade` (and by `ocx upgrade --check` before it exits 65).
+/// Report emitted by `ocx upgrade` (and by `ocx upgrade --check` before it exits 88).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UpgradeReport {
     /// Bindings whose declared tag moved (or, under `--check`, would move).
@@ -13548,7 +13869,7 @@ pub struct VendorReport {
     /// The `ocx` that wrote the directory.
     pub ocx_version: String,
     /// The vendor directory, absolute.
-    pub output_dir: AbsolutePath,
+    pub output_path: AbsolutePath,
     /// The written `manifest.json`, absolute.
     pub manifest_path: AbsolutePath,
     /// `present`, or `absent` under `--manifest-only`.
@@ -13558,36 +13879,39 @@ pub struct VendorReport {
     /// One entry per package, in manifest order.
     pub packages: Vec<VendoredPackageRow>,
     /// Launchers the manifest lists; 0 under `--manifest-only`.
-    pub tool_count: i64,
+    pub launcher_count: i64,
     /// Bytes this run wrote.
-    pub written_size: ByteSize,
+    pub written_bytes: ByteSize,
 }
 
 impl Unknowns for VendorReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "ocx_version", &self.ocx_version);
-        field(pointer, out, "output_dir", &self.output_dir);
+        field(pointer, out, "output_path", &self.output_path);
         field(pointer, out, "manifest_path", &self.manifest_path);
         field(pointer, out, "content", &self.content);
         field(pointer, out, "platform", &self.platform);
         field(pointer, out, "packages", &self.packages);
-        field(pointer, out, "tool_count", &self.tool_count);
-        field(pointer, out, "written_size", &self.written_size);
+        field(pointer, out, "launcher_count", &self.launcher_count);
+        field(pointer, out, "written_bytes", &self.written_bytes);
     }
 }
 
 /// One package of a vendored set.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VendoredPackageRow {
-    /// The package as resolved, pinned by digest.
+    /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
-    /// The platform manifest digest.
+    /// The one artifact the identity pinned.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The digest of `pinned_identifier`.
     pub digest: Digest,
 }
 
 impl Unknowns for VendoredPackageRow {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
         field(pointer, out, "digest", &self.digest);
     }
 }
@@ -13601,8 +13925,8 @@ pub struct VerboseShellState {
     pub ocx_home_present: bool,
     /// Whether `ocx self setup` has ever wired this machine's shell.
     pub shell_integration_installed: bool,
-    /// The **resolved toolchain home**, a machine-readable contract field.
-    pub toolchain_home: AbsolutePath,
+    /// The **resolved toolchain tree**, a machine-readable contract field.
+    pub toolchain_tree: AbsolutePath,
     /// The **PATH-facing trampoline directory** for the same tier, which a consumer outside ocx
     /// puts on `PATH`.
     pub toolchain_bin: String,
@@ -13622,8 +13946,7 @@ pub struct VerboseShellState {
     /// The `ocx` binary generated launchers re-enter, and whether it is still there.
     pub binary_pin: BinaryPinReport,
     /// Whether the state's recorded `fp` still matches the watch set on disk now.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fingerprint_current: Option<bool>,
+    pub fingerprint_current: FingerprintStatus,
     /// The watch set, with each member's presence, size and modification time.
     pub watch_set: Vec<WatchMember>,
     /// The project the CWD walk resolved, canonicalized; absent when none resolved.
@@ -13664,7 +13987,7 @@ impl Unknowns for VerboseShellState {
             "shell_integration_installed",
             &self.shell_integration_installed,
         );
-        field(pointer, out, "toolchain_home", &self.toolchain_home);
+        field(pointer, out, "toolchain_tree", &self.toolchain_tree);
         field(pointer, out, "toolchain_bin", &self.toolchain_bin);
         field(pointer, out, "activate", &self.activate);
         field(pointer, out, "pinned", &self.pinned);
@@ -13688,7 +14011,7 @@ impl Unknowns for VerboseShellState {
     }
 }
 
-/// Report emitted by `ocx update` (and by `ocx update --check` before it exits 65).
+/// Report emitted by `ocx update` (and by `ocx update --check` before it exits 88).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VerboseUpdateReport {
     /// Pins whose pull identifier differs between the two locks, ordered by `(group, name,
@@ -13711,7 +14034,7 @@ impl Unknowns for VerboseUpdateReport {
     }
 }
 
-/// Report emitted by `ocx upgrade` (and by `ocx upgrade --check` before it exits 65).
+/// Report emitted by `ocx upgrade` (and by `ocx upgrade --check` before it exits 88).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VerboseUpgradeReport {
     /// Bindings whose declared tag moved (or, under `--check`, would move).
@@ -13772,8 +14095,12 @@ impl Unknowns for VerboseVersionData {
 /// Summary of a successful Sigstore verification.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VerificationReport {
-    /// Digest of the subject manifest whose signature was verified.
-    pub subject_digest: Digest,
+    /// The package as the caller addressed it, without a digest.
+    pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The digest of `pinned_identifier`.
+    pub digest: Digest,
     /// What carried the verified signature — **not always a manifest**.
     pub referrer_digest: Digest,
     /// Certificate SAN (identity) embedded in the Fulcio cert. Absent under a key.
@@ -13793,7 +14120,9 @@ pub struct VerificationReport {
 
 impl Unknowns for VerificationReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "subject_digest", &self.subject_digest);
+        field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "referrer_digest", &self.referrer_digest);
         field(pointer, out, "certificate_identity", &self.certificate_identity);
         field(pointer, out, "certificate_oidc_issuer", &self.certificate_oidc_issuer);
@@ -13908,6 +14237,12 @@ impl Unknowns for Visibility {
 /// One pre-warmed tool: what `ocx pull` put on disk for it, and which kind of directory that is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WarmedPath {
+    /// The package as the caller addressed it, without a digest.
+    pub identifier: PackageRef,
+    /// The one artifact the identity pinned.
+    pub pinned_identifier: PinnedPackageRef,
+    /// The digest of `pinned_identifier`.
+    pub digest: Digest,
     /// The directory that now exists for the tool.
     pub path: String,
     /// Whether `path` is a package root or a shim tree.
@@ -13916,6 +14251,9 @@ pub struct WarmedPath {
 
 impl Unknowns for WarmedPath {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
+        field(pointer, out, "identifier", &self.identifier);
+        field(pointer, out, "pinned_identifier", &self.pinned_identifier);
+        field(pointer, out, "digest", &self.digest);
         field(pointer, out, "path", &self.path);
         field(pointer, out, "kind", &self.kind);
     }
@@ -13924,8 +14262,8 @@ impl Unknowns for WarmedPath {
 /// Pre-warmed tools, one per locked tool in scope.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WarmedPaths {
-    /// Each pre-warmed tool, keyed by pulled identifier, in lock order.
-    pub paths: BTreeMap<String, WarmedPath>,
+    /// One row per pre-warmed tool, in lock order.
+    pub items: Vec<WarmedPath>,
     /// Advisories for the deferred tools this run pre-warmed, in the shape `ocx env` emits; also
     /// written to stderr.
     pub advisories: Vec<LazyAdvisoryReport>,
@@ -13933,7 +14271,7 @@ pub struct WarmedPaths {
 
 impl Unknowns for WarmedPaths {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
-        field(pointer, out, "paths", &self.paths);
+        field(pointer, out, "items", &self.items);
         field(pointer, out, "advisories", &self.advisories);
     }
 }
@@ -13989,9 +14327,9 @@ pub enum WriteOutcome {
     /// re-running the repair against the new state is the whole fix.
     Raced {
         /// The digest the plan expected; absent when the plan expected no alias.
-        expected: Option<Digest>,
+        observed_digest: Option<Digest>,
         /// The digest the alias holds now; absent when the alias is gone.
-        live: Option<Digest>,
+        live_digest: Option<Digest>,
     },
     /// The registry rejected the write, with the rendered cause.
     Failed {
@@ -14026,16 +14364,16 @@ impl Serialize for WriteOutcome {
                 object.end()
             }
             Self::Raced {
-                expected: field_0,
-                live: field_1,
+                observed_digest: field_0,
+                live_digest: field_1,
             } => {
                 let mut object = serializer.serialize_map(None)?;
                 object.serialize_entry("type", "raced")?;
                 if let Some(field_0) = field_0 {
-                    object.serialize_entry("expected", field_0)?;
+                    object.serialize_entry("observed_digest", field_0)?;
                 }
                 if let Some(field_1) = field_1 {
-                    object.serialize_entry("live", field_1)?;
+                    object.serialize_entry("live_digest", field_1)?;
                 }
                 object.end()
             }
@@ -14084,14 +14422,14 @@ impl<'de> Deserialize<'de> for WriteOutcome {
                 #[derive(Deserialize)]
                 struct Fields {
                     #[serde(default, skip_serializing_if = "Option::is_none")]
-                    expected: Option<Digest>,
+                    observed_digest: Option<Digest>,
                     #[serde(default, skip_serializing_if = "Option::is_none")]
-                    live: Option<Digest>,
+                    live_digest: Option<Digest>,
                 }
                 let fields = payload::<Fields, D::Error>("raced", value)?;
                 Ok(Self::Raced {
-                    expected: fields.expected,
-                    live: fields.live,
+                    observed_digest: fields.observed_digest,
+                    live_digest: fields.live_digest,
                 })
             }
             "failed" => {
@@ -14125,11 +14463,11 @@ impl Unknowns for WriteOutcome {
                 field(pointer, out, "reason", field_0);
             }
             Self::Raced {
-                expected: field_0,
-                live: field_1,
+                observed_digest: field_0,
+                live_digest: field_1,
             } => {
-                field(pointer, out, "expected", field_0);
-                field(pointer, out, "live", field_1);
+                field(pointer, out, "observed_digest", field_0);
+                field(pointer, out, "live_digest", field_1);
             }
             Self::Failed { message: field_0 } => {
                 field(pointer, out, "message", field_0);

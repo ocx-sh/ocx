@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use ocx_console::Cell;
+use ocx_oci::PinnedIdentity;
 use serde::Serialize;
 
 use crate::api::Printable;
@@ -19,35 +20,32 @@ use crate::api::data::path_kind::PathKind;
 // Never name the package directory for a lazy tool: a machine-read field would point at nothing.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct WarmedPath {
-    /// The pulled identifier: serialized only as the map key, kept for the plain `Package` column.
-    #[serde(skip)]
-    pub package: String,
+    /// The locked tool, and the artifact the lock pinned.
+    #[serde(flatten)]
+    pub identity: PinnedIdentity,
     /// The directory that now exists for the tool.
     pub path: PathBuf,
     /// Whether `path` is a package root or a shim tree.
     pub kind: PathKind,
+    /// The pulled identifier, for the plain `Package` column only.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub package: String,
 }
 
 /// Pre-warmed tools, one per locked tool in scope.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct WarmedPaths {
-    /// Each pre-warmed tool, keyed by pulled identifier, in lock order.
-    #[serde(rename = "paths", serialize_with = "warmed_by_package")]
-    #[schemars(with = "std::collections::BTreeMap<String, WarmedPath>")]
-    pub entries: Vec<WarmedPath>,
+    /// One row per pre-warmed tool, in lock order.
+    pub items: Vec<WarmedPath>,
     /// Advisories for the deferred tools this run pre-warmed, in the shape `ocx env` emits; also written to stderr.
     pub advisories: Vec<LazyAdvisoryReport>,
 }
 
-/// Lock order is the contract, so the entries serialize as a map without passing through a sorted one.
-fn warmed_by_package<S: serde::Serializer>(entries: &[WarmedPath], serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.collect_map(entries.iter().map(|entry| (&entry.package, entry)))
-}
-
 impl WarmedPaths {
-    pub fn new(entries: Vec<WarmedPath>) -> Self {
+    pub fn new(items: Vec<WarmedPath>) -> Self {
         Self {
-            entries,
+            items,
             advisories: Vec::new(),
         }
     }
@@ -60,12 +58,12 @@ impl WarmedPaths {
 }
 
 impl Printable for WarmedPaths {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "WarmedPaths";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
         let mut rows: [Vec<String>; 3] = [Vec::new(), Vec::new(), Vec::new()];
-        for entry in &self.entries {
+        for entry in &self.items {
             rows[0].push(entry.package.clone());
             rows[1].push(entry.kind.to_string());
             rows[2].push(entry.path.display().to_string());
@@ -81,39 +79,39 @@ impl Printable for WarmedPaths {
 mod tests {
     use super::*;
 
-    fn warmed(package: &str, path: &str, kind: PathKind) -> WarmedPath {
+    const DIGEST_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const DIGEST_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    fn warmed(name: &str, digest: &str, path: &str, kind: PathKind) -> WarmedPath {
+        let id = ocx_oci::PackageRef::new_registry(name, "example.com");
+        let pin = ocx_oci::PinnedPackageRef::pin(&id, ocx_oci::Digest::Sha256(digest.to_owned()));
         WarmedPath {
-            package: package.to_owned(),
+            identity: PinnedIdentity::new(id, pin.digest()),
             path: PathBuf::from(path),
             kind,
+            package: ocx_oci::PackageRef::from(pin).to_string(),
         }
     }
 
-    /// The wire shape: keyed by identifier, each value an object
-    /// naming the directory that exists AND which kind it is. A consumer must
+    /// Rows carry the identity triple and name the directory that exists AND which kind it is. A consumer must
     /// be able to tell a shim tree from a package root without probing disk.
     #[test]
     fn a_deferred_row_names_the_shim_directory_and_says_so() {
         let report = WarmedPaths::new(vec![
-            warmed("example.com/eager@sha256:a", "/store/packages/eager", PathKind::Package),
-            warmed("example.com/lazy@sha256:b", "/store/shims/lazy", PathKind::Shim),
+            warmed("eager", DIGEST_A, "/store/packages/eager", PathKind::Package),
+            warmed("lazy", DIGEST_B, "/store/shims/lazy", PathKind::Shim),
         ]);
 
         let json = serde_json::to_value(&report).expect("serializes");
-        let paths = &json["paths"];
-        assert_eq!(paths["example.com/eager@sha256:a"]["kind"], "package");
-        assert_eq!(paths["example.com/eager@sha256:a"]["path"], "/store/packages/eager");
-        assert_eq!(
-            paths["example.com/lazy@sha256:b"]["kind"], "shim",
-            "a deferred tool's row must announce that its path is a shim tree: {json}"
-        );
-        assert_eq!(paths["example.com/lazy@sha256:b"]["path"], "/store/shims/lazy");
-        // The key carries the identifier, so it must not be repeated inside the
-        // value — a duplicated field is a second place for it to go stale.
-        assert!(
-            paths["example.com/lazy@sha256:b"].get("package").is_none(),
-            "the identifier is the key, not a field: {json}"
-        );
+        let items = &json["items"];
+        assert_eq!(items[0]["kind"], "package");
+        assert_eq!(items[0]["path"], "/store/packages/eager");
+        assert_eq!(items[1]["kind"], "shim", "{json}");
+        assert_eq!(items[1]["path"], "/store/shims/lazy");
+        assert_eq!(items[1]["identifier"], "example.com/lazy");
+        assert!(items[1]["pinned_identifier"].is_string(), "{json}");
+        assert_eq!(items[1]["digest"], format!("sha256:{DIGEST_B}"));
+        assert!(json.get("paths").is_none(), "{json}");
         assert_eq!(
             json["advisories"],
             serde_json::json!([]),
@@ -123,21 +121,16 @@ mod tests {
 
     /// `ocx --format json pull --lazy-mode always` serializes the
     /// advisories it raises, in the same projection and under the same key as
-    /// `ocx env`. Without the field `jq '.advisories'` answers `null` while the
-    /// identical advisory for the identical package is readable off `ocx env`.
+    /// `ocx env`.
     #[test]
     fn a_deferred_pull_serializes_its_advisories_under_the_shared_key() {
-        let report = WarmedPaths::new(vec![warmed(
-            "example.com/lazy@sha256:b",
-            "/store/shims/lazy",
-            PathKind::Shim,
-        )])
-        .with_advisories(vec![LazyAdvisoryReport {
-            kind: crate::api::data::env::LazyAdvisoryKind::UndeclaredBinaries,
-            package: "example.com/lazy@sha256:b".to_owned(),
-            key: None,
-            message: "declares no binaries".to_owned(),
-        }]);
+        let report = WarmedPaths::new(vec![warmed("lazy", DIGEST_B, "/store/shims/lazy", PathKind::Shim)])
+            .with_advisories(vec![LazyAdvisoryReport {
+                kind: crate::api::data::env::LazyAdvisoryKind::UndeclaredBinaries,
+                package: "example.com/lazy@sha256:b".to_owned(),
+                key: None,
+                message: "declares no binaries".to_owned(),
+            }]);
 
         let json = serde_json::to_value(&report).expect("serializes");
         assert_eq!(
@@ -145,6 +138,6 @@ mod tests {
             "an advisory raised by a deferred pull must reach the wire: {json}"
         );
         assert_eq!(json["advisories"][0]["package"], "example.com/lazy@sha256:b");
-        assert_eq!(json["paths"]["example.com/lazy@sha256:b"]["kind"], "shim", "{json}");
+        assert_eq!(json["items"][0]["kind"], "shim", "{json}");
     }
 }

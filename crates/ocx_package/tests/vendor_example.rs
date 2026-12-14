@@ -10,7 +10,7 @@ use ocx_launch::{
     ApplyKind,
     launch::{EnvVarAttribution, NameAttribution},
 };
-use ocx_oci::{PinnedPackageRef, Platform};
+use ocx_oci::{PinnedIdentity, PinnedPackageRef, Platform};
 use ocx_package::{
     metadata::Metadata,
     report::{
@@ -22,6 +22,7 @@ use ocx_package::{
         VendorPackage, VendorTree,
     },
 };
+use ocx_util::fs::path::RelativePath;
 
 fn example() -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -64,13 +65,17 @@ fn surface(with_env: bool) -> SurfaceOut {
     }
 }
 
+fn relative(path: &str) -> RelativePath {
+    RelativePath::parse(path).expect("relative path parses")
+}
+
 fn manifest() -> VendorManifest {
     let platform: Platform = "linux/amd64".parse().expect("platform parses");
     let metadata: Metadata =
         serde_json::from_value(serde_json::json!({"type": "bundle", "version": 1})).expect("metadata parses");
     let package = PackageInspect {
         name: "cmake".to_owned(),
-        identifier: pinned().as_identifier().clone(),
+        identifier: pinned().as_identifier().without_digest(),
         body: Body::Resolved {
             pinned: pinned(),
             platform: platform.clone(),
@@ -118,10 +123,10 @@ fn manifest() -> VendorManifest {
                 hardlink: LinkMode::Keep,
             },
             packages: vec![VendorPackage {
-                identifier: pinned().to_string(),
-                package_dir: "p/1f2e3d4c5b6a7988".to_owned(),
-                content_dir: "p/1f2e3d4c5b6a7988/c".to_owned(),
-                entrypoints_dir: Some("p/1f2e3d4c5b6a7988/e".to_owned()),
+                identity: PinnedIdentity::from_pinned(&pinned()),
+                package_dir: relative("p/1f2e3d4c5b6a7988"),
+                content_dir: relative("p/1f2e3d4c5b6a7988/c"),
+                entrypoints_dir: Some(relative("p/1f2e3d4c5b6a7988/e")),
                 symlinks: vec![SymlinkEntry {
                     path: "p/1f2e3d4c5b6a7988/c/bin/cmake3".to_owned(),
                     target: "cmake".to_owned(),
@@ -136,13 +141,13 @@ fn manifest() -> VendorManifest {
             launchers: vec![
                 VendorLauncher {
                     name: "cmake".to_owned(),
-                    launcher_path: "l/cmake".to_owned(),
-                    record_path: "l/cmake.launch".to_owned(),
+                    launcher_path: relative("l/cmake"),
+                    record_path: relative("l/cmake.launch"),
                 },
                 VendorLauncher {
                     name: "cmake-gui".to_owned(),
-                    launcher_path: "l/cmake-gui".to_owned(),
-                    record_path: "l/cmake-gui.launch".to_owned(),
+                    launcher_path: relative("l/cmake-gui"),
+                    record_path: relative("l/cmake-gui.launch"),
                 },
             ],
         }),
@@ -163,9 +168,35 @@ fn example_json_has_vendor_object_and_no_retired_keys() {
     let value: serde_json::Value = serde_json::from_str(&example()).expect("example is JSON");
     assert_eq!(value["schema_version"], 1);
     assert!(
-        value["vendor"]["packages"][0]["hardlinks"][0]["paths"]
+        value["vendor"]["packages"][0]["hardlinks"][0]["files"]
             .as_array()
             .is_some_and(|p| p.len() == 2)
+    );
+    assert_eq!(value["vendor"]["packages"][0]["symlinks"][0]["link_target"], "cmake");
+    assert!(value["vendor"]["link_modes"].is_object());
+    let package = &value["vendor"]["packages"][0];
+    assert!(
+        package["identifier"].is_string() && package["pinned_identifier"].is_string() && package["digest"].is_string()
+    );
+    for row in [&value["packages"][0], package] {
+        let identifier = row["identifier"].as_str().expect("identifier is a string");
+        assert!(!identifier.contains('@'), "identifier carries a digest: {identifier}");
+        assert_eq!(
+            row["pinned_identifier"],
+            format!("{identifier}@{}", row["digest"].as_str().expect("digest is a string"))
+        );
+    }
+    assert!(
+        value["vendor"].get("link_mode").is_none(),
+        "retired key `link_mode` still present"
+    );
+    assert!(
+        package["hardlinks"][0].get("paths").is_none(),
+        "retired key `paths` still present"
+    );
+    assert!(
+        package["symlinks"][0].get("target").is_none(),
+        "retired key `target` still present"
     );
     for retired in [
         "tools",

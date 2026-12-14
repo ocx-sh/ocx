@@ -229,7 +229,7 @@ pub use digest::Algorithm;
 pub use digest::Digest;
 
 pub mod package_identity;
-pub use package_identity::{PackageIdentity, Pin};
+pub use package_identity::{PackageIdentity, Pin, PinnedIdentity};
 
 pub mod pinned_package_ref;
 pub use pinned_package_ref::PinnedPackageRef;

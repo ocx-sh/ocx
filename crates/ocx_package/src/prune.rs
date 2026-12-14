@@ -34,11 +34,10 @@ pub enum PruneSelection {
     Prerelease {
         /// A pre-release without a build, e.g. `0.5.0-canary`.
         prerelease: Version,
-        /// Keep the newest this many builds and the rolling tag; at least 1.
-        /// Absent when every build is selected.
-        #[schemars(range(min = 1))]
-        #[serde(skip_serializing_if = "Option::is_none")]
-        keep_builds: Option<u32>,
+        /// Keep the newest this many builds and the rolling tag; 0 selects every build.
+        #[schemars(range(min = 0))]
+        #[serde(rename = "keep_build_count")]
+        keep_builds: u32,
     },
 }
 
@@ -57,7 +56,7 @@ pub struct PruneRequest {
 pub struct IndexedRoot {
     pub url: String,
     /// sha256 of the root bytes as served.
-    pub root_sha256: Digest,
+    pub root_digest: Digest,
     pub root: IndexRoot,
 }
 
@@ -78,8 +77,8 @@ pub struct PruneTarget {
 pub enum PruneAction {
     /// This run deleted it.
     Deleted,
-    /// Already gone from the registry.
-    Absent,
+    /// Nothing to delete: the registry already has no such tag.
+    Unchanged,
     /// A dry run would delete it.
     WouldDelete,
     /// Selected, then kept by `--keep-builds`.
@@ -110,7 +109,7 @@ impl std::fmt::Display for PruneAction {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Deleted => "deleted",
-            Self::Absent => "absent",
+            Self::Unchanged => "unchanged",
             Self::WouldDelete => "would_delete",
             Self::Kept => "kept",
             Self::Refused => "refused",
@@ -140,7 +139,7 @@ pub struct PruneTag {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub digest: Option<Digest>,
     /// The tag's final state.
-    pub action: PruneAction,
+    pub status: PruneAction,
     /// Why the tag was kept or refused; absent for every other action.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<PruneReason>,
@@ -155,7 +154,7 @@ pub struct PruneIndexReport {
     /// Where the served root was read from.
     pub url: String,
     /// sha256 of the root bytes as served.
-    pub root_sha256: Digest,
+    pub root_digest: Digest,
 }
 
 /// What a run did, in processing order; printed whether or not the run failed.
@@ -169,7 +168,8 @@ pub struct PruneOutcome {
     pub selection: PruneSelection,
     /// Whether `--force` overrode the index safeguard.
     pub force: bool,
-    /// Whether `--dry-run` was in force, so nothing was deleted.
+    /// Whether `--dry-run` was in force; internal, a dry run reports through each row's `would_delete` status.
+    #[serde(skip)]
     pub dry_run: bool,
     /// The index the safeguard judged; absent for a namespace with no configured index.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -192,7 +192,7 @@ impl PruneOutcome {
         Some(
             self.tags
                 .iter()
-                .filter(|row| row.in_root && matches!(row.action, PruneAction::Deleted | PruneAction::Absent))
+                .filter(|row| row.in_root && matches!(row.status, PruneAction::Deleted | PruneAction::Unchanged))
                 .map(|row| row.tag.clone())
                 .collect(),
         )
@@ -523,7 +523,7 @@ pub async fn locate(package: &OciIdentifier, index: Option<&OcxIndex>) -> Result
             url: url.clone(),
             source: error,
         })?;
-    let Some((root_sha256, root)) = fetched else {
+    let Some((root_digest, root)) = fetched else {
         return Err(PruneError::NotInIndex {
             package: package.to_string(),
             url,
@@ -539,7 +539,7 @@ pub async fn locate(package: &OciIdentifier, index: Option<&OcxIndex>) -> Result
     Ok(PruneTarget {
         package: package.clone(),
         repository: repository.without_specifiers(),
-        index: Some(IndexedRoot { url, root_sha256, root }),
+        index: Some(IndexedRoot { url, root_digest, root }),
     })
 }
 
@@ -567,7 +567,7 @@ pub async fn prune_with(
         dry_run: request.dry_run,
         index: target.index.as_ref().map(|indexed| PruneIndexReport {
             url: indexed.url.clone(),
-            root_sha256: indexed.root_sha256.clone(),
+            root_digest: indexed.root_digest.clone(),
         }),
         tags: Vec::new(),
         selected: false,
@@ -672,14 +672,14 @@ async fn run(
         let (action, reason) = match verdict {
             Verdict::Keep(reason) => (PruneAction::Kept, Some(reason)),
             Verdict::Refuse(reason) => (PruneAction::Refused, Some(reason)),
-            Verdict::Absent => (PruneAction::Absent, None),
+            Verdict::Absent => (PruneAction::Unchanged, None),
             Verdict::Delete if request.dry_run => (PruneAction::WouldDelete, None),
             Verdict::Delete => (PruneAction::NotAttempted, None),
         };
         outcome.tags.push(PruneTag {
             tag,
             digest,
-            action,
+            status: action,
             reason,
             in_root,
         });
@@ -689,7 +689,7 @@ async fn run(
         outcome
             .tags
             .iter()
-            .filter(|row| row.action == PruneAction::Refused && row.reason == Some(reason))
+            .filter(|row| row.status == PruneAction::Refused && row.reason == Some(reason))
             .map(|row| row.tag.clone())
             .collect()
     };
@@ -697,8 +697,8 @@ async fn run(
     let not_in_index = refused(PruneReason::NotInIndex);
     if !durable.is_empty() || !not_in_index.is_empty() {
         for row in &mut outcome.tags {
-            if matches!(row.action, PruneAction::WouldDelete | PruneAction::Absent) {
-                row.action = PruneAction::NotAttempted;
+            if matches!(row.status, PruneAction::WouldDelete | PruneAction::Unchanged) {
+                row.status = PruneAction::NotAttempted;
             }
         }
         return Err(PruneError::Refused {
@@ -742,16 +742,16 @@ async fn run(
     for position in positions {
         let row = &mut outcome.tags[position];
         if report.deleted.contains(&row.tag) {
-            row.action = PruneAction::Deleted;
+            row.status = PruneAction::Deleted;
         } else if report.absent.contains(&row.tag) {
-            row.action = PruneAction::Absent;
+            row.status = PruneAction::Unchanged;
         } else if let Err(PruneError::SharedVersion { tag, .. }) = &result
             && *tag == row.tag
         {
-            row.action = PruneAction::Refused;
+            row.status = PruneAction::Refused;
             row.reason = Some(PruneReason::SharedVersion);
         } else if result.is_err() {
-            row.action = PruneAction::NotAttempted;
+            row.status = PruneAction::NotAttempted;
         }
     }
     result
@@ -794,7 +794,7 @@ async fn select(
             }
             builds.sort_by(|left, right| left.0.cmp(&right.0));
 
-            let keep = keep_builds.map_or(0, |count| count as usize);
+            let keep = *keep_builds as usize;
             let first_kept = builds.len().saturating_sub(keep);
             let mut selected: Vec<(String, Option<PruneReason>)> = builds
                 .into_iter()
@@ -802,7 +802,7 @@ async fn select(
                 .map(|(position, (_, tag))| (tag, (position >= first_kept).then_some(PruneReason::Newest)))
                 .collect();
             if let Some(tag) = rolling {
-                selected.push((tag, keep_builds.map(|_| PruneReason::Rolling)));
+                selected.push((tag, (*keep_builds > 0).then_some(PruneReason::Rolling)));
             }
             Ok(selected)
         }
@@ -849,7 +849,7 @@ async fn judge(
 }
 
 /// DELETEs `tag`, then GETs it until it is gone: [`PruneAction::Deleted`] after this run's own
-/// delete, [`PruneAction::Absent`] when the registry already had no such tag.
+/// delete, [`PruneAction::Unchanged`] when the registry already had no such tag.
 async fn delete_and_confirm(
     client: &ocx_oci::Client,
     repository: &OciIdentifier,
@@ -871,7 +871,7 @@ async fn delete_and_confirm(
     confirm_gone(client, repository, tag).await?;
     Ok(match deleted {
         DeleteOutcome::Deleted => PruneAction::Deleted,
-        DeleteOutcome::AlreadyAbsent => PruneAction::Absent,
+        DeleteOutcome::AlreadyAbsent => PruneAction::Unchanged,
     })
 }
 

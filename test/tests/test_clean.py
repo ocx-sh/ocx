@@ -30,8 +30,8 @@ def test_clean_removes_unreferenced_objects(
 ):
     """ocx install <pkg>; ocx uninstall <pkg>; ocx clean"""
     pkg = published_package
-    result = ocx.json("package", "install", pkg.short)["packages"]
-    candidate = Path(result[pkg.short]["path"])
+    result = ocx.json("package", "install", pkg.short)["items"]
+    candidate = Path(result[0]["path"])
     content = candidate.resolve()
     assert_dir_exists(content)
 
@@ -83,8 +83,8 @@ def test_clean_preserves_referenced_objects(
 ):
     """ocx install <pkg>; ocx clean"""
     pkg = published_package
-    result = ocx.json("package", "install", pkg.short)["packages"]
-    content = Path(result[pkg.short]["path"]).resolve().parent
+    result = ocx.json("package", "install", pkg.short)["items"]
+    content = Path(result[0]["path"]).resolve().parent
 
     ocx.plain("clean")
     assert_dir_exists(content)
@@ -116,13 +116,13 @@ def test_clean_preserves_config_blob_of_installed_package(
     # arbitrary one the moment the fixture gains a dependency — and since a
     # dependency's config blob is linked too, the wrong pick would still find a
     # blob on disk and pass, silently asserting about a different package.
-    installs = ocx.json("package", "install", "--select", pkg.short)["packages"]
+    installs = ocx.json("package", "install", "--select", pkg.short)["items"]
     assert len(installs) == 1, f"one identifier in, one entry out: {installs}"
 
     # `path` is the candidate symlink, and both `current` and `candidates/{tag}`
     # target the package root itself — not `content/` (see SymlinkStore's doc
     # comment). manifest.json sits directly in that root.
-    package_root = Path(next(iter(installs.values()))["path"]).resolve()
+    package_root = Path(installs[0]["path"]).resolve()
     manifest = json.loads((package_root / "manifest.json").read_text())
     config_digest = manifest["config"]["digest"]  # e.g. "sha256:abcd..."
 
@@ -209,12 +209,12 @@ def _hex16() -> str:
 
 
 def _launchers_entries(report: dict) -> list[dict]:
-    """The report's entries of kind ``launchers``."""
-    return [item for item in report["items"] if item["kind"] == "launchers"]
+    """The report's entries of kind ``launcher``."""
+    return [item for item in report["items"] if item["kind"] == "launcher"]
 
 
 def _reported(report: dict) -> set[Path]:
-    """The resolved paths of the ``launchers`` entries. Resolved, because the
+    """The resolved paths of the ``launcher`` entries. Resolved, because the
     report names the path as ocx joined it and the test planted it through the
     home the runner configured; both can differ by a link."""
     return {Path(item["path"]).resolve() for item in _launchers_entries(report)}
@@ -236,10 +236,10 @@ class _Generations:
         pkg = make_package_with_entrypoints(
             ocx, unique_repo, tmp_path, ["tool"], bins=["tool"]
         )
-        installed = ocx.json("package", "install", pkg.short)["packages"]
+        installed = ocx.json("package", "install", pkg.short)["items"]
         # `path` is the candidate link, which targets the package root; first
         # use writes `launchers/<G>/` there.
-        self.package_root = Path(installed[pkg.short]["path"]).resolve()
+        self.package_root = Path(installed[0]["path"]).resolve()
         launchers = self.package_root / "launchers"
         assert launchers.is_dir(), (
             f"C-137 precondition: first use writes `launchers/<G>/` under {self.package_root}"
@@ -310,7 +310,7 @@ def test_clean_dry_run_reports_launcher_generations_and_removes_nothing(
     assert planted <= _reported(dry), (
         f"V-L41 -- the dry run names both superseded directories; got {dry['items']}"
     )
-    assert all(item["dry_run"] for item in _launchers_entries(dry)), (
+    assert all(item["status"] == "would_delete" for item in _launchers_entries(dry)), (
         "V-L41 -- every dry-run entry says so"
     )
     assert_dir_exists(generations.stale)

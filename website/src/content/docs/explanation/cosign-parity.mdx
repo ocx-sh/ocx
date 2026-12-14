@@ -162,7 +162,7 @@ cosign verify \
 
 ```sh
 digest=$(ocx --format json package inspect --resolve -p linux/amd64 \
-  registry.example/acme/tool:1.0.0 | jq -r '.packages[0].pinned_digest')
+  registry.example/acme/tool:1.0.0 | jq -r '.packages[0].digest')
 
 cosign verify \
   --certificate-identity ci@example.com \
@@ -173,7 +173,7 @@ cosign verify \
 </ShellSession>
 
 :::caution[`--resolve` is not optional here]
-Without it, `pinned_digest` reports the **image index** digest, the reference that carries no per-platform signature. The flag makes `inspect` select a platform and walk down to its manifest. It is the difference between a `cosign verify` that works and one that reports nothing found.
+Without it, `digest` reports the **image index** digest, the reference that carries no per-platform signature. The flag makes `inspect` select a platform and walk down to its manifest. It is the difference between a `cosign verify` that works and one that reports nothing found.
 :::
 
 ## Where OCX Differs \{#divergences\}
