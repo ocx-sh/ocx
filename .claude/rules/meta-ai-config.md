@@ -7,6 +7,10 @@ paths:
 
 Govern how `.claude/` artifacts (skills, rules, agents, hooks) are maintained. Load on work on any `.claude/` file.
 
+## Where Sources Live
+
+Repo-owned rules, skills and agents are authored under `agentic/{rules,skills,agents}/` and declared in `grimoire.toml` as path sources. `grim install` renders them into `.claude/`, `.opencode/`, `.codex/` and `.agents/skills/`; the renders are committed and never edited. After a source edit run `task agentic:check` and commit source, `grimoire.lock` and renders together. Paths below name the `.claude/` render that Claude Code loads. Hooks, `settings.json` and MCP servers are still hand-written for Claude only.
+
 ## Three Activation Layers
 
 Three rule-activation mechanisms, each a different purpose. Conflating them = dead rules or context bloat.

@@ -40,6 +40,7 @@ tasks:
       - task: :git:submodules
       - task: :git:history
       - task: :rust:toolchain
+      - task: :agentic:check
       - task: .lint:phase1
       - task: :bazel:build:nobuild
       - task: :bazel:build:drift

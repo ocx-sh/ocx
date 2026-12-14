@@ -150,6 +150,8 @@ Planning flow: ADR → Design Spec → Plan → Implementation. Artifacts → `.
 
 ## Skills & Personas
 
+Source of truth for repo-owned rules, skills and agents is `agentic/`; grim renders it into `.claude/`, `.opencode/`, `.codex/` and `.agents/skills/`, and `task agentic:check` (lint tier) fails on drift. Never edit a render.
+
 Persona skills (`/builder`, `/qa-engineer`, `/security-auditor`, `/code-check`) + `/init-bazel-config` (host setup for a first Bazel build) + ticket triage (`/rca` bugs, `/assess` features, `/fix` RCA → plan, `/sweep-issues` many small issues → one pull request) + the vendored hex multi-agent bundle (`/hex-discuss`, `/hex-architect`, `/hex-plan`, `/hex-execute`, `/hex-review`, `/hex-finalize`) + task skills in `.claude/skills/`. Map → "Skills by task topic" in [.claude/rules.md](./.claude/rules.md). Check before ad-hoc gen.
 
 ## Starting Work

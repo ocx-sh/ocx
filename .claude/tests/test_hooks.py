@@ -205,6 +205,13 @@ class TestPreToolUseValidator:
         """Regular source files are not classified as protected."""
         assert pre_tool_use_validator.is_protected("src/main.rs") is False
 
+    def test_grim_rendered_paths_are_recognised_and_their_sources_are_not(self) -> None:
+        """Client files grim writes are refused; the `agentic/` sources and the hand-written catalog stay editable."""
+        assert pre_tool_use_validator.is_grim_rendered(".claude/rules/quality-rust.md") is True
+        assert pre_tool_use_validator.is_grim_rendered(".agents/skills/commit/SKILL.md") is True
+        assert pre_tool_use_validator.is_grim_rendered("agentic/rules/quality-rust.md") is False
+        assert pre_tool_use_validator.is_grim_rendered(".claude/rules.md") is False
+
     def test_detect_secrets_api_key(self) -> None:
         """A generic api_key= pattern is detected."""
         content = 'api_key = "abcdefghijklmnopqrstuvwxyz1234"'

@@ -1,11 +1,14 @@
-agent = []
-
 [metadata]
 lock_version = 1
 declaration_hash_version = 1
-declaration_hash = "sha256:556ab8a81bb8ee76bff231f583d1da944988c6599eb5426cb2bf8e0c721c018d"
+declaration_hash = "sha256:c2199bdde3de3f81c606580c2d78aaff5759bca5994bfb72bb0f1b839a186f5b"
 generated_by = "grim 0.17.2"
-generated_at = "2026-12-11T19:54:08Z"
+generated_at = "2026-12-14T19:17:10Z"
+
+[[skill]]
+name = "assess"
+path = "./agentic/skills/assess"
+hash = "sha256:ff634aaf0e3352d927c84ff4a8f9358c4780f7d2ed5c3f584599712fe8718af1"
 
 [[skill]]
 name = "bazel-adopt"
@@ -22,6 +25,11 @@ bundle_tag = "latest"
 [[skill]]
 name = "bazel-quality-reference"
 pinned = "ghcr.io/ocx-sh/lore/bazel-quality-reference:0@sha256:a81a26ebf40382b4055f2a6f345f1f670303eab95e17d83e8960da52e68949ec"
+
+[[skill]]
+name = "builder"
+path = "./agentic/skills/builder"
+hash = "sha256:40c7183d703353ebf3decf8f7202feced84cf56d8e6800a1d9d268adce42ac79"
 
 [[skill]]
 name = "cli-arguments"
@@ -62,6 +70,11 @@ name = "cli-json-reference"
 id = "./cli-json-reference:0"
 
 [[skill]]
+name = "code-check"
+path = "./agentic/skills/code-check"
+hash = "sha256:9d7a9b30e7de47944766c66d2bbfa251b5113aedcb435905e2267e2f7d4232cf"
+
+[[skill]]
 name = "code-docs-cleanup"
 pinned = "ghcr.io/ocx-sh/lore/code-docs-cleanup:latest@sha256:3951e99376a27f2a4e542f59164e44211f5ad8f299bf62432e254f1f114ad6ba"
 
@@ -90,6 +103,21 @@ name = "code-docs-reference"
 pinned = "ghcr.io/ocx-sh/lore/code-docs-reference:0@sha256:2e8564f0cd61424e2921040f61f40e578fae61cdfac37736d7edcabc436b857a"
 
 [[skill]]
+name = "commit"
+path = "./agentic/skills/commit"
+hash = "sha256:193dfb5fff868f40929916ab8687f9a2f7462a44c39e266751c081a0bdb7c99d"
+
+[[skill]]
+name = "deps"
+path = "./agentic/skills/deps"
+hash = "sha256:73ec39a5dcf632fb9cea16400765b0be49a04e92f485005fc564190d76132f86"
+
+[[skill]]
+name = "docs"
+path = "./agentic/skills/docs"
+hash = "sha256:fa0b7950de7f69bb053be09ab976fa6f6166656ea052ce41025a883e87498712"
+
+[[skill]]
 name = "docs-instrument"
 pinned = "ghcr.io/ocx-sh/lore/docs-instrument:latest@sha256:9ef3f683001dd05f0297b2515bab4231826a1518d62a00f18c47c20a276badcc"
 bundle = "ghcr.io/ocx-sh/lore/docs-essentials"
@@ -110,6 +138,11 @@ name = "docs-review"
 pinned = "ghcr.io/ocx-sh/lore/docs-review:latest@sha256:ab38a96db2d2106b657fd0cc91ff3f0ee68fe6e7f737744e92b1e7655a296700"
 bundle = "ghcr.io/ocx-sh/lore/docs-essentials"
 bundle_tag = "latest"
+
+[[skill]]
+name = "fix"
+path = "./agentic/skills/fix"
+hash = "sha256:5478a7739f824ca1736d653811500884da4562a608670ff8a0f658ddf6716080"
 
 [[skill]]
 name = "hex-architect"
@@ -172,6 +205,11 @@ bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
 
 [[skill]]
+name = "init-bazel-config"
+path = "./agentic/skills/init-bazel-config"
+hash = "sha256:92e6158609711b544652db9af0f8131b31dc93e92fa167df65eade8b2c29d199"
+
+[[skill]]
 name = "installer-script"
 pinned = "ghcr.io/ocx-sh/lore/installer-script:latest@sha256:9a1ec43a79eb11ad4c2f59e716444e63d385db126bb2729c04ec9b1054fe2195"
 bundle = "ghcr.io/ocx-sh/lore/shell-essentials"
@@ -195,10 +233,30 @@ name = "cli-json-reference"
 id = "./cli-json-reference:0"
 
 [[skill]]
+name = "meta-maintain-config"
+path = "./agentic/skills/meta-maintain-config"
+hash = "sha256:250d7196d8c38bbcb3e31aa820c8a89758a2052ebe4e2e628de8c8c1b943069e"
+
+[[skill]]
+name = "meta-validate-context"
+path = "./agentic/skills/meta-validate-context"
+hash = "sha256:e7f0154d9db87ae02d97569b40d7d504542e7d335a2f4d4491e00a2c6f688c06"
+
+[[skill]]
+name = "next"
+path = "./agentic/skills/next"
+hash = "sha256:8b6ef148e36fc7a914c01af105b4036025a183d9a27b7e2d6928e5822dd3c90d"
+
+[[skill]]
 name = "nox-review"
 pinned = "ghcr.io/michael-herwig/arcana/nox-review:latest@sha256:a74d455996a2b0f1f8fa3e753ff8000fdeab0138ac55db91ab8a6e7751026668"
 bundle = "ghcr.io/michael-herwig/arcana/nox"
 bundle_tag = "latest"
+
+[[skill]]
+name = "ocx-sync-roadmap"
+path = "./agentic/skills/ocx-sync-roadmap"
+hash = "sha256:f983700b14ba051cc0b67ddc0adf5ab0e952bdf7c7e1ed38dc7fecf29dbd6eb1"
 
 [[skill]]
 name = "powershell-quality-reference"
@@ -213,12 +271,32 @@ name = "python-quality-reference"
 pinned = "ghcr.io/ocx-sh/lore/python-quality-reference:0@sha256:2aa907f9fa4f424f9e99f6dd321ca32476453e2d3a34ec08cdad7ac17a9be823"
 
 [[skill]]
+name = "qa-engineer"
+path = "./agentic/skills/qa-engineer"
+hash = "sha256:dca711df469b32a5642dd4bd67eef23a7b0bfa165cdd36973b2d55dcd59aee88"
+
+[[skill]]
+name = "rca"
+path = "./agentic/skills/rca"
+hash = "sha256:2f729c6d8a7256cce5e4a90907db6dcebf8a85d4de5eda223d8b8cd5000eaaa0"
+
+[[skill]]
+name = "review-surface"
+path = "./agentic/skills/review-surface"
+hash = "sha256:c04fb6b2b4381227797843a696f4fcfd7b9751b1ab1f73adb51f9a1953be5350"
+
+[[skill]]
 name = "rust-cargo-reference"
 pinned = "ghcr.io/ocx-sh/lore/rust-cargo-reference:0@sha256:bfb998874d2c8b10cd6d7e79854ec033b5b9604d757b7ca55058f008e2d5384d"
 
 [[skill]]
 name = "rust-quality-reference"
 pinned = "ghcr.io/ocx-sh/lore/rust-quality-reference:0@sha256:6246fab3da9b88ea1fa8a8c3cb7806f22a7de955e56c4d2231f5702202b9652b"
+
+[[skill]]
+name = "security-auditor"
+path = "./agentic/skills/security-auditor"
+hash = "sha256:1ccb756f44920c4db282c06197f9996c0dc3aaa35eeae82a32b90c6873485d6b"
 
 [[skill]]
 name = "shell-diagnose"
@@ -241,6 +319,11 @@ bundle_tag = "latest"
 [[skill]]
 name = "shell-quality-reference"
 pinned = "ghcr.io/ocx-sh/lore/shell-quality-reference:0@sha256:74a9fa32d403772a98785836ba22ab4e53eceb27f55745fa1b738ed06eac82c1"
+
+[[skill]]
+name = "sweep-issues"
+path = "./agentic/skills/sweep-issues"
+hash = "sha256:0c0559c9d5ad693c6c9f96132978177c96c34c39ef78e1ea94475f11b6f7affa"
 
 [[skill]]
 name = "telemetry-analyze"
@@ -368,6 +451,11 @@ name = "ux-quality-reference"
 id = "./ux-quality-reference:0"
 
 [[rule]]
+name = "arch-principles"
+path = "./agentic/rules/arch-principles.md"
+hash = "sha256:6219ef4811961d799270ae88150b217b19b39493ab53be4c8c5e616018255f69"
+
+[[rule]]
 name = "bazel-quality"
 pinned = "ghcr.io/ocx-sh/lore/bazel-quality:latest@sha256:b4867790b38ef2e9a4ac61f1b281788f3f93755a4854e799077c750c35f91f1b"
 bundle = "ghcr.io/ocx-sh/lore/bazel-essentials"
@@ -419,10 +507,20 @@ name = "docs-quality-reference"
 id = "./docs-quality-reference:0"
 
 [[rule]]
+name = "docs-style"
+path = "./agentic/rules/docs-style.md"
+hash = "sha256:b5096082d632148c1a44cc8db897167709c14ce4acaf7a989a389fbb464952de"
+
+[[rule]]
 name = "hex-state"
 pinned = "ghcr.io/michael-herwig/arcana/hex-state:latest@sha256:c06128ffd9ea8af07de24f950d351b9fb04358748cc0c3be522be03d8489a52f"
 bundle = "ghcr.io/michael-herwig/arcana/hex"
 bundle_tag = "latest"
+
+[[rule]]
+name = "meta-ai-config"
+path = "./agentic/rules/meta-ai-config.md"
+hash = "sha256:dc70b86200d5f247109d627fbd11071c769fd716cb80a83fff97314b43f3a256"
 
 [[rule]]
 name = "powershell-quality"
@@ -434,6 +532,16 @@ bundle_tag = "latest"
 kind = "skill"
 name = "powershell-quality-reference"
 id = "./powershell-quality-reference:0"
+
+[[rule]]
+name = "product-context"
+path = "./agentic/rules/product-context.md"
+hash = "sha256:e2cbd33eca98667ca793f7089b859ba5386b71c0dbbe41fe16ab21c2275d4b44"
+
+[[rule]]
+name = "product-tech-strategy"
+path = "./agentic/rules/product-tech-strategy.md"
+hash = "sha256:89195755d580c07de8338b3020bab5b601455de4a8b7ee7d59a78bab9b315055"
 
 [[rule]]
 name = "python-packaging"
@@ -456,6 +564,56 @@ bundle_tag = "latest"
 kind = "skill"
 name = "python-quality-reference"
 id = "./python-quality-reference:0"
+
+[[rule]]
+name = "quality-bash"
+path = "./agentic/rules/quality-bash.md"
+hash = "sha256:30f2d11be9531375e0f220e332098315fd9b012a231101d707a665d13ef4a3f8"
+
+[[rule]]
+name = "quality-cli-help"
+path = "./agentic/rules/quality-cli-help.md"
+hash = "sha256:5172ca67f5ec75900c819bb48bde240954b464dfc678098304296404e893004b"
+
+[[rule]]
+name = "quality-core"
+path = "./agentic/rules/quality-core.md"
+hash = "sha256:c18faceb0fb9724929565387b9b6e4c2cd7cc7e8c6e884eca569d8d24dfc5b26"
+
+[[rule]]
+name = "quality-python"
+path = "./agentic/rules/quality-python.md"
+hash = "sha256:ac7ec70caaab0a8fd3699b2b12899cf8ede1b077d926d20329f7d05a3da08e84"
+
+[[rule]]
+name = "quality-rust"
+path = "./agentic/rules/quality-rust.md"
+hash = "sha256:9897c4e6e2f77d7ae9cea22e312b4445009e8d4414d7b61a9ba2bf901a9d7771"
+
+[[rule]]
+name = "quality-rust-errors"
+path = "./agentic/rules/quality-rust-errors.md"
+hash = "sha256:cbfe8f11950283514c0687b85d1bb96f0f907e4734acb45e26f691e2dc10269f"
+
+[[rule]]
+name = "quality-rust-exit-codes"
+path = "./agentic/rules/quality-rust-exit-codes.md"
+hash = "sha256:9347d2aeb7c378b98e5ab367359d785bef205c766a0f3218f1feceb531ef15d4"
+
+[[rule]]
+name = "quality-security"
+path = "./agentic/rules/quality-security.md"
+hash = "sha256:211db1ba8bffa30aba9970b175da3892f180215810848d6c58bdbd140c7aa673"
+
+[[rule]]
+name = "quality-typescript"
+path = "./agentic/rules/quality-typescript.md"
+hash = "sha256:fe7a8d026ce8529700282958b6f4b17a5f6f12fc3704375324f313dae1f98224"
+
+[[rule]]
+name = "quality-vite"
+path = "./agentic/rules/quality-vite.md"
+hash = "sha256:43f75f7ff00d1a0d50e667078c9e857e22d10c0e06239cb14de507da747c39e3"
 
 [[rule]]
 name = "rust-cargo"
@@ -489,6 +647,86 @@ bundle_tag = "latest"
 kind = "skill"
 name = "shell-quality-reference"
 id = "./shell-quality-reference:0"
+
+[[rule]]
+name = "subsystem-ci"
+path = "./agentic/rules/subsystem-ci.md"
+hash = "sha256:928cc927b9706db8c6e64d566f7dbfdbd1e7870922b6090b612dd36b82f51a41"
+
+[[rule]]
+name = "subsystem-cli"
+path = "./agentic/rules/subsystem-cli.md"
+hash = "sha256:956a2d0f5cfc074219ecaad952dc1354f0ef80be48f48619d8ff2e8f544bf122"
+
+[[rule]]
+name = "subsystem-cli-api"
+path = "./agentic/rules/subsystem-cli-api.md"
+hash = "sha256:748be686a4d7ca4396d11231980694233e9617a692febb44557eabc8e7e9c72a"
+
+[[rule]]
+name = "subsystem-cli-commands"
+path = "./agentic/rules/subsystem-cli-commands.md"
+hash = "sha256:e47ebadc7c96d5ed0c8404ede3a1c7e786cbc3bceae82cd4eb7542c91b2aa292"
+
+[[rule]]
+name = "subsystem-deps"
+path = "./agentic/rules/subsystem-deps.md"
+hash = "sha256:299262c07cde6e4df30e0b056c137607bc2dfa55dc28d156ab628b4d4bbe8ab9"
+
+[[rule]]
+name = "subsystem-file-structure"
+path = "./agentic/rules/subsystem-file-structure.md"
+hash = "sha256:d68d664c08b2cad65fb35f42471723e39f32111ce4352f0e97d7897ccca75582"
+
+[[rule]]
+name = "subsystem-interface-contract"
+path = "./agentic/rules/subsystem-interface-contract.md"
+hash = "sha256:99024023d35a8041dc476a7aada3a0e0f49ce7fbaccdd6f0ab81514864e7bca8"
+
+[[rule]]
+name = "subsystem-launcher"
+path = "./agentic/rules/subsystem-launcher.md"
+hash = "sha256:831fe61f76a95d3b0d3a3dcabebaa9f06c8ad04ddb3788aec1aba1eea1297495"
+
+[[rule]]
+name = "subsystem-metadata-schema"
+path = "./agentic/rules/subsystem-metadata-schema.md"
+hash = "sha256:838c0fa39cbba70d0655d848655dc3fcee735215e442e7aa1ee6141cac2a8149"
+
+[[rule]]
+name = "subsystem-oci"
+path = "./agentic/rules/subsystem-oci.md"
+hash = "sha256:9f8ed018ccd0fbe3711df5bf368305e3111ea6dff58b33f82a1fc61888ef5b1d"
+
+[[rule]]
+name = "subsystem-package"
+path = "./agentic/rules/subsystem-package.md"
+hash = "sha256:31b5b61955a86f3267d80e9eec75cf406f49dce76a22f55ac6139b0ba6ab1f42"
+
+[[rule]]
+name = "subsystem-package-manager"
+path = "./agentic/rules/subsystem-package-manager.md"
+hash = "sha256:1cb8a3108234300ca200be29367880c046a5d5cbd2d5fcb21c04ebe58f837f93"
+
+[[rule]]
+name = "subsystem-script"
+path = "./agentic/rules/subsystem-script.md"
+hash = "sha256:205ec7666e37e458369c97347dcc3037e34506b75932fbfad282f3492013d3ed"
+
+[[rule]]
+name = "subsystem-taskfiles"
+path = "./agentic/rules/subsystem-taskfiles.md"
+hash = "sha256:104094f774683837a9c4f8414ed9b4423b420c58bfa71ce7a4d1f6a086e77c69"
+
+[[rule]]
+name = "subsystem-tests"
+path = "./agentic/rules/subsystem-tests.md"
+hash = "sha256:4424b4b6178840a293883dee1f4502e9403b1423f88e08099a8bd6b543456e86"
+
+[[rule]]
+name = "subsystem-website"
+path = "./agentic/rules/subsystem-website.md"
+hash = "sha256:9e38cfb74db4ea3e4aef2b1a0c6f5908ce89e8c11ad7f0dc280cc442512301b4"
 
 [[rule]]
 name = "telemetry-dashboards"
@@ -544,6 +782,91 @@ bundle_tag = "latest"
 kind = "skill"
 name = "ux-quality-reference"
 id = "./ux-quality-reference:0"
+
+[[rule]]
+name = "workflow-bugfix"
+path = "./agentic/rules/workflow-bugfix.md"
+hash = "sha256:c376d544bce29de5ee450e29decbcba94f7bf6300f79fe5641cca26013f9b53a"
+
+[[rule]]
+name = "workflow-feature"
+path = "./agentic/rules/workflow-feature.md"
+hash = "sha256:487687dc25ee6d7548df41b4695148a69f4d5659b257128c5be90c8f10df88b9"
+
+[[rule]]
+name = "workflow-git"
+path = "./agentic/rules/workflow-git.md"
+hash = "sha256:03805bcf207b4e25574b45be39aaea7b8e8281113aaee133cbb56ba10e06aef3"
+
+[[rule]]
+name = "workflow-github"
+path = "./agentic/rules/workflow-github.md"
+hash = "sha256:acb7a86980d325f704e49a85f1e39927e524bdbdc4a2852cf7be6c444a1183a1"
+
+[[rule]]
+name = "workflow-intent"
+path = "./agentic/rules/workflow-intent.md"
+hash = "sha256:96d2cb44e232cc7379f1f5c1397a0b9d1e803a50fd725885abe6c9927c0b85af"
+
+[[rule]]
+name = "workflow-refactor"
+path = "./agentic/rules/workflow-refactor.md"
+hash = "sha256:d972e54244de1a882e2edc7e6d3e854d3e01e4afa6b55c12e035eb7e433844cb"
+
+[[rule]]
+name = "workflow-release"
+path = "./agentic/rules/workflow-release.md"
+hash = "sha256:23ffeff5b96f55c642f8d57e798d0d5c2066e3d75e3fd989a0dba5bb34bfa479"
+
+[[rule]]
+name = "workflow-workers"
+path = "./agentic/rules/workflow-workers.md"
+hash = "sha256:16c5d1291e32545dd596ec6b04183cb74c141b16214de10dea093e079663bb70"
+
+[[agent]]
+name = "worker-architect"
+path = "./agentic/agents/worker-architect.md"
+hash = "sha256:f5918554324eadf9a6a0a8591268b426a847c52a18467c607102219b7957384c"
+
+[[agent]]
+name = "worker-architecture-explorer"
+path = "./agentic/agents/worker-architecture-explorer.md"
+hash = "sha256:214e93925c47026eb16b78cd7a24e74ef8395004b831a2c7d129840d49000dd5"
+
+[[agent]]
+name = "worker-builder"
+path = "./agentic/agents/worker-builder.md"
+hash = "sha256:053616d2a6e54a0a91fec1a1b0b40e1417b1d4a279ceb6f9eab25bafa228c342"
+
+[[agent]]
+name = "worker-doc-reviewer"
+path = "./agentic/agents/worker-doc-reviewer.md"
+hash = "sha256:672504781244fc33dd36db3830039db60cd8bd1469bcd12b863466dd09df40aa"
+
+[[agent]]
+name = "worker-doc-writer"
+path = "./agentic/agents/worker-doc-writer.md"
+hash = "sha256:504bf43720c9eddd3075b8cebcda097c3fd9dd4ae5a9d2b32258ad92ad02d76e"
+
+[[agent]]
+name = "worker-explorer"
+path = "./agentic/agents/worker-explorer.md"
+hash = "sha256:a1aa5d583c5b041a7c411f1816b7c3d87ec6c5411fc1a2307e4c0471f6174090"
+
+[[agent]]
+name = "worker-researcher"
+path = "./agentic/agents/worker-researcher.md"
+hash = "sha256:e091f51a119373b5b1e3e373dc25f08ceb4295401c0eca96c5a860796fb7ef3f"
+
+[[agent]]
+name = "worker-reviewer"
+path = "./agentic/agents/worker-reviewer.md"
+hash = "sha256:f3553d8aa497c31ec9f17e85abcd7b784be3d7ae72842072489cb6d857639590"
+
+[[agent]]
+name = "worker-tester"
+path = "./agentic/agents/worker-tester.md"
+hash = "sha256:d1932585d9e5a95f2277fcf62105d288a67eb36d94ef9209ca05ed9d23c11344"
 
 [[bundle]]
 name = "bazel-essentials"

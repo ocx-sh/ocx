@@ -4,6 +4,8 @@ Entry point for `.claude/rules/`. Path-scoped rules fire only on file edit match
 
 ## How to update this catalog
 
+Repo-owned rules, skills and agents are authored under `agentic/` and rendered by grim into every client (`.claude/`, `.opencode/`, `.codex/`, `.agents/skills/`): edit the source, run `task agentic:check`, commit source, `grimoire.lock` and renders together. A new one is declared with `grim add ./agentic/<kind>/<name>`. Links here keep pointing at the `.claude/` render.
+
 Any `.claude/rules/` change reflects here in same commit:
 
 - New rule → add row in relevant tables

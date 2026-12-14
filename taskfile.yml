@@ -64,6 +64,34 @@ includes:
     flatten: true
 
 tasks:
+  agentic:check:
+    desc: Fail when agentic/ sources, grimoire.lock and the rendered client files disagree
+    cmds:
+      # `grim install --locked` stays green on an edited path source; `grim lock` re-pins it, so the lock diff is the detector.
+      - ocx exec -g lint -- grim lock
+      - ocx exec -g lint -- grim install
+      - cmd: |
+          out=$(git status --porcelain -- grimoire.lock agentic .claude/skills .claude/rules .claude/agents \
+            .opencode .codex .agents/skills opencode.json | grep -v '^. ' || true)  # worktree vs index; staged is fine
+          if [ -n "$out" ]; then
+            printf '%s\n' "$out" >&2
+            echo "agentic:check: sources, lock and rendered files differ - run task agentic:check and commit the result" >&2
+            exit 1
+          fi
+      # Every client entry must come from the lock: a hand-written file under .claude/ reaches Claude only.
+      - cmd: |
+          python3 - <<'PY'
+          import pathlib, sys, tomllib
+          lock = tomllib.loads(pathlib.Path("grimoire.lock").read_text(encoding="utf-8"))
+          bad = []
+          for kind, pattern in (("skill", "skills/*/"), ("rule", "rules/*.md"), ("agent", "agents/*.md")):
+              names = {e["name"] for e in lock.get(kind, [])}
+              assert names, f"grimoire.lock lists no {kind}"
+              bad += [str(p) for p in pathlib.Path(".claude").glob(pattern) if p.stem not in names]
+          if bad:
+              sys.exit("agentic:check: not installed by grim (move the source to agentic/ and grim add it): " + ", ".join(sorted(bad)))
+          PY
+
   ocx:dirty-update:
     desc: Temporary dirty update to solve chicken-and-egg for ocx automation within this repository.
     cmds:

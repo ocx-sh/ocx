@@ -80,9 +80,12 @@ GRIMOIRE_LOCK = ROOT / "grimoire.lock"
 
 
 def _vendored(kind: str) -> frozenset[str]:
-    """Names of `[[skill]]` / `[[rule]]` entries in `grimoire.lock`."""
+    """Names of registry `[[skill]]` / `[[rule]]` entries in `grimoire.lock`.
+
+    A `path` entry is this repo's own source under `agentic/`: project-authored, not vendored.
+    """
     lock = tomllib.loads(GRIMOIRE_LOCK.read_text(encoding="utf-8"))
-    return frozenset(entry["name"] for entry in lock.get(kind, []))
+    return frozenset(entry["name"] for entry in lock.get(kind, []) if "path" not in entry)
 
 
 VENDORED_SKILLS = _vendored("skill")
@@ -2403,6 +2406,11 @@ class TestRetiredVerifyStamp:
             # Name the spelling to say it reads as *not verified*.
             ".claude/rules/workflow-git.md",
             ".claude/skills/commit/SKILL.md",
+            # The same two files: their `agentic/` sources and grim's other client renders.
+            "agentic/rules/workflow-git.md",
+            "agentic/skills/commit/SKILL.md",
+            ".opencode/rules/workflow-git.md",
+            ".agents/skills/commit/SKILL.md",
             # The H8 / DX-15 finding text and its execution log.
             ".claude/artifacts/plan_crate_split_workspace.md",
             # Pre-JSON archaeology: quotes what workflow-git.md said at v0.6.2.

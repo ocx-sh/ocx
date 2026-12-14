@@ -91,6 +91,22 @@ def is_protected(rel_path: str) -> bool:
     return any(pattern in rel_path for pattern in _PROTECTED_PATTERNS)
 
 
+# Directories `grim install` renders from `grimoire.lock`; `task agentic:check` reds on a hand edit.
+_GRIM_RENDERED_PREFIXES = (
+    ".claude/skills/",
+    ".claude/rules/",
+    ".claude/agents/",
+    ".opencode/",
+    ".codex/",
+    ".agents/skills/",
+)
+
+
+def is_grim_rendered(rel_path: str) -> bool:
+    """Return True if rel_path is a client file grim writes."""
+    return rel_path.startswith(_GRIM_RENDERED_PREFIXES)
+
+
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
@@ -133,6 +149,15 @@ def main() -> None:
             hook_utils.deny(
                 f"Cannot modify protected file: {rel_path}. "
                 "Use appropriate commands or escalate."
+            )
+        )
+        sys.exit(0)
+
+    if is_grim_rendered(rel_path):
+        hook_utils.output_json(
+            hook_utils.deny(
+                f"{rel_path} is rendered by grim. Edit the source under agentic/ "
+                "(repo-owned) or change grimoire.toml (vendored), then run `task agentic:check`."
             )
         )
         sys.exit(0)
