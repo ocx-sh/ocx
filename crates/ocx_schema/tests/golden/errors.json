@@ -45,6 +45,10 @@
           "description": "Full user-facing message.",
           "type": "string"
         },
+        "retryable": {
+          "description": "Whether the same command may succeed if run again unchanged.",
+          "type": "boolean"
+        },
         "context": {
           "description": "The packages the failure is about; always emitted, possibly empty.",
           "$ref": "#/$defs/ErrorContext"
@@ -53,6 +57,7 @@
       "required": [
         "kind",
         "message",
+        "retryable",
         "context"
       ]
     },
@@ -164,7 +169,7 @@
         {
           "value": 88,
           "name": "PendingWork",
-          "description": "A --check found work pending; run the command without --check to apply it",
+          "description": "A --check found work pending; run the command without --check to apply it. A --check that could not run fails with the code of its cause instead",
           "category": "internal"
         }
       ]
@@ -2522,6 +2527,26 @@
           "exit_code": 64
         },
         {
+          "value": "self_release_unparseable",
+          "description": "The newest release tag of OCX is not a version",
+          "exit_code": 65
+        },
+        {
+          "value": "self_update_no_release",
+          "description": "The registry lists no release version of OCX",
+          "exit_code": 79
+        },
+        {
+          "value": "self_version_unparseable",
+          "description": "The installed OCX reported a version that is not a version",
+          "exit_code": 65
+        },
+        {
+          "value": "self_version_unreadable",
+          "description": "The installed OCX could not report its own version",
+          "exit_code": 65
+        },
+        {
           "value": "separator_edged_list_value",
           "description": "A package list value starts or ends with its separator",
           "exit_code": 65
@@ -2689,7 +2714,7 @@
         {
           "value": "symlink_requires_tag",
           "description": "Symlink resolution needs a tag, not a digest",
-          "exit_code": 65
+          "exit_code": 64
         },
         {
           "value": "symlink_walk_io",
@@ -3149,5 +3174,5 @@
       ]
     }
   },
-  "$id": "https://ocx.sh/schemas/errors/v1.json"
+  "$id": "https://ocx.sh/schemas/errors/v2.json"
 }

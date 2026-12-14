@@ -32,7 +32,7 @@ pub struct ConfigLayerOut {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     /// Signers that verified the document; absent when it is unverified.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "signer_identities", skip_serializing_if = "Vec::is_empty")]
     pub verified_by: Vec<String>,
     /// The document or rule that pins this layer's version.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -89,6 +89,7 @@ pub struct ShadowedOut {
     /// TOML inline rendering of the shadowed value.
     pub value: String,
     /// The layer reference or tier name that set the shadowed value.
+    #[serde(rename = "set_by")]
     pub from: String,
 }
 
@@ -101,8 +102,10 @@ pub struct KeyOut {
     /// its quotes (`"notify"`), a boolean or number does not. A `facts[].value` is the raw text.
     pub value: String,
     /// A config-layer reference or a tier name.
+    #[serde(rename = "set_by")]
     pub from: String,
     /// Values from lower-ranked layers this key overrode.
+    #[serde(rename = "shadowed_values")]
     pub shadowed: Vec<ShadowedOut>,
 }
 
@@ -114,8 +117,10 @@ pub struct FactOut {
     /// The fact value.
     pub value: String,
     /// The layer reference that decided the fact.
+    #[serde(rename = "set_by")]
     pub from: String,
     /// Lower-ranked sources that also set the fact.
+    #[serde(rename = "shadowed_values")]
     pub shadowed: Vec<ShadowedOut>,
 }
 
@@ -123,8 +128,10 @@ pub struct FactOut {
 #[derive(Serialize, schemars::JsonSchema, Debug, Clone, PartialEq, Eq)]
 pub struct PatchSourceOut {
     /// The rule source reference.
+    #[serde(rename = "source")]
     pub reference: String,
     /// The layer reference that names the source.
+    #[serde(rename = "set_by")]
     pub from: String,
 }
 
@@ -132,15 +139,17 @@ pub struct PatchSourceOut {
 #[derive(Serialize, schemars::JsonSchema, Debug, Clone, PartialEq, Eq)]
 pub struct DroppedPolicyOut {
     /// The overridden config key, e.g. `registries.<name>.signatures`.
+    #[serde(rename = "key")]
     pub scope: String,
     /// The layer reference that set the key.
+    #[serde(rename = "set_by")]
     pub from: String,
 }
 
 /// `ocx config why [KEY]`: where the configuration comes from and which layer decided each key.
 ///
 /// Plain format: the layers, then one `Key | Value | From` row per key. JSON format carries every
-/// list, `[]` when empty; `seed`, `root`, `moved` and `fallback` are omitted when unset.
+/// list, `[]` when empty; `seed`, `root` and `message` are omitted when unset.
 #[derive(Serialize, schemars::JsonSchema, Debug, Clone, PartialEq, Eq)]
 pub struct ConfigWhyReport {
     /// Which managed tier shape supplies the configuration.
@@ -151,15 +160,15 @@ pub struct ConfigWhyReport {
     /// The chain's root document reference.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
-    /// Whether the host moved to a successor.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub moved: Option<bool>,
+    /// Whether the host moved to a successor; `false` when no chain applies.
+    pub moved: bool,
     /// Why the configuration fell back to an earlier tier.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "message", skip_serializing_if = "Option::is_none")]
     pub fallback: Option<String>,
     /// The resolved chain, root first.
     pub config_layers: Vec<ConfigLayerOut>,
     /// Repositories reached by several paths that resolved to one digest.
+    #[serde(rename = "deduplicated_repositories")]
     pub deduplicated: Vec<DeduplicatedOut>,
     /// Version pins that replaced another document's digest.
     pub pins: Vec<PinOut>,
@@ -228,7 +237,7 @@ impl ConfigWhyReport {
             source_kind: context.source_kind,
             seed: context.seed,
             root: context.chain.map(|state| state.root.clone()),
-            moved: context.chain.map(|state| state.moved),
+            moved: context.chain.is_some_and(|state| state.moved),
             fallback: context.fallback,
             config_layers: explanation.layers.iter().map(layers).collect(),
             deduplicated,
@@ -392,7 +401,7 @@ mod tests {
             source_kind: ConfigSourceKind::None,
             seed: None,
             root: None,
-            moved: None,
+            moved: false,
             fallback: None,
             config_layers: Vec::new(),
             deduplicated: Vec::new(),
@@ -404,11 +413,88 @@ mod tests {
         };
         let value = serde_json::to_value(&report).unwrap();
         assert_eq!(value["source_kind"], "none");
-        for key in ["seed", "root", "moved", "fallback"] {
+        assert_eq!(value["moved"], false);
+        for key in ["seed", "root", "message"] {
             assert!(value.get(key).is_none(), "{key} must be omitted");
         }
         assert_eq!(value["config_layers"], serde_json::json!([]));
         assert_eq!(value["dropped_policies"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn why_report_uses_the_frozen_keys() {
+        let shadowed = || {
+            vec![ShadowedOut {
+                value: "1".into(),
+                from: "corp/cfg:1".into(),
+            }]
+        };
+        let report = ConfigWhyReport {
+            source_kind: ConfigSourceKind::Unusable,
+            seed: None,
+            root: None,
+            moved: false,
+            fallback: Some("a document is missing".into()),
+            config_layers: vec![ConfigLayerOut {
+                reference: "corp/cfg:1".into(),
+                manifest_digest: ocx_oci::Digest::Sha256("a".repeat(64)),
+                version: None,
+                verified_by: vec!["ci@corp".into()],
+                pinned_by: None,
+                first_path: Vec::new(),
+                unverified_keys: Vec::new(),
+            }],
+            deduplicated: vec![DeduplicatedOut {
+                repository: "corp/cfg".into(),
+                digest: ocx_oci::Digest::Sha256("a".repeat(64)),
+                paths: Vec::new(),
+            }],
+            pins: Vec::new(),
+            keys: vec![KeyOut {
+                key: "k".into(),
+                value: "1".into(),
+                from: "corp/cfg:1".into(),
+                shadowed: shadowed(),
+            }],
+            facts: vec![FactOut {
+                name: "f".into(),
+                value: "1".into(),
+                from: "corp/cfg:1".into(),
+                shadowed: shadowed(),
+            }],
+            patch_sources: vec![PatchSourceOut {
+                reference: "corp/rules:1".into(),
+                from: "corp/cfg:1".into(),
+            }],
+            dropped_policies: vec![DroppedPolicyOut {
+                scope: "registries.x.signatures".into(),
+                from: "corp/cfg:1".into(),
+            }],
+        };
+        let value = serde_json::to_value(&report).unwrap();
+        assert_eq!(value["message"], "a document is missing");
+        assert!(value["deduplicated_repositories"].is_array());
+        assert_eq!(value["config_layers"][0]["signer_identities"][0], "ci@corp");
+        assert_eq!(value["keys"][0]["set_by"], "corp/cfg:1");
+        assert_eq!(value["keys"][0]["shadowed_values"][0]["set_by"], "corp/cfg:1");
+        assert_eq!(value["facts"][0]["set_by"], "corp/cfg:1");
+        assert_eq!(value["facts"][0]["shadowed_values"][0]["value"], "1");
+        assert_eq!(value["patch_sources"][0]["source"], "corp/rules:1");
+        assert_eq!(value["patch_sources"][0]["set_by"], "corp/cfg:1");
+        assert_eq!(value["dropped_policies"][0]["key"], "registries.x.signatures");
+        assert_eq!(value["dropped_policies"][0]["set_by"], "corp/cfg:1");
+        let text = value.to_string();
+        for old in [
+            "\"from\"",
+            "\"shadowed\"",
+            "\"deduplicated\"",
+            "\"verified_by\"",
+            "\"fallback\"",
+            "\"scope\"",
+            "\"reference\":\"corp/rules",
+        ] {
+            assert!(!text.contains(old), "{old} must be gone: {text}");
+        }
     }
 
     #[test]
@@ -438,8 +524,9 @@ mod tests {
         );
         let value = serde_json::to_value(&report).unwrap();
         assert_eq!(value["keys"][0]["value"], "\"corp.example\"");
-        assert_eq!(value["keys"][0]["shadowed"][0]["value"], "\"ocx.sh\"");
-        assert!(value.get("root").is_none() && value.get("moved").is_none());
+        assert_eq!(value["keys"][0]["shadowed_values"][0]["value"], "\"ocx.sh\"");
+        assert!(value.get("root").is_none());
+        assert_eq!(value["moved"], false);
         assert_eq!(value["pins"], serde_json::json!([]));
     }
 
@@ -461,8 +548,11 @@ mod tests {
             packages: Vec::new(),
         };
         let value = serde_json::to_value(&rule).unwrap();
-        assert_eq!(value["outcome"], "cannot_evaluate");
-        assert_eq!(value["deciding"], serde_json::json!({"list": "unless", "index": 1}));
-        assert!(value.get("mark").is_none());
+        assert_eq!(value["status"], "cannot_evaluate");
+        assert_eq!(
+            value["deciding_condition"],
+            serde_json::json!({"list": "unless", "position": 1})
+        );
+        assert!(value.get("detail").is_none());
     }
 }

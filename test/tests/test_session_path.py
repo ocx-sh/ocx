@@ -332,7 +332,7 @@ def test_setup_registers_both_directories_in_the_environment_d_store(ocx: OcxRun
     result = _setup(ocx, tmp_path / "home")
 
     entries = _session_path_entries(result)
-    assert entries[0]["outcome"] == "written", entries
+    assert entries[0]["status"] == "written", entries
     store = Path(entries[0]["location"])
     assert store.name == "ocx.conf", store
     assert store.parent.name == "environment.d", store
@@ -350,7 +350,7 @@ def test_a_second_setup_leaves_the_environment_d_store_unchanged(ocx: OcxRunner,
     first = store.stat().st_mtime_ns
 
     entries = _session_path_entries(_setup(ocx, home))
-    assert entries[0]["outcome"] == "unchanged", entries
+    assert entries[0]["status"] == "unchanged", entries
     assert store.stat().st_mtime_ns == first, "an unchanged store must not be rewritten"
 
 
@@ -361,7 +361,7 @@ def test_no_modify_path_suppresses_the_session_path_arm(ocx: OcxRunner, tmp_path
     result = _setup(ocx, tmp_path / "home", "--no-modify-path")
 
     entries = _session_path_entries(result)
-    assert entries[0]["outcome"] == "skipped_opt_out", entries
+    assert entries[0]["status"] == "skipped_opt_out", entries
     # The store is still *named*: the writers never ran, so C-043 has the
     # caller enumerate them, and a run summary that reported a blank location
     # would leave the user with nothing to check by hand.
@@ -392,7 +392,7 @@ def test_an_unwritable_store_warns_and_still_exits_zero(ocx: OcxRunner, tmp_path
     result = _setup(ocx, tmp_path / "home")
 
     entries = _session_path_entries(result)  # asserts exit 0 — the contract's own half
-    assert entries[0]["outcome"] == "failed", entries
+    assert entries[0]["status"] == "failed", entries
     assert "could not register the ocx directories on the session PATH" in result.stderr, result.stderr
     assert entries[0]["location"] in result.stderr, (
         f"the warning must name the store it could not write; stderr={result.stderr!r}"
@@ -419,7 +419,7 @@ def test_dry_run_previews_each_directory_and_stays_silent_once_current(
 
     preview = _setup(ocx, home, "--dry-run")
     entries = _session_path_entries(preview)
-    assert entries[0]["outcome"] == "written", entries
+    assert entries[0]["status"] == "written", entries
     store = Path(entries[0]["location"])
     assert not store.exists(), "a dry run must not write the store"
 
@@ -430,9 +430,9 @@ def test_dry_run_previews_each_directory_and_stays_silent_once_current(
         )
 
     # Now make the store current, and predict again.
-    assert _session_path_entries(_setup(ocx, home))[0]["outcome"] == "written"
+    assert _session_path_entries(_setup(ocx, home))[0]["status"] == "written"
     second = _setup(ocx, home, "--dry-run")
-    assert _session_path_entries(second)[0]["outcome"] == "unchanged", second.stdout
+    assert _session_path_entries(second)[0]["status"] == "unchanged", second.stdout
     assert "would register" not in second.stderr, (
         f"a store predicted `unchanged` must produce no preview line; stderr={second.stderr!r}"
     )

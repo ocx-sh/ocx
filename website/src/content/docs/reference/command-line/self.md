@@ -8,7 +8,7 @@ title: "ocx self"
 Manage the OCX installation itself (PATH activation, completions, self-update).
 
 ```text
-ocx self <COMMAND>
+ocx self [OPTIONS] <COMMAND>
 ```
 
 ## `ocx self activate` {#self-activate}
@@ -101,7 +101,7 @@ A digest is sha256, sha384 or sha512 in lowercase hex. Anything else exits 64.
 
 The literal `latest` is an ordinary tag that resolves only if the registry publishes it, so omit VERSION to install the latest release.
 
-A digest pin selects a platform-specific package, so pin CI matrices by tag. A pin that is already installed and current exits 0 as `already_present`; a tag older than the installed version warns on stderr and proceeds.
+A digest pin selects a platform-specific package, so pin CI matrices by tag. A pin that is already installed and current exits 0 as `unchanged`; a tag older than the installed version warns on stderr and proceeds.
 
 Under `--frozen`, a tag-only pin missing from the local index exits 81.
 
@@ -111,7 +111,7 @@ Under `--format json` the root `status` is `completed`, `no_op` or `skipped`. `s
 
 The report also carries `bootstrap`, `shims`, `profiles`, `session_path_stores`, `managed_config` and `extra_ca_certs`. `reload_hint` is true when a PATH surface changed, and `dirty_profiles` lists the profiles skipped for user edits when `status` is `skipped`.
 
-`bootstrap.status` is `already_present`, `pulled` or `would_pull`.
+`bootstrap.status` is `unchanged`, `pulled` or `would_pull`.
 
 A profile outcome is `completed`, `no_op`, `skipped_dirty` or `skipped_unwritable`. A profile that cannot be read or written is reported, warned about on stderr with the text to add by hand, and never fatal.
 
@@ -151,11 +151,11 @@ Downloading and activating are two separate steps. The newest release is pulled 
 
 If that inner setup cannot finish, for example because a shell profile carries edits it refuses to overwrite, the download stands but nothing is activated. Exit 75 reports this as pulled rather than installed, and running `ocx self setup` again finishes the job.
 
-The latest version is looked up live from the published index rather than your local index, so the freshest release is always found. `--offline` skips the check.
+The latest version is looked up live from the published index rather than your local index, so the freshest release is always found. `--offline` fails the command (exit 81).
 
 Both forms always bypass the auto-check throttle.
 
-Only plain `major.minor.patch` release tags count: rolling tags (`1`, `1.2`), build-tagged versions and pre-releases are filtered out. The command reports one of three outcomes.
+Only plain `major.minor.patch` release tags count: rolling tags (`1`, `1.2`), build-tagged versions and pre-releases are filtered out. The command reports one of three outcomes, or fails.
 
 Already up to date: nothing was pulled. Installed: `current` now names the new binary.
 
@@ -163,15 +163,13 @@ This holds even when the hand-off setup did not finish cleanly. A stderr advisor
 
 Pulled: the release was downloaded but never activated, so `current` still names the old binary. The hand-off pins the digest just pulled, heals shell profiles rather than introducing new ones, and writes no `config.toml` key; its output is inherited.
 
-With `--check` the lookup runs without installing. It exits 0 when it completes, including "already up to date" and "update available".
+With `--check` the lookup runs without installing. It exits 0 when already up to date and 88 when an update is available.
 
-It exits 75 when the check is skipped.
+A lookup or comparison that could not run fails with an error document and the code of its cause, for a check and an update alike: 81 when offline, the registry error's own code (69, 75 or 80) when the registry could not be read, 79 when the registry has no repository or no release version, and 65 when the installed version or the newest release tag is not a version.
 
-Under `--format json` the report's `status` is `up_to_date`, `update_available`, `installed`, `pulled` or `skipped`. `installed` carries `from` and `to`; `pulled` carries `to`; `update_available` carries `identifier`.
+Under `--format json` the report's `status` is `unchanged`, `update_available`, `installed` or `pulled`. `installed` carries `from` and `to`; `pulled` carries `to`; `update_available` carries `identifier`.
 
-`handoff` appears on `installed` and `pulled` only when the hand-off setup did not finish cleanly. Its `type` is `exited` with `exit_code`, `spawn_failed` with `detail`, or `signalled` with `signal`.
-
-A `skipped` report names `skipped_reason.type`: `bootstrap`, `offline`, `throttled`, `registry_probe_failed`, `not_found`, `unparseable_current`, `unparseable_latest` or `no_release_tag`. Treat an unknown value as an unrecognised skip.
+`handoff` appears on `installed` and `pulled` only when the hand-off setup did not finish cleanly. Its `type` is `exited` with `exit_code`, `spawn_failed` with `message`, or `signalled` with `signal`.
 
 ```text
 ocx self update [OPTIONS]

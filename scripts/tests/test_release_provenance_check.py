@@ -422,10 +422,10 @@ def _report_from_status(status: dict[str, str]) -> dict:
         "commit": {
             "sha": status["VERGEN_GIT_SHA"],
             "dirty": status["VERGEN_GIT_DIRTY"] == "true",
-            "timestamp": status["VERGEN_GIT_COMMIT_TIMESTAMP"],
+            "committed_at": status["VERGEN_GIT_COMMIT_TIMESTAMP"],
             "branch": status["__OCX_BUILD_BRANCH"],
         },
-        "build": {"timestamp": status["VERGEN_BUILD_TIMESTAMP"]},
+        "build": {"built_at": status["VERGEN_BUILD_TIMESTAMP"]},
     }
     if "GITHUB_RUN_ID" in status:
         run_url = f"{status['GITHUB_SERVER_URL']}/{status['GITHUB_REPOSITORY']}/actions/runs/{status['GITHUB_RUN_ID']}"
@@ -437,7 +437,7 @@ _PLACEHOLDER_REPORT = {
     "version": "0.6.2",
     "channel": "test",
     "commit": {"sha": "0" * 40, "dirty": True, "branch": "placeholder"},
-    "build": {"timestamp": "1970-01-01T00:00:00.000000000Z"},
+    "build": {"built_at": "1970-01-01T00:00:00Z"},
     "ci": {"run_url": "https://ci.invalid/placeholder/placeholder/actions/runs/0"},
 }
 

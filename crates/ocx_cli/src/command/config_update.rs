@@ -6,7 +6,10 @@ use std::str::FromStr;
 
 use clap::Parser;
 use ocx_config::chain_state::ChainState;
-use ocx_package_manager::tasks::config_chain::{LegacyRefresh, RuleSourceSync, RuleSourceSyncReport, blocked_reason};
+use ocx_package_manager::tasks::config_chain::{
+    DocumentError, LegacyRefresh, RuleSourceSync, RuleSourceSyncReport, blocked_reason,
+};
+use ocx_package_manager::tasks::config_graph::{document_error, identifier_of};
 use ocx_package_manager::tasks::patch_sync::SyncRequest;
 use ocx_setup::VersionSpec;
 
@@ -22,8 +25,8 @@ use crate::api::data::patch_sync::RuleSetOut;
 /// bypassing the background-refresh throttle. VERSION pins the sync (rollback = an
 /// older version). `--pause` holds the background tick only, never the required gate,
 /// for up to 7 days; with VERSION it pauses only after the sync succeeds, and any
-/// update without it clears the pause. `--check` only reports, locally when offline;
-/// it reports `check_unavailable` when the stored chain is unusable.
+/// update without it clears the pause. `--check` only reports, and fails with the error the
+/// plain update would fail with when it cannot reach the registry.
 ///
 /// Exit codes: <https://ocx.sh/docs/reference/command-line/config/#config-update>
 #[derive(Parser)]
@@ -40,10 +43,13 @@ pub struct ConfigUpdateArgs {
     )]
     version: Option<VersionSpec>,
 
-    /// Report the managed-config tier's status without fetching or swapping.
+    /// Report the managed-config tier's status and write nothing.
     ///
-    /// `status` is `already_current` when every layer was reached and matches, `checked` when a layer moved or
-    /// is gone, and `check_unavailable` when a layer could not be reached or the stored chain is unusable.
+    /// `status` is `unchanged` when every layer matches and `would_update` when a layer moved or the stored chain
+    /// is unusable. Exits 0 when there is nothing to do, 88 when the update would do work, and 82 when a moved
+    /// layer needs a newer ocx (the report still prints). A check that cannot reach the registry fails like the
+    /// update itself: exit 81 offline, 79 for a missing document, 65 for a malformed one or one whose digest does
+    /// not match, 69, 75 or 80 for a registry failure.
     #[arg(long, conflicts_with_all = ["pause", "resume"])]
     check: bool,
 
@@ -92,7 +98,7 @@ impl ConfigUpdateArgs {
                 fetched_at: None,
                 policy: None,
                 kill_switches: Vec::new(),
-                drift: None,
+                drift: false,
                 tag: None,
                 pause_ends_at: None,
                 pinned: None,
@@ -107,8 +113,7 @@ impl ConfigUpdateArgs {
 
         let managed_paths = context.file_structure().state.managed_config();
 
-        // `--pause` without VERSION writes the pause and fetches nothing, reported in offline
-        // `--check`'s shape.
+        // `--pause` without VERSION writes the pause and fetches nothing, so it reports `unchanged`.
         if let Some(duration) = self.pause
             && self.version.is_none()
         {
@@ -116,13 +121,13 @@ impl ConfigUpdateArgs {
             ocx_config::managed_config::write_pause(&managed_paths, &pause).await?;
             let snapshot = context.managed_config_snapshot();
             context.api().report(&ConfigUpdateData {
-                status: ConfigUpdateStatus::CheckUnavailable,
+                status: ConfigUpdateStatus::Unchanged,
                 source: Some(resolved.source.to_string()),
                 digest: snapshot.map(|snapshot| snapshot.digest.clone()),
                 fetched_at: snapshot.and_then(|snapshot| parse_timestamp(&snapshot.fetched_at)),
                 policy: Some(resolved.refresh.to_string()),
                 kill_switches: active_kill_switches(&context.env_slot().0.policy),
-                drift: None,
+                drift: false,
                 tag: snapshot.and_then(|snapshot| snapshot.tag.clone()),
                 pause_ends_at: parse_timestamp(&pause.paused_until),
                 pinned: None,
@@ -207,14 +212,14 @@ impl ConfigUpdateArgs {
                 status: if changed {
                     ConfigUpdateStatus::Updated
                 } else {
-                    ConfigUpdateStatus::AlreadyCurrent
+                    ConfigUpdateStatus::Unchanged
                 },
                 source: Some(after.as_ref().map_or(seed, |after| after.root.clone())),
                 digest: root.map(|layer| layer.manifest_digest.clone()),
                 fetched_at: None,
                 policy: Some(resolved.refresh.to_string()),
                 kill_switches: active_kill_switches(&context.env_slot().0.policy),
-                drift: None,
+                drift: false,
                 tag: root.and_then(|layer| tag_of(&layer.reference)),
                 pause_ends_at,
                 pinned,
@@ -245,7 +250,7 @@ impl ConfigUpdateArgs {
 
         let (status, digest) = match &result {
             ManagedConfigUpdateResult::AlreadyCurrent { digest } => {
-                (ConfigUpdateStatus::AlreadyCurrent, Some(digest.clone()))
+                (ConfigUpdateStatus::Unchanged, Some(digest.clone()))
             }
             ManagedConfigUpdateResult::Updated { digest } => (ConfigUpdateStatus::Updated, Some(digest.clone())),
         };
@@ -272,7 +277,7 @@ impl ConfigUpdateArgs {
             fetched_at: None,
             policy: Some(resolved.refresh.to_string()),
             kill_switches: active_kill_switches(&context.env_slot().0.policy),
-            drift: None,
+            drift: false,
             tag: target.source.tag().map(str::to_string),
             pause_ends_at,
             pinned,
@@ -282,33 +287,29 @@ impl ConfigUpdateArgs {
     }
 }
 
-/// `--check`: the local state plus live drift when the registry is reachable. Never persists,
-/// swaps or modifies the pause; any probe failure degrades to the local state.
+/// `--check`: what the plain `ocx config update` would do, decided without persisting, swapping or touching the
+/// pause. A state the plain run fails in fails here with the same error.
 async fn execute_check(
     context: &crate::app::Context,
     resolved: &ocx_config::managed::ResolvedManagedConfig,
 ) -> anyhow::Result<ExitCode> {
     use crate::api::data::config_update::{ConfigUpdateChain, ConfigUpdateData, parse_timestamp};
 
+    if context.manager().is_offline() {
+        return Err(ocx_package_manager::Error::OfflineMode.into());
+    }
     let snapshot = context.managed_config_snapshot();
     let source = resolved.source.to_string();
     let policy = resolved.refresh.to_string();
     let pause = ocx_config::managed_config::read_pause(&context.file_structure().state.managed_config()).await;
 
-    // Offline, or a root that cannot be read, leaves the offer out; the rest of the report stands.
-    let successor = match context.manager().check_chain().await {
-        Ok(outcome) => outcome.successor.as_ref().map(successor_out),
-        Err(error) => {
-            log::debug!("config update --check: successor offer unavailable: {error}");
-            None
-        }
-    };
+    let outcome = context.manager().check_chain().await?;
     let mut chain = ConfigUpdateChain {
-        successor,
+        successor: outcome.successor.as_ref().map(successor_out),
         ..Default::default()
     };
 
-    // A torn chain is not "no chain": the host runs without it, and the check must say so.
+    // A torn chain is not "no chain": the host runs without it, and the plain update repairs it.
     let unusable = match read_stored_chain(context).await {
         Some(Err(unusable)) => Some(unusable.to_string()),
         // Absent or newer-format state on a required tier: the loader already named it.
@@ -321,8 +322,8 @@ async fn execute_check(
 
     let (status, drift, digest, fetched_at, tag, source) = match stored_chain(context, &source).await {
         Some(state) => {
-            chain.config_layers = check_layers(context, &state).await;
-            chain.blocked = Some(chain.config_layers.iter().any(|layer| layer.blocked.is_some()));
+            chain.config_layers = check_layers(context, &state).await?;
+            chain.blocked = chain.config_layers.iter().any(|layer| layer.blocked.is_some());
             chain.last_refreshed_at = parse_timestamp(&state.resolved_at);
             let (status, drift) = derive_layers_status(&chain.config_layers);
             let root = state.config_layers.last();
@@ -336,12 +337,21 @@ async fn execute_check(
             )
         }
         None => {
-            // `None` also covers a probe that never ran.
-            let registry_digest = context.manager().probe_managed_config_digest(resolved).await;
+            // The plain update reaches the same absent source through its chain refresh, as a missing document.
+            let registry_digest = context
+                .manager()
+                .probe_managed_config_digest(resolved)
+                .await?
+                .ok_or_else(|| {
+                    ocx_package_manager::Error::from(DocumentError::NotFound {
+                        reference: source.clone(),
+                    })
+                })?;
             let (status, drift) = if unusable.is_some() {
-                (ConfigUpdateStatus::CheckUnavailable, None)
+                // The registry did not move: the plain update has the local state to repair.
+                (ConfigUpdateStatus::WouldUpdate, Some(false))
             } else {
-                derive_check_status(registry_digest.as_ref(), snapshot.map(|snapshot| &snapshot.digest))
+                derive_check_status(&registry_digest, snapshot.map(|snapshot| &snapshot.digest))
             };
             (
                 status,
@@ -354,6 +364,7 @@ async fn execute_check(
         }
     };
 
+    let exit = check_exit(status, chain.blocked);
     context.api().report(&ConfigUpdateData {
         status,
         source: Some(source),
@@ -361,13 +372,25 @@ async fn execute_check(
         fetched_at,
         policy: Some(policy),
         kill_switches: active_kill_switches(&context.env_slot().0.policy),
-        drift,
+        drift: drift.unwrap_or(false),
         tag,
         pause_ends_at: pause.as_ref().and_then(|pause| parse_timestamp(&pause.paused_until)),
         pinned: pause.and_then(|pause| pause.pinned_version),
         chain,
     })?;
-    Ok(ExitCode::SUCCESS)
+    Ok(exit)
+}
+
+/// Exit code of a `--check` that printed its report: 82 when a moved layer needs a newer ocx (the plain update
+/// would refuse it), else 88 when the update would do work, else 0.
+fn check_exit(status: ConfigUpdateStatus, blocked: bool) -> ExitCode {
+    if blocked {
+        ocx_exit::ExitCode::Unsupported.into()
+    } else if status == ConfigUpdateStatus::WouldUpdate {
+        ocx_exit::ExitCode::PendingWork.into()
+    } else {
+        ExitCode::SUCCESS
+    }
 }
 
 /// The effective managed seed as the chain keys on it; `None` without a managed tier.
@@ -435,7 +458,7 @@ fn successor_out(offer: &ocx_package_manager::tasks::config_chain::SuccessorOffe
             reason: Some(reason.clone()),
         },
         SuccessorOffer::None => SuccessorOut {
-            status: SuccessorStatus::None,
+            status: SuccessorStatus::NoSuccessor,
             source: None,
             reason: None,
         },
@@ -446,7 +469,7 @@ fn legacy_refresh_out(refresh: &LegacyRefresh) -> Option<LegacyRefreshOut> {
     match refresh {
         LegacyRefresh::NotApplicable => None,
         LegacyRefresh::Refreshed => Some(LegacyRefreshOut {
-            status: LegacyRefreshStatus::Ok,
+            status: LegacyRefreshStatus::Refreshed,
             reason: None,
         }),
         LegacyRefresh::Failed(reason) => Some(LegacyRefreshOut {
@@ -487,32 +510,30 @@ fn update_layers(before: Option<&ChainState>, after: &ChainState) -> Vec<UpdateL
         .collect()
 }
 
-/// `--check`: each stored layer's manifest digest against the registry's; nothing is fetched beyond the manifest.
-async fn check_layers(context: &crate::app::Context, state: &ChainState) -> Vec<UpdateLayerOut> {
-    let client = context.manager().managed_config_client();
+/// `--check`: each stored layer's manifest digest against the registry's; a moved layer's header and its bases' are read too.
+/// A layer the registry cannot answer for fails like the plain update does.
+async fn check_layers(context: &crate::app::Context, state: &ChainState) -> anyhow::Result<Vec<UpdateLayerOut>> {
+    let client = context
+        .manager()
+        .managed_config_client()
+        .ok_or(ocx_package_manager::Error::OfflineMode)?;
     let mut layers = Vec::with_capacity(state.config_layers.len());
     for layer in &state.config_layers {
-        let probed = match (
-            client,
-            ocx_oci::OciIdentifier::parse_target(&layer.reference, ocx_oci::DEFAULT_REGISTRY),
-        ) {
-            (Some(client), Ok(identifier)) => {
-                ocx_config::managed_config::probe_managed_config_digest(client, &identifier)
-                    .await
-                    .inspect_err(|error| log::debug!("layer probe for '{}' failed: {error}", layer.reference))
-                    .ok()
-            }
-            _ => None,
-        };
+        let identifier = ocx_oci::OciIdentifier::parse_target(&layer.reference, ocx_oci::DEFAULT_REGISTRY)?;
+        let probed = ocx_config::managed_config::probe_managed_config_digest(client, &identifier).await?;
         let drift = match probed {
-            Some(Some(digest)) if digest == layer.manifest_digest => LayerDrift::Unchanged,
-            Some(Some(_)) => LayerDrift::Moved,
-            Some(None) => LayerDrift::NotFound,
-            None => LayerDrift::Unreachable,
+            Some(digest) if digest == layer.manifest_digest => LayerDrift::Unchanged,
+            Some(_) => LayerDrift::Moved,
+            None => {
+                return Err(ocx_package_manager::Error::from(DocumentError::NotFound {
+                    reference: layer.reference.clone(),
+                })
+                .into());
+            }
         };
         // A moved document is read once more for its `requires`: a refresh would refuse it, and the report says so.
-        let blocked = match (drift, client) {
-            (LayerDrift::Moved, Some(client)) => moved_layer_block(client, &layer.reference).await,
+        let blocked = match drift {
+            LayerDrift::Moved => moved_layer_block(client, &layer.reference).await?,
             _ => None,
         };
         layers.push(UpdateLayerOut {
@@ -524,12 +545,17 @@ async fn check_layers(context: &crate::app::Context, state: &ChainState) -> Vec<
             blocked,
         });
     }
-    layers
+    Ok(layers)
 }
 
 /// Why this `ocx` could not apply the document `reference` now names, or any base it now extends, or `None` when it
-/// can or nothing can be read. The walk is bounded: a moved leaf can name bases the stored chain never held.
-async fn moved_layer_block(client: &ocx_oci::client::Client, reference: &str) -> Option<String> {
+/// can. The walk is bounded: a moved leaf can name bases the stored chain never held.
+///
+/// # Errors
+///
+/// A document the registry does not serve, serves wrongly or with an unparsable header, or a reference that is not
+/// an address: the refresh fails the same way, with the same `error.detail`.
+async fn moved_layer_block(client: &ocx_oci::client::Client, reference: &str) -> anyhow::Result<Option<String>> {
     use ocx_config::document::{DocumentOrigin, RequiresGate, read_header};
     use ocx_oci::client::{DocumentLimits, ReadAddressing};
 
@@ -546,10 +572,8 @@ async fn moved_layer_block(client: &ocx_oci::client::Client, reference: &str) ->
         if seen.len() >= MAX_WALK || !seen.insert(next.clone()) {
             continue;
         }
-        let Ok(identifier) = ocx_oci::OciIdentifier::parse_target(&next, ocx_oci::DEFAULT_REGISTRY) else {
-            continue;
-        };
-        let Some(document) = client
+        let identifier = identifier_of(&next)?;
+        let document = client
             .fetch_document(
                 &identifier,
                 ocx_oci::media_type::DocumentKind::Config,
@@ -557,34 +581,25 @@ async fn moved_layer_block(client: &ocx_oci::client::Client, reference: &str) ->
                 &limits,
             )
             .await
-            .inspect_err(|error| log::debug!("layer read for '{next}' failed: {error}"))
-            .ok()
-            .flatten()
-        else {
-            continue;
-        };
-        let Ok(header) = read_header(&document.document_bytes, DocumentOrigin::Chain) else {
-            continue;
-        };
+            .map_err(|error| document_error(&next, error))?
+            .ok_or_else(|| DocumentError::NotFound {
+                reference: next.clone(),
+            })?;
+        let header = read_header(&document.document_bytes, DocumentOrigin::Chain)?;
         if let Some(refusal) = header.requires.and_then(|requires| gate.check(&requires).err()) {
-            return Some(refusal.to_string());
+            return Ok(Some(refusal.to_string()));
         }
         pending.extend(header.extends);
     }
-    None
+    Ok(None)
 }
 
-/// `--check` status of a chain host: drift when any layer moved, current only when every layer was reached and matched.
+/// `--check` status of a chain host: work when any layer moved, else current.
 fn derive_layers_status(layers: &[UpdateLayerOut]) -> (ConfigUpdateStatus, Option<bool>) {
-    if layers
-        .iter()
-        .any(|layer| matches!(layer.drift, LayerDrift::Moved | LayerDrift::NotFound))
-    {
-        (ConfigUpdateStatus::Checked, Some(true))
-    } else if layers.is_empty() || layers.iter().any(|layer| layer.drift == LayerDrift::Unreachable) {
-        (ConfigUpdateStatus::CheckUnavailable, None)
+    if layers.iter().any(|layer| layer.drift == LayerDrift::Moved) {
+        (ConfigUpdateStatus::WouldUpdate, Some(true))
     } else {
-        (ConfigUpdateStatus::AlreadyCurrent, Some(false))
+        (ConfigUpdateStatus::Unchanged, Some(false))
     }
 }
 
@@ -689,26 +704,18 @@ impl RuleSourceSync for RecordedRuleSourceSync<'_> {
     }
 }
 
-/// `--check` status and drift flag. `already_current` only when the probe ran and matched the
-/// snapshot; a probe that did not run is `CheckUnavailable`, never a false-healthy `already_current`.
+/// `--check` status and drift flag of a legacy seed: `unchanged` only when the registry's digest matches the snapshot's.
 fn derive_check_status(
-    registry_digest: Option<&ocx_oci::Digest>,
+    registry_digest: &ocx_oci::Digest,
     snapshot_digest: Option<&ocx_oci::Digest>,
-) -> (crate::api::data::config_update::ConfigUpdateStatus, Option<bool>) {
-    use crate::api::data::config_update::ConfigUpdateStatus;
-
-    match registry_digest {
-        Some(remote) => {
-            let drifted = snapshot_digest != Some(remote);
-            let status = if drifted {
-                ConfigUpdateStatus::Checked
-            } else {
-                ConfigUpdateStatus::AlreadyCurrent
-            };
-            (status, Some(drifted))
-        }
-        None => (ConfigUpdateStatus::CheckUnavailable, None),
-    }
+) -> (ConfigUpdateStatus, Option<bool>) {
+    let drifted = snapshot_digest != Some(registry_digest);
+    let status = if drifted {
+        ConfigUpdateStatus::WouldUpdate
+    } else {
+        ConfigUpdateStatus::Unchanged
+    };
+    (status, Some(drifted))
 }
 
 /// The active kill switches relevant to the managed-config tier.
@@ -735,7 +742,10 @@ mod tests {
 
     use ocx_config::chain_state::ChainState;
 
-    use super::{active_kill_switches, derive_check_status, derive_layers_status, parse_pause_duration, update_layers};
+    use super::{
+        active_kill_switches, derive_check_status, derive_layers_status, moved_layer_block, parse_pause_duration,
+        update_layers,
+    };
     use crate::api::data::config_update::{ConfigUpdateStatus, LayerDrift, UpdateLayerOut};
 
     #[test]
@@ -760,45 +770,53 @@ mod tests {
         Digest::Sha256(seed.to_string().repeat(64))
     }
 
-    /// Regression: a probe that did NOT run (`registry_digest ==
-    /// None` — offline / no client / source absent / auth / registry error)
-    /// must NEVER report `already_current`. It surfaces `check_unavailable` so
-    /// operators can tell "verified current" from "couldn't check".
-    #[test]
-    fn probe_unavailable_is_never_already_current() {
-        let (status, drift) = derive_check_status(None, Some(&digest('a')));
-        assert_eq!(status, ConfigUpdateStatus::CheckUnavailable);
-        assert_eq!(drift, None, "an unavailable probe reports no drift verdict");
-
-        // Also holds when there is no local snapshot at all.
-        let (status_no_snapshot, _) = derive_check_status(None, None);
-        assert_eq!(status_no_snapshot, ConfigUpdateStatus::CheckUnavailable);
-    }
-
     /// A probe that ran and matched the local snapshot digest is verified
-    /// current — the only path to `already_current`.
+    /// current — the only path to `unchanged`.
     #[test]
-    fn probe_matching_snapshot_is_already_current() {
-        let (status, drift) = derive_check_status(Some(&digest('a')), Some(&digest('a')));
-        assert_eq!(status, ConfigUpdateStatus::AlreadyCurrent);
+    fn probe_matching_snapshot_is_unchanged() {
+        let (status, drift) = derive_check_status(&digest('a'), Some(&digest('a')));
+        assert_eq!(status, ConfigUpdateStatus::Unchanged);
         assert_eq!(drift, Some(false));
     }
 
     /// A probe that ran and differs from the local snapshot reports drift.
     #[test]
-    fn probe_mismatched_snapshot_is_checked_with_drift() {
-        let (status, drift) = derive_check_status(Some(&digest('b')), Some(&digest('a')));
-        assert_eq!(status, ConfigUpdateStatus::Checked);
+    fn probe_mismatched_snapshot_would_update() {
+        let (status, drift) = derive_check_status(&digest('b'), Some(&digest('a')));
+        assert_eq!(status, ConfigUpdateStatus::WouldUpdate);
         assert_eq!(drift, Some(true));
     }
 
     /// A probe that ran with no local snapshot at all is drift (nothing to
-    /// match), never a false `already_current`.
+    /// match), never a false `unchanged`.
     #[test]
-    fn probe_ran_without_local_snapshot_is_checked_with_drift() {
-        let (status, drift) = derive_check_status(Some(&digest('b')), None);
-        assert_eq!(status, ConfigUpdateStatus::Checked);
+    fn probe_ran_without_local_snapshot_would_update() {
+        let (status, drift) = derive_check_status(&digest('b'), None);
+        assert_eq!(status, ConfigUpdateStatus::WouldUpdate);
         assert_eq!(drift, Some(true));
+    }
+
+    /// 88 when the plain run would do work, 0 when it would not, 82 whenever a moved layer needs a newer ocx.
+    #[test]
+    fn check_exit_is_88_for_work_0_for_none_and_82_for_a_blocked_layer() {
+        use ConfigUpdateStatus as S;
+        let code = |code: ocx_exit::ExitCode| std::process::ExitCode::from(code);
+        assert_eq!(
+            super::check_exit(S::WouldUpdate, false),
+            code(ocx_exit::ExitCode::PendingWork)
+        );
+        for status in [S::NotConfigured, S::Unchanged, S::Updated] {
+            assert_eq!(
+                super::check_exit(status, false),
+                std::process::ExitCode::SUCCESS,
+                "{status}"
+            );
+        }
+        // A blocked layer wins over the pending work another layer offers.
+        assert_eq!(
+            super::check_exit(S::WouldUpdate, true),
+            code(ocx_exit::ExitCode::Unsupported)
+        );
     }
 
     // ── chain layers ────────────────────────────────────────────────────────
@@ -855,7 +873,7 @@ mod tests {
     }
 
     #[test]
-    fn a_check_is_current_only_when_every_layer_was_reached_and_matched() {
+    fn a_check_finds_work_when_any_layer_moved() {
         let row = |drift| UpdateLayerOut {
             reference: "corp/base:1".into(),
             manifest_digest: digest('a'),
@@ -867,22 +885,13 @@ mod tests {
         let status = |drifts: &[LayerDrift]| derive_layers_status(&drifts.iter().map(|d| row(*d)).collect::<Vec<_>>());
         assert_eq!(
             status(&[LayerDrift::Unchanged]),
-            (ConfigUpdateStatus::AlreadyCurrent, Some(false))
+            (ConfigUpdateStatus::Unchanged, Some(false))
         );
         assert_eq!(
             status(&[LayerDrift::Unchanged, LayerDrift::Moved]),
-            (ConfigUpdateStatus::Checked, Some(true))
+            (ConfigUpdateStatus::WouldUpdate, Some(true))
         );
-        assert_eq!(
-            status(&[LayerDrift::Unchanged, LayerDrift::Unreachable]),
-            (ConfigUpdateStatus::CheckUnavailable, None),
-            "an unreached layer is never reported current"
-        );
-        assert_eq!(
-            status(&[LayerDrift::Unchanged, LayerDrift::NotFound]),
-            (ConfigUpdateStatus::Checked, Some(true)),
-            "a document the registry no longer serves is drift, not an outage"
-        );
+        assert_eq!(status(&[]), (ConfigUpdateStatus::Unchanged, Some(false)));
     }
 
     // ── --pause value parser (shared interval grammar + 7d cap) ─────────────
@@ -910,5 +919,178 @@ mod tests {
     fn parse_pause_rejects_malformed() {
         parse_pause_duration("soon").expect_err("malformed duration must be rejected");
         parse_pause_duration("").expect_err("empty duration must be rejected");
+    }
+
+    // ── moved_layer_block: a layer the plain update would fail on fails the check ──
+
+    /// Seeds one config document; `blob` overrides the bytes the registry serves for its config blob.
+    fn seed_document(
+        data: &ocx_oci::client::test_transport::StubTransportData,
+        reference: &str,
+        toml: &str,
+        blob: Option<&[u8]>,
+    ) {
+        seed_shaped(data, reference, toml, blob, |_| {});
+    }
+
+    /// [`seed_document`] with `shape` applied to the manifest before it is served.
+    fn seed_shaped(
+        data: &ocx_oci::client::test_transport::StubTransportData,
+        reference: &str,
+        toml: &str,
+        blob: Option<&[u8]>,
+        shape: impl FnOnce(&mut ocx_oci::ImageManifest),
+    ) {
+        use ocx_oci::media_type::DocumentKind;
+        let mut manifest = ocx_oci::ImageManifest {
+            media_type: Some(ocx_oci::media_type::MEDIA_TYPE_OCI_IMAGE_MANIFEST.to_string()),
+            artifact_type: Some(DocumentKind::Config.artifact_type().to_string()),
+            config: ocx_oci::Descriptor {
+                media_type: DocumentKind::Config.document_media_type().to_string(),
+                digest: ocx_oci::Algorithm::Sha256.hash(toml.as_bytes()).to_string(),
+                size: toml.len() as i64,
+                urls: None,
+                artifact_type: None,
+                annotations: None,
+            },
+            layers: vec![],
+            ..Default::default()
+        };
+        shape(&mut manifest);
+        let bytes = serde_json::to_vec(&ocx_oci::Manifest::Image(manifest)).unwrap();
+        let digest = ocx_oci::Algorithm::Sha256.hash(&bytes);
+        let identifier = ocx_oci::OciIdentifier::parse_target(reference, ocx_oci::DEFAULT_REGISTRY).unwrap();
+        let key = ocx_oci::client::test_transport::stub_client(data)
+            .transport_reference(&identifier)
+            .to_string();
+        let mut inner = data.write();
+        inner.manifests.insert(key, (bytes, digest.to_string()));
+        inner.blobs.insert(
+            ocx_oci::Algorithm::Sha256.hash(toml.as_bytes()).to_string(),
+            blob.unwrap_or(toml.as_bytes()).to_vec(),
+        );
+    }
+
+    async fn block_of(data: &ocx_oci::client::test_transport::StubTransportData) -> anyhow::Result<Option<String>> {
+        let client = ocx_oci::client::test_transport::stub_client(data);
+        moved_layer_block(&client, "example.com/leaf:1").await
+    }
+
+    #[tokio::test]
+    async fn moved_layer_block_reads_the_gate_of_a_base() {
+        let data = ocx_oci::client::test_transport::StubTransportData::new();
+        seed_document(
+            &data,
+            "example.com/leaf:1",
+            "extends = [\"example.com/base:1\"]\n",
+            None,
+        );
+        seed_document(&data, "example.com/base:1", "[requires]\nocx = \">=99.0.0\"\n", None);
+        assert!(
+            block_of(&data)
+                .await
+                .unwrap()
+                .is_some_and(|reason| reason.contains("99.0.0"))
+        );
+
+        let data = ocx_oci::client::test_transport::StubTransportData::new();
+        seed_document(
+            &data,
+            "example.com/leaf:1",
+            "extends = [\"example.com/gone:1\"]\n",
+            None,
+        );
+        // The plain update fails on a base the registry does not serve; so does the check.
+        assert_check_fails_like_the_update(&data, "document_not_found", ocx_exit::ExitCode::NotFound).await;
+    }
+
+    /// The error the plain update's fetch loop ends with for `data`, as exit code and `error.detail` slug.
+    async fn plain_failure(
+        data: &ocx_oci::client::test_transport::StubTransportData,
+    ) -> (ocx_exit::ExitCode, Option<&'static str>) {
+        let dir = tempfile::tempdir().unwrap();
+        let fs = ocx_store::file_structure::FileStructure::with_root(dir.path().to_path_buf());
+        let local = ocx_index::LocalIndex::new(ocx_index::LocalConfig {
+            index_store: ocx_index::IndexStore::machine_local(&fs),
+        });
+        let index = ocx_index::Index::from_chained(local, vec![], ocx_index::ChainMode::Offline);
+        let manager = ocx_package_manager::PackageManager::new(fs, index, None, "example.com")
+            .with_managed_config_client(Some(ocx_oci::client::test_transport::stub_client(data)));
+        let error = manager
+            .fetch_graph("example.com/leaf:1", None)
+            .await
+            .expect_err("the plain update fails on this registry state");
+        crate::exit::classify_decision(&error)
+    }
+
+    /// The check fails with the exit code and `error.detail` the plain update fails with, both named here.
+    async fn assert_check_fails_like_the_update(
+        data: &ocx_oci::client::test_transport::StubTransportData,
+        slug: &str,
+        code: ocx_exit::ExitCode,
+    ) {
+        let check = block_of(data)
+            .await
+            .expect_err("the check fails on this registry state");
+        let check = crate::exit::classify_decision(check.as_ref());
+        assert_eq!(check, plain_failure(data).await, "check and plain update disagree");
+        assert_eq!(check, (code, Some(slug)));
+    }
+
+    #[tokio::test]
+    async fn moved_layer_block_fails_like_the_update_on_a_base_that_is_not_a_config_document() {
+        // Wrong artifact type.
+        let data = ocx_oci::client::test_transport::StubTransportData::new();
+        seed_document(
+            &data,
+            "example.com/leaf:1",
+            "extends = [\"example.com/base:1\"]\n",
+            None,
+        );
+        seed_shaped(&data, "example.com/base:1", "", None, |manifest| {
+            manifest.artifact_type = Some("application/vnd.example.other.v1".to_string());
+        });
+        assert_check_fails_like_the_update(&data, "document_artifact_unexpected", ocx_exit::ExitCode::DataError).await;
+
+        // Wrong layer count: a config document carries none.
+        let data = ocx_oci::client::test_transport::StubTransportData::new();
+        seed_document(
+            &data,
+            "example.com/leaf:1",
+            "extends = [\"example.com/base:1\"]\n",
+            None,
+        );
+        seed_shaped(&data, "example.com/base:1", "", None, |manifest| {
+            let config = manifest.config.clone();
+            manifest.layers = vec![config];
+        });
+        assert_check_fails_like_the_update(&data, "document_artifact_unexpected", ocx_exit::ExitCode::DataError).await;
+    }
+
+    #[tokio::test]
+    async fn moved_layer_block_fails_on_a_base_the_registry_cannot_serve_whole() {
+        let data = ocx_oci::client::test_transport::StubTransportData::new();
+        seed_document(
+            &data,
+            "example.com/leaf:1",
+            "extends = [\"example.com/base:1\"]\n",
+            None,
+        );
+        // The config blob does not hash to its descriptor: the refresh fails here with a digest mismatch.
+        seed_document(&data, "example.com/base:1", "", Some(b"tampered"));
+        assert_check_fails_like_the_update(&data, "digest_mismatch", ocx_exit::ExitCode::DataError).await;
+    }
+
+    #[tokio::test]
+    async fn moved_layer_block_fails_on_a_base_with_an_unparsable_header() {
+        let data = ocx_oci::client::test_transport::StubTransportData::new();
+        seed_document(
+            &data,
+            "example.com/leaf:1",
+            "extends = [\"example.com/base:1\"]\n",
+            None,
+        );
+        seed_document(&data, "example.com/base:1", "extends = \"not a list\"\n", None);
+        assert_check_fails_like_the_update(&data, "config_document_invalid", ocx_exit::ExitCode::DataError).await;
     }
 }

@@ -317,7 +317,7 @@ tD+gerlwfxS92f+5NXGZz7kM/FSrXpr8Up4=
             Some(std::ffi::OsStr::new("candidate.toml"))
         );
         assert_eq!(
-            report["registry_default"], "machine.example",
+            report["default_registry"], "machine.example",
             "a machine value the candidate does not set must survive the merge"
         );
         assert!(
@@ -347,7 +347,7 @@ tD+gerlwfxS92f+5NXGZz7kM/FSrXpr8Up4=
 
         let report = fixture.report(&candidate, &[]).await;
 
-        assert_eq!(report["registry_default"], "corp.example.com");
+        assert_eq!(report["default_registry"], "corp.example.com");
     }
 
     /// An explicit `OCX_CONFIG` overlay outranks the candidate, as it outranks
@@ -372,7 +372,7 @@ tD+gerlwfxS92f+5NXGZz7kM/FSrXpr8Up4=
             .await;
 
         assert_eq!(
-            report["registry_default"], "overlay.example",
+            report["default_registry"], "overlay.example",
             "an explicit overlay outranks an adopted payload, so it must outrank the candidate"
         );
         assert_eq!(report["patches"]["repository_prefix"], "overlay.example/patches");
@@ -391,7 +391,7 @@ tD+gerlwfxS92f+5NXGZz7kM/FSrXpr8Up4=
             .report(&candidate, &[("OCX_CONFIG", overlay.to_str().expect("UTF-8 path"))])
             .await;
 
-        assert_eq!(report["registry_default"], "overlay.example");
+        assert_eq!(report["default_registry"], "overlay.example");
         assert_eq!(report["patches"]["repository_prefix"], "corp.example.com/patches");
     }
 
@@ -688,7 +688,7 @@ tD+gerlwfxS92f+5NXGZz7kM/FSrXpr8Up4=
             "a typo'd key must be listed by its full path: {unknown:?}"
         );
         assert!(
-            report.get("registry_default").is_none(),
+            report.get("default_registry").is_none(),
             "the typo means nothing was actually set - the preview must not pretend otherwise"
         );
     }
@@ -780,7 +780,7 @@ tD+gerlwfxS92f+5NXGZz7kM/FSrXpr8Up4=
 
         let report = fixture.config_test_with(true, &[], &candidate, &[]).await.json();
 
-        assert_eq!(report["registry_default"], "corp.example.com");
+        assert_eq!(report["default_registry"], "corp.example.com");
         assert!(
             report.get("ignored_keys").is_none() && report.get("config_layers").is_none(),
             "{report}"

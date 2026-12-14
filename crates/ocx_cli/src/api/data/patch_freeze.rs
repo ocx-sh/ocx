@@ -13,17 +13,19 @@ use crate::api::Printable;
 /// Plain format: two-column table (`Kind | Count`) summarising how many
 /// companions and descriptors were frozen, followed by the snapshot path.
 ///
-/// JSON format: `{ "companions": N, "descriptors": N, "path": "..." }`.
+/// JSON format: `{ "companion_count": N, "descriptor_count": N, "path": "..." }`.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct PatchFreezeReport {
     /// Number of companion packages pinned by the snapshot.
+    #[serde(rename = "companion_count")]
     pub companions: usize,
     /// Number of descriptor blobs pinned by the snapshot.
+    #[serde(rename = "descriptor_count")]
     pub descriptors: usize,
     /// Absolute path of the written `patches.snapshot.json` file.
     pub path: PathBuf,
-    /// The snapshot's `format_version` (2 or 3); omitted until the freeze reports it.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The snapshot file's own `version` (2 or 3), reported as `snapshot_version`; omitted until the freeze reports it.
+    #[serde(rename = "snapshot_version", skip_serializing_if = "Option::is_none")]
     pub format_version: Option<u32>,
     /// The patch world the snapshot pins.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -43,7 +45,7 @@ impl PatchFreezeReport {
 }
 
 impl Printable for PatchFreezeReport {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "PatchFreezeReport";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
@@ -57,5 +59,23 @@ impl Printable for PatchFreezeReport {
         );
         // Tells the user where to point `OCX_PATCH_SNAPSHOT`.
         printer.print_hint(&format!("snapshot: {}", self.path.display()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_keys_are_the_frozen_names() {
+        let mut report = PatchFreezeReport::new(2, 3, PathBuf::from("/x/patches.snapshot.json"));
+        report.format_version = Some(3);
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["companion_count"], 2);
+        assert_eq!(json["descriptor_count"], 3);
+        assert_eq!(json["snapshot_version"], 3);
+        for old in ["companions", "descriptors", "format_version"] {
+            assert!(json.get(old).is_none(), "{old} must be gone: {json}");
+        }
     }
 }

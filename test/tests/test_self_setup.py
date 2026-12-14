@@ -7,7 +7,7 @@ hard order (bootstrap FIRST, then shims, then profiles):
 
   1. **Bootstrap** - install the latest published ``ocx.sh/ocx/cli`` into the
      content store so the env shims have a ``current`` to point at. On a
-     machine that already has an install, this is a no-op (``already_present``).
+     machine that already has an install, this is a no-op (``unchanged``).
   2. **Shims** - write the five per-shell ``$OCX_HOME/env.*`` loader files
      (sh/fish/ps1/nu/elv), diff-gated (unchanged bytes are left untouched).
   3. **Profiles** - splice a versioned, content-hashed fenced block
@@ -20,7 +20,7 @@ left untouched (exit 81) unless ``--force`` is passed; a
 ``# BEGIN ocx`` block written before 0.3.6 is no ocx footprint at all and is left as it is.
 
 Test isolation: each test seeds a pre-placed candidate binary under the
-isolated ``OCX_HOME`` so the offline bootstrap resolves ``already_present`` and
+isolated ``OCX_HOME`` so the offline bootstrap resolves ``unchanged`` and
 no registry is required for the non-bootstrap scenarios (shim/fence/dirty/
 dry-run logic). The single success-path bootstrap test (which DOES need the
 registry:2 fixture) follows the ``__OCX_TESTING_SELF_IMAGE`` seam pattern from
@@ -108,7 +108,7 @@ def _canonical_hash(body: str) -> str:
 def _seed_candidate(ocx: OcxRunner) -> Path:
     """Place a real ocx binary as the install candidate under OCX_HOME.
 
-    The offline bootstrap treats an existing install as ``already_present``,
+    The offline bootstrap treats an existing install as ``unchanged``,
     so seeding the candidate lets the non-bootstrap scenarios run with
     ``--offline`` and no registry.
     """
@@ -129,7 +129,7 @@ def _setup(
     """Run ``ocx --offline self setup`` with the given extra flags.
 
     ``--offline`` keeps the bootstrap from touching the network: with a seeded
-    candidate it resolves ``already_present``, so the run exercises only the
+    candidate it resolves ``unchanged``, so the run exercises only the
     shim + profile logic. ``home`` overrides ``$HOME`` so profile auto-detect
     targets an isolated directory.
     """
@@ -154,7 +154,7 @@ def _setup(
 def test_setup_writes_shims_and_fence(ocx: OcxRunner, tmp_path: Path) -> None:
     """A fresh ``ocx self setup`` writes the five env shims and a v1 fence.
 
-    With a seeded candidate the bootstrap is ``already_present``; the run then
+    With a seeded candidate the bootstrap is ``unchanged``; the run then
     writes ``$OCX_HOME/env.*`` and splices the managed activation block into the
     target profile. Exit 0, status ``completed``.
     """
@@ -168,7 +168,7 @@ def test_setup_writes_shims_and_fence(ocx: OcxRunner, tmp_path: Path) -> None:
     )
 
     payload = json.loads(result.stdout)
-    assert payload["status"] == "completed", f"status must be 'completed'; got: {payload!r}"
+    assert payload["status"] == "written", f"status must be 'written'; got: {payload!r}"
 
     # All five env shims must exist under OCX_HOME.
     ocx_home = Path(ocx.env["OCX_HOME"])
@@ -330,8 +330,8 @@ def test_setup_idempotent_rerun_is_noop(ocx: OcxRunner, tmp_path: Path) -> None:
     assert second.returncode == 0, f"second setup must exit 0; stderr:\n{second.stderr}"
 
     payload = json.loads(second.stdout)
-    assert payload["status"] == "no_op", f"re-run must be a no-op; got: {payload!r}"
-    assert payload["shims"] == [], f"re-run must write no shims; got: {payload!r}"
+    assert payload["status"] == "unchanged", f"re-run must be a no-op; got: {payload!r}"
+    assert payload["env_files"] == [], f"re-run must write no shims; got: {payload!r}"
     assert profile.read_text() == after_first, "re-run must leave the profile byte-identical"
 
 
@@ -403,7 +403,7 @@ def test_setup_dirty_block_exits_81_and_preserves(ocx: OcxRunner, tmp_path: Path
     )
 
     payload = json.loads(result.stdout)
-    assert payload["status"] == "skipped", f"dirty status must be 'skipped'; got: {payload!r}"
+    assert payload["status"] == "skipped_dirty", f"dirty status must be 'skipped_dirty'; got: {payload!r}"
     assert str(profile) in payload["dirty_profiles"], (
         f"dirty profile path must be listed under dirty_profiles; got: {payload!r}"
     )
@@ -430,7 +430,7 @@ def test_setup_force_rewrites_dirty_block(ocx: OcxRunner, tmp_path: Path) -> Non
     )
 
     payload = json.loads(result.stdout)
-    assert payload["status"] == "completed", f"forced rewrite must be 'completed'; got: {payload!r}"
+    assert payload["status"] == "written", f"forced rewrite must be 'written'; got: {payload!r}"
     content = profile.read_text()
     assert "echo tampered" not in content, f"--force must remove the user edit; got:\n{content}"
     assert f"# >>> ocx v1 {marker} >>>" in content, f"--force must rewrite the canonical fence; got:\n{content}"
@@ -456,7 +456,7 @@ def test_setup_leaves_an_old_begin_end_block_and_appends_the_fence(ocx: OcxRunne
     assert result.returncode == 0, f"setup must exit 0; stderr:\n{result.stderr}"
 
     payload = json.loads(result.stdout)
-    assert payload["status"] == "completed", f"an old block is ignored, the fence is appended; got: {payload!r}"
+    assert payload["status"] == "written", f"an old block is ignored, the fence is appended; got: {payload!r}"
 
     content = profile.read_text()
     assert content.startswith(old), f"the old block and its neighbours must be untouched; got:\n{content}"
@@ -670,7 +670,7 @@ def test_setup_persisted_modify_path_is_honoured_on_a_later_run(
     assert profile.read_text() == "# pristine\n", (
         f"the persisted opt-out must leave the profile byte-identical; got:\n{profile.read_text()}"
     )
-    outcomes = [entry["outcome"] for entry in payload["session_path_stores"]]
+    outcomes = [entry["status"] for entry in payload["session_path_stores"]]
     assert outcomes and set(outcomes) == {"skipped_opt_out"}, (
         f"the same rung suppresses the session-PATH arm; got: {payload['session_path_stores']!r}"
     )
@@ -705,7 +705,7 @@ def test_setup_no_profile_writes_no_block_but_registers_session_path(
 
     entries = payload["session_path_stores"]
     assert entries, "this host reported no session-PATH store at all"
-    assert [entry["outcome"] for entry in entries] == ["written"] * len(entries), (
+    assert [entry["status"] for entry in entries] == ["written"] * len(entries), (
         f"--no-profile must still register the session PATH; got: {entries!r}"
     )
     for entry in entries:
@@ -787,16 +787,16 @@ def test_setup_dry_run_writes_nothing(ocx: OcxRunner, tmp_path: Path) -> None:
 
     # The report still describes what WOULD be written: a no-op-free dry-run
     # reports the would-write shim set and the would-write profile outcome, with
-    # the seeded candidate surfacing as bootstrap already_present.
+    # the seeded candidate surfacing as bootstrap unchanged.
     payload = json.loads(result.stdout)
-    assert payload["bootstrap"]["status"] == "already_present", (
-        f"a seeded candidate must report bootstrap already_present even on dry-run; got: {payload!r}"
+    assert payload["bootstrap"]["status"] == "unchanged", (
+        f"a seeded candidate must report bootstrap unchanged even on dry-run; got: {payload!r}"
     )
-    assert payload["shims"], f"dry-run must report the would-write shim set on a fresh home; got: {payload!r}"
+    assert payload["env_files"], f"dry-run must report the would-write shim set on a fresh home; got: {payload!r}"
     assert len(payload["profiles"]) == 1, (
         f"dry-run must report the would-write profile outcome; got: {payload!r}"
     )
-    assert payload["profiles"][0]["outcome"] == "completed", (
+    assert payload["profiles"][0]["status"] == "written", (
         f"a fresh would-write profile must report outcome 'completed'; got: {payload!r}"
     )
 
@@ -834,7 +834,7 @@ def test_setup_dry_run_with_dirty_profile_exits_zero(ocx: OcxRunner, tmp_path: P
     # the exit-81 dirty outcome): it appears in `profiles` with outcome
     # skipped_dirty, while the top-level status stays the non-skip dry-run shape.
     payload = json.loads(result.stdout)
-    assert any(p["outcome"] == "skipped_dirty" for p in payload["profiles"]), (
+    assert any(p["status"] == "skipped_dirty" for p in payload["profiles"]), (
         f"a dirty profile must appear as a would-skip in the dry-run report; got: {payload!r}"
     )
 
@@ -888,7 +888,7 @@ def test_setup_symlinked_profile_keeps_link_and_mode(ocx: OcxRunner, tmp_path: P
     again = _setup(ocx, profile=profile)
     assert again.returncode == 0, f"re-run must exit 0; stderr:\n{again.stderr}"
     payload = json.loads(again.stdout)
-    assert payload["profiles"][0]["outcome"] == "no_op", f"re-run must be a no-op; got: {payload!r}"
+    assert payload["profiles"][0]["status"] == "unchanged", f"re-run must be a no-op; got: {payload!r}"
     assert profile.is_symlink()
 
 
@@ -939,9 +939,9 @@ def test_setup_profile_in_read_only_directory_is_skipped_with_the_block(ocx: Ocx
 
     assert result.returncode == 0, f"an unwritable profile must not fail the run; stderr:\n{result.stderr}"
     payload = json.loads(result.stdout)  # stdout stays one JSON document
-    assert payload["profiles"] == [{"path": str(profile), "outcome": "skipped_unwritable"}], payload
+    assert payload["profiles"] == [{"path": str(profile), "status": "skipped_unwritable"}], payload
     # Shims are already current from the first run, so nothing else changed.
-    assert payload["status"] == "no_op", f"got: {payload!r}"
+    assert payload["status"] == "unchanged", f"got: {payload!r}"
     assert "# >>> ocx v1" in result.stderr, f"stderr must carry the block to add by hand:\n{result.stderr}"
     assert str(profile) in result.stderr
     assert profile.is_symlink() and os.readlink(profile) == str(target)
@@ -1034,7 +1034,7 @@ def test_setup_offline_with_no_install_exits_81(ocx: OcxRunner, tmp_path: Path) 
 
     With no candidate seeded and ``--offline`` (the plan-approved seam, already
     passed by the ``_setup`` helper), the bootstrap cannot populate the CAS and
-    cannot self-heal to ``already_present`` -- the ``current`` install does not
+    cannot self-heal to ``unchanged`` -- the ``current`` install does not
     resolve. The PolicyBlocked exit code (81) must surface through the full CLI
     stack (bootstrap offline_blocked path -> classify routing). No env shims and
     no profile edits happen (bootstrap-FIRST invariant).
@@ -1274,7 +1274,7 @@ def test_pinned_tag_install_reports_version_and_digest(
 
 
 @pytest.mark.requires_testing_build
-def test_rerun_same_pin_is_already_present_with_digest(
+def test_rerun_same_pin_is_unchanged_with_digest(
     ocx: OcxRunner,
     tmp_path: Path,
     unique_repo: str,
@@ -1282,7 +1282,7 @@ def test_rerun_same_pin_is_already_present_with_digest(
     """UX row: re-running the same pin → `AlreadyPresent`; JSON `digest` non-null.
 
     Plan contract (D6): satisfied iff `current` already points at the pinned
-    digest.  A second run must NOT re-pull (status `already_present`), and the
+    digest.  A second run must NOT re-pull (status `unchanged`), and the
     digest field must still be set (pinned path always resolves + reports it).
     """
     _make_self_packages(ocx, unique_repo, tmp_path)
@@ -1294,7 +1294,7 @@ def test_rerun_same_pin_is_already_present_with_digest(
         f"first pin install must exit 0; rc={first.returncode}\nstderr:\n{first.stderr}"
     )
 
-    # Second run: same pin → already_present with digest still set.
+    # Second run: same pin → unchanged with digest still set.
     second = _setup_pinned(ocx, unique_repo, "0.9.2")
     assert second.returncode == 0, (
         f"re-run same pin must exit 0; rc={second.returncode}\nstderr:\n{second.stderr}"
@@ -1302,8 +1302,8 @@ def test_rerun_same_pin_is_already_present_with_digest(
 
     payload = json.loads(second.stdout)
     bootstrap = payload["bootstrap"]
-    assert bootstrap["status"] == "already_present", (
-        f"re-run same pin must report 'already_present'; got: {payload!r}"
+    assert bootstrap["status"] == "unchanged", (
+        f"re-run same pin must report 'unchanged'; got: {payload!r}"
     )
     assert bootstrap.get("digest") is not None, (
         f"re-run same pin must still carry non-null digest in JSON; got: {payload!r}"
@@ -1342,7 +1342,7 @@ def test_pin_reselects_when_current_moved_elsewhere(
         f"0.9.1 pin must succeed; rc={r2.returncode}\nstderr:\n{r2.stderr}"
     )
 
-    # Re-pin 0.9.2 — current was moved away, so this must re-select (not already_present).
+    # Re-pin 0.9.2 — current was moved away, so this must re-select (not unchanged).
     r3 = _setup_pinned(ocx, unique_repo, "0.9.2")
     assert r3.returncode == 0, (
         f"re-pin 0.9.2 after current moved must exit 0; rc={r3.returncode}\nstderr:\n{r3.stderr}"
@@ -1350,7 +1350,7 @@ def test_pin_reselects_when_current_moved_elsewhere(
 
     payload = json.loads(r3.stdout)
     bootstrap = payload["bootstrap"]
-    # The status must be `pulled` (re-linked) rather than `already_present`
+    # The status must be `pulled` (re-linked) rather than `unchanged`
     # because `current` was pointing at 0.9.1 at the start of this run.
     assert bootstrap["status"] == "pulled", (
         f"re-pin after current moved must report 'pulled' (re-select); got: {payload!r}"
@@ -1513,7 +1513,7 @@ def test_tag_digest_pin_happy_path(
     the pinned value.  We capture the real digest from an initial tag install,
     then run a fresh install in the same OCX_HOME with the ``tag@digest``
     spec — ``current`` was re-pointed by a 0.9.1 install between runs so the
-    second run exercises the install path rather than ``already_present``.
+    second run exercises the install path rather than ``unchanged``.
     """
     _make_self_packages(ocx, unique_repo, tmp_path)
     ocx.plain("index", "update", unique_repo)
@@ -1529,7 +1529,7 @@ def test_tag_digest_pin_happy_path(
     )
 
     # Move `current` away (pin 0.9.1) so the tag@digest re-run exercises the
-    # install path instead of short-circuiting to already_present.
+    # install path instead of short-circuiting to unchanged.
     reset = _setup_pinned(ocx, unique_repo, "0.9.1")
     assert reset.returncode == 0, (
         f"reset to 0.9.1 must succeed; rc={reset.returncode}\nstderr:\n{reset.stderr}"
@@ -1545,7 +1545,7 @@ def test_tag_digest_pin_happy_path(
 
     payload = json.loads(result.stdout)
     bootstrap = payload["bootstrap"]
-    assert bootstrap["status"] in ("pulled", "already_present"), (
+    assert bootstrap["status"] in ("pulled", "unchanged"), (
         f"tag@digest happy path must succeed; got: {payload!r}"
     )
     assert bootstrap.get("digest") == digest_str, (
@@ -1639,16 +1639,16 @@ def test_dry_run_pinned_reports_would_pull_with_digest(
 
 
 @pytest.mark.requires_testing_build
-def test_dry_run_pinned_already_present_when_satisfied(
+def test_dry_run_pinned_unchanged_when_satisfied(
     ocx: OcxRunner,
     tmp_path: Path,
     unique_repo: str,
 ) -> None:
-    """UX row: `--dry-run` on a pin already satisfied → `already_present`, not `would_pull`.
+    """UX row: `--dry-run` on a pin already satisfied → `unchanged`, not `would_pull`.
 
     Plan dry-run contract: when `current` already resolves to the pinned digest
     the bootstrap check is satisfied; a dry-run must report the truthful
-    `already_present` status (no-op), NOT `would_pull`.  The digest field must
+    `unchanged` status (no-op), NOT `would_pull`.  The digest field must
     be non-null and equal the digest captured from the first real install.
     Nothing on disk must change (the `current` symlink must still resolve after
     the dry-run).
@@ -1667,7 +1667,7 @@ def test_dry_run_pinned_already_present_when_satisfied(
         f"first install must report a sha256 digest; got: {first_payload!r}"
     )
 
-    # Step 2 — dry-run with same pin: must be already_present, not would_pull.
+    # Step 2 — dry-run with same pin: must be unchanged, not would_pull.
     result = _setup_pinned(ocx, unique_repo, "0.9.2", "--dry-run")
     assert result.returncode == 0, (
         f"--dry-run on satisfied pin must exit 0; rc={result.returncode}\nstderr:\n{result.stderr}"
@@ -1675,15 +1675,15 @@ def test_dry_run_pinned_already_present_when_satisfied(
 
     payload = json.loads(result.stdout)
     bootstrap = payload["bootstrap"]
-    assert bootstrap["status"] == "already_present", (
-        f"satisfied pin under --dry-run must report 'already_present' (truthful no-op), "
+    assert bootstrap["status"] == "unchanged", (
+        f"satisfied pin under --dry-run must report 'unchanged' (truthful no-op), "
         f"not 'would_pull'; got: {payload!r}"
     )
     assert bootstrap.get("digest") is not None, (
-        f"--dry-run already_present must still carry non-null digest; got: {payload!r}"
+        f"--dry-run unchanged must still carry non-null digest; got: {payload!r}"
     )
     assert bootstrap["digest"] == captured_digest, (
-        f"--dry-run already_present digest must equal the installed digest; "
+        f"--dry-run unchanged digest must equal the installed digest; "
         f"captured={captured_digest!r}, got: {payload!r}"
     )
 
@@ -1731,7 +1731,7 @@ def test_frozen_digest_pin_works_when_cached(
 
     # Step 2: move `current` away by pinning 0.9.1 so the --frozen digest-pin
     # run exercises the install path rather than short-circuiting to
-    # `already_present`.  The CAS still holds the 0.9.2 blobs (content-
+    # `unchanged`.  The CAS still holds the 0.9.2 blobs (content-
     # addressed), so `--frozen` can satisfy the spec without network access.
     reset = _setup_pinned(ocx, unique_repo, "0.9.1")
     assert reset.returncode == 0, (
@@ -1741,8 +1741,8 @@ def test_frozen_digest_pin_works_when_cached(
     # Step 3: run with --frozen and the full sha256 digest spec.
     # `current` was moved to 0.9.1, so the digest pin must re-select 0.9.2
     # from the cached blobs → status must be `pulled` (re-linked), not
-    # `already_present`.  A regression in `--frozen` resolution would either
-    # exit non-zero (network blocked) or return `already_present` (wrong
+    # `unchanged`.  A regression in `--frozen` resolution would either
+    # exit non-zero (network blocked) or return `unchanged` (wrong
     # satisfaction check), both caught here.
     result = _setup_pinned(ocx, unique_repo, digest_str, "--frozen")
     assert result.returncode == 0, (
@@ -1752,7 +1752,7 @@ def test_frozen_digest_pin_works_when_cached(
     payload = json.loads(result.stdout)
     assert payload["bootstrap"]["status"] == "pulled", (
         f"--frozen digest pin must re-link (status 'pulled') when current was moved "
-        f"away; 'already_present' would mean the satisfaction check ran against 0.9.1; "
+        f"away; 'unchanged' would mean the satisfaction check ran against 0.9.1; "
         f"got: {payload!r}"
     )
 
@@ -1916,7 +1916,7 @@ def test_digest_only_pin_no_downgrade_warning(
 # ---------------------------------------------------------------------------
 # OCX_EXTRA_CA_CERTS persistence (phase 0.5, C-008, ocx#448, S-001)
 #
-# Shared shape: seed a candidate (so bootstrap is ``already_present`` and the
+# Shared shape: seed a candidate (so bootstrap is ``unchanged`` and the
 # run stays offline), export ``OCX_EXTRA_CA_CERTS`` on top of ``_setup``'s env,
 # and read ``$OCX_HOME/config.toml`` (root-level ``extra_ca_certs_pem`` / the
 # removed ``extra_ca_certs``, never the ``[shell]`` table) for the persisted
@@ -2033,7 +2033,7 @@ def test_setup_extra_ca_certs_path_value_persisted_inline(ocx: OcxRunner, tmp_pa
     assert result.returncode == 0, f"setup with a CA path must exit 0; rc={result.returncode}\n{result.stderr}"
 
     payload = json.loads(result.stdout)
-    assert payload["extra_ca_certs"] == {"status": "persisted", "certificates": 1}, (
+    assert payload["extra_ca_certs"] == {"status": "persisted", "certificate_count": 1}, (
         f"report must carry persisted + certificates=1; got: {payload.get('extra_ca_certs')!r}"
     )
     config_text = _config_toml(ocx).read_text()
@@ -2063,7 +2063,7 @@ def test_setup_extra_ca_certs_rerun_is_unchanged(ocx: OcxRunner, tmp_path: Path)
 
     second = _setup_with_ca(ocx, str(ca_path), profile=profile)
     assert second.returncode == 0, second.stderr
-    assert json.loads(second.stdout)["extra_ca_certs"] == {"status": "unchanged", "certificates": 1}, (
+    assert json.loads(second.stdout)["extra_ca_certs"] == {"status": "unchanged", "certificate_count": 1}, (
         f"a re-run with the same value must report unchanged; got: {json.loads(second.stdout)['extra_ca_certs']!r}"
     )
     assert _config_toml(ocx).read_bytes() == after_first, "an unchanged re-run must not rewrite config.toml"
@@ -2107,7 +2107,7 @@ def test_setup_extra_ca_certs_inline_value_persisted(ocx: OcxRunner, tmp_path: P
 
     result = _setup_with_ca(ocx, ca_pem, profile=profile)
     assert result.returncode == 0, f"setup with inline PEM must exit 0; rc={result.returncode}\n{result.stderr}"
-    assert json.loads(result.stdout)["extra_ca_certs"] == {"status": "persisted", "certificates": 1}
+    assert json.loads(result.stdout)["extra_ca_certs"] == {"status": "persisted", "certificate_count": 1}
     _assert_pem_persisted_at_root(_config_toml(ocx).read_text(), ca_pem)
 
 
@@ -2123,7 +2123,7 @@ def test_setup_extra_ca_certs_two_cert_bundle_reports_two(ocx: OcxRunner, tmp_pa
 
     result = _setup_with_ca(ocx, str(ca_path), profile=profile)
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["extra_ca_certs"] == {"status": "persisted", "certificates": 2}
+    assert json.loads(result.stdout)["extra_ca_certs"] == {"status": "persisted", "certificate_count": 2}
     assert tomllib.loads(_config_toml(ocx).read_text())["extra_ca_certs_pem"] == bundle
 
 
@@ -2217,7 +2217,7 @@ def test_setup_extra_ca_certs_dry_run_reports_would_persist_writes_nothing(
 
     result = _setup_with_ca(ocx, str(ca_path), "--dry-run", profile=profile)
     assert result.returncode == 0, f"--dry-run must exit 0; rc={result.returncode}\n{result.stderr}"
-    assert json.loads(result.stdout)["extra_ca_certs"] == {"status": "would_persist", "certificates": 1}, (
+    assert json.loads(result.stdout)["extra_ca_certs"] == {"status": "would_persist", "certificate_count": 1}, (
         f"dry-run must report would_persist; got: {json.loads(result.stdout)['extra_ca_certs']!r}"
     )
     assert _config_toml(ocx).read_text() == _PRESEEDED_TABLE, "--dry-run must write nothing to config.toml"
@@ -2241,14 +2241,14 @@ def test_setup_extra_ca_certs_dry_run_over_persisted_is_unchanged(ocx: OcxRunner
 
     result = _setup_with_ca(ocx, str(ca_path), "--dry-run", profile=profile)
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)["extra_ca_certs"] == {"status": "unchanged", "certificates": 1}
+    assert json.loads(result.stdout)["extra_ca_certs"] == {"status": "unchanged", "certificate_count": 1}
     assert _config_toml(ocx).read_bytes() == persisted
 
 
 def test_setup_extra_ca_certs_unset_reports_not_configured(ocx: OcxRunner, tmp_path: Path) -> None:
     """S-001 / C-008 / C-009: with the variable unset (and again with it set
     to ``""``) the phase is a no-op — ``extra_ca_certs = {"status":
-    "not_configured"}`` with no ``certificates`` field, and ``config.toml``
+    "not_configured"}`` with ``certificate_count`` 0, and ``config.toml``
     gains no extra-CA key."""
     _seed_candidate(ocx)
     profile = tmp_path / "profile"
@@ -2261,7 +2261,7 @@ def test_setup_extra_ca_certs_unset_reports_not_configured(ocx: OcxRunner, tmp_p
             ocx.env["OCX_EXTRA_CA_CERTS"] = value
         result = _setup(ocx, profile=profile)
         assert result.returncode == 0, result.stderr
-        assert json.loads(result.stdout)["extra_ca_certs"] == {"status": "not_configured"}, (
+        assert json.loads(result.stdout)["extra_ca_certs"] == {"status": "not_configured", "certificate_count": 0}, (
             f"value={value!r}: got {json.loads(result.stdout)['extra_ca_certs']!r}"
         )
         doc = tomllib.loads(_config_toml(ocx).read_text())
@@ -2351,7 +2351,7 @@ def test_setup_extra_ca_certs_preexisting_managed_fence_stays_clean(
 
     follow_up = ocx.run("--offline", "config", "setup", check=False)
     # 81 is shared by every policy block, so name the dirty condition itself.
-    assert json.loads(follow_up.stdout)["managed_config"]["status"] != "dirty", (
+    assert json.loads(follow_up.stdout)["managed_config"]["status"] != "skipped_dirty", (
         f"the fence must still classify Clean after persisting extra_ca_certs_pem; rc={follow_up.returncode}\n"
         f"stdout:\n{follow_up.stdout}\nstderr:\n{follow_up.stderr}"
     )
@@ -2456,7 +2456,7 @@ def test_setup_extra_ca_certs_under_the_system_lock_is_reported_and_not_persiste
     ``__OCX_TESTING_SYSTEM_CONFIG`` seam) sets the extra-CA pair, ``ocx self
     setup`` does not persist ``OCX_EXTRA_CA_CERTS`` — the loader would ignore
     the home-tier value on every later invocation — and reports
-    ``extra_ca_certs.status = "system_locked"`` (no ``certificates``) with a
+    ``extra_ca_certs.status = "system_locked"`` (``certificate_count`` 0) with a
     stderr line naming the locking file and the remedy, the way the
     ``[shell]`` C-034 warning names the tier that keeps deciding. The plain
     row reads ``system-locked (not persisted)``. Control first: without the
@@ -2485,7 +2485,7 @@ def test_setup_extra_ca_certs_under_the_system_lock_is_reported_and_not_persiste
 
     locked = _setup_with_ca(ocx, ca_pem, profile=profile)
     assert locked.returncode == 0, locked.stderr
-    assert json.loads(locked.stdout)["extra_ca_certs"] == {"status": "system_locked"}, locked.stdout
+    assert json.loads(locked.stdout)["extra_ca_certs"] == {"status": "system_locked", "certificate_count": 0}, locked.stdout
     assert advisory in locked.stderr, f"the system lock must be named on stderr:\n{locked.stderr}"
     assert "extra_ca_certs_pem" not in tomllib.loads(_config_toml(ocx).read_text()), (
         f"nothing is persisted under a system lock; config.toml holds:\n{_config_toml(ocx).read_text()}"

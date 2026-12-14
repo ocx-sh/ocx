@@ -36,7 +36,7 @@ ocx self update --check
 
 </ShellSession>
 
-Version discovery always queries live. [`--frozen`][arg-frozen] has no effect on it, and [`--offline`][arg-offline] skips the check instead of falling back to the [local index][fs-index]. The freshest upstream OCX is the whole point. [`--remote`][arg-remote] is redundant because it is already the default, but OCX accepts it.
+Version discovery always queries live. [`--frozen`][arg-frozen] has no effect on it, and [`--offline`][arg-offline] fails the check with exit 81 instead of falling back to the [local index][fs-index]. A check that cannot be made fails with the code of its cause: 81 offline, 79 when the repository or release is missing, or the registry failure's own code. It prints an error, not a status. The freshest upstream OCX is the whole point. [`--remote`][arg-remote] is redundant because it is already the default, but OCX accepts it.
 
 :::tip[Downloaded but not activated]
 If the hand-off cannot finish, the download still stands but nothing is activated. This most often happens when a shell profile carries edits OCX will not overwrite. `current` keeps pointing at the old binary, and `ocx self update` exits `75` to say so. Run [`ocx self setup`][cmd-self-setup] to finish the job. The [`ocx self update` reference][cmd-self-update] has the full outcome table and JSON shape.

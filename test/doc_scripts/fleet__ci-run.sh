@@ -17,7 +17,7 @@ export OCX_MANAGED_CONFIG=registry.corp/ocx/config/ci:1
 ocx config update
 # endregion cast
 report=$(ocx --format json config update 2>&1)
-grep -q '"already_current"' <<<"$report"
+grep -q '"unchanged"' <<<"$report"
 report=$(ocx --format json config why 2>&1)
 grep -q '"ci"' <<<"$report"
 export OCX_HOME=$host_home

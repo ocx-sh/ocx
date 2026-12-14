@@ -233,7 +233,7 @@ def _docker_config(ocx: OcxRunner, tmp_path: Path, state: State) -> _Case:
 
     return _Case(
         path=config,
-        argv=["login", "--no-verify", "--allow-insecure-store", "-u", "user", "--password-stdin", registry],
+        argv=["login", "--no-probe", "--allow-insecure-store", "-u", "user", "--password-stdin", registry],
         env=env,
         holds=holds,
         stdin="token\n",
@@ -405,7 +405,7 @@ def test_unwritable_profile_is_left_untouched_and_reported_skipped(ocx: OcxRunne
 
     _ok(result, "ocx self setup")
     payload = json.loads(result.stdout)
-    outcomes = {entry["path"]: entry["outcome"] for entry in payload["profiles"]}
+    outcomes = {entry["path"]: entry["status"] for entry in payload["profiles"]}
     assert outcomes == {str(case.path): "skipped_unwritable"}, f"got: {payload!r}"
     after = os.stat(target)
     seen = _describe(target)

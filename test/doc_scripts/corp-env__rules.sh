@@ -20,4 +20,4 @@ when = [
 TOML
 
 report=$(ocx --format json patch test --rules rules.toml $PKG_NODEJS_NODE 2>&1)
-grep -q '"outcome": "matched"' <<<"$report"
+grep -q '"status": "matched"' <<<"$report"

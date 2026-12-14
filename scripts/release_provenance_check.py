@@ -26,7 +26,7 @@ there are release targets is a red, because a scan over nothing is clean.
 to the runner — and requires release provenance: `channel` is not `test`, a
 40-hex non-zero `commit.sha`, `commit.dirty` false, a `ci.run_url` under
 `https://github.com/ocx-sh/ocx/actions/runs/<digits>`, and a non-epoch
-`build.timestamp`. It can only be green in CI, where a run URL exists.
+`build.built_at`. It can only be green in CI, where a run URL exists.
 
 `--link` is the hermetic-link gate for the shipped Linux binaries. It runs
 `readelf` over each file (binutils on PATH; absent is exit 2, never a pass) and
@@ -140,9 +140,9 @@ def evaluate_report(report: object) -> list[str]:
     run_url = field("ci", "run_url")
     if not isinstance(run_url, str) or not RUN_URL.fullmatch(run_url):
         findings.append(f"ci.run_url is {run_url!r}, not a run of github.com/ocx-sh/ocx")
-    timestamp = field("build", "timestamp")
+    timestamp = field("build", "built_at")
     if not isinstance(timestamp, str) or not timestamp or timestamp.startswith(EPOCH_PREFIX):
-        findings.append(f"build.timestamp is {timestamp!r}, not a real build time")
+        findings.append(f"build.built_at is {timestamp!r}, not a real build time")
     return findings
 
 
@@ -239,12 +239,12 @@ _GOOD_REPORT: dict = {
         "short": "3538b755",
         "describe": "v0.6.2",
         "dirty": False,
-        "timestamp": "2026-09-15T22:41:39.000000000Z",
+        "committed_at": "2026-09-15T22:41:39Z",
     },
     "build": {
-        "timestamp": "2026-09-15T22:46:14.830537970Z",
+        "built_at": "2026-09-15T22:46:14Z",
         "profile": "release",
-        "target": "x86_64-unknown-linux-musl",
+        "target_triple": "x86_64-unknown-linux-musl",
         "rustc": "1.95.0",
     },
     "ci": {
@@ -307,8 +307,8 @@ _REPORT_REDS: list[tuple[str, object, str]] = [
         _broken(("ci", "run_url"), "https://github.com/ocx-sh/ocx/actions/runs/1\n"),
         "ci.run_url",
     ),
-    ("epoch timestamp", _broken(("build", "timestamp"), "1970-01-01T00:00:00.000000000Z"), "build.timestamp"),
-    ("timestamp missing", _broken(("build", "timestamp"), _DELETE), "build.timestamp"),
+    ("epoch timestamp", _broken(("build", "built_at"), "1970-01-01T00:00:00Z"), "build.built_at"),
+    ("timestamp missing", _broken(("build", "built_at"), _DELETE), "build.built_at"),
     ("not an object", ["not", "a", "report"], "JSON object"),
 ]
 

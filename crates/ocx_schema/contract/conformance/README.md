@@ -2,10 +2,10 @@
 
 Language-neutral cases every SDK backend decodes (SD § 3.14, contract C-030). A case is a directory `<case>/` with two files:
 
-- `instance.json`: one document as `ocx --format json` wrote it to stdout. Captured cases are real output of the post-phase-1 binary; synthetic cases are a captured instance with one deliberate mutation.
+- `instance.json`: one document as `ocx --format json` wrote it to stdout. Captured cases are real output of a built `ocx` (a `--features ocx/__testing` build, so provenance is the placeholder it writes); synthetic cases are a captured instance with one deliberate mutation.
 - `expect.json`: what a conforming decoder must produce for that instance.
 
-The files are static. A run decodes the committed bytes; nothing regenerates them. Captured instances were taken against an empty `OCX_HOME`, offline, with machine paths rewritten to `/home/conformance/...` and `/work/project`. Build provenance (`commit`, `timestamp`) is left as captured.
+The files are static. A run decodes the committed bytes; nothing regenerates them. Captured instances were taken against an empty `OCX_HOME`, offline, with machine paths rewritten to `/home/conformance/...` and `/work/project`. Build provenance (`commit`, `committed_at`) is left as captured. A `--check` that finds work pending exits 88 with the report still printed (`captured_update_check_drift`).
 
 ## `expect.json`
 
@@ -29,11 +29,11 @@ Captured: `captured_*`. Synthetic mutation cases:
 | Case | Derived from | Mutation |
 |---|---|---|
 | `synthetic_unknown_enum_value` | `captured_config_update_not_configured` | `status` set to an unregistered value |
-| `synthetic_unknown_union_tag` | `ocx self update --check` offline | `skipped_reason.type` set to an unregistered tag; the exit is set to 0 |
+| `synthetic_unknown_union_tag` | an `ocx self update` that installed | `handoff.type` set to an unregistered tag; the exit is 0 |
 | `synthetic_unknown_property` | `captured_about` | extra properties at the root and in `commit` |
 | `synthetic_omitted_optional` | `captured_about` | optional fields removed |
 | `synthetic_size_max_safe_integer` | `captured_shell_state_verbose` | a `ByteSize` set to 9007199254740991 |
-| `synthetic_schema_version_mismatch` | `captured_about` | `schema_version` set to 2 |
-| `synthetic_report_then_fail` | `captured_update_unchanged` | a pin change added, exit 65 |
+| `synthetic_schema_version_mismatch` | `captured_about` | `schema_version` set to 3 |
+| `synthetic_report_then_fail` | `captured_update_unchanged` | a pin change added (`from_pinned_identifier`, `to_pinned_identifier`), `metadata_changed` set, exit 65 (a data-error exit with a report on stdout) |
 | `synthetic_unknown_error_detail` | `captured_error_lock_stale` | `error.kind` and `error.detail` set to unregistered values |
 | `synthetic_error_without_detail` | `captured_error_invalid_command_line` | `error.detail` removed; some failures (an I/O error) carry no discriminant |

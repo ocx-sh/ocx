@@ -1,10 +1,1 @@
-waiver = [
-    { rule = "L23", document = "reports", pointer = "/$defs/SelfSetupData/properties/reload_hint", reason = "the boolean or count is always emitted by family F10b" },
-    { rule = "L23", document = "reports", pointer = "/$defs/SelfSetupDataRoot/properties/reload_hint", reason = "the boolean or count is always emitted by family F10b" },
-    { rule = "L24", document = "reports", pointer = "/$defs/ManagedConfigStatusKind/x-ocx-enum/1/value", reason = "the status value is renamed by family F10b" },
-    { rule = "L24", document = "reports", pointer = "/$defs/SelfSetupStatus/x-ocx-enum/0/value", reason = "the status value is renamed by family F10b" },
-    { rule = "L24", document = "reports", pointer = "/$defs/SelfSetupStatus/x-ocx-enum/1/value", reason = "the status value is renamed by family F10b" },
-    { rule = "L24", document = "reports", pointer = "/$defs/BootstrapStatus/x-ocx-enum/0/value", reason = "the status value is renamed by family F10b" },
-    { rule = "L18", document = "reports", pointer = "/$defs/ProfileEntry/properties/outcome", reason = "the status-restating property is removed by family F10b" },
-    { rule = "L18", document = "reports", pointer = "/$defs/SessionPathEntry/properties/outcome", reason = "the status-restating property is removed by family F10b" },
-]
+waiver = []

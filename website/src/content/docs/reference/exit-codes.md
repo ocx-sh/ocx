@@ -142,6 +142,7 @@ The command line is invalid: unknown flag, wrong argument count or bad syntax.
 | `removed_spelling` | The command or flag spelling was removed; the replacement is named |
 | `self_fork_refused` | The fork namespace is the upstream's own |
 | `sidecar_requires_signature` | A sidecar signature format was requested without a signing identity |
+| `symlink_requires_tag` | Symlink resolution needs a tag, not a digest |
 | `terminal_output_refused` | Unsanitized document bytes were bound for a terminal; redirect to a file or a pipe |
 | `unknown_group` | A group filter names a group ocx.toml does not declare |
 | `unsigned_type_unsupported` | An unsigned attach names a predicate type with no SBOM media type |
@@ -306,6 +307,9 @@ Input data is malformed or fails verification.
 | `sbom_media_type_unsupported` | An unsigned SBOM referrer declares a media type outside the SBOM set |
 | `secret_reference_malformed` | A file referenced by an OCX secret variable is too large or not UTF-8 |
 | `selection_ambiguous` | The selection matches more than one package |
+| `self_release_unparseable` | The newest release tag of OCX is not a version |
+| `self_version_unparseable` | The installed OCX reported a version that is not a version |
+| `self_version_unreadable` | The installed OCX could not report its own version |
 | `separator_edged_list_value` | A package list value starts or ends with its separator |
 | `shard_collision` | Two digests share one blob directory |
 | `shim_claim_unfulfilled` | A declared interface name does not exist in the package |
@@ -320,7 +324,6 @@ Input data is malformed or fails verification.
 | `statement_type_unsupported` | The statement type is not an accepted in-toto statement type |
 | `subject_digest_mismatch` | The registry served subject bytes that do not hash to the resolved digest |
 | `subject_digest_unsupported` | The subject digest is not sha256 |
-| `symlink_requires_tag` | Symlink resolution needs a tag, not a digest |
 | `tag_not_an_image_index` | A tag to announce does not point at an image index |
 | `template_ambiguous_dependency_ref` | An interpolation token names an ambiguous dependency |
 | `template_ambiguous_self_env_ref` | An interpolation token names an env var declared more than once |
@@ -633,6 +636,7 @@ A named package, tag, file or resource does not exist.
 | `patch_snapshot_descriptor_missing` | The patch snapshot names a descriptor that is not stored locally; run again without --offline to fetch it |
 | `repository_not_found` | The registry has no such repository |
 | `required_path_missing` | A required path does not exist |
+| `self_update_no_release` | The registry lists no release version of OCX |
 | `symlink_not_found` | The package has no candidate or current symlink to resolve |
 | `tag_not_found` | The registry has no such tag |
 | `target_not_an_index` | A platform was requested but the reference names a single manifest |
@@ -705,4 +709,4 @@ The operation as requested is not supported or not enabled by this registry, for
 
 ## `88` PendingWork {#exit-88}
 
-A --check found work pending; run the command without --check to apply it.
+A --check found work pending; run the command without --check to apply it. A --check that could not run fails with the code of its cause instead.

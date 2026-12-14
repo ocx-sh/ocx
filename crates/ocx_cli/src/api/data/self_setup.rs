@@ -10,25 +10,25 @@ use serde::Serialize;
 
 use crate::api::Printable;
 
-/// The overall outcome of an `ocx self setup` run; `skipped` exits 81, every other status 0.
+/// The overall outcome of an `ocx self setup` run; `skipped_dirty` exits 81, every other status 0.
 #[derive(Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(rename = "SelfSetupStatus")]
 enum StatusKind {
-    /// Shims and/or profiles were written or upgraded.
-    Completed,
-    /// Nothing changed — every shim and profile was already current.
-    NoOp,
+    /// Env files and/or profiles were written or upgraded.
+    Written,
+    /// Nothing changed — every env file and profile was already current.
+    Unchanged,
     /// At least one profile carried user edits and was left untouched.
-    Skipped,
+    SkippedDirty,
 }
 
 impl std::fmt::Display for StatusKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Completed => f.write_str("completed"),
-            Self::NoOp => f.write_str("no_op"),
-            Self::Skipped => f.write_str("skipped"),
+            Self::Written => f.write_str("written"),
+            Self::Unchanged => f.write_str("unchanged"),
+            Self::SkippedDirty => f.write_str("skipped_dirty"),
         }
     }
 }
@@ -39,7 +39,7 @@ struct ProfileEntry {
     /// The profile file.
     path: String,
     /// What this run did to the profile's managed block.
-    outcome: ProfileOutcomeKind,
+    status: ProfileOutcomeKind,
 }
 
 /// What a run did to one profile's managed block.
@@ -47,9 +47,9 @@ struct ProfileEntry {
 #[serde(rename_all = "snake_case")]
 enum ProfileOutcomeKind {
     /// The managed block was written or upgraded.
-    Completed,
+    Written,
     /// The managed block was already current.
-    NoOp,
+    Unchanged,
     /// The managed block carried user edits and was left untouched.
     SkippedDirty,
     /// The profile could not be written and was left untouched.
@@ -59,8 +59,8 @@ enum ProfileOutcomeKind {
 impl From<&ProfileOutcome> for ProfileOutcomeKind {
     fn from(outcome: &ProfileOutcome) -> Self {
         match outcome {
-            ProfileOutcome::Completed => Self::Completed,
-            ProfileOutcome::NoOp => Self::NoOp,
+            ProfileOutcome::Completed => Self::Written,
+            ProfileOutcome::NoOp => Self::Unchanged,
             ProfileOutcome::SkippedDirty => Self::SkippedDirty,
             ProfileOutcome::SkippedUnwritable(_) => Self::SkippedUnwritable,
         }
@@ -70,8 +70,8 @@ impl From<&ProfileOutcome> for ProfileOutcomeKind {
 impl std::fmt::Display for ProfileOutcomeKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Completed => f.write_str("completed"),
-            Self::NoOp => f.write_str("no_op"),
+            Self::Written => f.write_str("written"),
+            Self::Unchanged => f.write_str("unchanged"),
             Self::SkippedDirty => f.write_str("skipped_dirty"),
             Self::SkippedUnwritable => f.write_str("skipped_unwritable"),
         }
@@ -85,7 +85,7 @@ struct SessionPathEntry {
     /// Where the store lives: a file, or a registry location on Windows.
     location: String,
     /// What this run did to the store.
-    outcome: SessionPathOutcomeKind,
+    status: SessionPathOutcomeKind,
 }
 
 /// What a run did to one session-PATH store.
@@ -151,7 +151,7 @@ struct BootstrapEntry {
 #[schemars(rename = "BootstrapStatus")]
 enum ApiBootstrapStatus {
     /// The requested ocx was already installed.
-    AlreadyPresent,
+    Unchanged,
     /// The requested ocx was pulled.
     Pulled,
     /// Dry run: the requested ocx would be pulled.
@@ -161,7 +161,7 @@ enum ApiBootstrapStatus {
 impl BootstrapEntry {
     fn from_outcome(outcome: &BootstrapOutcome) -> Self {
         let status = match outcome.status {
-            BootstrapStatus::AlreadyPresent => ApiBootstrapStatus::AlreadyPresent,
+            BootstrapStatus::AlreadyPresent => ApiBootstrapStatus::Unchanged,
             BootstrapStatus::Pulled => ApiBootstrapStatus::Pulled,
             BootstrapStatus::WouldPull => ApiBootstrapStatus::WouldPull,
         };
@@ -175,7 +175,7 @@ impl BootstrapEntry {
     /// Plain-text summary of the bootstrap outcome for the key/value table.
     fn summary(&self) -> String {
         match (&self.status, &self.version) {
-            (ApiBootstrapStatus::AlreadyPresent, _) => "already present".to_string(),
+            (ApiBootstrapStatus::Unchanged, _) => "already present".to_string(),
             (ApiBootstrapStatus::Pulled, Some(version)) => format!("pulled {version}"),
             (ApiBootstrapStatus::WouldPull, Some(version)) => format!("would pull {version}"),
             // `version` is always `Some` for `Pulled`/`WouldPull`.
@@ -198,7 +198,7 @@ pub struct ManagedConfigEntry {
     previous_digest: Option<Digest>,
     /// Why a `refresh_unavailable` run could not reach the registry.
     #[serde(skip_serializing_if = "Option::is_none")]
-    reason: Option<String>,
+    message: Option<String>,
 }
 
 /// What a run did to the managed-config tier.
@@ -208,7 +208,7 @@ enum ManagedConfigStatusKind {
     /// No managed config is configured.
     NotConfigured,
     /// The snapshot was already adopted and current.
-    AlreadyAdopted,
+    Unchanged,
     /// A snapshot was fetched and adopted.
     Adopted,
     /// The adopted snapshot was replaced by a newer one.
@@ -218,7 +218,7 @@ enum ManagedConfigStatusKind {
     /// The managed-config tier was removed.
     Cleared,
     /// The managed block in `config.toml` carried user edits and was left untouched.
-    Dirty,
+    SkippedDirty,
     /// Dry run: a snapshot would be adopted.
     WouldAdopt,
     /// Dry run: the adopted snapshot would be refreshed.
@@ -232,7 +232,7 @@ impl ManagedConfigEntry {
             status,
             digest,
             previous_digest: None,
-            reason: None,
+            message: None,
         }
     }
 
@@ -240,7 +240,7 @@ impl ManagedConfigEntry {
         match outcome {
             ManagedConfigSetupOutcome::NotConfigured => Self::with_digest(ManagedConfigStatusKind::NotConfigured, None),
             ManagedConfigSetupOutcome::AlreadyAdopted { digest } => {
-                Self::with_digest(ManagedConfigStatusKind::AlreadyAdopted, Some(digest.clone()))
+                Self::with_digest(ManagedConfigStatusKind::Unchanged, Some(digest.clone()))
             }
             ManagedConfigSetupOutcome::Adopted { digest } => {
                 Self::with_digest(ManagedConfigStatusKind::Adopted, Some(digest.clone()))
@@ -249,16 +249,16 @@ impl ManagedConfigEntry {
                 status: ManagedConfigStatusKind::Refreshed,
                 digest: Some(to.clone()),
                 previous_digest: Some(from.clone()),
-                reason: None,
+                message: None,
             },
             ManagedConfigSetupOutcome::RefreshUnavailable { digest, reason } => Self {
                 status: ManagedConfigStatusKind::RefreshUnavailable,
                 digest: Some(digest.clone()),
                 previous_digest: None,
-                reason: Some(reason.clone()),
+                message: Some(reason.clone()),
             },
             ManagedConfigSetupOutcome::Cleared => Self::with_digest(ManagedConfigStatusKind::Cleared, None),
-            ManagedConfigSetupOutcome::Dirty => Self::with_digest(ManagedConfigStatusKind::Dirty, None),
+            ManagedConfigSetupOutcome::Dirty => Self::with_digest(ManagedConfigStatusKind::SkippedDirty, None),
             ManagedConfigSetupOutcome::WouldAdopt => Self::with_digest(ManagedConfigStatusKind::WouldAdopt, None),
             ManagedConfigSetupOutcome::WouldRefresh { digest } => {
                 Self::with_digest(ManagedConfigStatusKind::WouldRefresh, Some(digest.clone()))
@@ -272,7 +272,7 @@ impl ManagedConfigEntry {
         let digest = || self.digest.as_ref().map(Digest::to_string).unwrap_or_default();
         match self.status {
             ManagedConfigStatusKind::NotConfigured => "not configured".to_string(),
-            ManagedConfigStatusKind::AlreadyAdopted => match &self.digest {
+            ManagedConfigStatusKind::Unchanged => match &self.digest {
                 Some(digest) => format!("already adopted ({digest})"),
                 None => "already adopted".to_string(),
             },
@@ -288,7 +288,7 @@ impl ManagedConfigEntry {
                 format!("refresh unavailable, keeping {}", digest())
             }
             ManagedConfigStatusKind::Cleared => "cleared".to_string(),
-            ManagedConfigStatusKind::Dirty => "dirty (edited by hand)".to_string(),
+            ManagedConfigStatusKind::SkippedDirty => "dirty (edited by hand)".to_string(),
             ManagedConfigStatusKind::WouldAdopt => "would adopt".to_string(),
             ManagedConfigStatusKind::WouldRefresh => format!("would refresh ({})", digest()),
         }
@@ -300,9 +300,8 @@ impl ManagedConfigEntry {
 pub struct ExtraCaCertsEntry {
     /// What the run did with the extra CA roots.
     status: ExtraCaCertsStatusKind,
-    /// How many certificates the resolved value holds; absent on `not_configured` and `system_locked`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    certificates: Option<usize>,
+    /// How many certificates the resolved value holds; 0 on `not_configured` and `system_locked`.
+    certificate_count: usize,
 }
 
 /// What a run did with the extra CA roots.
@@ -326,31 +325,30 @@ impl ExtraCaCertsEntry {
         match outcome {
             ExtraCaCertsOutcome::NotConfigured => Self {
                 status: ExtraCaCertsStatusKind::NotConfigured,
-                certificates: None,
+                certificate_count: 0,
             },
             ExtraCaCertsOutcome::Unchanged { certificates } => Self {
                 status: ExtraCaCertsStatusKind::Unchanged,
-                certificates: Some(*certificates),
+                certificate_count: *certificates,
             },
             ExtraCaCertsOutcome::Persisted { certificates } => Self {
                 status: ExtraCaCertsStatusKind::Persisted,
-                certificates: Some(*certificates),
+                certificate_count: *certificates,
             },
             ExtraCaCertsOutcome::WouldPersist { certificates } => Self {
                 status: ExtraCaCertsStatusKind::WouldPersist,
-                certificates: Some(*certificates),
+                certificate_count: *certificates,
             },
             ExtraCaCertsOutcome::SystemLocked => Self {
                 status: ExtraCaCertsStatusKind::SystemLocked,
-                certificates: None,
+                certificate_count: 0,
             },
         }
     }
 
     /// The plain key/value row, omitted when `not_configured`.
     pub fn summary(&self) -> String {
-        // Every resolved outcome carries a count, so the default is unreachable.
-        let count = self.certificates.unwrap_or_default();
+        let count = self.certificate_count;
         let certificates = || format!("{count} certificate{}", if count == 1 { "" } else { "s" });
         match self.status {
             ExtraCaCertsStatusKind::NotConfigured => "not configured".to_string(),
@@ -364,16 +362,16 @@ impl ExtraCaCertsEntry {
 
 /// Report of `ocx self setup`.
 ///
-/// Plain format: a key/value table (`Status`, `Bootstrap`, written shims,
+/// Plain format: a key/value table (`Status`, `Bootstrap`, written env files,
 /// per-profile outcomes, and any advisory), with empty rows suppressed.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct SelfSetupData {
-    /// The run's overall outcome; `skipped` when a managed block was left dirty.
+    /// The run's overall outcome; `skipped_dirty` when a managed block was left dirty.
     status: StatusKind,
     /// Whether this run installed ocx into its own content store.
     bootstrap: BootstrapEntry,
-    /// The env shim files this run wrote.
-    shims: Vec<String>,
+    /// The env files this run wrote.
+    env_files: Vec<String>,
     /// One entry per shell profile this run considered.
     profiles: Vec<ProfileEntry>,
     /// One entry per session-PATH store this host owns, the skipped ones included; empty only
@@ -381,7 +379,7 @@ pub struct SelfSetupData {
     // Always serialized, or a `failed` store with no payload is an outcome computed and discarded.
     session_path_stores: Vec<SessionPathEntry>,
     /// Profiles skipped because the user edited the managed block; present iff
-    /// status = `skipped`. Carried separately for a script to `case` on without
+    /// status = `skipped_dirty`. Carried separately for a script to `case` on without
     /// scanning the `profiles` list.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     dirty_profiles: Vec<String>,
@@ -394,13 +392,12 @@ pub struct SelfSetupData {
     /// Whether this run changed a PATH surface that the user must act on: a shim or
     /// managed profile block (re-source the shell), or a session-PATH store (log out
     /// and back in, so programs started outside a shell see it too).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
     reload_hint: bool,
     /// Result of adopting/clearing the `--managed-config` tier.
     managed_config: ManagedConfigEntry,
     /// Result of persisting `OCX_EXTRA_CA_CERTS` into `config.toml`.
     ///
-    /// Always present; only `certificates` is omitted, on `not_configured`. The
+    /// Always present; `certificate_count` is 0 on `not_configured`. The
     /// plain table suppresses its row the same way `managed_config`'s does, when
     /// `not_configured`.
     extra_ca_certs: ExtraCaCertsEntry,
@@ -413,7 +410,7 @@ impl SelfSetupData {
             .iter()
             .map(|(path, profile_outcome)| ProfileEntry {
                 path: path.display().to_string(),
-                outcome: profile_outcome.into(),
+                status: profile_outcome.into(),
             })
             .collect();
 
@@ -427,7 +424,7 @@ impl SelfSetupData {
         Self {
             status: derive_status(outcome),
             bootstrap: BootstrapEntry::from_outcome(&outcome.bootstrap),
-            shims: outcome
+            env_files: outcome
                 .shims_written
                 .iter()
                 .map(|path| path.display().to_string())
@@ -438,7 +435,7 @@ impl SelfSetupData {
                 .iter()
                 .map(|(location, session_outcome)| SessionPathEntry {
                     location: location.display().to_string(),
-                    outcome: (*session_outcome).into(),
+                    status: (*session_outcome).into(),
                 })
                 .collect(),
             dirty_profiles,
@@ -451,21 +448,21 @@ impl SelfSetupData {
     }
 }
 
-/// Reduces the profile outcomes and shim writes to one status: dirty > completed > no-op.
+/// Reduces the profile outcomes and env file writes to one status: dirty > written > unchanged.
 fn derive_status(outcome: &SetupOutcome) -> StatusKind {
     let profile_outcomes = || outcome.profiles.iter().map(|(_, profile_outcome)| profile_outcome);
 
     if profile_outcomes().any(|p| *p == ProfileOutcome::SkippedDirty)
         || matches!(outcome.managed_config, ManagedConfigSetupOutcome::Dirty)
     {
-        return StatusKind::Skipped;
+        return StatusKind::SkippedDirty;
     }
     let wrote_shim = !outcome.shims_written.is_empty();
     let completed_profile = profile_outcomes().any(|p| *p == ProfileOutcome::Completed);
     if wrote_shim || completed_profile {
-        return StatusKind::Completed;
+        return StatusKind::Written;
     }
-    StatusKind::NoOp
+    StatusKind::Unchanged
 }
 
 impl Printable for SelfSetupData {
@@ -483,8 +480,12 @@ impl Printable for SelfSetupData {
             rows.push(("Digest".into(), digest.to_string()));
         }
 
-        for (index, shim) in self.shims.iter().enumerate() {
-            let label = if index == 0 { "Shims".to_string() } else { String::new() };
+        for (index, shim) in self.env_files.iter().enumerate() {
+            let label = if index == 0 {
+                "Env files".to_string()
+            } else {
+                String::new()
+            };
             rows.push((label, shim.clone()));
         }
 
@@ -494,7 +495,7 @@ impl Printable for SelfSetupData {
             } else {
                 String::new()
             };
-            rows.push((label, format!("{} ({})", profile.path, profile.outcome)));
+            rows.push((label, format!("{} ({})", profile.path, profile.status)));
         }
 
         for (index, entry) in self.session_path_stores.iter().enumerate() {
@@ -503,7 +504,7 @@ impl Printable for SelfSetupData {
             } else {
                 String::new()
             };
-            rows.push((label, format!("{} ({})", entry.location, entry.outcome)));
+            rows.push((label, format!("{} ({})", entry.location, entry.status)));
         }
 
         if !matches!(self.managed_config.status, ManagedConfigStatusKind::NotConfigured) {
@@ -571,7 +572,7 @@ mod tests {
             let value = serde_json::to_value(SelfSetupData::from_outcome(&base)).unwrap();
             assert_eq!(
                 value["session_path_stores"],
-                json!([{"location": "/home/dev/.config/environment.d/ocx.conf", "outcome": expected}]),
+                json!([{"location": "/home/dev/.config/environment.d/ocx.conf", "status": expected}]),
                 "for {session_outcome:?}"
             );
         }
@@ -595,13 +596,13 @@ mod tests {
         assert_eq!(
             value["session_path_stores"],
             json!([
-                {"location": "/home/dev/.config/environment.d/ocx.conf", "outcome": "failed"},
-                {"location": "HKCU\\Environment\\Path", "outcome": "written"}
+                {"location": "/home/dev/.config/environment.d/ocx.conf", "status": "failed"},
+                {"location": "HKCU\\Environment\\Path", "status": "written"}
             ])
         );
         assert_eq!(
             value["status"],
-            json!("no_op"),
+            json!("unchanged"),
             "a failed session-PATH store is warned about, not promoted to the top-level status"
         );
     }
@@ -621,13 +622,13 @@ mod tests {
         base.reload_hint = true;
 
         let value = serde_json::to_value(SelfSetupData::from_outcome(&base)).unwrap();
-        assert_eq!(value["status"], json!("completed"));
+        assert_eq!(value["status"], json!("written"));
         // Unpinned pull: digest absent so JSON is byte-identical to former shape.
         assert_eq!(value["bootstrap"], json!({"status": "pulled", "version": "1.2.3"}));
-        assert_eq!(value["shims"], json!(["/home/dev/.ocx/env.sh"]));
+        assert_eq!(value["env_files"], json!(["/home/dev/.ocx/env.sh"]));
         assert_eq!(
             value["profiles"],
-            json!([{"path": "/home/dev/.bashrc", "outcome": "completed"}])
+            json!([{"path": "/home/dev/.bashrc", "status": "written"}])
         );
         assert_eq!(value["reload_hint"], json!(true));
         assert!(
@@ -641,16 +642,22 @@ mod tests {
     #[test]
     fn no_op_run_serializes_minimally() {
         let value = serde_json::to_value(SelfSetupData::from_outcome(&outcome())).unwrap();
-        assert_eq!(value["status"], json!("no_op"));
-        assert_eq!(value["bootstrap"], json!({"status": "already_present"}));
-        assert_eq!(value["shims"], json!([]));
+        assert_eq!(value["status"], json!("unchanged"));
+        assert_eq!(value["bootstrap"], json!({"status": "unchanged"}));
+        assert_eq!(value["env_files"], json!([]));
         assert_eq!(value["profiles"], json!([]));
         assert_eq!(
             value["session_path_stores"],
             json!([]),
             "the key is always present; only a host with no facility makes it empty"
         );
-        assert!(value.get("reload_hint").is_none(), "false reload_hint is omitted");
+        assert_eq!(
+            value["reload_hint"],
+            json!(false),
+            "a false reload_hint is still emitted"
+        );
+        assert!(value.get("shims").is_none());
+        assert!(value.get("outcome").is_none());
         assert!(value.get("exec_policy_warning").is_none());
         assert!(value.get("conflicting_ocx").is_none());
     }
@@ -666,15 +673,29 @@ mod tests {
         ];
 
         let value = serde_json::to_value(SelfSetupData::from_outcome(&base)).unwrap();
-        assert_eq!(value["status"], json!("skipped"));
+        assert_eq!(value["status"], json!("skipped_dirty"));
         assert_eq!(value["dirty_profiles"], json!(["/home/dev/.zshrc"]));
         assert_eq!(
             value["profiles"],
             json!([
-                {"path": "/home/dev/.bashrc", "outcome": "completed"},
-                {"path": "/home/dev/.zshrc", "outcome": "skipped_dirty"}
+                {"path": "/home/dev/.bashrc", "status": "written"},
+                {"path": "/home/dev/.zshrc", "status": "skipped_dirty"}
             ])
         );
+    }
+
+    /// A CA count is always a number: zero when nothing is configured.
+    #[test]
+    fn certificate_count_is_always_emitted() {
+        let value = serde_json::to_value(SelfSetupData::from_outcome(&outcome())).unwrap();
+        assert_eq!(
+            value["extra_ca_certs"],
+            json!({"status": "not_configured", "certificate_count": 0})
+        );
+        let mut base = outcome();
+        base.extra_ca_certs = ExtraCaCertsOutcome::Persisted { certificates: 2 };
+        let value = serde_json::to_value(SelfSetupData::from_outcome(&base)).unwrap();
+        assert_eq!(value["extra_ca_certs"]["certificate_count"], json!(2));
     }
 
     fn unwritable() -> ProfileOutcome {
@@ -693,9 +714,9 @@ mod tests {
         let value = serde_json::to_value(SelfSetupData::from_outcome(&base)).unwrap();
         assert_eq!(
             value["profiles"],
-            json!([{"path": "/home/dev/.bashrc", "outcome": "skipped_unwritable"}])
+            json!([{"path": "/home/dev/.bashrc", "status": "skipped_unwritable"}])
         );
-        assert_eq!(value["status"], json!("no_op"));
+        assert_eq!(value["status"], json!("unchanged"));
         assert!(value.get("dirty_profiles").is_none());
         assert_eq!(
             super::ProfileOutcomeKind::from(&unwritable()).to_string(),
@@ -712,7 +733,7 @@ mod tests {
         base.profiles = vec![(PathBuf::from("/home/dev/.bashrc"), unwritable())];
 
         let value = serde_json::to_value(SelfSetupData::from_outcome(&base)).unwrap();
-        assert_eq!(value["status"], json!("completed"));
+        assert_eq!(value["status"], json!("written"));
     }
 
     /// The exec-policy advisory and conflicting-ocx path surface as JSON fields

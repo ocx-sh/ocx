@@ -240,7 +240,7 @@ impl ConfigTestArgs {
 pub struct ConfigUpdateArgs {
     /// Version to sync: tag, `sha256:<hex>`, or `tag@sha256:<hex>`
     pub version: Option<String>,
-    /// Report the managed-config tier's status without fetching or swapping
+    /// Report the managed-config tier's status and write nothing
     pub check: bool,
     /// Pause the background refresh for a duration (e.g. `4h`, `3d`; max `7d`); an update without
     /// `--pause` clears it
@@ -582,8 +582,8 @@ impl IndexRegenerateArgs {
 pub struct IndexSignArgs {
     /// Registry the index serves, for example `ocx.sh`
     pub registry: String,
-    /// Days until the signed catalog expires (0-366)
-    pub expires_in_days: Option<i64>,
+    /// Time until the signed catalog expires (suffix s, m, h or d; at most 366d)
+    pub expires_in: Option<String>,
     /// Fulcio CA endpoint (the keyless certificate issuer)
     pub fulcio_url: Option<String>,
     /// Rekor transparency-log endpoint
@@ -601,19 +601,14 @@ pub struct IndexSignArgs {
     /// Skip the Rekor entry
     pub no_rekor_upload: bool,
     /// Index directory holding `c/index.json`
-    pub dir: PathBuf,
+    pub index_dir: PathBuf,
 }
 
 impl IndexSignArgs {
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("registry", [&self.registry], Presence::Required, &[]);
-        argv.flag(
-            "expires-in-days",
-            self.expires_in_days.map(|number| number.to_string()),
-            Presence::Optional,
-            &[],
-        );
+        argv.flag("expires-in", &self.expires_in, Presence::Optional, &[]);
         argv.flag("fulcio-url", &self.fulcio_url, Presence::Optional, &[]);
         argv.flag("rekor-url", &self.rekor_url, Presence::Optional, &[]);
         argv.flag(
@@ -627,7 +622,7 @@ impl IndexSignArgs {
         argv.flag("key", &self.key, Presence::Optional, &[]);
         argv.switch("rekor-upload", self.rekor_upload);
         argv.switch("no-rekor-upload", self.no_rekor_upload);
-        argv.positional("dir", [&self.dir], Presence::Required, Hyphen::Refuse);
+        argv.positional("index_dir", [&self.index_dir], Presence::Required, Hyphen::Refuse);
     }
 }
 
@@ -727,7 +722,7 @@ impl InspectArgs {
 pub struct LauncherExecArgs {
     /// Absolute path to the installed package root (the directory containing `metadata.json`).
     /// Baked into the launcher at install time
-    pub pkg_root: PathBuf,
+    pub package_root: PathBuf,
     /// The launcher's own filename (argv0 passed after `--`), used to identify which entrypoint to
     /// dispatch
     pub argv: Vec<String>,
@@ -736,7 +731,7 @@ pub struct LauncherExecArgs {
 impl LauncherExecArgs {
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
-        argv.positional("pkg_root", [&self.pkg_root], Presence::Required, Hyphen::Refuse);
+        argv.positional("package_root", [&self.package_root], Presence::Required, Hyphen::Refuse);
         argv.operand("argv", &self.argv, Presence::Required);
     }
 }
@@ -807,10 +802,10 @@ pub struct LoginArgs {
     /// Allow plaintext fallback to `~/.docker/config.json` `auths` when no native helper is
     /// configured. Default: refuse, exit `ConfigError(78)` with install hint
     pub allow_insecure_store: bool,
-    /// Verify the operation against the registry before committing it (default)
-    pub verify: bool,
-    /// Skip verification
-    pub no_verify: bool,
+    /// Probe the registry with the credentials before storing them (default)
+    pub probe: bool,
+    /// Store the credentials without probing the registry
+    pub no_probe: bool,
     /// Registry hostname (e.g. `ghcr.io`, `registry.example.com`). Optional - falls back to
     /// `OCX_DEFAULT_REGISTRY`
     pub registry: Option<String>,
@@ -822,8 +817,8 @@ impl LoginArgs {
         argv.flag("username", &self.username, Presence::Optional, &[]);
         argv.secret("password-stdin", self.password_stdin.as_ref());
         argv.switch("allow-insecure-store", self.allow_insecure_store);
-        argv.switch("verify", self.verify);
-        argv.switch("no-verify", self.no_verify);
+        argv.switch("probe", self.probe);
+        argv.switch("no-probe", self.no_probe);
         argv.positional("registry", &self.registry, Presence::Optional, Hyphen::Refuse);
     }
 }
@@ -1420,8 +1415,7 @@ impl PackageExecArgs {
         argv.flag("records-dir", &self.dir, Presence::Optional, &[]);
         argv.flag("records-name", &self.name, Presence::Optional, &[]);
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
-        argv.terminator();
-        argv.positional("command", &self.command, Presence::Required, Hyphen::Allow);
+        argv.operand("command", &self.command, Presence::Required);
     }
 }
 
@@ -2171,7 +2165,7 @@ pub struct PatchPushArgs {
     /// Skip the Rekor entry
     pub no_rekor_upload: bool,
     /// The authored rule document to publish
-    pub file: PathBuf,
+    pub rules: PathBuf,
 }
 
 impl PatchPushArgs {
@@ -2199,7 +2193,7 @@ impl PatchPushArgs {
         argv.flag("key", &self.key, Presence::Optional, &[]);
         argv.switch("rekor-upload", self.rekor_upload);
         argv.switch("no-rekor-upload", self.no_rekor_upload);
-        argv.positional("file", [&self.file], Presence::Required, Hyphen::Refuse);
+        argv.positional("rules", [&self.rules], Presence::Required, Hyphen::Refuse);
     }
 }
 
@@ -2296,7 +2290,7 @@ impl PatchWhyArgs {
 /// The arguments of `ocx pull`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PullArgs {
-    /// Preview which locked packages are cached vs. would be fetched
+    /// Preview which locked packages are unchanged vs. would be pulled
     pub dry_run: bool,
     /// Restrict to the named group(s)
     pub groups: Vec<String>,
@@ -2595,7 +2589,7 @@ impl StatusArgs {
 /// The arguments of `ocx update`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UpdateArgs {
-    /// Verify the candidate lock would match the predecessor and exit; exits 65 when a pin would
+    /// Verify the candidate lock would match the predecessor and exit; exits 88 when a pin would
     /// change
     pub check: bool,
     /// List the bindings that did not move as well as the ones that did

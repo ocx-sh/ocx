@@ -614,12 +614,12 @@ def test_patch_sync_partial_failure_reports_every_source_and_keeps_the_exit_code
     rows = {r["source"]: r for r in report["rule_sets"]}
     assert rows[good]["status"] == "pinned"
     assert rows[absent]["status"] == rows[malformed]["status"] == "failed"
-    assert "not in the registry" in rows[absent]["reason"]
-    assert "not valid TOML" in rows[malformed]["reason"]
+    assert "not in the registry" in rows[absent]["message"]
+    assert "not valid TOML" in rows[malformed]["message"]
     assert rows[absent]["detail"] == "document_not_found"
     assert rows[malformed]["detail"] == "rule_set_invalid"
     assert good in plain.stdout and absent in plain.stdout
-    assert rows[absent]["reason"] in plain.stdout
+    assert rows[absent]["message"] in plain.stdout
 
     rig.use(good, malformed, absent)
     swapped = rig.sync(check=False)
@@ -726,16 +726,16 @@ def test_patch_why_shows_rule_outcomes_and_reasons(rig: Rig) -> None:
         n: rule_named(report, n)
         for n in ("matched", "not-matched", "excluded", "cannot")
     }
-    assert outcomes["matched"]["outcome"] == "matched"
+    assert outcomes["matched"]["status"] == "matched"
     assert outcomes["matched"]["packages"] == [a]
-    assert outcomes["not-matched"]["outcome"] == "not_matched"
-    assert outcomes["not-matched"]["deciding"] == {"list": "when", "index": 0}
-    assert outcomes["excluded"]["outcome"] == "excluded"
-    assert outcomes["excluded"]["deciding"] == {"list": "unless", "index": 0}
-    assert outcomes["cannot"]["outcome"] == "cannot_evaluate"
-    assert outcomes["cannot"]["mark"] == "unknown_kind"
+    assert outcomes["not-matched"]["status"] == "not_matched"
+    assert outcomes["not-matched"]["deciding_condition"] == {"list": "when", "position": 0}
+    assert outcomes["excluded"]["status"] == "excluded"
+    assert outcomes["excluded"]["deciding_condition"] == {"list": "unless", "position": 0}
+    assert outcomes["cannot"]["status"] == "cannot_evaluate"
+    assert outcomes["cannot"]["detail"] == "unknown_kind"
     assert all(o["mode"] == "required" for o in outcomes.values()), "the default mode"
-    assert all(o["reason"] for o in outcomes.values())
+    assert all(o["message"] for o in outcomes.values())
     source = report["rule_sets"][0]
     assert source["source"].endswith(f"{rig.rules.repo}:1.0.0")
     assert source["digest"].startswith("sha256:")
@@ -750,10 +750,10 @@ def test_package_without_version_annotation_answers_no_with_reason(rig: Rig) -> 
 
     entry = rule_named(rig.why(base), "by-version")
 
-    assert entry["outcome"] == "not_matched"
-    assert "mark" not in entry, "an absent value is an ordinary no, not cannot-evaluate"
-    assert VERSION in entry["reason"]
-    assert "absent" in entry["reason"]
+    assert entry["status"] == "not_matched"
+    assert "detail" not in entry, "an absent value is an ordinary no, not cannot-evaluate"
+    assert VERSION in entry["message"]
+    assert "absent" in entry["message"]
     assert not applies(rig, base, "a")
 
 
@@ -765,10 +765,10 @@ def test_patch_why_lists_unannotated_bases(rig: Rig) -> None:
     rig.use(rig.rules.ref())
     rig.sync()
 
-    listed = json.dumps(rig.why(bare)["unannotated"])
+    listed = json.dumps(rig.why(bare)["unannotated_bases"])
     assert bare.repo in listed
     # An empty list is omitted from the report, like every other empty additive field.
-    assert annotated.repo not in json.dumps(rig.why(annotated).get("unannotated", []))
+    assert annotated.repo not in json.dumps(rig.why(annotated).get("unannotated_bases", []))
 
 
 def test_patch_why_reports_world_and_ignored_statements(
@@ -786,7 +786,7 @@ def test_patch_why_reports_world_and_ignored_statements(
     assert both["world"] == "v2"
     assert both["decided_by"]
     assert any(
-        i["key"].startswith("patches.registry") and i["from"] for i in both["ignored"]
+        i["key"].startswith("patches.registry") and i["tier"] for i in both["ignored_statements"]
     )
 
     # A nearer tier naming only a registry beats a farther tier's sources: v1.
@@ -800,7 +800,7 @@ def test_patch_why_reports_world_and_ignored_statements(
     ocx.env["OCX_CONFIG"] = str(near)
     legacy = rig.why(base)
     assert legacy["world"] == "v1"
-    assert any(i["key"].startswith("patches.sources") for i in legacy["ignored"])
+    assert any(i["key"].startswith("patches.sources") for i in legacy["ignored_statements"])
     assert not legacy.get("rule_sets")
 
 
@@ -841,10 +841,10 @@ def test_required_rule_with_unknown_kind_warns_and_skips_and_sync_reports_it(
     assert "future" in result.stderr, "one warning naming the rule"
     sync = json.loads(rig.sync().stdout)
     assert rule_set_entry(sync, rig)["unsupported_rules"] == [
-        {"name": "future", "mark": "unknown_kind"}
+        {"name": "future", "detail": "unknown_kind"}
     ]
     entry = rule_named(rig.why(base), "future")
-    assert (entry["outcome"], entry["mark"]) == ("cannot_evaluate", "unknown_kind")
+    assert (entry["status"], entry["detail"]) == ("cannot_evaluate", "unknown_kind")
 
 
 def test_optional_rule_with_unknown_kind_skips_silently(rig: Rig) -> None:
@@ -854,7 +854,7 @@ def test_optional_rule_with_unknown_kind_skips_silently(rig: Rig) -> None:
 
     assert "future" not in result.stderr
     assert "CMP_A" not in {e["key"] for e in json.loads(result.stdout)["items"]}
-    assert rule_named(rig.why(base), "future")["mark"] == "unknown_kind", (
+    assert rule_named(rig.why(base), "future")["detail"] == "unknown_kind", (
         "a skipped optional rule is still shown by `patch why`"
     )
 
@@ -883,7 +883,7 @@ def test_unknown_mode_string_behaves_as_required_with_unknown_parameter(
     assert result.returncode == 0
     entry = rule_named(rig.why(base), "odd")
     assert entry["mode"] == "required"
-    assert (entry["outcome"], entry["mark"]) == ("cannot_evaluate", "unknown_parameter")
+    assert (entry["status"], entry["detail"]) == ("cannot_evaluate", "unknown_parameter")
 
 
 def test_unsupported_api_is_cannot_evaluate_for_every_rule(rig: Rig) -> None:
@@ -898,7 +898,7 @@ def test_unsupported_api_is_cannot_evaluate_for_every_rule(rig: Rig) -> None:
 
     assert result.returncode == 82
     assert error_of(result)["detail"] == "patch_rule_unsupported"
-    assert rule_named(rig.why(base), "r")["mark"] == "unsupported_api"
+    assert rule_named(rig.why(base), "r")["detail"] == "unsupported_api"
 
 
 def test_strict_invalid_value_fails_65_rule_set_invalid(rig: Rig) -> None:
@@ -967,7 +967,7 @@ def test_strict_rule_that_clearly_does_not_apply_never_fails_the_command(
     result = rig.ocx.run("package", "env", base.short)
 
     assert result.returncode == 0
-    assert rule_named(rig.why(base), "elsewhere")["outcome"] == "not_matched", (
+    assert rule_named(rig.why(base), "elsewhere")["status"] == "not_matched", (
         "a definite no in `when` outranks a cannot-evaluate condition"
     )
 
@@ -981,7 +981,7 @@ def test_unknown_kind_inside_unless_never_widens_the_rule(rig: Rig) -> None:
     rig.use(rig.rules.ref())
 
     assert not applies(rig, base, "a")
-    assert rule_named(rig.why(base), "r")["outcome"] == "cannot_evaluate"
+    assert rule_named(rig.why(base), "r")["status"] == "cannot_evaluate"
 
 
 def test_strictest_mode_wins_when_two_rules_name_one_unavailable_companion(
@@ -1134,7 +1134,7 @@ def test_always_matcher_applies_the_companion_to_every_package(rig: Rig) -> None
     rig.use(rig.rules.ref())
 
     assert applies(rig, base, "a")
-    assert rule_named(rig.why(base), "everywhere")["outcome"] == "matched"
+    assert rule_named(rig.why(base), "everywhere")["status"] == "matched"
 
 
 # ---------------------------------------------------------------------------
@@ -1204,9 +1204,9 @@ def test_patch_world_v1_unchanged_without_sources(
     assert "CMP_LEGACY" in rig.env(base)
     report = rig.why(base)
     assert report["world"] == "v1"
-    assert not report.get("ignored")
+    assert not report.get("ignored_statements")
     assert not report.get("rule_sets")
-    assert {i["variable"] for i in report["items"]} >= {"CMP_LEGACY"}
+    assert {i["key"] for i in report["items"]} >= {"CMP_LEGACY"}
 
 
 def test_unreadable_ocx_patches_is_not_read_when_a_tier_decides_the_world(
@@ -1343,7 +1343,7 @@ def test_patch_test_rules_reports_outcomes_without_registry_write(
         "patch", "test", "--rules", str(file), "--fact", "site=lab", base.fq
     )
 
-    outcomes = {r["name"]: r["outcome"] for r in report["rules"]}
+    outcomes = {r["name"]: r["status"] for r in report["rules"]}
     assert outcomes == {"lab": "matched", "by-version": "matched"}
     assert not has_tag(rig, "1.0.0"), "nothing is pushed"
     pins = rig.ocx.ocx_home / "state" / "patch-rule-sets"
@@ -1360,8 +1360,8 @@ def test_patch_test_rules_fact_flag_changes_outcome(rig: Rig, tmp_path: Path) ->
     )
 
     lab = next(r for r in report["rules"] if r["name"] == "lab")
-    assert lab["outcome"] == "not_matched"
-    assert "muc" in lab["reason"]
+    assert lab["status"] == "not_matched"
+    assert "muc" in lab["message"]
 
 
 def test_patch_test_rules_overrides_a_configured_fact(rig: Rig, tmp_path: Path) -> None:
@@ -1375,7 +1375,7 @@ def test_patch_test_rules_overrides_a_configured_fact(rig: Rig, tmp_path: Path) 
     )
 
     assert (
-        next(r for r in report["rules"] if r["name"] == "lab")["outcome"] == "matched"
+        next(r for r in report["rules"] if r["name"] == "lab")["status"] == "matched"
     )
 
 
@@ -1386,7 +1386,7 @@ def test_patch_test_rules_lists_unannotated_bases(rig: Rig, tmp_path: Path) -> N
 
     report = rig.ocx.json("patch", "test", "--rules", str(file), base.fq)
 
-    assert base.repo in json.dumps(report["unannotated"])
+    assert base.repo in json.dumps(report["unannotated_bases"])
 
 
 def test_patch_test_rules_with_descriptor_refused(rig: Rig, tmp_path: Path) -> None:
@@ -1498,7 +1498,7 @@ def test_a_hostile_rule_name_is_refused_without_echoing_its_bytes(rig: Rig) -> N
     assert "error" not in report
     [row] = report["rule_sets"]
     assert row["status"] == "failed"
-    assert row["reason"]
+    assert row["message"]
     assert row["detail"] == "rule_set_invalid"
     for raw in RAW_BYTES:
         assert raw not in result.stdout + result.stderr, f"raw {raw!r} echoed"

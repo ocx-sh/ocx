@@ -1,13 +1,1 @@
-waiver = [
-    { rule = "L23", document = "reports", pointer = "/$defs/ConfigUpdateData/properties/drift", reason = "the boolean or count is always emitted by family F7" },
-    { rule = "L23", document = "reports", pointer = "/$defs/ConfigUpdateData/properties/blocked", reason = "the boolean or count is always emitted by family F7" },
-    { rule = "L23", document = "reports", pointer = "/$defs/ConfigWhyReport/properties/moved", reason = "the boolean or count is always emitted by family F7" },
-    { rule = "L23", document = "reports", pointer = "/$defs/ConfigUpdateDataRoot/properties/drift", reason = "the boolean or count is always emitted by family F7" },
-    { rule = "L23", document = "reports", pointer = "/$defs/ConfigUpdateDataRoot/properties/blocked", reason = "the boolean or count is always emitted by family F7" },
-    { rule = "L23", document = "reports", pointer = "/$defs/ConfigWhyReportRoot/properties/moved", reason = "the boolean or count is always emitted by family F7" },
-    { rule = "L24", document = "reports", pointer = "/$defs/ConfigUpdateStatus/x-ocx-enum/1/value", reason = "the status value is renamed by family F7" },
-    { rule = "L24", document = "reports", pointer = "/$defs/ConfigUpdateStatus/x-ocx-enum/3/value", reason = "the status value is renamed by family F7" },
-    { rule = "L24", document = "reports", pointer = "/$defs/SuccessorStatus/x-ocx-enum/2/value", reason = "the status value is renamed by family F7" },
-    { rule = "L24", document = "reports", pointer = "/$defs/LegacyRefreshStatus/x-ocx-enum/0/value", reason = "the status value is renamed by family F7" },
-    { rule = "L24", document = "reports", pointer = "/$defs/ConfigUpgradeStatus/x-ocx-enum/2/value", reason = "the status value is renamed by family F7" },
-]
+waiver = []

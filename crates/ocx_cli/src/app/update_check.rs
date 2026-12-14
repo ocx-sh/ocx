@@ -20,6 +20,31 @@ pub(crate) enum SelfUpdate {
     Apply(PackageRef),
 }
 
+/// Maps a check result to what the command shows. A check that could not run is logged and swallowed: only `ocx self update` fails on it.
+fn background_outcome(
+    result: Result<UpdateCheckResult, ocx_package_manager::error::PackageErrorKind>,
+    self_policy: RefreshPolicy,
+) -> Option<SelfUpdate> {
+    match result {
+        Ok(UpdateCheckResult::AlreadyUpToDate) => {
+            log::debug!("Already up to date.");
+        }
+        Ok(UpdateCheckResult::Skipped(reason)) => {
+            log::debug!("Update check skipped: {reason}");
+        }
+        Ok(UpdateCheckResult::UpdateAvailable(identifier)) if self_policy == RefreshPolicy::Apply => {
+            return Some(SelfUpdate::Apply(identifier));
+        }
+        Ok(UpdateCheckResult::UpdateAvailable(identifier)) => {
+            return Some(SelfUpdate::Notice(NoticeRow::ocx(&identifier)));
+        }
+        Err(err) => {
+            log::debug!("Update check failed: {err}");
+        }
+    }
+    None
+}
+
 /// Checks the remote registry for a newer OCX version.
 ///
 /// Skipped under `--frozen`, like the toolchain drift check. Never fails the command: errors are logged at debug level.
@@ -45,28 +70,11 @@ pub(crate) async fn check_for_update(ctx: &Context) -> Option<SelfUpdate> {
     }
 
     // A live probe regardless of ChainMode: a local read would only echo a stale local index.
-    match ctx
+    let result = ctx
         .manager()
         .self_check_update(Some(policy.interval), TagProbe::Remote)
-        .await
-    {
-        Ok(UpdateCheckResult::AlreadyUpToDate) => {
-            log::debug!("Already up to date.");
-        }
-        Ok(UpdateCheckResult::Skipped(reason)) => {
-            log::debug!("Update check skipped: {reason}");
-        }
-        Ok(UpdateCheckResult::UpdateAvailable(identifier)) if policy.self_policy == RefreshPolicy::Apply => {
-            return Some(SelfUpdate::Apply(identifier));
-        }
-        Ok(UpdateCheckResult::UpdateAvailable(identifier)) => {
-            return Some(SelfUpdate::Notice(NoticeRow::ocx(&identifier)));
-        }
-        Err(err) => {
-            log::debug!("Update check failed: {err}");
-        }
-    }
-    None
+        .await;
+    background_outcome(result, policy.self_policy)
 }
 
 /// Installs `identifier` after the user's command has finished; never changes its outcome.
@@ -182,7 +190,10 @@ mod tests {
     use ocx_exit::ExitCode as OcxExitCode;
     use ocx_package_manager::{HandoffFailure, SelfUpdateResult, SkippedReason};
 
-    use super::{HandoffAdvisory, advisory_for, apply_line};
+    use ocx_config::refresh::RefreshPolicy;
+    use ocx_package_manager::UpdateCheckResult;
+
+    use super::{HandoffAdvisory, advisory_for, apply_line, background_outcome};
 
     fn latest() -> ocx_oci::PackageRef {
         ocx_oci::ocx_cli_identifier().clone_with_tag("0.0.2".to_string())
@@ -344,5 +355,48 @@ mod tests {
     fn outcomes_that_changed_nothing_advise_nothing() {
         assert_eq!(advisory_for(&SelfUpdateResult::AlreadyUpToDate), None);
         assert_eq!(advisory_for(&SelfUpdateResult::Skipped(SkippedReason::Offline)), None);
+    }
+
+    // ── The background notice swallows every check that could not run ────────
+
+    /// The notice never fails a command: every skip reason, and a check error, shows nothing.
+    #[test]
+    fn the_background_notice_shows_nothing_for_a_check_that_could_not_run() {
+        let reasons = [
+            SkippedReason::Offline,
+            SkippedReason::Bootstrap,
+            SkippedReason::Throttled,
+            SkippedReason::NotFound,
+            SkippedReason::NoReleaseTag,
+            SkippedReason::UnparseableLatest,
+            SkippedReason::UnparseableCurrent("dev".to_string()),
+            SkippedReason::RegistryProbeFailed(Box::new(ocx_index::error::Error::OciClient(
+                ocx_oci::client::error::ClientError::Registry(Box::new(std::io::Error::other("refused"))),
+            ))),
+        ];
+        for reason in reasons {
+            let label = format!("{reason:?}");
+            let outcome = background_outcome(Ok(UpdateCheckResult::Skipped(reason)), RefreshPolicy::Notify);
+            assert!(outcome.is_none(), "{label} must be swallowed");
+        }
+        assert!(
+            background_outcome(
+                Err(ocx_package_manager::error::PackageErrorKind::Internal(
+                    ocx_package_manager::Error::OfflineMode
+                )),
+                RefreshPolicy::Apply
+            )
+            .is_none()
+        );
+    }
+
+    /// Control for the swallow: an available update does reach the caller, as a notice or an apply.
+    #[test]
+    fn the_background_notice_reports_an_available_update() {
+        use super::SelfUpdate;
+        let notice = background_outcome(Ok(UpdateCheckResult::UpdateAvailable(latest())), RefreshPolicy::Notify);
+        assert!(matches!(notice, Some(SelfUpdate::Notice(_))));
+        let apply = background_outcome(Ok(UpdateCheckResult::UpdateAvailable(latest())), RefreshPolicy::Apply);
+        assert!(matches!(apply, Some(SelfUpdate::Apply(_))));
     }
 }

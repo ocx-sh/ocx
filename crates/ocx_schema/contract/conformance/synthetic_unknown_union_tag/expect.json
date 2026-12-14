@@ -1,12 +1,12 @@
 {
-  "root": "UpdateCheckData",
+  "root": "SelfUpdateData",
   "exit_code": 0,
   "decode": "ok",
   "outcome": "success",
   "unknown": [
-    "/skipped_reason"
+    "/handoff"
   ],
   "fields": {
-    "/status": "skipped"
+    "/status": "installed"
   }
 }

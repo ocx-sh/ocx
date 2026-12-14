@@ -6,6 +6,7 @@
 //! Every value is `option_env!()`, never the runtime env, or the update check's
 //! `env_clear()` spawn of `ocx version` loses them.
 
+use ocx_util::time::Timestamp;
 use serde::Serialize;
 
 const SHORT_SHA_LEN: usize = 8;
@@ -19,9 +20,9 @@ const SHORT_SHA_LEN: usize = 8;
 /// {
 ///   "channel": "dev",
 ///   "commit": { "sha": "…", "short": "…", "describe": "…",
-///               "dirty": false, "timestamp": "…", "branch": "…" },
-///   "build":  { "timestamp": "…", "profile": "release",
-///               "target":    "…", "rustc":   "…" },
+///               "dirty": false, "committed_at": "…", "branch": "…" },
+///   "build":  { "built_at":  "…", "profile": "release",
+///               "target_triple": "…", "rustc": "…" },
 ///   "ci":     { "provider":   "github-actions",
 ///               "run_url":    "…", "workflow": "…",
 ///               "ref":        "…", "sha":      "…" }
@@ -54,9 +55,9 @@ pub struct CommitInfo {
     pub describe: String,
     /// `true` if the working tree had uncommitted changes when built.
     pub dirty: bool,
-    /// ISO-8601 commit timestamp (author date).
+    /// Commit time (author date), whole seconds, UTC.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub timestamp: Option<String>,
+    pub committed_at: Option<Timestamp>,
     /// The branch the binary was built from, when known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
@@ -65,12 +66,12 @@ pub struct CommitInfo {
 /// Build environment metadata (timestamp, profile, target, rustc).
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct BuildInfo {
-    /// ISO-8601 UTC build timestamp.
-    pub timestamp: String,
+    /// Build time, whole seconds, UTC.
+    pub built_at: Timestamp,
     /// `"release"` or `"debug"` — derived from the `CARGO_DEBUG` flag.
     pub profile: &'static str,
     /// Target triple the binary was compiled for.
-    pub target: String,
+    pub target_triple: String,
     /// `rustc` version that compiled the binary.
     pub rustc: String,
 }
@@ -117,7 +118,7 @@ fn commit_info() -> Option<CommitInfo> {
         short,
         describe: describe.to_owned(),
         dirty,
-        timestamp: option_env!("VERGEN_GIT_COMMIT_TIMESTAMP").map(str::to_owned),
+        committed_at: option_env!("VERGEN_GIT_COMMIT_TIMESTAMP").and_then(|raw| raw.parse().ok()),
         branch: branch_from(option_env!("__OCX_BUILD_BRANCH")),
     })
 }
@@ -128,17 +129,17 @@ fn branch_from(value: Option<&str>) -> Option<String> {
 }
 
 fn build_info() -> Option<BuildInfo> {
-    let timestamp = option_env!("VERGEN_BUILD_TIMESTAMP")?.to_owned();
-    let target = option_env!("VERGEN_CARGO_TARGET_TRIPLE")?.to_owned();
+    let built_at = option_env!("VERGEN_BUILD_TIMESTAMP")?.parse().ok()?;
+    let target_triple = option_env!("VERGEN_CARGO_TARGET_TRIPLE")?.to_owned();
     let rustc = option_env!("VERGEN_RUSTC_SEMVER")?.to_owned();
     let profile = match option_env!("VERGEN_CARGO_DEBUG") {
         Some("true") => "debug",
         _ => "release",
     };
     Some(BuildInfo {
-        timestamp,
+        built_at,
         profile,
-        target,
+        target_triple,
         rustc,
     })
 }
@@ -178,7 +179,7 @@ mod tests {
     fn current_is_callable() {
         let info = Provenance::current();
         if let Some(build) = &info.build {
-            assert!(!build.target.is_empty(), "target triple must be non-empty");
+            assert!(!build.target_triple.is_empty(), "target triple must be non-empty");
             assert!(!build.rustc.is_empty(), "rustc semver must be non-empty");
         }
         if let Some(ci) = &info.ci {
@@ -208,7 +209,7 @@ mod tests {
             short: "0".repeat(8),
             describe: "x".into(),
             dirty: false,
-            timestamp: None,
+            committed_at: None,
             branch: branch_from(None),
         };
         let value = serde_json::to_value(&commit).unwrap();
@@ -229,6 +230,36 @@ mod tests {
         };
         let value = serde_json::to_value(&info).unwrap();
         assert_eq!(value, serde_json::json!({}));
+    }
+
+    /// Provenance times are whole-second `Timestamp`s under `committed_at` / `built_at`, the triple is `target_triple`.
+    #[test]
+    fn build_provenance_uses_timestamp_type_and_new_keys() {
+        let info = Provenance {
+            channel: None,
+            commit: Some(CommitInfo {
+                sha: "0".repeat(40),
+                short: "0".repeat(8),
+                describe: "x".into(),
+                dirty: false,
+                committed_at: "2026-10-04T15:37:02.123456789Z".parse().ok(),
+                branch: None,
+            }),
+            build: Some(BuildInfo {
+                built_at: "2026-10-04T15:40:00Z".parse().unwrap(),
+                profile: "debug",
+                target_triple: "x86_64-unknown-linux-gnu".into(),
+                rustc: "1.90.0".into(),
+            }),
+            ci: None,
+        };
+        let value = serde_json::to_value(&info).unwrap();
+        assert_eq!(value["commit"]["committed_at"], "2026-10-04T15:37:02Z");
+        assert_eq!(value["build"]["built_at"], "2026-10-04T15:40:00Z");
+        assert_eq!(value["build"]["target_triple"], "x86_64-unknown-linux-gnu");
+        assert!(value["commit"].get("timestamp").is_none());
+        assert!(value["build"].get("timestamp").is_none());
+        assert!(value["build"].get("target").is_none());
     }
 
     /// A populated `CiInfo` round-trips with the `ref` field renamed

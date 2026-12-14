@@ -20,7 +20,8 @@ use crate::api::data::config_why::ConfigLayerOut;
 pub struct ConfigUpgradeArgs {
     /// Report the offered successor without moving
     ///
-    /// Prints the offer status and who signed the candidate root. Never writes host state.
+    /// Prints the offer status and who signed the candidate root. Never writes host state. Exits 88 when a
+    /// successor is offered (`would_move`), 82 when the only candidate needs a newer ocx (`blocked`), else 0.
     #[clap(long = "check", conflicts_with = "revert")]
     check: bool,
 
@@ -47,8 +48,9 @@ impl ConfigUpgradeArgs {
 
         if self.check {
             let report = check_report(manager.check_chain().await?, from);
+            let exit = check_exit(report.status);
             context.api().report(&report)?;
-            return Ok(ExitCode::SUCCESS);
+            return Ok(exit);
         }
 
         let mode = if self.revert {
@@ -71,6 +73,16 @@ impl ConfigUpgradeArgs {
     }
 }
 
+/// A `--check` exits 88 when the plain upgrade would move and 82 when it would refuse the candidate; every other
+/// status is a state the plain upgrade reports without failing, so it exits 0.
+fn check_exit(status: ConfigUpgradeStatus) -> ExitCode {
+    match status {
+        ConfigUpgradeStatus::WouldMove => ocx_exit::ExitCode::PendingWork.into(),
+        ConfigUpgradeStatus::Blocked => ocx_exit::ExitCode::Unsupported.into(),
+        _ => ExitCode::SUCCESS,
+    }
+}
+
 fn bare(status: ConfigUpgradeStatus) -> ConfigUpgradeReport {
     ConfigUpgradeReport {
         status,
@@ -89,7 +101,7 @@ fn check_report(outcome: CheckOutcome, from: Option<String>) -> ConfigUpgradeRep
             from,
             to: Some(source),
             verified_by: outcome.verified_by,
-            ..bare(ConfigUpgradeStatus::Offered)
+            ..bare(ConfigUpgradeStatus::WouldMove)
         },
         Some(SuccessorOffer::Blocked { source, layer, refusal }) => ConfigUpgradeReport {
             to: Some(source),
@@ -100,7 +112,7 @@ fn check_report(outcome: CheckOutcome, from: Option<String>) -> ConfigUpgradeRep
             reason: Some(reason),
             ..bare(ConfigUpgradeStatus::Unreadable)
         },
-        Some(SuccessorOffer::None) | None => bare(ConfigUpgradeStatus::None),
+        Some(SuccessorOffer::None) | None => bare(ConfigUpgradeStatus::NoSuccessor),
     }
 }
 
@@ -120,13 +132,13 @@ fn move_report(
             ..bare(ConfigUpgradeStatus::Moved)
         },
         UpgradeOutcome::Reverted => bare(ConfigUpgradeStatus::Reverted),
-        UpgradeOutcome::NotMoved => bare(ConfigUpgradeStatus::NotMoved),
+        UpgradeOutcome::NotMoved => bare(ConfigUpgradeStatus::Unchanged),
         UpgradeOutcome::Blocked { layer, refusal, .. } => return Err(blocked_error(layer, refusal)),
         UpgradeOutcome::None(SuccessorOffer::Unreadable { reason }) => ConfigUpgradeReport {
             reason: Some(reason),
             ..bare(ConfigUpgradeStatus::Unreadable)
         },
-        UpgradeOutcome::None(_) => bare(ConfigUpgradeStatus::None),
+        UpgradeOutcome::None(_) => bare(ConfigUpgradeStatus::NoSuccessor),
     })
 }
 
@@ -184,10 +196,10 @@ mod tests {
                 Some("corp/cfg:1".into()),
             )
         };
-        assert_eq!(check(None, &[]).status, S::None, "no managed seed");
-        assert_eq!(check(Some(SuccessorOffer::None), &[]).status, S::None);
+        assert_eq!(check(None, &[]).status, S::NoSuccessor, "no managed seed");
+        assert_eq!(check(Some(SuccessorOffer::None), &[]).status, S::NoSuccessor);
         let offered = check(Some(offer("corp/cfg:2")), &["alice"]);
-        assert_eq!(offered.status, S::Offered);
+        assert_eq!(offered.status, S::WouldMove);
         assert_eq!(
             (offered.from.as_deref(), offered.to.as_deref()),
             (Some("corp/cfg:1"), Some("corp/cfg:2"))
@@ -232,7 +244,7 @@ mod tests {
         );
         assert_eq!(
             move_report(UpgradeOutcome::NotMoved, None, Vec::new()).unwrap().status,
-            S::NotMoved
+            S::Unchanged
         );
         let refused = move_report(blocked_move(), None, Vec::new()).expect_err("only blocked candidates fail the move");
         assert!(refused.to_string().contains("corp/cfg:2"), "{refused}");
@@ -240,7 +252,7 @@ mod tests {
             move_report(UpgradeOutcome::None(SuccessorOffer::None), None, Vec::new())
                 .unwrap()
                 .status,
-            S::None
+            S::NoSuccessor
         );
         assert_eq!(
             move_report(
@@ -252,6 +264,19 @@ mod tests {
             .status,
             S::Unreadable
         );
+    }
+
+    #[test]
+    fn check_exits_88_for_a_move_82_for_a_blocked_successor_and_0_otherwise() {
+        use ConfigUpgradeStatus as S;
+        assert_eq!(
+            check_exit(S::WouldMove),
+            ExitCode::from(ocx_exit::ExitCode::PendingWork)
+        );
+        assert_eq!(check_exit(S::Blocked), ExitCode::from(ocx_exit::ExitCode::Unsupported));
+        for status in [S::Moved, S::NoSuccessor, S::Unreadable, S::Reverted, S::Unchanged] {
+            assert_eq!(check_exit(status), ExitCode::SUCCESS, "{status}");
+        }
     }
 
     /// The error carries the gate's own refusal and layer, not a reading of the offer's reason text.

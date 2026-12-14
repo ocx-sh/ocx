@@ -281,12 +281,12 @@ def test_signed_covered_rule_set_loads(rig: Rig, mode: Mode) -> None:
 
     row = entry_of(report, rig)
     assert row["status"] == "pinned"
-    assert row["verified_by"], "a covering policy that passed is recorded"
+    assert row["signer_identities"], "a covering policy that passed is recorded"
     pin = json.loads(next(iter(rig.pins().values())))
-    assert pin["verified_by"] == row["verified_by"]
+    assert pin["verified_by"] == row["signer_identities"]
     assert "CMP_A" in rig.env_of(base)
     why = rig.ocx.json("patch", "why", base.short)
-    assert why["rule_sets"][0]["verified_by"] == row["verified_by"]
+    assert why["rule_sets"][0]["signer_identities"] == row["signer_identities"]
 
 
 def test_sync_verifies_an_unchanged_digest_again(rig: Rig, mode: Mode) -> None:
@@ -298,7 +298,7 @@ def test_sync_verifies_an_unchanged_digest_again(rig: Rig, mode: Mode) -> None:
 
     row = entry_of(second, rig)
     assert row["status"] == "unchanged"
-    assert row["verified_by"]
+    assert row["signer_identities"]
 
 
 def test_unsigned_uncovered_loads_by_default_and_why_shows_unverified(rig: Rig) -> None:
@@ -311,9 +311,9 @@ def test_unsigned_uncovered_loads_by_default_and_why_shows_unverified(rig: Rig) 
 
     row = entry_of(report, rig)
     assert row["status"] == "pinned"
-    assert "verified_by" not in row
+    assert "signer_identities" not in row
     why = rig.ocx.json("patch", "why", base.short)
-    assert "verified_by" not in why["rule_sets"][0]
+    assert "signer_identities" not in why["rule_sets"][0]
     assert "CMP_A" in rig.env_of(base)
 
 
@@ -419,7 +419,7 @@ def test_signed_rule_set_admitted_under_signatures_required(
 
     report = json.loads(rig.sync().stdout)
 
-    assert entry_of(report, rig)["verified_by"]
+    assert entry_of(report, rig)["signer_identities"]
 
 
 # ---------------------------------------------------------------------------
@@ -511,7 +511,7 @@ def test_signed_rule_source_on_a_second_registry_resolves(
 
     row = next(r for r in report["rule_sets"] if r["source"] == ref)
     assert row["status"] == "pinned"
-    assert row["verified_by"]
+    assert row["signer_identities"]
     assert "CMP_A" in rig.env_of(base)
 
 
@@ -542,7 +542,7 @@ def test_root_declared_policy_verifies_rule_set(rig: Rig, key_mode: Mode) -> Non
 
     row = entry_of(report, rig)
     assert row["status"] == "pinned"
-    assert row["verified_by"], "the anchor's delegated policy verified the rule set"
+    assert row["signer_identities"], "the anchor's delegated policy verified the rule set"
     assert "CMP_A" in rig.env_of(base)
 
 

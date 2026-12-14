@@ -70,6 +70,25 @@ def _write_candidate(tmp_path: Path, content: str, name: str = "candidate.toml")
 # ---------------------------------------------------------------------------
 
 
+def test_config_test_never_prints_url_credentials(ocx: OcxRunner, tmp_path: Path) -> None:
+    """A URL's userinfo, query and fragment stay out of the report, plain and JSON."""
+    url = "https://user:tok3n@mirror.example/p?sig=abc123#frag9"
+    candidate = _write_candidate(
+        tmp_path,
+        f'[custom]\nurls = ["{url}"]\n[facts]\nendpoint = "{url}"\n',
+    )
+
+    outputs = [
+        ocx.run("config", "test", str(candidate)).stdout,
+        ocx.run("config", "test", str(candidate), "--format", "json").stdout,
+    ]
+
+    for output in outputs:
+        assert "custom" in output, "the candidate was read: its unknown key is reported"
+        for secret in ("tok3n", "abc123", "frag9"):
+            assert secret not in output, f"{secret} leaked:\n{output}"
+
+
 def test_config_test_writes_nothing(
     ocx: OcxRunner, unique_repo: str, registry: str, tmp_path: Path
 ) -> None:

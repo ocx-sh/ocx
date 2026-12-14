@@ -13,14 +13,17 @@ use crate::api::data::sanitize_for_terminal;
 /// showing how many bases were checked, descriptors updated, and companions
 /// installed.
 ///
-/// JSON format: `{ "bases_checked": N, "descriptors_updated": N, "companions_installed": N }`.
+/// JSON format: `{ "checked_base_count": N, "updated_descriptor_count": N, "installed_companion_count": N }`.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct PatchSyncReport {
     /// Number of installed bases (plus global root) that were checked.
+    #[serde(rename = "checked_base_count")]
     pub bases_checked: usize,
     /// Number of descriptor blobs where the upstream digest advanced.
+    #[serde(rename = "updated_descriptor_count")]
     pub descriptors_updated: usize,
     /// Number of companion packages installed or re-installed.
+    #[serde(rename = "installed_companion_count")]
     pub companions_installed: usize,
     /// One row per configured rule source; omitted when the host names none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -45,6 +48,7 @@ pub struct UnsupportedRuleOut {
     /// The rule name.
     pub name: String,
     /// The stable machine reason (an open set).
+    #[serde(rename = "detail")]
     pub mark: String,
 }
 
@@ -63,11 +67,13 @@ pub struct RuleSetOut {
     pub status: RuleSetStatus,
     /// Signers that verified the rule set; absent when unverified.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "signer_identities")]
     pub verified_by: Vec<String>,
     /// Rules the running ocx cannot evaluate.
     pub unsupported_rules: Vec<UnsupportedRuleOut>,
     /// Why the rule set failed.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "message")]
     pub reason: Option<String>,
     /// Stable machine slug naming why the rule set failed: the `error.detail` an error document carries for the same failure.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -96,7 +102,7 @@ impl PatchSyncReport {
 }
 
 impl Printable for PatchSyncReport {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "PatchSyncReport";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
@@ -215,6 +221,35 @@ mod tests {
         assert_eq!(status, ["pinned", "failed"]);
         assert_eq!(version, ["1.2.0", ""]);
         assert_eq!(reason, ["", "registry unreachable"]);
+    }
+
+    #[test]
+    fn json_keys_are_the_frozen_names() {
+        let row = RuleSetOut {
+            source: "reg/rules:1".to_owned(),
+            digest: None,
+            version: None,
+            status: RuleSetStatus::Failed,
+            verified_by: vec!["a@b".to_owned()],
+            unsupported_rules: vec![UnsupportedRuleOut {
+                name: "jdk".to_owned(),
+                mark: "api_too_new".to_owned(),
+            }],
+            reason: Some("boom".to_owned()),
+            detail: None,
+        };
+        let json = serde_json::to_value(PatchSyncReport::for_rule_sets(1, vec![row])).unwrap();
+        let set = &json["rule_sets"][0];
+        assert_eq!(set["signer_identities"][0], "a@b");
+        assert_eq!(set["message"], "boom");
+        assert_eq!(set["unsupported_rules"][0]["detail"], "api_too_new");
+        for old in ["verified_by", "reason"] {
+            assert!(set.get(old).is_none(), "{old} must be gone: {set}");
+        }
+        assert_eq!(json["checked_base_count"], 0);
+        assert_eq!(json["updated_descriptor_count"], 0);
+        assert_eq!(json["installed_companion_count"], 1);
+        assert!(json.get("bases_checked").is_none());
     }
 
     /// Regression test for the column-major table bug: each count must land

@@ -149,6 +149,12 @@ impl Source<'_> {
     }
 }
 
+/// A key or fact name that says its value is a credential.
+fn is_secret_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    SECRET_FRAGMENTS.iter().any(|fragment| lower.contains(fragment))
+}
+
 /// Tables recurse into dotted keys; scalars and arrays are leaves.
 fn flatten(prefix: &str, table: &toml::Table, out: &mut Vec<(String, String)>) {
     for (name, value) in table {
@@ -160,10 +166,129 @@ fn flatten(prefix: &str, table: &toml::Table, out: &mut Vec<(String, String)>) {
         match value {
             toml::Value::Table(inner) => flatten(&key, inner, out),
             leaf => {
-                let secret = SECRET_FRAGMENTS.iter().any(|f| key.to_ascii_lowercase().contains(f));
-                out.push((key, if secret { REDACTED.to_owned() } else { leaf.to_string() }));
+                let shown = if is_secret_name(&key) {
+                    REDACTED.to_owned()
+                } else {
+                    redact_url(leaf)
+                };
+                out.push((key, shown));
             }
         }
+    }
+}
+
+/// Renders a value with every URL in it stripped of userinfo, query and fragment, which carry
+/// credentials under a non-secret key. Reaches into arrays and inline tables.
+fn redact_url(leaf: &toml::Value) -> String {
+    redact_value(leaf).to_string()
+}
+
+fn redact_value(value: &toml::Value) -> toml::Value {
+    match value {
+        toml::Value::String(text) => toml::Value::String(redact_text(text)),
+        toml::Value::Array(items) => toml::Value::Array(items.iter().map(redact_value).collect()),
+        toml::Value::Table(table) => {
+            toml::Value::Table(table.iter().map(|(k, v)| (k.clone(), redact_value(v))).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+/// Punctuation that follows a URL in prose; a candidate is shortened from the end only by these.
+const TRAILING_PROSE: &[char] = &['.', ',', ';', ':', '!', '?', '"', '\'', ')', ']', '}', '>', '`'];
+
+/// Text that is one URL, or prose some of which are URLs (a fact value is free text).
+///
+/// Fails closed: a `://` whose candidate parses in no tried form is masked, never printed.
+/// Nothing marks where a URL ends in prose, so these stay visible: text after a space inside a
+/// URL that follows other text, a scheme-less `user:token@host/path`, a prefix glued to the
+/// scheme (`token@https://h`), and a token in a URL path.
+fn redact_text(text: &str) -> String {
+    // A whole value the parser accepts as a URL can hold whitespace or omit `//`, which the scan misses.
+    let trimmed = text.trim();
+    if let Ok(url) = url::Url::parse(trimmed)
+        && url.has_host()
+    {
+        return redact_parsed(trimmed, url);
+    }
+    // One wrapping pair (`"…"`, `<…>`) hides a whole-value URL from the parse above, and the scan
+    // would end it at an inner space.
+    if let Some((open, inner, close)) = unwrap_pair(trimmed)
+        && let Ok(url) = url::Url::parse(inner)
+        && url.has_host()
+    {
+        return format!("{open}{}{close}", redact_parsed(inner, url));
+    }
+    scan(text)
+}
+
+/// `text` without one matching pair of wrapping characters.
+fn unwrap_pair(text: &str) -> Option<(char, &str, char)> {
+    let mut chars = text.chars();
+    let (open, close) = (chars.next()?, chars.next_back()?);
+    matches!(
+        (open, close),
+        ('"', '"') | ('\'', '\'') | ('`', '`') | ('<', '>') | ('(', ')') | ('[', ']')
+    )
+    .then(|| (open, chars.as_str(), close))
+}
+
+/// Redacts every `://` candidate in `text`, keeping the prose between them.
+fn scan(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(sep) = rest.find("://") {
+        let scheme_start = rest[..sep]
+            .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+            .map_or(0, |i| i + 1);
+        let tail = &rest[sep + 3..];
+        let end = sep + 3 + tail.find(char::is_whitespace).unwrap_or(tail.len());
+        out.push_str(&rest[..scheme_start]);
+        out.push_str(&redact_candidate(&rest[scheme_start..end]));
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Longest form first, then shortened from the end by prose punctuation only. The candidate
+/// runs to whitespace because `(`, `"`, `/` and `[` are legal in a password or an IPv6 host.
+fn redact_candidate(candidate: &str) -> String {
+    let mut form = candidate;
+    loop {
+        if let Ok(url) = url::Url::parse(form)
+            && url.has_host()
+        {
+            return redact_parsed(form, url) + &candidate[form.len()..];
+        }
+        match form.strip_suffix(TRAILING_PROSE) {
+            Some(shorter) => form = shorter,
+            None => break,
+        }
+    }
+    let scheme = &candidate[..candidate.find("://").map_or(0, |i| i + 3)];
+    format!("{scheme}***")
+}
+
+/// A parsed URL without userinfo, query or fragment. One that carries none is returned as written.
+/// Either way a URL nested in the path gets the same treatment.
+fn redact_parsed(written: &str, mut url: url::Url) -> String {
+    let redacted = if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        let _ = url.set_username("");
+        let _ = url.set_password(None);
+        url.set_query(None);
+        url.set_fragment(None);
+        url.to_string()
+    } else {
+        written.to_owned()
+    };
+    match redacted.split_once("://") {
+        Some((scheme, after)) => format!("{scheme}://{}", redact_text(after)),
+        None => redacted,
     }
 }
 
@@ -211,6 +336,7 @@ pub fn explain(loaded: &LoadedConfig, key: Option<&str>) -> ConfigExplanation {
             if !selected(&format!("facts.{name}")) {
                 continue;
             }
+            let secret_fact = is_secret_name(name);
             let locked = facts.is_locked(name);
             let from = if locked {
                 crate::ConfigTier::System.to_string()
@@ -240,14 +366,22 @@ pub fn explain(loaded: &LoadedConfig, key: Option<&str>) -> ConfigExplanation {
                 .filter_map(|source| {
                     let lost = source.raw.get("facts")?.as_table()?.get(name)?;
                     Some(Shadowed {
-                        value: lost.to_string(),
+                        value: if secret_fact {
+                            REDACTED.to_owned()
+                        } else {
+                            redact_url(lost)
+                        },
                         from: source.from.clone(),
                     })
                 })
                 .collect();
             explanation.facts.push(FactOrigin {
                 name: name.clone(),
-                value: value.clone(),
+                value: if secret_fact {
+                    REDACTED.to_owned()
+                } else {
+                    redact_text(value)
+                },
                 from,
                 locked,
                 shadowed,
@@ -590,6 +724,222 @@ mod tests {
     }
 
     #[test]
+    fn redact_text_strips_urls_glued_to_punctuation() {
+        for text in [
+            "see https://user:tok@host/p?sig=abc, then retry",
+            "(https://user:tok@host/p)",
+            "mirror=https://user:tok@host/x",
+            "\"https://user:tok@host/x\"",
+            "'https://user:tok@host/x'",
+            "<https://user:tok@host/x>.",
+            "a https://user:tok@host/x?sig=abc; b https://u2:tok@host/y?sig=abc.",
+        ] {
+            let shown = redact_text(text);
+            assert!(
+                !shown.contains("tok") && !shown.contains("sig=abc"),
+                "leaked: {text} -> {shown}"
+            );
+            assert!(shown.contains("host"), "host stays: {shown}");
+        }
+        assert!(redact_text("see https://host/x?sig=abc, ok").starts_with("see https://host/x"));
+        assert!(!redact_text("see https://host/x?sig=abc, ok").contains("sig=abc"));
+    }
+
+    #[test]
+    fn redact_text_hides_credentials_a_url_may_legally_carry() {
+        for (text, secret) in [
+            ("https://[fd00::1]:4318/v1/logs?api_key=SECRET", "SECRET"),
+            ("https://user:pa(ss@host/x", "pa(ss"),
+            ("https://user:pa\"ss@host/x", "pa\"ss"),
+            ("https://user:pa/ss@host/x", "pa/ss"),
+            ("https://user:pa[ss@host/x", "pa[ss"),
+            ("https://user:pa]ss@host/x", "pa]ss"),
+            ("https://user:pa{ss}@host/x", "pa{ss}"),
+            ("https://user:SECRET@[bad/x?t=1", "SECRET"),
+            ("https://user:SECRET@[bad/x?t=SECRET2", "SECRET2"),
+            ("https://user:SECRET@host/x?t=1 and more", "SECRET"),
+            ("endpoint is https://[fd00::1]:4318/v1/logs?api_key=SECRET.", "SECRET"),
+            ("see (https://[fd00::1]/p?api_key=SECRET), ok", "SECRET"),
+            (
+                "https://a.example/x?k=SECRET1 then https://[fd00::1]/y?k=SECRET2",
+                "SECRET",
+            ),
+            ("not a url but ://SECRET trailing", "SECRET"),
+            ("not a url but https://SECRET:%zz@:99999999/x", "SECRET"),
+            ("a mail ftp://x@/SECRET and https://%zz:SECRET@/x", "SECRET"),
+        ] {
+            let shown = redact_text(text);
+            assert!(!shown.contains(secret), "leaked {secret}: {text} -> {shown}");
+        }
+    }
+
+    #[test]
+    fn redact_text_hides_every_url_in_one_string() {
+        let shown = redact_text("see https://u1:SECRET1@h1/p?k=SECRET2 and https://[fd00::1]/q?k=SECRET3 end");
+        assert!(!shown.contains("SECRET"), "leaked: {shown}");
+        assert!(
+            shown.contains("h1/p") && shown.contains("[fd00::1]/q"),
+            "hosts stay: {shown}"
+        );
+    }
+
+    #[test]
+    fn redact_text_shows_nothing_from_a_query_or_fragment_of_a_whole_url() {
+        let shown =
+            redact_text("https://h/x?next=sk://SECRET1&u=https%3A%2F%2Fhooks.example%2FSECRET2#cb=https://h3/SECRET3");
+        assert_eq!(shown, "https://h/x");
+        assert!(
+            !shown.contains("SECRET") && !shown.contains("hooks.example") && !shown.contains("h3"),
+            "leaked: {shown}"
+        );
+    }
+
+    #[test]
+    fn redact_text_hides_a_credential_in_a_wrapped_url_with_an_inner_space() {
+        for text in [
+            "\"https://h/x?a=b c&k=SECRET\"",
+            "<https://u:SECRET@h/x y>",
+            "'https://h/x?a=b c&k=SECRET'",
+            "`https://h/x?a=b c&k=SECRET`",
+            "(https://h/x?a=b c&k=SECRET)",
+            "[https://h/x?a=b c&k=SECRET]",
+            "  \"https://h/x?a=b c&k=SECRET\"  ",
+        ] {
+            let shown = redact_text(text);
+            assert!(!shown.contains("SECRET"), "{text:?} leaked: {shown}");
+            assert!(shown.contains("h/x"), "{text:?} lost its host: {shown}");
+        }
+    }
+
+    #[test]
+    fn redact_text_leaves_a_wrapped_value_that_is_not_a_url() {
+        for text in ["(see notes)", "\"a b\"", "<x>", "[a:b]"] {
+            assert_eq!(redact_text(text), text);
+        }
+    }
+
+    #[test]
+    fn redact_text_prose_before_a_url_with_an_inner_space_is_a_known_limit() {
+        // The scan ends the candidate at the space, so the rest of the query is prose it keeps.
+        assert_eq!(
+            redact_text("see https://h/x?a=b c&k=SECRET"),
+            "see https://h/x c&k=SECRET"
+        );
+    }
+
+    #[test]
+    fn redact_text_masks_a_candidate_that_does_not_parse() {
+        assert_eq!(redact_text("https://user:tok@[bad/x?t=1"), "https://***");
+        assert_eq!(redact_text("see ://SECRET here"), "see ://*** here");
+    }
+
+    #[test]
+    fn redact_text_hides_a_credential_url_nested_in_a_path() {
+        let shown = redact_text("https://host/redirect/https://u:SECRET@other/x");
+        assert!(!shown.contains("SECRET"), "leaked: {shown}");
+    }
+
+    #[test]
+    fn redact_text_leaves_plain_text_and_clean_urls() {
+        for text in ["no url here: a, b.", "see https://host/p, then", "(https://host/p/q)"] {
+            assert_eq!(redact_text(text), text);
+        }
+    }
+
+    #[test]
+    fn redact_text_hides_a_credential_in_a_whole_value_the_url_parser_accepts() {
+        for text in [
+            "https://h/v1/logs?a=b c&api_key=SECRET",
+            "https://user:my SECRET@h/x",
+            "https:/u:SECRET@h/x",
+            "https:u:SECRET@h/x",
+            "https:\\\\u:SECRET@h/x",
+        ] {
+            let shown = redact_text(text);
+            assert!(!shown.contains("SECRET"), "{text:?} leaked: {shown}");
+            assert!(shown.contains("h/"), "{text:?} lost its host: {shown}");
+        }
+    }
+
+    #[test]
+    fn redact_text_still_scans_prose_that_is_not_a_url() {
+        let shown = redact_text("see https://u:SECRET@h/x, then retry");
+        assert!(!shown.contains("SECRET"), "{shown}");
+        assert!(shown.starts_with("see https://h/x"), "{shown}");
+    }
+
+    #[test]
+    fn redact_text_masks_a_json_style_value_with_a_stray_separator() {
+        assert_eq!(redact_text("ftp-ish ://x"), "ftp-ish ://***");
+    }
+
+    #[test]
+    fn explain_redacts_url_userinfo_and_query() {
+        let l = loaded(
+            "[mirrors.\"registry.corp\"]\nurl = \"https://user:pw@mirror.example/p?token=abc\"\n",
+            vec![],
+            "",
+        );
+        let e = explain(&l, None);
+        let value = &e.keys[0].value;
+        assert!(!value.contains("pw") && !value.contains("abc"), "leaked: {value}");
+        assert!(value.contains("mirror.example/p"), "host and path stay: {value}");
+    }
+
+    const CREDENTIAL_URL: &str = "https://user:tok3n@mirror.example/p?sig=abc123#frag9";
+
+    fn assert_clean(shown: &str) {
+        for secret in ["user", "tok3n", "abc123", "frag9"] {
+            assert!(!shown.contains(secret), "leaked {secret}: {shown}");
+        }
+        assert!(shown.contains("mirror.example/p"), "host and path stay: {shown}");
+    }
+
+    #[test]
+    fn explain_redacts_a_url_inside_a_list_value() {
+        let l = loaded(
+            &format!("[custom]\nurls = [\"{CREDENTIAL_URL}\", \"plain\"]\n"),
+            vec![],
+            "",
+        );
+        let e = explain(&l, None);
+        assert_clean(&e.keys[0].value);
+        assert!(e.keys[0].value.contains("plain"));
+    }
+
+    #[test]
+    fn explain_redacts_a_url_in_a_fact_and_in_a_shadowed_fact() {
+        let l = loaded(
+            &format!("[facts]\nendpoint = \"{CREDENTIAL_URL}\"\n"),
+            vec![layer(
+                "r/org:1",
+                false,
+                None,
+                &format!("[facts]\nendpoint = \"{CREDENTIAL_URL}\"\n"),
+            )],
+            "",
+        );
+        let e = explain(&l, None);
+        let fact = e.facts.iter().find(|f| f.name == "endpoint").unwrap();
+        assert_clean(&fact.value);
+        assert!(!fact.shadowed.is_empty(), "the lower source must be listed");
+        for lost in &fact.shadowed {
+            assert_clean(&lost.value);
+        }
+    }
+
+    #[test]
+    fn explain_drops_the_fragment_of_a_scalar_url() {
+        let l = loaded(
+            "[mirrors.\"registry.corp\"]\nurl = \"https://mirror.example/p#frag9\"\n",
+            vec![],
+            "",
+        );
+        let e = explain(&l, None);
+        assert!(!e.keys[0].value.contains("frag9"), "{}", e.keys[0].value);
+    }
+
+    #[test]
     fn explain_reports_a_host_overridden_key_and_excludes_it_from_keys() {
         let mut l = layer("r/org:1", false, None, "[registries.r]\nsignatures = \"off\"\n");
         l.dropped.push(DroppedKey {
@@ -618,5 +968,34 @@ mod tests {
         let refs: Vec<_> = e.layers.iter().map(|l| l.reference.as_str()).collect();
         assert_eq!(refs, ["r/org:1", "r/leaf:1"]);
         assert_eq!(e.layers[0].verified_by, ["ci@corp"]);
+    }
+
+    #[test]
+    fn explain_masks_a_fact_whose_name_is_secret_and_its_shadowed_value() {
+        let l = loaded(
+            "[facts]\napi_token = \"hunter2\"\n",
+            vec![layer("r/org:1", false, None, "[facts]\napi_token = \"lower3\"\n")],
+            "",
+        );
+        let e = explain(&l, None);
+        let fact = e.facts.iter().find(|f| f.name == "api_token").unwrap();
+        assert_eq!(fact.value, REDACTED);
+        assert!(!fact.shadowed.is_empty(), "the lower source must be listed");
+        for lost in &fact.shadowed {
+            assert_eq!(lost.value, REDACTED);
+        }
+        let json = format!("{e:?}");
+        assert!(!json.contains("hunter2") && !json.contains("lower3"), "leaked: {json}");
+    }
+
+    #[test]
+    fn explain_redacts_a_url_in_an_inline_table_inside_an_array() {
+        let l = loaded(
+            &format!("[custom]\nentries = [{{ url = \"{CREDENTIAL_URL}\" }}]\n"),
+            vec![],
+            "",
+        );
+        let e = explain(&l, None);
+        assert_clean(&e.keys[0].value);
     }
 }

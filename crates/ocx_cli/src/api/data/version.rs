@@ -83,7 +83,7 @@ impl VersionData {
 }
 
 impl Printable for VersionData {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "VersionData";
 
     fn print_plain(&self, _data: &ocx_console::DataInterface) {
@@ -98,7 +98,7 @@ impl Printable for VersionData {
 pub struct VerboseVersionData(pub VersionData);
 
 impl Printable for VerboseVersionData {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "VerboseVersionData";
 
     fn print_plain(&self, data: &ocx_console::DataInterface) {
@@ -135,8 +135,7 @@ impl Printable for VerboseVersionData {
         if let Some(commit) = &inner.provenance.commit {
             let dirty_text = if commit.dirty { "dirty" } else { "clean" };
             let timestamp = commit
-                .timestamp
-                .as_deref()
+                .committed_at
                 .map(|ts| theme.aside(format!(" - {ts}")))
                 .unwrap_or_default();
             let branch = commit
@@ -158,10 +157,10 @@ impl Printable for VerboseVersionData {
             println!(
                 "{}    {} {}",
                 theme.label("built:"),
-                build.timestamp,
+                build.built_at,
                 theme.aside(format!("({})", build.profile)),
             );
-            println!("{}   {}", theme.label("target:"), theme.tag(&build.target));
+            println!("{}   {}", theme.label("target:"), theme.tag(&build.target_triple));
             println!("{}    {}", theme.label("rustc:"), theme.tag(&build.rustc));
         }
 
@@ -312,8 +311,8 @@ mod tests {
             contract["commands"].as_object().map(serde_json::Map::len),
             Some(crate::command::CONTRACT.len())
         );
-        assert_eq!(contract["reports"]["SignatureReport"], 2);
-        assert_eq!(contract["reports"]["SweepReport<AttestationReport>"], 2);
-        assert_eq!(contract["reports"]["VersionData"], 1);
+        assert_eq!(contract["reports"]["SignatureReport"], 3);
+        assert_eq!(contract["reports"]["SweepReport<AttestationReport>"], 3);
+        assert_eq!(contract["reports"]["VersionData"], 2);
     }
 }

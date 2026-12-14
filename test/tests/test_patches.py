@@ -729,7 +729,7 @@ def _gone_pinned_optional_companion(
     _write_config(ocx, registry, required=False)
     _publish_descriptor_at_base(ocx, descriptor_path, base_pkg.fq)
     ocx.plain("package", "install", base_pkg.short)
-    companion_path = Path(ocx.json("package", "which", companion.short)["paths"][companion.short]["path"])
+    companion_path = Path(ocx.json("package", "which", companion.short)["items"][0]["path"])
     # The pin keeps the companion rooted, so drop it for the clean and put it back after.
     pin_path = ocx.ocx_home / "state" / "patch-companions" / registry_dir(registry) / f"{companion.repo}.json"
     pin = pin_path.read_bytes()
@@ -919,7 +919,7 @@ def _cold_snapshot_runner(
     _write_config(ocx, registry, required=True)
     _publish_descriptor_at_base(ocx, descriptor_path, base_pkg.fq)
     ocx.plain("package", "install", base_pkg.short)
-    companion_path = Path(ocx.json("package", "which", companion.short)["paths"][companion.short]["path"])
+    companion_path = Path(ocx.json("package", "which", companion.short)["items"][0]["path"])
     snapshot_env = {**ocx.env, "OCX_PATCH_SNAPSHOT": str(_freeze_snapshot(ocx))}
 
     _companion_pin(ocx, registry, companion_repo)
@@ -1247,7 +1247,7 @@ def test_patch_sync_refreshes_descriptor_and_companion(
         f"ocx patch sync must succeed; got {sync_result.returncode}\nstderr: {sync_result.stderr}"
     )
     sync_report = json.loads(sync_result.stdout)
-    assert sync_report["companions_installed"] >= 1, (
+    assert sync_report["installed_companion_count"] >= 1, (
         "sync must report the v2 companion it installed, not the hardcoded 0; "
         f"got: {sync_report}"
     )
@@ -1297,7 +1297,7 @@ def test_patch_sync_installs_a_shared_companion_once(
     sync_result = ocx.run("patch", "sync", format="json", check=False)
     assert sync_result.returncode == 0, f"sync failed: {sync_result.stderr}"
     report = json.loads(sync_result.stdout)
-    assert report["companions_installed"] == 1, f"one distinct companion; got: {report}"
+    assert report["installed_companion_count"] == 1, f"one distinct companion; got: {report}"
 
     announcements = [
         line
@@ -1765,13 +1765,13 @@ def test_patch_companion_contributes_integrations(
     )
 
     rows = result["integrations"]
-    namespaces = {row["namespace"] for row in rows}
+    namespaces = {row["integration_key"] for row in rows}
     assert namespaces == {"com.example.base", "com.example.companion"}, (
         f"the base package's OWN integration (positive control) and the "
         f"companion's (C-017, reversed) must both appear; got {namespaces}"
     )
 
-    companion_row = next(row for row in rows if row["namespace"] == "com.example.companion")
+    companion_row = next(row for row in rows if row["integration_key"] == "com.example.companion")
     assert companion_repo in companion_row["package"], (
         f"the companion's contribution must be attributed to the COMPANION's "
         f"own identifier, not the base's; got {companion_row['package']!r}"
@@ -1849,7 +1849,7 @@ def test_patch_companion_integrations_appear_once_across_several_bases(
     ocx.plain("package", "install", base2.short)
 
     rows = ocx.json("package", "env", base1.short, base2.short)["integrations"]
-    dedup_count = sum(1 for row in rows if row["namespace"] == "com.example.dedup")
+    dedup_count = sum(1 for row in rows if row["integration_key"] == "com.example.dedup")
     assert dedup_count == 1, (
         f"a companion matching both bases must contribute exactly one "
         f"com.example.dedup row; got {dedup_count}. integrations: {rows}"
@@ -1973,7 +1973,7 @@ def test_launcher_identity_opt_out_respects_system_required(
     _publish_global_rules(ocx, tmp_path, registry, [{"match": "*", "packages": [companion_fq]}])
     ocx.plain("package", "install", base_pkg.short)
 
-    pkg_root = Path(ocx.json("package", "which", base_pkg.short)["paths"][base_pkg.short]["path"])
+    pkg_root = Path(ocx.json("package", "which", base_pkg.short)["items"][0]["path"])
     base_digest = (pkg_root / "digest").read_text().strip()
     assert base_digest.startswith("sha256:"), f"unexpected digest sidecar content: {base_digest!r}"
     state = _identity_state([_identity_record(base_digest, base_pkg.fq, no_patches=True)])
@@ -2010,7 +2010,7 @@ def test_launcher_ignores_an_opt_out_recorded_for_another_digest(
     _publish_global_rules(ocx, tmp_path, registry, [{"match": "*", "packages": [companion_fq]}])
     ocx.plain("package", "install", base_pkg.short)
 
-    pkg_root = Path(ocx.json("package", "which", base_pkg.short)["paths"][base_pkg.short]["path"])
+    pkg_root = Path(ocx.json("package", "which", base_pkg.short)["items"][0]["path"])
     base_digest = (pkg_root / "digest").read_text().strip()
     other_digest = "sha256:" + "b" * 64
     assert other_digest != base_digest
@@ -2189,7 +2189,7 @@ def test_ambient_patches_opt_out_list_is_inert_at_launcher_reentry(
     _publish_global_rules(ocx, tmp_path, registry, [{"match": "*", "packages": [companion_fq]}])
     ocx.plain("package", "install", base_pkg.short)
 
-    pkg_root = Path(ocx.json("package", "which", base_pkg.short)["paths"][base_pkg.short]["path"])
+    pkg_root = Path(ocx.json("package", "which", base_pkg.short)["items"][0]["path"])
     base_digest = (pkg_root / "digest").read_text().strip()
     state = _identity_state([_identity_record(base_digest, base_pkg.fq, no_patches=False)])
 
@@ -2576,7 +2576,7 @@ def test_patch_publish_roundtrip_install_discovers_companion(
     publish_report = json.loads(publish_result.stdout)
     assert "reference" in publish_report, f"must have 'reference'; got: {list(publish_report.keys())}"
     assert "manifest_digest" in publish_report
-    assert publish_report["rules"] == 1, f"must have 1 rule; got: {publish_report['rules']}"
+    assert publish_report["rule_count"] == 1, f"must have 1 rule; got: {publish_report['rule_count']}"
 
     # Install (lazy discovery fires)
     install_result = ocx.run("package", "install", base_pkg.short, format=None, check=False)
@@ -3344,7 +3344,7 @@ def test_a_launcher_run_by_absolute_path_matches_only_catch_all_rules(
     )
     ocx.plain("package", "install", base_pkg.short)
 
-    pkg_root = Path(ocx.json("package", "which", base_pkg.short)["paths"][base_pkg.short]["path"])
+    pkg_root = Path(ocx.json("package", "which", base_pkg.short)["items"][0]["path"])
     launcher = _package_launcher_dir(pkg_root) / (
         "showenv.exe" if sys.platform == "win32" else "showenv"
     )
@@ -3571,7 +3571,7 @@ def test_patch_why_names_rule_and_companion_for_applicable_base(
     assert install_result.returncode == 0, f"install must succeed; stderr: {install_result.stderr}"
 
     entries = ocx.json("patch", "why", base_pkg.short)["items"]
-    why_var = next((e for e in entries if e["variable"] == "WHY_VAR"), None)
+    why_var = next((e for e in entries if e["key"] == "WHY_VAR"), None)
     assert why_var is not None, (
         f"WHY_VAR must be named by `ocx patch why`; got variables: {[e['variable'] for e in entries]}"
     )
@@ -3598,7 +3598,7 @@ def test_patch_why_reports_no_patches_for_unaffected_base(
 
     report = ocx.json("patch", "why", base_pkg.short)
     # `world` / `decided_by` are additive report fields (ADR § 17); only `items` is the legacy contract.
-    assert report["schema_version"] == 1 and report["items"] == [], (
+    assert report["schema_version"] == 2 and report["items"] == [], (
         f"no `[patches]` tier configured must yield an empty result; got: {report}"
     )
     assert report["world"] == "v1" and report["decided_by"] == "none", report
@@ -3735,8 +3735,8 @@ def test_gc_collects_companion_after_base_uninstall(
     # Capture the companion package directory while the base is installed
     # (companion present). `package which` does not auto-install and maps each
     # identifier to its package-root path string.
-    which = ocx.json("package", "which", companion.short)["paths"]
-    companion_path = Path(which[companion.short]["path"])
+    which = ocx.json("package", "which", companion.short)["items"]
+    companion_path = Path(which[0]["path"])
     assert companion_path.exists(), (
         f"setup: companion package dir must exist while its base is installed: {companion_path}"
     )
@@ -6644,7 +6644,7 @@ def test_companion_launchers_stay_off_path_and_its_dependency_launchers_are_clai
         e["value"] for e in entries
         if e["key"] == "PATH" and Path(e["value"]).parent.name == "launchers"
     ]
-    dep_root = Path(ocx.json("package", "which", dep.short)["paths"][dep.short]["path"])
+    dep_root = Path(ocx.json("package", "which", dep.short)["items"][0]["path"])
     assert [Path(d).resolve() for d in launcher_dirs] == [
         _package_launcher_dir(dep_root).resolve()
     ], (
@@ -6688,7 +6688,7 @@ def test_patch_test_and_why_preview_the_private_surface_under_self(
     _publish_descriptor_at_base(ocx, descriptor_path, base_pkg.fq)
     ocx.plain("package", "install", base_pkg.short)
     traced = {
-        bool(flags): [entry["variable"] for entry in ocx.json("patch", "why", *flags, base_pkg.short)["items"]]
+        bool(flags): [entry["key"] for entry in ocx.json("patch", "why", *flags, base_pkg.short)["items"]]
         for flags in ([], ["--self"])
     }
     assert "PRIVATE_PREVIEW_VAR" not in traced[False], f"the consumer view traces no private var; got: {traced[False]}"

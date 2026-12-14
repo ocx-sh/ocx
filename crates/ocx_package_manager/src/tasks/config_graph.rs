@@ -240,7 +240,9 @@ impl PackageManager {
 }
 
 /// A document reference is a location the config names, fetched as written and never routed.
-fn identifier_of(reference: &str) -> crate::Result<OciIdentifier> {
+///
+/// Public so `config update --check` reads a reference exactly as the refresh does.
+pub fn identifier_of(reference: &str) -> crate::Result<OciIdentifier> {
     OciIdentifier::parse_target(reference, ocx_oci::DEFAULT_REGISTRY).map_err(|error| {
         DocumentError::ArtifactUnexpected {
             reference: reference.to_string(),
@@ -251,7 +253,9 @@ fn identifier_of(reference: &str) -> crate::Result<OciIdentifier> {
 }
 
 /// A wrong artifact shape is a document error; every other client failure keeps its own classification.
-fn document_error(reference: &str, error: ClientError) -> crate::Error {
+///
+/// Public so `config update --check` ends with the refresh's `error.detail` for the same registry state.
+pub fn document_error(reference: &str, error: ClientError) -> crate::Error {
     match error {
         ClientError::UnexpectedManifestType
         | ClientError::UnexpectedArtifactType { .. }

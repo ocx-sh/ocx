@@ -12,7 +12,7 @@ config-setup-specific contract:
 - ``OCX_MANAGED_CONFIG=<ref> ocx config setup`` → adopts via the env override
 - bare ``ocx config setup`` with an existing seed → re-adopts / self-heals
 - an already-adopted seed reconciles on every run: newer content →
-  ``refreshed``; unchanged content → ``already_adopted`` (now verified by a
+  ``refreshed``; unchanged content → ``unchanged`` (now verified by a
   real fetch); a refresh that cannot reach the registry is best-effort
   (``refresh_unavailable``, exit 0, snapshot kept); ``--offline`` and a
   digest-pinned seed skip the refresh outright, without a warning
@@ -157,7 +157,7 @@ def test_rerun_refreshes_to_newer_payload(ocx: OcxRunner, unique_repo: str, regi
     published marker. The fence itself is never rewritten by a refresh.
 
     Red check: restoring the pre-fix early return at `setup.rs:373-389`
-    reports `already_adopted` with the ORIGINAL marker instead.
+    reports `unchanged` with the ORIGINAL marker instead.
     """
     ref = _publish(registry, unique_repo, "config-setup-refresh-a.example")
     first = _run(ocx, "config", "setup", "--managed-config", ref)
@@ -185,8 +185,8 @@ def test_rerun_refreshes_to_newer_payload(ocx: OcxRunner, unique_repo: str, regi
     )
 
 
-def test_rerun_same_content_stays_already_adopted(ocx: OcxRunner, unique_repo: str, registry: str) -> None:
-    """Same ref + unchanged registry content → `already_adopted`, verified by
+def test_rerun_same_content_stays_unchanged(ocx: OcxRunner, unique_repo: str, registry: str) -> None:
+    """Same ref + unchanged registry content → `unchanged`, verified by
     a real re-fetch rather than assumed from the fence: `previous_digest` is
     absent (only `refreshed` carries it) and the snapshot's `fetched_at` does
     not move — guards against reporting `refreshed` on every run."""
@@ -196,7 +196,7 @@ def test_rerun_same_content_stays_already_adopted(ocx: OcxRunner, unique_repo: s
 
     second = _run(ocx, "config", "setup", "--managed-config", ref)
     assert second.returncode == EXIT_SUCCESS
-    assert _status(second) == "already_adopted"
+    assert _status(second) == "unchanged"
     payload = json.loads(second.stdout)["managed_config"]
     assert payload["digest"] == snapshot_before["digest"]
     assert "previous_digest" not in payload, payload
@@ -207,11 +207,11 @@ def test_rerun_same_content_stays_already_adopted(ocx: OcxRunner, unique_repo: s
     )
 
 
-def test_rerun_over_a_config_v2_seed_stays_already_adopted_without_resyncing(
+def test_rerun_over_a_config_v2_seed_stays_unchanged_without_resyncing(
     ocx: OcxRunner, unique_repo: str, registry: str
 ) -> None:
     """A `config.v2` seed leaves no legacy snapshot, so the chain is the proof of adoption: the
-    re-run reports `already_adopted` and never logs the legacy "absent or mismatched" re-sync."""
+    re-run reports `unchanged` and never logs the legacy "absent or mismatched" re-sync."""
     documents.push_raw_document(registry, unique_repo, "", tag="v2", version="1.0.0")
     ref = f"{registry}/{unique_repo}:v2"
     first = _run(ocx, "config", "setup", "--managed-config", ref)
@@ -220,7 +220,7 @@ def test_rerun_over_a_config_v2_seed_stays_already_adopted_without_resyncing(
 
     second = _run(ocx, "--log-level", "info", "config", "setup")
     assert second.returncode == EXIT_SUCCESS, second.stderr
-    assert _status(second) == "already_adopted", second.stdout
+    assert _status(second) == "unchanged", second.stdout
     assert "absent or mismatched" not in second.stderr, second.stderr
 
 
@@ -228,7 +228,7 @@ def test_refresh_failure_keeps_snapshot_and_exits_zero(ocx: OcxRunner, unique_re
     """Once a snapshot is adopted, a refresh that cannot be fetched is
     best-effort: the run still exits 0, the existing snapshot survives
     byte-for-byte, and the failure is surfaced as `refresh_unavailable` plus a
-    stderr warning — never a silent `already_adopted`.
+    stderr warning — never a silent `unchanged`.
 
     The SAME tag is republished with a platform-only image index (no `any/any`
     entry): the ref text is unchanged (the fence classifies as Current and the
@@ -258,7 +258,7 @@ def test_refresh_failure_keeps_snapshot_and_exits_zero(ocx: OcxRunner, unique_re
     # Both diagnostics must NAME the failure: the fetch error's own `Display`
     # is the bare "failed to fetch managed config", so the cause is reachable
     # only by flattening the source chain.
-    assert "any/any" in payload["reason"], payload
+    assert "any/any" in payload["message"], payload
     assert "could not refresh the managed-config snapshot" in result.stderr, result.stderr
     assert "any/any" in result.stderr, result.stderr
 
@@ -282,7 +282,7 @@ def test_dry_run_reports_would_refresh_for_adopted_seed(ocx: OcxRunner, unique_r
     assert _snapshot_path(ocx).read_text() == snapshot_before, "dry-run must never fetch or persist"
 
 
-def test_offline_rerun_reports_already_adopted_without_warn(ocx: OcxRunner, unique_repo: str, registry: str) -> None:
+def test_offline_rerun_reports_unchanged_without_warn(ocx: OcxRunner, unique_repo: str, registry: str) -> None:
     """A deliberate `--offline` re-run against an already-adopted seed skips
     the refresh WITHOUT a warning — a deliberate skip is not a failure, unlike
     a registry that could not be reached (`refresh_unavailable`)."""
@@ -292,7 +292,7 @@ def test_offline_rerun_reports_already_adopted_without_warn(ocx: OcxRunner, uniq
 
     result = _run(ocx, "--offline", "config", "setup", "--managed-config", ref)
     assert result.returncode == EXIT_SUCCESS, f"an offline re-run must still succeed: {result.stderr}"
-    assert _status(result) == "already_adopted"
+    assert _status(result) == "unchanged"
     assert _snapshot_path(ocx).read_text() == snapshot_before
     assert "could not refresh" not in result.stderr, (
         f"a deliberate --offline skip must not warn: {result.stderr!r}"
@@ -302,7 +302,7 @@ def test_offline_rerun_reports_already_adopted_without_warn(ocx: OcxRunner, uniq
 def test_digest_pinned_seed_skips_refresh_without_warn(ocx: OcxRunner, unique_repo: str, registry: str) -> None:
     """A digest-pinned seed is content-addressed and can never drift — a
     re-run against the SAME pinned ref skips the refresh fetch entirely,
-    reporting `already_adopted` without a warning."""
+    reporting `unchanged` without a warning."""
     digest = push_raw_config_package(
         registry, unique_repo, "v1", b'[registry]\ndefault = "config-setup-pin.example"\n'
     )
@@ -313,7 +313,7 @@ def test_digest_pinned_seed_skips_refresh_without_warn(ocx: OcxRunner, unique_re
 
     result = _run(ocx, "config", "setup", "--managed-config", pinned_ref)
     assert result.returncode == EXIT_SUCCESS, f"a re-run against a digest-pinned seed must succeed: {result.stderr}"
-    assert _status(result) == "already_adopted"
+    assert _status(result) == "unchanged"
     assert _snapshot_path(ocx).read_text() == snapshot_before
     assert "could not refresh" not in result.stderr, (
         f"a digest-pinned skip must not warn: {result.stderr!r}"
@@ -375,7 +375,7 @@ def test_dirty_fence_exits_81_force_overwrites(ocx: OcxRunner, unique_repo: str,
     assert dirty.returncode == EXIT_DIRTY, (
         f"a tampered fence must exit 81; got {dirty.returncode}\nstderr:\n{dirty.stderr}"
     )
-    assert _status(dirty) == "dirty"
+    assert _status(dirty) == "skipped_dirty"
     assert "# tampered" in (_home(ocx) / "config.toml").read_text(), "dirty fence left untouched"
 
     forced = _run(ocx, "config", "setup", "--managed-config", ref, "--force")
