@@ -1130,11 +1130,11 @@ def test_ocx_lists_a_cosign_sbom_sidecar_tag(
         f"ocx must list a cosign `.sbom` sidecar\nstdout: {listed.stdout}\nstderr: {listed.stderr}"
     )
     data = json.loads(listed.stdout)
-    assert data["summary"]["verification"] == "unverified"
+    assert data["verification"] == "unverified"
     [entry] = data["attestations"]
     assert entry["verified"] is False, f"nothing signed this document: {entry}"
     assert entry["predicate_type"] == PREDICATE_TYPE_URI, entry
-    assert entry["subject_digest"] == subject_digest, entry
+    assert entry["digest"] == subject_digest, entry
     assert entry["referrer_digest"] == manifest_digest, (
         "the row must name the manifest the registry answered the tag with, so an operator "
         f"can fetch it: {entry}"

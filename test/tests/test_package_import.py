@@ -49,7 +49,7 @@ pytestmark = pytest.mark.command(
 )
 
 _NO_BLOBS = ("index", "packages", "symlinks")
-_TAG_STATUSES = {"added", "unchanged", "replaced", "conflict"}
+_TAG_STATUSES = {"added", "unchanged", "replaced", "skipped_conflict"}
 
 
 # ---------------------------------------------------------------------------
@@ -254,7 +254,7 @@ def test_archive_export_then_offline_install(
     pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path / "src")
     bundle = tmp_path / "bundle.tar"
     exported = ocx.json("package", "export", "--archive", "-o", str(bundle), pkg.fq)
-    assert exported["output_dir"] == str(bundle)
+    assert exported["output_path"] == str(bundle)
     assert bundle.is_file(), "an archive export is a file, not a directory"
     assert tarfile.is_tarfile(bundle)
     with tarfile.open(bundle) as archive:
@@ -429,7 +429,7 @@ def test_import_conflict_and_named_replace(
     _guarded(second_home, registry_guard)
     kept = _imported(_import(second_home, out))
     rows = _tag_rows(kept)
-    assert rows["1.0.0"]["status"] == "conflict"
+    assert rows["1.0.0"]["status"] == "skipped_conflict"
     assert rows["1.0.0"]["digest"] == new_digest
     assert rows["1.0.0"]["home_digest"] == old_digest
     assert rows["2.0.0"]["status"] == "added"
@@ -514,7 +514,7 @@ def test_reexport_adds_platform(
     assert _tag_rows(second)["1.0.0"]["status"] == "unchanged"
     platforms = _platform_rows(second)
     assert platforms[other]["status"] == "materialized"
-    assert platforms[host]["status"] == "present"
+    assert platforms[host]["status"] == "unchanged"
     assert registry_guard.count == 0
 
 
@@ -542,6 +542,10 @@ def test_import_digest_identifier_writes_no_pin(
     assert all("tags" not in item for item in items), (
         f"a digest identifier reports no tags: {items}"
     )
+    (item,) = items
+    assert "@" not in item["identifier"], item
+    assert item["digest"] == digest
+    assert item["pinned_identifier"] == f"{item['identifier']}@{digest}"
     assert _platform_rows(items)[host]["status"] == "materialized"
     assert _home_files(home, "packages"), "the content is in the home"
     assert _home_tags(second_home, unique_repo) == set(), "no pin was written"
@@ -573,6 +577,9 @@ def test_import_report_fields(
     assert set(document) == {"schema_version", "items"}
     (item,) = document["items"]
     assert item["identifier"] == fq
+    assert "pinned_identifier" not in item and "digest" not in item, (
+        f"a tag names no single image: {item}"
+    )
     (tag,) = item["tags"]
     assert set(tag) == {"tag", "digest", "status"}, (
         "an added tag carries no `home_digest`"
@@ -589,13 +596,13 @@ def test_import_report_fields(
     assert {
         r["status"]
         for r in _platform_rows(_imported(_import(second_home, first_dir))).values()
-    } == {"present"}
+    } == {"unchanged"}
 
     make_package(ocx, unique_repo, "1.0.0", tmp_path / "v2", bins=["other"])
     moved_dir = tmp_path / "export-moved"
     _export(ocx, moved_dir, f"{fq}:1.0.0")
     conflict = _tag_rows(_imported(_import(second_home, moved_dir)))["1.0.0"]
-    assert conflict["status"] == "conflict"
+    assert conflict["status"] == "skipped_conflict"
     assert (
         conflict["home_digest"].startswith("sha256:")
         and conflict["home_digest"] != conflict["digest"]

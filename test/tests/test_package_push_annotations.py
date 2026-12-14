@@ -334,8 +334,9 @@ def test_the_report_lists_the_annotations_written(
         env_overrides=GITLAB_ENV,
     )
 
-    assert report["annotations_written"][SOURCE] == GITLAB_ENV["CI_PROJECT_URL"], report
-    assert report["annotations_written"][VERSION] == "2.0.0", report
+    rows = {row["key"]: row["value"] for row in report["annotations"]}
+    assert rows[SOURCE] == GITLAB_ENV["CI_PROJECT_URL"], report
+    assert rows[VERSION] == "2.0.0", report
 
 
 def test_a_non_version_tag_writes_no_version_annotation(
@@ -406,7 +407,7 @@ def test_ci_version_comes_from_the_build_receipt_when_identifier_is_omitted(
         env_overrides=GITLAB_ENV,
     )
 
-    assert report["annotations_written"][VERSION] == "2.5.0", report
+    assert {row["key"]: row["value"] for row in report["annotations"]}[VERSION] == "2.5.0", report
 
 
 # ---------------------------------------------------------------------------

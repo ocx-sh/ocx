@@ -190,6 +190,29 @@ SBOM_SPDX_TEXT_MEDIA_TYPE = "text/spdx"
 # ──────────────────────────────────────────────────────────────────────────────
 
 
+def test_listing_uses_candidate_counts_and_drops_summary_counts(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    sigstore_stack: SigstoreStack,
+    identity_token: Path,
+    tmp_path: Path,
+) -> None:
+    """The listing root carries `status`, `verification` and `candidate_counts`; `summary` is gone."""
+    predicate = tmp_path / "sbom.cdx.json"
+    predicate.write_bytes(attestations.PRETTY_CYCLONEDX_PATH.read_bytes())
+    attest(ocx, sigstore_stack, identity_token, published_package, predicate)
+
+    result = ocx.run("package", "sbom", *sbom_args(sigstore_stack), published_package.short, check=False)
+    assert result.returncode == 0, f"stdout: {result.stdout}\nstderr: {result.stderr}"
+    data = json.loads(result.stdout)
+    assert data["candidate_counts"]["verified_count"] == 1
+    assert "summary" not in data
+    assert data["status"] == "succeeded"
+    assert data["verification"] == "verified"
+    [entry] = data["attestations"]
+    assert "identifier" in entry and "package" not in entry
+
+
 def test_sbom_lists_the_verified_attestation_with_its_signer_and_time(
     ocx: OcxRunner,
     published_package: PackageInfo,
@@ -214,14 +237,16 @@ def test_sbom_lists_the_verified_attestation_with_its_signer_and_time(
     )
 
     data = json.loads(result.stdout)
-    assert data["summary"] == {
-        "status": "success", "verification": "verified", "total": 1, "verified": 1, "unverified": 0, "refused": 0,
-    }
+    assert (data["status"], data["verification"]) == ("succeeded", "verified")
+    assert data["candidate_counts"] == {"total_count": 1, "verified_count": 1, "unverified_count": 0, "refused_count": 0}
     assert data["refused"] == []
 
     [entry] = data["attestations"]
     assert entry["predicate_type"] == CYCLONEDX_URI
-    assert entry["subject_digest"] == attested["subject_digest"]
+    assert "@" not in entry["identifier"], entry
+    assert "subject_digest" not in entry and "subject_digest" not in attested
+    assert entry["pinned_identifier"] == f"{entry['identifier']}@{entry['digest']}"
+    assert entry["digest"] == attested["digest"]
     assert entry["referrer_digest"] == attested["referrer_digest"]
     assert entry["certificate_identity"] == sigstore_stack.identity
     assert entry["certificate_oidc_issuer"] == sigstore_stack.issuer
@@ -264,7 +289,7 @@ def test_sbom_without_identity_flags_defaults_to_permissive_listing(
         f"stdout: {result.stdout}\\nstderr: {result.stderr}"
     )
     data = json.loads(result.stdout)
-    assert data["summary"]["verification"] == "unverified"
+    assert data["verification"] == "unverified"
     [entry] = data["attestations"]
     assert entry["verified"] is False
     # S-004, unverified half: `shadowed` is emitted on every entry regardless of
@@ -612,7 +637,7 @@ def test_sbom_narrowed_to_an_unpublished_type_reports_not_found(
 
     listed = ocx.run("package", "sbom", *sbom_args(sigstore_stack), published_package.short, check=False)
     assert listed.returncode == 0, f"the attestation must verify before narrowing means anything: {listed.stdout}"
-    assert json.loads(listed.stdout)["summary"]["verified"] == 1
+    assert json.loads(listed.stdout)["candidate_counts"]["verified_count"] == 1
 
     narrowed = ocx.run(
         "package", "sbom", *sbom_args(sigstore_stack),
@@ -707,18 +732,21 @@ def test_sbom_summary_refuses_a_non_cyclonedx_predicate_but_listing_still_works(
         f"{summarized.returncode}\nstdout: {summarized.stdout}"
     )
     data = json.loads(summarized.stdout)
-    assert data["summary"] == {
-        "status": "partial_failure", "verification": "verified", "total": 1, "verified": 0, "unverified": 0, "refused": 1,
-    }
+    assert (data["status"], data["verification"]) == ("partial_failure", "verified")
+    assert data["candidate_counts"] == {"total_count": 1, "verified_count": 0, "unverified_count": 0, "refused_count": 1}
     assert data["attestations"] == [], "nothing summarized, so nothing is listed as summarized"
 
     [refusal] = data["refused"]
-    assert refusal["reason_kind"] == "sbom_summary_failed", (
+    assert "@" not in refusal["identifier"], refusal
+    assert "pinned_identifier" not in refusal and "digest" not in refusal, (
+        f"only the refused referrer's digest is known: {refusal!r}"
+    )
+    assert refusal["detail"] == "sbom_summary_failed", (
         f"a script branches on the slug, got: {refusal!r}"
     )
     assert refusal["referrer_digest"] == attested["referrer_digest"]
-    assert "--summary" in refusal["reason"], (
-        f"the refusal must name the flag to drop, got: {refusal['reason']!r}"
+    assert "--summary" in refusal["message"], (
+        f"the refusal must name the flag to drop, got: {refusal['message']!r}"
     )
 
     listed = ocx.run("package", "sbom", *sbom_args(sigstore_stack), published_package.short, check=False)
@@ -772,9 +800,8 @@ def test_sbom_summary_partial_failure_still_summarizes_the_readable_entry(
         f"a partial mixed set still exits 0\nstdout: {result.stdout}\nstderr: {result.stderr}"
     )
     data = json.loads(result.stdout)
-    assert data["summary"] == {
-        "status": "partial_failure", "verification": "verified", "total": 2, "verified": 1, "unverified": 0, "refused": 1,
-    }
+    assert (data["status"], data["verification"]) == ("partial_failure", "verified")
+    assert data["candidate_counts"] == {"total_count": 2, "verified_count": 1, "unverified_count": 0, "refused_count": 1}
 
     [entry] = data["attestations"]
     assert entry["predicate_type"] == CYCLONEDX_URI
@@ -787,12 +814,12 @@ def test_sbom_summary_partial_failure_still_summarizes_the_readable_entry(
     }
 
     [refusal] = data["refused"]
-    assert refusal["reason_kind"] == "sbom_summary_failed", (
+    assert refusal["detail"] == "sbom_summary_failed", (
         f"a script branches on the slug, got: {refusal!r}"
     )
     assert refusal["referrer_digest"] == spdx_attested["referrer_digest"]
-    assert "--summary" in refusal["reason"], (
-        f"the refusal must name the flag to drop, got: {refusal['reason']!r}"
+    assert "--summary" in refusal["message"], (
+        f"the refusal must name the flag to drop, got: {refusal['message']!r}"
     )
 
 
@@ -853,10 +880,10 @@ def test_nine_attestations_do_not_crowd_out_the_signature_or_each_other(
 
     listed = ocx.run("package", "sbom", *sbom_args(sigstore_stack), published_package.short, check=False)
     assert listed.returncode == 0, f"sbom failed\nstdout: {listed.stdout}\nstderr: {listed.stderr}"
-    summary = json.loads(listed.stdout)["summary"]
-    assert summary["verified"] == 9, (
-        f"expected all nine attestations, got {summary['verified']} "
-        f"(refused {summary['refused']}) — the signature must be discriminated "
+    summary = json.loads(listed.stdout)["candidate_counts"]
+    assert summary["verified_count"] == 9, (
+        f"expected all nine attestations, got {summary['verified_count']} "
+        f"(refused {summary['refused_count']}) — the signature must be discriminated "
         f"out, not counted, and no attestation may be dropped"
     )
 
@@ -980,10 +1007,8 @@ def test_sbom_lists_a_foreign_tools_raw_referrer_as_unverified(
     listed = ocx.run("package", "sbom", *no_identity_args(sigstore_stack), published_package.short, check=False)
     assert listed.returncode == 0, f"sbom failed\\nstdout: {listed.stdout}\\nstderr: {listed.stderr}"
     data = json.loads(listed.stdout)
-    assert data["summary"] == {
-        "status": "success", "verification": "unverified",
-        "total": 1, "verified": 0, "unverified": 1, "refused": 0,
-    }
+    assert (data["status"], data["verification"]) == ("succeeded", "unverified")
+    assert data["candidate_counts"] == {"total_count": 1, "verified_count": 0, "unverified_count": 1, "refused_count": 0}
     [entry] = data["attestations"]
     assert entry["verified"] is False
     assert entry["predicate_type"] == CYCLONEDX_URI
@@ -1072,8 +1097,8 @@ def test_sbom_shadows_the_index_cyclonedx_but_never_the_index_spdx(
     assert entries[platform_cyclonedx]["shadowed"] is False, (
         "the preferred document can never be its own shadow"
     )
-    assert entries[platform_cyclonedx]["subject_digest"] == platform_digest
-    assert entries[index_spdx]["subject_digest"] == index_digest
+    assert entries[platform_cyclonedx]["digest"] == platform_digest
+    assert entries[index_spdx]["digest"] == index_digest
 
     # The plain default is the one rendering that collapses. The superseded
     # document's referrer digest leaves the table; the other two stay, so this
@@ -1174,7 +1199,7 @@ def test_sbom_tag_without_platform_reads_the_host_platform_manifest(
     assert set(entries) == {platform_cyclonedx, index_cyclonedx}, (
         f"the host platform manifest and its enclosing index are both read; got {sorted(entries)}"
     )
-    assert entries[platform_cyclonedx]["subject_digest"] == platform_digest
+    assert entries[platform_cyclonedx]["digest"] == platform_digest
     assert entries[index_cyclonedx]["shadowed"] is True
 
 
@@ -1211,10 +1236,10 @@ def test_sbom_demand_mode_lists_the_verified_document_and_refuses_the_unsigned_s
     listed = ocx.run("package", "sbom", *sbom_args(sigstore_stack), published_package.short, check=False)
     assert listed.returncode == 0, listed.stdout
     data = json.loads(listed.stdout)
-    assert data["summary"]["verification"] == "verified"
-    assert (data["summary"]["verified"], data["summary"]["unverified"], data["summary"]["refused"]) == (1, 0, 1)
+    assert data["verification"] == "verified"
+    assert (data["candidate_counts"]["verified_count"], data["candidate_counts"]["unverified_count"], data["candidate_counts"]["refused_count"]) == (1, 0, 1)
     [refusal] = data["refused"]
-    assert refusal["reason_kind"] == "unsigned_rejected_by_policy"
+    assert refusal["detail"] == "unsigned_rejected_by_policy"
 
     extracted = tmp_path / "extracted.json"
     result = ocx.run(
@@ -1510,11 +1535,11 @@ def test_edge_3_demand_mode_lists_the_valid_signed_document_beside_two_refusals(
     listed = ocx.run("package", "sbom", *sbom_args(sigstore_stack), published_package.short, check=False)
     assert listed.returncode == 0, f"stdout: {listed.stdout}\nstderr: {listed.stderr}"
     data = json.loads(listed.stdout)
-    assert (data["summary"]["verified"], data["summary"]["unverified"], data["summary"]["refused"]) == (1, 0, 2), (
-        f"expected 1 verified, 0 unverified, 2 refused; got {data['summary']!r}"
+    assert (data["candidate_counts"]["verified_count"], data["candidate_counts"]["unverified_count"], data["candidate_counts"]["refused_count"]) == (1, 0, 2), (
+        f"expected 1 verified, 0 unverified, 2 refused; got {data['candidate_counts']!r}"
     )
-    assert data["summary"]["verification"] == "verified"
-    reasons = {row["reason_kind"] for row in data["refused"]}
+    assert data["verification"] == "verified"
+    reasons = {row["detail"] for row in data["refused"]}
     assert reasons == {"signature_invalid", "unsigned_rejected_by_policy"}, (
         f"expected the tampered bundle and the unsigned referrer both refused, got {reasons!r}"
     )
@@ -1559,8 +1584,8 @@ def test_edge_4_permissive_mode_extracts_a_signed_bundles_payload_unverified(
     )
     assert result.returncode == 0, f"stdout: {result.stdout}\nstderr: {result.stderr}"
     data = json.loads(result.stdout)
-    assert data["summary"]["verification"] == "unverified"
-    assert (data["summary"]["verified"], data["summary"]["unverified"]) == (0, 1)
+    assert data["verification"] == "unverified"
+    assert (data["candidate_counts"]["verified_count"], data["candidate_counts"]["unverified_count"]) == (0, 1)
     [entry] = data["attestations"]
     assert entry["verified"] is False
     assert "certificate_identity" not in entry
@@ -1574,7 +1599,7 @@ def test_edge_4_permissive_mode_extracts_a_signed_bundles_payload_unverified(
     )
     assert demanded.returncode == 0, demanded.stdout
     demanded_data = json.loads(demanded.stdout)
-    assert demanded_data["summary"]["verification"] == "verified"
+    assert demanded_data["verification"] == "verified"
     [demanded_entry] = demanded_data["attestations"]
     assert demanded_entry["verified"] is True
     assert demanded_entry["certificate_identity"] == sigstore_stack.identity
@@ -1608,9 +1633,9 @@ def test_edge_5_permissive_mode_lists_a_signed_and_an_unsigned_document_both_unv
     result = ocx.run("package", "sbom", *no_identity_args(sigstore_stack), published_package.short, check=False)
     assert result.returncode == 0, f"stdout: {result.stdout}\nstderr: {result.stderr}"
     data = json.loads(result.stdout)
-    assert data["summary"]["verification"] == "unverified"
-    assert (data["summary"]["verified"], data["summary"]["unverified"]) == (0, 2), (
-        f"both documents must list unverified under permissive mode, got {data['summary']!r}"
+    assert data["verification"] == "unverified"
+    assert (data["candidate_counts"]["verified_count"], data["candidate_counts"]["unverified_count"]) == (0, 2), (
+        f"both documents must list unverified under permissive mode, got {data['candidate_counts']!r}"
     )
     assert all(not entry["verified"] for entry in data["attestations"])
 
@@ -1694,7 +1719,7 @@ def test_edge_8_verify_and_no_verify_flags_last_win(
         f"--no-verify last must win and list permissively, got {permissive_last.returncode}\n"
         f"stdout: {permissive_last.stdout}"
     )
-    assert json.loads(permissive_last.stdout)["summary"]["verification"] == "unverified"
+    assert json.loads(permissive_last.stdout)["verification"] == "unverified"
 
     demand_last = ocx.run(
         "package", "sbom", "--no-verify", "--verify",

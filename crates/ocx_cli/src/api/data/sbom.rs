@@ -16,9 +16,13 @@ const MAX_PLAIN_REFUSALS: usize = 20;
 /// Every verified attestation a package carries, plus what was refused.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct SbomListingReport {
+    /// Whether any candidate was refused.
+    pub status: ListingStatus,
+    /// Which trust contract produced this listing: `verified` or `unverified`.
+    pub verification: ListingVerification,
     /// One-glance counts, so a consumer branches on a field instead of
     /// measuring an array.
-    pub summary: ListingSummary,
+    pub candidate_counts: CandidateCounts,
     /// One entry per listed attestation, in listing order.
     pub attestations: Vec<SbomEntry>,
     /// Every candidate examined and refused, in listing order. Never
@@ -26,7 +30,6 @@ pub struct SbomListingReport {
     pub refused: Vec<RefusedEntry>,
 }
 
-// Same vocabulary as the per-entry `verified` flag, so one word means one thing at both levels.
 /// Which trust contract the whole listing was produced under.
 ///
 /// Under `verified` an unverified row cannot occur (an unsigned attachment is
@@ -51,36 +54,36 @@ pub enum ListingVerification {
 #[serde(rename_all = "snake_case")]
 pub enum ListingStatus {
     /// Nothing was refused.
+    #[serde(rename = "succeeded")]
     Success,
     /// At least one candidate was refused; see `refused`.
     PartialFailure,
 }
 
-/// The counts and the status a script branches on.
+/// The counts a script branches on.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
-pub struct ListingSummary {
-    /// Whether any candidate was refused.
-    pub status: ListingStatus,
-    /// Which trust contract produced this listing: `verified` or `unverified`.
-    pub verification: ListingVerification,
+pub struct CandidateCounts {
     /// `verified + unverified + refused` — every candidate the scan examined.
-    pub total: usize,
+    pub total_count: usize,
     /// Attestations that passed every check.
-    pub verified: usize,
+    pub verified_count: usize,
     /// Documents no signature was checked for. Counted apart from
-    /// `verified` so a script branches on the trust class instead of
+    /// `verified_count` so a script branches on the trust class instead of
     /// filtering the array — an unverified document is a real answer to "what
     /// SBOMs does this carry" and not a real answer to "who vouches for them".
-    pub unverified: usize,
+    pub unverified_count: usize,
     /// Candidates examined and refused.
-    pub refused: usize,
+    pub refused_count: usize,
 }
 
-/// One verified attestation.
+/// One attestation, verified or not: `digest` and `pinned_identifier` are proven by the signed
+/// statement only when `verified` is true, and claimed by the referrer otherwise.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct SbomEntry {
-    /// The package whose attestation this is.
-    pub package: ocx_oci::PackageRef,
+    /// The package whose attestation this is: `identifier` without a digest, `pinned_identifier` and
+    /// `digest` naming the attested subject: proven bound by the signed Statement when `verified`, claimed by the referrer otherwise.
+    #[serde(flatten)]
+    pub identity: ocx_oci::PinnedIdentity,
     /// predicateType. Read out of the **signed** payload when `verified`;
     /// derived from the referrer's `artifactType`
     /// otherwise, since an unsigned referrer states its type nowhere else.
@@ -99,9 +102,6 @@ pub struct SbomEntry {
     /// supersedes this document — so a consumer can branch on the key without
     /// first testing for its presence.
     pub shadowed: bool,
-    /// The target digest. Proven bound by the signed Statement when
-    /// `verified`; claimed by the referrer otherwise.
-    pub subject_digest: ocx_oci::Digest,
     /// What carried the document — **not always a manifest**.
     ///
     /// Almost always the OCI referrer manifest's digest; the **layer** blob's
@@ -156,8 +156,8 @@ impl From<ocx_sign::sbom::SbomSummary> for SbomSummaryOut {
 /// One candidate that was examined and refused.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct RefusedEntry {
-    /// The package whose candidate was refused.
-    pub package: ocx_oci::PackageRef,
+    /// The package whose candidate was refused. Unpinned: only the refused referrer's digest is known.
+    pub identifier: ocx_oci::PackageRef,
     /// The referrer's digest as the registry listed it. Absent when no
     /// well-formed digest names the candidate: a budget-stop row, or a
     /// registry listing a malformed digest.
@@ -165,13 +165,15 @@ pub struct RefusedEntry {
     pub referrer_digest: Option<ocx_oci::Digest>,
     /// Why this candidate was refused, as prose for a human. Registry-sourced
     /// either way: several kinds quote a field read off the wire.
+    #[serde(rename = "message")]
     pub reason: String,
     /// The same refusal as a frozen slug.
     ///
-    /// Branch on this, never on `reason`: the prose is English and free to be
+    /// Branch on this, never on `message`: the prose is English and free to be
     /// reworded, and substring-matching it is how a consumer silently stops
     /// matching.
     // `&'static str`: only the frozen `VerifyErrorKind::kind_detail` table fits.
+    #[serde(rename = "detail")]
     pub reason_kind: &'static str,
 }
 
@@ -183,21 +185,21 @@ impl SbomListingReport {
             verification == ListingVerification::Unverified || verified == attestations.len(),
             "a demanded listing must carry no unverified rows",
         );
-        let summary = ListingSummary {
-            verification,
+        let candidate_counts = CandidateCounts {
+            total_count: attestations.len() + refused.len(),
+            verified_count: verified,
+            // Derived, so the two counts always sum to `attestations.len()`.
+            unverified_count: attestations.len() - verified,
+            refused_count: refused.len(),
+        };
+        Self {
             status: if refused.is_empty() {
                 ListingStatus::Success
             } else {
                 ListingStatus::PartialFailure
             },
-            total: attestations.len() + refused.len(),
-            verified,
-            // Derived, so the two counts always sum to `attestations.len()`.
-            unverified: attestations.len() - verified,
-            refused: refused.len(),
-        };
-        Self {
-            summary,
+            verification,
+            candidate_counts,
             attestations,
             refused,
         }
@@ -215,7 +217,7 @@ impl SbomListingReport {
         // Shadowed rows stay in JSON, marked; plain shows only the winner.
         for entry in self.attestations.iter().filter(|entry| !entry.shadowed) {
             kind.push(sanitize_for_terminal(&entry.predicate_type));
-            subject.push(sanitize_for_terminal(&entry.subject_digest.to_short_string()));
+            subject.push(sanitize_for_terminal(&entry.identity.digest().to_short_string()));
             referrer.push(sanitize_for_terminal(&entry.referrer_digest.to_string()));
             detail.push(sanitize_for_terminal(&entry.describe_plain()));
         }
@@ -278,7 +280,7 @@ impl SbomEntry {
 }
 
 impl Printable for SbomListingReport {
-    const SCHEMA_VERSION: u32 = 2;
+    const SCHEMA_VERSION: u32 = 3;
     const ROOT: &'static str = "SbomListingReport";
 
     fn print_plain(&self, data: &ocx_console::DataInterface) {
@@ -309,11 +311,10 @@ mod tests {
 
     fn entry(identity: &str) -> SbomEntry {
         SbomEntry {
-            package: package(),
+            identity: ocx_oci::PinnedIdentity::new(package(), digest('a')),
             predicate_type: "https://cyclonedx.org/bom".into(),
             verified: true,
             shadowed: false,
-            subject_digest: digest('a'),
             referrer_digest: digest('b'),
             certificate_identity: Some(identity.into()),
             certificate_oidc_issuer: Some("https://token.actions.githubusercontent.com".into()),
@@ -325,11 +326,10 @@ mod tests {
     /// The unsigned twin: same document, nothing vouching for it.
     fn unverified_entry(referrer_digest: ocx_oci::Digest) -> SbomEntry {
         SbomEntry {
-            package: package(),
+            identity: ocx_oci::PinnedIdentity::new(package(), digest('a')),
             predicate_type: "https://cyclonedx.org/bom".into(),
             verified: false,
             shadowed: false,
-            subject_digest: digest('a'),
             referrer_digest,
             certificate_identity: None,
             certificate_oidc_issuer: None,
@@ -355,10 +355,10 @@ mod tests {
             Vec::new(),
         );
 
-        assert_eq!(report.summary.verified, 1);
-        assert_eq!(report.summary.unverified, 1);
+        assert_eq!(report.candidate_counts.verified_count, 1);
+        assert_eq!(report.candidate_counts.unverified_count, 1);
         assert_eq!(
-            report.summary.verified + report.summary.unverified,
+            report.candidate_counts.verified_count + report.candidate_counts.unverified_count,
             report.attestations.len(),
             "the two counts must partition the entries, not overlap or leak",
         );
@@ -415,7 +415,7 @@ mod tests {
         }
 
         let shadowed = SbomEntry {
-            package: package(),
+            identity: ocx_oci::PinnedIdentity::new(package(), digest('a')),
             shadowed: true,
             ..entry("you@example.com")
         };
@@ -432,7 +432,7 @@ mod tests {
     #[test]
     fn a_shadowed_document_leaves_the_table_and_stays_in_json() {
         let superseded = SbomEntry {
-            package: package(),
+            identity: ocx_oci::PinnedIdentity::new(package(), digest('a')),
             shadowed: true,
             referrer_digest: digest('d'),
             ..entry("you@example.com")
@@ -465,7 +465,10 @@ mod tests {
              cannot pass on an empty table: {out:?}"
         );
         assert_eq!(
-            (report.summary.total, report.summary.verified),
+            (
+                report.candidate_counts.total_count,
+                report.candidate_counts.verified_count
+            ),
             (2, 2),
             "shadowing is a rendering decision; both documents were still found",
         );
@@ -480,8 +483,10 @@ mod tests {
         let report = SbomListingReport::new(
             ListingVerification::Verified,
             vec![SbomEntry {
-                package: package(),
-                subject_digest: ocx_oci::Digest::try_from(subject.as_str()).expect("digest"),
+                identity: ocx_oci::PinnedIdentity::new(
+                    package(),
+                    ocx_oci::Digest::try_from(subject.as_str()).expect("digest"),
+                ),
                 ..entry("you@example.com")
             }],
             Vec::new(),
@@ -498,9 +503,28 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_entry_pins_the_attested_subject_and_a_refusal_pins_nothing() {
+        let entry = serde_json::to_value(entry("you@example.com")).expect("serialize");
+        assert_eq!(entry["identifier"], "ocx.sh/tool:1");
+        assert!(
+            entry.get("subject_digest").is_none(),
+            "digest is the one key for the subject"
+        );
+        assert_eq!(entry["digest"], digest('a').to_string());
+        assert_eq!(entry["pinned_identifier"], format!("ocx.sh/tool:1@{}", digest('a')));
+
+        let refused = serde_json::to_value(refusal(Some(digest('b')), "no")).expect("serialize");
+        assert_eq!(refused["identifier"], "ocx.sh/tool:1");
+        assert!(
+            refused.get("pinned_identifier").is_none() && refused.get("digest").is_none(),
+            "only the referrer's digest is known: {refused}"
+        );
+    }
+
     fn refusal(referrer_digest: Option<ocx_oci::Digest>, reason: &str) -> RefusedEntry {
         RefusedEntry {
-            package: package(),
+            identifier: package(),
             referrer_digest,
             reason: reason.into(),
             reason_kind: "payload_type_unsupported",
@@ -531,9 +555,13 @@ mod tests {
             vec![entry("you@example.com")],
             Vec::new(),
         );
-        assert_eq!(clean.summary.status, ListingStatus::Success);
+        assert_eq!(clean.status, ListingStatus::Success);
         assert_eq!(
-            (clean.summary.total, clean.summary.verified, clean.summary.refused),
+            (
+                clean.candidate_counts.total_count,
+                clean.candidate_counts.verified_count,
+                clean.candidate_counts.refused_count
+            ),
             (1, 1, 0)
         );
 
@@ -542,9 +570,13 @@ mod tests {
             vec![entry("you@example.com")],
             vec![refusal(Some(digest('c')), "payload type unsupported")],
         );
-        assert_eq!(mixed.summary.status, ListingStatus::PartialFailure);
+        assert_eq!(mixed.status, ListingStatus::PartialFailure);
         assert_eq!(
-            (mixed.summary.total, mixed.summary.verified, mixed.summary.refused),
+            (
+                mixed.candidate_counts.total_count,
+                mixed.candidate_counts.verified_count,
+                mixed.candidate_counts.refused_count
+            ),
             (2, 1, 1)
         );
     }
@@ -565,14 +597,17 @@ mod tests {
         assert_eq!(
             json,
             [
-                r#"{"summary":{"status":"partial_failure","verification":"verified","total":3,"verified":1,"unverified":0,"refused":2},"#,
-                r#""attestations":[{"package":"ocx.sh/tool:1","predicate_type":"https://cyclonedx.org/bom","verified":true,"shadowed":false,"#,
-                &format!(r#""subject_digest":"{a}","referrer_digest":"{b}","certificate_identity":"you@example.com","#),
+                r#"{"status":"partial_failure","verification":"verified","candidate_counts":{"total_count":3,"verified_count":1,"unverified_count":0,"refused_count":2},"#,
+                &format!(
+                    r#""attestations":[{{"identifier":"ocx.sh/tool:1","pinned_identifier":"ocx.sh/tool:1@{a}","digest":"{a}","#
+                ),
+                r#""predicate_type":"https://cyclonedx.org/bom","verified":true,"shadowed":false,"#,
+                &format!(r#""referrer_digest":"{b}","certificate_identity":"you@example.com","#),
                 r#""certificate_oidc_issuer":"https://token.actions.githubusercontent.com","#,
                 r#""signed_at":"2026-08-19T10:00:00Z"}],"#,
-                &format!(r#""refused":[{{"package":"ocx.sh/tool:1","referrer_digest":"{c}","reason":"payload type unsupported","#),
-                r#""reason_kind":"payload_type_unsupported"},"#,
-                r#"{"package":"ocx.sh/tool:1","reason":"budget exhausted","reason_kind":"payload_type_unsupported"}]}"#,
+                &format!(r#""refused":[{{"identifier":"ocx.sh/tool:1","referrer_digest":"{c}","message":"payload type unsupported","#),
+                r#""detail":"payload_type_unsupported"},"#,
+                r#"{"identifier":"ocx.sh/tool:1","message":"budget exhausted","detail":"payload_type_unsupported"}]}"#,
             ]
             .concat(),
         );
@@ -691,7 +726,7 @@ mod tests {
 
         let json = serde_json::to_string(&report).expect("serialize");
         assert!(json.contains("#0026"), "--json is never truncated");
-        assert_eq!(report.summary.refused, MAX_PLAIN_REFUSALS + 7);
+        assert_eq!(report.candidate_counts.refused_count, MAX_PLAIN_REFUSALS + 7);
     }
 
     #[test]
@@ -722,7 +757,7 @@ mod tests {
         let body = module_code();
         for call in [
             "sanitize_for_terminal(&entry.predicate_type)",
-            "sanitize_for_terminal(&entry.subject_digest.to_short_string())",
+            "sanitize_for_terminal(&entry.identity.digest().to_short_string())",
             "sanitize_for_terminal(&entry.referrer_digest.to_string())",
             "sanitize_for_terminal(&entry.describe_plain())",
             "sanitize_for_terminal(&refusal.digest_label())",

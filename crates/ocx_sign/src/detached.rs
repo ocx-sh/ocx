@@ -188,7 +188,7 @@ pub enum CatalogJudgement {
 /// The `expires` of a catalog document, read the way the index crate reads it.
 #[derive(Deserialize)]
 struct CatalogExpiryField {
-    #[serde(default, deserialize_with = "expires_rfc3339")]
+    #[serde(default, rename = "expires_at", deserialize_with = "expires_rfc3339")]
     expires: Option<DateTime<Utc>>,
 }
 
@@ -397,7 +397,7 @@ mod tests {
     /// Mirrors `ocx_index`'s `wire.rs` test of the same name: the two `expires` reads must agree.
     #[test]
     fn expires_accepts_and_refuses_the_same_rfc3339_forms_as_the_index_crate() {
-        let read = |text: &str| serde_json::from_str::<CatalogExpiryField>(&format!(r#"{{"expires":"{text}"}}"#));
+        let read = |text: &str| serde_json::from_str::<CatalogExpiryField>(&format!(r#"{{"expires_at":"{text}"}}"#));
         let accepted = read("2026-06-01T02:00:00+02:00").expect("an offset form parses");
         assert_eq!(accepted.expires, "2026-06-01T00:00:00Z".parse().ok());
         assert!(read("tomorrow").is_err());
@@ -746,7 +746,7 @@ mod tests {
     fn catalog(expires: Option<&str>) -> Vec<u8> {
         let mut document = serde_json::json!({ "format_version": 1, "packages": {} });
         if let Some(expires) = expires {
-            document["expires"] = expires.into();
+            document["expires_at"] = expires.into();
         }
         serde_json::to_vec(&document).expect("a catalog serializes")
     }
@@ -981,7 +981,7 @@ mod tests {
 
     #[tokio::test]
     async fn judge_refuses_a_malformed_expires_in_a_signed_catalog() {
-        let payload = br#"{"format_version":1,"packages":{},"expires":"tomorrow"}"#.to_vec();
+        let payload = br#"{"format_version":1,"packages":{},"expires_at":"tomorrow"}"#.to_vec();
         let bundle = golden_sign(
             &payload,
             serde_json::json!({ "registry": "ocx.sh" }),

@@ -126,9 +126,7 @@ def test_attesting_the_same_document_twice_keeps_one_referrer(
     ref = f"{unique_repo}:1.0.0"
     predicate = _sbom(tmp_path / "sbom.cdx.json", 1)
 
-    subject = _attest(ocx, sigstore_stack, identity_token, ref, predicate)[
-        "subject_digest"
-    ]
+    subject = _attest(ocx, sigstore_stack, identity_token, ref, predicate)["digest"]
     before = _bundle_referrers(ocx.registry, unique_repo, subject)
     assert len(before) == 1, f"the first attest must write one referrer: {before!r}"
 
@@ -150,7 +148,7 @@ def test_attesting_a_changed_document_adds_a_second_referrer(
     ref = f"{unique_repo}:1.0.0"
 
     first = _sbom(tmp_path / "old.cdx.json", 1)
-    subject = _attest(ocx, sigstore_stack, identity_token, ref, first)["subject_digest"]
+    subject = _attest(ocx, sigstore_stack, identity_token, ref, first)["digest"]
     before = _bundle_referrers(ocx.registry, unique_repo, subject)
     assert len(before) == 1, f"the first attest must write one referrer: {before!r}"
 

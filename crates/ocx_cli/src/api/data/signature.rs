@@ -18,10 +18,10 @@ use crate::api::data::sanitize_for_terminal;
 /// exits non-zero.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct SignatureReport {
-    /// The package that was signed, resolved against the default registry.
-    pub identifier: ocx_oci::PackageRef,
-    /// Digest of the subject manifest that the bundle signs.
-    pub subject_digest: ocx_oci::Digest,
+    /// The package that was signed, resolved against the default registry: `identifier` without a
+    /// digest, `pinned_identifier` and `digest` naming the subject manifest the run signed.
+    #[serde(flatten)]
+    pub identity: ocx_oci::PinnedIdentity,
     /// One entry per wire shape that was written or attempted, in write order.
     ///
     /// `--signature-format both` emits two **independent** signatures, so the
@@ -61,6 +61,7 @@ pub struct SignatureReport {
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct SignatureLegReport {
     /// The shape: `bundle` or `simplesigning`.
+    #[serde(rename = "signature_format")]
     pub format: ocx_sign::sign::SignatureFormat,
     /// Digest of the signed payload blob — the Sigstore bundle under `bundle`,
     /// the simplesigning claim under `simplesigning`. Absent when the leg failed.
@@ -71,7 +72,7 @@ pub struct SignatureLegReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub manifest_digest: Option<ocx_oci::Digest>,
     /// Why the leg failed, when it did. `None` means it was written.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "message", skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 
@@ -90,8 +91,7 @@ impl SignatureReport {
         certificate_oidc_issuer: String,
     ) -> Self {
         Self {
-            identifier,
-            subject_digest,
+            identity: ocx_oci::PinnedIdentity::new(identifier, subject_digest),
             legs,
             platform: platform.cloned(),
             signer: "keyless-fulcio".to_string(),
@@ -124,7 +124,7 @@ impl SignatureReport {
 }
 
 impl SignatureReport {
-    /// The (label, value) rows `print_plain` renders; only `subject_digest` stays a full digest.
+    /// The (label, value) rows `print_plain` renders; only the subject `digest` stays a full digest.
     ///
     /// Split out because `Printer` has no injectable writer, so tests pin the rows here.
     /// Every value is sanitized (CWE-150), typed ones too: certificate fields and argv are
@@ -133,11 +133,11 @@ impl SignatureReport {
         let mut fields = vec![
             (
                 "Identifier".to_string(),
-                sanitize_for_terminal(&self.identifier.to_string()),
+                sanitize_for_terminal(&self.identity.identifier().to_string()),
             ),
             (
                 "Subject digest".to_string(),
-                sanitize_for_terminal(&self.subject_digest.to_string()),
+                sanitize_for_terminal(&self.identity.digest().to_string()),
             ),
             (
                 "Platform".to_string(),
@@ -181,7 +181,7 @@ impl crate::api::data::sweep::SweptReport for SignatureReport {
 }
 
 impl Printable for SignatureReport {
-    const SCHEMA_VERSION: u32 = 2;
+    const SCHEMA_VERSION: u32 = 3;
     const ROOT: &'static str = "SignatureReport";
 
     fn print_plain(&self, data: &ocx_console::DataInterface) {
@@ -219,6 +219,28 @@ mod tests {
         )
     }
 
+    #[test]
+    fn the_identifier_never_carries_a_digest_and_the_pin_names_the_signed_subject() {
+        let named = id().clone_with_digest(ocx_oci::Digest::Sha256("f".repeat(64)));
+        let report = SignatureReport::new(
+            named,
+            ocx_oci::Digest::Sha256("a".repeat(64)),
+            vec![bundle_leg()],
+            None,
+            String::new(),
+            String::new(),
+        );
+        let document = serde_json::to_value(&report).expect("serialize");
+        let identifier = document["identifier"].as_str().expect("identifier");
+        assert!(!identifier.contains('@'), "{document}");
+        assert!(document.get("subject_digest").is_none());
+        assert_eq!(
+            document["pinned_identifier"],
+            format!("{identifier}@sha256:{}", "a".repeat(64)),
+            "the pin is the subject the run signed, not the digest the request named"
+        );
+    }
+
     /// A run where the simplesigning leg failed and the bundle leg landed.
     fn partially_failed_report() -> SignatureReport {
         SignatureReport::new(
@@ -249,7 +271,10 @@ mod tests {
             document["legs"][0]["manifest_digest"],
             format!("sha256:{}", "c".repeat(64))
         );
-        assert!(document["legs"][1]["error"].is_string());
+        assert_eq!(document["legs"][0]["signature_format"], "bundle");
+        assert!(document["legs"][1]["message"].is_string());
+        assert!(document["legs"][0].get("format").is_none(), "{document}");
+        assert!(document["legs"][1].get("error").is_none(), "{document}");
         assert!(document.get("exit_code").is_none(), "{document}");
     }
 
@@ -268,8 +293,8 @@ mod tests {
         // required to pin that JSON never shortens (see
         // `print_plain_shortens_the_leg_digests_but_not_the_subject`
         // for the plain-mode counterpart).
-        assert_eq!(document["subject_digest"], format!("sha256:{}", "a".repeat(64)));
-        assert_eq!(document["legs"][0]["format"], "bundle");
+        assert_eq!(document["digest"], format!("sha256:{}", "a".repeat(64)));
+        assert_eq!(document["legs"][0]["signature_format"], "bundle");
         assert_eq!(
             document["legs"][0]["payload_digest"],
             format!("sha256:{}", "b".repeat(64))
@@ -321,7 +346,7 @@ mod tests {
     }
 
     /// `print_plain` shortens `bundle_digest`/`referrer_digest` to 12 hex (only
-    /// `subject_digest` earns a full `sha256:<64hex>` row) and drops `signer`
+    /// the subject `digest` earns a full `sha256:<64hex>` row) and drops `signer`
     /// (constant for Slice 1) — smoke-checks the table renders without panic.
     #[test]
     fn print_plain_smoke() {
@@ -331,7 +356,7 @@ mod tests {
     }
 
     /// Pins the plain-mode digest-shortening contract on the actual
-    /// `(label, value)` pairs `print_plain` renders: `subject_digest` stays
+    /// `(label, value)` pairs `print_plain` renders: the subject `digest` stays
     /// full (it is the answer), `bundle_digest`/`referrer_digest` shorten to
     /// 12 hex, and `signer` has no row at all (constant for Slice 1, present
     /// only in JSON).

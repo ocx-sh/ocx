@@ -19,7 +19,7 @@ pub struct PatchPublishReport {
     /// Manifest digest of the pushed `__ocx.patch` artifact.
     pub manifest_digest: ocx_oci::Digest,
     /// Number of rules in the published descriptor.
-    pub rules: usize,
+    pub rule_count: usize,
 }
 
 impl PatchPublishReport {
@@ -27,13 +27,13 @@ impl PatchPublishReport {
         Self {
             reference: inner.patch_reference,
             manifest_digest: inner.manifest_digest,
-            rules: inner.rule_count,
+            rule_count: inner.rule_count,
         }
     }
 }
 
 impl Printable for PatchPublishReport {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "PatchPublishReport";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
@@ -41,11 +41,29 @@ impl Printable for PatchPublishReport {
         let rows: [Vec<String>; 3] = [
             vec![self.reference.clone()],
             vec![self.manifest_digest.to_string()],
-            vec![self.rules.to_string()],
+            vec![self.rule_count.to_string()],
         ];
         printer.print_table(
             &["Reference".into(), "Digest".into(), "Rules".into()],
             &rows.map(|c| c.into_iter().map(Cell::from).collect::<Vec<_>>()),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_report_names_its_rule_count() {
+        let digest = format!("sha256:{}", "a".repeat(64));
+        let report = PatchPublishReport::new(ocx_package_manager::PatchPublishReport {
+            patch_reference: "ocx.sh/cmake:__ocx.patch".to_string(),
+            manifest_digest: ocx_oci::Digest::try_from(digest).expect("a digest"),
+            rule_count: 2,
+        });
+        let value = serde_json::to_value(&report).expect("serializes");
+        assert_eq!(value["rule_count"], 2);
+        assert!(value.get("rules").is_none(), "the old key is gone: {value}");
     }
 }

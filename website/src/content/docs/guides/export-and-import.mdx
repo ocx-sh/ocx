@@ -200,11 +200,11 @@ Each exported tag is compared with the home:
 |---|---|---|
 | No pin | `added` | `added` |
 | Pinned to the same digest | `unchanged` | `unchanged` |
-| Pinned to another digest | `conflict`: the home pin stays and no content is materialized | `replaced`: the pin moves after the content landed |
+| Pinned to another digest | `skipped_conflict`: the home pin stays and no content is materialized | `replaced`: the pin moves after the content landed |
 
-A `conflict` is a report row and a warning, and import still exits 0. A rolling tag such as `tool:3` differs on every routine re-import, so a non-zero exit would fail them all.
+A `skipped_conflict` is a report row and a warning, and import still exits 0. A rolling tag such as `tool:3` differs on every routine re-import, so a non-zero exit would fail them all.
 
-A script that needs the exported digest has two options. Name the package, or read the `tags` array of the `--format json` report, which carries `home_digest` on `conflict` and `replaced` rows.
+A script that needs the exported digest has two options. Name the package, or read the `tags` array of the `--format json` report, which carries `home_digest` on `skipped_conflict` and `replaced` rows.
 
 An import from a stale export never rolls a home back, because an unnamed package only gains pins. The first pin of a new package never takes its routing from the export.
 

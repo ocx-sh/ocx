@@ -79,7 +79,9 @@ _NO_DOORS = {"referrers_api": 0, "fallback_index": 0, "sidecar_tag": 0}
 #: a red rather than a silent change nobody notices.
 _REPORT_KEYS = {
     "schema_version",
-    "subject_digest",
+    "identifier",
+    "pinned_identifier",
+    "digest",
     "referrer_digest",
     "signatures",
 }
@@ -263,7 +265,7 @@ def test_signature_format_both_writes_two_shapes_each_pinned_verify_reaching_its
     # reports what it proved. Both fields were absent before that landed, so a
     # regression to "accept without reading the annotation" reds here rather
     # than passing quietly.
-    assert isinstance(on_sidecar.get("rekor_log_index"), int), (
+    assert isinstance(on_sidecar.get("transparency_log_index"), int), (
         "an ocx-written keyless sidecar carries a verified Rekor entry, and its log index "
         f"must be reported: {on_sidecar!r}"
     )
@@ -595,14 +597,14 @@ def test_a_key_signature_records_a_rekor_entry_only_when_asked(
     """X-03. `--rekor-upload` / `--no-rekor-upload` / neither, on one shape, three
     samples that differ only in that flag.
 
-    Asserting only that `signed_at` and `rekor_log_index` are absent would be
+    Asserting only that `signed_at` and `transparency_log_index` are absent would be
     vacuous: both are `Option`, both are `skip_serializing_if = "Option::is_none"`,
     so a regression that dropped them for **every** signature would pass such a
     test unchanged. The experiment is the contrast — the same command on the
     same package shape, differing in one flag, producing opposite answers:
 
     * `--key --rekor-upload` → the sign report carries `transparency_log_index`,
-      and `ocx package verify` reports both `signed_at` and `rekor_log_index`.
+      and `ocx package verify` reports both `signed_at` and `transparency_log_index`.
     * `--key --no-rekor-upload` → `transparency_log_index` is absent and neither
       verify field is emitted at all.
     * `--key` and **neither flag** → `transparency_log_index` is absent too. This
@@ -643,7 +645,7 @@ def test_a_key_signature_records_a_rekor_entry_only_when_asked(
     assert with_entry.get("signed_at"), (
         f"a Rekor entry gives ocx a proved signing instant to report: {with_entry!r}"
     )
-    assert with_entry.get("rekor_log_index") == uploaded_index, (
+    assert with_entry.get("transparency_log_index") == uploaded_index, (
         f"verify must report the very log index sign created ({uploaded_index}): {with_entry!r}"
     )
 
@@ -667,7 +669,7 @@ def test_a_key_signature_records_a_rekor_entry_only_when_asked(
     assert "signed_at" not in without_entry, (
         f"no Rekor entry means no proved instant, so the field must be absent: {without_entry!r}"
     )
-    assert "rekor_log_index" not in without_entry, (
+    assert "transparency_log_index" not in without_entry, (
         f"no Rekor entry means no log index, so the field must be absent: {without_entry!r}"
     )
 

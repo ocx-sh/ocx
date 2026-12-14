@@ -383,6 +383,26 @@ def test_root_export_grammar_errors(ocx: OcxRunner, tmp_path: Path) -> None:
     )
 
 
+def test_root_export_and_import_rows_split_the_lock_pin_from_the_identifier(
+    ocx: OcxRunner, second_home: OcxRunner, tmp_path: Path
+) -> None:
+    """A lock pin is `pinned_identifier` and `digest`; `identifier` stays digest-free in both reports."""
+    project, _ = _locked_project(ocx, tmp_path, "pin_rows")
+    out = tmp_path / "export"
+    exported = _export(ocx, project, out, "--format", "json")
+    (row,) = json.loads(exported.stdout)["packages"]
+    assert "@" not in row["identifier"], row
+    assert row["pinned_identifier"] == f"{row['identifier']}@{row['digest']}", row
+
+    clone = _clone(project, tmp_path)
+    imported = _run(second_home, clone, "import", "--format", "json", str(out))
+    assert imported.returncode == EXIT_SUCCESS, imported.stderr
+    (item,) = json.loads(imported.stdout)["items"]
+    assert "@" not in item["identifier"], item
+    assert item["pinned_identifier"] == f"{item['identifier']}@{item['digest']}", item
+    assert item["digest"] == row["digest"]
+
+
 @pytest.mark.smoke
 def test_root_export_smoke(ocx: OcxRunner, tmp_path: Path) -> None:
     """``ocx export -o DIR`` in a locked project writes a marked export directory holding blobs."""

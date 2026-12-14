@@ -217,7 +217,7 @@ impl PackageClaim {
         let publisher = context.guarded_publisher(package.registry());
 
         let request = ClaimRequest {
-            package,
+            package: package.clone(),
             repository: self.repository.clone(),
             owners,
             upstream: self.upstream(),
@@ -242,6 +242,7 @@ impl PackageClaim {
 
         context.api().report(&ClaimReport::from_outcome(
             outcome,
+            package,
             kind,
             self.forge.transport,
             &credentials,

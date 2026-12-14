@@ -1,7 +1,7 @@
 {
-  "root": "Tags",
-  "exit_code": 0,
+  "root": "ErrorDocument",
+  "exit_code": 79,
   "decode": "ok",
-  "outcome": "success",
+  "outcome": "error_document",
   "unknown": []
 }

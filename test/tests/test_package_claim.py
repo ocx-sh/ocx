@@ -111,8 +111,7 @@ OWNER_ID = 7
 #: every `.get()`.
 REPORT_KEYS = [
     "schema_version",
-    "package",
-    "name",
+    "identifier",
     "status",
     "forge",
     "transport",
@@ -427,8 +426,8 @@ def test_claim_json_report_key_set(
     report = claim_json(ocx, fake_forge, "--owner", f"{OWNER_LOGIN}:{OWNER_ID}")
 
     assert list(report) == REPORT_KEYS, "the produced keys, in declaration order"
-    assert report["package"] == PACKAGE
-    assert report["name"] == f"{CANONICAL_REGISTRY}/{PACKAGE}"
+    assert report["identifier"] == f"{CANONICAL_REGISTRY}/{PACKAGE}"
+    assert "package" not in report and "name" not in report
     assert report["status"] == "updated"
     assert report["forge"] == "github"
     assert report["transport"] == "api"
@@ -465,8 +464,8 @@ def test_claim_json_report_key_set(
         str(tmp_path / "out"),
         registry=ocx.registry,
     )
-    assert under_harness_registry["name"] == f"{ocx.registry}/{PACKAGE}", (
-        "`name` must be built from the resolved default registry, not from a "
+    assert under_harness_registry["identifier"] == f"{ocx.registry}/{PACKAGE}", (
+        "`identifier` must be built from the resolved default registry, not from a "
         "hardcoded `ocx.sh`"
     )
 

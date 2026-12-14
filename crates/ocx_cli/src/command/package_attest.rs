@@ -218,12 +218,8 @@ impl PackageAttest {
                 SweptOutcome::Failed(error) => {
                     let error = package_sign_common::attest_error_into_anyhow(*error);
                     failures.push(crate::exit::classify_library_error(error.as_ref()));
-                    SweptTagReport::failed(
-                        entry.tag,
-                        None,
-                        package_sign_common::error_slug("package attest", &error),
-                        format!("{error:#}"),
-                    )
+                    let (kind, detail) = package_sign_common::error_kind_detail("package attest", &error);
+                    SweptTagReport::failed(entry.tag, None, kind, detail, format!("{error:#}"))
                 }
                 SweptOutcome::Done(report) => SweptTagReport::completed(
                     entry.tag.clone(),

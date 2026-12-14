@@ -8,7 +8,7 @@ title: "ocx package: publishing"
 Operations related to packages (e.g. bundling or deploying).
 
 ```text
-ocx package <COMMAND>
+ocx package [OPTIONS] <COMMAND>
 ```
 
 ## `ocx package announce` {#package-announce}
@@ -39,7 +39,7 @@ An unchanged run opens no request, with two exceptions. A branch still carrying 
 
 An unchanged run whose open request can no longer merge fails with exit 65 naming the branch (close the request or delete the branch). `--output` writes the whole entry on every run, unchanged included, except for a `--tags-file` that lists no tag, which exits 0 before writing anything.
 
-Every run also observes the description published by `ocx package description push`. When its artifact has moved, the entry's description block (title, summary, keywords, content-addressed README and logo) is rebuilt and `desc_status` reads `updated`.
+Every run also observes the description published by `ocx package description push`. When its artifact has moved, the entry's description block (title, summary, keywords, content-addressed README and logo) is rebuilt and `description_status` reads `updated`.
 
 A description the index records but the registry no longer serves stops the run.
 
@@ -99,7 +99,7 @@ If an identity is detected but acquiring a usable token then fails (Fulcio unrea
 
 The `--tags` sweep behaves exactly as for `sign`, with one attestation per distinct index, and the token sources are identical to `sign`.
 
-`--format json` reports `identifier`, `subject_digest`, `predicate_type` and `signed`, plus the `referrer_digest`, `bundle_digest` or `sidecar_digest` that was written.
+`--format json` reports `identifier`, `digest`, `predicate_type` and `signed`, plus the `referrer_digest`, `bundle_digest` or `sidecar_digest` that was written.
 
 ```text
 ocx package attest [OPTIONS] --predicate <PATH> --type <TYPE> <IDENTIFIER>
@@ -130,7 +130,7 @@ Audit and repair the rolling tags a published package cascades into.
 Pushing `3.28.1` is supposed to leave `3.28`, `3` and `latest` pointing at it for every platform it ships. `check` reports where that is no longer true; `repair` re-points the tags using content the registry already holds.
 
 ```text
-ocx package cascade <COMMAND>
+ocx package cascade [OPTIONS] <COMMAND>
 ```
 
 ## `ocx package cascade check` {#package-cascade-check}
@@ -145,7 +145,7 @@ Read-only. It authenticates for pull only and never writes anything.
 
 Give a tag (`nodejs/node:24`) to narrow the audit to that part of the graph.
 
-Exits 0 when everything agrees, 65 when anything does not, and 64 when a package names a digest or a tag that is not a version.
+Exits 0 when everything agrees, 88 when a difference is pending, 65 when a difference no repair can fix is found, and 64 when a package names a digest or a tag that is not a version.
 
 Nothing re-checks the cascade graph if a cascade push is interrupted partway through. `check` finds that drift afterwards without republishing anything, and never writes to the registry or any local index.
 
@@ -166,7 +166,7 @@ The leaf is the source of truth and never a write target.
 A bare variant name (`:debug`) and a digest reference are usage errors (exit 64). Identifiers naming the same package union their scopes into one report.
 
 ```text
-ocx package cascade check <PACKAGES>...
+ocx package cascade check [OPTIONS] <PACKAGES>...
 ```
 
 ## `ocx package cascade repair` {#package-cascade-repair}
@@ -179,9 +179,9 @@ The full plan is computed first, and every manifest it references is checked to 
 
 Repairing the registry does not update the public index. Pass `--tags-file PATH` to append the tags this run moved, one per line, then hand that file to `ocx package announce --tags-file PATH`.
 
-Exits 0 when every attempted write succeeded. Exits 65 when a finding remains, including a tag that cannot be fixed without publishing new content.
+Exits 0 when every attempted write succeeded. Exits 88 when `--dry-run` planned work.
 
-Exits 64 when a package names a digest or a tag that is not a version, or when `--tags-file` is given more than one package.
+Exits 65 when a finding remains, including a tag that cannot be fixed without publishing new content, or an attempted write did not land. Exits 64 when a package names a digest or a tag that is not a version, or when `--tags-file` is given more than one package.
 
 `repair` writes by default, since `check` is already the read-only preview; `--dry-run` computes and reports the same plan. Identifier forms and scope are those of `check`, except that a build tag writes only the rolling tags that build owns: a pre-release build never moves a stable rolling tag.
 
@@ -393,20 +393,20 @@ Publish or fetch a package repository's catalog description.
 `description push` writes the description and `description pull` shows it.
 
 ```text
-ocx package description <COMMAND>
+ocx package description [OPTIONS] <COMMAND>
 ```
 
 ## `ocx package description pull` {#package-description-pull}
 
 Show description metadata (title, description, keywords) for one or more packages.
 
-Reads each description from the `__ocx.desc` tag in the registry. JSON output carries a `descriptions` object keyed by the requested identifier, even for a single package.
+Reads each description from the `__ocx.desc` tag in the registry. JSON output carries a `items` array, one row per package in request order, even for a single package.
 
-Each value has `published` and, when it is true, the `title`, `description` and `keywords` the repository publishes.
+Each row has the `identifier` and `published` and, when it is true, the `title`, `description` and `keywords` the repository publishes.
 
 Plain output prints a `== <id> ==` header line per package, even for one, followed by its description fields. A package in a namespace a configured index serves is read from the registry that index points it to.
 
-The output stays keyed by the identifier as given.
+The rows stay in the order the identifiers were given.
 
 `--save-readme` / `--save-logo` write a fixed filename and so require exactly one package.
 
@@ -560,7 +560,7 @@ A signature is a referrer of a digest, not a tag, so the rolling tags of one rel
 
 The OIDC identity token comes from the first available of `--identity-token-file`, `--identity-token-stdin`, `OCX_IDENTITY_TOKEN`, ambient CI detection (GitHub Actions, GitLab CI, CircleCI) and interactive browser OAuth, which `--no-tty` suppresses. There is deliberately no flag taking the token itself: it would land in shell history and process listings.
 
-`--format json` reports `identifier`, `subject_digest`, `signer` and `transparency_log_index`, with one `legs` row per signature format written.
+`--format json` reports `identifier`, `digest`, `signer` and `transparency_log_index`, with one `legs` row per signature format written.
 
 ```text
 ocx package sign [OPTIONS] <IDENTIFIER>

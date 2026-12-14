@@ -2,7 +2,7 @@
 
 `ocx-sh/e2e-index` serves six copies of its index, signed or not by `scripts/sign-catalog.sh`:
 `keyless/` (Pages workflow identity), `key/` (key pair, public half in `keys/e2e-index-key.pub`),
-`expired/` (`--expires-in-days 0`), `tampered/` (one `packages` value swapped before signing),
+`expired/` (`--expires-in 0d`), `tampered/` (one `packages` value swapped before signing),
 `tampered-catalog/` (catalog bytes changed after signing, so the signature no longer matches) and `unsigned/`.
 Each case runs `ocx index update` against a variant and asserts the exit code and `error.detail` slug.
 Beyond `OCX_E2E_BINARY` the dispatcher needs `OCX_E2E_INDEX_KEY_PUB` (the public key path) and

@@ -16,6 +16,7 @@ import pytest
 from src.export_dir import MARKER, blob_data_files, blob_path, read_marker
 from src.helpers import make_package
 from src.registry import (
+    fetch_manifest_digest,
     fetch_manifest_raw,
     fetch_platform_manifest_digest,
     push_referrer,
@@ -338,6 +339,32 @@ def test_import_of_a_file_that_is_not_an_archive_names_the_file(
     assert str(garbage) in result.stderr, result.stderr
 
 
+def test_export_row_identity_is_digest_free_and_pins_only_a_digest_request(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """`identifier` never carries a digest; a digest request adds `pinned_identifier` and `digest`."""
+    pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path)
+    digest = fetch_manifest_digest(ocx.registry, unique_repo, pkg.tag)
+
+    tagged = _report(_export(ocx, tmp_path / "by-tag", pkg.short))["packages"][0]
+    assert "@" not in tagged["identifier"], tagged
+    assert "pinned_identifier" not in tagged and "digest" not in tagged, (
+        f"a tag names no single image: {tagged}"
+    )
+
+    pinned = _report(
+        _export(
+            ocx,
+            tmp_path / "by-digest",
+            f"{ocx.registry}/{unique_repo}@{digest}",
+            platforms=(pkg.platform,),
+        )
+    )["packages"][0]
+    assert "@" not in pinned["identifier"], pinned
+    assert pinned["digest"] == digest
+    assert pinned["pinned_identifier"] == f"{pinned['identifier']}@{digest}"
+
+
 def test_export_report_fields(ocx: OcxRunner, unique_repo: str, tmp_path: Path) -> None:
     pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path)
     _push_leaf_referrer(ocx.registry, unique_repo, pkg)
@@ -345,7 +372,7 @@ def test_export_report_fields(ocx: OcxRunner, unique_repo: str, tmp_path: Path) 
 
     first = _report(_export(ocx, out, pkg.short))
 
-    assert first["output_dir"] == str(out)
+    assert first["output_path"] == str(out)
     assert first["schema_version"] == 1
     package = first["packages"][0]
     assert package["identifier"].endswith(f"/{unique_repo}:1.0.0")
@@ -356,14 +383,14 @@ def test_export_report_fields(ocx: OcxRunner, unique_repo: str, tmp_path: Path) 
     data_files = blob_data_files(out)
     assert first["blob_count"] > 0
     assert first["blob_count"] == len(data_files)
-    assert first["written_size"] == sum(f.stat().st_size for f in data_files)
+    assert first["written_bytes"] == sum(f.stat().st_size for f in data_files)
 
     second = _report(_export(ocx, out, pkg.short))
 
     assert second["packages"][0]["tags"][0]["status"] == "unchanged"
-    assert [row["status"] for row in second["packages"][0]["manifests"]] == ["present"]
+    assert [row["status"] for row in second["packages"][0]["manifests"]] == ["unchanged"]
     assert second["blob_count"] == 0
-    assert second["written_size"] == 0
+    assert second["written_bytes"] == 0
 
     bare = tmp_path / "no-referrers"
     assert (

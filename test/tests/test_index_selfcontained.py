@@ -847,14 +847,13 @@ def test_orphan_dispatch_object_without_root_self_heals_on_next_online_update(
     catalog_path = index_dir / "ocx.sh" / "c" / "index.json"
     assert not root_path.exists(), "precondition: the root document must not exist yet"
 
-    # A pure local read against the orphan-only state: no crash, no error —
-    # the package is simply unknown locally (root never landed), a clean
-    # miss.
+    # A pure local read against the orphan-only state: no crash — the package
+    # is unknown locally (root never landed), so it exits 79.
     read_result = ocx.plain(
         "--offline", "--index", str(index_dir), "index", "list", entry.logical_id, check=False
     )
-    assert read_result.returncode == 0, (
-        f"a local read over an orphan-only state must not error, got rc={read_result.returncode}\n"
+    assert read_result.returncode == 79, (
+        f"a local read over an orphan-only state is an unknown package, got rc={read_result.returncode}\n"
         f"stderr:\n{read_result.stderr}"
     )
     assert entry.tag not in read_result.stdout, "the tag cannot be known before the root ever lands"

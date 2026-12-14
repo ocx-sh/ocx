@@ -450,7 +450,7 @@ impl PackageSbom {
         let mut refusals: Vec<RefusedEntry> = refused
             .into_iter()
             .map(|candidate| RefusedEntry {
-                package: package.clone(),
+                identifier: package.without_digest(),
                 referrer_digest: ocx_oci::Digest::try_from(candidate.referrer_digest.as_str()).ok(),
                 reason: candidate.reason.to_string(),
                 reason_kind: crate::exit::detail_slug(ocx_exit::ClassifyErrorKind::kind_detail(&candidate.reason)),
@@ -473,11 +473,10 @@ impl PackageSbom {
                 }
             };
             entries.push(SbomEntry {
-                package: package.clone(),
+                identity: ocx_oci::PinnedIdentity::new(package.clone(), candidate.attestation.subject_digest.clone()),
                 predicate_type: candidate.attestation.predicate_type,
                 verified: true,
                 shadowed: is_shadowed,
-                subject_digest: candidate.attestation.subject_digest,
                 referrer_digest,
                 certificate_identity: candidate.verify.certificate_identity,
                 certificate_oidc_issuer: candidate.verify.certificate_oidc_issuer,
@@ -503,11 +502,10 @@ impl PackageSbom {
                 }
             };
             entries.push(SbomEntry {
-                package: package.clone(),
+                identity: ocx_oci::PinnedIdentity::new(package.clone(), candidate.subject_digest.clone()),
                 predicate_type: candidate.predicate_type,
                 verified: false,
                 shadowed: is_shadowed,
-                subject_digest: candidate.subject_digest,
                 referrer_digest,
                 certificate_identity: None,
                 certificate_oidc_issuer: None,
@@ -552,7 +550,7 @@ impl PackageSbom {
         summarize(predicate_type, document)
             .map(Some)
             .map_err(|reason| RefusedEntry {
-                package: package.clone(),
+                identifier: package.without_digest(),
                 referrer_digest: Some(referrer_digest.clone()),
                 reason,
                 reason_kind: SUMMARY_FAILED,
@@ -618,7 +616,7 @@ fn is_never_signed(error: &anyhow::Error) -> bool {
 
 fn missing_refusal(package: &ocx_oci::PackageRef, kind: VerifyErrorKind) -> RefusedEntry {
     RefusedEntry {
-        package: package.clone(),
+        identifier: package.without_digest(),
         referrer_digest: None,
         reason: kind.to_string(),
         reason_kind: crate::exit::detail_slug(ocx_exit::ClassifyErrorKind::kind_detail(&kind)),
@@ -1205,10 +1203,10 @@ mod tests {
             Vec::new(),
             &BTreeSet::new(),
         );
-        assert_eq!(demanded.summary.verified, 1);
-        assert_eq!(demanded.summary.unverified, 0);
+        assert_eq!(demanded.candidate_counts.verified_count, 1);
+        assert_eq!(demanded.candidate_counts.unverified_count, 0);
         assert_eq!(
-            demanded.summary.verification,
+            demanded.verification,
             ListingVerification::Verified,
             "a demanded listing must say so, so a script can read the rows correctly",
         );
@@ -1225,10 +1223,10 @@ mod tests {
             Vec::new(),
             &BTreeSet::new(),
         );
-        assert_eq!(permissive.summary.verified, 0);
-        assert_eq!(permissive.summary.unverified, 1);
+        assert_eq!(permissive.candidate_counts.verified_count, 0);
+        assert_eq!(permissive.candidate_counts.unverified_count, 1);
         assert_eq!(
-            permissive.summary.verification,
+            permissive.verification,
             ListingVerification::Unverified,
             "an unverified listing must say so: the rows look the same either way",
         );
@@ -1414,7 +1412,10 @@ mod tests {
                     .0,
             );
         }
-        let packages: Vec<String> = entries.iter().map(|entry| entry.package.to_string()).collect();
+        let packages: Vec<String> = entries
+            .iter()
+            .map(|entry| entry.identity.identifier().to_string())
+            .collect();
         assert_eq!(packages, ["ocx.sh/zlib:1", "ocx.sh/openssl:1"]);
     }
 
@@ -1432,7 +1433,7 @@ mod tests {
             .expect("a missing attestation does not abort");
         assert!(matches!(scanned[0].1, DependencyScan::NoAttestation));
         let refusal = missing_refusal(&scanned[0].0, VerifyErrorKind::AttestationNotFound);
-        assert_eq!(refusal.package.to_string(), "ocx.sh/zlib:1");
+        assert_eq!(refusal.identifier.to_string(), "ocx.sh/zlib:1");
         assert_eq!(refusal.reason_kind, "attestation_not_found");
 
         let failing = |package: ocx_oci::PackageRef| async move {
@@ -1459,7 +1460,7 @@ mod tests {
             .expect("an unsigned dependency does not abort");
         assert!(matches!(scanned[0].1, DependencyScan::NoSignatures));
         let refusal = missing_refusal(&scanned[0].0, VerifyErrorKind::NoSignaturesFound);
-        assert_eq!(refusal.package.to_string(), "ocx.sh/zlib:1");
+        assert_eq!(refusal.identifier.to_string(), "ocx.sh/zlib:1");
         assert_eq!(refusal.reason_kind, "no_signatures_found");
     }
 
@@ -1486,7 +1487,7 @@ mod tests {
         );
         assert_eq!(listing.refused.len(), 1);
         assert_eq!(listing.refused[0].reason_kind, "sbom_summary_failed");
-        assert_eq!(listing.summary.unverified, 1);
+        assert_eq!(listing.candidate_counts.unverified_count, 1);
     }
 
     #[test]
@@ -1875,11 +1876,14 @@ mod tests {
             refusal.reason,
         );
 
-        assert_eq!(listing.summary.total, 2, "every candidate is still accounted for");
-        assert_eq!(listing.summary.verified, 1);
-        assert_eq!(listing.summary.refused, 1);
         assert_eq!(
-            listing.summary.status,
+            listing.candidate_counts.total_count, 2,
+            "every candidate is still accounted for"
+        );
+        assert_eq!(listing.candidate_counts.verified_count, 1);
+        assert_eq!(listing.candidate_counts.refused_count, 1);
+        assert_eq!(
+            listing.status,
             crate::api::data::sbom::ListingStatus::PartialFailure,
             "a refusal beside a result is a reported partial failure, not an error",
         );
@@ -1904,7 +1908,7 @@ mod tests {
             listing.refused.is_empty(),
             "nothing was read, so nothing can be refused"
         );
-        assert_eq!(listing.summary.status, crate::api::data::sbom::ListingStatus::Success);
+        assert_eq!(listing.status, crate::api::data::sbom::ListingStatus::Success);
     }
 
     /// A summary refusal joins the pipeline's own refusals rather than
@@ -1924,7 +1928,7 @@ mod tests {
         );
 
         assert!(listing.attestations.is_empty());
-        assert_eq!(listing.summary.total, 2);
+        assert_eq!(listing.candidate_counts.total_count, 2);
         let slugs: Vec<&str> = listing.refused.iter().map(|entry| entry.reason_kind).collect();
         assert_eq!(
             slugs,

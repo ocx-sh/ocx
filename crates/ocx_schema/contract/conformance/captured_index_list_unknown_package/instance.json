@@ -1,9 +1,12 @@
 {
-  "schema_version": 1,
-  "items": [
-    {
-      "package": "nope/x",
-      "tags": []
-    }
-  ]
+  "schema_version": 2,
+  "command": "index list",
+  "exit_code": 79,
+  "error": {
+    "kind": "not_found",
+    "detail": "package_not_found",
+    "message": "failed to resolve package: ocx.sh/nope/x — package not found",
+    "retryable": false,
+    "context": {}
+  }
 }

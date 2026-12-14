@@ -195,7 +195,7 @@ pub struct CapabilityCheckEntry {
     pub status: CapabilityStatus,
     /// A human-readable qualifier where the forge exposes one.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
+    pub message: Option<String>,
 }
 
 impl CapabilityCheckEntry {
@@ -207,7 +207,7 @@ impl CapabilityCheckEntry {
             .map(|check| Self {
                 name: check.name.into(),
                 status: check.status.into(),
-                detail: check.detail.clone(),
+                message: check.detail.clone(),
             })
             .collect()
     }
@@ -246,7 +246,9 @@ pub fn push_credential_kind(credentials: &ForgeCredentials, transport: WriteTran
 
 #[cfg(test)]
 mod tests {
-    use ocx_announce::forge::{CapabilityName, ForgeCredentials, ForgeToken, PushAccess, WriteTransport};
+    use ocx_announce::forge::{
+        CapabilityCheck, CapabilityName, CheckStatus, ForgeCredentials, ForgeToken, PushAccess, WriteTransport,
+    };
 
     use super::{
         Capability, CapabilityCheckEntry, CapabilityStatus, CredentialKind, PushCredentialKind, credential_kind,
@@ -428,12 +430,27 @@ mod tests {
             entries.iter().all(|entry| entry.status == CapabilityStatus::Skipped),
             "a run that checked nothing still reports every row, as `skipped`"
         );
-        // The wire half: snake_case words, and an absent `detail` rather than `null`.
+        // The wire half: snake_case words, and an absent `message` rather than `null`.
         let row = serde_json::to_value(&entries[0]).expect("a row serializes");
         assert_eq!(row.get("name").and_then(serde_json::Value::as_str), Some("git_version"));
         assert!(
-            row.get("detail").is_none(),
-            "an unset detail is omitted, never null: {row}"
+            row.get("message").is_none() && row.get("detail").is_none(),
+            "an unset message is omitted, never null: {row}"
+        );
+        let with_detail = CapabilityCheck {
+            name: CapabilityName::GitVersion,
+            status: CheckStatus::Passed,
+            detail: Some("git 2.40".to_string()),
+        };
+        let detailed =
+            serde_json::to_value(&CapabilityCheckEntry::from_checks(&[with_detail])[0]).expect("a row serializes");
+        assert_eq!(
+            detailed.get("message").and_then(serde_json::Value::as_str),
+            Some("git 2.40")
+        );
+        assert!(
+            detailed.get("detail").is_none(),
+            "the key is `message`, never `detail`: {detailed}"
         );
         assert_eq!(
             row.get("status").and_then(serde_json::Value::as_str),

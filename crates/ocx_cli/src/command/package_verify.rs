@@ -232,7 +232,7 @@ impl PackageVerify {
             unreachable!("a successful verify returns at least one signature");
         };
         let subject_digest = verified[0].subject_digest.clone();
-        let report = VerificationReport::new(subject_digest, passing, signatures.collect());
+        let report = VerificationReport::new(identifier.clone(), subject_digest, passing, signatures.collect());
         context.api().report(&report)?;
         Ok(ExitCode::SUCCESS)
     }
@@ -388,7 +388,7 @@ mod tests {
         assert_eq!(row["referrer_digest"], format!("sha256:{}", "b".repeat(64)));
         assert_eq!(row["certificate_identity"], "ocx-test@example.com");
         assert_eq!(row["certificate_oidc_issuer"], "http://dex:5556/dex");
-        assert_eq!(row["rekor_log_index"], 11);
+        assert_eq!(row["transparency_log_index"], 11);
         assert_eq!(row["signed_at"], "2026-08-29T02:07:55Z");
 
         // A key-mode candidate with no Rekor upload: the absences survive the
@@ -408,7 +408,7 @@ mod tests {
             "certificate_identity",
             "certificate_oidc_issuer",
             "signed_at",
-            "rekor_log_index",
+            "transparency_log_index",
         ] {
             assert!(!object.contains_key(absent), "{absent} must be absent, not empty");
         }

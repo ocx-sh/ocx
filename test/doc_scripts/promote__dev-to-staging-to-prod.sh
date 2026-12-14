@@ -32,4 +32,4 @@ test "$dev" = "$live"
 
 # A repeat of a finished promotion is a no-op, not a re-upload.
 repeat_json=$(ocx --format json package copy --to "$PROD" "$STAGING/$REPO_ACME_MYTOOL:1.4.2")
-grep -q '"disposition": *"unchanged"' <<<"$repeat_json"
+grep -q '"status": *"unchanged"' <<<"$repeat_json"

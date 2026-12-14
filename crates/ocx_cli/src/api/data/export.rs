@@ -24,7 +24,7 @@ wire_words! {
         /// The tag was pinned to another digest and moved; `home_digest` names the old one. Only for a named package.
         Replaced = "replaced",
         /// The tag is pinned to another digest and was kept; `home_digest` names it. Import only, never for a named package.
-        Conflict = "conflict",
+        Conflict = "skipped_conflict",
     }
 }
 
@@ -46,7 +46,7 @@ wire_words! {
         /// The blobs were written by this run.
         Written = "written",
         /// The directory held them already.
-        Present = "present",
+        Present = "unchanged",
     }
 }
 
@@ -66,7 +66,7 @@ pub struct ExportedTag {
     pub tag: String,
     /// The image index digest the tag pins.
     pub digest: ocx_oci::Digest,
-    /// `added`, `replaced` or `unchanged`; an export never reports `conflict`.
+    /// `added`, `replaced` or `unchanged`; an export never reports `skipped_conflict`.
     pub status: TagStatus,
 }
 
@@ -84,8 +84,10 @@ pub struct ExportedPlatformRow {
 /// One package of an export.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct ExportedPackageRow {
-    /// The package as named; a lock pin reads `registry/repository@sha256:...`.
-    pub identifier: ocx_oci::PackageRef,
+    /// The package as named, without a digest. A digest request or a lock pin adds `pinned_identifier` and
+    /// `digest`; a tag request does not, since a tag names several images.
+    #[serde(flatten)]
+    pub identity: ocx_oci::PackageIdentity,
     /// The tags written to the export's index; absent for a digest identifier and a lock pin.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tags: Option<Vec<ExportedTag>>,
@@ -97,18 +99,18 @@ pub struct ExportedPackageRow {
 
 /// Result of `ocx package export` and `ocx export`.
 ///
-/// An object root, not a list root: `output_dir`, `blob_count` and `written_size` belong to the run, not to a package.
+/// An object root, not a list root: `output_path`, `blob_count` and `written_bytes` belong to the run, not to a package.
 /// Plain stdout is one row per package and platform.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct ExportReport {
     /// The export directory, or the archive file under `--archive`; absolute.
-    pub output_dir: AbsolutePath,
+    pub output_path: AbsolutePath,
     /// One entry per package, in request order.
     pub packages: Vec<ExportedPackageRow>,
     /// Blobs this run wrote.
     pub blob_count: usize,
     /// Bytes this run wrote.
-    pub written_size: ByteSize,
+    pub written_bytes: ByteSize,
 }
 
 impl ExportReport {
@@ -117,12 +119,12 @@ impl ExportReport {
             ocx_util::error::FileError::new(&outcome.output_dir, std::io::Error::other("not an absolute path"))
         })?;
         Ok(Self {
-            output_dir,
+            output_path: output_dir,
             packages: outcome
                 .packages
                 .into_iter()
                 .map(|package| ExportedPackageRow {
-                    identifier: package.identifier,
+                    identity: ocx_oci::PackageIdentity::from_request(&package.identifier),
                     tags: package.tags.map(|rows| {
                         rows.into_iter()
                             .map(|row| ExportedTag {
@@ -145,7 +147,7 @@ impl ExportReport {
                 })
                 .collect(),
             blob_count: outcome.blob_count,
-            written_size: outcome.written_size.into(),
+            written_bytes: outcome.written_size.into(),
         })
     }
 
@@ -154,7 +156,7 @@ impl ExportReport {
         let mut columns: [Vec<String>; 3] = Default::default();
         for package in &self.packages {
             for platform in &package.manifests {
-                columns[0].push(sanitize_for_terminal(&package.identifier.to_string()));
+                columns[0].push(sanitize_for_terminal(&package.identity.identifier().to_string()));
                 columns[1].push(platform.platform.to_string());
                 columns[2].push(platform.status.as_str().to_owned());
             }
@@ -183,15 +185,17 @@ mod tests {
 
     fn report() -> ExportReport {
         ExportReport {
-            output_dir: AbsolutePath::new(std::env::temp_dir()).expect("absolute temp dir"),
+            output_path: AbsolutePath::new(std::env::temp_dir()).expect("absolute temp dir"),
             packages: vec![ExportedPackageRow {
-                identifier: "registry.test/team/tool:1.2".parse().expect("identifier"),
+                identity: ocx_oci::PackageIdentity::from_request(
+                    &"registry.test/team/tool:1.2".parse().expect("identifier"),
+                ),
                 tags: None,
                 manifests: Vec::new(),
                 referrer_count: 0,
             }],
             blob_count: 14,
-            written_size: 52_428_800.into(),
+            written_bytes: 52_428_800.into(),
         }
     }
 
@@ -204,7 +208,47 @@ mod tests {
             "IC-04: an unset optional is omitted: {package}"
         );
         assert_eq!(json["blob_count"], 14);
-        assert_eq!(json["written_size"], 52_428_800u64);
+        assert_eq!(json["written_bytes"], 52_428_800u64);
+        assert!(json.get("written_size").is_none(), "the old key is gone: {json}");
+    }
+
+    #[test]
+    fn a_digest_request_splits_into_identifier_pinned_identifier_and_digest() {
+        let digest = ocx_oci::Digest::Sha256("a".repeat(64));
+        let request: ocx_oci::PackageRef = format!("registry.test/team/tool@{digest}").parse().expect("identifier");
+        let mut report = report();
+        report.packages[0].identity = ocx_oci::PackageIdentity::from_request(&request);
+        let json = serde_json::to_value(report).expect("serialize");
+        let package = &json["packages"][0];
+        assert_eq!(package["identifier"], "registry.test/team/tool");
+        assert_eq!(package["digest"], digest.to_string());
+        assert_eq!(
+            package["pinned_identifier"],
+            format!("registry.test/team/tool@{digest}")
+        );
+    }
+
+    #[test]
+    fn a_tag_request_carries_no_pin() {
+        let json = serde_json::to_value(report()).expect("serialize");
+        let package = &json["packages"][0];
+        assert_eq!(package["identifier"], "registry.test/team/tool:1.2");
+        assert!(package.get("pinned_identifier").is_none() && package.get("digest").is_none());
+    }
+
+    #[test]
+    fn the_export_location_is_output_path() {
+        let json = serde_json::to_value(report()).expect("serialize");
+        assert!(json.get("output_path").is_some(), "output_path is present: {json}");
+        assert!(json.get("output_dir").is_none(), "the old key is gone: {json}");
+    }
+
+    #[test]
+    fn wire_words_are_the_final_ones() {
+        let word = |status: TagStatus| serde_json::to_value(status).expect("serialize");
+        assert_eq!(word(TagStatus::Conflict), "skipped_conflict");
+        let platform = serde_json::to_value(ExportPlatformWord::Present).expect("serialize");
+        assert_eq!(platform, "unchanged");
     }
 
     #[test]

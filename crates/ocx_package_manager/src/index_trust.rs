@@ -293,7 +293,7 @@ mod tests {
     fn catalog(expires: Option<&str>) -> Vec<u8> {
         let mut document = serde_json::json!({ "format_version": 1, "packages": {} });
         if let Some(expires) = expires {
-            document["expires"] = expires.into();
+            document["expires_at"] = expires.into();
         }
         serde_json::to_vec(&document).expect("a catalog serializes")
     }
@@ -645,7 +645,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_malformed_expires_in_a_signed_catalog_is_invalid() {
-        let payload = br#"{"format_version":1,"packages":{},"expires":"tomorrow"}"#.to_vec();
+        let payload = br#"{"format_version":1,"packages":{},"expires_at":"tomorrow"}"#.to_vec();
         let bundle = sign_catalog(&payload).await;
         let verdict = judge(
             &trust(key_policy(GOLDEN_PUBLIC_KEY), IndexExpiryMode::Check),
@@ -662,25 +662,25 @@ mod tests {
         let cases = [
             // `(body, mode)`: valid future `expires`, no `format_version`.
             (
-                br#"{"packages":{},"expires":"2026-07-01T00:00:00Z"}"#.as_slice(),
+                br#"{"packages":{},"expires_at":"2026-07-01T00:00:00Z"}"#.as_slice(),
                 IndexExpiryMode::Check,
             ),
             (
-                br#"{"packages":{},"expires":"2026-07-01T00:00:00Z"}"#.as_slice(),
+                br#"{"packages":{},"expires_at":"2026-07-01T00:00:00Z"}"#.as_slice(),
                 IndexExpiryMode::Ignore,
             ),
             // A non-map `packages`.
             (
-                br#"{"format_version":1,"packages":[],"expires":"2026-07-01T00:00:00Z"}"#.as_slice(),
+                br#"{"format_version":1,"packages":[],"expires_at":"2026-07-01T00:00:00Z"}"#.as_slice(),
                 IndexExpiryMode::Check,
             ),
             (
-                br#"{"format_version":1,"packages":[],"expires":"2026-07-01T00:00:00Z"}"#.as_slice(),
+                br#"{"format_version":1,"packages":[],"expires_at":"2026-07-01T00:00:00Z"}"#.as_slice(),
                 IndexExpiryMode::Ignore,
             ),
             // A past `expires` under `Check` reaches the `Expired` branch, which parses the whole body too.
             (
-                br#"{"packages":{},"expires":"2026-05-31T23:59:59Z"}"#.as_slice(),
+                br#"{"packages":{},"expires_at":"2026-05-31T23:59:59Z"}"#.as_slice(),
                 IndexExpiryMode::Check,
             ),
         ];

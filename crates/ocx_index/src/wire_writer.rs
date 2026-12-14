@@ -207,7 +207,7 @@ mod tests {
         );
     }
 
-    /// `expires` is written after `packages` in whole-second `Z` form, and read back unchanged.
+    /// `expires_at` is written after `packages` in whole-second `Z` form, and read back unchanged.
     #[test]
     fn catalog_expires_round_trips_through_the_writer() {
         let mut catalog = CatalogDocument::new(BTreeMap::from([("a/b".to_string(), "sha256:1".to_string())]));
@@ -219,7 +219,7 @@ mod tests {
         let bytes = serialize_catalog(&catalog);
         assert_eq!(
             String::from_utf8(bytes.clone()).expect("ASCII"),
-            "{\n  \"format_version\": 1,\n  \"packages\": {\n    \"a/b\": \"sha256:1\"\n  },\n  \"expires\": \"2027-01-02T03:04:05Z\"\n}\n"
+            "{\n  \"format_version\": 1,\n  \"packages\": {\n    \"a/b\": \"sha256:1\"\n  },\n  \"expires_at\": \"2027-01-02T03:04:05Z\"\n}\n"
         );
         let parsed: CatalogDocument = serde_json::from_slice(&bytes).expect("written catalog parses");
         assert_eq!(parsed.expires, catalog.expires);

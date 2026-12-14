@@ -194,8 +194,8 @@ def test_push_sign_writes_one_signature_per_platform_manifest(
         f"one row per pushed platform manifest: {report['signatures']!r} vs {report['platform_digests']!r}"
     )
     for row in report["signatures"]:
-        assert row["status"] == "completed", row
-        subject = row["report"]["subject_digest"]
+        assert row["status"] == "succeeded", row
+        subject = row["report"]["digest"]
         assert subject == report["platform_digests"][platform_key(row["platform"])], (
             f"row {row['platform']} signed {subject}, not the manifest that push landed on"
         )
@@ -224,12 +224,12 @@ def test_push_sign_signs_the_platform_manifest_never_the_index(
     platform, platform_digest = sole_platform_digest(report)
     [row] = report["signatures"]
     assert platform_key(row["platform"]) == platform
-    assert row["report"]["subject_digest"] == platform_digest
-    assert row["report"]["subject_digest"] != report["manifest_digest"], (
+    assert row["report"]["digest"] == platform_digest
+    assert row["report"]["digest"] != report["digest"], (
         "push signed the image index; every later platform merge would strand that signature"
     )
     # The index itself is left for `ocx package sign --tags-file` to sweep.
-    assert_no_signature(ocx, pkg.repo, report["manifest_digest"])
+    assert_no_signature(ocx, pkg.repo, report["digest"])
 
 
 def test_push_sign_reports_the_key_model_and_the_absent_transparency_record(
@@ -280,9 +280,9 @@ def test_push_sign_honours_the_signature_format(
     )
 
     [row] = report["signatures"]
-    assert [entry["format"] for entry in row["report"]["legs"]] == ["simplesigning"]
+    assert [entry["signature_format"] for entry in row["report"]["legs"]] == ["simplesigning"]
 
-    subject = row["report"]["subject_digest"]
+    subject = row["report"]["digest"]
     algorithm, encoded = subject.split(":", 1)
     assert manifest_status(ocx.registry, pkg.repo, f"{algorithm}-{encoded}.sig") == 200, (
         "the simplesigning leg must write the cosign sidecar tag"

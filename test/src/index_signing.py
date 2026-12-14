@@ -130,6 +130,7 @@ def sign_index(
     stack: SigstoreStack | None = None,
     token: Path | None = None,
     expires_in_days: int | None = None,
+    expires_in: str | None = None,
     extra: tuple[str, ...] = (),
     check: bool = True,
     env_overlay: dict[str, str] | None = None,
@@ -159,7 +160,9 @@ def sign_index(
             "--no-tty",
         ]
     if expires_in_days is not None:
-        args += ["--expires-in-days", str(expires_in_days)]
+        args += ["--expires-in", f"{expires_in_days}d"]
+    if expires_in is not None:
+        args += ["--expires-in", expires_in]
     args += list(extra)
     result = ocx.run(*args, check=False, env_overlay=overlay)
     if check:
@@ -172,10 +175,10 @@ def sign_index(
 def sign_catalog_beyond_the_cli_cap(
     ocx: OcxRunner, directory: Path, key: Key, *, expires_in_days: int
 ) -> None:
-    """Write a catalog whose signed `expires` lies `expires_in_days` ahead, past what `ocx index sign` allows.
+    """Write a catalog whose signed `expires_at` lies `expires_in_days` ahead, past what `ocx index sign` allows.
 
     The CLI caps the expiry at 366 days, so a longer one is minted here: `ocx index sign` writes a
-    genuine pair for `key`, then the catalog gets the later `expires`, the statement of that bundle
+    genuine pair for `key`, then the catalog gets the later `expires_at`, the statement of that bundle
     gets the new digest, and cosign signs the DSSE pre-authentication encoding of the result. The
     bundle keeps the CLI's own key hint, so it is a signature `key` really made.
     """
@@ -186,7 +189,7 @@ def sign_catalog_beyond_the_cli_cap(
     signature_path = directory / SIGNATURE
     document = json.loads(catalog_path.read_text())
     expires = datetime.now(UTC) + timedelta(days=expires_in_days)
-    document["expires"] = expires.strftime("%Y-%m-%dT%H:%M:%SZ")
+    document["expires_at"] = expires.strftime("%Y-%m-%dT%H:%M:%SZ")
     catalog = json.dumps(document).encode()
     catalog_path.write_bytes(catalog)
 

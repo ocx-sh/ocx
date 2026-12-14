@@ -993,7 +993,7 @@ def test_regenerate_repairs_a_catalog_without_touching_content(
     assert outcome["items"][0]["removed"] == [f"{unique_repo}/ghost"], f"expected the ghost entry dropped, got {outcome}"
     assert outcome["items"][0]["corrected"] == [repositories[0]], f"expected the wrong digest corrected, got {outcome}"
     assert outcome["items"][0]["added"] == []
-    assert outcome["items"][0]["roots"] == 2
+    assert outcome["items"][0]["root_document_count"] == 2
 
     assert content(subtree) == before, (
         "regenerate writes exactly one path — c/index.json — and must leave every root, every "
@@ -1092,9 +1092,9 @@ def test_a_bad_index_scheme_fails_at_context_init_in_the_config_class(
         assert "ftp://x" in result.stderr
 
     offline = ocx.plain("--offline", "index", "list", f"{namespace}/{unique_repo}/pkg", check=False)
-    assert offline.returncode == 0, (
-        "an offline run builds no index sources, so it never reaches the gate; recording it here "
-        f"keeps the 'every command' claim honest, got rc={offline.returncode}\n{offline.stderr}"
+    assert offline.returncode == 79, (
+        "an offline run builds no index sources, so it never reaches the gate and the package is "
+        f"simply unknown, got rc={offline.returncode}\n{offline.stderr}"
     )
 
 
@@ -2225,7 +2225,9 @@ def test_reading_semantics_are_unchanged_by_the_sync_rework(
 
     # ── (c) `index update`'s grammar and default source ──────────────────────
     options = ocx.plain("index", "update", "-h").stdout.split("Options:", 1)[1]
-    assert sorted({word for word in options.split() if word.startswith("--")}) == [
+    # The seven flags of the global set repeat under every command (`global = true`).
+    shared = {"--color", "--format", "--frozen", "--json", "--offline", "--quiet", "--remote"}
+    assert sorted({word for word in options.split() if word.startswith("--")} - shared) == [
         "--help",
         "--no-verify",
         "--verify",

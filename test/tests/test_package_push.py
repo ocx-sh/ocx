@@ -3,7 +3,7 @@
 Every test here pushes a real bundle to the live registry fixture and asserts
 on the parsed report, so each one needs a registry. The report is a wire
 contract: `ocx-mirror pipeline push` keys its go/no-go bookkeeping off
-`status` and records `cascade_tags_written` in its run summary, and
+`status` and records `rolling_tags_written` in its run summary, and
 `platform_digests` is the signing input a later `push --sign` covers.
 
 No test in this module may gate an assertion on the exit code of the command
@@ -90,8 +90,8 @@ def _push_json(
 # ---------------------------------------------------------------------------
 # The `--format json` push report contract.
 #
-# `identifier`, `status`, `manifest_digest`, `cascade_tags_written` and
-# `keep_tags_written` are what `ocx-mirror pipeline push` parses;
+# `identifier`, `status`, `digest`, `rolling_tags_written` and
+# `keep_tags_written` are what `ocx-mirror pipeline push` parses (the mirror follows the rename);
 # `platform_digests` is the signing input a later `push --sign` covers. Every
 # test below pushes for real and asserts against what the registry serves.
 # ---------------------------------------------------------------------------
@@ -101,11 +101,12 @@ def _push_json(
 _REPORT_KEYS = {
     "schema_version",
     "identifier",
+    "pinned_identifier",
+    "digest",
     "status",
-    "manifest_digest",
-    "cascade_tags_written",
+    "rolling_tags_written",
     "keep_tags_written",
-    "layers",
+    "layer_counts",
     "platform_digests",
 }
 
@@ -129,6 +130,8 @@ def test_push_report_json_schema_has_required_fields(
     report = _push_json(ocx, unique_repo, "1.0.0", tmp_path, platform=plat)
 
     assert set(report) == _REPORT_KEYS, report
+    assert "@" not in report["identifier"], report
+    assert report["pinned_identifier"] == f"{report['identifier']}@{report['digest']}"
     assert report["platform_digests"] == _expected_platform_digests(
         ocx, unique_repo, "1.0.0", plat
     ), report
@@ -158,10 +161,10 @@ def test_push_report_identifier_names_the_timestamped_tag_that_was_pushed(
     assert recorded[0] in listed, f"the registry lacks the pushed tag {recorded[0]}: {listed}"
 
 
-def test_push_report_cascade_tags_written_is_array(
+def test_push_report_rolling_tags_written_is_array(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
-    """`cascade_tags_written` is the list of rolling tags the push really wrote.
+    """`rolling_tags_written` is the list of rolling tags the push really wrote.
 
     Checked against the registry's own tag list, not merely type-checked: a
     report that named tags it never wrote, or omitted ones it did, is what a
@@ -170,8 +173,8 @@ def test_push_report_cascade_tags_written_is_array(
     plat = current_platform()
     report = _push_json(ocx, unique_repo, "3.28.1", tmp_path, platform=plat, cascade=True)
 
-    written = report["cascade_tags_written"]
-    assert isinstance(written, list), f"cascade_tags_written must be an array, got {written!r}"
+    written = report["rolling_tags_written"]
+    assert isinstance(written, list), f"rolling_tags_written must be an array, got {written!r}"
 
     in_registry = set(make_client(ocx.registry).get_tags(f"{ocx.registry}/{unique_repo}"))
     rolling = {tag for tag in in_registry if not tag.startswith("__ocx")} - {"3.28.1"}
@@ -202,12 +205,12 @@ def test_push_report_platform_digest_is_no_tag_index(
     assert report["status"] == "pushed", report
 
     platform_digest = report["platform_digests"][plat]
-    assert report["cascade_tags_written"], (
+    assert report["rolling_tags_written"], (
         f"a cascade push of 3.28.1 must write rolling tags; report={report}"
     )
     tag_indexes = {
         tag: fetch_manifest_digest(ocx.registry, unique_repo, tag)
-        for tag in ["3.28.1", *report["cascade_tags_written"]]
+        for tag in ["3.28.1", *report["rolling_tags_written"]]
     }
     assert platform_digest not in tag_indexes.values(), (
         f"platform digest {platform_digest} is a tag's index digest: {tag_indexes}"
@@ -222,8 +225,8 @@ def test_push_report_non_cascade_has_empty_cascade_tags(
     plat = current_platform()
     report = _push_json(ocx, unique_repo, "1.0.0", tmp_path, platform=plat)
 
-    assert report["cascade_tags_written"] == [], (
-        "Non-cascade push must emit cascade_tags_written: [] (empty array)"
+    assert report["rolling_tags_written"] == [], (
+        "Non-cascade push must emit rolling_tags_written: [] (empty array)"
     )
     assert report["keep_tags_written"], "the keep tag is on by default"
     assert report["platform_digests"] == _expected_platform_digests(
@@ -267,7 +270,7 @@ def test_push_report_cascade_with_no_keep_tag_still_reports_platform_digests(
     )
 
     assert report["keep_tags_written"] == [], report
-    assert report["cascade_tags_written"], "a cascade push must still write rolling tags"
+    assert report["rolling_tags_written"], "a cascade push must still write rolling tags"
     assert report["platform_digests"] == _expected_platform_digests(
         ocx, unique_repo, "3.28.1", plat
     ), report
@@ -344,7 +347,7 @@ def test_push_cascade_tags_only_the_pushed_platform_once(
 # ---------------------------------------------------------------------------
 # `platform_digests` — the per-platform manifest digests a push landed on.
 #
-# `manifest_digest` names the tag's image index, which is rewritten by the next
+# `digest` names the tag's image index, which is rewritten by the next
 # platform merge. `platform_digests` names the immutable platform manifests, so
 # it is what a signature can cover — and it is independent of `--keep-tag`.
 # ---------------------------------------------------------------------------
@@ -363,7 +366,7 @@ def test_push_report_platform_digest_is_the_manifest_not_the_index(
         ocx.registry, unique_repo, "1.0.0", platform=plat
     )
     assert report["platform_digests"] == {plat: expected}, report
-    assert report["platform_digests"][plat] != report["manifest_digest"], (
+    assert report["platform_digests"][plat] != report["digest"], (
         "the platform manifest digest must differ from the index digest"
     )
 
@@ -391,7 +394,7 @@ def test_push_report_platform_digests_distinguish_two_platforms_on_one_tag(
     amd_digest = amd["platform_digests"]["linux/amd64"]
     arm_digest = arm["platform_digests"]["linux/arm64"]
     assert amd_digest != arm_digest, "distinct platforms have distinct manifests"
-    assert arm_digest != arm["manifest_digest"], (
+    assert arm_digest != arm["digest"], (
         "the second push must report its platform manifest, not the merged index"
     )
 

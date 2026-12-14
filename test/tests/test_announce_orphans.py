@@ -163,7 +163,7 @@ def test_a_changed_readme_removes_the_markdown_blob_the_old_description_named(
     push_description(ocx, unique_repo, "# widget\n\nSecond edition, rewritten.\n", second_source, logo=None)
 
     report = announce_json(ocx, fake_forge, *FORK_ARGS, "--refresh", package)
-    assert report["desc_status"] == "updated"
+    assert report["description_status"] == "updated"
 
     second_readme = committed_root(fake_forge, package)["desc"]["readme"]
     assert second_readme != first_readme, "the fixture must actually move the readme digest"
@@ -197,7 +197,7 @@ def test_a_logo_that_changes_format_removes_the_old_png(
     push_description(ocx, unique_repo, "# widget\n", svg_source, logo=svg_logo)
 
     report = announce_json(ocx, fake_forge, *FORK_ARGS, "--refresh", package)
-    assert report["desc_status"] == "updated"
+    assert report["description_status"] == "updated"
 
     svg_digest = committed_root(fake_forge, package)["desc"]["logo"]
     assert svg_digest != png_digest, "the fixture must actually replace the logo"

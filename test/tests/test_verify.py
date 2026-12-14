@@ -71,7 +71,7 @@ def _referrer_digest(data: dict) -> str:
     exactly one match rather than taken at ``[0]``: a run that grew a second leg
     would otherwise silently point the surgery at the sidecar.
     """
-    legs = [leg for leg in data["legs"] if leg["format"] == "bundle"]
+    legs = [leg for leg in data["legs"] if leg["signature_format"] == "bundle"]
     assert len(legs) == 1, f"expected exactly one `bundle` leg in the sign report, got {data['legs']}"
     return legs[0]["manifest_digest"]
 
@@ -330,7 +330,7 @@ def test_verify_error_envelope_golden_shape(
     # pass silently — see test_verify_json_format_emits_single_envelope_on_stdout
     # for the dedicated single-stream contract test.
     envelope = json.loads(result.stdout)
-    assert envelope["schema_version"] == 1
+    assert envelope["schema_version"] == 2
     assert envelope["command"] == "package verify"
     assert envelope["exit_code"] == 79
     assert "data" not in envelope, "error branch must not carry data"
@@ -375,7 +375,7 @@ def test_verify_success_envelope_golden_shape(
     Shape check:
     - No envelope keys (``command``, ``exit_code``, ``data``) and no ``error``
       key; the report leads with its own ``schema_version``, which is 2.
-    - ``subject_digest`` and ``referrer_digest`` start with ``sha256:``.
+    - ``digest`` and ``referrer_digest`` start with ``sha256:``.
     - ``certificate_identity`` and ``certificate_oidc_issuer`` present.
     - ``signatures`` present, one row per discovered signature.
     """
@@ -386,8 +386,11 @@ def test_verify_success_envelope_golden_shape(
     assert verify.returncode == 0, verify.stderr
     data = json.loads(verify.stdout)
     assert not {"command", "exit_code", "data", "error"} & data.keys(), data
-    assert next(iter(data)) == "schema_version" and data["schema_version"] == 2, data
-    assert data["subject_digest"].startswith("sha256:")
+    assert next(iter(data)) == "schema_version" and data["schema_version"] == 3, data
+    assert "subject_digest" not in data, "digest is the one key for the verified manifest"
+    assert data["digest"].startswith("sha256:")
+    assert "@" not in data["identifier"], data
+    assert data["pinned_identifier"] == f"{data['identifier']}@{data['digest']}"
     assert data["referrer_digest"].startswith("sha256:")
     assert data["certificate_identity"] == sigstore_stack.identity
     assert data["certificate_oidc_issuer"] == sigstore_stack.issuer
@@ -618,7 +621,7 @@ def test_verify_any_of_rotation_reaches_valid_referrer(
     signer does not exist to sign with.
     """
     pkg = published_package
-    subject_digest = _sign(ocx, sigstore_stack, identity_token, pkg)["subject_digest"]
+    subject_digest = _sign(ocx, sigstore_stack, identity_token, pkg)["digest"]
 
     digest, size = adversarial.subject_of(ocx.registry, pkg.repo, pkg.tag)
     leaf = adversarial.throwaway_leaf_der("rotated-away@example.com", sigstore_stack.issuer)
@@ -709,7 +712,7 @@ def test_verify_malformed_referrer_does_not_block_valid_one(
 
     pkg = published_package
     data = _sign(ocx, sigstore_stack, identity_token, pkg)
-    subject_digest = data["subject_digest"]
+    subject_digest = data["digest"]
 
     # The valid referrer carries the exact subject descriptor; reuse its size for
     # the junk referrer so both attach to the same subject.
@@ -1191,21 +1194,22 @@ def test_sbom_summary_on_a_non_cyclonedx_predicate_is_partial_failure_not_a_hard
         f"stderr: {result.stderr.strip()}"
     )
     data = json.loads(result.stdout)
-    assert data["summary"] == {
-        "status": "partial_failure", "verification": "verified", "total": 1, "verified": 0, "unverified": 0, "refused": 1,
+    assert data["status"] == "partial_failure" and data["verification"] == "verified"
+    assert data["candidate_counts"] == {
+        "total_count": 1, "verified_count": 0, "unverified_count": 0, "refused_count": 1,
     }
     assert data["attestations"] == [], "nothing summarized, so nothing is listed as summarized"
 
     [refusal] = data["refused"]
-    assert refusal["reason_kind"] == "sbom_summary_failed", (
+    assert refusal["detail"] == "sbom_summary_failed", (
         f"a script branches on the slug, got: {refusal!r}"
     )
     assert refusal["referrer_digest"] == attested["referrer_digest"]
     # Without the offending type in the message the operator cannot tell which
     # of several attestations was unreadable.
-    assert "cosign.sigstore.dev/attestation" in refusal["reason"], (
+    assert "cosign.sigstore.dev/attestation" in refusal["message"], (
         f"the refusal must name the predicate type it could not read; got "
-        f"{refusal['reason']!r}"
+        f"{refusal["message"]!r}"
     )
 
 
@@ -1537,7 +1541,7 @@ def test_verify_accepts_cosigns_keyless_dsse_bundle(ocx: OcxRunner, unique_repo:
     )
     assert result.returncode == 0, f"stdout: {result.stdout}\nstderr: {result.stderr.strip()}"
     data = json.loads(result.stdout)
-    assert data["subject_digest"] == subject
+    assert data["digest"] == subject
     assert data["referrer_digest"] == referrer.digest
     assert data["certificate_identity"] == identity
     assert data["certificate_oidc_issuer"] == issuer
@@ -1599,7 +1603,7 @@ def test_verify_accepts_cosigns_key_mode_dsse_bundle(ocx: OcxRunner, unique_repo
     )
     assert result.returncode == 0, f"stdout: {result.stdout}\nstderr: {result.stderr.strip()}"
     data = json.loads(result.stdout)
-    assert data["subject_digest"] == subject
+    assert data["digest"] == subject
     [entry] = data["signatures"]
     assert entry["key_backend"] == "file", entry
     assert entry["signature_format"] == "bundle", entry
@@ -1785,7 +1789,7 @@ def test_verify_accepts_that_same_sidecar_under_allow_unlogged_signature(
     assert entry["referrer_digest"] == layer_digest
     assert (entry["certificate_identity"], entry["certificate_oidc_issuer"]) == (identity, issuer), entry
     assert "signed_at" not in entry, f"nothing proves when this was signed: {entry}"
-    assert "rekor_log_index" not in entry, f"no log holds this signature: {entry}"
+    assert "transparency_log_index" not in entry, f"no log holds this signature: {entry}"
 
 
 def test_verify_refuses_a_keyless_sidecar_whose_signature_was_tampered(
@@ -1963,7 +1967,7 @@ def test_verify_narrows_into_an_index_and_accepts_cosigns_signature_on_the_platf
     """Criterion 3, the reachable half: `--platform` selects the signed child.
 
     The reference resolves to an index; `--platform linux/amd64` narrows to the
-    manifest cosign signed. `subject_digest` must be that child and never the
+    manifest cosign signed. `digest` must be that child and never the
     index — reporting the index would mean the verdict was attributed to an
     object whose bytes no signature covers.
     """
@@ -1982,7 +1986,7 @@ def test_verify_narrows_into_an_index_and_accepts_cosigns_signature_on_the_platf
     )
     assert result.returncode == 0, f"stdout: {result.stdout}\nstderr: {result.stderr.strip()}"
     data = json.loads(result.stdout)
-    assert data["subject_digest"] == subject, (
+    assert data["digest"] == subject, (
         f"the verdict must name the narrowed platform manifest, not the index {index_digest}"
     )
     assert data["referrer_digest"] == referrer.digest
@@ -2063,7 +2067,7 @@ def test_verify_tag_without_platform_verifies_the_host_platform_manifest(
     result = _verify_golden(ocx, f"{ocx.registry}/{unique_repo}:v1", identity=identity, issuer=issuer)
     assert result.returncode == 0, f"stdout: {result.stdout}\nstderr: {result.stderr.strip()}"
     data = json.loads(result.stdout)
-    assert data["subject_digest"] == subject, (
+    assert data["digest"] == subject, (
         f"the verdict must name the host platform manifest, not the index {index_digest}"
     )
     assert data["referrer_digest"] == referrer.digest
@@ -2104,4 +2108,4 @@ def test_verify_single_manifest_tag_without_platform_is_the_manifest(
 
     result = _verify_golden(ocx, f"{ocx.registry}/{unique_repo}:v1", identity=identity, issuer=issuer)
     assert result.returncode == 0, f"stdout: {result.stdout}\nstderr: {result.stderr.strip()}"
-    assert json.loads(result.stdout)["subject_digest"] == subject
+    assert json.loads(result.stdout)["digest"] == subject

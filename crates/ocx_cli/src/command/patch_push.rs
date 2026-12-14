@@ -122,7 +122,7 @@ pub struct PatchPushArgs {
     /// The authored rule document to publish
     ///
     /// Scripts it names are read from plain file names beside it.
-    file: PathBuf,
+    rules: PathBuf,
 }
 
 impl PatchPushArgs {
@@ -133,12 +133,12 @@ impl PatchPushArgs {
         let identifier = self.identifier.with_domain(context.default_registry())?;
 
         // Read before any registry contact, so an unreadable file fails with its path named.
-        let authored = tokio::fs::read(&self.file)
+        let authored = tokio::fs::read(&self.rules)
             .await
-            .map_err(|error| ocx_util::error::FileError::new(&self.file, error))
-            .with_context(|| format!("reading rule document {}", self.file.display()))?;
+            .map_err(|error| ocx_util::error::FileError::new(&self.rules, error))
+            .with_context(|| format!("reading rule document {}", self.rules.display()))?;
         // A bare file name has an empty parent; scripts then resolve against the working directory.
-        let base_dir = match self.file.parent() {
+        let base_dir = match self.rules.parent() {
             Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
             _ => PathBuf::from("."),
         };
@@ -193,7 +193,7 @@ fn push_report(
     pushed.kind = Some(PushKind::PatchV2);
     pushed.signature = report
         .signature
-        .map(|signed| super::package_sign_common::signature_report(&pushed.identifier, None, signed.result));
+        .map(|signed| super::package_sign_common::signature_report(pushed.identity.identifier(), None, signed.result));
     pushed.tags_written = report.tags_written;
     pushed.lints = report
         .lints
@@ -240,7 +240,7 @@ mod tests {
             value["tags_written"],
             serde_json::json!(["1.2.0", "1.2", "1", "latest"])
         );
-        assert_eq!(value["cascade_tags_written"], serde_json::json!(["1.2", "1", "latest"]));
+        assert_eq!(value["rolling_tags_written"], serde_json::json!(["1.2", "1", "latest"]));
         assert_eq!(value["lints"][0]["rule"], "unguarded");
         assert!(value["lints"][0]["message"].as_str().unwrap().contains("present guard"));
     }

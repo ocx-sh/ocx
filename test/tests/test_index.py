@@ -434,7 +434,7 @@ def test_index_list_rejects_digest_bearing_identifier(
     digest_id = f"{pkg.short}@{fake_digest}"
 
     result = ocx.plain("index", "list", digest_id, check=False)
-    assert result.returncode != 0, "digest-bearing identifier must exit non-zero"
+    assert result.returncode == 64, "digest-bearing identifier is a usage error"
     assert "does not accept digest-pinned identifiers" in result.stderr
     assert "package description pull" in result.stderr
 
@@ -470,16 +470,38 @@ def test_index_list_platforms_accepts_digest_offline(
         f"offline digest+--platforms resolve must succeed: rc={offline.returncode}\n{offline.stderr}"
     )
     assert pkg.platform in offline.stdout
-    # The digest branch never calls `list_tags` — it must never emit the
-    # ordinary tag-lookup "not found in the index" warning.
+    # The digest branch never calls `list_tags` — it must never fail as an
+    # unknown package.
     assert "not found in the index" not in offline.stderr, (
         f"digest+--platforms must not emit a spurious not-found warning: {offline.stderr}"
     )
+
+    (row,) = ocx.json("--offline", "index", "list", digest_id, "--platforms")["items"]
+    assert row["pinned_identifier"].endswith(f"@{index_digest}"), row
+    assert row["digest"] == index_digest, row
+    assert "@" not in row["identifier"], row
 
     # Default mode (no --platforms) rejects the same digest-bearing identifier.
     rejected = ocx.plain("index", "list", digest_id, check=False)
     assert rejected.returncode != 0, "digest-bearing identifier must exit non-zero without --platforms"
     assert "does not accept digest-pinned identifiers" in rejected.stderr
+
+
+def test_index_list_platforms_digest_row_is_digest_free_and_pinned(
+    ocx: OcxRunner, published_package: PackageInfo
+):
+    """`index list <repo>@<digest> --platforms` keeps `identifier` digest-free and pins the row."""
+    from src.registry import fetch_manifest_digest
+
+    pkg = published_package
+    index_digest = fetch_manifest_digest(ocx.registry, pkg.repo, pkg.tag)
+    ocx.json("package", "install", pkg.short)
+
+    report = ocx.json("--offline", "index", "list", f"{pkg.repo}@{index_digest}", "--platforms")
+    [row] = report["items"]
+    assert row["identifier"] == f"{ocx.registry}/{pkg.repo}"
+    assert row["digest"] == index_digest
+    assert row["pinned_identifier"] == f"{row['identifier']}@{index_digest}"
 
 
 def test_index_catalog_tags_local_mode_empty_listing_succeeds(

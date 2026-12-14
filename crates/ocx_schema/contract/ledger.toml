@@ -330,13 +330,6 @@ reason = "reworded to name launchers/ as the sibling of content/ in the package 
 
 [[break]]
 document = "reports"
-subjects = ["LocatedPaths", "WarmedPaths"]
-rule = "doc"
-pointer = "/$defs/PathKind/x-ocx-enum/0"
-reason = "reworded to name launchers/ as the sibling of content/ in the package root; the package kind is unchanged"
-
-[[break]]
-document = "reports"
 subjects = ["InspectReport"]
 rule = "doc"
 pointer = "/$defs/EnvVarAttribution"
@@ -369,13 +362,6 @@ subjects = ["package announce"]
 rule = "G02"
 pointer = "/root/commands/14/commands/0/args/1"
 reason = "the hidden --package flag, never published as deprecated, is removed; the package positional replaces it"
-
-[[break]]
-document = "reports"
-subjects = ["SelfSetupData"]
-rule = "B05"
-pointer = "/$defs/ProfileOutcomeKind/x-ocx-enum/2"
-reason = "the profile outcome migrated is gone: setup no longer recognises or rewrites a profile block written before 0.3.6"
 
 [[break]]
 document = "reports"
@@ -572,3 +558,1494 @@ subjects = ["ShellStateReport", "VerboseShellState"]
 rule = "doc"
 pointer = "/$defs/Grant/x-ocx-enum/1"
 reason = "reworded: the namespace grant no longer waits on a store record; the grant means what it did"
+
+[[break]]
+document = "reports"
+subjects = ["About"]
+rule = "B02"
+pointer = "/$defs/AboutRoot/properties/home"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["About"]
+rule = "B02"
+pointer = "/$defs/AboutRoot/properties/registry"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["AnnounceReport"]
+rule = "B02"
+pointer = "/$defs/AnnounceReportRoot/properties/desc_status"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["AnnounceReport"]
+rule = "B02"
+pointer = "/$defs/AnnounceReportRoot/properties/package"
+reason = "package held the registry-less <namespace>/<package> path; identifier is the registry-qualified package as named, with pinned_identifier and digest beside it when the run pinned an artifact"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "B02"
+pointer = "/$defs/AppliedReport/properties/source"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["AttestationReport", "SweepReport<AttestationReport>"]
+rule = "doc"
+pointer = "/$defs/AttestationReport"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["AttestationReport", "SweepReport<AttestationReport>"]
+rule = "B02"
+pointer = "/$defs/AttestationReport/properties/bundle_digest"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["SweepReport<AttestationReport>"]
+rule = "semantic"
+pointer = "/$defs/AttestationReportSweptTag/properties/kind"
+reason = "kind is now a category of the swept tag; the finer slug moves to detail"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "B02"
+pointer = "/$defs/BinaryPinReport/properties/exists"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["UpdateReport", "UpgradeReport", "VerboseUpdateReport", "VerboseUpgradeReport"]
+rule = "doc"
+pointer = "/$defs/BindingChange"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["UpdateReport", "UpgradeReport", "VerboseUpdateReport", "VerboseUpgradeReport"]
+rule = "B02"
+pointer = "/$defs/BindingChange/properties/from"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["UpdateReport", "UpgradeReport", "VerboseUpdateReport", "VerboseUpgradeReport"]
+rule = "B02"
+pointer = "/$defs/BindingChange/properties/to"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["UpdateReport", "UpgradeReport", "VerboseUpdateReport", "VerboseUpgradeReport"]
+rule = "B02"
+pointer = "/$defs/BindingState/properties/identifier"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "B05"
+pointer = "/$defs/BootstrapStatus/x-ocx-enum/0"
+reason = "the enum word is renamed to its final word in the interface freeze; the condition it names is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["About", "VerboseVersionData", "VersionData"]
+rule = "B02"
+pointer = "/$defs/BuildInfo/properties/target"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["About", "VerboseVersionData", "VersionData"]
+rule = "B02"
+pointer = "/$defs/BuildInfo/properties/timestamp"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "B02"
+pointer = "/$defs/CandidateOut/properties/pinned"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["AnnounceReport", "ClaimReport"]
+rule = "B02"
+pointer = "/$defs/CapabilityCheckEntry/properties/detail"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "B02"
+pointer = "/$defs/CascadeReport/properties/aliases"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "B02"
+pointer = "/$defs/CascadeReport/properties/logical"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "semantic"
+pointer = "/$defs/ChainOut/properties/role"
+reason = "the chain role word index is now image_index; the role it names is the same"
+
+[[break]]
+document = "reports"
+subjects = ["ClaimReport"]
+rule = "B02"
+pointer = "/$defs/ClaimReportRoot/properties/name"
+reason = "name held the logical name written into the root, the claimed package's registry and repository without tag or digest; identifier now carries that package, so the key is dropped"
+
+[[break]]
+document = "reports"
+subjects = ["ClaimReport"]
+rule = "B02"
+pointer = "/$defs/ClaimReportRoot/properties/package"
+reason = "package held the registry-less <namespace>/<package> path; identifier is the registry-qualified package as named, with pinned_identifier and digest beside it when the run pinned an artifact"
+
+[[break]]
+document = "reports"
+subjects = ["Clean"]
+rule = "B02"
+pointer = "/$defs/CleanEntry/properties/dry_run"
+reason = "the dry_run boolean is replaced by the entry status: deleted, would_delete on a dry run, or skipped_held for an entry a registered project holds; a dry run is a status word, not a flag"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "B04"
+pointer = "/$defs/ClosureDepOut/properties/identifier"
+reason = "the type is changed to its final form in the interface freeze; the value carries the same fact"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "semantic"
+pointer = "/$defs/ClosureDepOut/properties/identifier"
+reason = "identifier names the dependency without its digest; the digest-bearing form moves to pinned_identifier"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "B02"
+pointer = "/$defs/ClosureEdgeOut/properties/identifier"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["About", "VerboseVersionData", "VersionData"]
+rule = "B02"
+pointer = "/$defs/CommitInfo/properties/timestamp"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["ConfigTestData"]
+rule = "doc"
+pointer = "/$defs/ConfigTestDataRoot"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ConfigTestData"]
+rule = "B02"
+pointer = "/$defs/ConfigTestDataRoot/properties/registry_default"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["ConfigUpdateData"]
+rule = "semantic"
+pointer = "/$defs/ConfigUpdateDataRoot/properties/drift"
+reason = "drift is always present: false unless a --check probe detected drift, where it was absent when the probe could not run"
+
+[[break]]
+document = "reports"
+subjects = ["ConfigUpdateData"]
+rule = "B02"
+pointer = "/$defs/ConfigUpdateDataRoot/properties/pinned"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["ConfigUpdateData"]
+rule = "B02"
+pointer = "/$defs/ConfigUpdateDataRoot/properties/policy"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["ConfigUpdateData"]
+rule = "B05"
+pointer = "/$defs/ConfigUpdateStatus/x-ocx-enum/1"
+reason = "the enum word is renamed to its final word in the interface freeze; the condition it names is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ConfigUpdateData"]
+rule = "B05"
+pointer = "/$defs/ConfigUpdateStatus/x-ocx-enum/3"
+reason = "the enum word is renamed to its final word in the interface freeze; the condition it names is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["CopyReport"]
+rule = "B02"
+pointer = "/$defs/CopiedPlatformRow/properties/disposition"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["CopyReport"]
+rule = "doc"
+pointer = "/$defs/CopyReportRoot"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["CopyReport"]
+rule = "B02"
+pointer = "/$defs/CopyReportRoot/properties/blobs"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["CopyReport"]
+rule = "B02"
+pointer = "/$defs/CopyReportRoot/properties/cascade_tags_written"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["CopyReport"]
+rule = "B02"
+pointer = "/$defs/CopyReportRoot/properties/description"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["CopyReport"]
+rule = "B02"
+pointer = "/$defs/CopyReportRoot/properties/referrers_copied"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["CopyReport"]
+rule = "B02"
+pointer = "/$defs/CopyReportRoot/properties/sidecars_copied"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["CopyReport"]
+rule = "doc"
+pointer = "/$defs/CopyReportRoot/properties/status"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["CopyReport"]
+rule = "doc"
+pointer = "/$defs/CopyStatus"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["CopyReport"]
+rule = "B05"
+pointer = "/$defs/CopyStatus/x-ocx-enum/1"
+reason = "the enum word is renamed to its final word in the interface freeze; the condition it names is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["DependenciesTrace"]
+rule = "doc"
+pointer = "/$defs/DependenciesTraceRoot"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["DependenciesTrace"]
+rule = "doc"
+pointer = "/$defs/DependenciesTraceRoot/properties/message"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["DependenciesTrace"]
+rule = "B02"
+pointer = "/$defs/DependenciesTraceRoot/properties/paths"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["Dependencies"]
+rule = "semantic"
+pointer = "/$defs/DependencyNode/properties/identifier"
+reason = "identifier names the package without its digest; the digest-bearing form is pinned_identifier"
+
+[[break]]
+document = "reports"
+subjects = ["PullDryRun"]
+rule = "B02"
+pointer = "/$defs/DryRunEntry/properties/package"
+reason = "package held the locked tool's digest-pinned identifier; identifier now names the package as named without a digest, and the old value is pinned_identifier with its digest in digest"
+
+[[break]]
+document = "reports"
+subjects = ["PullDryRun"]
+rule = "doc"
+pointer = "/$defs/DryRunEntry/properties/status"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "B02"
+pointer = "/$defs/EnvStateReport/properties/home"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "semantic"
+pointer = "/$defs/EnvStateReport/properties/relaxing_policy"
+reason = "the home setting is reported by its final name ocx_home"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "B02"
+pointer = "/$defs/EnvStateReport/properties/replay"
+reason = "replay_counts replaces replay; it is always present and zero when the state is absent or unreadable, where replay was omitted"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "B02"
+pointer = "/$defs/EnvStateReport/properties/truncated"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "B02"
+pointer = "/$defs/ExtraCaCertsEntry/properties/certificates"
+reason = "certificate_count replaces certificates; it is always present and 0 where certificates was omitted (not_configured and system_locked)"
+
+[[break]]
+document = "reports"
+subjects = ["FlatDependencies"]
+rule = "semantic"
+pointer = "/$defs/FlatDependency/properties/identifier"
+reason = "identifier names the package without its digest; the digest-bearing form is pinned_identifier"
+
+[[break]]
+document = "reports"
+subjects = ["SelfUpdateData"]
+rule = "B02"
+pointer = "/$defs/HandoffFailure/oneOf/0/properties/detail"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "B04"
+pointer = "/$defs/HookStatus/properties/enabled"
+reason = "the type is changed to its final form in the interface freeze; the value carries the same fact"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "B02"
+pointer = "/$defs/IndexFinding/oneOf/0/properties/committed"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "B02"
+pointer = "/$defs/IndexFinding/oneOf/0/properties/live"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["Installs"]
+rule = "B02"
+pointer = "/$defs/InstallsRoot/properties/packages"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["EnvVars"]
+rule = "B02"
+pointer = "/$defs/IntegrationAttribution/properties/namespace"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["LocatedPaths"]
+rule = "B02"
+pointer = "/$defs/LocatedPathsRoot/properties/paths"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["LockReport"]
+rule = "B02"
+pointer = "/$defs/LockEntry/properties/binding"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["StatusReport"]
+rule = "doc"
+pointer = "/$defs/LockStatus"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["StatusReport"]
+rule = "B04"
+pointer = "/$defs/LockStatus/properties/current"
+reason = "the type is changed to its final form in the interface freeze; the value carries the same fact"
+
+[[break]]
+document = "reports"
+subjects = ["StatusReport"]
+rule = "doc"
+pointer = "/$defs/LockStatus/properties/declaration_hash_expected"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["StatusReport"]
+rule = "B02"
+pointer = "/$defs/LockStatus/properties/error"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["ConfigSetupData", "SelfSetupData"]
+rule = "B02"
+pointer = "/$defs/ManagedConfigEntry/properties/reason"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["ConfigSetupData", "SelfSetupData"]
+rule = "B05"
+pointer = "/$defs/ManagedConfigStatusKind/x-ocx-enum/1"
+reason = "the enum word is renamed to its final word in the interface freeze; the condition it names is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ConfigSetupData", "SelfSetupData"]
+rule = "B05"
+pointer = "/$defs/ManagedConfigStatusKind/x-ocx-enum/6"
+reason = "the enum word is renamed to its final word in the interface freeze; the condition it names is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "B02"
+pointer = "/$defs/NamespaceAttribution/properties/namespace"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "B02"
+pointer = "/$defs/Note/oneOf/2/properties/detail"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "B02"
+pointer = "/$defs/Note/oneOf/4/properties/defect"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "B02"
+pointer = "/$defs/Note/oneOf/5/properties/detail"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "B02"
+pointer = "/$defs/Note/oneOf/8/properties/truncated"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeRepair"]
+rule = "B02"
+pointer = "/$defs/PackageCascadeRepairRoot/properties/dry_run"
+reason = "the root dry_run boolean is dropped; a preview is reported per package as status would_repair, where repaired and unchanged describe a run that wrote"
+
+[[break]]
+document = "reports"
+subjects = ["PackageDescriptions"]
+rule = "B02"
+pointer = "/$defs/PackageDescriptionsRoot/properties/descriptions"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/PackageInspect"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/PackageInspect/properties/identifier"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "B02"
+pointer = "/$defs/PackageInspect/properties/pinned_digest"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/PackageInspect/properties/pinned_identifier"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PatchFreezeReport"]
+rule = "doc"
+pointer = "/$defs/PatchFreezeReportRoot"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PatchFreezeReport"]
+rule = "B02"
+pointer = "/$defs/PatchFreezeReportRoot/properties/companions"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PatchFreezeReport"]
+rule = "B02"
+pointer = "/$defs/PatchFreezeReportRoot/properties/descriptors"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PatchPublishReport"]
+rule = "B02"
+pointer = "/$defs/PatchPublishReportRoot/properties/rules"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PatchSyncReport"]
+rule = "doc"
+pointer = "/$defs/PatchSyncReportRoot"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PatchSyncReport"]
+rule = "B02"
+pointer = "/$defs/PatchSyncReportRoot/properties/bases_checked"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PatchSyncReport"]
+rule = "B02"
+pointer = "/$defs/PatchSyncReportRoot/properties/companions_installed"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PatchSyncReport"]
+rule = "B02"
+pointer = "/$defs/PatchSyncReportRoot/properties/descriptors_updated"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PatchWhyReport"]
+rule = "B02"
+pointer = "/$defs/PatchWhyEntry/properties/variable"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["Paths"]
+rule = "B02"
+pointer = "/$defs/PathsRoot/properties/paths"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeRepair"]
+rule = "B02"
+pointer = "/$defs/PlannedWrite/properties/copy_of"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeRepair"]
+rule = "B02"
+pointer = "/$defs/PlannedWrite/properties/index"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeRepair"]
+rule = "B02"
+pointer = "/$defs/PlannedWrite/properties/reasons"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/PolicyReport"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/PolicyReport/properties/allow_yanked"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/PolicyReport/properties/no_config"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/PolicyReport/properties/no_config_refresh"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/PolicyReport/properties/no_project"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/PolicyReport/properties/no_update_check"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/PolicyReport/properties/no_verify"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/PolicyReport/properties/remote"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "B02"
+pointer = "/$defs/ProfileEntry/properties/outcome"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PackagePrune"]
+rule = "B02"
+pointer = "/$defs/PruneIndexReport/properties/root_sha256"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PackagePrune"]
+rule = "B02"
+pointer = "/$defs/PruneOutcomeRoot/properties/dry_run"
+reason = "the root dry_run boolean is dropped; a preview is reported per tag as status would_delete, where deleted describes a run that deleted"
+
+[[break]]
+document = "reports"
+subjects = ["PackagePrune"]
+rule = "B02"
+pointer = "/$defs/PruneSelection/oneOf/1/properties/keep_builds"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PackagePrune"]
+rule = "B02"
+pointer = "/$defs/PruneTag/properties/action"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PullDryRun"]
+rule = "doc"
+pointer = "/$defs/PullStatus"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PullDryRun"]
+rule = "B05"
+pointer = "/$defs/PullStatus/x-ocx-enum/0"
+reason = "the enum word is renamed to its final word in the interface freeze; the condition it names is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PullDryRun"]
+rule = "B05"
+pointer = "/$defs/PullStatus/x-ocx-enum/1"
+reason = "the enum word is renamed to its final word in the interface freeze; the condition it names is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport"]
+rule = "doc"
+pointer = "/$defs/PushReportRoot"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport"]
+rule = "B02"
+pointer = "/$defs/PushReportRoot/properties/aliases_written"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport"]
+rule = "B02"
+pointer = "/$defs/PushReportRoot/properties/annotations_written"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport"]
+rule = "B02"
+pointer = "/$defs/PushReportRoot/properties/cascade_tags_written"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport"]
+rule = "B02"
+pointer = "/$defs/PushReportRoot/properties/layers"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["SbomListingReport"]
+rule = "B02"
+pointer = "/$defs/RefusedEntry/properties/reason"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["SbomListingReport"]
+rule = "B02"
+pointer = "/$defs/RefusedEntry/properties/reason_kind"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["RegenerateReport"]
+rule = "doc"
+pointer = "/$defs/RegenerateEntry"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["RegenerateReport"]
+rule = "B02"
+pointer = "/$defs/RegenerateEntry/properties/roots"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["Removed"]
+rule = "doc"
+pointer = "/$defs/RemovedEntry"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["Removed"]
+rule = "B02"
+pointer = "/$defs/RemovedEntry/properties/package"
+reason = "package held the package as requested; identifier is the package as named and never carries a digest, with pinned_identifier and digest beside it on a row that pinned an artifact"
+
+[[break]]
+document = "reports"
+subjects = ["Removed"]
+rule = "doc"
+pointer = "/$defs/RemovedStatus"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["Removed"]
+rule = "B05"
+pointer = "/$defs/RemovedStatus/x-ocx-enum/2"
+reason = "the enum word is renamed to its final word in the interface freeze; the condition it names is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeRepair"]
+rule = "B02"
+pointer = "/$defs/RepairOutcome/properties/outcome"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "B02"
+pointer = "/$defs/Resolution/properties/pinned"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["SbomListingReport"]
+rule = "B02"
+pointer = "/$defs/SbomListingReportRoot/properties/summary"
+reason = "the summary object is flattened: its status and verification move to the root under the same names, and its counts become the candidate_counts object (total_count, verified_count, unverified_count, refused_count)"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "B02"
+pointer = "/$defs/ScopeReport/oneOf/1/properties/root"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "B02"
+pointer = "/$defs/SelectionReport/oneOf/1/properties/with_names"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "doc"
+pointer = "/$defs/SelfSetupDataRoot"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "doc"
+pointer = "/$defs/SelfSetupDataRoot/properties/dirty_profiles"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "semantic"
+pointer = "/$defs/SelfSetupDataRoot/properties/extra_ca_certs"
+reason = "certificate_count replaces the omitted certificates key and is 0 on not_configured"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "B02"
+pointer = "/$defs/SelfSetupDataRoot/properties/shims"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "doc"
+pointer = "/$defs/SelfSetupDataRoot/properties/status"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "doc"
+pointer = "/$defs/SelfSetupStatus"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "B05"
+pointer = "/$defs/SelfSetupStatus/x-ocx-enum/0"
+reason = "the enum word is renamed to its final word in the interface freeze; the condition it names is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "B05"
+pointer = "/$defs/SelfSetupStatus/x-ocx-enum/1"
+reason = "the enum word is renamed to its final word in the interface freeze; the condition it names is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "B05"
+pointer = "/$defs/SelfSetupStatus/x-ocx-enum/2"
+reason = "the enum word is renamed to its final word in the interface freeze; the condition it names is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SelfUpdateData", "UpdateCheckData"]
+rule = "B05"
+pointer = "/$defs/SelfUpdateStatus/x-ocx-enum/0"
+reason = "the enum word is renamed to its final word in the interface freeze; the condition it names is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "B02"
+pointer = "/$defs/SessionPathEntry/properties/outcome"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport"]
+rule = "B04"
+pointer = "/$defs/ShellStateReportRoot/properties/fingerprint_current"
+reason = "the type is changed to its final form in the interface freeze; the value carries the same fact"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport"]
+rule = "doc"
+pointer = "/$defs/ShellStateReportRoot/properties/toolchain_bin"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport"]
+rule = "B02"
+pointer = "/$defs/ShellStateReportRoot/properties/toolchain_home"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["VerificationReport"]
+rule = "B02"
+pointer = "/$defs/SignatureEntry/properties/rekor_log_index"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport", "SignatureReport", "SweepReport<SignatureReport>"]
+rule = "B02"
+pointer = "/$defs/SignatureLegReport/properties/error"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport", "SignatureReport", "SweepReport<SignatureReport>"]
+rule = "B02"
+pointer = "/$defs/SignatureLegReport/properties/format"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["SweepReport<SignatureReport>"]
+rule = "semantic"
+pointer = "/$defs/SignatureReportSweptTag/properties/kind"
+reason = "kind is now a category of the swept tag; the finer slug moves to detail"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport"]
+rule = "semantic"
+pointer = "/$defs/SignedPlatformReport/properties/kind"
+reason = "kind is now a category of the failure; the finer slug moves to detail"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "B02"
+pointer = "/$defs/SlotRow/properties/source"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "B05"
+pointer = "/$defs/SlotStatus/x-ocx-enum/0"
+reason = "the enum word is renamed to its final word in the interface freeze; the condition it names is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport", "SweepReport<AttestationReport>", "SweepReport<SignatureReport>"]
+rule = "B05"
+pointer = "/$defs/SweptStatus/x-ocx-enum/0"
+reason = "the enum word is renamed to its final word in the interface freeze; the condition it names is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["Tags"]
+rule = "B02"
+pointer = "/$defs/TagsEntry/properties/package"
+reason = "package held the package as given; identifier is the package as named and never carries a digest, with pinned_identifier and digest beside it on a row that pinned an artifact"
+
+[[break]]
+document = "reports"
+subjects = ["Tags"]
+rule = "semantic"
+pointer = "/$defs/TagsRoot/properties/items"
+reason = "each entry is keyed identifier and names the package as a resolved identifier"
+
+[[break]]
+document = "reports"
+subjects = ["VerboseShellState"]
+rule = "B04"
+pointer = "/$defs/VerboseShellStateRoot/properties/fingerprint_current"
+reason = "the type is changed to its final form in the interface freeze; the value carries the same fact"
+
+[[break]]
+document = "reports"
+subjects = ["VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/VerboseShellStateRoot/properties/toolchain_bin"
+reason = "reworded to the final key and word names of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["VerboseShellState"]
+rule = "B02"
+pointer = "/$defs/VerboseShellStateRoot/properties/toolchain_home"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "reports"
+subjects = ["WarmedPaths"]
+rule = "B02"
+pointer = "/$defs/WarmedPathsRoot/properties/paths"
+reason = "the key is renamed or dropped in the interface freeze; the same fact is reported under its final key"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/15"
+reason = "OCX_ALLOW_YANKED is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/19"
+reason = "OCX_NO_MODIFY_PATH is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/21"
+reason = "OCX_NO_CONFIG_REFRESH is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/24"
+reason = "OCX_LAZY_MODE is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/25"
+reason = "OCX_LAZY_REPORT is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/26"
+reason = "OCX_TOOLCHAIN_ACTIVATE is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/27"
+reason = "OCX_TOOLCHAIN_PINNED is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/32"
+reason = "OCX_NO_COMPLETION is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/33"
+reason = "OCX_NO_HOOK is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/36"
+reason = "OCX_QUIET is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/37"
+reason = "OCX_JOBS is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/38"
+reason = "OCX_NO_UPDATE_CHECK is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/39"
+reason = "OCX_UPDATE_CHECK_INTERVAL is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/4"
+reason = "OCX_REMOTE is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/40"
+reason = "OCX_SELF_UPDATE is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/41"
+reason = "OCX_TOOLCHAIN_UPDATE is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/42"
+reason = "OCX_NO_CODESIGN is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/6"
+reason = "OCX_NO_CONFIG is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["*"]
+rule = "G14"
+pointer = "/env/8"
+reason = "OCX_NO_PROJECT is now strict: an unparsable value exits 78 (invalid_env) instead of being read as the default"
+
+[[break]]
+document = "cli"
+subjects = ["launcher exec"]
+rule = "G07"
+pointer = "/root/commands/13/commands/0/args/0"
+reason = "the command to run is now a trailing positional after --, so an option of the wrapped program can no longer be taken for an ocx option; every previous invocation that put the command last still parses"
+
+[[break]]
+document = "cli"
+subjects = ["launcher exec", "package announce"]
+rule = "G04"
+pointer = "/root/commands/14/commands/0/args/0"
+reason = "the package root positional is required and named package_root; the launcher record always supplies it"
+
+[[break]]
+document = "cli"
+subjects = ["package exec"]
+rule = "G07"
+pointer = "/root/commands/14/commands/23/args/13"
+reason = "the command to run is now a trailing positional after --, so an option of the wrapped program can no longer be taken for an ocx option; every previous invocation that put the command last still parses"
+
+[[break]]
+document = "cli"
+subjects = ["lock"]
+rule = "semantic"
+pointer = "/root/commands/8/args/0"
+reason = "--check exits 88 (pending work) when the lock or the declared set is stale, where it exited 65"
+
+[[break]]
+document = "cli"
+subjects = ["update"]
+rule = "semantic"
+pointer = "/root/commands/11/args/0"
+reason = "--check exits 88 (pending work) when the lock or the declared set is stale, where it exited 65"
+
+[[break]]
+document = "cli"
+subjects = ["upgrade"]
+rule = "semantic"
+pointer = "/root/commands/12/args/0"
+reason = "--check exits 88 (pending work) when the lock or the declared set is stale, where it exited 65"
+
+[[break]]
+document = "cli"
+subjects = ["self update"]
+rule = "semantic"
+pointer = "/root/commands/21/commands/2/args/0"
+reason = "--check exits 88 when an update is available and an offline run exits 81 (policy blocked), where both exited 75"
+
+[[break]]
+document = "cli"
+subjects = ["index list"]
+rule = "semantic"
+pointer = "/root/commands/5/commands/1/args/2"
+reason = "a package argument that names no listed package exits 79 (not found), where an empty list exited 0"
+
+[[break]]
+document = "reports"
+subjects = ["AttestationReport", "SweepReport<AttestationReport>"]
+rule = "semantic"
+pointer = "/$defs/AttestationReport/properties/identifier"
+reason = "identifier is now the package as the caller named it and never carries a digest, where a request naming one echoed it; the attested subject is pinned_identifier, with its digest beside it"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport"]
+rule = "doc"
+pointer = "/$defs/PushReportRoot/properties/identifier"
+reason = "the identifier is the package as named, with the tag actually written, and never carries a digest; the pushed index is the new pinned_identifier and digest beside it"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport"]
+rule = "B02"
+pointer = "/$defs/PushReportRoot/properties/manifest_digest"
+reason = "renamed digest: the pushed image index digest, now beside identifier and pinned_identifier like every report that names a package"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport"]
+rule = "doc"
+pointer = "/$defs/PushReportRoot/properties/platform_digests"
+reason = "reworded to point at digest, the renamed manifest_digest; platform_digests itself is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport", "SignatureReport", "SweepReport<SignatureReport>"]
+rule = "semantic"
+pointer = "/$defs/SignatureReport/properties/identifier"
+reason = "identifier is now the package as the caller named it and never carries a digest, where a request naming one echoed it; the signed subject is pinned_identifier, with its digest beside it"
+
+[[break]]
+document = "reports"
+subjects = ["UpgradeReport"]
+rule = "doc"
+pointer = "/$defs/UpgradeReportRoot"
+reason = "corrected the exit code `upgrade --check` reports when work is pending from 65 to 88; the report itself is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["VerboseUpgradeReport"]
+rule = "doc"
+pointer = "/$defs/VerboseUpgradeReportRoot"
+reason = "corrected the exit code `upgrade --check` reports when work is pending from 65 to 88; the report itself is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["Installs"]
+rule = "semantic"
+pointer = "/$defs/InstallEntry/properties/identifier"
+reason = "identifier is now the package as the caller named it and never carries a digest; the pinned reference it used to hold is pinned_identifier, with its digest beside it"
+
+[[break]]
+document = "reports"
+subjects = ["WarmedPaths"]
+rule = "semantic"
+pointer = "/$defs/WarmedPathsRoot/properties/paths"
+reason = "a row identifier is the package as named and never carries a digest; the digest-pinned pulled reference that keyed the map is pinned_identifier, with its digest beside it"
+
+[[break]]
+document = "reports"
+subjects = ["LocatedPaths"]
+rule = "semantic"
+pointer = "/$defs/LocatedPathsRoot/properties/paths"
+reason = "a row identifier never carries a digest; a digest the argument spelled, which the map key kept, moves to pinned_identifier and digest"
+
+[[break]]
+document = "reports"
+subjects = ["Paths"]
+rule = "semantic"
+pointer = "/$defs/PathsRoot/properties/paths"
+reason = "a row identifier never carries a digest; a digest the argument spelled, which the map key kept, moves to pinned_identifier and digest"
+
+[[break]]
+document = "reports"
+subjects = ["Clean"]
+rule = "semantic"
+pointer = "/$defs/CleanEntry/properties/status"
+reason = "a registered project's hold on a resource is reported as skipped_held on a dry run instead of would_delete: the clean keeps that resource, so a script counting would_delete rows no longer counts it"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "semantic"
+pointer = "/$defs/HookStatus/properties/enabled"
+reason = "enabled is on, off or auto instead of a boolean: auto is reported as itself on the rung where the shell decides, where the key was absent"
+
+[[break]]
+document = "reports"
+subjects = ["StatusReport"]
+rule = "semantic"
+pointer = "/$defs/LockStatus/properties/current"
+reason = "current is current, stale or no_lock instead of an optional boolean: true reads current, false reads stale, and a lock with nothing readable to compare, where the key was absent, reads no_lock"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport"]
+rule = "semantic"
+pointer = "/$defs/ShellStateReportRoot/properties/fingerprint_current"
+reason = "fingerprint_current is current, stale or not_compared instead of a boolean: not_compared is reported where the key was absent for want of a recorded fingerprint"
+
+[[break]]
+document = "reports"
+subjects = ["VerboseShellState"]
+rule = "semantic"
+pointer = "/$defs/VerboseShellStateRoot/properties/fingerprint_current"
+reason = "fingerprint_current is current, stale or not_compared instead of a boolean: not_compared is reported where the key was absent for want of a recorded fingerprint"
+
+[[break]]
+document = "reports"
+subjects = ["SelfUpdateData"]
+rule = "B02"
+pointer = "/$defs/SelfUpdateDataRoot/properties/skipped_reason"
+reason = "a self update that could not run now fails with an error document whose exit code names the cause, so no report carries a skipped_reason"
+
+[[break]]
+document = "reports"
+subjects = ["SelfUpdateData", "UpdateCheckData"]
+rule = "B05"
+pointer = "/$defs/SelfUpdateStatus/x-ocx-enum/1"
+reason = "the skipped status is gone: a self update or check that could not run fails with an error document instead of reporting a status"
+
+[[break]]
+document = "reports"
+subjects = ["UpdateCheckData"]
+rule = "B02"
+pointer = "/$defs/UpdateCheckDataRoot/properties/skipped_reason"
+reason = "a self update check that could not run now fails with an error document whose exit code names the cause, so no report carries a skipped_reason"
+
+[[break]]
+document = "reports"
+subjects = ["ConfigUpdateData"]
+rule = "B05"
+pointer = "/$defs/ConfigUpdateStatus/x-ocx-enum/4"
+reason = "the check_unavailable status is gone: a config update check that cannot be made fails with an error document carrying the code the plain update fails with, instead of reporting a status"
+
+[[break]]
+document = "reports"
+subjects = ["UpdateReport", "UpgradeReport", "VerboseUpgradeReport"]
+rule = "doc"
+pointer = "/$defs/UpdateReport"
+reason = "the description named exit 65 for ocx update --check; it exits 88, so the text now says so and no behaviour changes"
+
+[[break]]
+document = "reports"
+subjects = ["VerboseUpdateReport"]
+rule = "doc"
+pointer = "/$defs/VerboseUpdateReportRoot"
+reason = "the description named exit 65 for ocx update --check; it exits 88, so the text now says so and no behaviour changes"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "R03"
+pointer = "/$defs/ErrorDetail/x-ocx-enum/438"
+reason = "symlink_requires_tag now exits 64 instead of 65: a digest handed to a command that works on tag links is a usage mistake, not malformed data"
+
+[[break]]
+document = "reports"
+subjects = ["AttestationReport", "SweepReport<AttestationReport>"]
+rule = "B02"
+pointer = "/$defs/AttestationReport/properties/subject_digest"
+reason = "subject_digest is renamed to digest, the one key for the subject manifest"
+
+[[break]]
+document = "reports"
+subjects = ["SbomListingReport"]
+rule = "B02"
+pointer = "/$defs/SbomEntry/properties/subject_digest"
+reason = "subject_digest is renamed to digest, the one key for the subject manifest"
+
+[[break]]
+document = "reports"
+subjects = ["PushReport", "SignatureReport", "SweepReport<SignatureReport>"]
+rule = "B02"
+pointer = "/$defs/SignatureReport/properties/subject_digest"
+reason = "subject_digest is renamed to digest, the one key for the subject manifest"
+
+[[break]]
+document = "reports"
+subjects = ["VerificationReport"]
+rule = "B02"
+pointer = "/$defs/VerificationReportRoot/properties/subject_digest"
+reason = "subject_digest is renamed to digest, the one key for the subject manifest"
+
+[[break]]
+document = "reports"
+subjects = ["SbomListingReport"]
+rule = "doc"
+pointer = "/$defs/SbomEntry"
+reason = "the description says a row is an attestation whether verified or not, and that digest and pinned_identifier are proven by the signed statement only when verified is true"

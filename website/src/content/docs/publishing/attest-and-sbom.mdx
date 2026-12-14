@@ -123,6 +123,8 @@ Attach and read mirror each other on purpose. **Attach** signs when a signing id
 
 A verified entry carries `verified: true` plus the certificate identity, issuer and signed-at timestamp that vouch for it. An unverified entry carries `verified: false` and **omits** those three fields. OCX never emits them empty, because an empty identity would read as a verification that failed to render, not as "there was nothing to verify."
 
+On an unverified row the referrer claims `digest` and `pinned_identifier` and OCX does not prove them. The `verified` field tells the two cases apart.
+
 The listing's own `summary.verification` field (`verified` or `unverified`) names which mode produced the whole run. A script never has to infer it from the rows. Under Demand mode an unverified row cannot occur, and under Permissive mode nothing else can.
 
 `--output <PATH|->` extracts one predicate's bytes, byte-exact as the publisher wrote them, from the referrer the mode's own trust class resolved to:

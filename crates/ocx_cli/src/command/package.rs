@@ -43,7 +43,7 @@ pub enum Package {
         predicate, several predicate types on one manifest, or an attestation for something this \
         invocation did not publish. The `--tags` sweep behaves exactly as for `sign`, with \
         one attestation per distinct index, and the token sources are identical to `sign`.\n\n\
-        `--format json` reports `identifier`, `subject_digest`, `predicate_type` and `signed`, \
+        `--format json` reports `identifier`, `digest`, `predicate_type` and `signed`, \
         plus the `referrer_digest`, `bundle_digest` or `sidecar_digest` that was written.")]
     Attest(super::package_attest::PackageAttest),
     /// Audit and repair the rolling tags a published package cascades into.
@@ -384,7 +384,7 @@ pub enum Package {
         GitLab CI, CircleCI) and interactive browser OAuth, which `--no-tty` suppresses. There is \
         deliberately no flag taking the token itself: it would land in shell history and process \
         listings.\n\n\
-        `--format json` reports `identifier`, `subject_digest`, `signer` and \
+        `--format json` reports `identifier`, `digest`, `signer` and \
         `transparency_log_index`, with one `legs` row per signature format written.")]
     Sign(super::package_sign::PackageSign),
     /// Materialize a package locally (no registry round-trip) and run a command in its env.
@@ -472,7 +472,7 @@ pub enum Package {
         `$OCX_HOME/sigstore/trusted-root.json`, exits 74 (`trust_root_unreadable`). An absent \
         `$OCX_HOME/sigstore/trusted-root.json` is not an error: resolution continues down the \
         ladder.\n\n\
-        `--format json` reports `subject_digest`, the signer identity and `signatures`, one row \
+        `--format json` reports `digest`, the signer identity and `signatures`, one row \
         per signature found with its `discovery_method`, `signed_at` and `rekor_log_index`.")]
     Verify(super::package_verify::PackageVerify),
     /// Runs installed packages.
