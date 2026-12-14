@@ -997,7 +997,7 @@ def test_package_env_json_integrations_array_two_namespaces(
     rows = env_result["integrations"]
     assert len(rows) == 2, rows
 
-    namespaces = [row["namespace"] for row in rows]
+    namespaces = [row["integration_key"] for row in rows]
     assert namespaces == sorted(namespaces), (
         f"rows must be in lexicographic namespace order; got {namespaces}"
     )
@@ -1005,10 +1005,10 @@ def test_package_env_json_integrations_array_two_namespaces(
     digest = fetch_platform_manifest_digest(ocx.registry, pkg.repo, pkg.tag)
     expected_package = f"{pkg.fq}@{digest}"
     for row in rows:
-        assert set(row) == {"namespace", "package", "payload"}, row
+        assert set(row) == {"integration_key", "package", "payload"}, row
         assert row["package"] == expected_package, row
 
-    vscode = next(row for row in rows if row["namespace"] == "com.microsoft.vscode")
+    vscode = next(row for row in rows if row["integration_key"] == "com.microsoft.vscode")
     assert vscode["payload"] == {"extensions": ["rust-lang.rust-analyzer"]}
 
 
@@ -1056,7 +1056,7 @@ def test_package_env_shell_and_ci_exclude_integrations(
     # assertions below pass just as well against a fixture that declares
     # nothing at all.
     json_result = ocx.json("package", "env", pkg.short)
-    json_namespaces = [row["namespace"] for row in json_result["integrations"]]
+    json_namespaces = [row["integration_key"] for row in json_result["integrations"]]
     assert "com.example.probe" in json_namespaces, (
         f"sanity: the fixture must actually declare the namespace; got {json_namespaces}"
     )
@@ -1110,7 +1110,7 @@ def test_package_env_self_excludes_integrations(
     ocx.plain("package", "install", root.short)
 
     consumer_result = ocx.json("package", "env", root.short)
-    consumer_namespaces = [row["namespace"] for row in consumer_result["integrations"]]
+    consumer_namespaces = [row["integration_key"] for row in consumer_result["integrations"]]
     assert consumer_namespaces == ["com.example.zz-dep", "com.example.aa-root"], (
         f"sanity: both root and dep must contribute on the consumer surface, "
         f"dep before root (C-012) even though the dep's namespace sorts "
@@ -1144,7 +1144,7 @@ def test_integrations_private_edge_dependency_contributes_nothing(
     ocx.plain("package", "install", root.short)
 
     consumer_result = ocx.json("package", "env", root.short)
-    consumer_namespaces = {row["namespace"] for row in consumer_result["integrations"]}
+    consumer_namespaces = {row["integration_key"] for row in consumer_result["integrations"]}
     assert consumer_namespaces == {"com.example.root"}, (
         f"the root's OWN integration must still reach the consumer surface "
         f"(positive control); the private dep's must not; got {consumer_namespaces}"
@@ -1182,7 +1182,7 @@ def test_integrations_two_packages_same_namespace_two_rows(
     assert result.returncode == 0, result.stderr
     rows = json.loads(result.stdout)["integrations"]
 
-    vscode_rows = [row for row in rows if row["namespace"] == "com.microsoft.vscode"]
+    vscode_rows = [row for row in rows if row["integration_key"] == "com.microsoft.vscode"]
     assert len(vscode_rows) == 2, vscode_rows
     assert {row["package"] for row in vscode_rows} == {
         f"{tool_a.fq}@{digest_a}", f"{tool_b.fq}@{digest_b}",
@@ -1245,7 +1245,7 @@ def test_integrations_diamond_dependency_emitted_once(
 
     env_result = ocx.json("package", "env", app.short)
     leaf_rows = [
-        row for row in env_result["integrations"] if row["namespace"] == "com.example.leaf"
+        row for row in env_result["integrations"] if row["integration_key"] == "com.example.leaf"
     ]
     assert len(leaf_rows) == 1, leaf_rows
 
@@ -1290,12 +1290,12 @@ def test_integrations_interpolation_end_to_end(
     ocx.plain("package", "install", pkg.short)
 
     env_result = ocx.json("package", "env", pkg.short)
-    row = next(r for r in env_result["integrations"] if r["namespace"] == "com.example.clang")
+    row = next(r for r in env_result["integrations"] if r["integration_key"] == "com.example.clang")
     value = row["payload"]
 
-    which = ocx.json("package", "which", pkg.short)["paths"]
-    root = which[pkg.short]["path"]
-    assert which[pkg.short]["kind"] == "package", (
+    which = ocx.json("package", "which", pkg.short)["items"]
+    root = which[0]["path"]
+    assert which[0]["kind"] == "package", (
         f"an installed package must locate as a materialized root, not a shim; got {which!r}"
     )
     expected_content = str(Path(root) / "content")
@@ -1304,9 +1304,9 @@ def test_integrations_interpolation_end_to_end(
     assert value["C_Cpp.default.includePath"] == [f"{UNRECOGNISED_TOKEN}/**"], value
     assert value["sdk"] == "${installPath}", value
 
-    dep_which = ocx.json("package", "which", dep.short)["paths"]
-    dep_root = dep_which[dep.short]["path"]
-    assert dep_which[dep.short]["kind"] == "package", (
+    dep_which = ocx.json("package", "which", dep.short)["items"]
+    dep_root = dep_which[0]["path"]
+    assert dep_which[0]["kind"] == "package", (
         f"the dependency must locate as a materialized root, not a shim; got {dep_which!r}"
     )
     expected_dep_content = str(Path(dep_root) / "content")

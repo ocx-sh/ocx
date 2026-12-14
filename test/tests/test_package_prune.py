@@ -100,7 +100,7 @@ def _rows(report: dict) -> dict[str, dict]:
 
 
 def _actions(report: dict) -> list[tuple[str, str, str | None]]:
-    return [(row["tag"], row["action"], row.get("reason")) for row in report["tags"]]
+    return [(row["tag"], row["status"], row.get("reason")) for row in report["tags"]]
 
 
 def _tags_file(path: Path) -> list[str]:
@@ -195,11 +195,11 @@ def test_prune_deletes_a_tag_the_index_marks_ephemeral(
     report = _report(result)
     assert _actions(report) == [(BUILD_1, "deleted", None)]
     assert report["selection"] == {"type": "tags", "tags": [BUILD_1]}
-    assert report["force"] is False and report["dry_run"] is False
+    assert report["force"] is False and "dry_run" not in report
     assert "digest" in report["tags"][0], "a deleted row keeps the digest the index recorded"
     assert report["index"] == {
         "url": index_server.base_url,
-        "root_sha256": "sha256:" + hashlib.sha256(served_root.read_bytes()).hexdigest(),
+        "root_digest": "sha256:" + hashlib.sha256(served_root.read_bytes()).hexdigest(),
     }, "the report names the index and the hash of the root bytes as served"
     assert f"{ocx.registry}/{unique_repo}" in report["repository"], "the registry repository comes from the root"
 
@@ -220,8 +220,8 @@ def test_a_dry_run_of_a_structural_selection_reports_and_deletes_nothing(
     assert _tags(ocx.registry, unique_repo) == before, "a dry run leaves the registry untouched"
     assert not tags_file.exists(), "a dry run writes no tags file"
     report = _report(dry)
-    assert report["dry_run"] is True
-    assert report["selection"] == {"type": "prerelease", "prerelease": ROLLING, "keep_builds": 1}
+    assert "dry_run" not in report
+    assert report["selection"] == {"type": "prerelease", "prerelease": ROLLING, "keep_build_count": 1}
     assert _actions(report) == [
         (BUILD_1, "would_delete", None),
         (BUILD_2, "would_delete", None),
@@ -279,8 +279,8 @@ def test_a_durable_tag_is_refused_with_and_without_a_dry_run(
         assert _tags(ocx.registry, unique_repo) == before, f"{flags}: a refusal deletes nothing, not even the ephemeral tag"
         assert "--force" in result.stderr, f"{flags}: the hint names the way past the refusal"
         rows = _rows(_report(result))
-        assert rows[BUILD_2]["action"] == "refused" and rows[BUILD_2]["reason"] == "durable", flags
-        assert rows[BUILD_1]["action"] == "not_attempted", f"{flags}: the tag behind the refusal is never reached"
+        assert rows[BUILD_2]["status"] == "refused" and rows[BUILD_2]["reason"] == "durable", flags
+        assert rows[BUILD_1]["status"] == "not_attempted", f"{flags}: the tag behind the refusal is never reached"
 
 
 def test_a_tag_the_index_does_not_list_is_refused_as_not_in_the_index(
@@ -298,7 +298,7 @@ def test_a_tag_the_index_does_not_list_is_refused_as_not_in_the_index(
         "the hint names the announce that marks the tag ephemeral"
     )
     row = _rows(_report(result))[BUILD_2]
-    assert row["action"] == "refused" and row["reason"] == "not_in_index"
+    assert row["status"] == "refused" and row["reason"] == "not_in_index"
     assert row["digest"] == fetch_manifest_digest(ocx.registry, unique_repo, BUILD_2), (
         "with no root row the digest is the one the registry served"
     )
@@ -335,7 +335,7 @@ def test_force_deletes_a_durable_tag_and_leaves_a_tag_absent_everywhere_absent(
 
     assert result.returncode == 0, result.stderr
     assert _tags(ocx.registry, unique_repo) == []
-    assert _actions(_report(result)) == [(BUILD_1, "deleted", None), (BUILD_2, "absent", None)], (
+    assert _actions(_report(result)) == [(BUILD_1, "deleted", None), (BUILD_2, "unchanged", None)], (
         "force skips the refusal but the probe still finds BUILD_2 nowhere"
     )
 
@@ -355,7 +355,7 @@ def test_rerunning_a_finished_prune_reports_absent_and_repeats_the_tags_file(
     second = _prune(ocx, "--tags-file", str(second_file), package, BUILD_1, BUILD_2)
 
     assert second.returncode == 0, second.stderr
-    assert _actions(_report(second)) == [(BUILD_1, "absent", None), (BUILD_2, "absent", None)]
+    assert _actions(_report(second)) == [(BUILD_1, "unchanged", None), (BUILD_2, "unchanged", None)]
     assert sorted(_tags_file(second_file)) == [BUILD_1, BUILD_2], (
         "a tag gone from the registry but still in the root is still owed to the announce"
     )

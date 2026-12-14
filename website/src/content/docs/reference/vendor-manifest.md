@@ -45,7 +45,7 @@ The manifest reports them so a consumer can see what `ocx exec` would add. A `pa
 
 | Field | Type | Description |
 |---|---|---|
-| `link_mode` | object | The link modes applied: `symlink` and `hardlink`, each `keep`, `copy` or `skip`. |
+| `link_modes` | object | The link modes applied: `symlink` and `hardlink`, each `keep`, `copy` or `skip`. |
 | `packages` | object[] | One row per package of the closure. |
 | `launchers` | object[] | One row per name on the interface surface. |
 
@@ -53,12 +53,14 @@ The manifest reports them so a consumer can see what `ocx exec` would add. A `pa
 
 | Field | Type | Description |
 |---|---|---|
-| `identifier` | string | Pinned identifier `registry/repository[:tag]@sha256:<hex>`. |
+| `identifier` | string | The package as resolved, `registry/repository[:tag]`. |
+| `pinned_identifier` | string | The identifier pinned by digest, `registry/repository[:tag]@sha256:<hex>`. |
+| `digest` | string | The platform manifest digest, `sha256:<hex>`. |
 | `package_dir` | string | `p/<HEX16>`, the first 16 hex characters of the package's platform manifest digest. |
 | `content_dir` | string | `<package_dir>/c`. |
 | `entrypoints_dir` | string, optional | `<package_dir>/e`, the package's entry-point launchers. Omitted when the package has none. |
-| `symlinks` | `{path, target}`[], sorted by `path` | Every symlink of the content. `target` is the link text. |
-| `hardlinks` | `{paths}`[], sorted | One row per file with two or more names. `paths` lists every name, sorted. |
+| `symlinks` | `{path, link_target}`[], sorted by `path` | Every symlink of the content. `link_target` is the link text. |
+| `hardlinks` | `{files}`[], sorted | One row per file with two or more names. `files` lists every name, sorted. |
 
 Both lists are written in every link mode, including `skip`, so a consumer can recreate the links it asked not to receive.
 
@@ -110,14 +112,16 @@ The `vendor` object and the top-level fields of `ocx vendor -o out -p linux/amd6
   "packages": [ "…the inspect report's rows for jq…" ],
   "env": [],
   "vendor": {
-    "link_mode": {"symlink": "keep", "hardlink": "keep"},
+    "link_modes": {"symlink": "keep", "hardlink": "keep"},
     "packages": [
       {
-        "identifier": "ocx.sh/jqlang/jq:1.8.1@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988",
+        "identifier": "ocx.sh/jqlang/jq:1.8.1",
+        "pinned_identifier": "ocx.sh/jqlang/jq:1.8.1@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988",
+        "digest": "sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988",
         "package_dir": "p/1f2e3d4c5b6a7988",
         "content_dir": "p/1f2e3d4c5b6a7988/c",
-        "symlinks": [{"path": "p/1f2e3d4c5b6a7988/c/bin/jq-1.8", "target": "jq"}],
-        "hardlinks": [{"paths": ["p/1f2e3d4c5b6a7988/c/share/man/man1/jq.1", "p/1f2e3d4c5b6a7988/c/share/man/man1/jq-1.8.1"]}]
+        "symlinks": [{"path": "p/1f2e3d4c5b6a7988/c/bin/jq-1.8", "link_target": "jq"}],
+        "hardlinks": [{"files": ["p/1f2e3d4c5b6a7988/c/share/man/man1/jq.1", "p/1f2e3d4c5b6a7988/c/share/man/man1/jq-1.8.1"]}]
       }
     ],
     "launchers": [

@@ -4,44 +4,46 @@
 use std::path::PathBuf;
 
 use ocx_console::Cell;
+use ocx_oci::PinnedIdentity;
 use serde::Serialize;
 
 use crate::api::Printable;
 use crate::api::data::path_kind::PathKind;
 
 /// A resolved package and its package root, the parent of `content/` and `launchers/`.
+#[derive(Serialize, schemars::JsonSchema)]
 pub struct PathEntry {
-    pub package: String,
+    /// The package as requested, and the artifact it resolved to.
+    #[serde(flatten)]
+    pub identity: PinnedIdentity,
+    /// The package root.
     pub path: PathBuf,
+    /// The caller's spelling, for the plain `Package` column only.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub package: String,
 }
 
 /// Resolved package roots for `ocx package pull`.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct Paths {
-    /// Each package root, keyed by the identifier as given, in request order.
-    #[serde(rename = "paths", serialize_with = "paths_by_package")]
-    #[schemars(with = "std::collections::BTreeMap<String, PathBuf>")]
-    pub entries: Vec<PathEntry>,
+    /// One row per requested package, in request order.
+    pub items: Vec<PathEntry>,
 }
 
 impl Paths {
-    pub fn new(entries: Vec<PathEntry>) -> Self {
-        Self { entries }
+    pub fn new(items: Vec<PathEntry>) -> Self {
+        Self { items }
     }
 }
 
-/// Request order is the contract, so the entries serialize as a map without passing through a sorted one.
-fn paths_by_package<S: serde::Serializer>(entries: &[PathEntry], serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.collect_map(entries.iter().map(|entry| (&entry.package, &entry.path)))
-}
-
 impl Printable for Paths {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "Paths";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
         let mut rows: [Vec<String>; 2] = [Vec::new(), Vec::new()];
-        for entry in &self.entries {
+        for entry in &self.items {
             rows[0].push(entry.package.clone());
             rows[1].push(entry.path.display().to_string());
         }
@@ -61,43 +63,40 @@ impl Printable for Paths {
 /// shim tree. `kind` tells the two apart.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct LocatedPath {
-    /// The requested identifier: serialized only as the map key, kept for the plain `Package` column.
-    #[serde(skip)]
-    pub package: String,
+    /// The package as requested, and the artifact its directory holds.
+    #[serde(flatten)]
+    pub identity: PinnedIdentity,
     /// The located directory.
     pub path: PathBuf,
     /// Whether `path` is a package root or a shim tree.
     pub kind: PathKind,
+    /// The caller's spelling, for the plain `Package` column only.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub package: String,
 }
 
 /// Located packages for `ocx package which`.
 // Not a widened `Paths`: every `pull` row is a materialized root, so `kind` there would be constant.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct LocatedPaths {
-    /// Each located package, keyed by the identifier as given, in request order.
-    #[serde(rename = "paths", serialize_with = "located_by_package")]
-    #[schemars(with = "std::collections::BTreeMap<String, LocatedPath>")]
-    pub entries: Vec<LocatedPath>,
+    /// One row per requested package, in request order.
+    pub items: Vec<LocatedPath>,
 }
 
 impl LocatedPaths {
-    pub fn new(entries: Vec<LocatedPath>) -> Self {
-        Self { entries }
+    pub fn new(items: Vec<LocatedPath>) -> Self {
+        Self { items }
     }
 }
 
-/// Request order is the contract, so the entries serialize as a map without passing through a sorted one.
-fn located_by_package<S: serde::Serializer>(entries: &[LocatedPath], serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.collect_map(entries.iter().map(|entry| (&entry.package, entry)))
-}
-
 impl Printable for LocatedPaths {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "LocatedPaths";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
         let mut rows: [Vec<String>; 3] = [Vec::new(), Vec::new(), Vec::new()];
-        for entry in &self.entries {
+        for entry in &self.items {
             rows[0].push(entry.package.clone());
             rows[1].push(entry.kind.to_string());
             rows[2].push(entry.path.display().to_string());
@@ -113,35 +112,39 @@ impl Printable for LocatedPaths {
 mod tests {
     use super::*;
 
+    fn id(name: &str) -> ocx_oci::PackageRef {
+        ocx_oci::PackageRef::parse_with_default_registry(name, "ocx.sh").expect("identifier")
+    }
+
     fn located(package: &str, path: &str, kind: PathKind) -> LocatedPath {
         LocatedPath {
-            package: package.to_owned(),
+            identity: PinnedIdentity::new(id(package), ocx_oci::Digest::Sha256("a".repeat(64))),
             path: PathBuf::from(path),
             kind,
+            package: package.to_owned(),
         }
     }
 
-    /// A map keyed by the requested identifier, under the named `paths`
-    /// property, with each value an object.
+    /// An `items` array under the named property, each row carrying its identifier.
     #[test]
-    fn the_report_is_a_map_keyed_by_the_requested_identifier() {
+    fn the_report_is_an_items_array_of_rows() {
         let report = LocatedPaths::new(vec![located("cmake:3.28", "/store/packages/cmake", PathKind::Package)]);
 
         let json = serde_json::to_value(&report).expect("serializes");
         assert_eq!(
             json.as_object()
                 .map(|root| root.keys().map(String::as_str).collect::<Vec<_>>()),
-            Some(vec!["paths"]),
-            "the map sits under one named property: {json}"
+            Some(vec!["items"]),
+            "the rows sit under one named property: {json}"
         );
-        let paths = &json["paths"];
-        assert_eq!(paths["cmake:3.28"]["path"], "/store/packages/cmake");
-        assert_eq!(paths["cmake:3.28"]["kind"], "package");
-        // The identifier is the key, so it must not also be a field — it would
-        // be byte-identical to the key and a second place to go stale.
-        assert!(
-            paths["cmake:3.28"].get("package").is_none(),
-            "the identifier is the key, not a field: {json}"
+        assert_eq!(json["items"][0]["identifier"], "ocx.sh/cmake:3.28");
+        assert_eq!(json["items"][0]["path"], "/store/packages/cmake");
+        assert_eq!(json["items"][0]["kind"], "package");
+        assert!(json.get("paths").is_none(), "no identifier-keyed map: {json}");
+        assert_eq!(
+            json["items"][0]["pinned_identifier"],
+            format!("ocx.sh/cmake:3.28@sha256:{}", "a".repeat(64)),
+            "{json}"
         );
     }
 
@@ -157,50 +160,38 @@ mod tests {
         ]);
 
         let json = serde_json::to_value(&report).expect("serializes");
-        let paths = &json["paths"];
-        assert_eq!(
-            paths["ripgrep:14"]["kind"], "shim",
-            "a deferred row must announce itself: {json}"
-        );
-        assert_eq!(paths["ripgrep:14"]["path"], "/store/shims/ripgrep");
-        // Both rows survive, so the map is not collapsing entries that share a kind.
-        assert_eq!(paths["cmake:3.28"]["kind"], "package");
-        assert_eq!(
-            paths.as_object().map(serde_json::Map::len),
-            Some(2),
-            "one identifier in, one entry out, for each request: {json}"
-        );
+        let items = &json["items"];
+        assert_eq!(items[1]["kind"], "shim", "a deferred row must announce itself: {json}");
+        assert_eq!(items[1]["path"], "/store/shims/ripgrep");
+        assert_eq!(items[0]["kind"], "package");
+        assert_eq!(items.as_array().map(Vec::len), Some(2), "one row per request: {json}");
     }
 
-    /// The break is `ocx package which`'s alone. `ocx package pull` reports
-    /// [`Paths`], whose value stays a bare path string — this is the guard that
-    /// reds if a later change widens the shared type instead of this one.
+    /// `ocx package pull` reports [`Paths`]: rows without a `kind`, with the pin it resolved.
     #[test]
-    fn the_shared_paths_report_still_serializes_bare_path_strings() {
+    fn the_shared_paths_report_rows_carry_no_kind() {
         let report = Paths::new(vec![PathEntry {
-            package: "cmake:3.28".to_owned(),
+            identity: PinnedIdentity::new(id("cmake:3.28"), ocx_oci::Digest::Sha256("a".repeat(64))),
             path: PathBuf::from("/store/packages/cmake"),
+            package: "cmake:3.28".to_owned(),
         }]);
 
         let json = serde_json::to_value(&report).expect("serializes");
-        assert_eq!(
-            json["paths"]["cmake:3.28"], "/store/packages/cmake",
-            "ocx package pull's value must stay a bare path string: {json}"
-        );
+        assert_eq!(json["items"][0]["path"], "/store/packages/cmake", "{json}");
+        assert!(json["items"][0].get("kind").is_none(), "{json}");
     }
 
-    /// Request order survives: the map is written as given, never re-sorted.
+    /// Request order survives; a repeated argument is a repeated row.
     #[test]
-    fn keys_keep_request_order() {
+    fn rows_keep_request_order() {
         let report = LocatedPaths::new(vec![
             located("zeta:1", "/z", PathKind::Package),
             located("alpha:1", "/a", PathKind::Package),
+            located("zeta:1", "/z", PathKind::Package),
         ]);
-        let json = serde_json::to_string(&report).expect("serializes");
-        let position = |key: &str| json.find(key).expect("key present");
-        assert!(
-            position("zeta:1") < position("alpha:1"),
-            "request order must survive serialization: {json}"
-        );
+        let json = serde_json::to_value(&report).expect("serializes");
+        assert_eq!(json["items"][0]["identifier"], "ocx.sh/zeta:1");
+        assert_eq!(json["items"][1]["identifier"], "ocx.sh/alpha:1");
+        assert_eq!(json["items"][2]["identifier"], "ocx.sh/zeta:1");
     }
 }

@@ -106,7 +106,9 @@ fn surface_out(surface: &Surface) -> SurfaceOut {
 fn closure_dep_out(node: &ClosureNode) -> ClosureDepOut {
     ClosureDepOut {
         name: node.identifier.as_identifier().name().to_string(),
-        identifier: node.identifier.clone(),
+        identifier: node.identifier.as_identifier().without_digest(),
+        pinned_identifier: node.identifier.clone(),
+        digest: node.identifier.digest(),
         effective_visibility: node.effective_visibility,
         binaries: node
             .binaries

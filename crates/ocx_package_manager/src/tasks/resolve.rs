@@ -291,7 +291,7 @@ pub enum ChainRole {
 impl std::fmt::Display for ChainRole {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let text = match self {
-            ChainRole::Index => "index",
+            ChainRole::Index => "image_index",
             ChainRole::Manifest => "manifest",
             ChainRole::Config => "config",
         };

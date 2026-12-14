@@ -28,7 +28,14 @@ from uuid import uuid4
 import pytest
 
 from src import OcxRunner
-from src.helpers import inspect_entry, inspect_names, make_package, rglob_no_links
+from src.helpers import (
+    dep_entry,
+    inspect_entry,
+    inspect_names,
+    make_package,
+    rglob_no_links,
+)
+from src.registry import fetch_manifest_digest
 from src.runner import registry_dir
 
 pytestmark = pytest.mark.command("package_inspect")
@@ -52,7 +59,8 @@ def test_inspect_default_lists_index_candidates(
     assert c["platform"]["os"] and c["platform"]["architecture"]
     assert c["media_type"]
     assert isinstance(c["size"], int)
-    assert c["pinned"].endswith(f"@{c['digest']}"), (
+    assert "pinned" not in c, "the candidate key is `pinned_identifier`"
+    assert c["pinned_identifier"].endswith(f"@{c['digest']}"), (
         "each candidate is a pullable reference, so a caller never splices one"
     )
 
@@ -86,7 +94,10 @@ def test_inspect_digest_manifest_shows_metadata(
 
     assert "candidates" not in data
     assert "resolution" not in data
-    assert data["pinned_digest"] == child
+    assert data["digest"] == child
+    assert "@" not in data["identifier"], "identifier never carries a digest"
+    assert data["pinned_identifier"] == f"{data['identifier']}@{child}"
+    assert "pinned_digest" not in data, "the digest key is `digest`"
     assert data["metadata"]["version"] == 1
     env_keys = {v["key"] for v in data["metadata"]["env"]}
     assert "PATH" in env_keys, f"expected PATH env var, got {env_keys}"
@@ -109,7 +120,8 @@ def test_inspect_resolve_adds_metadata_and_chain(
 
     assert data["metadata"]["version"] == 1
     resolution = data["resolution"]
-    assert resolution["pinned"]
+    assert resolution["pinned_identifier"]
+    assert "pinned" not in resolution, "the resolution key is `pinned_identifier`"
     assert "layers" not in resolution, "layers moved out of the resolution chain"
     chain = resolution["chain"]
     assert len(chain) >= 2, chain
@@ -118,7 +130,7 @@ def test_inspect_resolve_adds_metadata_and_chain(
     # the walk never saw a descriptor for the blob (the plain tree humanises it).
     for entry in chain:
         assert entry["digest"].startswith("sha256:"), entry
-        assert entry["role"] in {"index", "manifest", "config"}, entry
+        assert entry["role"] in {"image_index", "manifest", "config"}, entry
         assert entry["media_type"], entry
         if "size" in entry:
             assert isinstance(entry["size"], int) and entry["size"] >= 0, entry
@@ -161,7 +173,7 @@ def test_inspect_resolve_platform_selects_child(
     arm = inspect_entry(
         ocx.json("package", "inspect", "--resolve", "-p", "linux/arm64", short), short
     )
-    assert amd["pinned_digest"] != arm["pinned_digest"]
+    assert amd["digest"] != arm["digest"]
 
 
 def test_inspect_unknown_tag_exits_79(
@@ -614,3 +626,48 @@ def test_inspect_plain_prints_annotations_branch(
 
     assert "annotations" in stdout
     assert ANNOTATION_KEY in stdout and "index-value" in stdout, stdout
+
+
+@pytest.mark.parametrize("flags", [[], ["--resolve"]], ids=["listing", "resolved"])
+def test_inspect_of_a_digest_request_keeps_the_identifier_digest_free(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path, flags: list[str]
+) -> None:
+    pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path)
+    request = f"{pkg.fq.rsplit(':', 1)[0]}@{fetch_manifest_digest(ocx.registry, unique_repo, '1.0.0')}"
+
+    report = ocx.json("package", "inspect", *flags, request)
+
+    (entry,) = report["packages"]
+    assert entry["name"] == request, entry
+    assert "@" not in entry["identifier"], entry
+    assert entry["identifier"] == pkg.fq.rsplit(":", 1)[0], entry
+
+
+def test_inspect_report_uses_the_frozen_identity_keys(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """Every row naming a package carries ``identifier``; a pinned row adds ``pinned_identifier``
+    and ``digest`` with it; the old keys are gone and the index blob's role is ``image_index``."""
+    dep = make_package(ocx, f"{unique_repo}_dep", "1.0.0", tmp_path)
+    pkg = make_package(
+        ocx, unique_repo, "1.0.0", tmp_path,
+        dependencies=[dep_entry(ocx, dep, visibility="public")],
+    )
+
+    listing = inspect_entry(ocx.json("package", "inspect", pkg.short), pkg.short)
+    for candidate in listing["candidates"]:
+        assert candidate["pinned_identifier"].endswith(f"@{candidate['digest']}"), candidate
+        assert "pinned" not in candidate, candidate
+
+    data = inspect_entry(
+        ocx.json("package", "inspect", "--resolve", "--closure", pkg.short), pkg.short
+    )
+    assert "pinned_digest" not in data, data
+    assert data["pinned_identifier"] == f"{data['identifier']}@{data['digest']}", data
+    assert "pinned" not in data["resolution"], data["resolution"]
+    assert data["resolution"]["pinned_identifier"] == data["pinned_identifier"]
+    (node,) = data["closure"]["deps"]
+    assert "@" not in node["identifier"], node
+    assert node["pinned_identifier"] == f"{node['identifier']}@{node['digest']}", node
+    roles = {blob["role"] for blob in data["resolution"]["chain"]}
+    assert "index" not in roles, roles

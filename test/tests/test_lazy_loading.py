@@ -46,6 +46,7 @@ import pytest
 
 from src import OcxRunner, PackageInfo
 from src.helpers import (
+    assert_identity_triple,
     assert_shim_dir_absent,
     assert_shim_dir_exists,
     make_package,
@@ -157,7 +158,7 @@ def _is_materialized(ocx: OcxRunner, project: Path, pkg: PackageInfo) -> bool:
         f"ocx package which must exit 0 or {EXIT_NOT_FOUND}; got {result.returncode}\n"
         f"stderr:\n{result.stderr}"
     )
-    located = json.loads(result.stdout)["paths"][pkg.short]
+    located = json.loads(result.stdout)["items"][0]
     assert located["kind"] == "package", (
         f"a store probe with no policy flag must answer from the package store; got {located}"
     )
@@ -851,10 +852,12 @@ def test_s007_which_answers_all_four_policy_and_state_cells(
         f"S-007: --lazy-mode always must resolve a deferred tool through its shim tree; "
         f"rc={deferred.returncode}\nstderr:\n{deferred.stderr}"
     )
-    located = json.loads(deferred.stdout)["paths"][pkg.short]
+    located = json.loads(deferred.stdout)["items"][0]
     assert located["kind"] == "shim", (
         f"S-007: a tool with no content resolves as a shim under the lazy policy; got {located}"
     )
+    assert_identity_triple(located)
+    shim_digest = located["digest"]
     assert Path(located["path"]) == shim_bin.parent, (
         f"S-007: the reported shim path must be the shim root the store published; "
         f"got {located['path']}, expected {shim_bin.parent}"
@@ -870,10 +873,14 @@ def test_s007_which_answers_all_four_policy_and_state_cells(
             f"S-007: a materialized package must resolve under {policy or 'no policy flag'}; "
             f"rc={warm.returncode}\nstderr:\n{warm.stderr}"
         )
-        located = json.loads(warm.stdout)["paths"][pkg.short]
+        located = json.loads(warm.stdout)["items"][0]
         assert located["kind"] == "package", (
             f"S-007: {policy or 'no policy flag'} must report the package store once content "
             f"exists; got {located}"
+        )
+        assert_identity_triple(located)
+        assert located["digest"] == shim_digest, (
+            f"S-007: the shim row pinned {shim_digest}, the package it materialised is {located['digest']}"
         )
         root = Path(located["path"])
         # `make_package` writes `hello.bat` on Windows.
@@ -1466,8 +1473,8 @@ def test_c015_pull_serializes_the_advisories_it_warns_about(
     assert advisories[0]["message"] in result.stderr, (
         f"C-015: the same advisory must also reach the human channel; stderr:\n{result.stderr}"
     )
-    rows = payload["paths"]
-    assert len(rows) == 1 and next(iter(rows.values()))["kind"] == "shim", (
+    rows = payload["items"]
+    assert len(rows) == 1 and rows[0]["kind"] == "shim", (
         f"the advisories must not displace the pulled row; got {rows}"
     )
 
@@ -1493,8 +1500,8 @@ def test_pull_materializes_a_package_any_selected_group_wants_eager(
     result = _run(ocx, project, "--format", "json", "pull", "-g", "all")
 
     assert result.returncode == EXIT_SUCCESS, f"rc={result.returncode}\nstderr:\n{result.stderr}"
-    rows = json.loads(result.stdout)["paths"]
-    assert [row["kind"] for row in rows.values()] == ["package"], f"one eager row expected; got {rows}"
+    rows = json.loads(result.stdout)["items"]
+    assert [row["kind"] for row in rows] == ["package"], f"one eager row expected; got {rows}"
     assert _is_materialized(ocx, project, pkg), "the default group's eager binding must be pre-warmed"
 
 

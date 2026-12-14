@@ -178,7 +178,7 @@ See [What composition does][explanation-integrations-composition].
   "entrypoints": [ … ],
   "integrations": [
     {
-      "namespace": "com.microsoft.vscode",
+      "integration_key": "com.microsoft.vscode",
       "package": "acme/mytool:1.0@sha256:aaaa…",
       "payload": { "extensions": ["rust-lang.rust-analyzer"] }
     }
@@ -186,10 +186,10 @@ See [What composition does][explanation-integrations-composition].
 }
 ```
 
-- `namespace`: the declared key
+- `integration_key`: the declared key
 - `package`: the canonical resolved identifier of the declaring package. The tag may be absent, and a digest-pinned identifier is legal
 - `payload`: that package's block, [interpolated][metadata-integrations-interpolation] against that package's own `${self.installPath}`, never the composing root's
-- Filter: `.integrations[] | select(.namespace=="…")`
+- Filter: `.integrations[] | select(.integration_key=="…")`
 
 ### Ordering {#integrations-ordering}
 

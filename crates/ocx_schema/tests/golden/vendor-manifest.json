@@ -73,24 +73,12 @@
       ]
     },
     "PackageInspect": {
-      "description": "One inspected package. `pinned_identifier` and `pinned_digest` appear together, only when the entry pinned one artifact. The other keys come from one shape: `candidates` (an image index or an `ocx.lock` binding), `metadata` + `layers` (a manifest), or `platform` + `metadata` + `layers` + `resolution` (a resolved package); `closure` joins the last two under `--closure`.",
+      "description": "One inspected package. `pinned_identifier` and `digest` appear together, only when the entry pinned one artifact. The other keys come from one shape: `candidates` (an image index or an `ocx.lock` binding), `metadata` + `layers` (a manifest), or `platform` + `metadata` + `layers` + `resolution` (a resolved package); `closure` joins the last two under `--closure`.",
       "type": "object",
       "properties": {
         "name": {
           "description": "The package as the caller addressed it.",
           "type": "string"
-        },
-        "identifier": {
-          "description": "The expanded request.",
-          "$ref": "#/$defs/PackageRef"
-        },
-        "pinned_identifier": {
-          "description": "The one artifact this entry pinned.",
-          "$ref": "#/$defs/PinnedPackageRef"
-        },
-        "pinned_digest": {
-          "description": "The digest of `pinned_identifier`.",
-          "$ref": "#/$defs/Digest"
         },
         "candidates": {
           "description": "The platform children of an image index, or the platforms an `ocx.lock` binding pins.",
@@ -128,25 +116,24 @@
         "closure": {
           "description": "The dependency closure `--closure` computed.",
           "$ref": "#/$defs/ClosureOut"
+        },
+        "identifier": {
+          "description": "The package as the caller addressed it, without a digest.",
+          "$ref": "#/$defs/PackageRef"
+        },
+        "pinned_identifier": {
+          "description": "The one artifact the identity pinned.",
+          "$ref": "#/$defs/PinnedPackageRef"
+        },
+        "digest": {
+          "description": "The digest of `pinned_identifier`.",
+          "$ref": "#/$defs/Digest"
         }
       },
       "required": [
         "name",
         "identifier"
       ]
-    },
-    "PackageRef": {
-      "description": "OCI identifier in the format 'registry/repository[:tag][@digest]'.",
-      "type": "string"
-    },
-    "PinnedPackageRef": {
-      "description": "Pinned OCI identifier with a required digest and an optional advisory tag: 'registry/repository[:tag]@digest'.",
-      "type": "string"
-    },
-    "Digest": {
-      "description": "OCI content-addressed digest (e.g. 'sha256:abcdef...').",
-      "type": "string",
-      "pattern": "^sha(256|384|512):[0-9a-f]+$"
     },
     "CandidateOut": {
       "description": "One platform child of an image index, or one locked platform leaf.",
@@ -156,8 +143,8 @@
           "description": "The candidate manifest's digest.",
           "$ref": "#/$defs/Digest"
         },
-        "pinned": {
-          "description": "This candidate as a pullable reference — the entry's identifier with\nthis child's digest attached. Emitted for the same reason the entry\ncarries `pinned_identifier`: splicing one by hand means knowing where\nthe tag goes relative to the digest.",
+        "pinned_identifier": {
+          "description": "This candidate as a pullable reference — the entry's identifier with\nthis child's digest attached. A candidate carries no `identifier`: it is a child of the\nentry that has one. Its digest is the shared `digest` key.",
           "$ref": "#/$defs/PinnedPackageRef"
         },
         "platform": {
@@ -175,9 +162,18 @@
       },
       "required": [
         "digest",
-        "pinned",
+        "pinned_identifier",
         "platform"
       ]
+    },
+    "Digest": {
+      "description": "OCI content-addressed digest (e.g. 'sha256:abcdef...').",
+      "type": "string",
+      "pattern": "^sha(256|384|512):[0-9a-f]+$"
+    },
+    "PinnedPackageRef": {
+      "description": "Pinned OCI identifier with a required digest and an optional advisory tag: 'registry/repository[:tag]@digest'.",
+      "type": "string"
     },
     "ByteSize": {
       "description": "Size in bytes.",
@@ -581,7 +577,7 @@
       "description": "The OCI resolution chain for the selected platform. Carries only the walk\n(`index` → `manifest` → `config`); the platform-selected manifest's layers\nare rendered alongside the metadata, not inside the chain.",
       "type": "object",
       "properties": {
-        "pinned": {
+        "pinned_identifier": {
           "description": "The resolved artifact, digest-pinned.",
           "$ref": "#/$defs/PinnedPackageRef"
         },
@@ -594,7 +590,7 @@
         }
       },
       "required": [
-        "pinned",
+        "pinned_identifier",
         "chain"
       ]
     },
@@ -607,7 +603,7 @@
           "$ref": "#/$defs/Digest"
         },
         "role": {
-          "description": "What the blob is in the walk: `index`, `manifest` or `config`.",
+          "description": "What the blob is in the walk: `image_index`, `manifest` or `config`.",
           "type": "string"
         },
         "media_type": {
@@ -660,8 +656,16 @@
           "type": "string"
         },
         "identifier": {
-          "description": "Always digest-pinned — a closure node is a resolved artifact, never a\ntag. There is no separate `digest` key because this one already ends in\nit.",
+          "description": "The node as the registry-qualified package reference, never digest-bearing.",
+          "$ref": "#/$defs/PackageRef"
+        },
+        "pinned_identifier": {
+          "description": "The artifact the node resolved to. A closure node is a resolved artifact, so\n`identifier`, `pinned_identifier` and `digest` are always all present.",
           "$ref": "#/$defs/PinnedPackageRef"
+        },
+        "digest": {
+          "description": "The digest of `pinned_identifier`.",
+          "$ref": "#/$defs/Digest"
         },
         "effective_visibility": {
           "description": "The visibility composed from the root down to this dependency.",
@@ -699,16 +703,22 @@
       "required": [
         "name",
         "identifier",
+        "pinned_identifier",
+        "digest",
         "entrypoints",
         "integrations",
         "dependencies"
       ]
     },
+    "PackageRef": {
+      "description": "OCI identifier in the format 'registry/repository[:tag][@digest]'.",
+      "type": "string"
+    },
     "ClosureEdgeOut": {
       "description": "A declared dependency edge (as authored) of one closure dependency.",
       "type": "object",
       "properties": {
-        "identifier": {
+        "pinned_identifier": {
           "description": "The dependency, digest-pinned.",
           "$ref": "#/$defs/PinnedPackageRef"
         },
@@ -722,7 +732,7 @@
         }
       },
       "required": [
-        "identifier",
+        "pinned_identifier",
         "visibility",
         "name"
       ]
@@ -864,8 +874,8 @@
       "description": "One integration namespace a closure node declares, attributed to the\ndeclaring package.\n\nNo `value`: the closure envelope is payload-free — a closure node is not\ninstalled, so `${installPath}` has no value.",
       "type": "object",
       "properties": {
-        "namespace": {
-          "description": "The integration namespace key.",
+        "integration_key": {
+          "description": "The integration key.",
           "type": "string"
         },
         "package": {
@@ -874,7 +884,7 @@
         }
       },
       "required": [
-        "namespace"
+        "integration_key"
       ]
     },
     "ConflictsOut": {
@@ -1041,7 +1051,7 @@
       "description": "What a full run put on disk.",
       "type": "object",
       "properties": {
-        "link_mode": {
+        "link_modes": {
           "description": "The link modes that were applied.",
           "$ref": "#/$defs/LinkModes"
         },
@@ -1061,7 +1071,7 @@
         }
       },
       "required": [
-        "link_mode",
+        "link_modes",
         "packages",
         "launchers"
       ]
@@ -1108,20 +1118,28 @@
       "type": "object",
       "properties": {
         "identifier": {
-          "description": "Pinned identifier `registry/repository[:tag]@sha256:<hex>`.",
-          "type": "string"
+          "description": "The package as the caller addressed it, without a digest.",
+          "$ref": "#/$defs/PackageRef"
+        },
+        "pinned_identifier": {
+          "description": "The one artifact the identity pinned.",
+          "$ref": "#/$defs/PinnedPackageRef"
+        },
+        "digest": {
+          "description": "The digest of `pinned_identifier`.",
+          "$ref": "#/$defs/Digest"
         },
         "package_dir": {
           "description": "`p/<HEX16>`.",
-          "type": "string"
+          "$ref": "#/$defs/RelativePath"
         },
         "content_dir": {
           "description": "`<package_dir>/c`.",
-          "type": "string"
+          "$ref": "#/$defs/RelativePath"
         },
         "entrypoints_dir": {
           "description": "The package's entry-point directory, when it has one.",
-          "type": "string"
+          "$ref": "#/$defs/RelativePath"
         },
         "symlinks": {
           "description": "Every symlink of the content; sorted by `path`.",
@@ -1140,11 +1158,17 @@
       },
       "required": [
         "identifier",
+        "pinned_identifier",
+        "digest",
         "package_dir",
         "content_dir",
         "symlinks",
         "hardlinks"
       ]
+    },
+    "RelativePath": {
+      "description": "Relative path, `/`-separated, never leaving its root.",
+      "type": "string"
     },
     "SymlinkEntry": {
       "description": "A symlink of a package's content.",
@@ -1154,21 +1178,21 @@
           "description": "Relative to `DIR`.",
           "type": "string"
         },
-        "target": {
+        "link_target": {
           "description": "The link text.",
           "type": "string"
         }
       },
       "required": [
         "path",
-        "target"
+        "link_target"
       ]
     },
     "HardlinkGroup": {
       "description": "Every name of one hard-linked file.",
       "type": "object",
       "properties": {
-        "paths": {
+        "files": {
           "description": "Relative to `DIR`; sorted; two or more.",
           "type": "array",
           "items": {
@@ -1177,7 +1201,7 @@
         }
       },
       "required": [
-        "paths"
+        "files"
       ]
     },
     "VendorLauncher": {
@@ -1190,11 +1214,11 @@
         },
         "launcher_path": {
           "description": "`l/<name>[.exe]`.",
-          "type": "string"
+          "$ref": "#/$defs/RelativePath"
         },
         "record_path": {
           "description": "`l/<name>.launch`, the record the launcher reads.",
-          "type": "string"
+          "$ref": "#/$defs/RelativePath"
         }
       },
       "required": [

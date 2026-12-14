@@ -53,13 +53,15 @@ impl Which {
         let entries: Vec<api::data::paths::LocatedPath> = if let Some(source) = source {
             // Always `PathKind::Package`: `install` and `select`, the only link writers, never accept `--lazy-mode`.
             let infos = manager.find_symlink_all(identifiers.clone(), &source).await?;
+            // The row names what the link resolved to: `--current` ignores the request's tag, so the row has none.
             self.packages
                 .iter()
                 .zip(infos)
                 .map(|(raw, info)| api::data::paths::LocatedPath {
-                    package: raw.raw().to_string(),
+                    identity: ocx_oci::PinnedIdentity::from_pinned(info.identifier()),
                     path: info.dir().dir.clone(),
                     kind: PathKind::Package,
+                    package: raw.raw().to_string(),
                 })
                 .collect()
         } else {
@@ -67,14 +69,19 @@ impl Which {
             // Two tiers, not five: an OCI-tier command reads no `ocx.toml`.
             let mode = lazy_mode_for_package(self.lazy_mode.mode());
             let located = locate_all(manager, fs, &identifiers, &platform, mode).await?;
+            // The digest is known on every success path: report the pin whatever the request named.
             self.packages
                 .iter()
+                .zip(identifiers.iter())
                 .zip(located)
-                .map(|(raw, (path, kind))| api::data::paths::LocatedPath {
-                    package: raw.raw().to_string(),
-                    path,
-                    kind,
-                })
+                .map(
+                    |((raw, identifier), (path, kind, pinned))| api::data::paths::LocatedPath {
+                        identity: ocx_oci::PinnedIdentity::new(identifier.clone(), pinned.digest()),
+                        path,
+                        kind,
+                        package: raw.raw().to_string(),
+                    },
+                )
                 .collect()
         };
 
@@ -84,11 +91,14 @@ impl Which {
     }
 }
 
-/// One located package: the directory to report, and which kind of directory it is.
-type Located = (PathBuf, PathKind);
+/// One located package: the directory to report, which kind of directory it is, and the artifact it holds.
+type Located = (PathBuf, PathKind, ocx_oci::PinnedPackageRef);
+
+/// The directory [`located_directory`] picks, and which kind of directory it is.
+type Directory = (PathBuf, PathKind);
 
 /// Which directory `ocx package which` reports for one package; `None` becomes [`PackageErrorKind::NotFound`].
-fn located_directory(mode: LazyMode, package_root: Option<PathBuf>, shim_root: Option<PathBuf>) -> Option<Located> {
+fn located_directory(mode: LazyMode, package_root: Option<PathBuf>, shim_root: Option<PathBuf>) -> Option<Directory> {
     // A materialized package wins under either policy: its `launchers/` and `bin/` shadow the shim on `PATH`.
     if let Some(root) = package_root {
         return Some((root, PathKind::Package));
@@ -111,8 +121,8 @@ async fn locate(
     platform: ocx_oci::Platform,
     mode: LazyMode,
 ) -> Result<Located, PackageErrorKind> {
-    let package_root = match manager.find(package, platform.clone()).await {
-        Ok(info) => Some(info.dir().root().to_path_buf()),
+    let installed = match manager.find(package, platform.clone()).await {
+        Ok(info) => Some((info.dir().root().to_path_buf(), info.identifier().clone())),
         Err(
             PackageErrorKind::NotFound
             | PackageErrorKind::NoBuildForPlatform { .. }
@@ -122,7 +132,7 @@ async fn locate(
     };
 
     // Only under `always`: probing under the default `never` spends a network round trip on a discarded value.
-    let shim_root = if package_root.is_some() || mode != LazyMode::Always {
+    let shim = if installed.is_some() || mode != LazyMode::Always {
         None
     } else {
         let resolved = manager.resolve(package, platform).await?;
@@ -131,13 +141,27 @@ async fn locate(
             Some(generation) => {
                 let shim = file_structure.deferred(&generation).shim_dir(&resolved.pinned);
                 // `prepare_lazy` publishes the whole tree by one rename, so existence is completeness.
-                path_exists_lossy(shim.root()).await.then(|| shim.root().to_path_buf())
+                path_exists_lossy(shim.root())
+                    .await
+                    .then(|| (shim.root().to_path_buf(), resolved.pinned.clone()))
             }
             None => None,
         }
     };
 
-    located_directory(mode, package_root, shim_root).ok_or(PackageErrorKind::NotFound)
+    let (package_root, package_pin) = installed.unzip();
+    let (shim_root, shim_pin) = shim.unzip();
+    let (path, kind) = located_directory(mode, package_root, shim_root).ok_or(PackageErrorKind::NotFound)?;
+    // `located_directory` returned a directory, so the pin of that form was set.
+    let pinned = match kind {
+        PathKind::Package => package_pin,
+        PathKind::Shim => shim_pin,
+    };
+    Ok((
+        path,
+        kind,
+        pinned.expect("a located form carries the pin it was found at"),
+    ))
 }
 
 /// Locates every requested package concurrently, preserving request order so the exit code is deterministic.

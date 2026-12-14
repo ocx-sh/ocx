@@ -43,7 +43,7 @@ from pathlib import Path
 import pytest
 
 from src import registry_dir
-from src.helpers import rglob_no_links, write_ocx_toml
+from src.helpers import assert_identity_triple, rglob_no_links, write_ocx_toml
 from src.runner import OcxRunner, current_platform
 from src.toolchain_fixtures import published_tool, run_in
 
@@ -1106,7 +1106,7 @@ def test_pull_dry_run_lists_all_locked_tools_no_writes(
     """``ocx pull --dry-run`` previews the lock without touching the store.
 
     Asserts: exit 0, structured JSON enumerating every locked tool with a
-    `would_fetch` status (since the store is empty), and no `content/`
+    `would_pull` status (since the store is empty), and no `content/`
     directory created under ``packages/``.
     """
     repo_a, tag_a = published_tool(ocx, tmp_path, "dryrun_a", infix="pull")
@@ -1143,9 +1143,11 @@ b = "{ocx.registry}/{repo_b}:{tag_b}"
     payload = _json.loads(result.stdout)["items"]
     assert isinstance(payload, list), f"expected an `items` array, got {type(payload).__name__}"
     assert len(payload) == 2, f"expected 2 entries, got {len(payload)}"
+    for entry in payload:
+        assert_identity_triple(entry)
     statuses = {entry["status"] for entry in payload}
-    assert statuses == {"would_fetch"}, (
-        f"all entries should be would_fetch on a cold store; got {statuses}"
+    assert statuses == {"would_pull"}, (
+        f"all entries should be would_pull on a cold store; got {statuses}"
     )
 
     ocx_home = Path(ocx.env["OCX_HOME"])
@@ -1158,7 +1160,7 @@ b = "{ocx.registry}/{repo_b}:{tag_b}"
 def test_pull_dry_run_after_warm_pull_reports_cached(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """After a real pull populates the store, ``--dry-run`` reports `cached`.
+    """After a real pull populates the store, ``--dry-run`` reports `unchanged`.
 
     Locks in dry-run ↔ pull_all agreement: both use ``find_plain`` as their
     first decision, so a cached entry on dry-run means the real pull would
@@ -1196,7 +1198,7 @@ hello = "{ocx.registry}/{repo}:{tag}"
 
     payload = _json.loads(result.stdout)["items"]
     assert len(payload) == 1, f"expected 1 entry, got {len(payload)}"
-    assert payload[0]["status"] == "cached", (
+    assert payload[0]["status"] == "unchanged", (
         f"warmed entry must report cached; got {payload[0]}\n"
         f"stderr:\n{result.stderr}\nstdout:\n{result.stdout}"
     )
@@ -1255,15 +1257,16 @@ hello = "{ocx.registry}/{repo}:{tag}"
     import json as _json
 
     pull_payload = _json.loads(pull.stdout)
-    # ``WarmedPaths`` keys ``paths`` by the pulled identifier, each value
-    # ``{"path": ..., "kind": "package"|"shim"}``, beside ``advisories``
+    # ``WarmedPaths`` lists ``items`` rows ``{"identifier", "pinned_identifier",
+    # "digest", "path", "kind": "package"|"shim"}``, beside ``advisories``
     # (always present, empty when nothing deferred).
     assert pull_payload["advisories"] == [], (
         f"an eager pull defers nothing, so it raises no advisories: {pull_payload}"
     )
-    rows = pull_payload["paths"]
+    rows = pull_payload["items"]
     assert len(rows) == 1, f"expected 1 pull entry, got {rows}"
-    warmed = next(iter(rows.values()))
+    warmed = rows[0]
+    assert_identity_triple(warmed)
     assert warmed["kind"] == "package", (
         f"an eagerly pre-warmed tool reports its package root, got {warmed}"
     )
@@ -1291,7 +1294,7 @@ hello = "{ocx.registry}/{repo}:{tag}"
     dry_payload = _json.loads(dry.stdout)["items"]
     assert len(dry_payload) == 1, f"expected 1 dry-run entry, got {dry_payload}"
     cached = dry_payload[0]
-    assert cached["status"] == "cached", cached
+    assert cached["status"] == "unchanged", cached
     dry_path = Path(cached["path"])
     assert dry_path.name != "content", (
         f"dry-run emitted content/ instead of package root: {cached['path']}"

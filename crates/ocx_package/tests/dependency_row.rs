@@ -30,7 +30,7 @@ fn dependency_row_carries_the_closure_edge_values_for_every_visibility() {
         };
         let row = serde_json::to_value(&row).expect("row serializes");
         let edge = serde_json::to_value(&edge).expect("edge serializes");
-        assert_eq!(row["pinned_identifier"], edge["identifier"], "visibility {wire}");
+        assert_eq!(row["pinned_identifier"], edge["pinned_identifier"], "visibility {wire}");
         assert_eq!(row["visibility"], edge["visibility"], "visibility {wire}");
         assert_eq!(row["name"], edge["name"], "visibility {wire}");
     }

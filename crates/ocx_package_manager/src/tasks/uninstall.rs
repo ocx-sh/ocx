@@ -261,6 +261,37 @@ mod tests {
         assert!(drained[0].platform.is_none(), "the store records no platform");
     }
 
+    /// No readable digest: the removal still reports, with no pin and no activity record.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_package_directory_without_a_digest_is_removed_unpinned() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = ActivityLog::new();
+        let manager = crate::test_support::offline_manager(dir.path(), REGISTRY).with_activity_log(log.clone());
+        let request = install_candidate(&manager, "acme/tool", "1.0", "a").await;
+        let package_dir = tokio::fs::read_link(manager.file_structure().symlinks.candidate(&request))
+            .await
+            .unwrap();
+        let digest_file = package_dir.join(ocx_store::file_structure::DIGEST_FILENAME);
+        assert!(
+            digest_file.is_file(),
+            "the fixture wrote the digest it is about to remove"
+        );
+        tokio::fs::remove_file(&digest_file).await.unwrap();
+
+        let results = manager
+            .uninstall_all(std::slice::from_ref(&request), false, false)
+            .await
+            .unwrap();
+
+        let result = results[0].as_ref().expect("the candidate existed");
+        assert_eq!(result.pinned, None);
+        assert!(
+            !manager.file_structure().symlinks.candidate(&request).exists(),
+            "the candidate was still removed"
+        );
+        assert!(log.drain().is_empty(), "nothing is recorded without a pin");
+    }
+
     /// A manager without a log appends nothing; the same removal through one with a log does.
     #[tokio::test(flavor = "multi_thread")]
     async fn no_log_attached_records_nothing() {

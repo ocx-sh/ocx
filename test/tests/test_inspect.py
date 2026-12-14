@@ -92,8 +92,9 @@ def test_inspect_is_keyed_by_binding_not_identifier(
     assert entry["identifier"].endswith(f"{unique_repo}:1.0.0"), (
         f"identifier is the ocx.toml declaration, tag and all: {entry['identifier']}"
     )
-    assert entry["pinned_digest"].startswith("sha256:")
-    assert entry["pinned_identifier"] == f"{entry['identifier']}@{entry['pinned_digest']}", (
+    assert entry["digest"].startswith("sha256:")
+    assert "pinned_digest" not in entry, "the digest key is `digest`"
+    assert entry["pinned_identifier"] == f"{entry['identifier']}@{entry['digest']}", (
         "pinned_identifier is the declared identifier plus the resolved digest, "
         "exactly as ocx package inspect emits it for the same package"
     )
@@ -128,7 +129,7 @@ def test_inspect_default_lists_locked_candidates_without_resolving(
     assert "platform" not in _inspect(ocx, project), (
         "nothing was selected, so the report must not name a platform"
     )
-    assert "pinned_digest" not in entry and "pinned_identifier" not in entry, (
+    assert "digest" not in entry and "pinned_identifier" not in entry, (
         f"a lock projection pins no single artifact: {entry}"
     )
     assert "metadata" not in entry and "resolution" not in entry
@@ -137,7 +138,8 @@ def test_inspect_default_lists_locked_candidates_without_resolving(
         f"candidates are the lock's platform leaves verbatim: {candidates} != {locked}"
     )
     for candidate in entry["candidates"]:
-        assert candidate["pinned"] == f"{entry['identifier']}@{candidate['digest']}"
+        assert candidate["pinned_identifier"] == f"{entry['identifier']}@{candidate['digest']}"
+        assert "pinned" not in candidate, candidate
         assert "media_type" not in candidate and "size" not in candidate, (
             "the lock records leaf digests, not descriptors"
         )

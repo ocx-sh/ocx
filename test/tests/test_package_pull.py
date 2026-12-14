@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from src import OcxRunner, PackageInfo, assert_dir_exists, registry_dir
+from src.helpers import assert_identity_triple
 
 pytestmark = pytest.mark.command("package_pull")
 
@@ -12,9 +13,10 @@ def test_package_pull_populates_object_store(
     ocx: OcxRunner, published_package: PackageInfo
 ) -> None:
     """ocx package pull <pkg> downloads to the object store."""
-    result = ocx.json("package", "pull", published_package.short)["paths"]
+    result = ocx.json("package", "pull", published_package.short)["items"]
 
-    root = Path(result[published_package.short])
+    assert_identity_triple(result[0])
+    root = Path(result[0]["path"])
     assert_dir_exists(root)
     assert "packages" in str(root), f"Expected package store path, got: {root}"
     # The reported path is the package root — children are content/ and metadata.json.
@@ -61,7 +63,7 @@ def test_package_pull_is_idempotent(
     ocx: OcxRunner, published_package: PackageInfo
 ) -> None:
     """Pulling the same package twice succeeds and returns the same path."""
-    result1 = ocx.json("package", "pull", published_package.short)["paths"]
-    result2 = ocx.json("package", "pull", published_package.short)["paths"]
+    result1 = ocx.json("package", "pull", published_package.short)["items"]
+    result2 = ocx.json("package", "pull", published_package.short)["items"]
 
-    assert result1[published_package.short] == result2[published_package.short]
+    assert result1[0]["path"] == result2[0]["path"]

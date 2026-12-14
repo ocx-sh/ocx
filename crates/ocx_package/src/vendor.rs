@@ -6,6 +6,9 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use ocx_oci::PinnedIdentity;
+use ocx_util::fs::path::RelativePath;
+
 use crate::report::InspectReport;
 
 /// File name of the manifest inside `DIR`.
@@ -30,9 +33,10 @@ pub struct VendorManifest {
 }
 
 /// What a full run put on disk.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct VendorTree {
     /// The link modes that were applied.
+    #[serde(rename = "link_modes")]
     pub link_mode: LinkModes,
     /// One row per package of the closure.
     pub packages: Vec<VendorPackage>,
@@ -62,17 +66,18 @@ pub enum LinkMode {
 }
 
 /// One package of the closure on disk.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct VendorPackage {
-    /// Pinned identifier `registry/repository[:tag]@sha256:<hex>`.
-    pub identifier: String,
+    /// The package as resolved: `identifier`, `pinned_identifier` and `digest`.
+    #[serde(flatten)]
+    pub identity: PinnedIdentity,
     /// `p/<HEX16>`.
-    pub package_dir: String,
+    pub package_dir: RelativePath,
     /// `<package_dir>/c`.
-    pub content_dir: String,
+    pub content_dir: RelativePath,
     /// The package's entry-point directory, when it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub entrypoints_dir: Option<String>,
+    pub entrypoints_dir: Option<RelativePath>,
     /// Every symlink of the content; sorted by `path`.
     pub symlinks: Vec<SymlinkEntry>,
     /// Every group of hard-linked names; sorted.
@@ -85,6 +90,7 @@ pub struct SymlinkEntry {
     /// Relative to `DIR`.
     pub path: String,
     /// The link text.
+    #[serde(rename = "link_target")]
     pub target: String,
 }
 
@@ -92,6 +98,7 @@ pub struct SymlinkEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HardlinkGroup {
     /// Relative to `DIR`; sorted; two or more.
+    #[serde(rename = "files")]
     pub paths: Vec<String>,
 }
 
@@ -101,9 +108,9 @@ pub struct VendorLauncher {
     /// The exposed name.
     pub name: String,
     /// `l/<name>[.exe]`.
-    pub launcher_path: String,
+    pub launcher_path: RelativePath,
     /// `l/<name>.launch`, the record the launcher reads.
-    pub record_path: String,
+    pub record_path: RelativePath,
 }
 
 #[cfg(test)]

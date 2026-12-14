@@ -8,6 +8,8 @@ use crate::api::Printable;
 /// One package's repository description.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct PackageDescription {
+    /// The package as requested.
+    identifier: ocx_oci::PackageRef,
     /// Whether the repository publishes a description; when `false` the three
     /// fields below are absent.
     pub published: bool,
@@ -20,13 +22,16 @@ pub struct PackageDescription {
     /// The description's keywords annotation, as published.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keywords: Option<String>,
+    /// The caller's spelling, for the plain output only.
     #[serde(skip)]
-    identifier: ocx_oci::PackageRef,
+    #[schemars(skip)]
+    requested: String,
 }
 
 impl PackageDescription {
     /// A package whose repository publishes a description.
     pub fn published(
+        requested: String,
         identifier: ocx_oci::PackageRef,
         title: Option<String>,
         description: Option<String>,
@@ -37,25 +42,28 @@ impl PackageDescription {
             title,
             description,
             keywords,
-            identifier,
+            identifier: identifier.without_digest(),
+            requested,
         }
     }
 
     /// A package whose repository publishes no description.
-    pub fn absent(identifier: ocx_oci::PackageRef) -> Self {
+    pub fn absent(requested: String, identifier: ocx_oci::PackageRef) -> Self {
         Self {
             published: false,
             title: None,
             description: None,
             keywords: None,
-            identifier,
+            identifier: identifier.without_digest(),
+            requested,
         }
     }
 
     /// The plain rendering of one entry of [`PackageDescriptions`].
     fn print_plain(&self) {
+        println!("== {} ==", self.requested);
         if !self.published {
-            println!("No description found for {}", self.identifier);
+            println!("No description found for {}", self.requested);
             return;
         }
         if let Some(title) = &self.title {
@@ -73,30 +81,22 @@ impl PackageDescription {
 /// The descriptions of every requested package.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct PackageDescriptions {
-    /// One entry per requested package, keyed by the identifier as given, in request order.
-    #[serde(serialize_with = "as_map")]
-    #[schemars(with = "std::collections::BTreeMap<String, PackageDescription>")]
-    descriptions: Vec<(String, PackageDescription)>,
+    /// One row per requested package, in request order.
+    items: Vec<PackageDescription>,
 }
 
 impl PackageDescriptions {
-    pub fn new(descriptions: Vec<(String, PackageDescription)>) -> Self {
-        Self { descriptions }
+    pub fn new(items: Vec<PackageDescription>) -> Self {
+        Self { items }
     }
 }
 
-/// Request order is the contract, so the entries serialize as a map without passing through a sorted one.
-fn as_map<S: serde::Serializer>(entries: &[(String, PackageDescription)], serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.collect_map(entries.iter().map(|(key, description)| (key, description)))
-}
-
 impl Printable for PackageDescriptions {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "PackageDescriptions";
 
     fn print_plain(&self, _printer: &ocx_console::DataInterface) {
-        for (key, description) in &self.descriptions {
-            println!("== {key} ==");
+        for description in &self.items {
             description.print_plain();
         }
     }
@@ -110,21 +110,18 @@ mod tests {
         ocx_oci::PackageRef::parse_with_default_registry(name, "ocx.sh").expect("identifier")
     }
 
-    /// Keys keep request order; a missing description is `published: false`,
+    /// Rows keep request order; a missing description is `published: false`,
     /// never `null`, and a published one omits the fields it does not carry.
     #[test]
-    fn descriptions_sit_under_a_named_map_in_request_order() {
+    fn descriptions_sit_under_items_in_request_order() {
         let report = PackageDescriptions::new(vec![
-            (
-                "zeta:1".to_string(),
-                PackageDescription::published(id("zeta:1"), Some("Zeta".into()), None, None),
-            ),
-            ("alpha:1".to_string(), PackageDescription::absent(id("alpha:1"))),
+            PackageDescription::published("zeta:1".into(), id("zeta:1"), Some("Zeta".into()), None, None),
+            PackageDescription::absent("alpha:1".into(), id("alpha:1")),
         ]);
         let json = serde_json::to_string(&report).expect("serialize");
         assert_eq!(
             json,
-            r#"{"descriptions":{"zeta:1":{"published":true,"title":"Zeta"},"alpha:1":{"published":false}}}"#
+            r#"{"items":[{"identifier":"ocx.sh/zeta:1","published":true,"title":"Zeta"},{"identifier":"ocx.sh/alpha:1","published":false}]}"#
         );
     }
 }

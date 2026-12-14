@@ -36,10 +36,9 @@ impl From<VendorContent> for VendorContentWord {
 /// One package of a vendored set.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct VendoredPackageRow {
-    /// The package as resolved, pinned by digest.
-    pub identifier: ocx_oci::PackageRef,
-    /// The platform manifest digest.
-    pub digest: ocx_oci::Digest,
+    /// The package as resolved: `identifier`, `pinned_identifier` and `digest`.
+    #[serde(flatten)]
+    pub identity: ocx_oci::PinnedIdentity,
 }
 
 /// Result of `ocx vendor` and `ocx package vendor`.
@@ -48,6 +47,7 @@ pub struct VendorReport {
     /// The `ocx` that wrote the directory.
     pub ocx_version: String,
     /// The vendor directory, absolute.
+    #[serde(rename = "output_path")]
     pub output_dir: AbsolutePath,
     /// The written `manifest.json`, absolute.
     pub manifest_path: AbsolutePath,
@@ -58,8 +58,10 @@ pub struct VendorReport {
     /// One entry per package, in manifest order.
     pub packages: Vec<VendoredPackageRow>,
     /// Launchers the manifest lists; 0 under `--manifest-only`.
+    #[serde(rename = "launcher_count")]
     pub tool_count: usize,
     /// Bytes this run wrote.
+    #[serde(rename = "written_bytes")]
     pub written_size: ByteSize,
 }
 
@@ -79,8 +81,7 @@ impl VendorReport {
                 .packages
                 .into_iter()
                 .map(|package| VendoredPackageRow {
-                    identifier: package.identifier,
-                    digest: package.digest,
+                    identity: ocx_oci::PinnedIdentity::new(package.identifier, package.pinned.digest()),
                 })
                 .collect(),
             tool_count: outcome.tool_count,
@@ -92,8 +93,8 @@ impl VendorReport {
     fn plain_rows(&self) -> [Vec<String>; 2] {
         let mut columns: [Vec<String>; 2] = Default::default();
         for package in &self.packages {
-            columns[0].push(sanitize_for_terminal(&package.identifier.to_string()));
-            columns[1].push(package.digest.to_string());
+            columns[0].push(sanitize_for_terminal(&package.identity.identifier().to_string()));
+            columns[1].push(package.identity.digest().to_string());
         }
         columns
     }
@@ -124,9 +125,13 @@ mod tests {
             manifest_path: AbsolutePath::new(std::env::temp_dir().join("manifest.json")).expect("absolute"),
             content: VendorContentWord::Present,
             platform: "linux/amd64".parse().expect("platform"),
-            packages: vec![VendoredPackageRow {
-                identifier: "registry.test/team/tool:1.2".parse().expect("identifier"),
-                digest: ocx_oci::Digest::Sha256("a".repeat(64)),
+            packages: vec![{
+                let identifier: ocx_oci::PackageRef = "registry.test/team/tool:1.2".parse().expect("identifier");
+                let digest = ocx_oci::Digest::Sha256("a".repeat(64));
+                let pinned = ocx_oci::PinnedPackageRef::pin(&identifier, digest);
+                VendoredPackageRow {
+                    identity: ocx_oci::PinnedIdentity::new(identifier, pinned.digest()),
+                }
             }],
             tool_count: 1,
             written_size: 61_234_567.into(),
@@ -141,9 +146,20 @@ mod tests {
             json["platform"],
             serde_json::json!({"os": "linux", "architecture": "amd64"})
         );
-        assert_eq!(json["tool_count"], 1);
-        assert_eq!(json["written_size"], 61_234_567u64);
-        assert_eq!(json["packages"][0]["digest"], format!("sha256:{}", "a".repeat(64)));
+        assert_eq!(json["launcher_count"], 1);
+        assert_eq!(json["written_bytes"], 61_234_567u64);
+        assert!(json["output_path"].is_string());
+        for retired in ["tool_count", "written_size", "output_dir"] {
+            assert!(json.get(retired).is_none(), "retired key `{retired}` present");
+        }
+        let digest = format!("sha256:{}", "a".repeat(64));
+        let row = &json["packages"][0];
+        assert_eq!(row["identifier"], "registry.test/team/tool:1.2");
+        assert_eq!(
+            row["pinned_identifier"],
+            format!("registry.test/team/tool:1.2@{digest}")
+        );
+        assert_eq!(row["digest"], digest);
     }
 
     #[test]

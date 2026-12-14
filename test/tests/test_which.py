@@ -1,8 +1,11 @@
+import json
 from pathlib import Path
 
 import pytest
 
 from src import OcxRunner, PackageInfo, make_package, registry_dir
+from src.helpers import assert_identity_triple
+from src.index_signing import assert_refused
 
 pytestmark = pytest.mark.command("which")
 
@@ -14,14 +17,14 @@ def test_find_returns_package_root(
 ):
     """ocx install <pkg>; ocx package which <pkg>"""
     pkg = published_package
-    install_result = ocx.json("package", "install", pkg.short)["packages"]
-    candidate = Path(install_result[pkg.short]["path"])
+    install_result = ocx.json("package", "install", pkg.short)["items"]
+    candidate = Path(install_result[0]["path"])
 
-    find_result = ocx.json("package", "which", pkg.short)["paths"]
+    find_result = ocx.json("package", "which", pkg.short)["items"]
     # find (default) returns the package-store package root; the candidate
     # symlink also targets the package root, so resolving the symlink
     # yields the same path.
-    find_path = Path(find_result[pkg.short]["path"])
+    find_path = Path(find_result[0]["path"])
     assert find_path == candidate.resolve()
     assert (find_path / "content").is_dir()
     assert (find_path / "metadata.json").is_file()
@@ -34,8 +37,8 @@ def test_find_candidate_returns_candidate_symlink(
     pkg = published_package
     ocx.json("package", "install", pkg.short)
 
-    find_result = ocx.json("package", "which", "--candidate", pkg.short)["paths"]
-    candidate = Path(find_result[pkg.short]["path"])
+    find_result = ocx.json("package", "which", "--candidate", pkg.short)["items"]
+    candidate = Path(find_result[0]["path"])
 
     expected = (
         Path(ocx.env["OCX_HOME"])
@@ -55,8 +58,8 @@ def test_find_current_returns_current_symlink(
     pkg = published_package
     ocx.json("package", "install", "-s", pkg.short)
 
-    find_result = ocx.json("package", "which", "--current", pkg.short)["paths"]
-    current = Path(find_result[pkg.short]["path"])
+    find_result = ocx.json("package", "which", "--current", pkg.short)["items"]
+    current = Path(find_result[0]["path"])
 
     expected = (
         Path(ocx.env["OCX_HOME"])
@@ -66,6 +69,64 @@ def test_find_current_returns_current_symlink(
         / "current"
     )
     assert current == expected
+
+
+def test_find_current_ignores_the_tag_in_the_row_it_reports(
+    ocx: OcxRunner, published_package: PackageInfo
+):
+    """`--current` names no tag: the row's identifier drops the request's tag and the pin follows it."""
+    pkg = published_package
+    installed = ocx.json("package", "install", "-s", pkg.short)["items"][0]
+
+    row = ocx.json("package", "which", "--current", pkg.short)["items"][0]
+
+    assert row["identifier"] == pkg.fq.rsplit(":", 1)[0], row
+    assert_identity_triple(row)
+    assert row["digest"] == installed["digest"], row
+    assert row["pinned_identifier"] == f"{row['identifier']}@{installed['digest']}", row
+
+
+def test_find_candidate_keeps_the_tag_in_the_row_it_reports(
+    ocx: OcxRunner, published_package: PackageInfo
+):
+    pkg = published_package
+    installed = ocx.json("package", "install", pkg.short)["items"][0]
+
+    row = ocx.json("package", "which", "--candidate", pkg.short)["items"][0]
+
+    assert row["identifier"] == pkg.fq, row
+    assert_identity_triple(row)
+    assert row["digest"] == installed["digest"], row
+    assert row["pinned_identifier"] == f"{pkg.fq}@{installed['digest']}", row
+
+
+def test_find_default_mode_pins_a_tag_request(
+    ocx: OcxRunner, published_package: PackageInfo
+):
+    """The default mode knows the installed digest, so the row reports the pin for a `repo:tag` request."""
+    pkg = published_package
+    installed = ocx.json("package", "install", pkg.short)["items"][0]
+
+    row = ocx.json("package", "which", pkg.short)["items"][0]
+
+    assert row["identifier"] == pkg.fq, row
+    assert_identity_triple(row)
+    assert row["digest"] == installed["digest"], row
+    assert row["pinned_identifier"] == f"{pkg.fq}@{installed['digest']}", row
+
+
+def test_find_default_mode_pins_a_digest_request_without_the_digest_in_the_identifier(
+    ocx: OcxRunner, published_package: PackageInfo
+):
+    """A digest the caller wrote is reported as the pin, not as part of `identifier`."""
+    pkg = published_package
+    installed = ocx.json("package", "install", pkg.short)["items"][0]
+
+    row = ocx.json("package", "which", f"{pkg.repo}@{installed['digest']}")["items"][0]
+
+    assert "@" not in row["identifier"], row
+    assert_identity_triple(row)
+    assert row["digest"] == installed["digest"], row
 
 
 def test_find_fails_when_not_installed(
@@ -113,8 +174,8 @@ def test_find_returns_package_path_not_layer(
     pkg = published_package
     ocx.json("package", "install", pkg.short)
 
-    find_result = ocx.json("package", "which", pkg.short)["paths"]
-    find_path = Path(find_result[pkg.short]["path"])
+    find_result = ocx.json("package", "which", pkg.short)["items"]
+    find_path = Path(find_result[0]["path"])
 
     # `ocx package which` (without `--candidate`/`--current`) returns the raw
     # package-store package-root path directly — it is built from OCX_HOME
@@ -159,3 +220,18 @@ def test_root_which_removed_exits_64(
     assert "which" in result.stderr.lower() or "unrecognized" in result.stderr.lower(), (
         f"expected clap unrecognized-subcommand stderr; got:\n{result.stderr}"
     )
+
+
+@pytest.mark.parametrize("flag", ["--candidate", "--current"])
+@pytest.mark.parametrize("suffix", ["@{digest}", ":1.0.0@{digest}"])
+def test_which_refuses_a_digest_reference_with_a_usage_error(
+    ocx: OcxRunner, unique_repo: str, flag: str, suffix: str
+):
+    """A symlink-based lookup cannot take a digest: exit 64, `symlink_requires_tag`."""
+    digest = "sha256:" + "ab" * 32
+    reference = f"{unique_repo}{suffix.format(digest=digest)}"
+
+    result = ocx.run("package", "which", flag, reference, check=False)
+
+    assert_refused(result, 64, "symlink_requires_tag")
+    assert json.loads(result.stdout)["error"]["kind"] == "usage_error", result.stdout

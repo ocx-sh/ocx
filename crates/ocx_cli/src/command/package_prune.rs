@@ -68,7 +68,7 @@ const GITLAB_REFUSAL: &str =
     distribution spec. A registry that refuses it fails the first delete with exit 82 before \
     anything is deleted, and 82 is never worth retrying.\n\n\
     The read of the root commits nothing to the local index.\n\n\
-    Under `--format json` each tag row carries an `action`: `deleted`, `absent`, `would_delete`, \
+    Under `--format json` each tag row carries a `status`: `deleted`, `unchanged`, `would_delete`, \
     `kept`, `refused` or `not_attempted`. A kept row's `reason` is `newest` or `rolling`. A refused \
     row's `reason` is `durable`, `not_in_index` or `shared_version`.\n\n\
     Rows are in processing order, builds oldest first and the rolling tag last. A run that failed \
@@ -290,7 +290,7 @@ impl PackagePrune {
         match &self.prerelease {
             Some(prerelease) => prune::PruneSelection::Prerelease {
                 prerelease: prerelease.clone(),
-                keep_builds: self.keep_builds,
+                keep_builds: self.keep_builds.unwrap_or(0),
             },
             None => prune::PruneSelection::Tags {
                 tags: self.tags.clone(),

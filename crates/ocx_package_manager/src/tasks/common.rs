@@ -3,7 +3,7 @@
 
 //! Shared utilities for task modules.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 
 use tokio::task::JoinSet;
@@ -172,10 +172,11 @@ pub async fn drain_package_tasks<T: 'static>(
     mut tasks: JoinSet<(ocx_oci::PackageRef, Result<T, PackageErrorKind>)>,
     error_ctor: fn(Vec<PackageError>) -> crate::error::Error,
 ) -> Result<Vec<T>, crate::error::Error> {
-    let index_map: HashMap<ocx_oci::PackageRef, usize> =
-        packages.iter().cloned().enumerate().map(|(i, id)| (id, i)).collect();
-
-    let mut pending: HashSet<ocx_oci::PackageRef> = packages.iter().cloned().collect();
+    // One slot per argument: a repeated package spawned one task per occurrence, so each result takes the next free slot of its package.
+    let mut free_slots: HashMap<ocx_oci::PackageRef, VecDeque<usize>> = HashMap::new();
+    for (slot, id) in packages.iter().enumerate() {
+        free_slots.entry(id.clone()).or_default().push_back(slot);
+    }
     let mut results: Vec<Option<T>> = std::iter::repeat_with(|| None).take(packages.len()).collect();
     // Sorted by input slot before surfacing, or the classifier's `errors.first()` follows completion order.
     let mut errors: Vec<(usize, PackageError)> = Vec::new();
@@ -183,23 +184,25 @@ pub async fn drain_package_tasks<T: 'static>(
     while let Some(join_result) = tasks.join_next().await {
         match join_result {
             Ok((id, Ok(value))) => {
-                pending.remove(&id);
-                if let Some(&idx) = index_map.get(&id) {
-                    results[idx] = Some(value);
+                if let Some(slot) = free_slots.get_mut(&id).and_then(VecDeque::pop_front) {
+                    results[slot] = Some(value);
                 }
             }
             Ok((id, Err(kind))) => {
-                pending.remove(&id);
-                let idx = index_map.get(&id).copied().unwrap_or(usize::MAX);
-                errors.push((idx, PackageError::new(id, kind)));
+                let slot = free_slots
+                    .get_mut(&id)
+                    .and_then(VecDeque::pop_front)
+                    .unwrap_or(usize::MAX);
+                errors.push((slot, PackageError::new(id, kind)));
             }
             Err(e) => log::error!("Task panicked: {}", e),
         }
     }
 
-    for id in pending {
-        let idx = index_map.get(&id).copied().unwrap_or(usize::MAX);
-        errors.push((idx, PackageError::new(id, PackageErrorKind::TaskPanicked)));
+    for (id, slots) in free_slots {
+        for slot in slots {
+            errors.push((slot, PackageError::new(id.clone(), PackageErrorKind::TaskPanicked)));
+        }
     }
 
     if !errors.is_empty() {
@@ -564,6 +567,33 @@ mod tests {
             }
             other => panic!("expected FindFailed, got {other:?}"),
         }
+    }
+
+    /// A repeated package spawns one task per occurrence and gets one result per occurrence, in request order.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn drain_package_tasks_gives_a_repeated_package_one_result_per_slot() {
+        use crate::error::{Error, PackageErrorKind};
+        use tokio::task::JoinSet;
+
+        let late = ocx_oci::PackageRef::new_registry("late", "example.com");
+        let early = ocx_oci::PackageRef::new_registry("early", "example.com");
+        let packages = vec![late.clone(), early.clone(), late.clone()];
+
+        let mut tasks: JoinSet<(ocx_oci::PackageRef, Result<String, PackageErrorKind>)> = JoinSet::new();
+        for package in &packages {
+            let package = package.clone();
+            tasks.spawn(async move {
+                let name = package.to_string();
+                (package, Ok(name))
+            });
+        }
+
+        let results = super::drain_package_tasks(&packages, tasks, Error::FindFailed)
+            .await
+            .expect("every slot reports");
+
+        let expected: Vec<String> = packages.iter().map(ToString::to_string).collect();
+        assert_eq!(results, expected);
     }
 
     /// Writes `resolve.json` plus a `metadata.json` under a fake content path

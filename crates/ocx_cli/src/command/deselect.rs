@@ -24,18 +24,16 @@ impl Deselect {
 
         let results = context.manager().deselect_all(&identifiers).await?;
 
-        let entries = self
-            .packages
-            .iter()
+        let entries = identifiers
+            .into_iter()
             .zip(results)
-            .map(|(pkg, symlink_path)| {
-                let name = pkg.raw().to_string();
+            .map(|(name, symlink_path)| {
                 let status = if symlink_path.is_some() {
                     api::data::removed::RemovedStatus::Removed
                 } else {
-                    api::data::removed::RemovedStatus::Absent
+                    api::data::removed::RemovedStatus::Unchanged
                 };
-                api::data::removed::RemovedEntry::new(name, status, symlink_path)
+                api::data::removed::RemovedEntry::new(&name, status, symlink_path)
             })
             .collect();
 

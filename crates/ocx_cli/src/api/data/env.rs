@@ -225,7 +225,7 @@ fn has_availability_hint(
 }
 
 impl Printable for EnvVars {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "EnvVars";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
@@ -491,7 +491,7 @@ mod tests {
     }
 
     #[test]
-    fn integration_attribution_key_order_is_namespace_package_payload() {
+    fn integration_attribution_key_order_is_integration_key_package_payload() {
         let json = serde_json::to_string(&integration(
             "com.example",
             Some("ocx.sh/cmake:3.28"),
@@ -500,7 +500,7 @@ mod tests {
         .expect("serializes");
         assert_eq!(
             json,
-            r#"{"namespace":"com.example","package":"ocx.sh/cmake:3.28","payload":{"a":1}}"#
+            r#"{"integration_key":"com.example","package":"ocx.sh/cmake:3.28","payload":{"a":1}}"#
         );
     }
 
@@ -508,7 +508,7 @@ mod tests {
     fn integration_attribution_omits_package_field_when_none() {
         let json =
             serde_json::to_string(&integration("com.example", None, serde_json::json!("v"))).expect("serializes");
-        assert_eq!(json, r#"{"namespace":"com.example","payload":"v"}"#);
+        assert_eq!(json, r#"{"integration_key":"com.example","payload":"v"}"#);
     }
 
     /// Nested `null`s and non-snake keys survive in place: the payload is never renamed or stripped.
@@ -518,7 +518,7 @@ mod tests {
         let row = integration("ns", None, serde_json::from_str(payload).expect("fixture parses"));
         assert_eq!(
             serde_json::to_string(&row).expect("serializes"),
-            format!(r#"{{"namespace":"ns","payload":{payload}}}"#)
+            format!(r#"{{"integration_key":"ns","payload":{payload}}}"#)
         );
     }
 
