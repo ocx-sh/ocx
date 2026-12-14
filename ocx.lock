@@ -1,14 +1,15 @@
 [metadata]
-lock_version = 3
+lock_version = 4
 declaration_hash_version = 1
-declaration_hash = "sha256:846fdd7b8424039ad97a69154cf1fc07eed73fd3dadbb40833ad098f4f674055"
-generated_by = "ocx 0.6.5"
-generated_at = "2026-12-04T03:38:24Z"
+declaration_hash = "sha256:2844dc26496556519dbf795f38d55de415a341913dd4563841188e3b1af56d40"
+generated_by = "ocx 0.6.8"
+generated_at = "2026-12-14T19:11:15Z"
 
 [[tool]]
 name = "actionlint"
 group = "default"
 repository = "ocx.sh/actionlint/actionlint"
+declared = "ocx.sh/actionlint/actionlint:1.7.12"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:6f439b6d7556a3824840608eaed7416177ade18d9cfa12eb7c3831caf2f44e3f"
@@ -22,6 +23,7 @@ repository = "ocx.sh/actionlint/actionlint"
 name = "agg"
 group = "default"
 repository = "ocx.sh/asciinema/agg"
+declared = "ocx.sh/asciinema/agg:1.9.0"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:e92d876c68972ed9f65d78649cd3e8083ce197d03e0b68abf95daa027331587c"
@@ -35,6 +37,7 @@ repository = "ocx.sh/asciinema/agg"
 name = "bazel"
 group = "default"
 repository = "ocx.sh/bazelbuild/bazel"
+declared = "ocx.sh/bazelbuild/bazel:9.2.0"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:118679b14e27ae5c8017bf20605fd4a983e6c9dfe3b88b3227cd0257832127ff"
@@ -47,6 +50,7 @@ repository = "ocx.sh/bazelbuild/bazel"
 name = "cosign"
 group = "default"
 repository = "ocx.sh/sigstore/cosign"
+declared = "ocx.sh/sigstore/cosign:3.1.1"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:ec417cb34aa12c7ee87458fe7ebba9111afbde80f841c49be367bf6d1cc08f10"
@@ -59,6 +63,7 @@ repository = "ocx.sh/sigstore/cosign"
 name = "git-cliff"
 group = "default"
 repository = "ocx.sh/git-cliff/git-cliff"
+declared = "ocx.sh/git-cliff/git-cliff:2.14.1"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:f9052e9ccf49380317d2960d14f009563232d7460ba667bb1e62db1eac108771"
@@ -72,6 +77,7 @@ repository = "ocx.sh/git-cliff/git-cliff"
 name = "lychee"
 group = "default"
 repository = "ocx.sh/lychee/lychee"
+declared = "ocx.sh/lychee/lychee:0.24.2"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:69d2e005250872a67fc687cb88423baf25a496d5f2017aaacce7337d8dd4ef41"
@@ -84,6 +90,7 @@ repository = "ocx.sh/lychee/lychee"
 name = "node"
 group = "default"
 repository = "ocx.sh/nodejs/node"
+declared = "ocx.sh/nodejs/node:24.21.0"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:6eeb00b315b7b6a08327d036d816fd2f7ad753851fae7c796f5b5e2de047c862"
@@ -97,6 +104,7 @@ repository = "ocx.sh/nodejs/node"
 name = "pnpm"
 group = "default"
 repository = "ocx.sh/pnpm/pnpm"
+declared = "ocx.sh/pnpm/pnpm:11.22.0"
 
 [tool.platforms]
 "darwin/arm64" = "sha256:3984948b101cdf9e8562ed2d59ee0c02ccc5fb13cc5fd26153730a8b5e1c592f"
@@ -110,6 +118,7 @@ repository = "ocx.sh/pnpm/pnpm"
 name = "prek"
 group = "default"
 repository = "ocx.sh/prek/prek"
+declared = "ocx.sh/prek/prek:0.5.3"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:cad00b1af1f3363b5028a93b0619ae7c463ace00d816a4a4ecaa57e3ab476f16"
@@ -123,6 +132,7 @@ repository = "ocx.sh/prek/prek"
 name = "python"
 group = "default"
 repository = "ocx.sh/astral-sh/python-build-standalone"
+declared = "ocx.sh/astral-sh/python-build-standalone:3.14.7_20260814"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:7a552d5155f3d3ad80f25b787d5723adcfe5da738480c2256a4a5875df3c795c"
@@ -137,6 +147,7 @@ repository = "ocx.sh/astral-sh/python-build-standalone"
 name = "shellcheck"
 group = "default"
 repository = "ocx.sh/shellcheck/shellcheck"
+declared = "ocx.sh/shellcheck/shellcheck:0.11.0"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:3f609d1f8981b9b62804a788fc78c90ec7e8fac8d6a24b5e76b18be14964e08a"
@@ -149,6 +160,7 @@ repository = "ocx.sh/shellcheck/shellcheck"
 name = "shfmt"
 group = "default"
 repository = "ocx.sh/shfmt/shfmt"
+declared = "ocx.sh/shfmt/shfmt:3.13.1"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:d5c458c73b7f3b9171f921bc0f5232171312b09dd7730bc5fc26aa429bcf89c9"
@@ -161,6 +173,7 @@ repository = "ocx.sh/shfmt/shfmt"
 name = "task"
 group = "default"
 repository = "ocx.sh/go-task/task"
+declared = "ocx.sh/go-task/task:3.53.1"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:958d2f88bec42ed62b3ab8e0435bffe5cecdfdad43055c3a8e7ec376564c4886"
@@ -174,6 +187,7 @@ repository = "ocx.sh/go-task/task"
 name = "uv"
 group = "default"
 repository = "ocx.sh/astral-sh/uv"
+declared = "ocx.sh/astral-sh/uv:0.12.5"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:c66b0df03c8f1a33e811ddab8443007f808f38260988793feb32e8b35428c898"
@@ -189,6 +203,7 @@ repository = "ocx.sh/astral-sh/uv"
 name = "zot"
 group = "default"
 repository = "ocx.sh/project-zot/zot"
+declared = "ocx.sh/project-zot/zot:2.1.21"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:af8435fae824ef08bc812e25d27775c022b53e66acecd29ccfdd7837965db717"
@@ -202,6 +217,7 @@ repository = "ocx.sh/project-zot/zot"
 name = "cargo-cyclonedx"
 group = "docs"
 repository = "ocx.sh/cyclonedx/cargo-cyclonedx"
+declared = "ocx.sh/cyclonedx/cargo-cyclonedx:0.5.9"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:ad009ae95d2bf3034a2b5f8add3436a375927a60683f6f9a074b38b3ec06e30e"
@@ -214,6 +230,7 @@ repository = "ocx.sh/cyclonedx/cargo-cyclonedx"
 name = "actionlint"
 group = "lint"
 repository = "ocx.sh/actionlint/actionlint"
+declared = "ocx.sh/actionlint/actionlint:1.7.12"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:6f439b6d7556a3824840608eaed7416177ade18d9cfa12eb7c3831caf2f44e3f"
@@ -227,6 +244,7 @@ repository = "ocx.sh/actionlint/actionlint"
 name = "gitleaks"
 group = "lint"
 repository = "ocx.sh/gitleaks/gitleaks"
+declared = "ocx.sh/gitleaks/gitleaks:8.30.1"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:34091f2a708065187d4ecd5173cc0e66aea3c1481df0e5f91e3b32fab9c4adcc"
@@ -239,19 +257,21 @@ repository = "ocx.sh/gitleaks/gitleaks"
 name = "grim"
 group = "lint"
 repository = "ocx.sh/grimoire/cli"
+declared = "ocx.sh/grimoire/cli:0.17.2"
 
 [tool.platforms]
-"darwin/amd64" = "sha256:9be69f48319c8405904b23211c5728ed94f4f81947ef5752b7d04abbdac15ec2"
-"darwin/arm64" = "sha256:ea49c2d893257cbd93042dbb68ef4b3846b88f863f792d12a96ccf27e51219c3"
-"linux/amd64" = "sha256:6ded85d7023473badf827e0d57aabbf33ab5a1005403e01e5da694a8e02e9d1e"
-"linux/arm64" = "sha256:39621e68eec86528775014d3c2f7648bc81052b73f37dfe688d984ea22b72475"
-"windows/amd64" = "sha256:277180acc2dc9bdab3efc517e82e5ada3c25a4c3727a4cc97084626595d96948"
-"windows/arm64" = "sha256:bbe716e52644f6cdbd3047b199920f3621f28479e83d8fffa3c3ec3fdc69a2b8"
+"darwin/amd64" = "sha256:ff410cda43ff6b6d388bc0afcf14fd222fdb57f9fba28cd9161dbf83a7ad7b57"
+"darwin/arm64" = "sha256:24f454cc66cc22db16e1d56603bcc8d49799b2414b196e213d62090a834445dd"
+"linux/amd64" = "sha256:5a3fd82eb724d432722aa6031fe6726a5e5097844a740dce216d6565249cc7af"
+"linux/arm64" = "sha256:ecd840d0715d68f2d78400d2da7eacd58ef3265c7e8f5fed1443388dd9aa8f30"
+"windows/amd64" = "sha256:ac1699c2c2a96447c70cab76999965f0cfa4bae301caaf6177199f0f64c8c606"
+"windows/arm64" = "sha256:51b122967ad49cc55c005cd9d584e4b0d5b103b51730ed5023322e73e22acf93"
 
 [[tool]]
 name = "prek"
 group = "lint"
 repository = "ocx.sh/prek/prek"
+declared = "ocx.sh/prek/prek:0.5.3"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:cad00b1af1f3363b5028a93b0619ae7c463ace00d816a4a4ecaa57e3ab476f16"
@@ -265,6 +285,7 @@ repository = "ocx.sh/prek/prek"
 name = "uv"
 group = "lint"
 repository = "ocx.sh/astral-sh/uv"
+declared = "ocx.sh/astral-sh/uv:0.12.5"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:c66b0df03c8f1a33e811ddab8443007f808f38260988793feb32e8b35428c898"
@@ -280,6 +301,7 @@ repository = "ocx.sh/astral-sh/uv"
 name = "cargo-cyclonedx"
 group = "release"
 repository = "ocx.sh/cyclonedx/cargo-cyclonedx"
+declared = "ocx.sh/cyclonedx/cargo-cyclonedx:0.5.9"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:ad009ae95d2bf3034a2b5f8add3436a375927a60683f6f9a074b38b3ec06e30e"
@@ -292,6 +314,7 @@ repository = "ocx.sh/cyclonedx/cargo-cyclonedx"
 name = "git-cliff"
 group = "release"
 repository = "ocx.sh/git-cliff/git-cliff"
+declared = "ocx.sh/git-cliff/git-cliff:2.14.1"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:f9052e9ccf49380317d2960d14f009563232d7460ba667bb1e62db1eac108771"
@@ -305,6 +328,7 @@ repository = "ocx.sh/git-cliff/git-cliff"
 name = "nu"
 group = "test"
 repository = "ocx.sh/nushell/nushell"
+declared = "ocx.sh/nushell/nushell:0.117.0_20261110"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:fb282f110bf7723d8363754ad723928f2d68e510537ae0184e613932d45d0ae8"
@@ -318,6 +342,7 @@ repository = "ocx.sh/nushell/nushell"
 name = "ocx-previous"
 group = "test"
 repository = "ocx.sh/ocx/cli"
+declared = "ocx.sh/ocx/cli:0.6.6_20261112175442"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:ed31cc21b565ebf3605ee6670eb2f6989a83e0207c5ecb321885ceed1ef38a29"
@@ -331,6 +356,7 @@ repository = "ocx.sh/ocx/cli"
 name = "otelcol"
 group = "test"
 repository = "ocx.sh/open-telemetry/otelcol"
+declared = "ocx.sh/open-telemetry/otelcol:0.165.0"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:6c4d889e692c1b2cb9a25f3a353cb26e96ea3a7c3d564517090b70ce907adf80"
@@ -344,6 +370,7 @@ repository = "ocx.sh/open-telemetry/otelcol"
 name = "pwsh"
 group = "test"
 repository = "ocx.sh/powershell/powershell"
+declared = "ocx.sh/powershell/powershell:7.7.0"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:1b350fab0473dabcaad5ae48c2593552c794fec928273c69c02dd1a4c3ed6f17"
@@ -357,6 +384,7 @@ repository = "ocx.sh/powershell/powershell"
 name = "zot"
 group = "test"
 repository = "ocx.sh/project-zot/zot"
+declared = "ocx.sh/project-zot/zot:2.1.21"
 
 [tool.platforms]
 "darwin/amd64" = "sha256:af8435fae824ef08bc812e25d27775c022b53e66acecd29ccfdd7837965db717"
