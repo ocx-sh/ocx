@@ -196,18 +196,7 @@ impl RekorClient {
             .body(body)
             .send()
             .await
-            .map_err(|e| {
-                if ocx_oci::transport_policy::is_transient_transport_error(&e) {
-                    SignErrorKind::TransparencyLogUnavailable
-                } else {
-                    // The cause carries the remedy (a refused redirect says to point the URL at the final host).
-                    tracing::warn!(
-                        "Rekor upload failed and a rerun will not change that: {}",
-                        ocx_oci::endpoint::describe_send_failure(e)
-                    );
-                    SignErrorKind::TransparencyLogUnreachable
-                }
-            })?;
+            .map_err(send_failure)?;
 
         let status = response.status();
         if retried && status == reqwest::StatusCode::CONFLICT {
@@ -237,13 +226,7 @@ impl RekorClient {
             .get(endpoint)
             .send()
             .await
-            .map_err(|e| {
-                if ocx_oci::transport_policy::is_transient_transport_error(&e) {
-                    SignErrorKind::TransparencyLogUnavailable
-                } else {
-                    SignErrorKind::TransparencyLogUnreachable
-                }
-            })?;
+            .map_err(send_failure)?;
         if !response.status().is_success() {
             return Err(classify_upload_status(response.status()));
         }
@@ -279,6 +262,23 @@ fn dsse_proposal_body(envelope_json: &str, leaf_pem: &str) -> Result<Vec<u8>, Si
         },
     };
     serde_json::to_vec(&proposal).map_err(|e| SignErrorKind::Internal(Box::new(e)))
+}
+
+/// The kind a failed Rekor request answers with: a refused tunnel is an authentication failure, a transient fault a
+/// retry, anything else a log that cannot be reached on a rerun.
+fn send_failure(e: reqwest::Error) -> SignErrorKind {
+    if ocx_oci::transport_policy::is_proxy_auth_refusal(&e) {
+        SignErrorKind::ProxyAuthRefused
+    } else if ocx_oci::transport_policy::is_transient_transport_error(&e) {
+        SignErrorKind::TransparencyLogUnavailable
+    } else {
+        // The cause carries the remedy (a refused redirect says to point the URL at the final host).
+        tracing::warn!(
+            "Rekor request failed and a rerun will not change that: {}",
+            ocx_oci::endpoint::describe_send_failure(e)
+        );
+        SignErrorKind::TransparencyLogUnreachable
+    }
 }
 
 /// Which failure a non-2xx upload response is.
@@ -333,6 +333,13 @@ mod tests {
     use reqwest::StatusCode;
 
     use super::*;
+
+    /// Both uploads and the entry lookup read a refused tunnel as an authentication failure, never a retry.
+    #[tokio::test]
+    async fn a_proxy_407_on_a_rekor_request_is_an_authentication_failure() {
+        let error = crate::sign::error::refused_by_a_407_proxy().await;
+        assert!(matches!(super::send_failure(error), SignErrorKind::ProxyAuthRefused));
+    }
 
     fn b64(bytes: &[u8]) -> String {
         base64::engine::general_purpose::STANDARD.encode(bytes)

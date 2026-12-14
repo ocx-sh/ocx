@@ -40,8 +40,11 @@ from __future__ import annotations
 
 import json
 import os
+import socket
+import struct
 import subprocess
 import sys
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -191,6 +194,100 @@ class TestExitCodes:
             f"expected exit 75 (TempFail) for unroutable registry, "
             f"got {result.returncode}\nstderr: {result.stderr.strip()}"
         )
+
+    def _index_update_against_a_resetting_server(
+        self, ocx: OcxRunner, config_for_port: str
+    ) -> subprocess.CompletedProcess[str]:
+        """Runs `ocx --format json index update some/pkg` against a server that accepts the connection and
+        resets it. `config_for_port` is the `config.toml` text, with `{port}` for the server's port."""
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.bind(("127.0.0.1", 0))
+        server.listen(8)
+        port = server.getsockname()[1]
+        (Path(ocx.env["OCX_HOME"]) / "config.toml").write_text(
+            config_for_port.format(port=port), encoding="utf-8"
+        )
+        # A timeout lets the loop see `stop`: closing the socket does not wake a blocked accept.
+        server.settimeout(0.2)
+        stop = threading.Event()
+
+        def serve() -> None:
+            while not stop.is_set():
+                try:
+                    conn, _ = server.accept()
+                except TimeoutError:
+                    continue
+                except OSError:
+                    return
+                conn.recv(4096)
+                # Zero linger turns the close into an RST.
+                conn.setsockopt(
+                    socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
+                )
+                conn.close()
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        try:
+            env = {
+                **ocx.env,
+                "OCX_DEFAULT_REGISTRY": f"127.0.0.1:{port}",
+                "OCX_INSECURE_REGISTRIES": f"127.0.0.1:{port}",
+            }
+            return subprocess.run(
+                [str(ocx.binary), "--format", "json", "index", "update", "some/pkg"],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+                timeout=120,
+            )
+        finally:
+            stop.set()
+            server.close()
+            thread.join(timeout=5)
+
+    def test_a_registry_that_resets_the_connection_exits_75(
+        self, ocx: OcxRunner
+    ) -> None:
+        """Evidence ev-exit-transport-reset, registry leg: a registry that accepts the
+        connection and resets it is transient, exit 75, not 69.
+
+        No index is configured, so `ocx index update` drives the registry client
+        and the slug is `registry_transient`. The connection was established and
+        then died, so the same command may succeed on a rerun: a CI retry loop
+        must retry it, so the error document says `retryable`. The index leg is
+        the next case; a refused certificate stays 69 (unit-tested; no TLS
+        server here).
+        """
+        result = self._index_update_against_a_resetting_server(ocx, "")
+        assert result.returncode == 75, (
+            f"expected exit 75 (TempFail) for a reset connection, "
+            f"got {result.returncode}\nstderr: {result.stderr.strip()}"
+        )
+        error = json.loads(result.stdout)["error"]
+        assert error["retryable"] is True, result.stdout
+        assert error["detail"] == "registry_transient", result.stdout
+
+    def test_an_index_that_resets_the_connection_exits_75(
+        self, ocx: OcxRunner
+    ) -> None:
+        """Evidence ev-exit-transport-reset, index leg: the namespace names a published
+        index, so the request is the index client's and the slug is `index_http_transient`.
+        Same exit 75 and `retryable`."""
+        result = self._index_update_against_a_resetting_server(
+            ocx,
+            '[registries."127.0.0.1:{port}"]\n'
+            'index = "http://127.0.0.1:{port}"\n'
+            'index_signature = "off"\n',
+        )
+        assert result.returncode == 75, (
+            f"expected exit 75 (TempFail) for a reset index connection, "
+            f"got {result.returncode}\nstderr: {result.stderr.strip()}"
+        )
+        error = json.loads(result.stdout)["error"]
+        assert error["retryable"] is True, result.stdout
+        assert error["detail"] == "index_http_transient", result.stdout
 
 
 # ---------------------------------------------------------------------------

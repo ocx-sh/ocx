@@ -397,6 +397,7 @@ pub enum Error {
     #[exit(
         with = http_failure,
         rows(
+            (AuthError, slug = "index_proxy_auth_failed", summary = "A proxy refused the index request's tunnel for want of credentials"),
             (TempFail, slug = "index_http_transient", summary = "An index request failed in a way a retry may clear"),
             (Unavailable, slug = "index_http_failed", summary = "An index request failed"),
         )
@@ -490,8 +491,14 @@ impl Error {
         }
     }
 
-    /// Whether this is an [`Error::IndexHttpFailed`] a rerun may clear: a transient status, or a
-    /// refused or timed-out connect.
+    /// Whether this is an [`Error::IndexHttpFailed`] whose proxy refused the tunnel with 407 (exit 80).
+    pub fn is_proxy_auth_refusal(&self) -> bool {
+        matches!(self, Self::IndexHttpFailed { source, .. }
+            if source.downcast_ref::<reqwest::Error>().is_some_and(ocx_oci::transport_policy::is_proxy_auth_refusal))
+    }
+
+    /// Whether this is an [`Error::IndexHttpFailed`] a rerun may clear: a transient status, a
+    /// refused or timed-out connect, or a connection that died after it was established.
     ///
     /// The source is downcast directly, never walked: a refused certificate arrives wrapped in
     /// `UntrustedCertificateHint`, and a `file://` refusal or the size cap carries no `reqwest` error.
@@ -533,9 +540,11 @@ fn source_failure(error: &Error, [row]: [Row; 1]) -> Pick<'_> {
     }
 }
 
-/// A retryable transport failure exits 75, any other failed index request 69.
-fn http_failure(error: &Error, [transient, failed]: [Row; 2]) -> Pick<'_> {
-    Pick::row(if error.is_transient_transport() {
+/// A proxy's 407 exits 80, a retryable transport failure 75, any other failed index request 69.
+fn http_failure(error: &Error, [auth, transient, failed]: [Row; 3]) -> Pick<'_> {
+    Pick::row(if error.is_proxy_auth_refusal() {
+        auth
+    } else if error.is_transient_transport() {
         transient
     } else {
         failed

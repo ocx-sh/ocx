@@ -66,7 +66,8 @@ impl NativeTransport {
 /// Classifies any failed registry operation onto the [`ClientError`] taxonomy.
 ///
 /// [`ClientError::RegistryTransient`] (75) promises a rerun may succeed, [`ClientError::Registry`] (69) that it
-/// will not, [`ClientError::Authentication`] (80) blames the credentials.
+/// will not, [`ClientError::Authentication`] (80) blames the registry's credentials and
+/// [`ClientError::ProxyAuthRefused`] (80) the proxy's.
 pub(crate) fn registry_error(e: oci_client::errors::OciDistributionError) -> ClientError {
     use oci_client::errors::DigestError as WireDigestError;
     use oci_client::errors::OciDistributionError::{
@@ -88,6 +89,10 @@ pub(crate) fn registry_error(e: oci_client::errors::OciDistributionError) -> Cli
                 url.as_ref(),
                 e,
             )))
+        }
+        // Before the connect arm, which would otherwise match: the proxy's credentials are wrong, a rerun repeats it.
+        RequestError(request) if transport_policy::is_proxy_auth_refusal(request) => {
+            ClientError::ProxyAuthRefused(Box::new(e))
         }
         // Stays transient, or `push_blob`'s retry stops on common refused-connection/DNS causes; an `https` connect
         // proves the host is not plain-HTTP-allowed, so the hint names it unchecked.
@@ -1194,6 +1199,79 @@ mod tests {
             rendered.contains("OCX_INSECURE_REGISTRIES"),
             "the refusal must name the env spelling too: {rendered}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_proxy_407_maps_to_a_proxy_refusal_not_a_registry_authentication() {
+        let proxy = ocx_test_support::net::serve_canned(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").await;
+        let wire = reqwest::Client::builder()
+            .proxy(reqwest::Proxy::all(format!("http://{proxy}")).expect("proxy url"))
+            .build()
+            .expect("client")
+            .get("https://registry.invalid/v2/")
+            .send()
+            .await
+            .expect_err("the proxy refuses the tunnel");
+        let mapped = registry_error(wire.into());
+        assert!(matches!(mapped, ClientError::ProxyAuthRefused(_)), "got {mapped:?}");
+    }
+
+    /// A peer that accepts the connection and resets it dies after the connect, so the failure is neither a
+    /// connect nor a timeout error. A rerun may succeed, so it is transient (75) like a refused connect.
+    #[tokio::test]
+    async fn a_connection_reset_after_connect_is_a_transient_registry_fault() {
+        use ocx_test_support::net::serve_reset;
+
+        let (addr, _seen) = serve_reset().await;
+        let wire = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("client")
+            .post(format!("http://{addr}/v2/test/blobs/uploads/"))
+            .body(vec![0_u8; 1024])
+            .send()
+            .await
+            .expect_err("a reset connection must fail the request");
+        assert!(!wire.is_connect(), "precondition: the connection was established");
+
+        let mapped = registry_error(wire.into());
+        assert!(
+            matches!(mapped, ClientError::RegistryTransient(_)),
+            "a connection that died after it was established is transient, got {mapped:?}"
+        );
+    }
+
+    /// The push restart reads the same verdict: a reset upload session is opened again.
+    #[tokio::test]
+    async fn a_connection_reset_during_a_push_restarts_the_upload() {
+        use ocx_test_support::net::serve_reset;
+
+        let (addr, seen) = serve_reset().await;
+        let config = super::super::builder::ClientBuilder::new()
+            .plain_http_registries(vec![addr.to_string()])
+            .config();
+        let transport = NativeTransport::new(crate::native::Client::new(config), auth::Auth::default())
+            .with_push_retry_backoff(std::time::Duration::from_millis(1));
+        let image: crate::native::Reference = format!("{addr}/test/blob:latest").parse().expect("reference");
+        let data = vec![7_u8; 1024];
+        let digest = {
+            use sha2::Digest as _;
+            crate::Digest::Sha256(hex::encode(sha2::Sha256::digest(&data)))
+        };
+
+        let error = transport
+            .push_blob(&image, data, &digest, no_progress())
+            .await
+            .expect_err("every connection is reset");
+
+        let posts = seen
+            .lock()
+            .expect("log")
+            .iter()
+            .filter(|l| l.starts_with("POST"))
+            .count();
+        assert_eq!(posts, 1 + usize::from(PUSH_RETRY_ATTEMPTS), "{error:?}");
+        assert!(matches!(error, ClientError::RegistryTransient(_)), "{error:?}");
     }
 
     /// A certificate the verifier refuses dies in the connector, the same

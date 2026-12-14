@@ -32,6 +32,10 @@ still fire correctly on the isolated environment these tests construct.
 from __future__ import annotations
 
 import http.client
+import json
+import socket
+import subprocess
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -318,3 +322,86 @@ def test_a_forbidden_ip_literal_is_refused_even_on_a_proxied_route(
     # ocx#455: the refusal names the exact entry the fix goes into, keyed on the
     # package's logical namespace — not on the physical host it refused.
     assert '[registries."ocx.sh"].trusted_hosts' in result.stderr, result.stderr
+
+
+def _index_update_through_a_407_proxy(ocx: OcxRunner, config: str) -> subprocess.CompletedProcess[str]:
+    """Runs `ocx --format json index update some/pkg` with an HTTPS proxy that answers every CONNECT with 407.
+
+    The proxy is a socket answering 407 to whatever it reads; the registry host is `.invalid` (RFC 6761),
+    reachable only through the tunnel. `config` is the `config.toml` text written beforehand.
+    """
+    (Path(ocx.env["OCX_HOME"]) / "config.toml").write_text(config, encoding="utf-8")
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.bind(("127.0.0.1", 0))
+    server.listen(8)
+    port = server.getsockname()[1]
+    # A timeout lets the loop see `stop`: closing the socket does not wake a blocked accept.
+    server.settimeout(0.2)
+    stop = threading.Event()
+
+    def serve() -> None:
+        while not stop.is_set():
+            try:
+                conn, _ = server.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            conn.recv(4096)
+            conn.sendall(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n")
+            conn.close()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        env = {
+            **ocx.env,
+            "OCX_DEFAULT_REGISTRY": "no-such-registry.invalid",
+            "HTTPS_PROXY": f"http://127.0.0.1:{port}",
+        }
+        return subprocess.run(
+            [str(ocx.binary), "--format", "json", "index", "update", "some/pkg"],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+            timeout=120,
+        )
+    finally:
+        stop.set()
+        server.close()
+        thread.join(timeout=5)
+
+
+def test_a_proxy_that_refuses_the_tunnel_exits_80(ocx: OcxRunner) -> None:
+    """Evidence ev-exit-transport-407, index leg: a proxy that answers the CONNECT with 407 has rejected the
+    credentials, so the command exits 80 and a retrying CI loop stops, instead of 75.
+
+    The namespace names a published index, so the request is the index client's and the slug says so.
+    """
+    result = _index_update_through_a_407_proxy(
+        ocx,
+        '[registries."no-such-registry.invalid"]\n'
+        'index = "https://index.no-such-registry.invalid"\n'
+        'index_signature = "off"\n',
+    )
+    assert result.returncode == 80, (
+        f"expected exit 80 (AuthError) for a proxy 407, "
+        f"got {result.returncode}\nstderr: {result.stderr.strip()}"
+    )
+    error = json.loads(result.stdout)["error"]
+    assert error["detail"] == "index_proxy_auth_failed", result.stdout
+    assert error["retryable"] is False, result.stdout
+
+
+def test_a_proxy_that_refuses_the_tunnel_exits_80_on_the_registry_leg(ocx: OcxRunner) -> None:
+    """Evidence ev-exit-transport-407, registry leg: no index is configured, so the tags request is the registry
+    client's. Same exit 80, and its own slug: a proxy's refusal is not the registry's."""
+    result = _index_update_through_a_407_proxy(ocx, "")
+    assert result.returncode == 80, (
+        f"expected exit 80 (AuthError) for a proxy 407, "
+        f"got {result.returncode}\nstderr: {result.stderr.strip()}"
+    )
+    error = json.loads(result.stdout)["error"]
+    assert error["detail"] == "registry_proxy_auth_failed", result.stdout
+    assert error["retryable"] is False, result.stdout

@@ -3,7 +3,7 @@
 
 //! SSRF-hardened URL validation for Sigstore endpoints: HTTPS only, plus `http` on loopback for local stacks.
 //!
-//! Shared by sign and verify (`adr_oci_referrers_signing_v1.md` Amendment 2): rejected is 64, unresolvable 69.
+//! Shared by sign and verify (`adr_oci_referrers_signing_v1.md` Amendment 2): rejected is 64, unresolvable 75.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -227,7 +227,11 @@ pub async fn resolve_sigstore_url(url: &Url, trusted: &[String]) -> Result<(), c
 }
 
 /// [`resolve_sigstore_url`] with injected proxy rules, since a test cannot safely mutate `HTTPS_PROXY`.
-async fn resolve_sigstore_url_with_rules(
+///
+/// # Errors
+///
+/// As [`resolve_sigstore_url`].
+pub async fn resolve_sigstore_url_with_rules(
     url: &Url,
     trusted: &[String],
     rules: &crate::ssrf::ProxyRules,
@@ -290,7 +294,7 @@ enum UrlRejectionKind {
     /// The endpoint host does not resolve: the flag was fine, the network was not.
     #[error("endpoint host does not resolve")]
     #[exit(
-        Unavailable,
+        TempFail,
         slug = "endpoint_unresolvable",
         summary = "An endpoint host does not resolve"
     )]
@@ -298,7 +302,7 @@ enum UrlRejectionKind {
 }
 
 impl UrlRejection {
-    /// The exit code this rejection classifies to: 64, or 69 for an endpoint that does not resolve.
+    /// The exit code this rejection classifies to: 64, or 75 for an endpoint that does not resolve.
     #[must_use]
     pub fn exit_code(&self) -> ocx_exit::ExitCode {
         // Neither kind defers, so `Failure` is unreachable.

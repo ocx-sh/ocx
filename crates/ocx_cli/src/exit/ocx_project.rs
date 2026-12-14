@@ -358,6 +358,38 @@ bar = "ocx.sh/bar:1"
             "registry_unreachable",
         );
 
+        // A refused proxy tunnel keeps the proxy's slug through the project wrapper, a mirror included.
+        let refused = || ocx_oci::client::error::ClientError::ProxyAuthRefused(Box::new(std::io::Error::other("407")));
+        let proxy_refused = |source: Box<dyn std::error::Error + Send + Sync>| {
+            project(ProjectErrorKind::ProxyAuthFailure {
+                identifier: Box::new(
+                    ocx_oci::PackageRef::parse("registry.example/pkg:1.0").expect("a valid reference"),
+                ),
+                source,
+            })
+        };
+        assert_detail(&proxy_refused(Box::new(refused())), "registry_proxy_auth_failed");
+        assert_eq!(
+            crate::exit::classify_error(&proxy_refused(Box::new(refused()))),
+            ExitCode::AuthError
+        );
+        assert_detail(
+            &proxy_refused(Box::new(ocx_oci::client::error::ClientError::Mirrored {
+                origin: "ghcr.io".into(),
+                mirror: "mirror.example".into(),
+                physical: "mirror.example/ghcr/pkg:1.0".into(),
+                source: Box::new(refused()),
+            })),
+            "registry_proxy_auth_failed",
+        );
+        let rejected = project(ProjectErrorKind::AuthFailure {
+            identifier: Box::new(ocx_oci::PackageRef::parse("registry.example/pkg:1.0").expect("a valid reference")),
+            source: Box::new(ocx_oci::client::error::ClientError::Authentication(Box::new(
+                std::io::Error::other("401"),
+            ))),
+        });
+        assert_detail(&rejected, "registry_auth_failed");
+
         let stale = || ocx_project::LockCurrency::Stale {
             lock_path: PathBuf::from("/tmp/ocx.lock"),
         };

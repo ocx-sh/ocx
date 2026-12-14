@@ -566,6 +566,7 @@ impl Client {
                 | ClientError::UnsafeDestination(_)
                 | ClientError::UnfollowedRedirect(_)
                 | ClientError::Authentication(_)
+                | ClientError::ProxyAuthRefused(_)
                 | ClientError::NotAManifest(_)
                 | ClientError::UnexpectedManifestType
                 | ClientError::DigestMismatch { .. }

@@ -363,7 +363,7 @@ mod tests {
 
     // ── moved from ocx_oci::endpoint with the impl ──
 
-    /// A Sigstore endpoint that does not resolve is unavailable (69), not a
+    /// A Sigstore endpoint that does not resolve is retryable (75), not a
     /// usage error (64).
     ///
     /// 64 tells the operator their `--fulcio-url` is malformed. A name that
@@ -375,7 +375,7 @@ mod tests {
     /// Discriminates: build the rejection from a fixed `UsageError` and the
     /// resolution row reds.
     #[test]
-    fn a_url_rejection_carrying_a_resolution_failure_classifies_as_unavailable() {
+    fn a_url_rejection_carrying_a_resolution_failure_classifies_as_temp_fail() {
         use ocx_exit::ExitCode;
 
         let unresolvable = UrlRejection::from(ocx_oci::ssrf::SsrfError::Resolution {
@@ -384,12 +384,12 @@ mod tests {
         });
         assert_eq!(
             unresolvable.exit_code(),
-            ExitCode::Unavailable,
-            "an endpoint that does not resolve is unavailable, not a usage error"
+            ExitCode::TempFail,
+            "an endpoint that does not resolve is retryable, not a usage error"
         );
         assert_eq!(
             unresolvable.classify(),
-            Some(ExitCode::Unavailable),
+            Some(ExitCode::TempFail),
             "a bare rejection classifies to the verdict it carries"
         );
 
@@ -451,6 +451,14 @@ mod tests {
             source: Box::new(transient()),
         };
         assert_detail(&probe, "registry_transient");
+        let refused_tunnel =
+            || ClientError::ProxyAuthRefused(Box::new(std::io::Error::other("proxy authorization required")));
+        assert_detail(&refused_tunnel(), "registry_proxy_auth_failed");
+        let probe_through_proxy = AuthError::ProbeFailed {
+            registry: "localhost:5000".into(),
+            source: Box::new(refused_tunnel()),
+        };
+        assert_detail(&probe_through_proxy, "registry_proxy_auth_failed");
         let unresolvable = || SsrfError::Resolution {
             host: "fulcio.invalid".to_string(),
             source: std::io::Error::new(std::io::ErrorKind::NotFound, "failed to lookup address information"),

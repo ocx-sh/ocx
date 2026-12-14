@@ -66,7 +66,7 @@ fn ssrf_failure(error: SsrfError) -> VerifyErrorKind {
 }
 
 /// Report a failure of the TUF fetch itself: [`TrustRootLoadReason::TufFetchFailed`] when its source chain holds a
-/// connect or timeout `reqwest::Error` or a network-kind `std::io::Error` (a retry may succeed), or when `tough`
+/// transient `reqwest::Error` (a connect, a refused certificate, a timeout or a connection that died after it was established) or a network-kind `std::io::Error` (a retry may succeed), or when `tough`
 /// reports the embedded root expired (see [`is_expired_root`]), else [`TrustRootLoadReason::AssetReadFailed`].
 fn tuf_fetch_failed(error: &(dyn std::error::Error + 'static)) -> VerifyErrorKind {
     if std::iter::successors(Some(error), |e| e.source()).any(is_expired_root) {
@@ -76,10 +76,18 @@ fn tuf_fetch_failed(error: &(dyn std::error::Error + 'static)) -> VerifyErrorKin
             ),
         });
     }
-    let transport = std::iter::successors(Some(error), |e| e.source()).any(|e| {
+    if std::iter::successors(Some(error), |e| e.source()).any(|e| {
         e.downcast_ref::<reqwest::Error>()
-            .is_some_and(|r| r.is_connect() || r.is_timeout())
-            || e.downcast_ref::<std::io::Error>().is_some_and(is_network_io)
+            .is_some_and(ocx_oci::transport_policy::is_proxy_auth_refusal)
+    }) {
+        return VerifyErrorKind::ProxyAuthRefused;
+    }
+    // The connect test stays beside the shared predicate: a refused certificate is a connect error the shared one
+    // excludes, and key-only verification must still carry on past it.
+    let transport = std::iter::successors(Some(error), |e| e.source()).any(|e| {
+        e.downcast_ref::<reqwest::Error>().is_some_and(|r| {
+            r.is_connect() || r.is_timeout() || ocx_oci::transport_policy::is_transient_transport_error(r)
+        }) || e.downcast_ref::<std::io::Error>().is_some_and(is_network_io)
     });
     if transport {
         VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TufFetchFailed {
@@ -607,6 +615,79 @@ mod tests {
     /// An error wrapper that exposes its cause only through `source()`, like `tough`'s transport error.
     #[derive(Debug)]
     struct Wrapper(Box<dyn std::error::Error + 'static>);
+
+    #[tokio::test]
+    async fn a_proxy_407_on_the_tuf_fetch_is_an_authentication_failure() {
+        let error = crate::sign::error::refused_by_a_407_proxy().await;
+        assert!(matches!(
+            tuf_fetch_failed(&Wrapper(Box::new(error))),
+            VerifyErrorKind::ProxyAuthRefused
+        ));
+    }
+
+    /// A connection that died after it was established is as transient on the TUF leg as on the registry's.
+    #[tokio::test]
+    async fn a_hang_up_after_connect_on_the_tuf_fetch_is_a_fetch_failure() {
+        let addr = ocx_test_support::net::serve_hangup().await;
+        let error = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("a stock client builds")
+            .get(format!("http://{addr}/"))
+            .send()
+            .await
+            .expect_err("a hang-up fails the request");
+        assert!(
+            !error.is_connect(),
+            "precondition: the connection was established: {error:?}"
+        );
+        assert!(matches!(
+            tuf_fetch_failed(&Wrapper(Box::new(error))),
+            VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TufFetchFailed { .. })
+        ));
+    }
+
+    /// A certificate the client does not trust is a connect error: the fetch failed, and key-only verification carries on.
+    #[tokio::test]
+    async fn a_refused_certificate_on_the_tuf_fetch_is_a_fetch_failure() {
+        use ocx_test_support::pki::{TestPki, serve_https};
+        let pki = TestPki::mint();
+        let addr = serve_https(&pki).await;
+        let error = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("a stock client builds")
+            .get(format!("https://{addr}/"))
+            .send()
+            .await
+            .expect_err("the minted root is not trusted");
+        assert!(
+            error.is_connect(),
+            "precondition: a refused certificate is a connect error: {error:?}"
+        );
+        assert!(matches!(
+            tuf_fetch_failed(&Wrapper(Box::new(error))),
+            VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::TufFetchFailed { .. })
+        ));
+    }
+
+    /// A request that never left the client is no network fault.
+    #[tokio::test]
+    async fn a_builder_error_on_the_tuf_fetch_is_not_a_fetch_failure() {
+        let error = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("a stock client builds")
+            .get("http://[not-a-url")
+            .send()
+            .await
+            .expect_err("the url does not parse");
+        assert!(error.is_builder(), "precondition: {error:?}");
+        assert!(matches!(
+            tuf_fetch_failed(&Wrapper(Box::new(error))),
+            VerifyErrorKind::TrustRootLoad(TrustRootLoadReason::AssetReadFailed { .. })
+        ));
+    }
 
     impl std::fmt::Display for Wrapper {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

@@ -683,6 +683,14 @@ async fn retry_fetch(
                             }
                         }));
                     }
+                    ClientFailure::ProxyAuth => {
+                        return Err(project_err_from_client(err, identifier, |id, src| {
+                            ProjectErrorKind::ProxyAuthFailure {
+                                identifier: Box::new(id),
+                                source: src,
+                            }
+                        }));
+                    }
                     ClientFailure::NotFound => {
                         return Err(ProjectError::new(
                             PathBuf::new(),
@@ -713,6 +721,8 @@ enum ClientFailure {
     Transient,
     /// Terminal authentication failure — no retry, maps to AuthError (80).
     Auth,
+    /// A proxy refused the tunnel — no retry, maps to AuthError (80) under the proxy's own slug.
+    ProxyAuth,
     /// 404-equivalent — no retry, maps to NotFound (79).
     NotFound,
     /// Anything else; propagated as-is.
@@ -792,6 +802,7 @@ fn classify(client: &ClientError) -> ClientFailure {
         | ClientError::Io { .. }
         | ClientError::ShortBlobRead { .. } => ClientFailure::Transient,
         ClientError::Authentication(_) => ClientFailure::Auth,
+        ClientError::ProxyAuthRefused(_) => ClientFailure::ProxyAuth,
         ClientError::ManifestNotFound(_) | ClientError::BlobNotFound(_) | ClientError::RepositoryNotFound(_) => {
             ClientFailure::NotFound
         }
@@ -847,6 +858,13 @@ mod classify_tests {
         );
     }
 
+    fn assert_proxy_auth(client: ClientError) {
+        assert!(
+            matches!(classify(&client), ClientFailure::ProxyAuth),
+            "expected ProxyAuth for {client:?}"
+        );
+    }
+
     fn assert_not_found(client: ClientError) {
         assert!(
             matches!(classify(&client), ClientFailure::NotFound),
@@ -896,6 +914,19 @@ mod classify_tests {
     #[test]
     fn authentication_is_auth() {
         assert_auth(ClientError::Authentication(Box::new(std::io::Error::other("401"))));
+    }
+
+    /// A refused tunnel keeps its own bucket, behind a mirror too: the project error then carries the proxy's slug.
+    #[test]
+    fn a_proxy_refusal_is_proxy_auth_even_behind_a_mirror() {
+        let refused = || ClientError::ProxyAuthRefused(Box::new(std::io::Error::other("407")));
+        assert_proxy_auth(refused());
+        assert_proxy_auth(ClientError::Mirrored {
+            origin: "ghcr.io".to_string(),
+            mirror: "mirror.example".to_string(),
+            physical: "mirror.example/ghcr/owner/tool:1.0".to_string(),
+            source: Box::new(refused()),
+        });
     }
 
     #[test]
@@ -1693,6 +1724,29 @@ mod tests {
             "auth failures must NOT retry; expected exactly 1 call, got {}",
             *counter.lock().unwrap()
         );
+    }
+
+    /// A proxy that refuses the tunnel is terminal like an authentication failure, and the error says
+    /// it was the proxy, so the exit chain reports the proxy's slug.
+    #[tokio::test]
+    async fn resolve_lock_proxy_refusal_no_retry_is_a_proxy_auth_failure() {
+        let config = single_tool_config();
+        let script = vec![Err(ClientError::ProxyAuthRefused(Box::new(std::io::Error::other(
+            "407",
+        )))
+        .into())];
+        let mock = MockIndex::with_script(script);
+        let (index, counter) = index_from_mock(&mock);
+
+        let err = resolve_lock(&config, &index, &[], fast_options())
+            .await
+            .expect_err("a refused tunnel must surface as an error");
+
+        assert!(
+            matches!(&err, crate::Error::Project(pe) if matches!(pe.kind, ProjectErrorKind::ProxyAuthFailure { .. })),
+            "got {err:?}"
+        );
+        assert_eq!(*counter.lock().unwrap(), 1, "a refused tunnel must NOT retry");
     }
 
     // ── 5. 404 classifies as NotFound ───────────────────────────────────────

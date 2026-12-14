@@ -73,6 +73,16 @@ fn ambient_env() -> (bool, bool, bool) {
 ///
 /// The request carries a bearer to an environment-supplied URL, so it gets the `--fulcio-url` gates.
 async fn guarded_request_url(url: &str, audience: &str, trusted_hosts: &[String]) -> Result<String, SignErrorKind> {
+    guarded_request_url_with_rules(url, audience, trusted_hosts, &ocx_oci::ssrf::proxy_rules()).await
+}
+
+/// [`guarded_request_url`] with injected proxy rules, so a test does not depend on the process proxy variables.
+async fn guarded_request_url_with_rules(
+    url: &str,
+    audience: &str,
+    trusted_hosts: &[String],
+    rules: &ocx_oci::ssrf::ProxyRules,
+) -> Result<String, SignErrorKind> {
     let refused = |reason: &str| SignErrorKind::OidcPreCheckFailed {
         reason: reason.to_string(),
     };
@@ -81,9 +91,16 @@ async fn guarded_request_url(url: &str, audience: &str, trusted_hosts: &[String]
     // Keep the reasons distinct: only `..._forbidden` is fixed by `trusted_hosts`.
     let parsed = ocx_oci::endpoint::validate_sigstore_url(&request_url, GHA_URL.name)
         .map_err(|_| refused("gha_id_token_url_insecure_scheme"))?;
-    ocx_oci::endpoint::resolve_sigstore_url(&parsed, trusted_hosts)
+    ocx_oci::endpoint::resolve_sigstore_url_with_rules(&parsed, trusted_hosts, rules)
         .await
-        .map_err(|_| refused("gha_id_token_url_forbidden"))?;
+        .map_err(|error| match error {
+            // A host that does not resolve is the endpoint's outage, not a forbidden address `trusted_hosts` fixes.
+            ocx_oci::ssrf::SsrfError::Resolution { .. } => SignErrorKind::InvalidEndpointUrl {
+                endpoint: GHA_URL.name.into(),
+                reason: ocx_oci::endpoint::UrlRejection::from(error),
+            },
+            ocx_oci::ssrf::SsrfError::ForbiddenTarget { .. } => refused("gha_id_token_url_forbidden"),
+        })?;
     Ok(request_url)
 }
 
@@ -126,15 +143,7 @@ impl TokenProvider for InlineAmbientProvider {
                 .header("Authorization", format!("Bearer {}", bearer.as_str()))
                 .send()
                 .await
-                .map_err(|e| {
-                    if ocx_oci::transport_policy::is_transient_transport_error(&e) {
-                        SignErrorKind::OidcTokenUnavailable
-                    } else {
-                        SignErrorKind::OidcPreCheckFailed {
-                            reason: "gha_id_token_request_failed".to_string(),
-                        }
-                    }
-                })?;
+                .map_err(token_send_failure)?;
             let status = response.status();
             if !status.is_success() {
                 return Err(if ocx_oci::transport_policy::is_transient_status(status.as_u16()) {
@@ -168,9 +177,29 @@ impl TokenProvider for InlineAmbientProvider {
     }
 }
 
+/// The kind a failed token request answers with: a refused tunnel is an authentication failure, a transient fault a
+/// retry, anything else a pre-check failure.
+fn token_send_failure(e: reqwest::Error) -> SignErrorKind {
+    if ocx_oci::transport_policy::is_proxy_auth_refusal(&e) {
+        SignErrorKind::ProxyAuthRefused
+    } else if ocx_oci::transport_policy::is_transient_transport_error(&e) {
+        SignErrorKind::OidcTokenUnavailable
+    } else {
+        SignErrorKind::OidcPreCheckFailed {
+            reason: "gha_id_token_request_failed".to_string(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_proxy_407_on_the_identity_token_request_is_an_authentication_failure() {
+        let error = crate::sign::error::refused_by_a_407_proxy().await;
+        assert!(matches!(token_send_failure(error), SignErrorKind::ProxyAuthRefused));
+    }
 
     fn reason(err: SignErrorKind) -> String {
         match err {
@@ -193,6 +222,28 @@ mod tests {
             .await
             .expect_err("the link-local metadata address must not be dialed");
         assert_eq!(reason(err), "gha_id_token_url_forbidden");
+    }
+
+    /// A host that does not resolve is the endpoint's outage (75, `endpoint_unresolvable`), like Fulcio's and
+    /// Rekor's, while a forbidden address keeps the pre-check refusal (see the metadata-address test).
+    #[tokio::test]
+    async fn an_endpoint_host_that_does_not_resolve_is_an_unresolvable_endpoint() {
+        use ocx_exit::{ClassifyExitCode as _, ExitCode};
+
+        // `.invalid` never resolves (RFC 6761).
+        let err = guarded_request_url_with_rules(
+            "https://oidc.token-endpoint.invalid/token?api-version=1",
+            "sigstore",
+            &[],
+            &ocx_oci::ssrf::ProxyRules::direct(),
+        )
+        .await
+        .expect_err("an unresolvable host must not be dialed");
+        assert!(
+            matches!(&err, SignErrorKind::InvalidEndpointUrl { endpoint, .. } if endpoint == GHA_URL.name),
+            "got {err:?}"
+        );
+        assert_eq!(err.classify(), Some(ExitCode::TempFail));
     }
 
     #[tokio::test]
