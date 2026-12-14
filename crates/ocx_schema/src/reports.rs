@@ -123,6 +123,11 @@ pub fn reports_schema() -> String {
     // Without these a bare `null`, `{}` or string validates against the document root.
     document.insert("type".to_owned(), json!("object"));
     document.insert("required".to_owned(), json!(["schema_version"]));
+    document.insert("title".to_owned(), json!("OCX report contract"));
+    document.insert(
+        "description".to_owned(),
+        json!("The JSON documents `ocx --format json` prints on stdout, one root per command, each tagged by schema_version."),
+    );
     document.insert("reports".to_owned(), Value::Object(roots));
     document.insert("$defs".to_owned(), Value::Object(defs));
 
@@ -154,7 +159,8 @@ pub fn publish(schema: &mut Value) {
     for annotation in ANNOTATIONS {
         map.remove(*annotation);
     }
-    uint_to_minimum(map);
+    uint_to_bounds(map);
+    describe_union_tags(map);
     for (keyword, child) in map.iter_mut() {
         match keyword.as_str() {
             "properties" | "$defs" => child
@@ -189,17 +195,95 @@ pub fn publish(schema: &mut Value) {
         map.insert(X_EXTENSIBLE_ENUM.to_owned(), Value::Bool(true));
     }
     open_union(map);
+    state_string_formats(map);
 }
 
-/// `format: uint*` is a schemars annotation no validator checks; the published form states the bound as `minimum: 0`.
-pub(crate) fn uint_to_minimum(map: &mut Map<String, Value>) {
-    if map
-        .get("format")
-        .and_then(Value::as_str)
-        .is_some_and(|f| f.starts_with("uint"))
-    {
+/// A string property without a `$ref` or a format states one by its name: `url` and `*_url` are URIs, `*_at` is a
+/// timestamp. A `$ref` (the `Timestamp` type) keeps its own definition.
+pub(crate) fn state_string_formats(map: &mut Map<String, Value>) {
+    let Some(Value::Object(properties)) = map.get_mut("properties") else {
+        return;
+    };
+    for (name, property) in properties.iter_mut() {
+        let format = if name == "url" || name.ends_with("_url") {
+            "uri"
+        } else if name.ends_with("_at") {
+            "date-time"
+        } else {
+            continue;
+        };
+        let Some(property) = property.as_object_mut() else {
+            continue;
+        };
+        let string = match property.get("type") {
+            Some(Value::String(t)) => t == "string",
+            Some(Value::Array(types)) => types.iter().any(|t| t == "string"),
+            _ => false,
+        };
+        if string && !property.contains_key("$ref") && !property.contains_key("format") {
+            property.insert("format".to_owned(), format.into());
+        }
+    }
+}
+
+/// `format: uint*` is a schemars annotation no validator checks; the published form states the type's own range as
+/// `minimum: 0` and a `maximum`. A 64-bit or size field states 2^53-1, the largest integer a JSON number carries
+/// exactly. A signed `int32` keeps its format and gains its range, so a validator and a reader both see the bound.
+pub(crate) fn uint_to_bounds(map: &mut Map<String, Value>) {
+    const SAFE: i64 = 9_007_199_254_740_991;
+    let Some(format) = map.get("format").and_then(Value::as_str) else {
+        return;
+    };
+    let (minimum, maximum, unsigned) = match format {
+        "uint8" => (0, 255, true),
+        "uint16" => (0, 65_535, true),
+        "uint32" => (0, 4_294_967_295, true),
+        f if f.starts_with("uint") => (0, SAFE, true),
+        "int32" => (i64::from(i32::MIN), i64::from(i32::MAX), false),
+        _ => return,
+    };
+    if unsigned {
         map.remove("format");
-        map.entry("minimum").or_insert(Value::from(0));
+    }
+    map.entry("minimum").or_insert(Value::from(minimum));
+    map.entry("maximum").or_insert(Value::from(maximum));
+}
+
+/// What a tag property of a union arm says about itself.
+const TAG_DESCRIPTION: &str = "Names the variant of this object.";
+
+/// A `oneOf` arm whose `type` or `kind` property is a string `const` gets a description on that property, so the tag a
+/// reader dispatches on is documented; a description the type already carries stays.
+pub(crate) fn describe_union_tags(map: &mut Map<String, Value>) {
+    let Some(Value::Array(arms)) = map.get_mut("oneOf") else {
+        return;
+    };
+    for arm in arms {
+        for tag in ["type", "kind"] {
+            let Some(property) = arm
+                .pointer_mut(&format!("/properties/{tag}"))
+                .and_then(Value::as_object_mut)
+            else {
+                continue;
+            };
+            if property.get("const").is_some_and(Value::is_string) && !property.contains_key("description") {
+                property.insert("description".to_owned(), Value::from(TAG_DESCRIPTION));
+            }
+        }
+    }
+}
+
+/// [`uint_to_bounds`] on every object below `node`, for a document no other pass walks.
+pub(crate) fn finish_nodes(node: &mut Value) {
+    match node {
+        Value::Array(items) => items.iter_mut().for_each(finish_nodes),
+        Value::Object(map) => {
+            uint_to_bounds(map);
+            describe_union_tags(map);
+            state_string_formats(map);
+            map.values_mut().for_each(finish_nodes);
+        }
+        _ => {}
     }
 }
 
@@ -259,7 +343,7 @@ fn open_union(map: &mut Map<String, Value>) {
         "x-ocx-unknown-variant": true,
         "type": "object",
         "required": ["type"],
-        "properties": {"type": {"type": "string", "not": {"enum": tags}}}
+        "properties": {"type": {"type": "string", "description": TAG_DESCRIPTION, "not": {"enum": tags}}}
     }));
 }
 
@@ -275,7 +359,9 @@ pub fn normalize(node: &mut Value) {
             }
         }
         Value::Object(map) => {
-            uint_to_minimum(map);
+            uint_to_bounds(map);
+            describe_union_tags(map);
+            state_string_formats(map);
             if map.contains_key("properties") {
                 correct_required(map);
             }
@@ -512,16 +598,62 @@ mod tests {
     }
 
     #[test]
-    fn uint_formats_become_a_zero_minimum() {
-        let mut node = json!({"type": "integer", "format": "uint64", "minimum": 0});
-        uint_to_minimum(node.as_object_mut().unwrap());
-        assert_eq!(node, json!({"type": "integer", "minimum": 0}));
-        let mut node = json!({"type": "integer", "format": "uint32"});
-        uint_to_minimum(node.as_object_mut().unwrap());
-        assert_eq!(node, json!({"type": "integer", "minimum": 0}));
-        let mut node = json!({"type": "integer", "format": "int32"});
-        uint_to_minimum(node.as_object_mut().unwrap());
-        assert_eq!(node, json!({"type": "integer", "format": "int32"}));
+    fn a_union_tag_keeps_its_own_description_and_gains_one_otherwise() {
+        let mut node = json!({"oneOf": [
+            {"properties": {"type": {"const": "a", "description": "own"}}},
+            {"properties": {"type": {"const": "b"}}},
+            {"properties": {"kind": {"const": "c"}}},
+            {"properties": {"type": {"type": "string"}}},
+        ]});
+        describe_union_tags(node.as_object_mut().unwrap());
+        assert_eq!(node["oneOf"][0]["properties"]["type"]["description"], "own");
+        assert_eq!(node["oneOf"][1]["properties"]["type"]["description"], TAG_DESCRIPTION);
+        assert_eq!(node["oneOf"][2]["properties"]["kind"]["description"], TAG_DESCRIPTION);
+        assert!(node["oneOf"][3]["properties"]["type"].get("description").is_none());
+    }
+
+    #[test]
+    fn the_execution_record_shape_describes_union_tags_and_states_string_formats() {
+        let mut node = json!({
+            "properties": {"home_url": {"type": "string"}, "ended_at": {"type": "string"}},
+            "oneOf": [{"properties": {"type": {"const": "a"}}}]
+        });
+        normalize(&mut node);
+        assert_eq!(node["properties"]["home_url"]["format"], "uri");
+        assert_eq!(node["properties"]["ended_at"]["format"], "date-time");
+        assert_eq!(node["oneOf"][0]["properties"]["type"]["description"], TAG_DESCRIPTION);
+    }
+
+    #[test]
+    fn uint_formats_become_their_bounds() {
+        let bounds = |format: &str, existing: Value| {
+            let mut node = json!({"type": "integer", "format": format});
+            node.as_object_mut()
+                .unwrap()
+                .extend(existing.as_object().unwrap().clone());
+            uint_to_bounds(node.as_object_mut().unwrap());
+            node
+        };
+        assert_eq!(
+            bounds("uint32", json!({})),
+            json!({"type": "integer", "minimum": 0, "maximum": 4_294_967_295_u64})
+        );
+        assert_eq!(
+            bounds("uint64", json!({"minimum": 0})),
+            json!({"type": "integer", "minimum": 0, "maximum": 9_007_199_254_740_991_u64})
+        );
+        // A bound the type already states wins over the format's own.
+        assert_eq!(
+            bounds("uint8", json!({"maximum": 7})),
+            json!({"type": "integer", "minimum": 0, "maximum": 7})
+        );
+        assert_eq!(
+            bounds("int32", json!({})),
+            json!({"type": "integer", "format": "int32", "minimum": -2_147_483_648_i64, "maximum": 2_147_483_647})
+        );
+        let mut node = json!({"type": "integer", "format": "float"});
+        uint_to_bounds(node.as_object_mut().unwrap());
+        assert_eq!(node, json!({"type": "integer", "format": "float"}));
     }
 
     #[test]
@@ -767,7 +899,7 @@ mod tests {
                 "x-ocx-unknown-variant": true,
                 "type": "object",
                 "required": ["type"],
-                "properties": {"type": {"type": "string", "not": {"enum": ["one", "two"]}}}
+                "properties": {"type": {"type": "string", "description": "Names the variant of this object.", "not": {"enum": ["one", "two"]}}}
             })
         );
         let kinded = schema["$defs"]["Kinded"]["oneOf"].as_array().expect("a union");
@@ -779,7 +911,7 @@ mod tests {
                 "x-ocx-unknown-variant": true,
                 "type": "object",
                 "required": ["type"],
-                "properties": {"type": {"type": "string", "not": {"enum": ["one"]}}}
+                "properties": {"type": {"type": "string", "description": "Names the variant of this object.", "not": {"enum": ["one"]}}}
             })),
             "a `$ref` arm's tag sits beside the `$ref`: {wrapped:?}"
         );

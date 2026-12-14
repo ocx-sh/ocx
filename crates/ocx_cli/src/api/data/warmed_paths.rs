@@ -38,7 +38,7 @@ pub struct WarmedPath {
 pub struct WarmedPaths {
     /// One row per pre-warmed tool, in lock order.
     pub items: Vec<WarmedPath>,
-    /// Advisories for the deferred tools this run pre-warmed, in the shape `ocx env` emits; also written to stderr.
+    /// Advisories for the deferred packages this run pre-warmed, in the shape `ocx env` emits; also written to stderr.
     pub advisories: Vec<LazyAdvisoryReport>,
 }
 

@@ -14,7 +14,7 @@ use serde::Serialize;
 pub enum PathKind {
     /// The package root: the parent of `content/` and `launchers/`.
     Package,
-    /// The generated shim directory of a deferred tool. Its `bin/` holds one
+    /// The generated shim directory of a deferred package. Its `bin/` holds one
     /// launcher per declared name; the package directory does not exist yet.
     Shim,
 }

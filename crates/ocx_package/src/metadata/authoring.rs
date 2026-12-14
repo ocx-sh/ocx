@@ -56,7 +56,7 @@ pub struct AuthoringBundle {
     #[serde(skip_serializing_if = "AuthoringDependencies::is_empty", default)]
     pub dependencies: AuthoringDependencies,
 
-    /// Named entrypoints that `ocx package install` generates launchers for.
+    /// Named entry points that `ocx package install` generates launchers for.
     #[serde(skip_serializing_if = "Entrypoints::is_empty", default)]
     pub entrypoints: Entrypoints,
 

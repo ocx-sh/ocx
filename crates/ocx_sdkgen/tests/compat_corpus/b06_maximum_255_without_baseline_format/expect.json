@@ -1,0 +1,12 @@
+{
+  "kind": "reports",
+  "verdict": "break",
+  "change": "A `maximum` of 255 against a baseline node with no integer format narrows it.",
+  "findings": [
+    {
+      "code": "B06",
+      "pointer": "/$defs/ByteSize",
+      "subjects": ["PushReport"]
+    }
+  ]
+}

@@ -15,6 +15,13 @@ use ocx_env::Release;
 
 use super::leaf::Leaf;
 
+/// The release that opened the window the spellings below are kept in.
+pub const SINCE: Release = Release {
+    major: 0,
+    minor: 7,
+    patch: 0,
+};
+
 /// The release that removes every spelling a window keeps.
 pub const REMOVAL: Release = Release {
     major: 1,

@@ -132,7 +132,7 @@ impl std::fmt::Display for SessionPathOutcomeKind {
     }
 }
 
-/// Whether this run installed ocx into its own content store.
+/// Whether this run installed ocx into its own object store.
 #[derive(Serialize, schemars::JsonSchema)]
 struct BootstrapEntry {
     /// What the bootstrap did.
@@ -140,7 +140,7 @@ struct BootstrapEntry {
     /// The version pulled, or that a dry run would pull.
     #[serde(skip_serializing_if = "Option::is_none")]
     version: Option<String>,
-    /// Resolved content digest; present when a pinned version produced one.
+    /// Resolved digest; present when a pinned version produced one.
     #[serde(skip_serializing_if = "Option::is_none")]
     digest: Option<Digest>,
 }
@@ -368,7 +368,7 @@ impl ExtraCaCertsEntry {
 pub struct SelfSetupData {
     /// The run's overall outcome; `skipped_dirty` when a managed block was left dirty.
     status: StatusKind,
-    /// Whether this run installed ocx into its own content store.
+    /// Whether this run installed ocx into its own object store.
     bootstrap: BootstrapEntry,
     /// The env files this run wrote.
     env_files: Vec<String>,

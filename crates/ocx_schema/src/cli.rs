@@ -113,7 +113,7 @@ pub struct ArgSpec {
     /// The environment variable that stands in for this flag.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub env: Option<String>,
-    /// The dotted config key this flag also sets.
+    /// The dotted config key this flag also sets. A user-chosen segment is written in braces.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub config_key: Option<String>,
 }
@@ -226,6 +226,8 @@ pub struct RemovedSpec {
 /// A spelling that still works and is removed in a named release.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Deprecation {
+    /// The release that opened the window.
+    pub since: String,
     pub replacement: String,
     pub removal: String,
 }
@@ -265,7 +267,7 @@ impl Sources<'static> {
 
 /// The `ocx` command tree.
 pub fn ocx_command() -> Command {
-    <ocx::app::Cli as clap::CommandFactory>::command()
+    ocx::app::command()
 }
 
 /// `cli.json` for this build, pretty-printed.
@@ -503,6 +505,7 @@ fn deprecation(arg: &Arg, path: &str, sources: &Sources) -> Option<Deprecation> 
         .iter()
         .find(|row| row.path.path().join(" ") == path && row.old.is_spelled(long, short))
         .map(|row| Deprecation {
+            since: deprecated::SINCE.to_string(),
             replacement: format!("{path} {}", row.new),
             removal: deprecated::REMOVAL.to_string(),
         })
@@ -723,18 +726,18 @@ impl Relations {
                         relations.requires.insert(arg.get_id().to_string(), requires);
                     }
                 }
-                Outcome::Parsed => {
-                    for (other_index, other) in own.iter().enumerate() {
-                        if other_index == index || base.contains(&other_index) {
-                            continue;
-                        }
-                        if prober.overrides(&base, other_index, index) {
-                            insert_sorted(&mut relations.overrides, arg, other);
-                            insert_sorted(&mut relations.overrides, other, arg);
-                        }
-                    }
+                Outcome::Parsed => {}
+                Outcome::Refused => continue,
+            }
+            // A flag that needs a group member does not parse alone, but its override of a twin still holds.
+            for (other_index, other) in own.iter().enumerate() {
+                if other_index == index || base.contains(&other_index) {
+                    continue;
                 }
-                Outcome::Refused => {}
+                if prober.overrides(&base, other_index, index) {
+                    insert_sorted(&mut relations.overrides, arg, other);
+                    insert_sorted(&mut relations.overrides, other, arg);
+                }
             }
         }
         relations
@@ -1044,22 +1047,31 @@ impl<'a> Prober<'a> {
         set.insert(earlier);
         set.insert(later);
         let mut argv = self.argv(&set);
-        // Both are options here; put `earlier` first by moving `later`'s tokens to the end.
+        // Both are options here; put `later` right behind `earlier`, so a trailing operand or a `--` stays last.
         let Some(later_token) = self.option_token(later) else {
             return false;
         };
-        if self.option_token(earlier).is_none() {
+        let Some(earlier_token) = self.option_token(earlier) else {
             return false;
-        }
+        };
         argv.retain(|token| token != &later_token);
-        argv.push(later_token);
-        match self.command.try_get_matches_from_mut(argv) {
-            Ok(matches) => {
-                matches.value_source(&earlier_id) != Some(ValueSource::CommandLine)
-                    && matches.value_source(&later_id) == Some(ValueSource::CommandLine)
+        let Some(at) = argv.iter().position(|token| token == &earlier_token) else {
+            return false;
+        };
+        argv.insert(at + 1, later_token);
+        let matches = match self.command.try_get_matches_from_mut(argv.clone()) {
+            Ok(matches) => matches,
+            // The probe set lacks what a flag requires; clap still records which flag was given last.
+            Err(error) if error.kind() == ErrorKind::MissingRequiredArgument => {
+                match self.command.clone().ignore_errors(true).try_get_matches_from_mut(argv) {
+                    Ok(matches) => matches,
+                    Err(_) => return false,
+                }
             }
-            Err(_) => false,
-        }
+            Err(_) => return false,
+        };
+        matches.value_source(&earlier_id) != Some(ValueSource::CommandLine)
+            && matches.value_source(&later_id) == Some(ValueSource::CommandLine)
     }
 
     /// The single token an option occupies in [`Self::argv`], or `None` for a positional or a
@@ -1330,6 +1342,55 @@ mod tests {
         assert!(arg_of(&cli, "alpha").conflicts.is_empty());
         let matches = parse(&command, &["t", "--alpha", "--beta"]).expect("an override is not a conflict");
         assert!(!matches.get_flag("alpha"));
+    }
+
+    /// A trailing `last` operand follows the flags, so the probe must put the flag it moves before the `--`.
+    #[test]
+    fn overrides_are_exported_beside_a_trailing_operand() {
+        let command = Command::new("t")
+            .arg(
+                Arg::new("alpha")
+                    .long("alpha")
+                    .action(ArgAction::SetTrue)
+                    .overrides_with("beta"),
+            )
+            .arg(
+                Arg::new("beta")
+                    .long("beta")
+                    .action(ArgAction::SetTrue)
+                    .overrides_with("alpha"),
+            )
+            .arg(Arg::new("words").index(1).num_args(1..).last(true).required(true));
+        let cli = export(command, &no_sources());
+        assert_eq!(arg_of(&cli, "alpha").overrides, vec!["beta"]);
+        assert_eq!(arg_of(&cli, "beta").overrides, vec!["alpha"]);
+    }
+
+    /// A flag that needs a group member alone does not parse, but its override of its twin still holds.
+    #[test]
+    fn overrides_are_exported_for_flags_that_require_a_group() {
+        let command = Command::new("t")
+            .arg(
+                Arg::new("alpha")
+                    .long("alpha")
+                    .action(ArgAction::SetTrue)
+                    .overrides_with("beta")
+                    .requires("source"),
+            )
+            .arg(
+                Arg::new("beta")
+                    .long("beta")
+                    .action(ArgAction::SetTrue)
+                    .overrides_with("alpha")
+                    .requires("source"),
+            )
+            .arg(Arg::new("gamma").long("gamma"))
+            .arg(Arg::new("delta").long("delta"))
+            .group(clap::ArgGroup::new("source").args(["gamma", "delta"]));
+        let cli = export(command, &no_sources());
+        assert_eq!(arg_of(&cli, "alpha").overrides, vec!["beta"]);
+        assert_eq!(arg_of(&cli, "beta").overrides, vec!["alpha"]);
+        assert_eq!(arg_of(&cli, "alpha").requires, vec!["source"]);
     }
 
     #[test]
@@ -2090,9 +2151,11 @@ mod tests {
         let table = ocx::app::config_keys::CONFIG_KEYS;
         assert_eq!(table.len(), 17, "the flag spellings that bind a config key");
         for (flag, key, commands) in table {
+            // The reference headings write a user-chosen segment `<name>`; the document writes `{name}`.
+            let heading = key.replace('{', "<").replace('}', ">");
             assert!(
-                keys.iter().any(|entry| entry.key == *key),
-                "`{key}` is no documented config key"
+                keys.iter().any(|entry| entry.key == heading),
+                "`{heading}` is no documented config key"
             );
             let declared: Vec<_> = args
                 .iter()

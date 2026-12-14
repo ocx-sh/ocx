@@ -4,7 +4,8 @@
 // The term data (`src/data/glossary.json`) must be self-consistent, its `learnMore` links must resolve, and the
 // generated glossary page must match it. No hand-written page may use an `avoid` form.
 // Generated pages are skipped (their text comes from Rust help this lint cannot change); the generator names
-// them in its own source (`crates/ocx_schema/src/docs/`): the directory it owns and each page path.
+// them in its own source (`crates/ocx_schema/src/docs/`): the directory it owns and each page path. The Rust text
+// that feeds the schema goldens is held instead by `schema-terms.test.mjs`.
 
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';

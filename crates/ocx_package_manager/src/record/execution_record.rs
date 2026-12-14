@@ -132,13 +132,13 @@ pub enum FrameCommand {
     /// `ocx exec` — the project tier.
     #[serde(rename = "exec")]
     Exec,
-    /// `ocx package exec` — the OCI tier.
+    /// `ocx package exec` — a package run by identifier.
     #[serde(rename = "package exec")]
     PackageExec,
-    /// `ocx launcher exec` — a generated entrypoint re-entry.
+    /// `ocx launcher exec` — a generated entry point re-entry.
     #[serde(rename = "launcher exec")]
     LauncherExec,
-    /// `ocx launcher shim` — a deferred tool's first invocation, the one frame
+    /// `ocx launcher shim` — a deferred package's first invocation, the one frame
     /// that downloads the content it is about to run.
     #[serde(rename = "launcher shim")]
     LauncherShim,
@@ -300,7 +300,7 @@ pub struct ResourceDescriptor {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uri: Option<String>,
 
-    /// Content digest as `algorithm → bare lowercase hex`.
+    /// Digest as `algorithm → bare lowercase hex`.
     ///
     /// Never `sha256:<hex>` inside the value, never a transport prefix, never
     /// uppercase: the algorithm is the key, which is the point of the map. The
@@ -353,7 +353,7 @@ pub enum ScopeBlock {
         requested: Vec<String>,
     },
 
-    /// `ocx launcher exec` — a generated entrypoint re-entry.
+    /// `ocx launcher exec` — a generated entry point re-entry.
     #[serde(rename = "launcher")]
     Launcher,
 }
@@ -383,7 +383,7 @@ pub struct LockReference {
 /// a package-tier record carries `"mirrors": {}`, a launcher record omits it.
 ///
 /// `autoInstalled` together with a `sh.ocx.resolved-from: tag` annotation is
-/// what shows an invocation resolved a floating tag and materialized the
+/// what shows an invocation resolved a rolling tag and materialized the
 /// package on the spot — the one state no pull-time record can capture.
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct Resolution {
@@ -1644,7 +1644,7 @@ mod tests {
 
     /// A project frame whose `cmake` root came from the lock bound to its
     /// `ocx.toml` tag, and whose `ninja` root is a positional `ninja:1.12`,
-    /// outside `Scope::Project.bindings`. Both were materialised this run.
+    /// outside `Scope::Project.bindings`. Both were materialized this run.
     fn lock_bound_and_positional_frame() -> Frame {
         let mut frame = Frame::project();
         let cmake = pinned("ocx/cmake", "index.ocx.sh", Some("3.28"), LEAF_HEX);

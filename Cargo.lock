@@ -4405,6 +4405,7 @@ dependencies = [
  "ocx_oci",
  "ocx_store",
  "ocx_util",
+ "percent-encoding",
  "regex",
  "schemars 1.2.3",
  "serde",

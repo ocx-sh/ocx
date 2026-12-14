@@ -44,6 +44,8 @@ elf.workspace = true
 dunce.workspace = true
 futures.workspace = true
 log.workspace = true
+# The prune report writes a `file:` index base as a valid URI.
+percent-encoding.workspace = true
 # `expect.matches`-style pattern checks in the metadata token scanner.
 regex.workspace = true
 # The metadata document's types derive `JsonSchema`; `ocx_schema` publishes

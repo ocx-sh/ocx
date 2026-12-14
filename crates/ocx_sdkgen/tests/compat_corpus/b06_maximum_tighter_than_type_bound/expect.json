@@ -1,0 +1,12 @@
+{
+  "kind": "reports",
+  "verdict": "break",
+  "change": "A `maximum` of 4294967295 against a `uint64` baseline is tighter than the type's own limit.",
+  "findings": [
+    {
+      "code": "B06",
+      "pointer": "/$defs/ByteSize",
+      "subjects": ["PushReport"]
+    }
+  ]
+}

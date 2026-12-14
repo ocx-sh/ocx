@@ -22,7 +22,7 @@ pub mod shim;
 #[derive(Subcommand)]
 #[command(hide = true)]
 pub enum Launcher {
-    /// Execute an installed package entrypoint from a generated launcher.
+    /// Execute an installed package entry point from a generated launcher.
     ///
     /// Called by generated launcher scripts as:
     ///   `ocx launcher exec '<package-root>' -- <argv0> [args...]`

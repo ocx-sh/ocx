@@ -133,9 +133,12 @@ const CONSTRAINTS: &[&str] = &[
     "propertyNames",
 ];
 
-/// A constraint's value as the wire sees it: a `uint*` format only states a lower bound of 0, so it is no
-/// constraint of its own and a node with one and no `minimum` reads as `minimum: 0`.
-fn constraint(map: &Map<String, Value>, key: &str) -> Option<Value> {
+/// A constraint's value as the wire sees it. A `uint*` format only states a lower bound of 0, so it is no
+/// constraint of its own and a node with one and no `minimum` reads as `minimum: 0`. A bound equal to a limit of the
+/// type the baseline node (`other`) names by its integer format (255 for `uint8`, both ends of `int32`, ...) states
+/// nothing new when `other` states no such bound, so it reads as absent. The reading is symmetric: a bound the head
+/// no longer states reads as it does when the head adds it, and the gate calls it once per direction.
+fn constraint(map: &Map<String, Value>, other: &Map<String, Value>, key: &str) -> Option<Value> {
     let uint = map
         .get("format")
         .and_then(Value::as_str)
@@ -143,7 +146,49 @@ fn constraint(map: &Map<String, Value>, key: &str) -> Option<Value> {
     match key {
         "format" if uint => None,
         "minimum" if uint && !map.contains_key("minimum") => Some(Value::from(0)),
+        "minimum" if !other.contains_key("minimum") && is_type_bound(map.get("minimum"), other, Limit::Lower) => None,
+        "maximum" if !other.contains_key("maximum") && is_type_bound(map.get("maximum"), other, Limit::Upper) => None,
         _ => map.get(key).cloned(),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Limit {
+    Lower,
+    Upper,
+}
+
+/// 2^53-1, the largest integer every JSON reader holds exactly: the limit of any integer on the wire.
+const JSON_SAFE_MAX: i64 = 9_007_199_254_740_991;
+
+/// Whether `bound` is the `limit` of the integer format `other` names. The JSON-safe maximum is the limit of an
+/// integer with no format or a 64-bit one (`uint64`, `uint`, `int64`); any other format string, listed or not, has
+/// its own limit or none the gate knows, and then the bound stays a finding. A node whose `type` is not `integer`
+/// hides no bound. A lower limit of 0 is never listed: a `uint*` format already reads as `minimum: 0`.
+fn is_type_bound(bound: Option<&Value>, other: &Map<String, Value>, limit: Limit) -> bool {
+    let Some(bound) = bound.and_then(Value::as_i64) else {
+        return false;
+    };
+    let integral = match other.get("type") {
+        None => true,
+        Some(Value::String(name)) => name == "integer",
+        Some(Value::Array(names)) => names.iter().any(|name| name == "integer"),
+        Some(_) => false,
+    };
+    if !integral {
+        return false;
+    }
+    let limits = match other.get("format").and_then(Value::as_str) {
+        None | Some("uint64" | "uint" | "int64") => (None, JSON_SAFE_MAX),
+        Some("uint8") => (Some(0), 255),
+        Some("uint16") => (Some(0), 65_535),
+        Some("uint32") => (Some(0), 4_294_967_295),
+        Some("int32") => (Some(-2_147_483_648), 2_147_483_647),
+        Some(_) => return false,
+    };
+    match limit {
+        Limit::Lower => limits.0.is_some_and(|lower| lower < 0 && bound == lower),
+        Limit::Upper => bound == limits.1,
     }
 }
 
@@ -296,7 +341,7 @@ impl<'a> Schemas<'a> {
         }
         if CONSTRAINTS
             .iter()
-            .any(|key| constraint(old_map, key) != constraint(new_map, key))
+            .any(|key| constraint(old_map, new_map, key) != constraint(new_map, old_map, key))
         {
             self.emit(Code::B06, base_ptr, "constraint keyword changed");
         }
@@ -1307,7 +1352,7 @@ mod tests {
         let (old, new) = (node(old), node(new));
         CONSTRAINTS
             .iter()
-            .any(|key| constraint(&old, key) != constraint(&new, key))
+            .any(|key| constraint(&old, &new, key) != constraint(&new, &old, key))
     }
 
     #[test]
@@ -1343,6 +1388,183 @@ mod tests {
         assert!(constraints_differ(
             r#"{"format":"int32","minimum":0}"#,
             r#"{"minimum":0}"#
+        ));
+    }
+
+    #[test]
+    fn a_type_bound_maximum_reads_as_no_change() {
+        assert!(!constraints_differ(
+            r#"{"format":"uint32","minimum":0}"#,
+            r#"{"minimum":0,"maximum":4294967295}"#
+        ));
+        for format in ["uint64", "uint"] {
+            assert!(!constraints_differ(
+                &format!(r#"{{"format":"{format}","minimum":0}}"#),
+                r#"{"minimum":0,"maximum":9007199254740991}"#
+            ));
+        }
+        assert!(!constraints_differ(
+            r#"{"type":"integer"}"#,
+            r#"{"type":"integer","maximum":9007199254740991}"#
+        ));
+    }
+
+    #[test]
+    fn a_bound_equal_to_the_limit_of_the_baseline_format_reads_as_no_change() {
+        for (format, maximum) in [("uint8", 255), ("uint16", 65_535), ("uint32", 4_294_967_295_u64)] {
+            assert!(!constraints_differ(
+                &format!(r#"{{"format":"{format}","minimum":0}}"#),
+                &format!(r#"{{"format":"{format}","minimum":0,"maximum":{maximum}}}"#)
+            ));
+            assert!(!constraints_differ(
+                &format!(r#"{{"format":"{format}"}}"#),
+                &format!(r#"{{"minimum":0,"maximum":{maximum}}}"#)
+            ));
+        }
+        assert!(!constraints_differ(
+            r#"{"format":"int32"}"#,
+            r#"{"format":"int32","minimum":-2147483648,"maximum":2147483647}"#
+        ));
+        assert!(!constraints_differ(
+            r#"{"format":"int32"}"#,
+            r#"{"format":"int32","maximum":2147483647}"#
+        ));
+        assert!(!constraints_differ(
+            r#"{"format":"int32"}"#,
+            r#"{"format":"int32","minimum":-2147483648}"#
+        ));
+    }
+
+    #[test]
+    fn a_bound_tighter_than_the_limit_of_the_baseline_format_is_still_b06() {
+        for (format, tighter) in [("uint8", 127), ("uint16", 255), ("uint32", 65_535)] {
+            assert!(constraints_differ(
+                &format!(r#"{{"format":"{format}","minimum":0}}"#),
+                &format!(r#"{{"format":"{format}","minimum":0,"maximum":{tighter}}}"#)
+            ));
+        }
+        // The limit of one format is no limit of another.
+        assert!(constraints_differ(
+            r#"{"format":"uint16"}"#,
+            r#"{"minimum":0,"maximum":255}"#
+        ));
+        assert!(constraints_differ(
+            r#"{"format":"int32"}"#,
+            r#"{"format":"int32","maximum":255}"#
+        ));
+        assert!(constraints_differ(
+            r#"{"format":"int32"}"#,
+            r#"{"format":"int32","minimum":0}"#
+        ));
+        assert!(constraints_differ(
+            r#"{"format":"int32"}"#,
+            r#"{"format":"int32","minimum":-128}"#
+        ));
+        // No format on the baseline node: 255 narrows it.
+        assert!(constraints_differ(
+            r#"{"type":"integer"}"#,
+            r#"{"type":"integer","maximum":255}"#
+        ));
+        assert!(constraints_differ(
+            r#"{"type":"integer"}"#,
+            r#"{"type":"integer","minimum":-2147483648}"#
+        ));
+    }
+
+    #[test]
+    fn the_json_safe_maximum_is_no_change_only_beside_a_baseline_without_a_narrower_limit() {
+        for format in ["uint8", "uint16", "uint32", "int32"] {
+            assert!(constraints_differ(
+                &format!(r#"{{"format":"{format}"}}"#),
+                r#"{"minimum":0,"maximum":9007199254740991}"#
+            ));
+            assert!(constraints_differ(
+                &format!(r#"{{"format":"{format}","minimum":0}}"#),
+                r#"{"minimum":0,"maximum":9007199254740991}"#
+            ));
+        }
+    }
+
+    #[test]
+    fn the_json_safe_maximum_is_no_limit_of_a_format_the_gate_does_not_list() {
+        for format in ["int8", "int16", "int128", "uint128", "float", "double"] {
+            assert!(
+                constraints_differ(
+                    &format!(r#"{{"format":"{format}"}}"#),
+                    &format!(r#"{{"format":"{format}","maximum":9007199254740991}}"#)
+                ),
+                "{format}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_json_safe_maximum_is_no_change_beside_every_64_bit_baseline() {
+        for format in ["uint64", "uint", "int64"] {
+            assert!(
+                !constraints_differ(
+                    &format!(r#"{{"format":"{format}"}}"#),
+                    &format!(r#"{{"format":"{format}","maximum":9007199254740991}}"#)
+                ),
+                "{format}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_node_that_is_not_an_integer_hides_no_bound() {
+        assert!(constraints_differ(
+            r#"{"type":"number"}"#,
+            r#"{"type":"number","maximum":9007199254740991}"#
+        ));
+        assert!(constraints_differ(
+            r#"{"type":"number"}"#,
+            r#"{"type":"number","minimum":-2147483648}"#
+        ));
+        assert!(!constraints_differ(
+            r#"{"type":["integer","null"]}"#,
+            r#"{"type":["integer","null"],"maximum":9007199254740991}"#
+        ));
+    }
+
+    #[test]
+    fn a_dropped_bound_reads_as_an_added_one_does() {
+        // `constraints_differ` is symmetric, so one call covers a head that states the bound and one that drops it;
+        // both orders are written out to pin the intent.
+        for (format, differs) in [("int64", false), ("uint64", false), ("int8", true), ("uint128", true)] {
+            let stated = format!(r#"{{"format":"{format}","maximum":9007199254740991}}"#);
+            let dropped = format!(r#"{{"format":"{format}"}}"#);
+            assert_eq!(constraints_differ(&stated, &dropped), differs, "{format}");
+            assert_eq!(constraints_differ(&dropped, &stated), differs, "{format}");
+        }
+        assert!(!constraints_differ(r#"{"maximum":9007199254740991}"#, r#"{}"#));
+        assert!(!constraints_differ(r#"{}"#, r#"{"maximum":9007199254740991}"#));
+        // A type limit the head no longer states reads as no change beside its own format only.
+        assert!(!constraints_differ(
+            r#"{"minimum":0,"maximum":255}"#,
+            r#"{"format":"uint8"}"#
+        ));
+        assert!(constraints_differ(
+            r#"{"minimum":0,"maximum":255}"#,
+            r#"{"format":"uint16"}"#
+        ));
+        assert!(constraints_differ(r#"{"maximum":255}"#, r#"{}"#));
+    }
+
+    #[test]
+    fn a_tighter_maximum_is_still_b06() {
+        assert!(constraints_differ(
+            r#"{"format":"uint32","minimum":0}"#,
+            r#"{"minimum":0,"maximum":255}"#
+        ));
+        assert!(constraints_differ(
+            r#"{"format":"uint64","minimum":0}"#,
+            r#"{"minimum":0,"maximum":4294967295}"#
+        ));
+        assert!(constraints_differ(r#"{}"#, r#"{"maximum":255}"#));
+        assert!(constraints_differ(
+            r#"{"maximum":255}"#,
+            r#"{"maximum":9007199254740991}"#
         ));
     }
 

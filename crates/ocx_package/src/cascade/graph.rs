@@ -25,7 +25,7 @@ use ocx_util::wire_words;
 #[cfg(test)]
 mod tests;
 
-/// The expected content of the whole graph, per alias tag and platform.
+/// The expected content of the whole graph, per rolling tag and platform.
 pub type ExpectedGraph = BTreeMap<AliasTag, BTreeMap<native::Platform, ExpectedSlot>>;
 
 /// A tag that carries content on behalf of a whole subtree rather than one
@@ -107,7 +107,7 @@ pub struct TagGraphObservation {
     pub tags: BTreeMap<AliasTag, ObservedTag>,
     /// Tags deliberately not part of the graph.
     pub ignored_tags: Vec<String>,
-    /// The live index root; `None` for a physical invocation.
+    /// The live root document; `None` for a physical invocation.
     pub index_root: Option<ocx_index::IndexRoot>,
 }
 
@@ -180,7 +180,7 @@ wire_words! {
 // Strings, not parsed digests: an index may legitimately name an algorithm this build lacks.
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 pub struct SlotRow {
-    /// The alias tag this slot belongs to.
+    /// The rolling tag this slot belongs to.
     pub tag: AliasTag,
     /// The slot's platform.
     // Kept native, not `ocx_oci::Platform`: a registry may carry a platform this build does not
@@ -205,7 +205,7 @@ pub struct SlotRow {
     pub observed_source: Option<Version>,
 }
 
-/// What the registry holds at an alias tag, taken as a whole.
+/// What the registry holds at a rolling tag, taken as a whole.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", tag = "type")]
 pub enum AliasState {
@@ -239,14 +239,14 @@ pub enum AliasState {
 /// publishes it.
 ///
 /// Only ever produced for a logical identifier: a physical repository has no
-/// reverse mapping back to an index root, so the layer is skipped entirely.
+/// reverse mapping back to a root document, so the layer is skipped entirely.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", tag = "type")]
 pub enum IndexFinding {
     /// The index committed a different digest than the alias points at today.
     /// Repair cannot fix this — announcing the tag can.
     Stale {
-        /// The alias tag.
+        /// The rolling tag.
         tag: AliasTag,
         /// The digest the index committed.
         #[serde(rename = "committed_digest")]
@@ -257,7 +257,7 @@ pub enum IndexFinding {
     },
     /// The registry carries the alias and the index has never recorded it.
     NotCommitted {
-        /// The alias tag.
+        /// The rolling tag.
         tag: AliasTag,
     },
 }
@@ -270,7 +270,7 @@ pub enum Unrepairable {
     /// A planned entry points at a child manifest the registry no longer
     /// holds, so writing the alias would publish a dangling pointer.
     ChildManifestMissing {
-        /// The alias tag.
+        /// The rolling tag.
         tag: AliasTag,
         /// The missing child manifest.
         digest: ocx_oci::Digest,
@@ -280,7 +280,7 @@ pub enum Unrepairable {
     /// from `child_manifest_missing`: nothing was observed to be gone —
     /// the alias is refused because the check could not be made.
     ChildDigestUnaddressable {
-        /// The alias tag.
+        /// The rolling tag.
         tag: AliasTag,
         /// The child digest exactly as the index writes it; no `Digest`, since this build cannot parse it.
         #[serde(rename = "digest_text")]
@@ -289,7 +289,7 @@ pub enum Unrepairable {
     /// Repairing the alias would leave it with no entries at all. Refused:
     /// an empty index is worse than a stale one.
     WouldEmptyIndex {
-        /// The alias tag.
+        /// The rolling tag.
         tag: AliasTag,
     },
 }
@@ -346,7 +346,7 @@ impl CascadeReport {
 /// idempotent and an untouched alias stays byte-identical.
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 pub struct PlannedWrite {
-    /// The alias tag to write.
+    /// The rolling tag to write.
     pub tag: AliasTag,
     /// The complete index to PUT at `tag`.
     // `OciImageIndex` comes from `oci_client` and cannot carry our derive. The
@@ -842,7 +842,7 @@ pub fn scope_request(identifier: &ocx_oci::PackageRef) -> Result<Option<AliasTag
     }
 }
 
-/// Expands requests into the alias tags to act on: an alias's subtree plus its
+/// Expands requests into the rolling tags to act on: an alias's subtree plus its
 /// path to the track root, a leaf's path alone; `None` means the whole graph.
 ///
 /// # Errors

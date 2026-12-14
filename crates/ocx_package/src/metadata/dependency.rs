@@ -98,12 +98,12 @@ pub(crate) fn default_dependency_name(basename: &str) -> DependencyName {
 
 /// A pinned dependency descriptor.
 ///
-/// The digest references either an OCI Image Index (for platform-aware
+/// The digest references either an OCI image index (for platform-aware
 /// resolution) or a single manifest (for explicit platform pinning).
 /// For cross-compilation, pin the platform-specific manifest digest directly.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Dependency {
-    /// Fully qualified pinned OCX identifier with required explicit registry
+    /// Fully qualified pinned identifier with required explicit registry
     /// and digest. The tag portion is advisory (for update tooling) — only
     /// the digest is used for resolution.
     pub identifier: ocx_oci::PinnedPackageRef,

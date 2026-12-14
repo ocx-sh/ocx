@@ -25,6 +25,50 @@ const MIRROR_HOST: &str = "mirror.example";
 const REPOSITORY: &str = "acme/tool";
 const INDEX_URL: &str = "https://index.example";
 
+// ── the report of the index a run read ──────────────────────────────────────
+
+fn reported_url(url: &str) -> String {
+    index_report(&IndexedRoot {
+        url: url.to_string(),
+        root_digest: root_digest(),
+        root: root(&[]),
+    })
+    .url
+}
+
+#[test]
+fn a_file_index_base_is_reported_as_a_valid_uri() {
+    assert_eq!(reported_url("file:///srv/my index"), "file:///srv/my%20index");
+    assert_eq!(reported_url("file:///srv/caf\u{e9}"), "file:///srv/caf%C3%A9");
+    assert_eq!(reported_url("file:///srv/a%b"), "file:///srv/a%25b");
+    assert_eq!(reported_url("file:///C:/my index"), "file:///C:/my%20index");
+    assert_eq!(
+        reported_url("file:///srv/a\"<>\\^`{|}[]b"),
+        "file:///srv/a%22%3C%3E%5C%5E%60%7B%7C%7D%5B%5Db"
+    );
+    assert_eq!(reported_url("file:///srv/a\u{1}\u{7f}b"), "file:///srv/a%01%7Fb");
+}
+
+#[test]
+fn a_file_index_base_keeps_the_marks_its_redaction_wrote() {
+    for url in ["file://***@x", "file:///srv/a?***", "file:///srv/a@b:c#d*e"] {
+        assert_eq!(reported_url(url), url);
+    }
+}
+
+#[test]
+fn every_other_index_base_is_reported_byte_for_byte() {
+    for url in [
+        INDEX_URL,
+        "https://index.example/a b",
+        "https://***@index.example/path?***",
+        "file:///srv/index",
+        "",
+    ] {
+        assert_eq!(reported_url(url), url);
+    }
+}
+
 // ── fixtures: the registry side ──────────────────────────────────────────────
 
 /// The digest an index root records for `tag`.

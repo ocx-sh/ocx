@@ -33,20 +33,20 @@ pub enum LazyAdvisoryKind {
     /// A `constant` or `list` variable interpolating `${self.installPath}`, which a tool may read before the package
     /// is materialized.
     InstallPathRootedNonPathVar,
-    /// No `binaries` claim, so the deferred tool's launcher names cannot be enumerated.
+    /// No `binaries` claim, so the deferred package's launcher names cannot be enumerated.
     UndeclaredBinaries,
     /// A `path` value combining `${self.installPath}` with anything else, which the launcher cannot substitute.
     CombinedPathValue,
 }
 
-/// One advisory raised while composing a **deferred** tool, in wire shape.
+/// One advisory raised while composing a **deferred** package, in wire shape.
 ///
 /// `kind` is the machine discriminator — a consumer branches on it and never
 /// on `message`, which is the human rendering of the same fact. `key` is
 /// present only for the two variants that name an environment variable.
 ///
-/// Advisories are warning-only and never fail a compose. They flag a deferred
-/// tool's declared metadata that will not substitute cleanly until its content
+/// Advisories are warning-only and never fail a compose. They flag a deferred package's
+/// declared metadata that will not substitute cleanly until its content
 /// materializes.
 // Reported, not only logged, or the tooling reading the report never sees them.
 #[derive(Serialize, schemars::JsonSchema)]
@@ -99,8 +99,8 @@ impl LazyAdvisoryReport {
 /// existing value for the key, `path` prepends using the platform path separator.
 /// A key may appear more than once, with different kinds.
 ///
-/// JSON format: `{"items", "binaries", "entrypoints", "integrations",
-/// "advisories"}`, each always present as an array, possibly empty. The last four
+/// JSON format: `{"items", "binaries", "entrypoints", "integrations", "advisories"}`,
+/// each always present as an array, possibly empty. The last four
 /// are top-level siblings, never nested inside `items`, and `integrations` is
 /// never collapsed for a single root.
 // An ordered list, not type-keyed maps: it keeps declaration order and allows several entries per key.
@@ -114,7 +114,7 @@ pub struct EnvVars {
     pub entrypoints: Vec<BinaryAttribution>,
     /// Admitted integration payloads, one per (package, namespace) pair.
     pub integrations: Vec<IntegrationAttribution>,
-    /// Advisories raised for the **deferred** tools in this composition —
+    /// Advisories raised for the **deferred** packages in this composition —
     /// always present, empty whenever nothing was deferred. Warning-only.
     pub advisories: Vec<LazyAdvisoryReport>,
 }

@@ -23,6 +23,8 @@ impl schemars::JsonSchema for Version {
     fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({
             "description": "Bundle metadata format version.",
+            "minimum": 0,
+            "maximum": 255,
             "oneOf": [{"type": "integer", "const": 1, "description": "The first bundle metadata format."}]
         })
     }
@@ -31,7 +33,7 @@ impl schemars::JsonSchema for Version {
 /// Bundle package metadata.
 ///
 /// Declares the format version, optional extraction options, environment variables,
-/// dependencies, and entrypoints that OCX should expose when running commands with
+/// dependencies, and entry points that OCX should expose when running commands with
 /// this package.
 #[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -55,7 +57,7 @@ pub struct Bundle {
     #[serde(skip_serializing_if = "Dependencies::is_empty", default)]
     pub dependencies: Dependencies,
 
-    /// Named entrypoints that `ocx install` generates launchers for.
+    /// Named entry points that `ocx install` generates launchers for.
     ///
     /// Each entry produces a launcher `NAME` (`NAME.exe` on Windows) and its
     /// `NAME.launch` record under the package's `launchers/<generation>/`
@@ -95,6 +97,15 @@ impl Bundle {
 mod tests {
     use super::*;
     use crate::metadata::visibility::Visibility;
+
+    #[test]
+    fn a_bundle_metadata_version_states_its_bounds() {
+        let schema = schemars::SchemaGenerator::default().into_root_schema_for::<Version>();
+        let value = serde_json::to_value(&schema).unwrap();
+        assert_eq!(value["minimum"], 0);
+        assert_eq!(value["maximum"], 255);
+        assert_eq!(value["oneOf"][0]["const"], 1);
+    }
 
     /// Default `Var.visibility` when absent in serialized form is `private` —
     /// matches ADR `archive/adr_visibility_two_axis_and_exec_modes.md` Tension 1

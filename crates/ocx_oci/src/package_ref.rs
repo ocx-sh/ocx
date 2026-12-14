@@ -403,7 +403,7 @@ impl schemars::JsonSchema for PackageRef {
     fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({
             "type": "string",
-            "description": "OCI identifier in the format 'registry/repository[:tag][@digest]'."
+            "description": "An identifier in the format 'registry/repository[:tag][@digest]'."
         })
     }
 }

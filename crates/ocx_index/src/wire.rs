@@ -51,6 +51,7 @@ pub(crate) fn gate_format_version(version: u64) -> super::error::Result<()> {
 // Field order is wire: `ocx-sh/index`'s `render.py` emits the same order, so reordering or adding a field breaks it.
 #[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct IndexFormatConfig {
+    /// The version of the index layout this index uses; a client reads only the versions it knows.
     pub format_version: u64,
     /// Slash-separated segment count a package name must have within the
     /// namespace; absent = no constraint. Never a security control.
@@ -80,8 +81,10 @@ pub struct IndexRoot {
     /// Human lane: package-level status (`"yanked"` / `"deprecated"` / …).
     #[serde(default)]
     pub status: Option<String>,
+    /// Why the package is deprecated, shown to the user; absent when the package carries no message.
     #[serde(default)]
     pub deprecated_message: Option<String>,
+    /// The package that replaces this one; absent when none does.
     #[serde(default)]
     pub superseded_by: Option<String>,
     /// Raw `publishers`, uninterpreted here; `ocx_trust::parse_publishers` decides.
@@ -130,8 +133,10 @@ fn lenient_flag<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<boo
 // Both fields default, or a root serving only one fails the whole parse and the package becomes unresolvable.
 #[derive(Debug, Clone, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct YankMarker {
+    /// Why the publisher yanked the tag; empty when none was given.
     #[serde(default)]
     pub reason: String,
+    /// When the publisher yanked the tag; empty when none was given.
     #[serde(default)]
     pub at: String,
 }
@@ -145,7 +150,9 @@ pub type CatalogIndex = BTreeMap<String, String>;
 #[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct CatalogDocument {
     // No `serde(default)`: it would admit an unversioned body as version 1.
+    /// The version of the index layout this catalog uses; a client reads only the versions it knows.
     pub format_version: u64,
+    /// Every package the index lists, by namespace and name, each with the digest of its root document.
     #[serde(default)]
     pub packages: CatalogIndex,
     /// When the signer stops vouching for this catalog; absent on an unsigned catalog.

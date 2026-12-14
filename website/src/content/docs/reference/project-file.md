@@ -3,7 +3,7 @@ title: "Project file"
 ---
 <!-- doc_type: reference -->
 
-Keys of `ocx.toml`, from the published project schema. An unknown key is a parse error (exit 78), so `config.toml`-only keys such as `[shell]`, `[update]` and `toolchain_dir` are refused here.
+Keys of `ocx.toml`, from the published project schema. An unknown key is a parse error (exit 78), except in a `[trust]` table, where OCX ignores it and warns on stderr; `config.toml`-only keys such as `[shell]`, `[update]` and `toolchain_dir` are refused here.
 
 A `[telemetry]` table is refused too, with exit 78 (`telemetry_section_in_project`). [Telemetry](../guides/telemetry.mdx) is configured in `config.toml`.
 
@@ -144,6 +144,8 @@ A binding name matches `^[A-Za-z0-9][A-Za-z0-9._-]*$` and is at most 64 bytes.
 - See: [Project groups](../explanation/project-groups.mdx)
 
 ## `group.<name>.tools.<name>.from` {#project-group-tools-from}
+
+The table whose entry of the same name is reused; only `default`, the top-level `[tools]` table, is accepted.
 
 - Type: `enum`
 - Values: `default`
@@ -371,7 +373,7 @@ Mutually exclusive with `key`.
 
 ## `trust.policy.signers.kind` {#project-trust-policy-signers-kind}
 
-Selects the variant of this entry; the other fields depend on the value.
+Names the variant of this object.
 
 - Type: `string`
 - Values:

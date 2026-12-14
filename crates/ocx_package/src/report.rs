@@ -169,9 +169,9 @@ pub struct ClosureDepOut {
     /// `Some(empty)` = publisher asserts zero interface executables.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub binaries: Option<Vec<String>>,
-    /// The dep's declared entrypoint names.
+    /// The dep's declared entry point names.
     pub entrypoints: Vec<String>,
-    /// The dep's own declared integration namespace keys, lexicographically
+    /// The dep's own declared integration keys, lexicographically
     /// ordered. Keys only — a closure node is not installed, so
     /// `${installPath}` has no value and an interpolated payload would be a
     /// half-truth. Always present, `[]` when the dep declares none: absent and
@@ -195,7 +195,7 @@ pub struct ClosureEdgeOut {
 }
 
 /// The two symmetric surface projections of a closure — "what binaries /
-/// entrypoints / env keys would land, and on which axis, if this were
+/// entry points / env keys would land, and on which axis, if this were
 /// installed", without installing.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct SurfacesOut {
@@ -206,7 +206,7 @@ pub struct SurfacesOut {
     pub private: SurfaceOut,
 }
 
-/// One projected surface — binaries/entrypoints/env/integrations admitted on
+/// One projected surface — binaries/entry points/env/integrations admitted on
 /// a single axis.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct SurfaceOut {
@@ -218,19 +218,19 @@ pub struct SurfaceOut {
     /// declaring package (`package`), with the author's value text (`value`),
     /// `${installPath}`-style keys unexpanded: they are only concrete after install.
     pub env: Vec<EnvVarAttribution>,
-    /// Integration namespace keys each admitted node declares, attributed to
+    /// Integration keys each admitted node declares, attributed to
     /// the declaring package. Payload-free — a closure node is not installed,
     /// so `${installPath}` has no value and the payload would be a half-truth,
     /// the same reason `env` omits values.
     pub integrations: Vec<NamespaceAttribution>,
     /// `false` iff any admitted node has undeclared `binaries`
-    /// ("couldn't determine \u{2260} determined zero"). Entrypoints have no
-    /// such flag — the entrypoint map keys are always authoritative.
+    /// ("couldn't determine \u{2260} determined zero"). Entry points have no
+    /// such flag — the entry point map keys are always authoritative.
     pub binaries_complete: bool,
 }
 
 // `integration_key` matches the flat `ocx env` envelope's key: one concept, one spelling (`adr_package_integrations.md`).
-/// One integration namespace a closure node declares, attributed to the
+/// One integration key a closure node declares, attributed to the
 /// declaring package.
 ///
 /// No `value`: the closure envelope is payload-free — a closure node is not
@@ -250,17 +250,17 @@ pub struct NamespaceAttribution {
 /// realizable. Inspect stays a view, not a gate — exit 0 either way.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct ConflictsOut {
-    /// Entrypoint names claimed by more than one package.
+    /// Entry point names claimed by more than one package.
     pub entrypoints: Vec<EntrypointConflictOut>,
     /// Repositories resolved to more than one digest.
     pub repositories: Vec<RepositoryConflictOut>,
 }
 
-/// Two or more interface-admitted closure nodes declare the same entrypoint
+/// Two or more interface-admitted closure nodes declare the same entry point
 /// name.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct EntrypointConflictOut {
-    /// The contested entrypoint name.
+    /// The contested entry point name.
     pub name: String,
     /// Every package claiming it.
     pub packages: Vec<String>,

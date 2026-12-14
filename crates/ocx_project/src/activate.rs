@@ -8,7 +8,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-/// How a rendered toolchain home reaches a shell's environment.
+/// How a rendered toolchain tree reaches a shell's environment.
 ///
 /// Wire values are `"env"`, `"bin"` and `"none"`; any other `ocx.toml` value
 /// is a parse error (exit 78), never a silent default.
@@ -22,7 +22,7 @@ pub enum ActivateMode {
     /// Put `<home>/toolchain/active/bin` on `PATH` and compose nothing else, so a
     /// tool is resolved by its launcher at invocation time.
     Bin,
-    /// Neither. The reconciler withdraws whatever it owns and adds nothing.
+    /// Neither. The shell hook withdraws whatever it owns and adds nothing.
     None,
 }
 

@@ -1,0 +1,6 @@
+{
+  "kind": "reports",
+  "verdict": "non_break",
+  "change": "A `maximum` equal to the type's own limit is added where the baseline stated the bound by its `uint64` format; it reads as no change.",
+  "findings": []
+}
