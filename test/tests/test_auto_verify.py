@@ -452,17 +452,17 @@ def test_offline_auto_verify_bad_policy_still_enforced(
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# `ocx run` (toolchain-tier) is gated too — the 6th auto-verify surface
+# `ocx exec` (toolchain-tier) is gated too — the 6th auto-verify surface
 # ──────────────────────────────────────────────────────────────────────────────
 
 
 def test_run_is_policy_gated(
     ocx: OcxRunner, published_package: PackageInfo, sigstore_stack: SigstoreStack, tmp_path,
 ) -> None:
-    """`ocx run` auto-installs the toolchain — a policy-covered unsigned tool must
+    """`ocx exec` auto-installs the toolchain — a policy-covered unsigned tool must
     abort (exit 79), not silently install and run the binary.
 
-    `ocx run` is the toolchain-tier auto-install surface (the sixth, alongside
+    `ocx exec` is the toolchain-tier auto-install surface (the sixth, alongside
     install/pull/exec/env/`package env`). It resolves an `ocx.toml` binding to a
     package and installs on demand; the auto-verify gate must fire there too. We
     lock with `--no-pull` so the store stays empty and `run` is the surface that
@@ -489,7 +489,7 @@ def test_run_is_policy_gated(
         cwd=project, capture_output=True, text=True, env={**ocx.env, **tuf_env}, check=False,
     )
     assert result.returncode == 79, (
-        f"ocx run on a policy-covered unsigned tool must abort (79), not silently install "
+        f"ocx exec on a policy-covered unsigned tool must abort (79), not silently install "
         f"and run — got {result.returncode}\nstderr: {result.stderr.strip()}"
     )
     _assert_no_partial_state(ocx, pkg)

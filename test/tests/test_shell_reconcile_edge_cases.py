@@ -3250,7 +3250,7 @@ def test_ec_proc_004_norc_login_flag_does_not_change_whether_the_hook_installs(a
 
 
 def test_ec_proc_005_bash_env_script_never_sets_the_carrier_or_spawns_reconcile(arena: Arena) -> None:
-    """EC-PROC-005 — scripts are ``ocx run``'s domain, not the hook's: ``BASH_ENV`` must never leave the carrier set."""
+    """EC-PROC-005 — scripts are ``ocx exec``'s domain, not the hook's: ``BASH_ENV`` must never leave the carrier set."""
     _self_setup(arena, "bash")
     rcfile = arena.home / ".bashrc"
     assert rcfile.is_file()
@@ -4280,7 +4280,7 @@ def test_ec_grant_018_reserved_ocx_keys_never_reach_the_composed_environment(are
 
     The row's literal reproduction publishes a package whose metadata smuggles
     these keys (rejected at ``package create`` with exit 65, per the row's own
-    text) and observes through ``ocx run``/``ocx exec`` — unreachable here
+    text) and observes through ``ocx exec`` — unreachable here
     without a real registry (forbidden fixture). This exercises the SAME
     underlying reservation (``is_reserved_ocx_key``) through the reachable
     channel: a project's own ``[env]`` table declaring these keys directly.

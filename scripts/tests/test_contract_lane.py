@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 import contract_lane as lane
 import pytest
-import tomllib
 
 FINDING = {
     "path": "/abs/golden/reports.json",
@@ -726,6 +726,30 @@ def test_samples_equal_sets_exit_zero(monkeypatch, dirs):
     assert Path(lint[lint.index("--cases") + 1]).name == "cases.toml"
     assert lint[lint.index("--surface") + 1] == str(dirs / "golden" / "surface.json")
     assert lint[-2:] == ["--", "/abs/ocx"]
+
+
+def test_samples_resolve_a_relative_bin_to_an_absolute_path(monkeypatch, dirs, tmp_path):
+    _known_cases(dirs, [CASE_KEY])
+    runner = SamplesRunner([CASE_FINDING])
+    cases = CaseRunner()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(lane, "run", runner)
+    monkeypatch.setattr(lane, "run_case", cases)
+    (dirs / "lane" / "cases.toml").write_text(CASES, encoding="utf-8")
+    argv = ["samples", "--bin", "bin/ocx", "--golden", str(dirs / "golden"), "--lane", str(dirs / "lane")]
+    assert lane.main(argv) == 0
+    lint = next(c for c in runner.calls if lane.SELF_TEST not in c)
+    assert lint[-1] == str(tmp_path / "bin" / "ocx")
+
+
+def test_samples_exit_two_naming_the_cause_when_the_binary_is_missing(tmp_path, capsys):
+    # The real run path over the committed lane: the sample lint cannot start the missing binary.
+    missing = tmp_path / "no-such-dir" / "ocx"
+    golden, laned = lane.ROOT / "crates/ocx_schema/tests/golden", lane.ROOT / "crates/ocx_schema/contract/lane"
+    assert lane.main(["samples", "--bin", str(missing), "--golden", str(golden), "--lane", str(laned)]) == 2
+    err = capsys.readouterr().err
+    assert "contract_lane: json_sample_lint.py exited 2" in err
+    assert "no-such-dir" in err
 
 
 @pytest.mark.parametrize(

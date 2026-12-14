@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The OCX Authors
-"""Acceptance tests for project-tier ``ocx run`` env composition.
+"""Acceptance tests for project-tier ``ocx exec`` env composition.
 
 Spec sources:
 - ``.claude/artifacts/adr_cli_high_low_layering.md`` — group composition
@@ -73,7 +73,7 @@ def _published_tool(
 def test_run_later_group_env_overrides_earlier(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """``ocx run -g groupA -g groupB`` — later group's env wins on key collision.
+    """``ocx exec -g groupA -g groupB`` — later group's env wins on key collision.
 
     Two named groups each publish a package whose env entry uses the
     same key (``OVERRIDE_KEY``). Per ``adr_cli_high_low_layering.md``, the
@@ -125,7 +125,7 @@ def test_run_later_group_env_overrides_earlier(
     # `env` reflects the composed environment; the last group on argv wins.
     result = run_in(ocx, project, "exec", "-g", "groupA", "-g", "groupB", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run -g groupA -g groupB failed: stderr={result.stderr!r}"
+        f"ocx exec -g groupA -g groupB failed: stderr={result.stderr!r}"
     )
 
     # The env dump must contain OVERRIDE_KEY=from_groupB, not from_groupA.

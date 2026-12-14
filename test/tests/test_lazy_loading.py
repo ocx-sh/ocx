@@ -765,7 +765,7 @@ def test_s005_env_output_is_byte_identical_cold_store_and_warm(
 
 
 # ---------------------------------------------------------------------------
-# S-006 — `ocx --frozen run` on a cold lazy tool
+# S-006 — `ocx --frozen exec` on a cold lazy tool
 # ---------------------------------------------------------------------------
 
 
@@ -789,7 +789,7 @@ def test_s006_frozen_run_materializes_by_digest_and_writes_nothing_under_index(
     result = _run(ocx, project, "--frozen", "exec", "--", "hello")
 
     assert result.returncode == EXIT_SUCCESS, (
-        f"S-006: `ocx --frozen run` on a cold deferred tool must succeed; "
+        f"S-006: `ocx --frozen exec` on a cold deferred tool must succeed; "
         f"rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert pkg.marker in result.stdout, (

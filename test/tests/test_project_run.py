@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The OCX Authors
-"""Acceptance tests for ``ocx run`` (plan Phase 3 specification mode).
+"""Acceptance tests for ``ocx exec`` (plan Phase 3 specification mode).
 
 These tests trace one-to-one to the Phase 3.2 contract in
 ``.claude/artifacts/adr_cli_high_low_layering.md``.
 
 Specification mode (contract-first TDD)
 ---------------------------------------
-The ``ocx run`` command stub at ``crates/ocx_cli/src/command/run.rs`` returns
+The ``ocx exec`` command stub at ``crates/ocx_cli/src/command/run.rs`` returns
 ``unimplemented!()``. Every test in this file is therefore expected to FAIL
 against today's binary — the contracts they encode are the Phase 4
 implementation target. Tests assert on exit codes (stable, sysexits-aligned)
@@ -27,7 +27,7 @@ Test inventory
 10. ``test_run_empty_group_segment_exits_64``          — -g ci,,lint → 64
 11. ``test_run_no_argv_exits_64``                       — missing --  → 64 (clap, OCX remap)
 12. ``test_run_dashdash_no_argv_exits_64``              — cmake -- (no argv) → 64 (clap, OCX remap)
-13. ``test_run_dashdash_only_no_names_no_argv_exits_64`` — ocx run -- → 64 (clap, OCX remap)
+13. ``test_run_dashdash_only_no_names_no_argv_exits_64`` — ocx exec -- → 64 (clap, OCX remap)
 14. ``test_run_no_project_exits_64``                   — no ocx.toml → 64
 15. ``test_run_no_lock_exits_78``                      — no ocx.lock → 78
 16. ``test_run_stale_lock_exits_65``                   — stale lock → 65
@@ -82,7 +82,7 @@ def _run_run(
     *extra: str,
     extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run ``ocx run`` with ``cwd`` driving the ``ocx.toml`` CWD-walk."""
+    """Run ``ocx exec`` with ``cwd`` driving the ``ocx.toml`` CWD-walk."""
     return run_in(ocx, cwd, "exec", *extra, env_extra=extra_env)
 
 
@@ -102,7 +102,7 @@ def _run_lock(
 
 @pytest.mark.smoke
 def test_run_golden_path(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx run -- hello`` with a single binding exits 0 and runs the binary.
+    """``ocx exec -- hello`` with a single binding exits 0 and runs the binary.
 
     Plan §3.2 test 1: minimal ocx.toml + current ocx.lock → happy path.
     The test binary echoes a UUID marker; stdout must match.
@@ -123,7 +123,7 @@ def test_run_golden_path(ocx: OcxRunner, tmp_path: Path) -> None:
 
     result = _run_run(ocx, project, "--", "hello")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run golden path failed: rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec golden path failed: rc={result.returncode}\nstderr:\n{result.stderr}"
     )
 
 
@@ -133,7 +133,7 @@ def test_run_golden_path(ocx: OcxRunner, tmp_path: Path) -> None:
 
 
 def test_run_with_named_group(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx run -g ci -- hello`` runs the binary from [group.ci.tools].
+    """``ocx exec -g ci -- hello`` runs the binary from [group.ci.tools].
 
     Plan §3.2 test 2: ``-g ci`` scopes composition to the named group.
     """
@@ -153,7 +153,7 @@ def test_run_with_named_group(ocx: OcxRunner, tmp_path: Path) -> None:
 
     result = _run_run(ocx, project, "-g", "ci", "--", "hello")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run -g ci failed: rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec -g ci failed: rc={result.returncode}\nstderr:\n{result.stderr}"
     )
 
 
@@ -166,7 +166,7 @@ def test_run_default_scope_excludes_named_groups(ocx: OcxRunner, tmp_path: Path)
     """Without ``-g``, scope is ``[tools]`` only — ``[group.ci.tools]`` env excluded.
 
     Plan §3.2 test 3: default scope = [tools] only. The ci-group package's
-    ``{REPO}_HOME`` var must NOT appear in ``ocx run -- env``.
+    ``{REPO}_HOME`` var must NOT appear in ``ocx exec -- env``.
     """
     repo_default, _ = published_tool(ocx, tmp_path, "defscope_d", infix="run")
     repo_ci, tag_ci = published_tool(ocx, tmp_path, "defscope_ci", infix="run")
@@ -186,7 +186,7 @@ def test_run_default_scope_excludes_named_groups(ocx: OcxRunner, tmp_path: Path)
 
     result = _run_run(ocx, project, "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run -- env failed: rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec -- env failed: rc={result.returncode}\nstderr:\n{result.stderr}"
     )
 
     # The ci-group tool's HOME var must NOT be in the env dump.
@@ -206,7 +206,7 @@ def test_run_default_scope_excludes_named_groups(ocx: OcxRunner, tmp_path: Path)
 def test_run_all_keyword_expands_to_default_plus_all_groups(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """``ocx run -g all -- env`` shows env entries from ALL groups.
+    """``ocx exec -g all -- env`` shows env entries from ALL groups.
 
     Plan §3.2 test 4: ``-g all`` is the reserved keyword that unions every
     declared group (including the implicit default group [tools]).
@@ -233,7 +233,7 @@ def test_run_all_keyword_expands_to_default_plus_all_groups(
 
     result = _run_run(ocx, project, "-g", "all", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run -g all failed: rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec -g all failed: rc={result.returncode}\nstderr:\n{result.stderr}"
     )
 
     # All three tools' HOME vars must appear in the env dump.
@@ -251,7 +251,7 @@ def test_run_all_keyword_expands_to_default_plus_all_groups(
 
 
 def test_run_with_name_filter(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx run cmake -- env`` composes only cmake's env (ninja absent).
+    """``ocx exec cmake -- env`` composes only cmake's env (ninja absent).
 
     Plan §3.2 test 5: when a NAME is supplied before ``--``, only that
     binding's env is composed; other bindings in scope are excluded.
@@ -273,7 +273,7 @@ def test_run_with_name_filter(ocx: OcxRunner, tmp_path: Path) -> None:
     # Filter to cmake only — ninja's HOME var must be absent.
     result = _run_run(ocx, project, repo_cmake, "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run {repo_cmake} -- env failed: rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec {repo_cmake} -- env failed: rc={result.returncode}\nstderr:\n{result.stderr}"
     )
 
     ninja_home_key = repo_ninja.upper().replace("-", "_") + "_HOME"
@@ -289,7 +289,7 @@ def test_run_with_name_filter(ocx: OcxRunner, tmp_path: Path) -> None:
 
 
 def test_run_unknown_name_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx run does-not-exist -- echo hi`` exits 64; stderr mentions the name.
+    """``ocx exec does-not-exist -- echo hi`` exits 64; stderr mentions the name.
 
     Plan §3.2 test 6 + Error/Exit-Code table row "NAME unknown in scope".
     """
@@ -406,7 +406,7 @@ conflict_tool = "{ocx.registry}/{repo_b}:{tag_b}"
 
 
 def test_run_unknown_group_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx run -g does-not-exist -- echo hi`` exits 64.
+    """``ocx exec -g does-not-exist -- echo hi`` exits 64.
 
     Plan §3.2 test 9 + Error/Exit-Code table row "-g references unknown group".
     """
@@ -438,7 +438,7 @@ def test_run_unknown_group_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
 
 
 def test_run_empty_group_segment_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx run -g ci,,lint -- echo hi`` exits 64 (empty segment).
+    """``ocx exec -g ci,,lint -- echo hi`` exits 64 (empty segment).
 
     Plan §3.2 test 10: comma-delimited -g with empty segment (stray comma)
     is rejected before any project I/O.
@@ -475,7 +475,7 @@ def test_run_empty_group_segment_exits_64(ocx: OcxRunner, tmp_path: Path) -> Non
 
 
 def test_run_no_argv_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx run cmake`` (no ``--``, no argv) → exit 64 (clap usage, OCX remap).
+    """``ocx exec cmake`` (no ``--``, no argv) → exit 64 (clap usage, OCX remap).
 
     Plan §3.2 test 11: ``--`` is mandatory. Clap rejects invocations that
     supply no ``--`` followed by an argv via ``last = true`` +
@@ -499,7 +499,7 @@ def test_run_no_argv_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
 
 
 def test_run_dashdash_no_argv_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx run cmake --`` (with ``--``, but zero argv) → exit 64.
+    """``ocx exec cmake --`` (with ``--``, but zero argv) → exit 64.
 
     Plan §3.2 test 12: ``num_args = 1..`` + ``required = true`` on ``argv``
     rejects empty argv even when ``--`` is present. OCX remaps clap's
@@ -515,14 +515,14 @@ def test_run_dashdash_no_argv_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 13. ``ocx run --`` with no names and no argv → exit 64 (clap; OCX remap)
+# 13. ``ocx exec --`` with no names and no argv → exit 64 (clap; OCX remap)
 # ---------------------------------------------------------------------------
 
 
 def test_run_dashdash_only_no_names_no_argv_exits_64(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """``ocx run --`` (no NAME, no argv after ``--``) → exit 64.
+    """``ocx exec --`` (no NAME, no argv after ``--``) → exit 64.
 
     Plan §3.2 test 13: argv field is ``last = true`` + ``num_args = 1..`` +
     ``required = true`` so an empty argv after ``--`` is rejected by clap.
@@ -544,7 +544,7 @@ def test_run_dashdash_only_no_names_no_argv_exits_64(
 
 
 def test_run_no_project_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx run -- echo hi`` in empty dir (no ocx.toml) → exit 64.
+    """``ocx exec -- echo hi`` in empty dir (no ocx.toml) → exit 64.
 
     Plan §3.2 test 14 + Error/Exit-Code table row "No ocx.toml resolved".
     OCX_NO_PROJECT=1 prevents the CWD-walk from climbing to a parent that
@@ -571,7 +571,7 @@ def test_run_no_project_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
 
 
 def test_run_no_lock_exits_78(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx run -- echo hi`` when ocx.lock is absent → exit 78.
+    """``ocx exec -- echo hi`` when ocx.lock is absent → exit 78.
 
     Plan §3.2 test 15 + Error/Exit-Code table row "ocx.lock absent".
     """
@@ -641,7 +641,7 @@ def test_run_stale_lock_exits_65(ocx: OcxRunner, tmp_path: Path) -> None:
 
 
 def test_run_exit_code_forwarded_from_child(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx run -- sh -c "exit 17"`` exits 17.
+    """``ocx exec -- sh -c "exit 17"`` exits 17.
 
     Plan §3.2 test 17: the child process exit code is forwarded without
     transformation. This is the most fundamental exec-semantic contract.
@@ -670,7 +670,7 @@ def test_run_exit_code_forwarded_from_child(ocx: OcxRunner, tmp_path: Path) -> N
 
 
 def test_run_env_observable_from_child(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx run -- env`` shows the package's ``{REPO}_HOME`` env var.
+    """``ocx exec -- env`` shows the package's ``{REPO}_HOME`` env var.
 
     Plan §3.2 test 18: the composed package environment must be visible to
     the child process. The default test package publishes ``{REPO}_HOME``
@@ -690,7 +690,7 @@ def test_run_env_observable_from_child(ocx: OcxRunner, tmp_path: Path) -> None:
 
     result = _run_run(ocx, project, "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run -- env failed: rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec -- env failed: rc={result.returncode}\nstderr:\n{result.stderr}"
     )
 
     home_key = repo.upper().replace("-", "_") + "_HOME"
@@ -705,7 +705,7 @@ def test_run_env_observable_from_child(ocx: OcxRunner, tmp_path: Path) -> None:
 
 
 def test_run_clean_strips_inherited_env(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx run --clean -- env`` does NOT show ``EXTERNAL_VAR``.
+    """``ocx exec --clean -- env`` does NOT show ``EXTERNAL_VAR``.
 
     Plan §3.2 test 19: ``--clean`` starts with a minimal env containing only
     package variables and OCX internals — no shell-inherited vars. Without
@@ -735,7 +735,7 @@ def test_run_clean_strips_inherited_env(ocx: OcxRunner, tmp_path: Path) -> None:
     # Without --clean: external var visible.
     result_dirty = _run_run(ocx, project, "--", env_bin, extra_env=extra_env)
     assert result_dirty.returncode == EXIT_SUCCESS, (
-        f"ocx run (no --clean) failed: rc={result_dirty.returncode}\n"
+        f"ocx exec (no --clean) failed: rc={result_dirty.returncode}\n"
         f"stderr:\n{result_dirty.stderr}"
     )
     assert external_var in result_dirty.stdout, (
@@ -746,7 +746,7 @@ def test_run_clean_strips_inherited_env(ocx: OcxRunner, tmp_path: Path) -> None:
     # With --clean: external var absent.
     result_clean = _run_run(ocx, project, "--clean", "--", env_bin, extra_env=extra_env)
     assert result_clean.returncode == EXIT_SUCCESS, (
-        f"ocx run --clean failed: rc={result_clean.returncode}\n"
+        f"ocx exec --clean failed: rc={result_clean.returncode}\n"
         f"stderr:\n{result_clean.stderr}"
     )
     assert external_var not in result_clean.stdout, (
@@ -761,7 +761,7 @@ def test_run_clean_strips_inherited_env(ocx: OcxRunner, tmp_path: Path) -> None:
 
 
 def test_run_auto_installs_missing_packages(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx run -- hello`` pulls a package not yet in the store, on demand.
+    """``ocx exec -- hello`` pulls a package not yet in the store, on demand.
 
     Plan §3.2 test 21: Phase F.2 calls ``find_or_install_all`` which falls
     through to ``pull`` for missing packages (no candidate symlink — see
@@ -792,7 +792,7 @@ def test_run_auto_installs_missing_packages(ocx: OcxRunner, tmp_path: Path) -> N
     # via find_or_install_all → find_or_install → pull (no symlinks).
     result = _run_run(ocx, project, "--", "hello")
     assert result.returncode == EXIT_SUCCESS, (
-        f"auto-install via ocx run failed: rc={result.returncode}\n"
+        f"auto-install via ocx exec failed: rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
     )
 
@@ -845,7 +845,7 @@ def test_exec_unaffected_by_project_presence(ocx: OcxRunner, tmp_path: Path) -> 
 
 
 def test_run_registers_in_project_registry(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx run`` registers the project as a GC root in the symlink ledger.
+    """``ocx exec`` registers the project as a GC root in the symlink ledger.
 
     Living Design — storage swapped by ``adr_project_gc_symlink_ledger.md``
     (W1): the per-user JSON ledger ``$OCX_HOME/projects.json`` is REPLACED
@@ -870,14 +870,14 @@ def test_run_registers_in_project_registry(ocx: OcxRunner, tmp_path: Path) -> No
 
     result = _run_run(ocx, project, "--", "hello")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run for registry registration failed: rc={result.returncode}\n"
+        f"ocx exec for registry registration failed: rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
     )
 
     ocx_home = Path(ocx.env["OCX_HOME"])
     projects_dir = ocx_home / "projects"
     assert projects_dir.is_dir(), (
-        f"$OCX_HOME/projects/ symlink store must exist after ocx run; "
+        f"$OCX_HOME/projects/ symlink store must exist after ocx exec; "
         f"not found at {projects_dir}"
     )
     project_resolved = project.resolve()
@@ -889,7 +889,7 @@ def test_run_registers_in_project_registry(ocx: OcxRunner, tmp_path: Path) -> No
             registered.append(link)
     assert registered, (
         f"a $OCX_HOME/projects/ symlink must resolve to the canonical "
-        f"project dir {project_resolved} after ocx run; entries: "
+        f"project dir {project_resolved} after ocx exec; entries: "
         f"{sorted(p.name for p in projects_dir.iterdir())}"
     )
 
@@ -971,14 +971,14 @@ _LEAF_RE_RUN = _re_run.compile(r'"[^"]+"\s*=\s*"sha256:([0-9a-f]{64})"')
 def test_run_resolves_host_leaf_from_compose(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """``ocx run -- <binary>`` resolves the tool's binary via the
+    """``ocx exec -- <binary>`` resolves the tool's binary via the
     per-platform host-leaf digest from ``[tool.platforms]``.
 
-    Scenario: publish a package, ``ocx lock``, ``ocx pull``, then ``ocx run
+    Scenario: publish a package, ``ocx lock``, ``ocx pull``, then ``ocx exec
     -- <binary>``. Assert:
     1. The lock carries ``[tool.platforms]`` with a leaf digest, no
        ``pinned =`` line.
-    2. ``ocx run`` exits 0 and the binary's stdout is non-empty, confirming
+    2. ``ocx exec`` exits 0 and the binary's stdout is non-empty, confirming
        the compose path resolved the correct content directory.
     """
     short = uuid4().hex[:8]
@@ -1018,7 +1018,7 @@ def test_run_resolves_host_leaf_from_compose(
 
     result = _run_run(ocx, project, "--", bin_name)
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run -- {bin_name} must succeed (compose->leaf path); "
+        f"ocx exec -- {bin_name} must succeed (compose->leaf path); "
         f"rc={result.returncode}\nstderr:\n{result.stderr}\nstdout:\n{result.stdout}"
     )
     # The package binary echoes a marker; presence confirms the correct content dir.
@@ -1037,7 +1037,7 @@ def test_run_flat_manifest_image_any_package_resolves_via_any_fallback(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
     """A package pushed with ``platform="any"`` (``Platform::Any``) locks a
-    single ``"any"`` key in ``[tool.platforms]`` and ``ocx run`` resolves it
+    single ``"any"`` key in ``[tool.platforms]`` and ``ocx exec`` resolves it
     on any host via the host→``"any"`` fallback.
 
     ADR per-platform-lock-pinning validation item (e): flat ``Manifest::Image``
@@ -1096,7 +1096,7 @@ def test_run_flat_manifest_image_any_package_resolves_via_any_fallback(
     # Run using the "any" package — host→"any" fallback resolves the binary.
     result = _run_run(ocx, project, "--", bin_name)
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run with a flat-image 'any' package must exit 0; "
+        f"ocx exec with a flat-image 'any' package must exit 0; "
         f"rc={result.returncode}\n"
         f"stderr:\n{result.stderr}\nstdout:\n{result.stdout}"
     )

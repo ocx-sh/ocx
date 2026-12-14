@@ -1126,7 +1126,7 @@ def test_lock_check_exits_78_on_missing_lock(ocx: OcxRunner, tmp_path: Path) -> 
     """``ocx lock --check`` when `ocx.lock` is absent exits 78 (ConfigError)
     and produces no lock file.
 
-    Cluster D.3 — "lock missing" gate matches `ocx pull`/`ocx run`
+    Cluster D.3 — "lock missing" gate matches `ocx pull`/`ocx exec`
     behaviour: `--check` is a verifier, not a creator.
     """
     repo_a, tag_a, _, _ = _two_pushed_tools(ocx, tmp_path)

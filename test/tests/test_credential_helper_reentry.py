@@ -38,7 +38,7 @@ pytestmark = pytest.mark.skipif(
 
 EXIT_SUCCESS = 0
 
-#: Bounds one ocx run. The un-fixed code stalls for 30 s per side of the lock,
+#: Bounds one ocx invocation. The un-fixed code stalls for 30 s per side of the lock,
 #: so 20 s is below the first lock timeout and far above a healthy run.
 TIMEOUT = 20
 
@@ -66,7 +66,7 @@ esac
 
 
 class Ran:
-    """The outcome of one bounded ocx run."""
+    """The outcome of one bounded ocx invocation."""
 
     def __init__(self, returncode: int | None, stdout: str, stderr: str, elapsed: float):
         self.returncode = returncode

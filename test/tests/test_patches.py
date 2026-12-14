@@ -1897,12 +1897,12 @@ def test_no_patches_opt_out_honored_across_launcher_in_run(
     lock = run_in(ocx, project, "lock")
     assert lock.returncode == 0, f"ocx lock must succeed:\n{lock.stderr}"
 
-    # `ocx run -- showenv`: `showenv` resolves to the base's generated launcher on the
+    # `ocx exec -- showenv`: `showenv` resolves to the base's generated launcher on the
     # composed PATH; the launcher re-enters `ocx launcher exec` and dispatches to the
     # system `env`, dumping the launchered tool's real process env.
     result = run_in(ocx, project, "exec", "--", "showenv")
     assert result.returncode == 0, (
-        f"ocx run -- showenv must succeed; rc={result.returncode}\nstderr: {result.stderr}"
+        f"ocx exec -- showenv must succeed; rc={result.returncode}\nstderr: {result.stderr}"
     )
     assert "RUN_LAUNCH_CA" not in result.stdout, (
         "no-patches=true must suppress the companion in the launchered tool's process "
@@ -2036,7 +2036,7 @@ def test_no_patches_opt_out_suppresses_overlay_in_toolchain_env(
     `execute` around the `EnvScope::Project { no_patches: ctx.config.no_patches_repositories(), .. }`
     line) must honor a project's per-package `no-patches = true` opt-out, exactly
     like `ocx direnv export` (`test_no_patches_opt_out_suppresses_overlay_in_direnv_export`)
-    and `ocx run` (`test_no_patches_opt_out_honored_across_launcher_in_run`) already do.
+    and `ocx exec` (`test_no_patches_opt_out_honored_across_launcher_in_run`) already do.
 
     Two sibling projects bind the SAME installed base: one declares
     `no-patches = true` for it, the other does not. `ocx env` in the opted-out

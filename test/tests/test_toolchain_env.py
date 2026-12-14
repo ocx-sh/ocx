@@ -108,7 +108,7 @@ def test_env_no_project_exits_64(ocx: OcxRunner, tmp_path: Path) -> None:
     """``ocx env`` outside a project tree → exit 64 (UsageError).
 
     C2 contract: no ``ocx.toml`` in scope → the toolchain-tier command exits
-    with the same ``UsageError`` (64) semantics as ``ocx run`` / ``ocx pull``.
+    with the same ``UsageError`` (64) semantics as ``ocx exec`` / ``ocx pull``.
     """
     empty = tmp_path / "no_project"
     empty.mkdir()
@@ -1167,7 +1167,7 @@ def _global_env_json_keys(ocx: OcxRunner, cwd: Path, *group_args: str) -> list[s
 def test_env_single_group_scopes_to_that_group(ocx: OcxRunner, tmp_path: Path) -> None:
     """``ocx env -g lint`` composes lint only — the default group is NOT auto-included.
 
-    #176 option-B contract (identical to ``ocx run -g lint``): a single named
+    #176 option-B contract (identical to ``ocx exec -g lint``): a single named
     group means only that group. The default group is opt-in via ``-g default``.
     """
     project, home = _make_multigroup_project(ocx, tmp_path, "single")

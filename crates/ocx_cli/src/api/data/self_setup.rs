@@ -637,7 +637,7 @@ mod tests {
         );
     }
 
-    /// An all-current run with no writes serializes to `status: no_op` and omits
+    /// An all-current run with no writes serializes to `status: unchanged` and omits
     /// the optional fields (no shims, no profiles, no reload hint).
     #[test]
     fn no_op_run_serializes_minimally() {
@@ -705,9 +705,9 @@ mod tests {
         })
     }
 
-    /// An unwritable profile is reported by name, and alone it changes nothing: `no_op`, no reload hint.
+    /// An unwritable profile is reported by name, and alone it changes nothing: `unchanged`, no reload hint.
     #[test]
-    fn unwritable_profile_serializes_and_counts_like_no_op() {
+    fn unwritable_profile_serializes_and_counts_like_unchanged() {
         let mut base = outcome();
         base.profiles = vec![(PathBuf::from("/home/dev/.bashrc"), unwritable())];
 

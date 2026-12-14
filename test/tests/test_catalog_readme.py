@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The OCX Authors
-"""The catalog readme `ocx package describe --readme` publishes must render
+"""The catalog readme `ocx package description push --readme` publishes must render
 outside this repository.
 
 `describe` validates the *logo*'s bytes but never looks at the readme's links,

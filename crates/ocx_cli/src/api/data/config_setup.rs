@@ -82,7 +82,7 @@ mod tests {
     }
 
     /// A failed refresh reports the RETAINED digest plus the cause, and never
-    /// `already_adopted` — a refresh that did not run must not look healthy.
+    /// `unchanged` — a refresh that did not run must not look healthy.
     #[test]
     fn refresh_unavailable_serializes_message() {
         let hex = "c".repeat(64);

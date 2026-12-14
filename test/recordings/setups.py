@@ -414,7 +414,7 @@ def publisher(ocx: OcxRunner, tmp_path: Path, prefix: str = "") -> dict[str, lis
     }
     (tmp_path / "metadata.json").write_text(json.dumps(metadata, indent=2))
 
-    # README + logo for the package describe demo
+    # README + logo for the package description push demo
     (tmp_path / "README.md").write_text(
         "# mytool\n\nA small example tool used in the OCX authoring guides.\n"
     )

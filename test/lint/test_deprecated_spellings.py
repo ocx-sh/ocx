@@ -6,7 +6,7 @@ release a form that does not exist.  The spellings are read from the published
 ``cli.json``, so the Rust side is the single authority:
 
 * a renamed **command** or **flag**, out of the ``deprecated`` object on a command or an argument;
-* a renamed **environment variable**, out of the ``retired`` rows whose ``status`` is ``window``,
+* a renamed **environment variable**, out of the ``retired`` rows whose ``status`` is ``window`` or ``removed``,
   stale wherever a whole token names it outside a declaring file.
 
 One window is open (``login --verify`` and ``login --no-verify``, removed in 1.0.0); its one
@@ -24,6 +24,7 @@ decides each one mechanically -- see :data:`_SPELLED_RE`, :data:`_ARGV_RE` and
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import subprocess
@@ -171,14 +172,14 @@ def renamed_spellings() -> tuple[tuple[str, str], ...]:
 
 
 def renamed_env_spellings() -> tuple[tuple[str, str], ...]:
-    """The in-window rows of ``retired`` in ``cli.json``, as ``(old, new)`` variable names.
+    """The ``window`` and ``removed`` rows of ``retired`` in ``cli.json``, as ``(old, new)`` variable names.
 
-    A row whose ``status`` is ``window`` is a variable ocx still honours and warns about, so
-    it is one this sweep looks for; a ``removed`` row is refused outright and is not.  A
-    ``value_rename`` row would need the old *value* to sweep for, which the published row
-    does not carry, so it fails here rather than being swept as its bare name.
+    A ``window`` row is a variable ocx still honours and warns about; a ``removed`` row is
+    refused outright and swept like a removed command spelling, because a script that still
+    sets it is stale.  A ``value_rename`` row would need the old *value* to sweep for, which
+    the published row does not carry, so it fails here rather than being swept as its bare name.
     """
-    rows = [row for row in _published_cli()["retired"] if row["status"] == "window"]
+    rows = [row for row in _published_cli()["retired"] if row["status"] in ("window", "removed")]
     unsupported = [row["name"] for row in rows if row["change"] == "value_rename"]
     assert not unsupported, f"cli.json does not carry the old value of {unsupported}; publish it before sweeping for it"
     return tuple((row["name"], row["replacement"]) for row in rows)
@@ -204,9 +205,12 @@ them, and the spawn conformance case that fixes which inherited variables pass t
 """
 
 ENV_FROZEN_BODIES: dict[str, frozenset[Path]] = {}
-"""Per in-window spelling, the files that keep it on purpose; a window row adds its entry here."""
+"""Per ``window`` spelling, the files that keep it on purpose; a window row adds its entry here."""
 
-ENV_IGNORED_PROOFS: dict[str, tuple[Path, ...]] = {}
+ENV_IGNORED_PROOFS: dict[str, tuple[Path, ...]] = {
+    "OCX_NO_COMPLETIONS": (PROJECT_ROOT / "test" / "tests" / "test_env_contract.py",),
+    "OCX_LOG": (PROJECT_ROOT / "test" / "tests" / "test_env_contract.py",),
+}
 """Per withdrawn spelling, the tests that export it to prove it is ignored; the first is the sweep's control."""
 
 ENV_WINDOW_TEST: Path = PROJECT_ROOT / "test" / "tests" / "test_env_contract.py"
@@ -214,7 +218,8 @@ ENV_WINDOW_TEST: Path = PROJECT_ROOT / "test" / "tests" / "test_env_contract.py"
 
 It proves the window's behaviour -- the old name is still honoured and warns
 once on stderr -- so it must keep each spelling, and it is the sweep's positive
-control: every in-window ``retired`` spelling must still hit here.
+control: every ``window`` ``retired`` spelling must still hit here
+(the ``removed`` rows are controlled through :data:`ENV_IGNORED_PROOFS`).
 """
 
 
@@ -811,3 +816,111 @@ def test_the_env_token_rule_separates_the_old_spelling_from_its_neighbours() -> 
     assert env_hits_in_text(f'    env={{"{old}": "1"}}\n', old), "a dict key is a use"
     assert env_hits_in_text(f"export {new}=1\n", old) == [], "the replacement was read as the old name"
     assert env_hits_in_text(f"{old}_EXTRA=1 X_{old}=1\n", old) == [], "a longer name was read as the old one"
+
+
+# ---------------------------------------------------------------------------
+# Removed command spellings in prose
+# ---------------------------------------------------------------------------
+
+PROSE_SCOPE: tuple[str, ...] = ("test/", "website/src/", "scripts/", "taskfiles/", ".github/", "README.md", "AGENTS.md")
+"""Repo-relative prefixes whose text may not name a removed command in prose.
+
+``.claude/rules`` and ``crates`` stay out on purpose: they name the tombstones by design.
+"""
+
+PROSE_EXEMPT: tuple[str, ...] = ("test/lint/test_deprecated_spellings.py", "test/tests/test_exit_codes.py")
+"""The declaring sweeps, and the acceptance module whose tombstone cases pin each refusal."""
+
+
+def removed_command_spellings() -> tuple[str, ...]:
+    """Every ``removed`` row that is a command, as the words typed after ``ocx``, read from ``cli.json``."""
+    rows = [
+        " ".join([*row["path"], row["spelling"]])
+        for row in _published_cli()["removed"]
+        if not row["spelling"].startswith("-")
+    ]
+    missing = {"run", "package describe", "package info"} - set(rows)
+    assert not missing, f"cli.json `removed` lost the command spellings {sorted(missing)}; the prose sweep would miss them"
+    return tuple(rows)
+
+
+@functools.cache
+def _prose_patterns() -> tuple[tuple[str, re.Pattern[str]], ...]:
+    """Parsed once per session: ``cli.json`` is large and the sweep calls this for every file."""
+    return tuple((spelling, _prose_pattern(spelling)) for spelling in removed_command_spellings())
+
+
+def _prose_pattern(spelling: str) -> re.Pattern[str]:
+    """The removed spelling as a whole word, behind ``ocx`` and root options when it is one word.
+
+    No command position and no backtick stripping: prose, docstrings and messages are the
+    point, and a use inside backticks is still a use.  A one-word spelling is an English word
+    on its own, so it needs ``ocx`` before it; a multi-word spelling is not, so it hits bare
+    (``package info`` in a docstring).  ``ocx exec``, ``an ocx-run plugin`` and ``ocx runs``
+    are neighbours, not uses.
+    """
+    prefix = r"(?<![\w-])" if " " in spelling else r"(?<![\w-])ocx" + _ROOT_OPTIONS + r"\s+"
+    return re.compile(prefix + re.escape(spelling) + r"(?![\w-])")
+
+
+def prose_hits_in_text(text: str) -> list[tuple[int, str, str]]:
+    """Every ``(line number, spelling, line)`` in ``text`` that names a removed command."""
+    return [
+        (number, spelling, line.strip())
+        for number, line in enumerate(text.splitlines(), start=1)
+        for spelling, pattern in _prose_patterns()
+        if pattern.search(line)
+    ]
+
+
+def _in_prose_scope(path: Path) -> bool:
+    name = path.relative_to(PROJECT_ROOT).as_posix()
+    return name.startswith(PROSE_SCOPE) and not name.startswith(PROSE_EXEMPT)
+
+
+def test_removed_environment_rows_are_swept() -> None:
+    """The two retired names are swept like a window spelling, not skipped for being removed."""
+    swept = {old for old, _new in renamed_env_spellings()}
+    retired = {row["name"] for row in _published_cli()["retired"] if row["status"] == "removed"}
+    assert {"OCX_LOG", "OCX_NO_COMPLETIONS"} <= retired, "cli.json no longer retires both names"
+    assert retired <= swept, f"removed environment rows left unswept: {sorted(retired - swept)}"
+
+
+def test_removed_command_prose_is_swept() -> None:
+    """No file in scope names a removed command in a comment, docstring or message."""
+    stray: list[str] = []
+    scanned = 0
+    for path in _scan_files():
+        if not _in_prose_scope(path) or not _is_text(path):
+            continue
+        scanned += 1
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        stray.extend(
+            f"  {path.relative_to(PROJECT_ROOT)}:{number}: [{spelling}] {line}"
+            for number, spelling, line in prose_hits_in_text(text)
+        )
+    assert scanned >= 100, f"the prose sweep read only {scanned} files; its scope lost the tree"
+    assert stray == [], (
+        "these lines name a command ocx removed; use its replacement (the removed rows of cli.json):\n"
+        + "\n".join(stray)
+    )
+
+
+def test_the_removed_command_prose_rule_separates_a_use_from_a_neighbour() -> None:
+    """Every removed command spelling hits as a use and misses as a neighbour.
+
+    Samples are built from the ``removed`` rows, so this module is not its own first hit.
+    """
+    for spelling in removed_command_spellings():
+        assert prose_hits_in_text(f"ocx {spelling} -- x\n"), f"a plain use of `{spelling}` was missed"
+        assert bool(prose_hits_in_text(f"the {spelling} call\n")) == (" " in spelling), (
+            "only a multi-word spelling hits without `ocx` before it"
+        )
+        assert prose_hits_in_text(f"ocx --global {spelling} -- x\n"), f"a use of `{spelling}` after a root flag was missed"
+        assert prose_hits_in_text(f"ocx --frozen {spelling} -- x\n"), f"a use of `{spelling}` after `--frozen` was missed"
+        assert prose_hits_in_text(f"call (`ocx {spelling}`) here\n"), "a use inside backticks is still a use"
+        first = spelling.split()[0]
+        assert prose_hits_in_text(f"an ocx-{first} plugin\n") == [], "a hyphenated neighbour was read as a use"
+        assert prose_hits_in_text(f"ocx {spelling}s here\n") == [], "a longer word was read as a use"
+        assert prose_hits_in_text(f"ocx {spelling}-all here\n") == [], "a hyphen suffix was read as a use"
+    assert prose_hits_in_text("ocx exec -- x\n") == [], "the replacement command was read as a removed one"

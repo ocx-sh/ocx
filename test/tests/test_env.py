@@ -520,9 +520,9 @@ def test_unrecognised_token_installs_and_inspects_but_refuses_to_compose(
     - `package env` / `package exec` fail with exit 65 naming the token
       (C-036, run side).
 
-    C-036 also names `ocx package info` on the read side; it is deliberately
+    C-036 also names `ocx package description pull` on the read side; it is deliberately
     not asserted here, because no state of this package can make it fail.
-    `package info` reads only the `__ocx.desc` tag and never the metadata, so
+    `package description pull` reads only the `__ocx.desc` tag and never the metadata, so
     it exits 0 even for a package that does not exist, and its JSON key is the
     CLI argument echoed back — both halves of a `rc == 0 and short in output`
     check hold on every successful invocation regardless. `inspect` is the

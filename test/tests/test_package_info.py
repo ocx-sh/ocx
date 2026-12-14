@@ -1,4 +1,4 @@
-"""Tests for `ocx package info` — reading description metadata."""
+"""Tests for `ocx package description pull` — reading description metadata."""
 
 from pathlib import Path
 from uuid import uuid4
@@ -53,14 +53,14 @@ def _push_description(
 
 
 def test_info_no_description(ocx: OcxRunner, unique_repo: str, tmp_path: Path):
-    """package info on a repo without __ocx.desc returns 'No description found'."""
+    """package description pull on a repo without __ocx.desc returns 'No description found'."""
     pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path)
     result = ocx.plain("package", "description", "pull", pkg.fq)
     assert "No description found" in result.stdout
 
 
 def test_info_with_description(ocx: OcxRunner, unique_repo: str, tmp_path: Path):
-    """package info returns title, description, keywords after describe push."""
+    """package description pull returns title, description, keywords after describe push."""
     pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path)
     _push_description(ocx, unique_repo, tmp_path, title="My Tool", description="A great tool", keywords="my,tool")
 
@@ -71,7 +71,7 @@ def test_info_with_description(ocx: OcxRunner, unique_repo: str, tmp_path: Path)
 
 
 def test_info_json(ocx: OcxRunner, unique_repo: str, tmp_path: Path):
-    """package info --format json lists one row per package under `items`."""
+    """package description pull --format json lists one row per package under `items`."""
     pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path)
     _push_description(ocx, unique_repo, tmp_path, title="CMake", description="Build system", keywords="cmake,build")
 
@@ -84,7 +84,7 @@ def test_info_json(ocx: OcxRunner, unique_repo: str, tmp_path: Path):
 
 
 def test_info_json_no_description(ocx: OcxRunner, unique_repo: str, tmp_path: Path):
-    """package info --format json reports an unpublished description as `published: false`."""
+    """package description pull --format json reports an unpublished description as `published: false`."""
     pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path)
     data = ocx.json("package", "description", "pull", pkg.fq)
     assert list(data.keys()) == ["schema_version", "items"]
@@ -137,7 +137,7 @@ def test_info_save_logo(ocx: OcxRunner, unique_repo: str, tmp_path: Path):
 def test_info_multiple_packages_json_keyed_object(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """Multi-package ``package info A B`` returns an object keyed by each identifier."""
+    """Multi-package ``package description pull A B`` returns an object keyed by each identifier."""
     a = make_package(ocx, f"t_{uuid4().hex[:8]}_info_multi_a", "1.0.0", tmp_path)
     b = make_package(ocx, f"t_{uuid4().hex[:8]}_info_multi_b", "1.0.0", tmp_path)
     _push_description(ocx, a.repo, tmp_path, title="Alpha")
@@ -166,7 +166,7 @@ def test_info_rejects_duplicate_references(ocx: OcxRunner) -> None:
 def test_info_multiple_packages_plain_shows_header_per_package(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """Plain multi-package ``package info A B`` prints a ``== <id> ==`` header per package, in input order."""
+    """Plain multi-package ``package description pull A B`` prints a ``== <id> ==`` header per package, in input order."""
     a = make_package(ocx, f"t_{uuid4().hex[:8]}_info_multi_plain_a", "1.0.0", tmp_path)
     b = make_package(ocx, f"t_{uuid4().hex[:8]}_info_multi_plain_b", "1.0.0", tmp_path)
 

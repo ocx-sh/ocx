@@ -442,3 +442,27 @@ def test_guard_counts_an_install_an_import_cannot_serve(
 
     assert result.returncode != 0
     assert registry_guard.count > 0, "the guard saw no request, so a zero elsewhere proves nothing"
+
+
+def test_a_relative_ocx_blob_cache_dir_resolves_against_the_working_directory(
+    ocx: OcxRunner,
+    unique_repo: str,
+    tmp_path: Path,
+) -> None:
+    """A relative `OCX_BLOB_CACHE_DIR` names a directory under the working directory of the pull."""
+    pkg = make_package(ocx, unique_repo, "1.0.0", tmp_path)
+    project = _project(ocx, tmp_path, pkg)
+
+    pulled = subprocess.run(
+        [str(ocx.binary), "pull"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        env={**ocx.env, "OCX_BLOB_CACHE_DIR": "relcache"},
+        check=False,
+    )
+
+    assert pulled.returncode == 0, pulled.stderr
+    cache = project / "relcache"
+    assert len(blob_data_files(cache)) >= 3, f"{cache} holds no blob at all"
+    _assert_every_blob_verifies(cache)

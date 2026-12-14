@@ -809,7 +809,7 @@ _EGRESS_CONTROL_PACKAGE = "ocx.sh/latency-egress-control"
 #: Not a measured band, unlike :data:`STARTUP_WORK_FLOOR_MS`, and it is not
 #: pretending to be: a trampoline `exec`s a whole ocx that loads two config
 #: files and composes two tiers, so the question this floor answers is "did an
-#: ocx run at all", not "how big is the difference". The payload is a 0.7 ms
+#: ocx invocation happen at all", not "how big is the difference". The payload is a 0.7 ms
 #: `/bin/sh` no-op and the trampoline measured 8.5-14.3 ms across five runs, so
 #: any value between the two answers it; 4 ms is where it sits and **the reason
 #: is the classifier, not the gap**.

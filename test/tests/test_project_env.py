@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The OCX Authors
 """Acceptance tests for user-declarable project environment variables
-(``[env]`` / ``[group.<name>.env]`` in ``ocx.toml``, and ``ocx run --env``).
+(``[env]`` / ``[group.<name>.env]`` in ``ocx.toml``, and ``ocx exec --env``).
 
 Scope
 -----
@@ -12,7 +12,7 @@ decisions (S1-S9b, C1-C5, L1-L3, Q1-Q7, R1-R3, X1-X3) in
 
 Test inventory
 ---------------
-CLI (``ocx run --env KEY[:TYPE]=VALUE``):
+CLI (``ocx exec --env KEY[:TYPE]=VALUE``):
   test_env_flag_is_highest_precedence_constant
   test_env_flag_splits_on_first_equals_only
   test_env_flag_bare_key_without_equals_exits_64
@@ -160,7 +160,7 @@ def _same_path(printed: str, expected: Path) -> bool:
 
 
 # =============================================================================
-# CLI contract — `ocx run --env`
+# CLI contract — `ocx exec --env`
 # =============================================================================
 
 
@@ -186,7 +186,7 @@ X = "group-value"
 
     result = run_in(ocx, project, "exec", "-g", "g", "--env", "X=flag-value", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run --env must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec --env must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert _env_value(result.stdout, "X") == "flag-value", (
         f"--env must be the highest-precedence layer, beating project and "
@@ -203,7 +203,7 @@ def test_env_flag_splits_on_first_equals_only(ocx: OcxRunner, tmp_path: Path) ->
 
     result = run_in(ocx, project, "exec", "--env", "FOO=a=b", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run --env FOO=a=b must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec --env FOO=a=b must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert _env_value(result.stdout, "FOO") == "a=b", (
         f"--env must split on the first '=' only; stdout:\n{result.stdout}"
@@ -350,7 +350,7 @@ def test_env_flag_survives_clean(ocx: OcxRunner, tmp_path: Path) -> None:
         env_extra={ambient: "ambient-value"},
     )
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run --clean --env must succeed; rc={result.returncode}\n"
+        f"ocx exec --clean --env must succeed; rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
     )
     assert _env_value(result.stdout, "FOO") == "1", (
@@ -410,7 +410,7 @@ def test_env_flag_path_type_prepends_instead_of_replacing(
 
     result = run_in(ocx, project, "exec", "--env", f"PATH:path={extra}", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run --env PATH:path=... must succeed; rc={result.returncode}\n"
+        f"ocx exec --env PATH:path=... must succeed; rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
     )
     path_value = _env_value(result.stdout, "PATH")
@@ -457,7 +457,7 @@ def test_env_flag_without_type_replaces_path(ocx: OcxRunner, tmp_path: Path) -> 
 
     result = run_in(ocx, project, "exec", "--env", f"PATH={only}", "--", env_binary)
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run --env PATH=... must succeed; rc={result.returncode}\n"
+        f"ocx exec --env PATH=... must succeed; rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
     )
     replaced = _env_value(result.stdout, "PATH")
@@ -489,7 +489,7 @@ def test_env_flag_relative_path_resolves_against_cwd(
 
     result = run_in(ocx, subdirectory, "exec", "--env", "PATH:path=rel_bin", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run from a subdirectory must succeed; rc={result.returncode}\n"
+        f"ocx exec from a subdirectory must succeed; rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
     )
     path_value = _env_value(result.stdout, "PATH")
@@ -552,7 +552,7 @@ def test_env_flag_reserved_key_rejected_with_type_qualifier_exits_64(
 def test_env_flag_on_env_subcommand_matches_what_run_executes(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """``ocx env --env`` prints exactly what ``ocx run --env`` executes with.
+    """``ocx env --env`` prints exactly what ``ocx exec --env`` executes with.
 
     This is the whole point of the flag existing on an export surface: OCX is
     a backend tool for tools, and a caller that builds an argv array must be
@@ -589,10 +589,10 @@ FROM_FILE = "file-value"
         ("FROM_FILE", "flag-wins"),
     ):
         assert _env_value(executed.stdout, key) == expected, (
-            f"ocx run --env must apply {key}={expected}; stdout:\n{executed.stdout}"
+            f"ocx exec --env must apply {key}={expected}; stdout:\n{executed.stdout}"
         )
         assert _export_value(exported.stdout, key) == expected, (
-            f"ocx env --env must export the same {key}={expected} that ocx run "
+            f"ocx env --env must export the same {key}={expected} that ocx exec "
             f"applies; export lines:\n{exported.stdout}"
         )
 
@@ -684,7 +684,7 @@ def test_direnv_export_empty_group_segment_exits_64(
     ocx: OcxRunner, tmp_path: Path, group_value: str
 ) -> None:
     """A stray comma in ``direnv export -g`` is a typo, exit 64 — the same
-    parse-level rejection ``ocx run`` and ``ocx env`` already give it.
+    parse-level rejection ``ocx exec`` and ``ocx env`` already give it.
 
     clap's ``value_delimiter`` turns each of these into a list carrying at
     least one empty name, which would otherwise select nothing silently. The
@@ -740,7 +740,7 @@ CI = "1"
 
     result = run_in(ocx, project, "exec", "--", "env", env_extra={"CI": "true"})
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert _env_value(result.stdout, "CI") == "1", (
         f"project [env] must win over an ambient value for the same key (Q6); "
@@ -779,7 +779,7 @@ def test_project_env_constant_overrides_package_constant(
 
     result = run_in(ocx, project, "exec", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert _env_value(result.stdout, shared_key) == "project-value", (
         f"project [env] must override a package constant of the same key (C2); "
@@ -822,7 +822,7 @@ X = "group-value"
 
     result = run_in(ocx, project, "exec", "-g", "g", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run -g g must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec -g g must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert _env_value(result.stdout, "X") == "group-value", (
         f"a selected group's [env] (stage 5) must override the project's "
@@ -852,7 +852,7 @@ X = "value-b"
 
     result = run_in(ocx, project, "exec", "-g", "a,b", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run -g a,b must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec -g a,b must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert _env_value(result.stdout, "X") == "value-b", (
         f"the later-selected group must win for a shared key (C2); stdout:\n{result.stdout}"
@@ -911,7 +911,7 @@ B_MARKER = "b-value"
 
     executed = run_in(ocx, project, "exec", "-g", "a", "-g", "b", "-g", "a", "--", "env")
     assert executed.returncode == EXIT_SUCCESS, (
-        f"ocx run -g a -g b -g a must succeed; rc={executed.returncode}\n"
+        f"ocx exec -g a -g b -g a must succeed; rc={executed.returncode}\n"
         f"stderr:\n{executed.stderr}"
     )
     path_value = _env_value(executed.stdout, "PATH")
@@ -949,7 +949,7 @@ PATH = {{ type = "path", value = "local_bin" }}
 
     result = run_in(ocx, project, "exec", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     path_value = _env_value(result.stdout, "PATH")
     assert path_value is not None, f"PATH must be present in env dump; stdout:\n{result.stdout}"
@@ -1075,7 +1075,7 @@ def test_global_env_applies_when_locked_tool_not_materialised(
 
 def test_global_env_never_composes_into_project_run(ocx: OcxRunner, tmp_path: Path) -> None:
     """A global ``[env]`` entry never composes into a project-tier
-    resolution — ``ocx run`` inside a project stays isolated from
+    resolution — ``ocx exec`` inside a project stays isolated from
     ``$OCX_HOME/ocx.toml``'s own declarations (Q2 — strict isolation).
     """
     ocx_home = Path(ocx.env["OCX_HOME"])
@@ -1089,7 +1089,7 @@ def test_global_env_never_composes_into_project_run(ocx: OcxRunner, tmp_path: Pa
 
     result = run_in(ocx, project, "exec", "--", "env")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert _env_value(result.stdout, "SHARED_MARKER") is None, (
         f"the global tier's [env] must NEVER compose into a project-tier "
@@ -1310,11 +1310,11 @@ def test_run_package_composed_env_byte_identical_with_and_without_clean(
 
     dirty = run_in(ocx, project, "exec", "--", env_binary)
     assert dirty.returncode == EXIT_SUCCESS, (
-        f"ocx run (no --clean) must succeed; rc={dirty.returncode}\nstderr:\n{dirty.stderr}"
+        f"ocx exec (no --clean) must succeed; rc={dirty.returncode}\nstderr:\n{dirty.stderr}"
     )
     clean = run_in(ocx, project, "exec", "--clean", "--", env_binary)
     assert clean.returncode == EXIT_SUCCESS, (
-        f"ocx run --clean must succeed; rc={clean.returncode}\nstderr:\n{clean.stderr}"
+        f"ocx exec --clean must succeed; rc={clean.returncode}\nstderr:\n{clean.stderr}"
     )
 
     dirty_value = _env_value(dirty.stdout, home_key)
@@ -1331,10 +1331,10 @@ def test_project_env_override_reaches_generated_entrypoint_launcher(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
     """A project ``[env]`` override reaches a tool invoked THROUGH a
-    generated entrypoint launcher, not only through ``ocx run``'s own
+    generated entrypoint launcher, not only through ``ocx exec``'s own
     direct child (R1 — the launcher is the PRIMARY path: synth-PATH is
     pushed last so ``launchers/<G>`` shadows ``bin/``, so a package with
-    entrypoints resolves through its launcher under ``ocx run``).
+    entrypoints resolves through its launcher under ``ocx exec``).
 
     Without the received state's ``replay.env`` (R1), the launcher
     inherits nothing from the parent's ``[env]`` decision,
@@ -1376,7 +1376,7 @@ tool = "{base_pkg.fq}"
 
     result = run_in(ocx, project, "exec", "--", "showenv")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run -- showenv must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec -- showenv must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert _env_value(result.stdout, var_name) == "project-value", (
         f"a project [env] override must survive launcher re-entry — the "
@@ -1449,7 +1449,7 @@ inner = "{inner_pkg.fq}"
 
     result = run_in(ocx, project, "exec", "--", "outer")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run -- outer must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"ocx exec -- outer must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert _env_value(result.stdout, var_name) == "project-value", (
         f"a project [env] override must survive a SECOND launcher hop — the "
@@ -1499,7 +1499,7 @@ tool = "{pkg.fq}"
 
     result = run_in(ocx, project, "exec", "--env", f"PATH:path={extra}", "--", "showenv")
     assert result.returncode == EXIT_SUCCESS, (
-        f"ocx run --env PATH:path=... -- showenv must succeed; "
+        f"ocx exec --env PATH:path=... -- showenv must succeed; "
         f"rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     path_value = _env_value(result.stdout, "PATH")

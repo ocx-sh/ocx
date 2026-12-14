@@ -344,7 +344,7 @@ def test_inspect_default_group_only_unless_scoped(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
     """An omitted ``-g`` means the default group, not everything — matching
-    ``ocx run`` / ``ocx env``. ``-g all`` is the explicit spelling.
+    ``ocx exec`` / ``ocx env``. ``-g all`` is the explicit spelling.
     """
     default_pkg = make_package(ocx, f"{unique_repo}_d", "1.0.0", tmp_path)
     ci_pkg = make_package(ocx, f"{unique_repo}_c", "1.0.0", tmp_path)

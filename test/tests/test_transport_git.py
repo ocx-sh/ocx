@@ -2879,7 +2879,7 @@ def test_header_not_sent_to_a_sibling_project_on_the_same_host(
     tested.
 
     Written as a **replay of ocx's own produced configuration**, not as a second
-    ocx run: no ocx run ever addresses a sibling project, so S-040 is unreachable
+    ocx invocation: no ocx invocation ever addresses a sibling project, so S-040 is unreachable
     as an ocx invocation, and a hand-fabricated header would test git rather than
     ocx. The `GIT_CONFIG_COUNT`/`KEY_0`/`VALUE_0` triple is captured from the
     shim's record of the **real** push and replayed through `run_git`, which is

@@ -7,7 +7,7 @@ Encodes adr_global_toolchain_tier.md + handshake_toolchain_cli.md (signed
   implicit ``$OCX_HOME/ocx.toml`` discovery).
 - ``run``/``exec`` are hermetic and never consult the global file without
   ``--global``.
-- ``ocx --global run`` composes the global toolchain env for the child process
+- ``ocx --global exec`` composes the global toolchain env for the child process
   only — it never mutates the parent shell.
 - Isolation is by PATH precedence only (no PATH strip).
 
@@ -21,7 +21,7 @@ Rewrites per handshake_toolchain_cli.md §2:
 Test 4 (``test_project_strict_isolation_global_bin_absent``) previously asserted
 the OLD PATH-strip model (CODEX-WARN-5 / adr_global_toolchain_tier.md Decision 6,
 now SUPERSEDED by handshake §5 / C7). It has been REWRITTEN to the new contract:
-isolation is by PATH precedence via ``ocx run``, not by subshell PATH strip.
+isolation is by PATH precedence via ``ocx exec``, not by subshell PATH strip.
 """
 
 from __future__ import annotations
@@ -192,7 +192,7 @@ def test_project_tool_shadows_global_in_project(
     assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
     assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
 
-    # `ocx run` in the project resolves the PROJECT's `tool`, not the global.
+    # `ocx exec` in the project resolves the PROJECT's `tool`, not the global.
     result = run_in(ocx, project, "exec", "--", "tool")
     assert result.returncode == EXIT_SUCCESS, (
         f"project run must resolve the project tool; stderr:\n{result.stderr}"
@@ -220,9 +220,9 @@ def test_project_strict_isolation_global_bin_absent(
     global bin dir was *removed* from PATH via a ``filter_path_excluding``
     subshell — the strip mechanism deleted in Phase 1 (C4).
 
-    NEW CONTRACT (handshake §5 / C7): ``ocx run`` inside a project composes
+    NEW CONTRACT (handshake §5 / C7): ``ocx exec`` inside a project composes
     the project toolchain env for the child process only. A tool present ONLY in
-    the global toolchain is inaccessible via bare ``ocx run`` (no implicit merge,
+    the global toolchain is inaccessible via bare ``ocx exec`` (no implicit merge,
     binding not found → exit 64). The parent shell's PATH is never mutated.
     Isolation is by exclusive project-tier scope, not by PATH strip.
 
@@ -251,12 +251,12 @@ def test_project_strict_isolation_global_bin_absent(
     assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
     assert run_in(ocx, project, "pull").returncode == EXIT_SUCCESS
 
-    # Bare `ocx run gonly` inside the project must fail (binding not in project).
+    # Bare `ocx exec gonly` inside the project must fail (binding not in project).
     # This verifies project-tier exclusivity — the global tier is never consulted
     # by bare `run`, so `gonly` is genuinely out of scope.
     result = run_in(ocx, project, "exec", "gonly", "--", "gonly")
     assert result.returncode != EXIT_SUCCESS, (
-        f"bare `ocx run gonly` inside a project must NOT resolve a global-only "
+        f"bare `ocx exec gonly` inside a project must NOT resolve a global-only "
         f"tool (strict project-tier isolation — no PATH strip needed, scope is "
         f"exclusive); rc={result.returncode}\nstdout:\n{result.stdout}"
     )
@@ -268,20 +268,20 @@ def test_project_strict_isolation_global_bin_absent(
     # Project's own tool is still reachable via bare `run` (regression guard).
     project_result = run_in(ocx, project, "exec", "--", "ptool")
     assert project_result.returncode == EXIT_SUCCESS, (
-        f"project-tier tool must still be reachable via bare `ocx run`; "
+        f"project-tier tool must still be reachable via bare `ocx exec`; "
         f"rc={project_result.returncode}\nstderr:\n{project_result.stderr}"
     )
 
 
 # ---------------------------------------------------------------------------
-# 5. `ocx run` is hermetic — it never consults the global file
+# 5. `ocx exec` is hermetic — it never consults the global file
 # ---------------------------------------------------------------------------
 
 
 def test_run_is_hermetic_ignores_global(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
-    """adr_global_toolchain_tier.md §Decision 4: a project ``ocx run`` cannot
+    """adr_global_toolchain_tier.md §Decision 4: a project ``ocx exec`` cannot
     resolve a tool that exists only in ``$OCX_HOME/ocx.toml`` — `run` reads
     only the in-effect project file, never the global one."""
     make_package(ocx, unique_repo, "1.0.0", tmp_path, bins=["gonly"])
@@ -339,7 +339,7 @@ def test_home_ocx_toml_not_discovered_without_global(
         env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert result.returncode != EXIT_SUCCESS, (
-        f"`ocx run` with no project and no --global must NOT fall back to "
+        f"`ocx exec` with no project and no --global must NOT fall back to "
         f"$OCX_HOME/ocx.toml; rc={result.returncode}\nstdout:\n{result.stdout}"
     )
 

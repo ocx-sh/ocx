@@ -1418,8 +1418,8 @@ def test_offline_deprecated_tag_resolve_warns_from_committed_root(
     index_server: static_index.StaticIndexServer,
 ) -> None:
     """B1 / F3: a deprecation surfaced OFFLINE from the committed root doc. Per
-    `adr_index_indirection.md` F3: "status: deprecated + deprecated_message |
-    Warn on resolve; surface the message in ocx package info". An offline resolve
+    `adr_index_indirection.md` F3, a deprecated status plus message warns on
+    resolve and surfaces the message through `ocx package description pull`. An offline resolve
     of a deprecated tag must warn (stderr) from the committed root and still
     succeed.
 
