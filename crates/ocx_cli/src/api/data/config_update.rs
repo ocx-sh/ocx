@@ -90,19 +90,17 @@ pub enum SuccessorStatus {
     Blocked,
     /// No successor is named.
     NoSuccessor,
-    /// The successor could not be read.
-    Unreadable,
 }
 
 /// The successor a refresh found.
 #[derive(Serialize, schemars::JsonSchema, Debug, Clone, PartialEq, Eq)]
 pub struct SuccessorOut {
-    /// Whether a successor is offered, blocked, absent or unreadable.
+    /// Whether a successor is offered, blocked or absent.
     pub status: SuccessorStatus,
     /// The successor root reference, when one is named.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
-    /// Why the successor is blocked or unreadable.
+    /// Why the successor is blocked.
     #[serde(rename = "message", skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
@@ -280,7 +278,14 @@ mod tests {
                     running: "0.7.0".into(),
                 },
             },
-            SuccessorOffer::Unreadable { reason: "gone".into() },
+            SuccessorOffer::Unreadable {
+                cause: ocx_package_manager::tasks::config_chain::SuccessorCause::new(
+                    "corp/cfg:2",
+                    ocx_package_manager::Error::Document(
+                        ocx_package_manager::tasks::config_chain::DocumentError::NotFound { reference: "x".into() },
+                    ),
+                ),
+            },
             SuccessorOffer::None,
         ] {
             assert_eq!(successor_notice(&silent), None, "{silent:?} prints nothing");

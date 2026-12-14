@@ -252,30 +252,68 @@ def test_upgrade_check_never_persists(ocx: OcxRunner, line: Line) -> None:
     assert not (_chain_dir(ocx) / "current.toml").exists()
 
 
-def test_upgrade_check_unreachable_successor_is_unreadable_but_unreachable_root_exits_75(
+def test_upgrade_check_unreachable_successor_fails_with_the_cause_like_the_plain_run(
     ocx: OcxRunner, line: Line
 ) -> None:
     down = "localhost:1/down/next:1"  # port 1 refuses connections
     _seed_env(ocx, line.legacy("flat", [down]))
-    assert ocx.run("config", "update").returncode == 0
 
-    unreadable = ocx.run("config", "upgrade", "--check")
-    assert unreadable.returncode == 0, unreadable.stderr
-    assert _payload(unreadable)["status"] == "unreadable"
-    # `unreadable` is a status only where the plain run prints it too, at exit 0.
-    plain = ocx.run("config", "upgrade")
-    assert plain.returncode == 0, plain.stderr
-    assert _payload(plain)["status"] == "unreadable"
+    check = ocx.run("config", "upgrade", "--check", check=False)
+    plain = ocx.run("config", "upgrade", check=False)
+    for name, result in (("--check", check), ("plain", plain)):
+        assert result.returncode == 75, f"{name}: {result.stderr}"
+        assert "status" not in _payload(result), name
+    assert _detail(check) == _detail(plain)
 
     _seed_env(ocx, "localhost:1/down/root:1")
     unreachable_root = ocx.run("config", "upgrade", "--check", check=False)
     assert unreachable_root.returncode == 75, unreachable_root.stderr
 
 
+def test_update_with_an_unreachable_successor_fails_with_the_cause_in_both_modes(
+    ocx: OcxRunner, line: Line
+) -> None:
+    _seed_env(ocx, line.legacy("flat", ["localhost:1/down/next:1"]))
+
+    check = ocx.run("config", "update", "--check", check=False)
+    plain = ocx.run("config", "update", check=False)
+    for name, result in (("--check", check), ("plain", plain)):
+        assert result.returncode == 75, f"{name}: {result.stderr}"
+        assert "status" not in _payload(result), name
+        message = _payload(result)["error"]["message"]
+        assert "the successor 'localhost:1/down/next:1' could not be read" in message, name
+    assert _detail(check) == _detail(plain)
+
+
+def test_update_check_fails_with_the_layer_error_before_an_unreadable_successor(
+    ocx: OcxRunner, line: Line
+) -> None:
+    """A stored layer the registry no longer serves decides the check's error, not the unreadable successor."""
+    base = line.v2("base")
+    leaf = line.v2(
+        "leaf", f'extends = ["{base}"]\n' + _successors("localhost:1/down/next:1")
+    )
+    _seed_env(ocx, leaf)
+    # The refresh publishes the chain, then fails by the successor's cause (port 1 refuses connections).
+    plain = ocx.run("config", "update", check=False)
+    assert plain.returncode == 75, plain.stderr
+
+    pointer = _chain_dir(ocx) / "current.toml"
+    text = pointer.read_bytes().decode("utf-8")
+    gone = line.ref("gone")
+    assert f'reference = "{base}"' in text, text
+    pointer.write_bytes(text.replace(f'reference = "{base}"', f'reference = "{gone}"').encode())
+
+    check = ocx.run("config", "update", "--check", check=False)
+    assert check.returncode == 79, check.stderr
+    assert _detail(check) == "document_not_found"
+    assert gone in _payload(check)["error"]["message"]
+
+
 def test_upgrade_fails_with_the_cause_of_an_unreadable_legacy_root_payload(
     ocx: OcxRunner, line: Line
 ) -> None:
-    """A root whose payload cannot be read is no `unreadable` status: all three commands end with its cause."""
+    """A root whose payload cannot be read ends all three commands with its cause."""
     # The package carries no `config.toml`: the payload the root exists to deliver is absent.
     push_raw_config_package(
         ocx.registry, f"{line.repo}_noconfig", "1", b"", entry_name="other.txt"
@@ -455,11 +493,10 @@ def test_offer_and_move_agree_when_the_original_seed_no_longer_loads(
     check = ocx.run("config", "upgrade", "--check", check=False)
     move = ocx.run("config", "upgrade", check=False)
 
-    assert _payload(check)["status"] != "would_move", (
-        "the offer must not advertise a move the load refuses"
-    )
-    assert move.returncode == 0, move.stderr
-    assert _payload(move)["status"] != "moved"
+    # The refused load leaves no successor to read: both commands fail with the same cause, exit 65.
+    assert check.returncode == move.returncode == 65, (check.stderr, move.stderr)
+    assert "status" not in _payload(check)
+    assert _detail(check) == _detail(move) == "document_artifact_unexpected"
     assert _pointer(ocx)["root"] == newer
 
 

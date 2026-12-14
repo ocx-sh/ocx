@@ -124,12 +124,13 @@ With `--format json`, the report holds a `successor` object. Its `status` reads 
 |---|---|
 | `offered` | A candidate resolved, verified and passed `requires`. |
 | `blocked` | Every candidate needs a higher OCX version. `reason` says which version. |
-| `unreadable` | No candidate could be read, or the trust policy refused its signature. `ocx --format json config upgrade --check` gives the `reason`. |
 | `no_successor` | The line names no successor. |
+
+While a named successor cannot be read, `config update` fails with the exit code of the cause and an error document, in both modes: a candidate that cannot be read or verified is never a status. On a host already on a chain, a plain `config update` has updated the layers of the current line by then: the command fails, and keeps failing with the cause until the successor can be read. On a host still seeded with the legacy package nothing is refreshed, because the command fails before that step.
 
 A binary below the gate gets no notice. The JSON field is how fleet inventory finds hosts that need a higher OCX version.
 
-A candidate that is a legacy package or an unknown kind is skipped. The offer does not follow a candidate's own `[[successor]]`. List the highest line first if you want a host to take one step.
+A candidate that is a legacy package, an unknown kind or cannot be read is skipped only while another candidate can be read. When none can, the command fails with the cause of the first candidate. The offer does not follow a candidate's own `[[successor]]`. List the highest line first if you want a host to take one step.
 
 ### Exit codes of `ocx config upgrade` \{#move-upgrade-exit\}
 
@@ -139,7 +140,7 @@ A candidate that is a legacy package or an unknown kind is skipped. The offer do
 | Legacy seed, a candidate is offerable | `moved`, 0 | `would_move`, 88 |
 | Legacy seed, only blocked candidates | `blocked`, 82 `config_requires_newer_ocx` | `blocked`, 82 |
 | Legacy seed, no successor named | `no_successor`, 0 | same, 0 |
-| Legacy seed, successors named, none readable | `unreadable`, 0 | same, 0 |
+| Legacy seed, successors named, none readable | The exit code of the cause, for example 75, with an error document | Same |
 | Legacy seed, the root payload cannot be fetched or read | The exit code of the cause, for example 65 | Same |
 | Moved, the root names a newer successor | `moved` to the newer root, 0 | `would_move`, 88 |
 | Moved, nothing further | `no_successor`, 0 | `no_successor`, 0 |

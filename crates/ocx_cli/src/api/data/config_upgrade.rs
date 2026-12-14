@@ -20,8 +20,6 @@ pub enum ConfigUpgradeStatus {
     NoSuccessor,
     /// Only candidates the running ocx cannot satisfy exist.
     Blocked,
-    /// A named successor could not be read.
-    Unreadable,
     /// `--revert` forgot the recorded move.
     Reverted,
     /// `--revert` found no recorded move.
@@ -35,7 +33,6 @@ impl std::fmt::Display for ConfigUpgradeStatus {
             Self::WouldMove => "would_move",
             Self::NoSuccessor => "no_successor",
             Self::Blocked => "blocked",
-            Self::Unreadable => "unreadable",
             Self::Reverted => "reverted",
             Self::Unchanged => "unchanged",
         })
@@ -59,7 +56,7 @@ pub struct ConfigUpgradeReport {
     /// Signers that verified the successor root.
     #[serde(rename = "signer_identities", skip_serializing_if = "Vec::is_empty")]
     pub verified_by: Vec<String>,
-    /// Why the status is `blocked` or `unreadable`.
+    /// Why the status is `blocked`.
     #[serde(rename = "message", skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     /// The chain after the move.

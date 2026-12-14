@@ -218,11 +218,61 @@ pub enum SuccessorOffer {
     },
     /// Named candidates, none readable.
     Unreadable {
-        /// Why.
-        reason: String,
+        /// The typed failure of the first candidate that failed, in list order.
+        cause: SuccessorCause,
     },
     /// No successor named.
     None,
+}
+
+/// The typed error behind an unreadable successor offer.
+///
+/// `crate::Error` is not `Clone`, so the offer shares it. `source()` returns the inner error, so a chain walk
+/// reaches its declared exit code.
+#[derive(Debug, Clone)]
+pub struct SuccessorCause {
+    candidate: String,
+    error: std::sync::Arc<crate::Error>,
+}
+
+impl SuccessorCause {
+    /// Wraps the failure of the successor candidate `candidate`.
+    #[must_use]
+    pub fn new(candidate: impl Into<String>, error: crate::Error) -> Self {
+        Self {
+            candidate: candidate.into(),
+            error: std::sync::Arc::new(error),
+        }
+    }
+}
+
+impl std::ops::Deref for SuccessorCause {
+    type Target = crate::Error;
+
+    fn deref(&self) -> &crate::Error {
+        &self.error
+    }
+}
+
+impl PartialEq for SuccessorCause {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.error, &other.error)
+    }
+}
+
+impl Eq for SuccessorCause {}
+
+// A prefix, not the inner text: `source()` returns the inner error, so a `{:#}` walk already prints it once.
+impl std::fmt::Display for SuccessorCause {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the successor '{}' could not be read", self.candidate)
+    }
+}
+
+impl std::error::Error for SuccessorCause {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&*self.error)
+    }
 }
 
 /// The words for a blocked candidate, for example `needs ocx >=0.8.0`.
@@ -685,7 +735,7 @@ impl PackageManager {
                 Ok(evaluated) => evaluated,
                 Err(error) => Evaluated {
                     offer: SuccessorOffer::Unreadable {
-                        reason: ocx_util::error::render_chain(&error),
+                        cause: SuccessorCause::new(root_successors.sources.join(", "), error),
                     },
                     verified_by: Vec::new(),
                     warnings: Vec::new(),
@@ -881,12 +931,19 @@ impl PackageManager {
 
         let fetched = std::sync::atomic::AtomicUsize::new(0);
         let mut blocked: Option<(String, String, GateRefusal)> = None;
-        let mut skipped: Vec<String> = Vec::new();
+        let mut first_failure: Option<(String, crate::Error)> = None;
         for source in &successors.sources {
             if fetched.load(std::sync::atomic::Ordering::Relaxed) >= OFFER_DOCUMENT_BUDGET {
-                skipped.push(format!(
-                    "'{source}': the offer reached its {OFFER_DOCUMENT_BUDGET} document budget"
-                ));
+                first_failure.get_or_insert_with(|| {
+                    (
+                        source.clone(),
+                        DocumentError::ArtifactUnexpected {
+                            reference: source.clone(),
+                            detail: "the offer reached its document budget".to_owned(),
+                        }
+                        .into(),
+                    )
+                });
                 break;
             }
             let seed = GraphSeed {
@@ -895,12 +952,8 @@ impl PackageManager {
             };
             let graph = match self.fetch_graph_seeded(source, deadline, &seed).await {
                 Ok(graph) => graph,
-                Err(crate::Error::Document(DocumentError::ArtifactUnexpected { .. })) => {
-                    skipped.push(format!("'{source}': not a config.v2 document"));
-                    continue;
-                }
                 Err(error) => {
-                    skipped.push(format!("'{source}': {}", ocx_util::error::render_chain(&error)));
+                    first_failure.get_or_insert((source.clone(), error));
                     continue;
                 }
             };
@@ -912,7 +965,7 @@ impl PackageManager {
                 Ok(verified) => {
                     // The host-load check refresh runs: a candidate the load would refuse is never advertised.
                     if let Some(error) = offer_load_refusal(host, source, &graph, &verified, seed_document.cloned()) {
-                        skipped.push(format!("'{source}': {}", ocx_util::error::render_chain(&error)));
+                        first_failure.get_or_insert((source.clone(), crate::Error::from(error)));
                         continue;
                     }
                     return Ok(Evaluated {
@@ -924,14 +977,27 @@ impl PackageManager {
                         warnings,
                     });
                 }
-                Err(error) => skipped.push(format!("'{source}': {}", ocx_util::error::render_chain(&error))),
+                Err(error) => {
+                    first_failure.get_or_insert((source.clone(), error));
+                }
             }
         }
         let offer = match blocked {
             Some((source, layer, refusal)) => SuccessorOffer::Blocked { source, layer, refusal },
-            None => SuccessorOffer::Unreadable {
-                reason: skipped.join("; "),
-            },
+            None => {
+                // Every named candidate was offered, blocked or failed, so a failure exists once none was blocked.
+                let (candidate, error) = first_failure.unwrap_or_else(|| {
+                    let candidates = successors.sources.join(", ");
+                    let error = DocumentError::ArtifactUnexpected {
+                        reference: candidates.clone(),
+                        detail: "no candidate could be read".to_owned(),
+                    };
+                    (candidates, error.into())
+                });
+                SuccessorOffer::Unreadable {
+                    cause: SuccessorCause::new(candidate, error),
+                }
+            }
         };
         Ok(Evaluated {
             offer,
@@ -2248,7 +2314,8 @@ mod tests {
         let (_dir, manager) = host_manager(&data, "example.com/root:1");
         let check = manager.check_chain().await.unwrap();
         assert!(
-            matches!(check.successor, Some(SuccessorOffer::Unreadable { ref reason }) if reason.contains("not a config.v2 document")),
+            matches!(check.successor, Some(SuccessorOffer::Unreadable { ref cause, .. })
+                if matches!(**cause, crate::Error::Document(DocumentError::ArtifactUnexpected { .. }))),
             "{check:?}"
         );
     }
@@ -2282,7 +2349,8 @@ mod tests {
         let (_dir, manager) = host_manager(&data, "example.com/root:1");
         let check = manager.check_chain().await.unwrap();
         assert!(
-            matches!(check.successor, Some(SuccessorOffer::Unreadable { ref reason }) if reason.contains("not a config.v2 document")),
+            matches!(check.successor, Some(SuccessorOffer::Unreadable { ref cause, .. })
+                if matches!(**cause, crate::Error::Document(DocumentError::ArtifactUnexpected { .. }))),
             "{check:?}"
         );
     }
@@ -3109,7 +3177,7 @@ mod tests {
         let (_dir, manager) = host_manager(&data, "example.com/root:1");
         let check = manager.check_chain().await.unwrap();
         assert!(
-            matches!(&check.successor, Some(SuccessorOffer::Unreadable { reason }) if reason.contains("next:2")),
+            matches!(&check.successor, Some(SuccessorOffer::Unreadable { cause, .. }) if cause.to_string().contains("next:2")),
             "{check:?}"
         );
         assert!(check.verified_by.is_empty());
@@ -3371,5 +3439,117 @@ mod tests {
             "{outcome:?}"
         );
         assert!(manager.chain_usable().await);
+    }
+
+    /// The offer keeps the typed failure of the first candidate that failed, so a command can fail by its code.
+    #[tokio::test]
+    async fn an_unreadable_successor_carries_the_cause_of_its_first_failed_candidate() {
+        let data = StubTransportData::new();
+        seed(&data, "example.com/root:1", &successor(&["example.com/gone:1"]), None);
+        let (_dir, manager) = host_manager(&data, "example.com/root:1");
+        let check = manager.check_chain().await.unwrap();
+        let Some(SuccessorOffer::Unreadable { cause, .. }) = check.successor else {
+            panic!("an absent candidate is unreadable: {check:?}");
+        };
+        assert_eq!(
+            ocx_exit::ClassifyExitCode::classify(&*cause),
+            Some(ocx_exit::ExitCode::NotFound)
+        );
+        assert_eq!(
+            cause.to_string(),
+            "the successor 'example.com/gone:1' could not be read"
+        );
+
+        // A legacy package first, an absent candidate second: the first in list order names the cause.
+        let data = StubTransportData::new();
+        seed(
+            &data,
+            "example.com/root:1",
+            &successor(&["example.com/legacy:2", "example.com/gone:1"]),
+            None,
+        );
+        succ_seed_legacy(&data, "example.com/legacy:2", "");
+        let (_dir, manager) = host_manager(&data, "example.com/root:1");
+        let check = manager.check_chain().await.unwrap();
+        let Some(SuccessorOffer::Unreadable { cause, .. }) = check.successor else {
+            panic!("a legacy package is unreadable: {check:?}");
+        };
+        assert_eq!(
+            ocx_exit::ClassifyExitCode::classify(&*cause),
+            Some(ocx_exit::ExitCode::DataError)
+        );
+        assert!(cause.to_string().contains("example.com/legacy:2"), "{cause}");
+    }
+
+    /// A blocked candidate outranks a failed one in either list order: the move exits 82, never the failure's code.
+    #[tokio::test]
+    async fn a_blocked_candidate_outranks_a_failed_one_in_either_order() {
+        for sources in [
+            ["example.com/gone:1", "example.com/new:2"],
+            ["example.com/new:2", "example.com/gone:1"],
+        ] {
+            let data = StubTransportData::new();
+            seed(&data, "example.com/root:1", &successor(&sources), None);
+            seed(&data, "example.com/new:2", SUCC_BLOCKED, None);
+            let (_dir, manager) = host_manager(&data, "example.com/root:1");
+
+            let check = manager.check_chain().await.unwrap();
+            assert!(
+                matches!(check.successor, Some(SuccessorOffer::Blocked { ref source, .. }) if source == "example.com/new:2"),
+                "{sources:?}: {check:?}"
+            );
+            let outcome = manager.upgrade(UpgradeMode::Move, &NoRuleSourceSync).await.unwrap();
+            assert!(
+                matches!(outcome, UpgradeOutcome::Blocked { .. }),
+                "{sources:?}: {outcome:?}"
+            );
+        }
+    }
+
+    /// The failing command prints the cause through anyhow's `{:#}` walk, which shows every link of `source()`: the
+    /// kept-chain sentence must appear once, not once for the wrapper and once for the error inside it.
+    #[test]
+    fn an_unreadable_successor_states_the_kept_chain_once() {
+        let cause = SuccessorCause::new(
+            "example.com/next:2",
+            DocumentError::ArtifactUnexpected {
+                reference: "example.com/next:2".into(),
+                detail: "the chain would not load (x); the previous configuration chain is kept".into(),
+            }
+            .into(),
+        );
+        let rendered = format!("{:#}", anyhow::Error::new(cause));
+        assert_eq!(
+            rendered.matches("the previous configuration chain is kept").count(),
+            1,
+            "{rendered}"
+        );
+    }
+
+    /// The background refresh is no command: an unreadable successor never fails it, and it still throttles.
+    #[tokio::test]
+    async fn the_tick_with_an_unreadable_successor_logs_throttles_and_reports_no_failure() {
+        let data = StubTransportData::new();
+        seed(
+            &data,
+            "example.com/root:1",
+            &successor(&["example.com/gone:1"]),
+            Some("1.0.0"),
+        );
+        let (_dir, manager) = host_manager(&data, "example.com/root:1");
+        let host_seed = manager.chain_host().unwrap().seed.clone();
+        let marker = manager.file_structure.state.managed_config().refresh_marker();
+        assert!(!marker.exists(), "setup: no marker before the tick");
+
+        let outcome = manager.check_managed_config_refresh(&host_seed).await;
+
+        assert!(
+            matches!(
+                outcome,
+                super::super::managed_config::ManagedConfigRefreshOutcome::Applied { .. }
+            ),
+            "{outcome:?}"
+        );
+        assert!(marker.exists(), "the tick must touch the throttle marker");
     }
 }
