@@ -213,8 +213,7 @@ impl KeyRef {
 
     /// The path as written, for [`Scheme::File`] only; a relative one resolves against the working directory.
     ///
-    /// Right for a shell-typed `--key`; a config `key` anchors through [`Self::as_file`] and
-    /// [`FileReference::anchored_at`] instead.
+    /// Right for a shell-typed `--key`; a config `key` is resolved by the loader through [`Self::as_file`].
     pub fn as_path(&self) -> Option<&Path> {
         self.as_file().map(|file| file.as_written())
     }

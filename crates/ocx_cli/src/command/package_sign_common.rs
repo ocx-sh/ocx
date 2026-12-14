@@ -517,19 +517,43 @@ async fn project_trust_policies(
                 .map_err(|error| ocx_util::error::FileError::new(&config_path, error))
                 .with_context(|| format!("reading project config `{}` for trust policies", config_path.display()))?;
             ocx_project::warn_unknown_trust_keys(&config_path, &text);
-            // Anchored on the project file's directory, or a relative key path depends on the CWD.
-            let config_dir = config_path.parent().unwrap_or_else(|| std::path::Path::new("."));
             // Mapped, or a malformed `ocx.toml` exits 1 `internal`: `TrustPolicyError` has no classify rung.
-            ocx_trust::policies_from_ocx_toml(&text, config_dir)
-                .map_err(|kind| VerifyError::new(identifier.clone(), VerifyErrorKind::TrustPolicyInvalid(kind)).into())
+            let mut policies = ocx_trust::policies_from_ocx_toml(&text)
+                .map_err(|kind| VerifyError::new(identifier.clone(), VerifyErrorKind::TrustPolicyInvalid(kind)))?;
+            resolve_project_key_paths(&mut policies, &config_path)?;
+            Ok(policies)
         }
         None => Ok(Vec::new()),
     }
 }
 
+/// Resolves each file-form signer `key` of a project `ocx.toml` by the config path rule: `~` is the home
+/// directory, a relative path sits beside `config_path`, an absolute one stays. Which key admits a signature
+/// must not depend on the working directory or on a `~` read as a directory name.
+///
+/// # Errors
+/// [`ocx_config::error::Error::PathUnexpandable`] for `~user`, and for `~` with no absolute home directory.
+fn resolve_project_key_paths(
+    policies: &mut [ocx_trust::TrustPolicy],
+    config_path: &Path,
+) -> Result<(), ocx_config::error::Error> {
+    for policy in policies {
+        for (written, key) in policy.key_files_mut() {
+            *key = ocx_config::loader::resolve_declared_bare_path(
+                "trust.policy.signers.key",
+                Path::new(&written),
+                config_path,
+            )?
+            .display()
+            .to_string();
+        }
+    }
+    Ok(())
+}
+
 /// Reads an explicit trust-root override, a bare path or a `file://` URL.
 ///
-/// [`FileReference::as_written`], not `anchored_at`: the value is relative to the process CWD.
+/// [`FileReference::as_written`], with no anchoring: the value is relative to the process CWD.
 /// A non-UTF-8 path passes through untouched.
 pub(crate) fn explicit_trust_root_path(value: std::path::PathBuf) -> std::path::PathBuf {
     match value.to_str() {
@@ -1911,5 +1935,144 @@ mod rounds_tests {
         )])];
         assert!(rounds_need_trust_root(&keyless));
         assert!(!rounds_need_trust_root(&[]));
+    }
+}
+
+#[cfg(test)]
+mod resolve_project_key_paths_tests {
+    use super::*;
+    use ocx_config::error::Error as ConfigError;
+
+    fn key_policy(key: &str) -> ocx_trust::TrustPolicy {
+        let toml =
+            format!("[[trust.policy]]\nscope = \"ghcr.io/acme/*\"\nsigners = [{{ kind = \"key\", key = {key:?} }}]\n");
+        ocx_trust::policies_from_ocx_toml(&toml)
+            .expect("a well-formed key policy")
+            .remove(0)
+    }
+
+    // Read off the signer: a resolved path holding `://` no longer parses as a file-form reference.
+    fn resolved_key(policy: &mut ocx_trust::TrustPolicy) -> String {
+        let Some(ocx_trust::SignerSpec::Key(matcher)) = policy.signers.first() else {
+            panic!("a key signer");
+        };
+        matcher.key.clone().expect("a key reference")
+    }
+
+    /// The directory of `declaring` made absolute the way the resolver does, joined with `key`; a POSIX-absolute
+    /// literal would gain a drive on Windows.
+    fn beside(declaring: &Path, key: &str) -> std::path::PathBuf {
+        std::path::absolute(declaring)
+            .expect("an absolute form")
+            .parent()
+            .expect("a parent directory")
+            .join(key)
+    }
+
+    // Which public key admits a signature must not depend on the working directory (CWE-426).
+    #[test]
+    fn a_relative_key_joins_the_directory_of_the_ocx_toml() {
+        let declaring = Path::new("/srv/project/ocx.toml");
+        let mut policies = vec![key_policy("keys/acme.pub")];
+        resolve_project_key_paths(&mut policies, declaring).expect("resolves");
+        assert_eq!(
+            Path::new(&resolved_key(&mut policies[0])),
+            beside(declaring, "keys/acme.pub")
+        );
+    }
+
+    #[test]
+    fn an_absolute_key_is_unchanged() {
+        let absolute = std::env::temp_dir().join("acme.pub");
+        let mut policies = vec![key_policy(absolute.to_str().expect("utf-8"))];
+        resolve_project_key_paths(&mut policies, Path::new("/srv/project/ocx.toml")).expect("resolves");
+        assert_eq!(Path::new(&resolved_key(&mut policies[0])), absolute);
+    }
+
+    #[test]
+    fn a_leading_tilde_names_the_home_directory() {
+        let env = ocx_env::overrides::lock();
+        let home = tempfile::tempdir().expect("tempdir");
+        env.hermetic(home.path());
+        env.set(
+            if cfg!(windows) {
+                &ocx_env::USERPROFILE
+            } else {
+                &ocx_env::HOME
+            },
+            home.path().to_str().expect("utf-8"),
+        );
+        let mut policies = vec![key_policy("~/acme.pub")];
+        resolve_project_key_paths(&mut policies, Path::new("/srv/project/ocx.toml")).expect("resolves");
+        assert_eq!(Path::new(&resolved_key(&mut policies[0])), home.path().join("acme.pub"));
+    }
+
+    #[test]
+    fn a_tilde_user_key_is_refused_naming_the_key_and_the_file() {
+        let mut policies = vec![key_policy("~nobody/acme.pub")];
+        let error = resolve_project_key_paths(&mut policies, Path::new("/srv/project/ocx.toml"))
+            .expect_err("~user never expands");
+        assert!(matches!(error, ConfigError::PathUnexpandable { .. }), "{error:?}");
+        let message = error.to_string();
+        assert!(
+            message.contains("trust.policy.signers.key") && message.contains("/srv/project/ocx.toml"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_tilde_with_no_absolute_home_is_refused() {
+        let env = ocx_env::overrides::lock();
+        env.hermetic(std::env::temp_dir());
+        let mut policies = vec![key_policy("~/acme.pub")];
+        let error = resolve_project_key_paths(&mut policies, Path::new("/srv/project/ocx.toml"))
+            .expect_err("no home, no expansion");
+        assert!(matches!(error, ConfigError::PathUnexpandable { .. }), "{error:?}");
+        let message = error.to_string();
+        assert!(
+            message.contains("trust.policy.signers.key") && message.contains("/srv/project/ocx.toml"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn an_env_kms_and_inline_key_are_untouched() {
+        let inline = format!(
+            "[[trust.policy]]\nscope = \"ghcr.io/acme/*\"\nsigners = [{{ kind = \"key\", key_pem = \"\"\"\n{}\"\"\" }}]\n",
+            "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n"
+        );
+        let mut policies = vec![
+            key_policy("env://ACME_KEY"),
+            key_policy("awskms:///alias/acme"),
+            ocx_trust::policies_from_ocx_toml(&inline)
+                .expect("inline key")
+                .remove(0),
+        ];
+        let before = format!("{policies:?}");
+        resolve_project_key_paths(&mut policies, Path::new("/srv/project/ocx.toml")).expect("resolves");
+        assert_eq!(format!("{policies:?}"), before);
+    }
+
+    #[test]
+    fn a_file_url_key_resolves_to_a_bare_path() {
+        let declaring = Path::new("/srv/project/ocx.toml");
+        let mut policies = vec![key_policy("file://keys/acme.pub")];
+        resolve_project_key_paths(&mut policies, declaring).expect("resolves");
+        assert_eq!(
+            Path::new(&resolved_key(&mut policies[0])),
+            beside(declaring, "keys/acme.pub")
+        );
+    }
+
+    /// The path `file://file://x` names is `file://x` in a project `ocx.toml`, as in a `config.toml`.
+    #[test]
+    fn a_doubled_file_scheme_key_drops_one_scheme() {
+        let declaring = Path::new("/srv/project/ocx.toml");
+        let mut policies = vec![key_policy("file://file://keys/acme.pub")];
+        resolve_project_key_paths(&mut policies, declaring).expect("resolves");
+        assert_eq!(
+            Path::new(&resolved_key(&mut policies[0])),
+            beside(declaring, "file://keys/acme.pub")
+        );
     }
 }

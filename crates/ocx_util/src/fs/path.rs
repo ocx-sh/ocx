@@ -329,18 +329,6 @@ impl<'a> FileReference<'a> {
         Path::new(self.path)
     }
 
-    /// Policy: a relative path resolves against `dir`, the declaring file's directory.
-    ///
-    /// "Relative" is `!has_root()`, not `is_relative()`, or Windows moves a driveless `/etc/x` onto `dir`'s drive.
-    pub fn anchored_at(&self, dir: &Path) -> PathBuf {
-        let path = self.as_written();
-        if path.has_root() {
-            path.to_path_buf()
-        } else {
-            dir.join(path)
-        }
-    }
-
     /// Policy: only an already-absolute `file:///<abs>` reference is acceptable; `None` otherwise.
     ///
     /// Tested on the leading `/`, never `has_root`, which on Windows accepts `C:/…`, the URL's authority.
@@ -696,23 +684,6 @@ mod tests {
             Path::new("x"),
             "`parse` is the other half of the contrast — it does split"
         );
-    }
-
-    /// The config-file policy: a rootless reference resolves against the
-    /// directory of the file that declared it, and a rooted one already names
-    /// one file. Both spellings take the same rule (#379 / C-083).
-    #[test]
-    fn anchored_at_joins_only_a_rootless_reference() {
-        let dir = Path::new("/etc/ocx");
-        for (value, expected) in [
-            ("acme.pub", dir.join("acme.pub")),
-            ("sigstore/trusted-root.json", dir.join("sigstore/trusted-root.json")),
-            ("file://acme.pub", dir.join("acme.pub")),
-            ("/srv/keys/acme.pub", PathBuf::from("/srv/keys/acme.pub")),
-            ("file:///srv/keys/acme.pub", PathBuf::from("/srv/keys/acme.pub")),
-        ] {
-            assert_eq!(FileReference::parse(value).anchored_at(dir), expected, "{value:?}");
-        }
     }
 
     /// The `index` policy: an empty authority and a path that names a
