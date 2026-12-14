@@ -58,7 +58,7 @@ pub enum AnnounceError {
         chain,
         fallback(
             Failure,
-            slug = "index_root_parse",
+            slug = "root_document_parse",
             summary = "The committed root document is not valid JSON"
         )
     )]
@@ -72,7 +72,7 @@ pub enum AnnounceError {
     #[error("committed root at {path} is not a JSON object")]
     #[exit(
         defer(Failure),
-        slug = "index_root_not_object",
+        slug = "root_document_not_object",
         summary = "The committed root document is not a JSON object"
     )]
     RootNotObject { path: String },
@@ -95,7 +95,7 @@ pub enum AnnounceError {
     #[error("committed root is missing the {field} field")]
     #[exit(
         defer(Failure),
-        slug = "index_root_missing_field",
+        slug = "root_document_missing_field",
         summary = "The committed root document lacks a required field"
     )]
     RootMissingField { field: &'static str },

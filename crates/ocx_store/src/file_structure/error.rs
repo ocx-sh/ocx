@@ -9,8 +9,8 @@ pub enum Error {
     #[error("identifier requires a digest: {0}")]
     #[exit(
         DataError,
-        slug = "missing_digest",
-        summary = "An identifier the store needs pinned carries no digest"
+        slug = "pinned_identifier_missing_digest",
+        summary = "An identifier that must be pinned carries no digest"
     )]
     MissingDigest(String),
 

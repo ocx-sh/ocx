@@ -266,7 +266,7 @@ def ocx_verify_args(cell: Cell, *, stack: SigstoreStack, pin_format: str | None 
     **No `--platform`, deliberately.** The identifier every cell passes is
     :func:`image_ref` — the platform manifest's own digest (C-005) — and
     `--platform` against a reference that already resolves to a single manifest
-    is refused: measured exit **79**, `target_not_an_index`, "`--platform
+    is refused: measured exit **79**, `target_not_an_image_index`, "`--platform
     linux/amd64` was given but the reference resolved to a single manifest, not
     an index". Narrowing is for a tag; a digest reference needs none, and adding
     the flag would make every cell's positive half fail for a reason that has

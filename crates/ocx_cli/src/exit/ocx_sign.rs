@@ -56,7 +56,7 @@ mod tests {
         );
     }
 
-    /// A Sigstore endpoint rejection carrying the unresolvable-host verdict (exit 69).
+    /// A Sigstore endpoint rejection carrying the unresolvable-host verdict (exit 75).
     fn unresolvable_endpoint() -> ocx_oci::endpoint::UrlRejection {
         ocx_oci::endpoint::UrlRejection::from(ocx_oci::ssrf::SsrfError::Resolution {
             host: "fulcio.invalid".to_string(),
@@ -84,6 +84,15 @@ mod tests {
             SignErrorKind::TransparencyLogUnavailable.exit_code(),
             ExitCode::TempFail
         );
+    }
+
+    /// A proxy's 407 on the CONNECT is wrong credentials: 80 on the signing and the verifying family, never 75.
+    #[test]
+    fn a_proxy_407_on_a_sigstore_request_is_an_authentication_failure() {
+        assert_eq!(SignErrorKind::ProxyAuthRefused.exit_code(), ExitCode::AuthError);
+        assert_eq!(VerifyErrorKind::ProxyAuthRefused.exit_code(), ExitCode::AuthError);
+        assert_kind_detail(&SignErrorKind::ProxyAuthRefused, "sigstore_proxy_auth_failed");
+        assert_kind_detail(&VerifyErrorKind::ProxyAuthRefused, "sigstore_proxy_auth_failed");
     }
 
     #[test]
@@ -129,7 +138,7 @@ mod tests {
     }
 
     /// Plan row 12 (sign half): a Sigstore endpoint whose host does not resolve
-    /// exits `Unavailable` (69).
+    /// exits `TempFail` (75).
     ///
     /// The flag value is well-formed; the service behind it is unreachable, so
     /// reporting CLI misuse tells a script to fix its arguments when the
@@ -137,7 +146,7 @@ mod tests {
     /// from an `SsrfError` already carries that verdict — the variant's arm
     /// must read it rather than answer 64 for every rejection alike.
     #[test]
-    fn an_endpoint_url_that_does_not_resolve_maps_to_unavailable() {
+    fn an_endpoint_url_that_does_not_resolve_maps_to_temp_fail() {
         use ocx_oci::endpoint::UrlRejection;
         let kind = SignErrorKind::InvalidEndpointUrl {
             endpoint: "--fulcio-url".into(),
@@ -146,7 +155,7 @@ mod tests {
                 source: std::io::Error::new(std::io::ErrorKind::NotFound, "name or service not known"),
             }),
         };
-        assert_eq!(kind.exit_code(), ExitCode::Unavailable);
+        assert_eq!(kind.exit_code(), ExitCode::TempFail);
     }
 
     /// Plan row 12 (sign half), paired positive: every rejection verdict other
@@ -335,7 +344,7 @@ mod tests {
                 },
             ),
             (
-                "target_not_an_index",
+                "target_not_an_image_index",
                 TargetNotAnIndex {
                     platform: "linux/amd64".into(),
                 },
@@ -1240,7 +1249,7 @@ mod tests {
                 },
             ),
             (
-                "target_not_an_index",
+                "target_not_an_image_index",
                 TargetNotAnIndex {
                     platform: "linux/amd64".into(),
                 },
@@ -1356,13 +1365,13 @@ mod tests {
                 },
             ),
             (
-                "unsupported_tlog_entry_kind",
+                "unsupported_transparency_log_entry_kind",
                 UnsupportedTlogEntryKind {
                     kind: "dsse".into(),
                     version: "0.0.1".into(),
                 },
             ),
-            ("tlog_binding_mismatch", TlogBindingMismatch),
+            ("transparency_log_binding_mismatch", TlogBindingMismatch),
             (
                 "certificate_validity_window",
                 CertificateValidityWindow {

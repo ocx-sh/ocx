@@ -194,7 +194,7 @@ mod tests {
         error
     }
 
-    /// A peer that accepts and drops: the retry ladder retries it, the exit code calls it terminal.
+    /// A peer that accepts and drops: the connection died after it was established, so a rerun may succeed.
     async fn hangup_after_connect() -> reqwest::Error {
         let addr = ocx_test_support::net::serve_hangup().await;
         let error = reqwest::Client::builder()
@@ -206,13 +206,30 @@ mod tests {
             .await
             .expect_err("a dropped connection fails");
         assert!(
-            ocx_oci::transport_policy::is_retryable_transport_error(&error),
-            "precondition: the ladder retries a hang-up, got {error:?}"
+            !error.is_connect(),
+            "precondition: the connection was established, got {error:?}"
         );
         error
     }
 
-    /// A rerun may succeed: a refused connect, or a 408/429/502/503/504 answer.
+    /// A proxy that refuses the tunnel with 407 has wrong credentials: exit 80, never 75.
+    #[tokio::test]
+    async fn a_proxy_407_classifies_as_auth_error() {
+        let proxy = ocx_test_support::net::serve_canned(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").await;
+        let source = reqwest::Client::builder()
+            .proxy(reqwest::Proxy::all(format!("http://{proxy}")).expect("proxy url"))
+            .build()
+            .expect("a client with a proxy builds")
+            .get("https://index.ocx.sh/p/acme/tool.json")
+            .send()
+            .await
+            .expect_err("the proxy refuses the tunnel");
+        let error = index_http_failed(None, source);
+        assert_eq!(error.classify(), Some(ExitCode::AuthError));
+        crate::exit::tests::assert_detail(&error, "index_proxy_auth_failed");
+    }
+
+    /// A rerun may succeed: a refused connect, a connection that died after it was established, or a 408/429/502/503/504 answer.
     #[tokio::test]
     async fn transient_index_failures_classify_as_temp_fail() {
         for status in [408, 429, 502, 503, 504] {
@@ -224,9 +241,14 @@ mod tests {
             Some(ExitCode::TempFail),
             "a refused connect"
         );
+        assert_eq!(
+            index_http_failed(None, hangup_after_connect().await).classify(),
+            Some(ExitCode::TempFail),
+            "a hang-up after connect"
+        );
     }
 
-    /// A rerun answers the same: a terminal status, a hang-up after connect, a
+    /// A rerun answers the same: a terminal status, a
     /// refused certificate, a `file://` refusal or the cap — each stays `Unavailable` (69).
     #[tokio::test]
     async fn terminal_index_failures_classify_as_unavailable() {
@@ -237,9 +259,7 @@ mod tests {
         // The hint wraps only a refused certificate; wrapping a connect error
         // proves the wrapper alone decides, whatever it carries.
         let hinted = ocx_oci::transport_policy::UntrustedCertificateHint::for_url(None, refused_connect().await);
-        let hangup = hangup_after_connect().await;
         let cases: Vec<(&str, OciIndexError)> = vec![
-            ("hang-up after connect", index_http_failed(None, hangup)),
             ("refused certificate", index_http_failed(None, hinted)),
             (
                 "file-transport refusal",
@@ -382,7 +402,7 @@ mod tests {
                 registry: registry(),
                 package: package(),
             },
-            "index_root_digest_mismatch",
+            "root_document_digest_mismatch",
         );
         assert_detail(
             &Trust::PackageNotInCatalog {
@@ -396,7 +416,7 @@ mod tests {
                 registry: registry(),
                 package: package(),
             },
-            "index_root_not_found",
+            "root_document_not_found",
         );
     }
 }

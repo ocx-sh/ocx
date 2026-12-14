@@ -236,7 +236,7 @@ struct PickedRoot {
 /// No layer is fetched here, so the manifest-only run and the full run share every refusal that precedes content.
 async fn select(manager: &PackageManager, request: &VendorRequest) -> Result<Selection, VendorError> {
     let picked = match &request.selection {
-        // The `no_host_leaf` (78) refusal `ocx exec` raises, before the network.
+        // The `no_host_platform_manifest` (78) refusal `ocx exec` raises, before the network.
         // `resolve_selected_tools` keeps the selection's order, so each tool zips back to its declaration.
         VendorSelection::Project { selected, .. } => resolve_selected_tools(selected, &request.platform)
             .map_err(|error| VendorError::Package(error.into()))?
@@ -1249,7 +1249,7 @@ mod tests {
         VendorSelection::Project { selected, groups }
     }
 
-    /// A platform outside the lock's keys is refused with the project tier's own `no_host_leaf` (78), before the network.
+    /// A platform outside the lock's keys is refused with the project tier's own `no_host_platform_manifest` (78), before the network.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_platform_outside_the_lock_is_refused_with_no_host_leaf() {
         let dir = tempfile::tempdir().expect("tempdir");

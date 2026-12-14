@@ -409,7 +409,7 @@ pub enum LibcLintError {
     )]
     #[exit(
         DataError,
-        slug = "unrecognized_interpreter",
+        slug = "unrecognized_dynamic_loader",
         summary = "A binary names a dynamic loader no libc family claims"
     )]
     UnrecognizedInterpreter {

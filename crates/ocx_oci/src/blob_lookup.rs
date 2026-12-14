@@ -63,7 +63,11 @@ pub enum LookupError {
     },
     /// A read or write under a blob root failed.
     #[error("I/O error for '{}': {source}", path.display())]
-    #[exit(IoError, slug = "lookup_io", summary = "Reading or writing a blob directory failed")]
+    #[exit(
+        IoError,
+        slug = "blob_dir_io",
+        summary = "Reading or writing a blob directory failed"
+    )]
     Io { path: PathBuf, source: std::io::Error },
 }
 

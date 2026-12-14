@@ -602,7 +602,7 @@ pub enum ToolchainRootError {
     )]
     #[exit(
         ConfigError,
-        slug = "toolchain_dir_inside_global_home",
+        slug = "toolchain_dir_inside_global_toolchain_tree",
         summary = "The toolchain_dir setting resolves inside $OCX_HOME/toolchain"
     )]
     InsideGlobalToolchainHome {

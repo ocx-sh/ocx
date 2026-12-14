@@ -107,7 +107,7 @@ pub enum VerifyErrorKind {
     #[error("--platform {platform} was given but the reference resolved to a single manifest, not an index")]
     #[exit(
         NotFound,
-        slug = "target_not_an_index",
+        slug = "target_not_an_image_index",
         summary = "A platform was requested but the reference names a single manifest"
     )]
     TargetNotAnIndex { platform: String },
@@ -230,7 +230,7 @@ pub enum VerifyErrorKind {
 
     /// Bundle has no SET but an RFC 3161 TSA timestamp (Rekor v2), which this build cannot verify. Exit 65.
     ///
-    /// The same genus as `unsupported_tlog_entry_kind`: the bundle's shape is one this build cannot process, and
+    /// The same genus as `unsupported_transparency_log_entry_kind`: the bundle's shape is one this build cannot process, and
     /// retrying never changes it.
     #[error("Rekor SET absent but TSA timestamp present (Rekor v2 transition)")]
     #[exit(
@@ -239,6 +239,17 @@ pub enum VerifyErrorKind {
         summary = "The bundle has a timestamp authority stamp but no transparency log timestamp, which this build cannot verify"
     )]
     RekorSetAbsentTsaPresent,
+
+    /// A proxy refused the CONNECT tunnel to a Sigstore, OIDC or TUF endpoint with 407. Exit 80.
+    ///
+    /// The proxy credentials are wrong, so a rerun meets the same answer.
+    #[error("the proxy refused the tunnel with 407 Proxy Authentication Required")]
+    #[exit(
+        AuthError,
+        slug = "sigstore_proxy_auth_failed",
+        summary = "A proxy refused the tunnel to the Sigstore, OIDC or TUF endpoint and a rerun will not change that"
+    )]
+    ProxyAuthRefused,
 
     /// Rekor unreachable, throttled or failing (send failure, 5xx/429, a body stream that broke) during verify.
     ///
@@ -360,7 +371,7 @@ pub enum VerifyErrorKind {
 
     /// A user-supplied Sigstore endpoint URL failed SSRF/scheme validation.
     ///
-    /// Exit 64 (`UsageError`), or 69 (`Unavailable`) when the host does not resolve.
+    /// Exit 64 (`UsageError`), or 75 (`TempFail`) when the host does not resolve.
     #[error("invalid {endpoint} URL: {reason}")]
     #[exit(delegate = reason)]
     InvalidEndpointUrl {
@@ -566,7 +577,7 @@ pub enum VerifyErrorKind {
     #[error("unsupported transparency-log entry kind: {kind} v{version}")]
     #[exit(
         DataError,
-        slug = "unsupported_tlog_entry_kind",
+        slug = "unsupported_transparency_log_entry_kind",
         summary = "The transparency log entry kind is not accepted"
     )]
     UnsupportedTlogEntryKind {
@@ -580,7 +591,7 @@ pub enum VerifyErrorKind {
     #[error("transparency-log entry does not bind to the received envelope")]
     #[exit(
         DataError,
-        slug = "tlog_binding_mismatch",
+        slug = "transparency_log_binding_mismatch",
         summary = "The transparency log entry does not match the received envelope"
     )]
     TlogBindingMismatch,

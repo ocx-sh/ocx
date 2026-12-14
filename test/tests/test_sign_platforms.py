@@ -709,7 +709,7 @@ def test_sign_dash_p_on_a_bare_manifest_yields_the_documented_error(
         f"expected NotFound (79), got {result.returncode}\n{result.stderr}"
     )
     envelope = json.loads(result.stdout)
-    assert envelope["error"]["detail"] == "target_not_an_index", (
+    assert envelope["error"]["detail"] == "target_not_an_image_index", (
         f"expected the dedicated slug, got {envelope['error']}"
     )
     assert_unsigned(

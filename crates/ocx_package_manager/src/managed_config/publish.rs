@@ -339,7 +339,7 @@ pub enum ManagedConfigPublishError {
 
     /// A `[[trust.policy]]` entry does not compile, which would fail closed on every consumer at once.
     #[error("managed config payload declares an unusable [[trust.policy]] entry")]
-    #[exit(with = trust_policy_backend, rows((Unsupported, slug = "unsupported_key_backend", summary = "A key reference names a recognised key backend this build does not implement"), (ConfigError, slug = "invalid_trust_policy", summary = "The payload declares an unusable trust-policy entry")))]
+    #[exit(with = trust_policy_backend, rows((Unsupported, slug = "unsupported_key_backend", summary = "A key reference names a recognised key backend this build does not implement"), (ConfigError, slug = "trust_policy_invalid", summary = "A trust policy entry is malformed")))]
     InvalidTrustPolicy {
         #[source]
         source: ocx_trust::TrustPolicyError,

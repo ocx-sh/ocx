@@ -278,7 +278,7 @@ def resolved_cosign_digest() -> str:
     raise RuntimeError("`ocx env` lists no `cosign` binary; is `[tools] cosign` still declared?")
 
 
-#: `ocx exec`'s exit when a named binding ships no leaf for this host (`no_host_leaf`).
+#: `ocx exec`'s exit when a named binding ships no leaf for this host (`no_host_platform_manifest`).
 NO_HOST_LEAF_EXIT = 78
 
 

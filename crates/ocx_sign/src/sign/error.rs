@@ -59,6 +59,17 @@ pub enum SignErrorKind {
     )]
     FulcioUnavailable,
 
+    /// A proxy refused the CONNECT tunnel to a Sigstore, OIDC or TUF endpoint with 407. Exit 80.
+    ///
+    /// The proxy credentials are wrong, so a rerun meets the same answer.
+    #[error("the proxy refused the tunnel with 407 Proxy Authentication Required")]
+    #[exit(
+        AuthError,
+        slug = "sigstore_proxy_auth_failed",
+        summary = "A proxy refused the tunnel to the Sigstore, OIDC or TUF endpoint and a rerun will not change that"
+    )]
+    ProxyAuthRefused,
+
     /// Rekor unreachable, throttled or failing at signing time (transient send failure, 408/429/502/503/504, a body stream that broke). Exit 75.
     #[error("Rekor transparency log unavailable")]
     #[exit(
@@ -142,7 +153,7 @@ pub enum SignErrorKind {
     #[error("--platform {platform} was given but the reference resolved to a single manifest, not an index")]
     #[exit(
         NotFound,
-        slug = "target_not_an_index",
+        slug = "target_not_an_image_index",
         summary = "A platform was requested but the reference names a single manifest"
     )]
     TargetNotAnIndex { platform: String },
@@ -212,7 +223,7 @@ pub enum SignErrorKind {
     )]
     IdentityTokenFilePermissive { path: std::path::PathBuf, mode: u32 },
 
-    /// A `--fulcio-url`/`--rekor-url` value failed validation. Exit 64, or 69 when the host does not resolve.
+    /// A `--fulcio-url`/`--rekor-url` value failed validation. Exit 64, or 75 when the host does not resolve.
     #[error("invalid {endpoint} URL: {reason}")]
     #[exit(delegate = reason)]
     InvalidEndpointUrl {
@@ -391,6 +402,20 @@ impl From<KeyRefError> for SignErrorKind {
             }
         }
     }
+}
+
+/// A request that a loopback proxy refused with 407 on the CONNECT, as the Sigstore clients meet it.
+#[cfg(test)]
+pub(crate) async fn refused_by_a_407_proxy() -> reqwest::Error {
+    let proxy = ocx_test_support::net::serve_canned(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").await;
+    reqwest::Client::builder()
+        .proxy(reqwest::Proxy::all(format!("http://{proxy}")).expect("proxy url"))
+        .build()
+        .expect("a client with a proxy builds")
+        .get("https://sigstore.invalid/")
+        .send()
+        .await
+        .expect_err("the proxy refuses the tunnel")
 }
 
 #[cfg(test)]

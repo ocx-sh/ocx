@@ -76,7 +76,7 @@ mod tests {
 
         assert_detail(
             &FileStructureError::MissingDigest("ocx.sh/cmake:3".to_string()),
-            "missing_digest",
+            "pinned_identifier_missing_digest",
         );
         let wire = FileStructureError::NonUtf8WireName { path: "index/o".into() };
         assert_detail(&wire, "non_utf8_wire_name");
