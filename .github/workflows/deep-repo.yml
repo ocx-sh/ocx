@@ -162,17 +162,9 @@ jobs:
 
   satellite-verify:
     name: Satellite Verify (ocx-mirror)
-    # NON-BLOCKING until ocx-sh/ocx-mirror re-points at the split crates.
-    # The flip is deleting the `continue-on-error` line below and nothing
-    # else; the ocx-mirror follow-up PR carries it. While the line is set
-    # this job must NEVER be made a required check: the job's own check run
-    # still concludes `failure` (only the workflow run and `needs.*.result`
-    # read `success`), so a required check on it would block every merge
-    # until the mirror re-points — and if GitHub ever read the job as green,
-    # it would gate nothing. Either way, required + continue-on-error is a
-    # gate that cannot do its job. Job-level rather than step-level so the
-    # job shows red in the run view when the task fails.
-    continue-on-error: true
+    # Blocking, like satellite-contract: a lockstep change upgrades the mirror
+    # on a branch named like this one, and a mirror that no longer builds
+    # against these crates reds the job and the deep tier.
     runs-on: ubuntu-latest
     # Reads two public repositories; nothing here writes.
     permissions:
@@ -229,8 +221,8 @@ jobs:
           rustflags: ""
           # The mirror builds into the persistent target dir the task keeps
           # under `.tmp/satellite-verify/`; cache it (on failure too — the job
-          # is expected red until the mirror re-points, and a cache that only
-          # saves on green would never warm).
+          # is red when the mirror breaks, and a cache that only saves on
+          # green would never warm).
           cache-workspaces: "ocx -> .tmp/satellite-verify/cargo-target"
           cache-on-failure: true
       - name: Setup Task

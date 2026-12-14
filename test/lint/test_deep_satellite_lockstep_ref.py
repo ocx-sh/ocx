@@ -60,6 +60,12 @@ def test_both_mirror_jobs_are_found(workflow: dict[str, Any]) -> None:
     assert sorted(_mirror_jobs(workflow)) == ["satellite-contract", "satellite-verify"]
 
 
+def test_both_mirror_jobs_are_blocking(workflow: dict[str, Any]) -> None:
+    """A lockstep break reds the deep tier: neither mirror job may swallow its failure."""
+    tolerant = [name for name in _mirror_jobs(workflow) if "continue-on-error" in workflow["jobs"][name]]
+    assert tolerant == []
+
+
 def test_mirror_checkouts_resolve_the_lockstep_branch(workflow: dict[str, Any]) -> None:
     assert _violations(workflow) == []
 
