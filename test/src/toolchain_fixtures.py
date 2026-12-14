@@ -56,9 +56,9 @@ __all__ = [
     "DEFAULT_SHELL",
     "EXIT_SUCCESS",
     "LINKS_DIR",
+    "RENDER_MARKER",
     "SHELLS_DIR",
     "STAMP_V1",
-    "STAMP_V2",
     "ToolchainProject",
     "TwoBranchCheckout",
     "active_link",
@@ -115,9 +115,9 @@ ACTIVE_LINK = "active"
 DEFAULT_SHELL = "default"
 
 #: The two render-stamp files: v1 is what an older ``ocx`` writes and the new
-#: one only reads; v2 is what the new ``ocx`` writes (``adr_unified_launcher.md`` § 8.2).
+#: one only reads; v2 is what the new ``ocx`` writes as ``render_marker.json`` (``adr_unified_launcher.md`` § 8.2).
 STAMP_V1 = "render_stamp.json"
-STAMP_V2 = "render_stamp.v2.json"
+RENDER_MARKER = "render_marker.json"
 
 #: A directory the new ``ocx`` publishes under ``shells/`` (``adr_unified_launcher.md`` § 6.4).
 GENERATED_SHELL = re.compile(r"^default-[0-9a-f]{16}$")
@@ -548,14 +548,14 @@ def resolved_toolchain_bin(
 def render_stamp_path(ocx: OcxRunner, home: Path, version: int = 2) -> Path | None:
     """The render stamp describing ``home``, or ``None`` when none was written.
 
-    ``version`` 2 is the file the new ``ocx`` writes (``render_stamp.v2.json``),
+    ``version`` 2 is the file the new ``ocx`` writes (``render_marker.json``),
     1 the one an older ``ocx`` writes (``render_stamp.json``). Both tiers are
     searched, because the path differs by scope: a project's stamp lives at
     ``$OCX_HOME/state/projects/<key>/<file>`` and the global tree's at
     ``$OCX_HOME/state/<file>``. The match is on the stamp's own recorded
-    ``home``, never on a key the test re-derives.
+    ``toolchain_tree`` (``home`` in a v1 stamp), never on a key the test re-derives.
     """
-    file = STAMP_V2 if version == 2 else STAMP_V1
+    file = RENDER_MARKER if version == 2 else STAMP_V1
     state = Path(ocx.env["OCX_HOME"]) / "state"
     if not state.exists():
         return None
@@ -567,7 +567,7 @@ def render_stamp_path(ocx: OcxRunner, home: Path, version: int = 2) -> Path | No
             payload = json.loads(candidate.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             continue
-        if payload.get("home") == str(home):
+        if payload.get("toolchain_tree" if version == 2 else "home") == str(home):
             return candidate
     return None
 

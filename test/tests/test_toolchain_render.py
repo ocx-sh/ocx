@@ -48,8 +48,8 @@ from src.toolchain_fixtures import (
     DEFAULT_GROUP,
     DEFAULT_SHELL,
     LINKS_DIR,
+    RENDER_MARKER,
     SHELLS_DIR,
-    STAMP_V2,
     ToolchainProject,
     active_link,
     active_shell,
@@ -1021,8 +1021,8 @@ def test_a_project_render_registers_and_a_global_render_registers_nothing(
         f"C-052 — a global render registers nothing; the ledger grew from "
         f"{sorted(after_project)} to {sorted(_ledger(ocx))}"
     )
-    assert (Path(ocx.env["OCX_HOME"]) / "state" / STAMP_V2).exists(), (
-        "D-V13 / C-131 — the global stamp lives at `state/render_stamp.v2.json`, never "
+    assert (Path(ocx.env["OCX_HOME"]) / "state" / RENDER_MARKER).exists(), (
+        "D-V13 / C-131 — the global stamp lives at `state/render_marker.json`, never "
         "under `state/projects/<key>/`"
     )
 
@@ -1542,11 +1542,11 @@ def test_shifting_a_launchers_mtime_perturbs_neither_the_stamp_nor_the_tree(
         run_in(ocx, project.directory, "pull", "-g", "all").returncode == EXIT_SUCCESS
     )
     restored = json.loads(stamp_file.read_text(encoding="utf-8"))
-    assert restored["shell_dir"] != before["shell_dir"], (
+    assert restored["render_dir_name"] != before["render_dir_name"], (
         "C-003 — a changed record must be noticed, or the mtime assertion above "
         "cannot tell 'unchanged' from 'never inspected'"
     )
-    assert active_shell(project.home) == restored["shell_dir"]
+    assert active_shell(project.home) == restored["render_dir_name"]
     assert record.read_text(encoding="utf-8") == tampered, (
         "V-L30 — the tampered directory is left as found: the render deletes and "
         "repairs nothing in a published directory"
@@ -1629,21 +1629,24 @@ def test_a_render_with_new_content_publishes_a_new_directory_and_switches_active
 def test_a_render_writes_the_v2_stamp_naming_the_active_directory_and_no_v1_stamp(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """the new render's stamp is ``render_stamp.v2.json`` with
-    ``v == 2`` and ``shell_dir`` equal to the name ``active`` carries; it writes no
+    """the new render's stamp is ``render_marker.json`` with
+    ``schema_version == 2`` and ``render_dir_name`` equal to the name ``active`` carries; it writes no
     ``render_stamp.json``.
 
-    RED: write the v1 stamp (or no ``shell_dir``) — the v2 file is absent or its
-    ``shell_dir`` is not the directory name.
+    RED: write the v1 stamp (or no ``render_dir_name``) — the v2 file is absent or its
+    ``render_dir_name`` is not the directory name.
     """
     project = locked_project(ocx, tmp_path)
 
     stamp = read_render_stamp(ocx, project.home)
-    assert stamp is not None, "C-131 — a project render writes `render_stamp.v2.json`"
-    assert stamp["v"] == 2, f"C-131 — the stamp's version is 2; got {stamp['v']!r}"
-    assert stamp["shell_dir"] == active_shell(project.home), (
-        f"C-131 — `shell_dir` is the directory `active` names; stamp "
-        f"{stamp['shell_dir']!r} vs active {active_shell(project.home)!r}"
+    assert stamp is not None, "C-131 — a project render writes `render_marker.json`"
+    assert stamp["schema_version"] == 2, (
+        f"C-131 — the stamp's version is 2; got {stamp['schema_version']!r}"
+    )
+    assert set(stamp) == RENDER_MARKER_KEYS, f"C-131 — the ruled key set; got {sorted(stamp)}"
+    assert stamp["render_dir_name"] == active_shell(project.home), (
+        f"C-131 — `render_dir_name` is the directory `active` names; stamp "
+        f"{stamp['render_dir_name']!r} vs active {active_shell(project.home)!r}"
     )
     assert re.fullmatch(r"[0-9a-f]{64}", stamp["fingerprint"]), (
         f"C-131 — `fingerprint` is 64 hex characters; got {stamp['fingerprint']!r}"
@@ -1691,7 +1694,7 @@ def test_a_render_with_changed_content_publishes_another_directory_and_keeps_the
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
     """Render half — new content means another
-    ``default-<hex>``; the v2 stamp's ``previous_shell_dir`` names the directory
+    ``default-<hex>``; the v2 stamp's ``previous_render_dir_name`` names the directory
     ``active`` named before, and that directory stays byte-identical.
 
     RED: render into the existing directory — only one child exists and its bytes
@@ -1719,12 +1722,58 @@ def test_a_render_with_changed_content_publishes_another_directory_and_keeps_the
     )
     stamp = read_render_stamp(ocx, project.home)
     assert stamp is not None
-    assert stamp["shell_dir"] == second, (
+    assert stamp["render_dir_name"] == second, (
         f"C-131 — the stamp names the new directory; {stamp}"
     )
-    assert stamp["previous_shell_dir"] == first, (
-        f"C-131 — `previous_shell_dir` names the directory `active` named before; {stamp}"
+    assert stamp["previous_render_dir_name"] == first, (
+        f"C-131 — `previous_render_dir_name` names the directory `active` named before; {stamp}"
     )
+
+
+RENDER_MARKER_KEYS = {
+    "schema_version",
+    "toolchain_tree",
+    "scope",
+    "render_dir_name",
+    "previous_render_dir_name",
+    "fingerprint",
+    "generation",
+    "names",
+    "bin_fingerprint",
+    "link_fingerprint",
+}
+
+
+def test_an_old_keyed_marker_is_ignored_and_the_next_render_writes_a_new_one(
+    ocx: OcxRunner, tmp_path: Path
+) -> None:
+    """a host holding ``render_stamp.v2.json`` (the old name and keys) keeps it
+    byte-identical; the next render writes ``render_marker.json`` and no command fails.
+
+    RED: read the old file or rewrite it — the new marker is absent or the seed changed.
+    """
+    project = locked_project(ocx, tmp_path)
+    marker = render_stamp_path(ocx, project.home)
+    assert marker is not None, "the control: the render wrote a marker"
+    new_keys = json.loads(marker.read_text(encoding="utf-8"))
+    renames = {
+        "schema_version": "v",
+        "toolchain_tree": "home",
+        "render_dir_name": "shell_dir",
+        "previous_render_dir_name": "previous_shell_dir",
+    }
+    old_keys = {renames.get(key, key): value for key, value in new_keys.items()}
+    seed = marker.with_name("render_stamp.v2.json")
+    seed.write_text(json.dumps(old_keys), encoding="utf-8")
+    seed_before = seed.read_bytes()
+    marker.unlink()
+
+    rendered = run_in(ocx, project.directory, "pull", "-g", "all")
+
+    assert rendered.returncode == EXIT_SUCCESS, rendered.stderr
+    assert marker.exists(), "S-009 — the next render writes `render_marker.json`"
+    assert set(json.loads(marker.read_text(encoding="utf-8"))) == RENDER_MARKER_KEYS
+    assert seed.read_bytes() == seed_before, "S-009 — the old file is left untouched"
 
 
 def test_a_render_never_touches_shells_default_or_the_older_stamp_an_older_ocx_wrote(
@@ -1929,7 +1978,7 @@ def test_clean_prunes_a_departed_projects_ledger_entry_and_stamp_only(
     )
     stamps_before = {
         p.parent.name
-        for p in (Path(ocx.env["OCX_HOME"]) / "state" / "projects").rglob(STAMP_V2)
+        for p in (Path(ocx.env["OCX_HOME"]) / "state" / "projects").rglob(RENDER_MARKER)
     }
     abandoned = snapshot_tree(departing_home)
 
@@ -1944,7 +1993,7 @@ def test_clean_prunes_a_departed_projects_ledger_entry_and_stamp_only(
     )
     stamps_after = {
         p.parent.name
-        for p in (Path(ocx.env["OCX_HOME"]) / "state" / "projects").rglob(STAMP_V2)
+        for p in (Path(ocx.env["OCX_HOME"]) / "state" / "projects").rglob(RENDER_MARKER)
     }
     assert len(stamps_after) == len(stamps_before) - 1, (
         f"…and its render stamp with it; {sorted(stamps_before)} -> {sorted(stamps_after)}"
@@ -2511,7 +2560,7 @@ def test_a_project_copied_to_a_new_path_does_not_expose_the_sources_trampolines(
     )
     planted.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(source_stamp, planted)
-    assert json.loads(planted.read_text(encoding="utf-8"))["home"] == str(
+    assert json.loads(planted.read_text(encoding="utf-8"))["toolchain_tree"] == str(
         project.home
     ), (
         "the control: the planted stamp records the **source** home, so only "

@@ -328,7 +328,7 @@ def test_clean_dry_run_reports_launcher_generations_and_removes_nothing(
 
 def _render_twice(ocx: OcxRunner, tmp_path: Path) -> tuple[ToolchainProject, str, str]:
     """A project rendered, then rendered again with one more tool, so the v2 stamp
-    names ``shell_dir`` and a different ``previous_shell_dir``. Returns the
+    names ``render_dir_name`` and a different ``previous_render_dir_name``. Returns the
     project and the two directory names (previous, current)."""
     project = locked_project(ocx, tmp_path)
     first = active_shell(project.home)
@@ -354,7 +354,7 @@ def test_clean_retires_superseded_toolchain_directories_and_keeps_the_stamped_tw
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
     """an older `default-<hex>`, a `.staging-<hex>` and a `.gc-<hex>`
-    are retired as `launchers`; the stamp's `shell_dir` and `previous_shell_dir`
+    are retired as `launchers`; the stamp's `render_dir_name` and `previous_render_dir_name`
     stay, and so does `shells/default`.
 
     RED: a clean that walks no `shells/` retires none of the three.
@@ -362,7 +362,7 @@ def test_clean_retires_superseded_toolchain_directories_and_keeps_the_stamped_tw
     project, previous, current = _render_twice(ocx, tmp_path)
     stamp = read_render_stamp(ocx, project.home)
     assert stamp is not None
-    assert (stamp["shell_dir"], stamp["previous_shell_dir"]) == (current, previous)
+    assert (stamp["render_dir_name"], stamp["previous_render_dir_name"]) == (current, previous)
 
     shells = project.home / SHELLS_DIR
     older = _plant_launcher_dir(shells / f"default-{_hex16()}" / "bin").parent

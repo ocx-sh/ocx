@@ -182,10 +182,10 @@ crate::env_vars! {
     ///
     /// Replaces the `[mirrors]` entry per host and per role; unlike a config-file `registry` entry
     /// it cannot drop a namespace off the compiled-in index. A malformed value (bad JSON, wrong
-    /// shape, `http://` for a host not plaintext-eligible) aborts at startup.
-    pub OCX_MIRRORS: Json, Public, propagation = UserInput;
+    /// shape, `http://` for a host not plaintext-eligible) fails the command that reads the mirror table.
+    pub OCX_MIRRORS: Json, Public, on_invalid = Error, propagation = UserInput;
     /// JSON object encoding the resolved `[patches]` config; forwarded only when configured.
-    pub OCX_PATCHES: Json, Public, propagation = UserInput;
+    pub OCX_PATCHES: Json, Public, on_invalid = Error, propagation = UserInput;
     /// Boolean — `ocx self setup` modifies no shell profile. Mirrors `--no-modify-path`.
     ///
     /// Suppresses both PATH surfaces on every platform, the managed profile blocks and the
@@ -349,9 +349,13 @@ crate::env_vars! {
     // ── Output, logging and runtime ──
 
     /// Log level, as `--log-level` accepts it; the flag wins. Defaults to `info`.
-    pub OCX_LOG_LEVEL: String, Public, propagation = UserInput;
+    ///
+    /// Not read, so never refused, when `--log-level` is given.
+    pub OCX_LOG_LEVEL: String, Public, on_invalid = Error, propagation = UserInput;
     /// Log level for console messages only; outranks `OCX_LOG_LEVEL` there.
-    pub OCX_LOG_CONSOLE: String, Public, propagation = UserInput;
+    ///
+    /// Not read, so never refused, when `--log-level` is given.
+    pub OCX_LOG_CONSOLE: String, Public, on_invalid = Error, propagation = UserInput;
     /// Boolean — suppresses the stdout report and the transfer progress bars.
     pub OCX_QUIET: Bool, Public, on_invalid = Error, propagation = UserInput;
     /// Maximum number of root packages pulled in parallel.
@@ -498,7 +502,7 @@ crate::env_vars! {
     ///
     /// Without `TYPE`, `USER` and `TOKEN` together mean `basic`, `TOKEN` alone `bearer`, a `USER` alone fails
     /// the command, and neither asks the Docker credential helper. An empty value counts as unset.
-    pub OCX_AUTH_TYPE = "OCX_AUTH_{REGISTRY}_TYPE": Choice["anonymous", "basic", "token", "bearer"], Public, propagation = UserInput;
+    pub OCX_AUTH_TYPE = "OCX_AUTH_{REGISTRY}_TYPE": Choice["anonymous", "basic", "token", "bearer"], Public, on_invalid = Error, propagation = UserInput;
     /// User name for one registry; `<REGISTRY>` is the registry slug.
     ///
     /// Read for the `basic` type, which `TYPE` may leave to be inferred; ignored for any other type.
@@ -595,8 +599,9 @@ crate::env_vars! {
     pub TERM: String, Foreign, propagation = UserInput;
     /// Log filter of the tracing subscriber.
     ///
-    /// Fallback filter, read only when neither `OCX_LOG_CONSOLE` nor `OCX_LOG_LEVEL` is set.
-    pub RUST_LOG: String, Foreign, reader = Dependency("tracing-subscriber"), propagation = UserInput;
+    /// Fallback filter, read only when neither `OCX_LOG_CONSOLE` nor `OCX_LOG_LEVEL` is set and
+    /// `--log-level` is not given. A filter that does not parse exits 78 naming `RUST_LOG`.
+    pub RUST_LOG: String, Foreign, on_invalid = Error, reader = Dependency("tracing-subscriber"), propagation = UserInput;
 
     // ── Foreign: GitHub Actions ──
 

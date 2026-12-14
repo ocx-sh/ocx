@@ -3701,7 +3701,7 @@ mod tests {
         names.sort();
         assert_eq!(
             names,
-            vec!["consent.json".to_string(), "render_stamp.v2.json".to_string()],
+            vec!["consent.json".to_string(), "render_marker.json".to_string()],
             "the render adds exactly one file to that directory"
         );
     }
