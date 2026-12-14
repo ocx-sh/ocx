@@ -227,6 +227,7 @@ pub async fn resolve_sigstore_url(url: &Url, trusted: &[String]) -> Result<(), c
 }
 
 /// [`resolve_sigstore_url`] with injected proxy rules, since a test cannot safely mutate `HTTPS_PROXY`.
+/// Outside tests pass `crate::ssrf::proxy_rules()`, as [`resolve_sigstore_url`] does.
 ///
 /// # Errors
 ///

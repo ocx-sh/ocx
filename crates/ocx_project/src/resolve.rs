@@ -553,8 +553,10 @@ async fn fan_out_candidates(
     }
 }
 
-/// Map a `fetch_candidates` failure, keeping a policy refusal as `PolicyBlocked`
-/// rather than a generic registry error.
+/// Map a `fetch_candidates` failure. A policy refusal stays `PolicyBlocked` and a trust
+/// refusal keeps its own code; any other failure is classified by cause like
+/// [`retry_fetch`], without a retry: rejected credentials and a refused proxy tunnel
+/// are authentication failures, everything else is `RegistryUnreachable`.
 fn candidate_fetch_error(err: crate::Error, identifier: PackageRef) -> super::Error {
     if let Some((policy, block)) = policy_block_label(&err) {
         return ProjectError::new(
@@ -570,10 +572,25 @@ fn candidate_fetch_error(err: crate::Error, identifier: PackageRef) -> super::Er
     if is_trust_refusal(&err) {
         return err;
     }
-    project_err_from_client(err, identifier, |id, src| ProjectErrorKind::RegistryUnreachable {
-        identifier: Box::new(id),
-        source: src,
-    })
+    match classify_client_error(&err) {
+        ClientFailure::Auth => project_err_from_client(err, identifier, |id, src| ProjectErrorKind::AuthFailure {
+            identifier: Box::new(id),
+            source: src,
+        }),
+        ClientFailure::ProxyAuth => {
+            project_err_from_client(err, identifier, |id, src| ProjectErrorKind::ProxyAuthFailure {
+                identifier: Box::new(id),
+                source: src,
+            })
+        }
+        // The digest fetch just succeeded, so a missing manifest is a race, not a missing tag.
+        ClientFailure::Transient | ClientFailure::NotFound | ClientFailure::Other => {
+            project_err_from_client(err, identifier, |id, src| ProjectErrorKind::RegistryUnreachable {
+                identifier: Box::new(id),
+                source: src,
+            })
+        }
+    }
 }
 
 /// The `platforms` map from the candidate children, keyed by canonical [`Platform`] string.
