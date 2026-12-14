@@ -1180,7 +1180,7 @@
       "launcher",
       "launchers"
     ],
-    "definition": "A generated native executable that starts a program as the record `NAME.launch` beside it directs; the record's `kind` says which kind of program.",
+    "definition": "A generated native executable that starts a program as the record `NAME.launch` beside it directs; the record's `type` says which kind of program.",
     "learnMore": "explanation/launcher-forwarding/#launcher-embedding",
     "category": "ocx",
     "avoid": [

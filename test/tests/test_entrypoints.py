@@ -1241,7 +1241,7 @@ def test_previous_release_install_gains_launchers_dir_at_next_exec_and_keeps_ent
     assert sorted(p.name for p in gen.iterdir()) == ["hello", "hello.launch"]
     assert (gen / "hello").stat().st_nlink == 1, "a home launcher is a byte copy, link count 1"
     record = json.loads((gen / "hello.launch").read_text(encoding="utf-8"))
-    assert record["kind"] == "package", record
+    assert record["type"] == "package", record
     assert _tree_hash(package_dir / "entrypoints") == before, "entrypoints/ must never be written"
 
 

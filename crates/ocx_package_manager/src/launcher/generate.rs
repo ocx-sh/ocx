@@ -547,15 +547,15 @@ mod tests {
         let entries = Entrypoints::from_names(["alpha", "beta"]);
         let sidecar_for = |name: &str| -> Result<DirectRecord, super::VendorError> {
             Ok(serde_json::from_value(serde_json::json!({
-                "kind": "direct",
+                "type": "direct",
                 "schema_version": 1,
                 "platform": {"architecture": "amd64", "os": "linux"},
                 "self": format!("p/1f2e3d4c5b6a7988/e/{name}"),
                 "command": format!("{name}-impl"),
                 "args": [],
-                "unset": [],
+                "unset_keys": [],
                 "packages": [{
-                    "identifier": "ocx.sh/t/tool:1",
+                    "pinned_identifier": "ocx.sh/t/tool:1",
                     "content_dir": "p/1f2e3d4c5b6a7988/c",
                     "entrypoints_dir": "p/1f2e3d4c5b6a7988/e",
                     "dependencies": [],
@@ -766,7 +766,7 @@ mod tests {
 
         let bytes = std::fs::read(dest.join("cmake.launch")).unwrap();
         let expected = format!(
-            "{{\"kind\":\"package\",\"schema_version\":1,\"package_root\":{}}}\n",
+            "{{\"type\":\"package\",\"schema_version\":1,\"package_root\":{}}}\n",
             serde_json::to_string(pkg_root.to_str().unwrap()).unwrap()
         );
         assert_eq!(String::from_utf8(bytes.clone()).unwrap(), expected);

@@ -805,7 +805,7 @@ def test_exec_never_resolves_a_command_out_of_a_trampoline_directory(
     # in stdout. Neither is exit 0 with the package's own output.
     if sys.platform == "win32":
         # A Windows trampoline is the `.exe` plus its `.launch` record, and the
-        # record (kind `toolchain`) is what marks the entry as one; a `.cmd`
+        # record (type `toolchain`) is what marks the entry as one; a `.cmd`
         # beside it takes the `.exe`'s place on PATHEXT.
         trampoline.unlink()
         trampoline = trampoline.with_suffix(".cmd")
@@ -856,10 +856,10 @@ def test_exec_refuses_a_foreign_trampoline_answer(
     foreign_bin = shell_bin(tmp_path / "foreign" / "toolchain")
     foreign_bin.mkdir(parents=True)
     # A foreign launcher is the one shared launcher program plus a `.launch`
-    # record (kind `toolchain`) naming another project's root.
+    # record (type `toolchain`) naming another project's root.
     donor = next(p for p in sorted(project_bin.iterdir()) if p.suffix in ("", ".exe"))
     donor_record = json.loads(trampoline_body(donor).read_text(encoding="utf-8"))
-    assert donor_record["kind"] == "toolchain", (
+    assert donor_record["type"] == "toolchain", (
         "C-131 — the control: a rendered launcher is paired with a toolchain "
         f"record; got {donor_record}"
     )
@@ -870,10 +870,10 @@ def test_exec_refuses_a_foreign_trampoline_answer(
     foreign.with_name("wp8foreign.launch").write_text(
         json.dumps(
             {
-                "kind": "toolchain",
+                "type": "toolchain",
                 "schema_version": 1,
                 "tier": "project",
-                "project_root": str(tmp_path / "foreign"),
+                "project_dir": str(tmp_path / "foreign"),
             }
         )
     )

@@ -122,13 +122,13 @@ mod tests {
         assert_eq!(
             encoded(&project("/work/app"), Some(INSTALLED_OCX), false).expect("legal"),
             format!(
-                "{{\"kind\":\"toolchain\",\"schema_version\":1,\"tier\":\"project\",\"project_root\":\"/work/app\",\"ocx\":\"{INSTALLED_OCX}\"}}\n"
+                "{{\"type\":\"toolchain\",\"schema_version\":1,\"tier\":\"project\",\"project_dir\":\"/work/app\",\"ocx_path\":\"{INSTALLED_OCX}\"}}\n"
             )
         );
         assert_eq!(
             encoded(&TrampolineTarget::Global, Some(INSTALLED_OCX), false).expect("legal"),
             format!(
-                "{{\"kind\":\"toolchain\",\"schema_version\":1,\"tier\":\"global\",\"ocx\":\"{INSTALLED_OCX}\"}}\n"
+                "{{\"type\":\"toolchain\",\"schema_version\":1,\"tier\":\"global\",\"ocx_path\":\"{INSTALLED_OCX}\"}}\n"
             )
         );
     }
@@ -139,7 +139,7 @@ mod tests {
         for ocx in [None, Some("ocx"), Some("bin/ocx")] {
             assert_eq!(
                 encoded(&TrampolineTarget::Global, ocx, false).expect("legal"),
-                "{\"kind\":\"toolchain\",\"schema_version\":1,\"tier\":\"global\"}\n",
+                "{\"type\":\"toolchain\",\"schema_version\":1,\"tier\":\"global\"}\n",
                 "{ocx:?}"
             );
         }
@@ -151,7 +151,7 @@ mod tests {
         let root = "/w/he$(touch pwned)`id`re";
         let text = encoded(&project(root), None, false).expect("`$`, `(` and a backtick are launcher-safe");
         let value: serde_json::Value = serde_json::from_str(&text).expect("JSON");
-        assert_eq!(value["project_root"], root);
+        assert_eq!(value["project_dir"], root);
     }
 
     /// An apostrophe and a double quote in a path survive writer -> record bytes -> the launcher's own decode.

@@ -71,10 +71,10 @@ Short, common names (`ls`, `gcc`, `tar`) create more cross-package collisions th
 
 ## How Launchers Work at Runtime \{#runtime\}
 
-A launcher is a copy of one native program, so it behaves the same on every platform. It reads its record `<name>.launch`, a JSON object whose `kind` key is `package`:
+A launcher is a copy of one native program, so it behaves the same on every platform. It reads its record `<name>.launch`, a JSON object whose `type` key is `package`:
 
 ```json title="pipx.launch"
-{"kind":"package","schema_version":1,"package_root":"/home/alice/.ocx/packages/ocx.sh/sha256/ab/c123…"}
+{"type":"package","schema_version":1,"package_root":"/home/alice/.ocx/packages/ocx.sh/sha256/ab/c123…"}
 ```
 
 The launcher derives its entry-point name from the file it was loaded from, minus a final `.exe` on Windows. It then starts `ocx launcher exec <package_root> -- <name> <args…>`. On Unix the launcher replaces its own process. On Windows it spawns the child through the Win32 [`CreateProcessW`][createprocessw] API. It never routes through `cmd.exe`.

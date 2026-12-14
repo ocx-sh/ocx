@@ -34,14 +34,14 @@ HOST_CASES = [*REFUSAL_CASES, "direct-args-env-exit", *HOME_CASES]
 HOME_STAND_IN = """#!/bin/sh
 rec="$0.launch"
 field() { sed -n "s/.*\\"$1\\":\\"\\([^\\"]*\\)\\".*/\\1/p" "$rec" 2>/dev/null; }
-case "$(field kind)" in
+case "$(field type)" in
 package) set -- launcher exec "$(field package_root)" @SEP@ tool "$@" ;;
-deferred) set -- launcher shim "$(field identifier)" @SEP@ tool "$@" ;;
+deferred) set -- launcher shim "$(field pinned_identifier)" @SEP@ tool "$@" ;;
 toolchain)
     if [ "$(field tier)" = global ]; then
         set -- --global exec @SEP@ tool "$@"
     else
-        set -- --project "$(field project_root)" exec @SEP@ tool "$@"
+        set -- --project "$(field project_dir)" exec @SEP@ tool "$@"
     fi ;;
 *) exit 78 ;;
 esac

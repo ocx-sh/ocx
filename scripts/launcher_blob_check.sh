@@ -76,7 +76,7 @@ expect() {
 # command path under that content, the args and the env rows are per case.
 sidecar() {
     # shellcheck disable=SC2016 # ${installPath} is the record's own template key, not a shell expansion
-    printf '{"kind":"direct","schema_version":1,"platform":{"architecture":"amd64","os":"linux"},"self":"%s","command":"${installPath}/%s","args":%s,"unset":[],"packages":[{"identifier":"%s","content_dir":"%s","entrypoints_dir":"%s","dependencies":[]}],"env":%s,"entrypoints":[]}' \
+    printf '{"type":"direct","schema_version":1,"platform":{"architecture":"amd64","os":"linux"},"self":"%s","command":"${installPath}/%s","args":%s,"unset_keys":[],"packages":[{"pinned_identifier":"%s","content_dir":"%s","entrypoints_dir":"%s","dependencies":[]}],"env":%s,"entrypoints":[]}' \
         "$SELF_PATH" "$1" "$2" "$PACKAGE" "$CONTENT_DIR" "$(dirname "$SELF_PATH")" "$3"
 }
 
@@ -141,7 +141,7 @@ make_stub() {
 }
 
 write_package_record() {
-    printf '{"kind":"package","schema_version":1,"package_root":"%s"}' "$(jstr "$2")" >"$(record_of "$1")"
+    printf '{"type":"package","schema_version":1,"package_root":"%s"}' "$(jstr "$2")" >"$(record_of "$1")"
 }
 
 case_no_record() {
@@ -217,7 +217,7 @@ case_package() {
 case_deferred() {
     local launcher id=ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988
     launcher=$(vendor deferred)
-    printf '{"kind":"deferred","schema_version":1,"identifier":"%s"}' "$id" >"$(record_of "$launcher")"
+    printf '{"type":"deferred","schema_version":1,"pinned_identifier":"%s"}' "$id" >"$(record_of "$launcher")"
     start_home "$STUB:$PATH" "$launcher" "$USER_ARG"
     home_expect deferred launcher shim "$id" -- tool "$USER_ARG"
 }
@@ -228,7 +228,7 @@ case_toolchain_project() {
     launcher=$(vendor toolchain-project)
     root=$WORK/toolchain-project/app
     mkdir -p "$root"
-    printf '{"kind":"toolchain","schema_version":1,"tier":"project","project_root":"%s","ocx":"%s"}' \
+    printf '{"type":"toolchain","schema_version":1,"tier":"project","project_dir":"%s","ocx_path":"%s"}' \
         "$(jstr "$root")" "$(jstr "$STUB/ocx$EXE")" >"$(record_of "$launcher")"
     start_home "$PATH" "$launcher" "$USER_ARG"
     home_expect toolchain-project --project "$(native "$root")" exec -- tool "$USER_ARG"
@@ -238,7 +238,7 @@ case_toolchain_project() {
 case_toolchain_global() {
     local launcher
     launcher=$(vendor toolchain-global)
-    printf '{"kind":"toolchain","schema_version":1,"tier":"global"}' >"$(record_of "$launcher")"
+    printf '{"type":"toolchain","schema_version":1,"tier":"global"}' >"$(record_of "$launcher")"
     start_home "$STUB:$PATH" "$launcher" "$USER_ARG"
     home_expect toolchain-global --global exec -- tool "$USER_ARG"
 }

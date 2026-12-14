@@ -304,7 +304,7 @@ mod tests {
         assert_eq!(sibling_record_kind(&tool), None, "no record beside the file");
 
         let record = PathBuf::from(record_path_for(tool.to_str().unwrap(), cfg!(windows)));
-        std::fs::write(&record, br#"{"kind":"direct","schema_version":1}"#).unwrap();
+        std::fs::write(&record, br#"{"type":"direct","schema_version":1}"#).unwrap();
         assert_eq!(sibling_record_kind(&tool), Some(LaunchKind::Direct));
         assert_eq!(
             sibling_record_kind(&record),
@@ -313,20 +313,20 @@ mod tests {
         );
         assert!(!is_trampoline(&tool), "a direct record is not a toolchain trampoline");
 
-        std::fs::write(&record, br#"{"kind":"toolchain","schema_version":1,"tier":"global"}"#).unwrap();
+        std::fs::write(&record, br#"{"type":"toolchain","schema_version":1,"tier":"global"}"#).unwrap();
         assert_eq!(sibling_record_kind(&tool), Some(LaunchKind::Toolchain));
         assert!(is_trampoline(&tool));
 
-        std::fs::write(&record, br#"{"kind":"unknown","schema_version":1}"#).unwrap();
+        std::fs::write(&record, br#"{"type":"unknown","schema_version":1}"#).unwrap();
         assert_eq!(sibling_record_kind(&tool), None, "a record with no valid kind");
 
         // A direct record of a large closure is far above 64 KiB and still names its kind.
         let padding = "x".repeat(200 * 1024);
-        let large = format!(r#"{{"kind":"direct","schema_version":1,"pad":"{padding}"}}"#);
+        let large = format!(r#"{{"type":"direct","schema_version":1,"pad":"{padding}"}}"#);
         std::fs::write(&record, large.as_bytes()).unwrap();
         assert_eq!(sibling_record_kind(&tool), Some(LaunchKind::Direct));
 
-        let oversized = format!(r#"{{"kind":"direct","pad":"{}"}}"#, "x".repeat(1024 * 1024));
+        let oversized = format!(r#"{{"type":"direct","pad":"{}"}}"#, "x".repeat(1024 * 1024));
         std::fs::write(&record, oversized.as_bytes()).unwrap();
         assert_eq!(sibling_record_kind(&tool), None, "above the 1 MiB record ceiling");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -352,7 +352,7 @@ mod tests {
         std::fs::write(&tool, b"").unwrap();
         std::fs::write(
             dir.join("tool.launch"),
-            br#"{"kind":"toolchain","schema_version":1,"tier":"global"}"#,
+            br#"{"type":"toolchain","schema_version":1,"tier":"global"}"#,
         )
         .unwrap();
         assert!(is_trampoline(&tool));

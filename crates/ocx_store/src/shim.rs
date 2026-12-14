@@ -10,8 +10,8 @@
 //! --print` to `shim_inputs.sha256`. A change to any other build input (toolchain, `shim` profile, the
 //! launcher's dependencies, the Zig or cargo-zigbuild pin) needs the same refresh; that digest is how CI sees one.
 
-// Blobs built with rustc 1.95.0, cargo-zigbuild 0.22.3, Zig 0.16.0 (PyPI `ziglang==0.16.0`, sha256
-// 2317bbb91798556d9d0f38aabdac23db83f0979b25f767259ae474546724087c): nothing else pins Zig.
+// Blobs built with rustc 1.95.0, cargo-zigbuild 0.22.3, Zig 0.16.0 (the ziglang.org tarball
+// `launcher-build.yml` pins by sha256).
 
 use ocx_oci::{Architecture, OperatingSystem, Platform};
 
@@ -100,27 +100,27 @@ mod tests {
     const RECORDED_SHA256: [(&str, &str); 6] = [
         (
             "x86_64-unknown-linux-musl",
-            "71e02ee0141892f8d67fa238a400080d5a22ce26af85e6e1f8345b7becb5a082",
+            "6e3e09423395b1b5009f63d97b90333b42681b50e7f78191bceccccb7f4368f9",
         ),
         (
             "aarch64-unknown-linux-musl",
-            "ed109b7d32c16c8b25410beefadc1f50a203ca18e8bbf7c65688102ac629a98b",
+            "3a8f105ff8f19ba537b701fd4aa53185dc9b46b85c4ea54445189f86ee32ee0e",
         ),
         (
             "x86_64-apple-darwin",
-            "0c916d6ca3318e867d449daeb0df5e634a3d4a863aa98c5e4a97dff2948bad9f",
+            "330dbf0643b7214c4c69e273da2f798f25d73cc128cfa39ccaf152605131c5c1",
         ),
         (
             "aarch64-apple-darwin",
-            "d7d7f501dc660e6c6e0ca7d28fc1c306db85847e99a4d613716d5b5f4507a2c9",
+            "2aaeed6d0240a986424c28cc3df6a88d3bb38ee94c9a82922f9dc401ed0a33d4",
         ),
         (
             "x86_64-pc-windows-gnullvm",
-            "82b43e157e48ed56a9bf2779b83809964fa99ccb68c6a3f1ada9d1baa76d26cb",
+            "f8cbc79268c12fbfaa89b3ade64e4d48300c083765b21d485bc40268f832ef93",
         ),
         (
             "aarch64-pc-windows-gnullvm",
-            "79f8d95b256796882a0cba48ce0a2a9dcb563ff5d5a2966e843a2fdd3814fec1",
+            "54c565a781f12ebe5f964657f1f5977a02f5c38bc306f1600a63eedaea0721f5",
         ),
     ];
 

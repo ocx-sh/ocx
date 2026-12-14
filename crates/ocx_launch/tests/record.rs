@@ -15,11 +15,11 @@ const ICU: &str = "ocx.sh/unicode/icu:76.1@sha256:9b8a7c6d5e4f30219b8a7c6d5e4f30
 fn cmake_example() -> String {
     format!(
         concat!(
-            r#"{{"kind":"direct","schema_version":1,"#,
+            r#"{{"type":"direct","schema_version":1,"#,
             r#""platform":{{"architecture":"amd64","os":"linux","os.features":["libc.glibc"]}},"#,
             r#""self":"l/cmake","command":"cmake","args":[],"#,
-            r#""unset":["OCX_ANNOUNCE_GIT_TOKEN","OCX_BINARY_PIN","OCX_IDENTITY_TOKEN","OCX_KEY_PASSWORD","OCX_SIGNING_KEY","OCX_TELEMETRY_HEADERS","__OCX_ENV_STATE"],"#,
-            r#""packages":[{{"identifier":"{id}","content_dir":"p/1f2e3d4c5b6a7988/c","dependencies":[]}}],"#,
+            r#""unset_keys":["OCX_ANNOUNCE_GIT_TOKEN","OCX_BINARY_PIN","OCX_IDENTITY_TOKEN","OCX_KEY_PASSWORD","OCX_SIGNING_KEY","OCX_TELEMETRY_HEADERS","__OCX_ENV_STATE"],"#,
+            r#""packages":[{{"pinned_identifier":"{id}","content_dir":"p/1f2e3d4c5b6a7988/c","dependencies":[]}}],"#,
             r#""env":[{{"key":"PATH","kind":"path","package":"{id}","value":"${{installPath}}/bin"}},"#,
             r#"{{"key":"CMAKE_ROOT","kind":"constant","package":"{id}","value":"${{installPath}}/share/cmake-3.31"}}],"#,
             r#""entrypoints":[]}}"#,
@@ -33,10 +33,10 @@ fn cmake_example() -> String {
 fn npm_example() -> String {
     format!(
         concat!(
-            r#"{{"kind":"direct","schema_version":1,"#,
+            r#"{{"type":"direct","schema_version":1,"#,
             r#""platform":{{"architecture":"amd64","os":"linux","os.features":["libc.glibc"]}},"#,
-            r#""self":"l/npm","command":"npm","args":[],"unset":["OCX_BINARY_PIN"],"#,
-            r#""packages":[{{"identifier":"{id}","content_dir":"p/5a0c1e9d2b7f3a4c/c","entrypoints_dir":"p/5a0c1e9d2b7f3a4c/e","dependencies":[]}}],"#,
+            r#""self":"l/npm","command":"npm","args":[],"unset_keys":["OCX_BINARY_PIN"],"#,
+            r#""packages":[{{"pinned_identifier":"{id}","content_dir":"p/5a0c1e9d2b7f3a4c/c","entrypoints_dir":"p/5a0c1e9d2b7f3a4c/e","dependencies":[]}}],"#,
             r#""env":[{{"key":"PATH","kind":"path","package":"{id}","value":"${{installPath}}/bin"}}],"#,
             r#""entrypoints":[{{"name":"npm","package":"{id}"}}]}}"#,
             "\n"
@@ -90,21 +90,21 @@ fn examples_also_decode_for_a_windows_platform() {
 /// A valid two-package record: `node` depends on `icu` as `icu`; rows grouped in `packages` order.
 fn baseline() -> Value {
     json!({
-        "kind": "direct",
+        "type": "direct",
         "schema_version": 1,
         "platform": { "architecture": "amd64", "os": "linux" },
         "self": "l/npm",
         "command": "npm",
         "args": ["--version"],
-        "unset": ["OCX_BINARY_PIN"],
+        "unset_keys": ["OCX_BINARY_PIN"],
         "packages": [
             {
-                "identifier": NODE,
+                "pinned_identifier": NODE,
                 "content_dir": "p/5a0c1e9d2b7f3a4c/c",
                 "entrypoints_dir": "p/5a0c1e9d2b7f3a4c/e",
-                "dependencies": [{ "identifier": ICU, "visibility": "public", "name": "icu" }]
+                "dependencies": [{ "pinned_identifier": ICU, "visibility": "public", "name": "icu" }]
             },
-            { "identifier": ICU, "content_dir": "p/9b8a7c6d5e4f3021/c", "dependencies": [] }
+            { "pinned_identifier": ICU, "content_dir": "p/9b8a7c6d5e4f3021/c", "dependencies": [] }
         ],
         "env": [
             { "key": "PATH", "kind": "path", "package": NODE, "value": "${installPath}/bin" },
@@ -223,12 +223,12 @@ fn nul_in_an_argument_is_refused() {
 
 #[test]
 fn nul_in_unset_is_refused() {
-    assert_refused(|value| value["unset"] = json!(["OCX_BINARY\u{0}_PIN"]));
+    assert_refused(|value| value["unset_keys"] = json!(["OCX_BINARY\u{0}_PIN"]));
 }
 
 #[test]
 fn nul_in_a_package_identifier_is_refused() {
-    assert_refused(|value| value["packages"][1]["identifier"] = json!(format!("{ICU}\u{0}")));
+    assert_refused(|value| value["packages"][1]["pinned_identifier"] = json!(format!("{ICU}\u{0}")));
 }
 
 #[test]
@@ -329,7 +329,7 @@ fn dependency_key_of_a_package_without_that_dependency_is_refused() {
 #[test]
 fn dependency_key_whose_identifier_is_not_in_packages_is_refused() {
     assert_refused(|value| {
-        value["packages"][0]["dependencies"][0]["identifier"] = json!(CMAKE);
+        value["packages"][0]["dependencies"][0]["pinned_identifier"] = json!(CMAKE);
     });
 }
 

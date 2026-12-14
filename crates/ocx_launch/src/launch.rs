@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! The `NAME.launch` record: the private file a launcher reads to learn what to start, tagged by its `kind` key.
+//! The `NAME.launch` record: the private file a launcher reads to learn what to start, tagged by its `type` key.
 
 use std::fmt;
 
@@ -20,7 +20,7 @@ pub const RECORD_EXTENSION: &str = "launch";
 /// The largest record `decode` and `peek_kind` read.
 pub const MAX_RECORD_BYTES: u64 = 1024 * 1024;
 
-/// What a launcher starts: the record's `kind` key.
+/// What a launcher starts: the record's `type` key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LaunchKind {
@@ -44,6 +44,7 @@ pub enum LaunchRecord {
 #[serde(deny_unknown_fields)]
 pub struct DirectRecord {
     /// Always [`LaunchKind::Direct`]; checked against the peek.
+    #[serde(rename = "type")]
     pub kind: LaunchKind,
     /// Always [`SCHEMA_VERSION`].
     pub schema_version: u32,
@@ -57,6 +58,7 @@ pub struct DirectRecord {
     /// Baked entry-point arguments.
     pub args: Vec<String>,
     /// Keys removed from the child's environment.
+    #[serde(rename = "unset_keys")]
     pub unset: Vec<String>,
     /// Packages in composition order.
     pub packages: Vec<PackageRow>,
@@ -71,6 +73,7 @@ pub struct DirectRecord {
 #[serde(deny_unknown_fields)]
 pub struct PackageRow {
     /// The pinned identifier.
+    #[serde(rename = "pinned_identifier")]
     pub identifier: String,
     /// The package content directory, relative to the vendor directory.
     pub content_dir: String,
@@ -86,6 +89,7 @@ pub struct PackageRow {
 #[serde(deny_unknown_fields)]
 pub struct DependencyRow {
     /// The dependency's pinned identifier.
+    #[serde(rename = "pinned_identifier")]
     pub identifier: String,
     /// The edge visibility.
     pub visibility: String,
@@ -158,6 +162,7 @@ fn open_object(schema: &mut schemars::Schema) {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackageRecord {
+    #[serde(rename = "type")]
     pub kind: LaunchKind,
     pub schema_version: u32,
     pub package_root: String,
@@ -167,8 +172,10 @@ pub struct PackageRecord {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeferredRecord {
+    #[serde(rename = "type")]
     pub kind: LaunchKind,
     pub schema_version: u32,
+    #[serde(rename = "pinned_identifier")]
     pub identifier: String,
 }
 
@@ -176,12 +183,15 @@ pub struct DeferredRecord {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ToolchainRecord {
+    #[serde(rename = "type")]
     pub kind: LaunchKind,
     pub schema_version: u32,
     pub tier: ToolchainTier,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "project_dir")]
     pub project_root: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "ocx_path")]
     pub ocx: Option<String>,
 }
 
@@ -196,17 +206,17 @@ pub enum ToolchainTier {
 /// A broken record rule; the writer maps it to exit 65, the decoder to 78.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecordError {
-    /// The bytes are not a record: serde's message (unknown field, missing or unknown `kind`, duplicate key, type mismatch).
+    /// The bytes are not a record: serde's message (unknown field, missing or unknown `type`, duplicate key, type mismatch).
     Malformed(String),
     /// More than [`MAX_RECORD_BYTES`].
     TooLarge,
-    /// The struct's `kind` differs from the peeked one.
+    /// The struct's `type` differs from the peeked one.
     KindMismatch,
     /// `schema_version` is not [`SCHEMA_VERSION`].
     SchemaVersion(u32),
     /// A key is empty or holds `=` or NUL.
     InvalidKey(String),
-    /// An `env` key is in `unset`, is `OCX_BINARY_PIN` or starts with `__OCX_`.
+    /// An `env` key is in `unset_keys`, is `OCX_BINARY_PIN` or starts with `__OCX_`.
     ReservedKey(String),
     /// A path of the record is not a representable path inside the vendor directory.
     PathNotInRoot(String),
@@ -216,7 +226,7 @@ pub enum RecordError {
     NotAbsolute(String),
     /// An identifier that is not pinned to a digest.
     NotPinned(String),
-    /// `tier = project` without `project_root`, or `global` with one.
+    /// `tier = project` without `project_dir`, or `global` with one.
     TierMismatch,
     /// `platform` lacks a string `architecture` or `os`.
     InvalidPlatform,
@@ -263,7 +273,7 @@ impl fmt::Display for RecordError {
             Self::NulByte(field) => write!(f, "NUL byte in {field}"),
             Self::NotAbsolute(path) => write!(f, "path {path:?} is not absolute"),
             Self::NotPinned(identifier) => write!(f, "identifier {identifier:?} is not pinned to a digest"),
-            Self::TierMismatch => write!(f, "toolchain tier and project_root disagree"),
+            Self::TierMismatch => write!(f, "toolchain tier and project_dir disagree"),
             Self::InvalidPlatform => write!(f, "platform lacks a string architecture or os"),
             Self::EmptyCommand => write!(f, "command is empty"),
             Self::MissingField(field) => write!(f, "{field} is missing"),
@@ -288,7 +298,7 @@ impl std::error::Error for RecordError {
 }
 
 impl LaunchRecord {
-    /// Reads at most [`MAX_RECORD_BYTES`]: peeks the kind, decodes that kind's struct, checks its `kind`
+    /// Reads at most [`MAX_RECORD_BYTES`]: peeks the kind, decodes that kind's struct, checks its `type`
     /// against the peek, validates it and scans every string for NUL.
     ///
     /// # Errors
@@ -310,7 +320,7 @@ impl LaunchRecord {
             return Err(RecordError::SchemaVersion(found));
         }
         let malformed = |error: serde_json::Error| RecordError::Malformed(error.to_string());
-        // The struct's own `kind` equals the peek or `validate` returns `KindMismatch`.
+        // The struct's own `type` equals the peek or `validate` returns `KindMismatch`.
         let record = match head.kind {
             LaunchKind::Direct => Self::Direct(serde_json::from_slice(bytes).map_err(malformed)?),
             LaunchKind::Package => Self::Package(serde_json::from_slice(bytes).map_err(malformed)?),
@@ -321,7 +331,7 @@ impl LaunchRecord {
         Ok(record)
     }
 
-    /// Compact JSON of the kind's struct (`kind` first, fields in declaration order), then `\n`.
+    /// Compact JSON of the kind's struct (`type` first, fields in declaration order), then `\n`.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let json = match self {
@@ -360,14 +370,14 @@ impl LaunchRecord {
         match self {
             Self::Direct(record) => Box::new(record.strings()),
             Self::Package(record) => Box::new(std::iter::once(("package_root", record.package_root.as_str()))),
-            Self::Deferred(record) => Box::new(std::iter::once(("identifier", record.identifier.as_str()))),
+            Self::Deferred(record) => Box::new(std::iter::once(("pinned_identifier", record.identifier.as_str()))),
             Self::Toolchain(record) => Box::new(
                 record
                     .project_root
                     .as_deref()
-                    .map(|root| ("project_root", root))
+                    .map(|root| ("project_dir", root))
                     .into_iter()
-                    .chain(record.ocx.as_deref().map(|ocx| ("ocx", ocx))),
+                    .chain(record.ocx.as_deref().map(|ocx| ("ocx_path", ocx))),
             ),
         }
     }
@@ -384,7 +394,7 @@ impl LaunchRecord {
     }
 }
 
-/// The `kind` of any JSON object holding a valid one, every other key ignored (a later schema included);
+/// The `type` of any JSON object holding a valid one, every other key ignored (a later schema included);
 /// `None` otherwise. The one non-validating reader.
 #[must_use]
 pub fn peek_kind(bytes: &[u8]) -> Option<LaunchKind> {
@@ -395,9 +405,10 @@ pub fn peek_kind(bytes: &[u8]) -> Option<LaunchKind> {
     peek::<Peek>(bytes).ok().map(|peeked| peeked.kind)
 }
 
-/// The one key `peek_kind` reads; serde ignores every other key and refuses a duplicate `kind`.
+/// The one key `peek_kind` reads; serde ignores every other key and refuses a duplicate `type`.
 #[derive(Deserialize)]
 struct Peek {
+    #[serde(rename = "type")]
     kind: LaunchKind,
 }
 
@@ -405,6 +416,7 @@ struct Peek {
 /// reports one that is not an integer); every other key ignored.
 #[derive(Deserialize)]
 struct Head {
+    #[serde(rename = "type")]
     kind: LaunchKind,
     #[serde(default)]
     schema_version: Option<serde_json::Value>,
@@ -419,7 +431,7 @@ fn peek<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
     serde_json::from_slice(bytes).map_err(|error| error.to_string())
 }
 
-/// The checks every kind shares: its own `kind` and `schema_version`.
+/// The checks every kind shares: its own `type` and `schema_version`.
 fn check_header(kind: LaunchKind, expected: LaunchKind, schema_version: u32) -> Result<(), RecordError> {
     if kind != expected {
         return Err(RecordError::KindMismatch);
@@ -522,7 +534,7 @@ pub fn record_path_for(launcher: &str, windows: bool) -> String {
 }
 
 impl PackageRecord {
-    /// Checks `schema_version`, `kind`, an absolute `package_root` and the absence of CR and LF.
+    /// Checks `schema_version`, `type`, an absolute `package_root` and the absence of CR and LF.
     ///
     /// # Errors
     ///
@@ -534,7 +546,7 @@ impl PackageRecord {
 }
 
 impl DeferredRecord {
-    /// Checks `schema_version`, `kind` and a pinned `identifier`.
+    /// Checks `schema_version`, `type` and a pinned `pinned_identifier`.
     ///
     /// # Errors
     ///
@@ -549,7 +561,7 @@ impl DeferredRecord {
 }
 
 impl ToolchainRecord {
-    /// Checks `schema_version`, `kind`, the tier/`project_root` pairing, an absolute non-batch `ocx` and the
+    /// Checks `schema_version`, `type`, the tier/`project_dir` pairing, an absolute non-batch `ocx_path` and the
     /// absence of CR and LF.
     ///
     /// # Errors
@@ -558,7 +570,7 @@ impl ToolchainRecord {
     pub fn validate(&self, windows: bool) -> Result<(), RecordError> {
         check_header(self.kind, LaunchKind::Toolchain, self.schema_version)?;
         match (self.tier, self.project_root.as_deref()) {
-            (ToolchainTier::Project, Some(root)) => check_absolute_path("project_root", root, windows)?,
+            (ToolchainTier::Project, Some(root)) => check_absolute_path("project_dir", root, windows)?,
             (ToolchainTier::Project, None) | (ToolchainTier::Global, Some(_)) => return Err(RecordError::TierMismatch),
             (ToolchainTier::Global, None) => {}
         }
@@ -700,7 +712,7 @@ impl DirectRecord {
         Ok(())
     }
 
-    /// The index of `identifier` in `packages`.
+    /// The index of `pinned_identifier` in `packages`.
     fn position(&self, identifier: &str) -> Result<usize, RecordError> {
         self.packages
             .iter()
@@ -776,7 +788,7 @@ impl DirectRecord {
         [("self", self.self_path.as_str()), ("command", self.command.as_str())]
             .into_iter()
             .chain(self.args.iter().map(|arg| ("args", arg.as_str())))
-            .chain(self.unset.iter().map(|key| ("unset", key.as_str())))
+            .chain(self.unset.iter().map(|key| ("unset_keys", key.as_str())))
             .chain(platform)
             .chain(packages)
             .chain(env)
@@ -819,14 +831,14 @@ mod tests {
 
     fn sidecar(content_dir: &str, env_key: &str, unset: &[&str]) -> DirectRecord {
         let record = serde_json::json!({
-            "kind": "direct",
+            "type": "direct",
             "schema_version": 1,
             "platform": {"architecture": "amd64", "os": "linux"},
             "self": "l/cmake",
             "command": "cmake",
             "args": [],
-            "unset": unset,
-            "packages": [{"identifier": PACKAGE, "content_dir": content_dir, "dependencies": []}],
+            "unset_keys": unset,
+            "packages": [{"pinned_identifier": PACKAGE, "content_dir": content_dir, "dependencies": []}],
             "env": [{"key": env_key, "kind": "path", "package": PACKAGE, "value": "${installPath}/bin"}],
             "entrypoints": [],
         });
@@ -837,7 +849,7 @@ mod tests {
 
     #[test]
     fn unknown_field_is_a_decode_error() {
-        let text = r#"{"kind":"direct","schema_version":1,"platform":{"architecture":"amd64","os":"linux"},"self":"a","command":"a","args":[],"unset":[],"packages":[],"env":[],"entrypoints":[],"extra":1}"#;
+        let text = r#"{"type":"direct","schema_version":1,"platform":{"architecture":"amd64","os":"linux"},"self":"a","command":"a","args":[],"unset_keys":[],"packages":[],"env":[],"entrypoints":[],"extra":1}"#;
         assert!(serde_json::from_str::<DirectRecord>(text).is_err());
     }
 
@@ -878,7 +890,7 @@ mod tests {
         );
     }
 
-    /// Reserved keys and keys named in `unset` are refused.
+    /// Reserved keys and keys named in `unset_keys` are refused.
     #[test]
     fn v72_reserved_keys_are_refused() {
         for key in ["OCX_BINARY_PIN", "__OCX_ENV_STATE", "__OCX_ANYTHING"] {
@@ -896,7 +908,7 @@ mod tests {
         ));
     }
 
-    /// On Windows the `unset` collision folds ASCII case.
+    /// On Windows the `unset_keys` collision folds ASCII case.
     #[test]
     fn v72_unset_collision_folds_case_on_windows() {
         assert!(matches!(
@@ -1079,20 +1091,20 @@ mod tests {
     /// A record of `root`, which depends on `dep`; the composer lists the dependency first.
     fn dependency_first(self_path: &str, args: &[&str]) -> DirectRecord {
         let record = serde_json::json!({
-            "kind": "direct",
+            "type": "direct",
             "schema_version": 1,
             "platform": {"architecture": "amd64", "os": "linux"},
             "self": self_path,
             "command": "tool",
             "args": args,
-            "unset": [],
+            "unset_keys": [],
             "packages": [
-                {"identifier": "dep", "content_dir": "p/d/c", "dependencies": []},
+                {"pinned_identifier": "dep", "content_dir": "p/d/c", "dependencies": []},
                 {
-                    "identifier": "root",
+                    "pinned_identifier": "root",
                     "content_dir": "p/r/c",
                     "entrypoints_dir": "p/r/e",
-                    "dependencies": [{"identifier": "dep", "visibility": "public", "name": "dep"}]
+                    "dependencies": [{"pinned_identifier": "dep", "visibility": "public", "name": "dep"}]
                 }
             ],
             "env": [],
@@ -1141,11 +1153,11 @@ mod tests {
 
     // ── Contract tests (adr_unified_launcher § 3): written from the contract, not from the code ──
 
-    const GOLDEN_DIRECT: &str = r#"{"kind":"direct","schema_version":1,"platform":{"architecture":"amd64","os":"linux"},"self":"l/cmake","command":"cmake","args":[],"unset":["OCX_ANNOUNCE_GIT_TOKEN","OCX_BINARY_PIN","OCX_IDENTITY_TOKEN","OCX_KEY_PASSWORD","OCX_SIGNING_KEY","OCX_TELEMETRY_HEADERS","__OCX_ENV_STATE"],"packages":[{"identifier":"ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988","content_dir":"p/1f2e3d4c5b6a7988/c","dependencies":[]}],"env":[{"key":"PATH","kind":"path","package":"ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988","value":"${installPath}/bin"},{"key":"CMAKE_ROOT","kind":"constant","package":"ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988","value":"${installPath}/share/cmake-3.31"}],"entrypoints":[]}"#;
-    const GOLDEN_PACKAGE: &str = r#"{"kind":"package","schema_version":1,"package_root":"/home/u/.ocx/packages/ocx.sh/sha256/5a/0c1e9d2b7f3a4c5a0c1e9d2b7f3a4c"}"#;
-    const GOLDEN_DEFERRED: &str = r#"{"kind":"deferred","schema_version":1,"identifier":"ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988"}"#;
-    const GOLDEN_PROJECT: &str = r#"{"kind":"toolchain","schema_version":1,"tier":"project","project_root":"/work/app","ocx":"/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx"}"#;
-    const GOLDEN_GLOBAL: &str = r#"{"kind":"toolchain","schema_version":1,"tier":"global","ocx":"/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx"}"#;
+    const GOLDEN_DIRECT: &str = r#"{"type":"direct","schema_version":1,"platform":{"architecture":"amd64","os":"linux"},"self":"l/cmake","command":"cmake","args":[],"unset_keys":["OCX_ANNOUNCE_GIT_TOKEN","OCX_BINARY_PIN","OCX_IDENTITY_TOKEN","OCX_KEY_PASSWORD","OCX_SIGNING_KEY","OCX_TELEMETRY_HEADERS","__OCX_ENV_STATE"],"packages":[{"pinned_identifier":"ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988","content_dir":"p/1f2e3d4c5b6a7988/c","dependencies":[]}],"env":[{"key":"PATH","kind":"path","package":"ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988","value":"${installPath}/bin"},{"key":"CMAKE_ROOT","kind":"constant","package":"ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988","value":"${installPath}/share/cmake-3.31"}],"entrypoints":[]}"#;
+    const GOLDEN_PACKAGE: &str = r#"{"type":"package","schema_version":1,"package_root":"/home/u/.ocx/packages/ocx.sh/sha256/5a/0c1e9d2b7f3a4c5a0c1e9d2b7f3a4c"}"#;
+    const GOLDEN_DEFERRED: &str = r#"{"type":"deferred","schema_version":1,"pinned_identifier":"ocx.sh/kitware/cmake:3.31.6@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988"}"#;
+    const GOLDEN_PROJECT: &str = r#"{"type":"toolchain","schema_version":1,"tier":"project","project_dir":"/work/app","ocx_path":"/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx"}"#;
+    const GOLDEN_GLOBAL: &str = r#"{"type":"toolchain","schema_version":1,"tier":"global","ocx_path":"/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx"}"#;
 
     fn strings(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| (*item).to_owned()).collect()
@@ -1274,7 +1286,7 @@ mod tests {
 
     #[test]
     fn contract_decode_refuses_a_key_of_a_sibling_kind() {
-        let sibling = GOLDEN_PACKAGE.replace('}', r#","identifier":"x"}"#);
+        let sibling = GOLDEN_PACKAGE.replace('}', r#","pinned_identifier":"x"}"#);
         assert!(matches!(
             LaunchRecord::decode(sibling.as_bytes(), false),
             Err(RecordError::Malformed(_))
@@ -1295,10 +1307,21 @@ mod tests {
     }
 
     #[test]
+    fn contract_decode_and_peek_refuse_a_record_tagged_with_the_old_key() {
+        let old = GOLDEN_PACKAGE.replace(r#""type""#, r#""kind""#);
+        assert_ne!(old, GOLDEN_PACKAGE, "the mutation landed");
+        assert_eq!(peek_kind(old.as_bytes()), None);
+        assert!(matches!(
+            LaunchRecord::decode(old.as_bytes(), false),
+            Err(RecordError::Malformed(_))
+        ));
+    }
+
+    #[test]
     fn contract_decode_refuses_a_missing_unknown_or_duplicate_kind() {
-        let missing = GOLDEN_PACKAGE.replace(r#""kind":"package","#, "");
-        let unknown = GOLDEN_PACKAGE.replace(r#""kind":"package""#, r#""kind":"launcher""#);
-        let duplicate = GOLDEN_PACKAGE.replace('}', r#","kind":"package"}"#);
+        let missing = GOLDEN_PACKAGE.replace(r#""type":"package","#, "");
+        let unknown = GOLDEN_PACKAGE.replace(r#""type":"package""#, r#""type":"launcher""#);
+        let duplicate = GOLDEN_PACKAGE.replace('}', r#","type":"package"}"#);
         for (name, text) in [("missing", missing), ("unknown", unknown), ("duplicate", duplicate)] {
             assert_ne!(text, GOLDEN_PACKAGE, "{name}: the mutation landed");
             assert!(
@@ -1377,7 +1400,7 @@ mod tests {
         }
     }
 
-    /// `tier = project` holds exactly when `project_root` is present and absolute.
+    /// `tier = project` holds exactly when `project_dir` is present and absolute.
     #[test]
     fn contract_toolchain_tier_mismatch_is_refused() {
         let project_without_root = toolchain(ToolchainTier::Project, None, None);
@@ -1395,7 +1418,7 @@ mod tests {
         assert_eq!(toolchain(ToolchainTier::Global, None, None).validate(false), Ok(()));
     }
 
-    /// `ocx`, when present, is absolute and not a batch file.
+    /// `ocx_path`, when present, is absolute and not a batch file.
     #[test]
     fn contract_toolchain_ocx_is_absolute_and_not_a_batch_file() {
         let relative = toolchain(ToolchainTier::Global, None, Some("bin/ocx"));
@@ -1457,8 +1480,8 @@ mod tests {
             "not json",
             "[]",
             r#"{"schema_version":1}"#,
-            r#"{"kind":"launcher"}"#,
-            r#"{"kind":7}"#,
+            r#"{"type":"launcher"}"#,
+            r#"{"type":7}"#,
         ] {
             assert_eq!(peek_kind(text.as_bytes()), None, "{text:?}");
         }
@@ -1510,17 +1533,17 @@ mod tests {
             ("C:p", false),
             ("p", false),
         ] {
-            let package = format!(r#"{{"kind":"package","schema_version":1,"package_root":{path:?}}}"#);
+            let package = format!(r#"{{"type":"package","schema_version":1,"package_root":{path:?}}}"#);
             let project =
-                format!(r#"{{"kind":"toolchain","schema_version":1,"tier":"project","project_root":{path:?}}}"#);
-            let ocx = format!(r#"{{"kind":"toolchain","schema_version":1,"tier":"global","ocx":{path:?}}}"#);
-            for (field, text) in [("package_root", package), ("project_root", project), ("ocx", ocx)] {
+                format!(r#"{{"type":"toolchain","schema_version":1,"tier":"project","project_dir":{path:?}}}"#);
+            let ocx = format!(r#"{{"type":"toolchain","schema_version":1,"tier":"global","ocx_path":{path:?}}}"#);
+            for (field, text) in [("package_root", package), ("project_dir", project), ("ocx_path", ocx)] {
                 let decoded = LaunchRecord::decode(text.as_bytes(), true);
                 assert_eq!(decoded.is_ok(), qualified, "{field} {path}: {decoded:?}");
             }
         }
         // The same text on a Unix host is judged by the shared rule: a leading `/` is absolute.
-        let rooted = r#"{"kind":"package","schema_version":1,"package_root":"/p"}"#;
+        let rooted = r#"{"type":"package","schema_version":1,"package_root":"/p"}"#;
         assert!(LaunchRecord::decode(rooted.as_bytes(), false).is_ok());
     }
 }

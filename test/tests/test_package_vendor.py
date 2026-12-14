@@ -370,7 +370,7 @@ def test_package_vendor_brings_dependency_closure_and_the_dependency_path(
     ]
     assert path_rows, record["env"]
     (row,) = [
-        p for p in record["packages"] if p["identifier"] == ccache_package["identifier"]
+        p for p in record["packages"] if p["pinned_identifier"] == ccache_package["identifier"]
     ]
     assert row["content_dir"] == ccache_package["content_dir"]
 

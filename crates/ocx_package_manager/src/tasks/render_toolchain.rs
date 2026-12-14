@@ -2039,14 +2039,14 @@ mod tests {
 
     fn direct_sidecar(name: &str) -> Result<DirectRecord, VendorError> {
         Ok(serde_json::from_value(serde_json::json!({
-            "kind": "direct",
+            "type": "direct",
             "schema_version": 1,
             "platform": {"architecture": "amd64", "os": "linux"},
             "self": format!("l/{name}"),
             "command": name,
             "args": [],
-            "unset": [],
-            "packages": [{"identifier": "ocx.sh/t/tool:1", "content_dir": "p/1f2e3d4c5b6a7988/c", "dependencies": []}],
+            "unset_keys": [],
+            "packages": [{"pinned_identifier": "ocx.sh/t/tool:1", "content_dir": "p/1f2e3d4c5b6a7988/c", "dependencies": []}],
             "env": [],
             "entrypoints": [],
         }))
@@ -2376,7 +2376,7 @@ mod tests {
     /// record from a changed one.
     fn expected_record(project_root: &Path, ocx_binary: &Path) -> String {
         format!(
-            "{{\"kind\":\"toolchain\",\"schema_version\":1,\"tier\":\"project\",\"project_root\":{},\"ocx\":{}}}\n",
+            "{{\"type\":\"toolchain\",\"schema_version\":1,\"tier\":\"project\",\"project_dir\":{},\"ocx_path\":{}}}\n",
             serde_json::to_string(&project_root.to_string_lossy()).expect("a string serialises"),
             serde_json::to_string(&ocx_binary.to_string_lossy()).expect("a string serialises"),
         )

@@ -230,8 +230,8 @@ def test_a_hostile_project_path_is_data_in_the_launch_record_and_never_runs(
 
     body = trampoline_body(project.default_trampoline).read_text(encoding="utf-8")
     record = json.loads(body)
-    assert record["kind"] == "toolchain", f"C-131 — a toolchain record; body:\n{body}"
-    assert record["project_root"] == str(hostile), (
+    assert record["type"] == "toolchain", f"C-131 — a toolchain record; body:\n{body}"
+    assert record["project_dir"] == str(hostile), (
         f"C-030 — the record carries the root unchanged; body:\n{body}"
     )
 

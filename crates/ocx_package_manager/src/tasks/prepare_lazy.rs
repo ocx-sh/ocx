@@ -411,7 +411,7 @@ mod tests {
 
         let raw = std::fs::read(staged.bin().join("cmake.launch")).expect("record exists");
         let expected = format!(
-            "{{\"kind\":\"deferred\",\"schema_version\":1,\"identifier\":{}}}\n",
+            "{{\"type\":\"deferred\",\"schema_version\":1,\"pinned_identifier\":{}}}\n",
             serde_json::to_string(&package.to_string()).unwrap()
         );
         assert_eq!(String::from_utf8(raw).unwrap(), expected);
@@ -796,7 +796,7 @@ mod tests {
         let bytes = crate::launcher::deferred_record(&package).unwrap().encode();
 
         let expected = format!(
-            "{{\"kind\":\"deferred\",\"schema_version\":1,\"identifier\":\"example.com/ns/cmake@sha256:{}\"}}\n",
+            "{{\"type\":\"deferred\",\"schema_version\":1,\"pinned_identifier\":\"example.com/ns/cmake@sha256:{}\"}}\n",
             "ab".repeat(32)
         );
         assert_eq!(String::from_utf8(bytes.clone()).unwrap(), expected);

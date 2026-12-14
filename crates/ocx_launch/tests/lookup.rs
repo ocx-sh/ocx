@@ -259,7 +259,7 @@ mod unix {
         let tool = write_file(&scratch.0, "tool", 0o755);
         fs::write(
             scratch.0.join("tool.launch"),
-            br#"{"kind":"toolchain","schema_version":1,"tier":"global","ocx":"/o/ocx"}"#,
+            br#"{"type":"toolchain","schema_version":1,"tier":"global","ocx_path":"/o/ocx"}"#,
         )
         .expect("write record");
         assert!(is_trampoline(&tool));
@@ -407,7 +407,7 @@ mod windows {
         let tool = write_file(&scratch.0, "tool.exe", 0);
         fs::write(
             scratch.0.join("tool.launch"),
-            br#"{"kind":"toolchain","schema_version":1,"tier":"global","ocx":"C:\\o\\ocx.exe"}"#,
+            br#"{"type":"toolchain","schema_version":1,"tier":"global","ocx_path":"C:\\o\\ocx.exe"}"#,
         )
         .expect("write record");
         assert!(is_trampoline(&tool));

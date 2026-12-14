@@ -26,7 +26,7 @@ const PACKAGE: &str = "ocx.sh/t/probe:1@sha256:0b5f2a4e9c7d3b1a0b5f2a4e9c7d3b1a0
 fn record(content_dir: &str, args: &str, unset: &str, env: &str) -> String {
     let env = env.replace(r#""key""#, &format!(r#""package":"{PACKAGE}","key""#));
     format!(
-        r#"{{"kind":"direct","schema_version":1,"platform":{{"architecture":"amd64","os":"linux"}},"self":"{SELF_PATH}","command":"${{installPath}}/bin/probe","args":{args},"unset":{unset},"packages":[{{"identifier":"{PACKAGE}","content_dir":"{content_dir}","entrypoints_dir":"{ENTRYPOINTS_DIR}","dependencies":[]}}],"env":{env},"entrypoints":[]}}"#
+        r#"{{"type":"direct","schema_version":1,"platform":{{"architecture":"amd64","os":"linux"}},"self":"{SELF_PATH}","command":"${{installPath}}/bin/probe","args":{args},"unset_keys":{unset},"packages":[{{"pinned_identifier":"{PACKAGE}","content_dir":"{content_dir}","entrypoints_dir":"{ENTRYPOINTS_DIR}","dependencies":[]}}],"env":{env},"entrypoints":[]}}"#
     )
 }
 
@@ -455,10 +455,10 @@ impl Vendor {
     }
 }
 
-const PACKAGE_RECORD: &str = r#"{"kind":"package","schema_version":1,"package_root":"/o/packages/p"}"#;
-const PROJECT_RECORD: &str = r#"{"kind":"toolchain","schema_version":1,"tier":"project","project_root":"/w/proj"}"#;
-const GLOBAL_RECORD: &str = r#"{"kind":"toolchain","schema_version":1,"tier":"global"}"#;
-const DEFERRED_RECORD: &str = r#"{"kind":"deferred","schema_version":1,"identifier":"ocx.sh/t:1@sha256:00"}"#;
+const PACKAGE_RECORD: &str = r#"{"type":"package","schema_version":1,"package_root":"/o/packages/p"}"#;
+const PROJECT_RECORD: &str = r#"{"type":"toolchain","schema_version":1,"tier":"project","project_dir":"/w/proj"}"#;
+const GLOBAL_RECORD: &str = r#"{"type":"toolchain","schema_version":1,"tier":"global"}"#;
+const DEFERRED_RECORD: &str = r#"{"type":"deferred","schema_version":1,"pinned_identifier":"ocx.sh/t:1@sha256:00"}"#;
 
 /// Each home kind starts the pinned `ocx` with the frozen tokens, depth 1, and the caller's arguments.
 #[test]
@@ -635,7 +635,7 @@ fn a_package_root_outside_ocx_home_exits_77() {
     std::fs::create_dir_all(&ocx_home).unwrap();
     std::fs::create_dir_all(&outside).unwrap();
     let record = format!(
-        r#"{{"kind":"package","schema_version":1,"package_root":"{}"}}"#,
+        r#"{{"type":"package","schema_version":1,"package_root":"{}"}}"#,
         outside.display()
     );
     let launcher = vendor.home_launcher("tool", &record);
@@ -696,7 +696,7 @@ fn loop_record(self_path: &str, command: &str, entrypoints: &[&str]) -> String {
         .map(|name| format!(r#"{{"name":"{name}","package":"{PACKAGE}"}}"#))
         .collect();
     format!(
-        r#"{{"kind":"direct","schema_version":1,"platform":{{"architecture":"amd64","os":"linux"}},"self":"{self_path}","command":"{command}","args":[],"unset":[],"packages":[{{"identifier":"{PACKAGE}","content_dir":"p/c","entrypoints_dir":"p/e","dependencies":[]}}],"env":[],"entrypoints":[{}]}}"#,
+        r#"{{"type":"direct","schema_version":1,"platform":{{"architecture":"amd64","os":"linux"}},"self":"{self_path}","command":"{command}","args":[],"unset_keys":[],"packages":[{{"pinned_identifier":"{PACKAGE}","content_dir":"p/c","entrypoints_dir":"p/e","dependencies":[]}}],"env":[],"entrypoints":[{}]}}"#,
         entrypoints.join(",")
     )
 }
