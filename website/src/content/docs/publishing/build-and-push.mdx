@@ -159,7 +159,7 @@ ocx package push --cascade -p linux/amd64 --default \
 
 That push writes `full-1.2.3`, `full-1.2`, `full-1` and `full`, plus `1.2.3`, `1.2`, `1` and `latest` pointing at the same manifest. Only each extra tag's index is written, so no blob or manifest uploads twice. Without `--cascade`, only the bare version is written.
 
-The bare track behaves like any track. A published bare `2.0.0` keeps this push off `latest`, and a `slim-2.0.0` push has no say over it. The tag must carry a variant, or `--default` is a usage error (exit 64). In a pipeline that pushes every variant, pass `--default` only on the build that should own the bare track. `--tags-file` receives both tag sets, and `--format json` reports the bare track as `aliases_written`.
+The bare track behaves like any track. A published bare `2.0.0` keeps this push off `latest`, and a `slim-2.0.0` push has no say over it. The tag must carry a variant, or `--default` is a usage error (exit 64). In a pipeline that pushes every variant, pass `--default` only on the build that should own the bare track. `--tags-file` receives both tag sets, and `--format json` reports the bare track as `default_tags_written`.
 
 ## Version annotation on the platform manifest \{#default-annotations\}
 

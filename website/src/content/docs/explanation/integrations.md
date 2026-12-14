@@ -78,9 +78,9 @@ Composition never merges. OCX cannot know which of two colliding `settings` obje
 
 ### Rows Stay an Array {#composition-rows}
 
-The composed JSON envelope carries `integrations` as one of several top-level arrays, alongside `items`, `binaries`, `entrypoints` and `advisories`. It is never nested inside `items`. The array is present with attribution even when composing a single package, and is never collapsed to a bare object. The one filter idiom that works against a multi-package composition is `.integrations[] | select(.namespace=="...")`. It is then the only idiom anyone needs to learn.
+The composed JSON envelope carries `integrations` as one of several top-level arrays, alongside `items`, `binaries`, `entrypoints` and `advisories`. It is never nested inside `items`. The array is present with attribution even when composing a single package, and is never collapsed to a bare object. The one filter idiom that works against a multi-package composition is `.integrations[] | select(.integration_key=="...")`. It is then the only idiom anyone needs to learn.
 
-Two packages declaring `com.microsoft.vscode` produce two rows with the same `namespace` and different `package`. An array longer than its distinct-key count is the visible proof that nothing merged. OCX interpolates each payload against its own package's `${self.installPath}`, never the composing root's. The fields are listed in the [row shape reference][env-composition-row-shape].
+Two packages declaring `com.microsoft.vscode` produce two rows with the same `integration_key` and different `package`. An array longer than its distinct-key count is the visible proof that nothing merged. OCX interpolates each payload against its own package's `${self.installPath}`, never the composing root's. The fields are listed in the [row shape reference][env-composition-row-shape].
 
 ### Interface Surface Only {#composition-surface}
 

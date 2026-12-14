@@ -162,7 +162,7 @@ For CI built on the **`ocx package` commands**, with no `ocx.toml` and direct id
 
 [`OCX_JOBS`][env-ocx-jobs] caps how many root packages are pulled in parallel. It applies to every command that fans out through the package manager: `install`, `pull`, `package pull`, `exec` and `env`.
 
-`0` means all logical cores, matching [GNU `parallel -j 0`][gnu-parallel-j0]. It differs from Cargo's `--jobs 0`, which errors. A negative or non-numeric value is ignored with a warning, and unset is unbounded. The [`--jobs`][arg-jobs] option takes precedence over the variable.
+`0` means all logical cores, matching [GNU `parallel -j 0`][gnu-parallel-j0]. It differs from Cargo's `--jobs 0`, which errors. A negative or non-numeric value exits 78 and names the variable, and unset is unbounded. The [`--jobs`][arg-jobs] option takes precedence over the variable.
 
 <ShellSession>
 

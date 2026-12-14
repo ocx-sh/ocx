@@ -116,7 +116,7 @@ The same `[[trust.policy]]` entry that governs packages governs documents. Scope
 
 \<\<\< @/_scripts/user-guide/document-trust-policy.sh\{toml title="config.toml"\}
 
-A document whose reference matches the scope must carry a valid signature from that signer. Refresh and `ocx patch sync` check every layer and rule set they resolve, whether it changed or not. A document that passes is recorded as verified. The `--format json` reports of [`ocx config why`][cmd-config-why], [`ocx patch why`][cmd-patch-why] and [`ocx patch sync`][cmd-patch-sync] list it under `verified_by`, as the signer that matched.
+A document whose reference matches the scope must carry a valid signature from that signer. Refresh and `ocx patch sync` check every layer and rule set they resolve, whether it changed or not. A document that passes is recorded as verified. The `--format json` reports of [`ocx config why`][cmd-config-why], [`ocx patch why`][cmd-patch-why] and [`ocx patch sync`][cmd-patch-sync] list it under `signer_identities`, as the signer that matched.
 
 A document with no covering policy is still accepted. It is shown as unverified. With no policy declared, nothing is required.
 
@@ -160,7 +160,7 @@ Editing a policy does not re-judge what a host already accepted. The next `ocx c
 
 The [configuration reference][config-trust] lists the fields: [`scope`][config-trust-scope], [`builder`][config-trust-builder] and [`signers`][config-trust-signers].
 
-An omitted `scope` is a catch-all that governs every package. `builder` is the expected SLSA provenance `builder.id`, compared byte-equal. OCX consults it only for `ocx package verify --attestation` on SLSA provenance, and a mismatch is `builder_mismatch` (exit 65). Unknown keys are ignored like everywhere else in `config.toml`. A file written for a future OCX release still loads on a release that predates a key.
+An omitted `scope` is a catch-all that governs every package. `builder` is the expected SLSA provenance `builder.id`, compared byte-equal. OCX consults it only for `ocx package verify --attestation` on SLSA provenance, and a mismatch is `builder_mismatch` (exit 65). Unknown keys are ignored like everywhere else in `config.toml`. A file written for a future OCX release still loads on a release that predates a key. In a project `ocx.toml`, OCX warns on stderr and names each unknown key under `[trust]`, so a misspelled `builder` or signer key shows. The key is still ignored, and the user and system `config.toml` files stay quiet. Commands that compose an environment for a child or a prompt (`ocx exec`, the shell hook, launchers) log the notice at debug level and print nothing.
 
 :::caution[A dropped `scope` key widens the policy]
 An absent `scope` is a catch-all, so the tolerance cuts both ways. A policy whose `scope` key is misspelled loses its scope and governs **every** package rather than none. The one place the tolerance stops is inside a `scope` table.
@@ -240,7 +240,7 @@ A table scope combines the same per-pattern rules. A target matches when it matc
 
 `scope = {}` is a **parse error**, not a catch-all. So is a table whose only keys OCX does not recognise, such as a misspelled `includ`. This is the single exception to unknown-key tolerance. Dropping the key would leave both lists empty and turn a narrow pin into one over every package.
 
-An unknown key beside `include` or `exclude` is dropped as usual. Write `scope = ""`, or omit it, when you mean a catch-all. Scopes have no regex form in either spelling. `identity_regexp` is the only regex surface, because an over-broad pattern here silently widens trust rather than failing loudly.
+An unknown key beside `include` or `exclude` is dropped as usual, and a project `ocx.toml` names it in the warning. Write `scope = ""`, or omit it, when you mean a catch-all. Scopes have no regex form in either spelling. `identity_regexp` is the only regex surface, because an over-broad pattern here silently widens trust rather than failing loudly.
 
 A package can also declare its own signers in its root document. [List publishers in the index][declare-publishers] covers that `publishers` array and the registry `signatures` policy.
 

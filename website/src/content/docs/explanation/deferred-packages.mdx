@@ -26,7 +26,7 @@ Every [env-composing command][cmd-run] accepts `--lazy-mode`:
 
 <Terminal src="/casts/lazy-loading/lifecycle.cast" title="Deferring node until first use" collapsed />
 
-Under `always`, OCX writes one launcher per declared name into a directory under `$OCX_HOME/deferred/<generation>/` and composes that directory onto `PATH`. It is the same PATH slot an eagerly-materialized package's [launcher directory][fs-packages] would occupy, just pointed at a directory with no `content/` yet. Each launcher is the native launcher with a `NAME.launch` record of kind `deferred`, which holds the pinned identifier.
+Under `always`, OCX writes one launcher per declared name into a directory under `$OCX_HOME/deferred/<generation>/` and composes that directory onto `PATH`. It is the same PATH slot an eagerly-materialized package's [launcher directory][fs-packages] would occupy, just pointed at a directory with no `content/` yet. Each launcher is the native launcher with a `NAME.launch` record whose `type` is `deferred`, which holds the pinned identifier.
 
 [`ocx package which`][cmd-which] and the JSON report of [`ocx pull`][cmd-pull] both say so explicitly. Every entry carries a `kind` of `package` or `shim`, so a script can tell the two apart without probing the filesystem.
 
@@ -53,7 +53,7 @@ The rungs are written in `ocx.toml`. A `lazy-mode` key on a `[package."<id>"]` e
 
 All three are excluded from `declaration_hash`, like `no-patches`. They change *when* a package materializes, never *which* digest resolves, so editing one does not invalidate `ocx.lock`.
 
-[`OCX_LAZY_MODE`][env-ocx-lazy-mode] sits last before the floor (`never`) and is not forwarded to child processes. Its values are parsed case-insensitively (`Always`, `ALWAYS` and `always` are equivalent). The `--lazy-mode` flag and the `ocx.toml` key are lowercase only. An unrecognized value is ignored with a warning, the same as an unset variable, and resolution continues to the floor.
+[`OCX_LAZY_MODE`][env-ocx-lazy-mode] sits last before the floor (`never`) and is not forwarded to child processes. Its values are parsed case-insensitively (`Always`, `ALWAYS` and `always` are equivalent). The `--lazy-mode` flag and the `ocx.toml` key are lowercase only. An unrecognized value exits 78 and names the variable.
 
 ```toml title="ocx.toml"
 lazy-mode   = "always"
@@ -67,7 +67,7 @@ When one package is selected under several groups, `ocx pull` materializes it ea
 
 ## First invocation \{#deferred-tools-materialize\}
 
-A shim's launcher is the same native program an [entry point][entrypoints-ref] uses. Its record `NAME.launch` is of kind `deferred` and holds the pinned identifier:
+A shim's launcher is the same native program an [entry point][entrypoints-ref] uses. Its record `NAME.launch` has a `type` of `deferred` and holds the pinned identifier:
 
 ```json title="node.launch"
 {"type":"deferred","schema_version":1,"pinned_identifier":"ocx.sh/nodejs/node:24@sha256:1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988"}
@@ -101,7 +101,7 @@ Once materialized, the package's real `launchers/<generation>/` directory outran
 
 Its rungs are set the same way. `lazy-report` (`silent` or `progress`) goes on a `[package."<id>"]` entry or as a bare top-level key. Both are excluded from `declaration_hash` for the same reason.
 
-[`OCX_LAZY_REPORT`][env-ocx-lazy-report] is the last rung before the floor and is not forwarded to child processes. It is read inside the hidden `ocx launcher shim` subcommand that a generated shim launcher execs into, never by the command that composed the environment. It parses case-insensitively like `OCX_LAZY_MODE`, and an unrecognized value is ignored with a warning. The `--lazy-report` flag is declared only on `ocx launcher shim`, so a user never types it.
+[`OCX_LAZY_REPORT`][env-ocx-lazy-report] is the last rung before the floor and is not forwarded to child processes. It is read inside the hidden `ocx launcher shim` subcommand that a generated shim launcher execs into, never by the command that composed the environment. It parses case-insensitively like `OCX_LAZY_MODE`. The `--lazy-report` flag is declared only on `ocx launcher shim`, so a user never types it.
 
 A package-rung `lazy-report` exists although there is no group rung for it. The shim process receives only a pinned identifier and a basename, so it cannot learn which group composed the package.
 
@@ -121,7 +121,7 @@ First invocation reads the record and materializes the package through the same 
 
 ## Garbage collection \{#deferred-tools-gc\}
 
-A shim directory is kept alive by the same lock-pinned root set that keeps an eagerly-installed package alive. [`ocx clean`][cmd-clean] regenerates a collected shim on the next compose, exactly as it would re-pull a collected package. A shim directory of another launcher generation is retired and reported as kind `launchers`.
+A shim directory is kept alive by the same lock-pinned root set that keeps an eagerly-installed package alive. [`ocx clean`][cmd-clean] regenerates a collected shim on the next compose, exactly as it would re-pull a collected package. A shim directory of another launcher generation is retired and reported as kind `launcher`.
 
 [`ocx clean --force`][cmd-clean] is the one case where this differs from an installed package. A deferred package has no [install symlink][fs-symlinks] pointing at it, because only the lock pins reference it. The entire purpose of `--force` is to suppress the lock-pinned root set for the run.
 

@@ -62,7 +62,7 @@ localhost:5000/ripgrep@sha256:8d2b60fa1c95  would_pull
 
 </ShellSession>
 
-Plain output shortens each locked leaf to a 12-hex digest. The full pin rides out under `--format json` as one entry per locked package in an `items` array, each with a `status` and a `path`. The `path` is the package root, the parent of `content/` and `launchers/`, and it is present only on `cached` rows. The staleness gate fires ahead of the dry-run branch, so a stale lock still exits 65: the preview is not a way to bypass `declaration_hash` validation.
+Plain output shortens each locked leaf to a 12-hex digest. The full pin rides out under `--format json` as one entry per locked package in an `items` array, each with a `status` and a `path`. The `path` is the package root, the parent of `content/` and `launchers/`, and it is present only on `unchanged` rows. The staleness gate fires ahead of the dry-run branch, so a stale lock still exits 65: the preview is not a way to bypass `declaration_hash` validation.
 
 [cmd-pull]: ../reference/command-line/commands.md#pull
 [cmd-update]: ../reference/command-line/commands.md#update

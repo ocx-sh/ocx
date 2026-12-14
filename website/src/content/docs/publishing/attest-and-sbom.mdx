@@ -125,7 +125,7 @@ A verified entry carries `verified: true` plus the certificate identity, issuer 
 
 On an unverified row the referrer claims `digest` and `pinned_identifier` and OCX does not prove them. The `verified` field tells the two cases apart.
 
-The listing's own `summary.verification` field (`verified` or `unverified`) names which mode produced the whole run. A script never has to infer it from the rows. Under Demand mode an unverified row cannot occur, and under Permissive mode nothing else can.
+The listing's own `verification` field (`verified` or `unverified`) names which mode produced the whole run. A script never has to infer it from the rows. Under Demand mode an unverified row cannot occur, and under Permissive mode nothing else can.
 
 `--output <PATH|->` extracts one predicate's bytes, byte-exact as the publisher wrote them, from the referrer the mode's own trust class resolved to:
 

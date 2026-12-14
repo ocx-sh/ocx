@@ -110,7 +110,7 @@ The toolchain check compares the platform digests recorded in the lock with what
 
 `[update]` is a personal preference, so OCX reads it from the local `config.toml` tiers only (system, user, `$OCX_HOME`, `OCX_CONFIG` and `--config`). The `[managed]` tier drops it before the merge, with a debug log. A fleet operator therefore cannot switch on binary replacement for hosts that sync the payload. `ocx.toml` refuses the section: a project file with an `[update]` table fails to parse (exit 78) and the message says the section belongs in `config.toml`.
 
-**`[update]` never fails a command.** OCX ignores an invalid or unknown value and falls back to the next source, then to the built-in default. A bad value in a `config.toml` prints one stderr warning that names the key. A bad value in an environment variable is logged at debug level.
+**An invalid `[update]` value in `config.toml` never fails a command.** OCX ignores it and falls back to the next source, then to the built-in default, and prints one stderr warning that names the key. An invalid value in one of the `OCX_` update variables exits 78 and names the variable.
 
 Tiers merge field by field and the nearest wins. Each key's environment variable **beats** the file, unlike the [weakest-rung variables](../explanation/toolchain-activation.mdx#ladders). The checks never run for OCX version, `ocx about` or `ocx shell completion`. The toolchain notice also skips the commands that move a lock.
 

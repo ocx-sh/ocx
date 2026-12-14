@@ -134,7 +134,7 @@ Three principles drove the order:
 
 Most settings also have an `OCX_*` spelling. An environment you control, such as CI or a container image, can then set them without touching the command line. Boolean variables read case-insensitively. The values `1`, `y`, `yes`, `on` and `true` enable the option, and `0`, `n`, `no`, `off` and `false` disable it. The `--offline` flag, for example, is the same as `OCX_OFFLINE=1`.
 
-A value outside both lists depends on the variable. For [`OCX_OFFLINE`][env-offline], [`OCX_FROZEN`][env-ocx-frozen], [`OCX_NO_CONSENT`][env-ocx-no-consent] and [`OCX_NO_VERIFY`][env-ocx-no-verify], a bad value would silently change what OCX does, so it is refused. The variables ban the network (`OCX_OFFLINE`), refuse unpinned tags missing from the local index (`OCX_FROZEN`), suppress consent-stamp writes (`OCX_NO_CONSENT`) and skip auto-verify (`OCX_NO_VERIFY`). The invocation exits 78 and names the variable. Every other boolean variable logs a warning and uses its default.
+A value outside both lists is refused: the invocation exits 78 and names the variable. A bad value would otherwise silently change what OCX does. For example, [`OCX_OFFLINE`][env-offline], [`OCX_FROZEN`][env-ocx-frozen], [`OCX_NO_CONSENT`][env-ocx-no-consent] and [`OCX_NO_VERIFY`][env-ocx-no-verify] ban the network (`OCX_OFFLINE`), refuse unpinned tags missing from the local index (`OCX_FROZEN`), suppress consent-stamp writes (`OCX_NO_CONSENT`) and skip auto-verify (`OCX_NO_VERIFY`). A boolean variable owned by another tool, such as `CI`, only warns and keeps its default.
 
 ### Merge rules \{#merge-rules\}
 

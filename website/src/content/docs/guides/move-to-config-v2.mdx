@@ -123,7 +123,7 @@ With `--format json`, the report holds a `successor` object. Its `status` reads 
 | `status` | Meaning |
 |---|---|
 | `offered` | A candidate resolved, verified and passed `requires`. |
-| `blocked` | Every candidate needs a higher OCX version. `reason` says which version. |
+| `blocked` | Every candidate needs a higher OCX version. `message` says which version. |
 | `no_successor` | The line names no successor. |
 
 While a named successor cannot be read, `config update` fails with the exit code of the cause and an error document, in both modes: a candidate that cannot be read or verified is never a status. On a host already on a chain, a plain `config update` has updated the layers of the current line by then: the command fails, and keeps failing with the cause until the successor can be read. On a host still seeded with the legacy package nothing is refreshed, because the command fails before that step.

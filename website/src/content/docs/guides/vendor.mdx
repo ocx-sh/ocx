@@ -52,7 +52,7 @@ The directory carries three top-level entries, described in the [manifest refere
 
 Inside `p/<HEX16>/`, `c/` holds the package content. `e/` holds the package's entry-point launchers, each with its `NAME.launch` record.
 
-A launcher is a copy of one fixed binary for the platform. Its record `NAME.launch` is JSON of kind `direct`. It lists the packages of the selection in composition order, each with its environment rows, as paths relative to the directory.
+A launcher is a copy of one fixed binary for the platform. Its record `NAME.launch` is JSON whose `type` is `direct`. It lists the packages of the selection in composition order, each with its environment rows, as paths relative to the directory.
 
 The launcher starts a command the way [`ocx exec`][cmd-exec] does. It applies those rows in order on top of the caller's environment, then looks the command up on the resulting `PATH`.
 

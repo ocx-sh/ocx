@@ -153,7 +153,7 @@ One section is deliberately outside the managed tier's reach. [`[update]`][confi
 
 The reason is the direction of trust. A fleet operator or a cloned repository can supply registries, mirrors and patches, because those name where content comes from. Neither should be able to switch on binary replacement on a host that did not ask for it. The checks never run in CI at all, so a fleet has no need to push the setting.
 
-[`[update]`][config-update] never fails a command either. An invalid value is ignored and the next source applies. That holds for the file and for [`OCX_SELF_UPDATE`][env-ocx-self-update], [`OCX_TOOLCHAIN_UPDATE`][env-ocx-toolchain-update] and [`OCX_UPDATE_CHECK_INTERVAL`][env-ocx-update-check-interval]. A setting about convenience must not be able to take a host out of service.
+An invalid value in the [`[update]`][config-update] file section is ignored and the next source applies. An invalid [`OCX_SELF_UPDATE`][env-ocx-self-update], [`OCX_TOOLCHAIN_UPDATE`][env-ocx-toolchain-update] or [`OCX_UPDATE_CHECK_INTERVAL`][env-ocx-update-check-interval] exits 78 and names the variable.
 
 ## Offline and `required` {#managed-offline}
 

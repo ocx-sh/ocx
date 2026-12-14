@@ -67,7 +67,7 @@ On every platform OCX writes two files per entry point into the package's `launc
 | File | Role |
 |------|------|
 | `<name>.exe` | Native launcher, the sole Windows entry point for all callers |
-| `<name>.launch` | JSON record of kind `package`, carrying the absolute package root |
+| `<name>.launch` | JSON record whose `type` is `package`, carrying the absolute package root |
 
 There is no `.cmd` launcher. `.EXE` is always present in the default Windows [`PATHEXT`][windows-pathext]. Bare-name resolution in `cmd.exe`, [PowerShell][powershell-docs] and [Git Bash][git-bash] therefore finds `<name>.exe` with no `PATHEXT` configuration.
 

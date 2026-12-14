@@ -93,7 +93,7 @@ The fix is to name the base in the config layer where the two paths meet. The ne
 
 \<\<\< @/_scripts/user-guide/config-v2-pin.sh\{toml title="leaf-ber.toml"\}
 
-A name in `extends` only settles a conflict for the config layers beneath it. If a pin reaches only one of the two conflicting paths, the chain is still refused. [`ocx config why`](#managed-config-why) lists the entries that acted as pins in `pins[]`. `pins[]` and `deduplicated[]` belong to `config why`, not to `config update`.
+A name in `extends` only settles a conflict for the config layers beneath it. If a pin reaches only one of the two conflicting paths, the chain is still refused. [`ocx config why`](#managed-config-why) lists the entries that acted as pins in `pins[]`. `pins[]` and `deduplicated_repositories[]` belong to `config why`, not to `config update`.
 
 ## Follow a moved base \{#managed-config-update\}
 
@@ -107,7 +107,7 @@ Check what moved without writing anything:
 
 </ShellSession>
 
-The JSON report holds one entry per config layer in `config_layers[]`. Its `drift` field reads `unchanged`, `moved`, `unreachable` or `new`. The report also carries the source, tag and pause window of the host, and a top-level `drift` flag. That one command in your inventory tooling answers "what is this host running?".
+The JSON report holds one entry per config layer in `config_layers[]`. Its `status` field reads `unchanged`, `moved` or `added`. The report also carries the source, tag and pause window of the host, and a top-level `drift` flag. That one command in your inventory tooling answers "what is this host running?".
 
 Three outcomes matter to an operator:
 

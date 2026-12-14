@@ -299,9 +299,9 @@ The seed keeps guarding the moved root. A seed document's policy for the success
 
 Verification is a gate on what enters the host's accepted state, as it is for a package install. It runs in refresh, `ocx patch sync` and the sync after a refresh, discovery at compose or install, a snapshot fetch by digest, and `ocx import`. The successor offer and `ocx config upgrade --check` verify the candidate and record nothing. A load and a compose verify nothing and evaluate no policy.
 
-What passes is recorded as `verified_by`, and what is refused changes nothing. The command exits 81 or 65 and the stored state stays. Under `required`, a stored layer that is not verified is not used, so a moved host falls back to its legacy configuration, or to none. Sign the layer or narrow the requirement, then run `ocx config update`.
+What passes is recorded as `signer_identities`, and what is refused changes nothing. The command exits 81 or 65 and the stored state stays. Under `required`, a stored layer that is not verified is not used, so a moved host falls back to its legacy configuration, or to none. Sign the layer or narrow the requirement, then run `ocx config update`.
 
-One check does run at use. Where signatures are `required` for a document's registry, a layer or pin with no `verified_by` is not used. The check reads one setting and one recorded field. It needs no network, and it keeps a document accepted before the requirement existed from staying in service forever.
+One check does run at use. Where signatures are `required` for a document's registry, a layer or pin with no `signer_identities` is not used. The check reads one setting and one recorded field. It needs no network, and it keeps a document accepted before the requirement existed from staying in service forever.
 
 Three consequences follow from the gate:
 
@@ -315,7 +315,7 @@ Every invocation on one home shares the accepted state. A stricter `--config` or
 
 - **Revocation after acceptance.** A signer or trust root revoked later stops new documents at the next refresh or sync. It does not evict accepted ones.
 - **No expiry.** A document carries no `expires` key, so a stale one is served until replaced. `ocx config update --check` reports drift and `last_refreshed_at` for alerts.
-- **First use.** A seed no host-local policy covers is trusted on first use, and `ocx config why` lists it with no `verified_by`.
+- **First use.** A seed no host-local policy covers is trusted on first use, and `ocx config why` lists it with no `signer_identities`.
 - **Companions.** A companion is a package and keeps package semantics. Under `signatures = "required"`, a companion whose index declares no publishers is refused with `publishers_required`.
 
 ## Identity Matching \{#identity-matching\}
