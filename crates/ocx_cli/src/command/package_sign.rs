@@ -66,6 +66,7 @@ pub struct PackageSign {
     tags: TagsOpt,
 
     /// Package identifier to sign (`registry/repo:tag[@digest]`).
+    #[arg(value_name = "PACKAGE")]
     identifier: options::Identifier,
 }
 

@@ -16,7 +16,7 @@ use crate::options;
 #[derive(Args)]
 pub struct PatchPublishArgs {
     /// Path to the patch descriptor JSON file to publish.
-    #[clap(long = "descriptor", required = true)]
+    #[clap(long = "descriptor", value_name = "FILE", required = true)]
     descriptor: PathBuf,
 
     /// Publish the descriptor as the global descriptor so it applies to every

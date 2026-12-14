@@ -14,7 +14,7 @@ use crate::options;
 #[derive(Parser)]
 pub struct IndexUpdate {
     /// Packages to refresh; a bare name resolves against the default registry.
-    #[clap(required = true, num_args = 1.., value_name = "PACKAGE")]
+    #[clap(required = true, num_args = 1.., value_name = "PACKAGES")]
     packages: Vec<options::Identifier>,
 
     #[clap(flatten)]

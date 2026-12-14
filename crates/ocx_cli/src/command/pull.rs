@@ -52,7 +52,7 @@ pub struct Pull {
     ///
     /// A name that matches no binding in the selected groups exits 64. The
     /// toolchain home render still follows the group selection, not the names.
-    #[arg(value_name = "NAME")]
+    #[arg(value_name = "NAMES")]
     pub names: Vec<String>,
 }
 

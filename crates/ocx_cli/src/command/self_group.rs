@@ -44,9 +44,9 @@ pub enum SelfGroup {
         through a hidden flag pair. A direct `ocx self activate` with neither flag falls back to \
         whether stdin or stderr is a terminal.")]
     Activate(activate::SelfActivate),
-    /// Create or refresh OCX shell integration.
+    /// Set up OCX shell integration (create or refresh it).
     #[command(long_about = "\
-        Create or refresh OCX shell integration.\n\n\
+        Set up OCX shell integration (create or refresh it).\n\n\
         Completes a bare-binary install. It installs the latest published OCX into the object \
         store and writes the per-shell env files into `$OCX_HOME`. It also adds a managed \
         block to your shell profiles. Pass an optional VERSION to install a specific \

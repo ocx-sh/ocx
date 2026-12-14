@@ -18,7 +18,7 @@ pub struct GroupSelection {
     ///
     /// A group's own `[env]` composes after the project's, in the order the
     /// groups are given, so a later `-g` wins.
-    #[arg(short = 'g', long = "group", value_delimiter = ',')]
+    #[arg(short = 'g', long = "group", value_name = "GROUP", value_delimiter = ',')]
     groups: Vec<String>,
 }
 

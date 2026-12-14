@@ -27,7 +27,7 @@ pub struct ContextOptions {
     ///
     /// A directory resolves to the `ocx.toml` inside it, so `--project .` and `--project
     /// /path/to/repo` both work; a file may have any name (like Cargo `--manifest-path`).
-    /// Equivalent env var: `OCX_PROJECT`; `OCX_NO_PROJECT=1` disables project discovery.
+    /// `OCX_NO_PROJECT=1` disables project discovery.
     ///
     /// A path that does not exist exits 79, a directory with no `ocx.toml` exits 64, and an
     /// unreadable path exits 74.
@@ -57,7 +57,7 @@ pub struct ContextOptions {
     ///
     /// Combined with `--offline` the result is "pinned-only mode": no source contact. Any
     /// tag-addressed resolution that cannot be satisfied locally errors instead of silently falling
-    /// back. Equivalent env var: `OCX_REMOTE`.
+    /// back.
     #[arg(short = 'r', long, global = true)]
     pub remote: bool,
 
@@ -67,8 +67,6 @@ pub struct ContextOptions {
     /// unpinned tags missing from the local index exit 81. Run `ocx index update` online first,
     /// or switch to a digest-pinned identifier. Useful for hermetic CI runs and air-gapped
     /// environments.
-    ///
-    /// Equivalent env var: `OCX_OFFLINE`.
     #[arg(long, global = true)]
     pub offline: bool,
 
@@ -81,7 +79,7 @@ pub struct ContextOptions {
     /// Scoped to packages: patch companions and managed configuration still resolve live. Unlike
     /// `--offline` and Cargo's `--frozen`, the network stays reachable for known content.
     ///
-    /// Conflicts with `--remote`. Env var: `OCX_FROZEN`.
+    /// Conflicts with `--remote`.
     #[arg(long, global = true, conflicts_with = "remote")]
     pub frozen: bool,
 
@@ -92,11 +90,10 @@ pub struct ContextOptions {
     ///
     /// When set, the CLI's structured report (table or JSON) is not printed
     /// and no transfer progress is rendered on stderr.
-    /// Equivalent env var: `OCX_QUIET`.
     #[arg(short = 'q', long, global = true)]
     pub quiet: bool,
 
-    /// Maximum number of root packages to pull concurrently.
+    /// Limit how many root packages are pulled at once (default: unbounded).
     ///
     /// `0` means "use all logical cores" (GNU Parallel convention). Omitting the flag falls back to
     /// the `OCX_JOBS` environment variable; when neither is set, pulls run unbounded.
@@ -117,8 +114,7 @@ pub struct ContextOptions {
     /// `$OCX_HOME/index`.
     ///
     /// Digest-addressed lookups still consult the local index even under `--remote`; only tag
-    /// listings and tag->manifest lookups route to the remote registry there. Can also be set via
-    /// the `OCX_INDEX` environment variable.
+    /// listings and tag->manifest lookups route to the remote registry there.
     #[arg(long, value_name = "PATH")]
     pub index: Option<std::path::PathBuf>,
 
@@ -126,7 +122,7 @@ pub struct ContextOptions {
     ///
     /// Repeat the flag to search several directories; any flag given replaces `OCX_BLOB_DIR` and
     /// `[blobs] dirs` whole. Every blob is checked against its digest. The directory must exist,
-    /// or the command exits 79. Equivalent env var: `OCX_BLOB_DIR`, a list separated like `PATH`
+    /// or the command exits 79. The variable holds a list separated like `PATH`
     /// (`:` on Unix, `;` on Windows). More than 32 directories are refused (exit 78). A flag path
     /// that contains the separator is refused when a child OCX process is started, because the
     /// child would read it as a list (exit 78).
@@ -135,15 +131,15 @@ pub struct ContextOptions {
 
     /// Directory where blobs fetched from a registry are kept for later runs.
     ///
-    /// Writable, unlike `--blob-dir`. Equivalent env var: `OCX_BLOB_CACHE_DIR`; the config key is
-    /// `[blobs] cache_dir`. Without any of them, fetched blobs are not kept.
+    /// Writable, unlike `--blob-dir`. Without a value from the flag, the variable or the config,
+    /// fetched blobs are not kept.
     #[arg(long, value_name = "PATH")]
     pub blob_cache_dir: Option<std::path::PathBuf>,
 
     /// The log level to use.
     ///
     /// Default `info`. Logs go to stderr, never stdout. At `info` and below a line reads `error: message` or `warning: message`;
-    /// `debug` and `trace` add a timestamp and level. Can also be set via the `OCX_LOG_LEVEL` environment variable.
+    /// `debug` and `trace` add a timestamp and level.
     // Root-only for the same reason: `-l` was `--compression-level` (ARGS-EVO-05).
     #[arg(short, long, value_enum)]
     pub log_level: Option<crate::tracing_init::LogLevel>,

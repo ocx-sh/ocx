@@ -25,7 +25,7 @@ pub struct Vendor {
     output: options::VendorOutput,
 
     /// Tool names to vendor; every tool of the selected groups when omitted.
-    #[arg(value_name = "NAME")]
+    #[arg(value_name = "NAMES")]
     names: Vec<String>,
 }
 

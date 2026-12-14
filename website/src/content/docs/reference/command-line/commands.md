@@ -54,7 +54,7 @@ Run `ocx remove <name>` and add it again, or `ocx update <name>` to move the pin
 Fails with exit 65 when `ocx.toml` drifted from `ocx.lock` before this add (run `ocx lock` to reconcile), or exit 78 when a carried entry can no longer be migrated (run `ocx update`).
 
 ```text
-ocx add [OPTIONS] <[NAME=]IDENTIFIER>...
+ocx add [OPTIONS] <[NAME=]PACKAGES>...
 ```
 
 | Flag | Value | Description |
@@ -122,8 +122,8 @@ ocx env [OPTIONS]
 | `--ci` | `github (github-actions)\|gitlab (gitlab-ci)` | Write the composed environment into a CI system's persistence channel. Bare `--ci` autodetects the provider and exits 64 when none is found |
 | `--env` | `NAME\|KEY[:TYPE[:SEP]]=VALUE` | Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64 |
 | `--export-file` | `PATH` | Write the GitLab export to this file instead of stdout |
-| `--group`, `-g` | `GROUPS` | Restrict to the named group(s) |
-| `--lazy-mode` | `never\|always` | Control when a package's content downloads: now, or on first use |
+| `--group`, `-g` | `GROUP` | Restrict to the named group(s) |
+| `--lazy-mode` | `never\|always` | Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE] |
 | `--no-pinned` |  | Compose through the toolchain links instead of digest paths |
 | `--no-pull` |  | Skip materialization; resolve against local state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit |
 | `--pinned` |  | Compose digest paths instead of the toolchain links |
@@ -170,14 +170,14 @@ ocx exec [OPTIONS] [NAMES]... -- <ARGV>...
 | `--clean` |  | Start the child from an empty environment holding only the composed variables (plus `SystemRoot` on Windows) |
 | `--consent` |  | Record a consent stamp (the default unless OCX_NO_CONSENT is set) |
 | `--env` | `NAME\|KEY[:TYPE[:SEP]]=VALUE` | Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64 |
-| `--group`, `-g` | `GROUPS` | Restrict to the named group(s) |
+| `--group`, `-g` | `GROUP` | Restrict to the named group(s) |
 | `--isolate` |  | Remove every value OCX applied to the calling environment before composing |
-| `--lazy-mode` | `never\|always` | Control when a package's content downloads: now, or on first use |
-| `--no-consent` |  | Run without consenting to this project's shell activation |
+| `--lazy-mode` | `never\|always` | Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE] |
+| `--no-consent` |  | Run without consenting to this project's shell activation [env: OCX_NO_CONSENT] |
 | `--no-pinned` |  | Compose through the toolchain links instead of digest paths |
 | `--pinned` |  | Compose digest paths instead of the toolchain links |
-| `--records-dir` | `DIRECTORY` | Directory to write this invocation's execution record into |
-| `--records-name` | `TEMPLATE` | Filename template for the record, e.g. `{time}-{host}-{pid}.json` |
+| `--records-dir` | `DIRECTORY` | Directory to write this invocation's execution record into [env: OCX_RECORDS_DIR] [config: records.dir] |
+| `--records-name` | `TEMPLATE` | Filename template for the record, e.g. `{time}-{host}-{pid}.json` [env: OCX_RECORDS_NAME] [config: records.name] |
 | `--with` | `IDENTIFIER` | Add a package that `ocx.toml` does not pin to the composed environment |
 
 ## `ocx export` {#export}
@@ -201,8 +201,8 @@ ocx export [OPTIONS] --output <PATH>
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--archive` |  | Write one archive file instead of a directory |
-| `--group`, `-g` | `GROUPS` | Restrict to the named group(s) |
-| `--no-referrers` |  | Leave them out; a trust policy then cannot verify the import offline |
+| `--group`, `-g` | `GROUP` | Restrict to the named group(s) |
+| `--no-referrers` |  | Leave the signatures, SBOMs and attestations out; an offline import cannot verify them |
 | `--output`, `-o` | `PATH` | Where to write the export: a directory, or the archive file with --archive; created when absent |
 | `--platform`, `-p` | `PLATFORM` | Export only this platform; repeat for several. Defaults to every platform the lock records |
 | `--referrers` |  | Carry the signatures, SBOMs and attestations of each exported manifest (default) |
@@ -225,7 +225,7 @@ ocx import [OPTIONS] <PATH>
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--group`, `-g` | `GROUPS` | Restrict to the named group(s) |
+| `--group`, `-g` | `GROUP` | Restrict to the named group(s) |
 | `--platform`, `-p` | `PLATFORM` | Import only this platform; repeat for several. Defaults to the host platform |
 
 ## `ocx init` {#init}
@@ -249,7 +249,7 @@ ocx init [OPTIONS]
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--consent` |  | Record a consent stamp (the default unless OCX_NO_CONSENT is set) |
-| `--no-consent` |  | Run without consenting to this project's shell activation |
+| `--no-consent` |  | Run without consenting to this project's shell activation [env: OCX_NO_CONSENT] |
 
 ## `ocx inspect` {#inspect}
 
@@ -277,7 +277,7 @@ ocx inspect [OPTIONS] [NAMES]...
 | --- | --- | --- |
 | `--closure` |  | Compute each binding's dependency closure from metadata alone, without installing |
 | `--env` | `NAME\|KEY[:TYPE[:SEP]]=VALUE` | Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64 |
-| `--group`, `-g` | `GROUPS` | Restrict to the named group(s) |
+| `--group`, `-g` | `GROUP` | Restrict to the named group(s) |
 | `--platform`, `-p` | `PLATFORM` | Target platform to resolve packages against |
 | `--resolve` |  | Select this host's leaf and emit its metadata plus the OCI resolution chain |
 
@@ -373,16 +373,16 @@ Every package comes from the digest-pinned `ocx.lock`, never from the index, whi
 After a successful pull it re-saves the file to advance its mtime.
 
 ```text
-ocx pull [OPTIONS] [NAME]...
+ocx pull [OPTIONS] [NAMES]...
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--consent` |  | Record a consent stamp (the default unless OCX_NO_CONSENT is set) |
 | `--dry-run` |  | Preview which locked packages are unchanged vs. would be pulled |
-| `--group`, `-g` | `GROUPS` | Restrict to the named group(s) |
-| `--lazy-mode` | `never\|always` | Control when a package's content downloads: now, or on first use |
-| `--no-consent` |  | Run without consenting to this project's shell activation |
+| `--group`, `-g` | `GROUP` | Restrict to the named group(s) |
+| `--lazy-mode` | `never\|always` | Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE] |
+| `--no-consent` |  | Run without consenting to this project's shell activation [env: OCX_NO_CONSENT] |
 | `--platform`, `-p` | `PLATFORM` | Target platform to resolve packages against |
 
 ## `ocx remove` {#remove}
@@ -406,12 +406,12 @@ Only the reference is removed; `ocx clean`, or `--purge` right away, deletes a p
 - Alias: `rm`
 
 ```text
-ocx remove [OPTIONS] <BINDING>...
+ocx remove [OPTIONS] <BINDINGS>...
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--group`, `-g` | `NAME` | Target a specific group. Use `default` to target the implicit `[tools]` table, or a named group (e.g. `ci`) to target `[group.ci]`. Without this flag, all groups are searched; if the binding appears in more than one group an error is returned |
+| `--group`, `-g` | `GROUP` | Target a specific group. Use `default` to target the implicit `[tools]` table, or a named group (e.g. `ci`) to target `[group.ci]`. Without this flag, all groups are searched; if the binding appears in more than one group an error is returned |
 | `--no-purge` |  | Leave unlinked packages on disk for `ocx clean`. The default |
 | `--purge` |  | Also delete each package this command unlinks, when nothing else references it |
 
@@ -474,7 +474,7 @@ ocx update [OPTIONS] [NAMES]...
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--check` |  | Verify the candidate lock would match the predecessor and exit; exits 88 when a pin would change |
-| `--group`, `-g` | `GROUPS` | Advance every binding in the named group(s); freeze the rest |
+| `--group`, `-g` | `GROUP` | Advance every binding in the named group(s); freeze the rest |
 | `--no-pull` |  | Skip materialization; resolve against local state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit |
 | `--no-purge` |  | Leave unlinked packages on disk for `ocx clean`. The default |
 | `--platform`, `-p` | `PLATFORM` | Target platform to resolve packages against |
@@ -513,7 +513,7 @@ ocx upgrade [OPTIONS] [NAMES]...
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--check` |  | Report the tags that would move and exit without writing |
-| `--group`, `-g` | `GROUPS` | Upgrade every binding in the named group(s); leave the rest |
+| `--group`, `-g` | `GROUP` | Upgrade every binding in the named group(s); leave the rest |
 | `--major` |  | Allow a tag to move to a newer major version |
 | `--no-purge` |  | Leave unlinked packages on disk for `ocx clean`. The default |
 | `--purge` |  | Also delete each package this command unlinks, when nothing else references it |
@@ -532,16 +532,16 @@ Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` and writes the sele
 DIR must be absent or empty, else the command exits 64 and writes nothing. A missing `-o` exits 64.
 
 ```text
-ocx vendor [OPTIONS] --output <DIR> [NAME]...
+ocx vendor [OPTIONS] --output <PATH> [NAMES]...
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--group`, `-g` | `GROUPS` | Restrict to the named group(s) |
+| `--group`, `-g` | `GROUP` | Restrict to the named group(s) |
 | `--hardlink-mode` | `keep\|copy\|skip` | Mode for hard links; overrides `--link-mode` |
 | `--link-mode` | `keep\|copy\|skip` | How links are written: keep, copy or skip. Default: keep |
 | `--manifest-only` |  | Write `manifest.json` only: no package content and no launcher |
-| `--output`, `-o` | `DIR` | Directory to write; absent or empty |
+| `--output`, `-o` | `PATH` | Directory to write; absent or empty |
 | `--platform`, `-p` | `PLATFORM` | Target platform to resolve packages against |
 | `--symlink-mode` | `keep\|copy\|skip` | Mode for symbolic links; overrides `--link-mode` |
 

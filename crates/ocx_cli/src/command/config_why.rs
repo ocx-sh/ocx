@@ -15,7 +15,7 @@ pub struct ConfigWhyArgs {
     /// Dotted configuration key to explain (e.g. `registry.default`)
     ///
     /// Without a key, every effective key is listed.
-    #[clap(value_name = "KEY")]
+    #[clap(value_name = "CONFIG-KEY")]
     key: Option<String>,
 }
 

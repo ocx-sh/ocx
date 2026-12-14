@@ -11,11 +11,11 @@ use ocx_package::{description::Description, publisher::Publisher};
 use crate::api::data::package_description::{PackageDescription, PackageDescriptions};
 use crate::options;
 
-/// Show description metadata (title, description, keywords) for one or more
+/// Fetch description metadata (title, description, keywords) for one or more
 /// packages.
 #[derive(Parser)]
 #[command(long_about = "\
-    Show description metadata (title, description, keywords) for one or more packages.\n\n\
+    Fetch description metadata (title, description, keywords) for one or more packages.\n\n\
     Reads each description from the `__ocx.desc` tag in the registry. JSON output carries a \
     `items` array, one row per package in request order, even for a single package. Each \
     row has the `identifier` and `published` and, when it is true, the `title`, `description` and `keywords` the \
@@ -34,7 +34,7 @@ pub struct PackageDescriptionPull {
     save_logo: Option<PathBuf>,
 
     /// Package repositories to query.
-    #[arg(required = true, num_args = 1.., value_name = "PACKAGE")]
+    #[arg(required = true, num_args = 1.., value_name = "PACKAGES")]
     packages: Vec<options::Identifier>,
 }
 

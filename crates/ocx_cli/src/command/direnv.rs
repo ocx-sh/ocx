@@ -20,7 +20,7 @@ pub struct Direnv {
 
 #[derive(Subcommand)]
 enum DirenvCommand {
-    /// Write a `.envrc` wiring `ocx direnv export` into direnv.
+    /// Create a `.envrc` wiring `ocx direnv export` into direnv.
     ///
     /// Writes the file in the current directory; run `direnv allow` afterwards to activate it. The
     /// generated `.envrc` watches `ocx.toml` and `ocx.lock`, so direnv re-runs the hook whenever
@@ -29,9 +29,9 @@ enum DirenvCommand {
     /// Because `ocx direnv export` always emits bash, the file works for teams with different
     /// interactive shells.
     Init(super::direnv_init::DirenvInit),
-    /// Print stateless shell exports for the project toolchain (direnv entry point).
+    /// Export the project toolchain as stateless shell exports (direnv entry point).
     #[command(long_about = "\
-        Print stateless shell exports for the project toolchain (direnv entry point).\n\n\
+        Export the project toolchain as stateless shell exports (direnv entry point).\n\n\
         Reads the nearest project `ocx.toml` (no home-tier fallback) and its `ocx.lock`, and resolves \
         the selected bindings. It prints a fresh block of bash export lines on every invocation, \
         leaving diffing and caching to direnv. You do not normally type it by hand; the generated \

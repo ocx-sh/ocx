@@ -75,7 +75,7 @@ pub struct IndexSign {
         value_name = "DURATION",
         default_value = "30d",
         value_parser = parse_expires_in,
-        help = "Time until the signed catalog expires (suffix s, m, h or d; at most 366d)",
+        help = "Time from now until the signed catalog stops being trusted",
         long_help = EXPIRES_HELP
     )]
     expires_in: Duration,

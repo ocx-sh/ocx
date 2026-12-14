@@ -12,7 +12,13 @@ pub struct VendorOutput {
     // (it wins the tie with `--platform` by name). Change it only with the help text of
     // `ocx vendor` and `ocx package vendor` in view.
     /// Directory to write; absent or empty.
-    #[arg(short = 'o', long = "output", value_name = "DIR", required = true, display_order = 0)]
+    #[arg(
+        short = 'o',
+        long = "output",
+        value_name = "PATH",
+        required = true,
+        display_order = 0
+    )]
     pub output: PathBuf,
 
     /// Write `manifest.json` only: no package content and no launcher.

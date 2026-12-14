@@ -46,18 +46,18 @@ Requires network access; fails in offline mode.
 `--registry HOST/PATH` overrides the configured `[patches]` tier for this command, which bootstraps a new patch registry without a config block. The descriptor is validated before any network work, so a malformed file fails with its path named.
 
 ```text
-ocx patch publish [OPTIONS] --descriptor <DESCRIPTOR> [BASE-ID]
+ocx patch publish [OPTIONS] --descriptor <FILE> [BASE-ID]
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--descriptor` | `DESCRIPTOR` | Path to the patch descriptor JSON file to publish |
+| `--descriptor` | `FILE` | Path to the patch descriptor JSON file to publish |
 | `--global` |  | Publish the descriptor as the global descriptor so it applies to every base. Stored at the reserved `global` repository in the patch registry. Mutually exclusive with a base identifier |
-| `--registry` | `HOST/PATH` | Patch registry to publish to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) |
+| `--registry` | `HOST/PATH` | Patch registry to publish to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) [config: patches.registry] |
 
 ## `ocx patch push` {#patch-push}
 
-Publish a patch rule document to the patch registry.
+Push a patch rule document to the patch registry.
 
 Validates the authored document, compiles every script it names, prints lints, inlines the scripts, and pushes it as an OCI artifact with no layers. A tag starting with `__ocx.` is refused.
 
@@ -72,7 +72,7 @@ Publish a version 1 descriptor with `ocx patch publish` instead.
 Details: <https://ocx.sh/docs/reference/command-line/patch/#patch-push>
 
 ```text
-ocx patch push [OPTIONS] --identifier <IDENTIFIER> <RULES>
+ocx patch push [OPTIONS] --identifier <IDENTIFIER> <FILE>
 ```
 
 | Flag | Value | Description |
@@ -83,18 +83,16 @@ ocx patch push [OPTIONS] --identifier <IDENTIFIER> <RULES>
 | `--identity-token-file` | `PATH` | Read the OIDC identity token from this file (highest precedence) |
 | `--identity-token-stdin` |  | Read the OIDC identity token from stdin (second precedence) |
 | `--key` | `REF` | Sign or verify with a key pair instead of keyless Sigstore |
-| `--no-rekor-upload` |  | Skip the Rekor entry |
+| `--no-rekor-upload` |  | Skip the Rekor entry [config: sigstore.{name}.rekor_upload] |
 | `--no-tty` |  | Suppress the interactive browser OAuth fallback (CI / headless) |
-| `--rekor-upload` |  | Record the signature in the Rekor transparency log |
-| `--rekor-url` | `URL` | Rekor transparency-log endpoint |
+| `--rekor-upload` |  | Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload] |
+| `--rekor-url` | `URL` | Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url] |
 | `--sign` |  | Sign the pushed document before any tag is written |
 | `--signature-format` | `bundle\|simplesigning\|both` | Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64) |
 
 ## `ocx patch sync` {#patch-sync}
 
-Pin patch rule sets from the registry; refresh older descriptors.
-
-Pin patch rule sets from the registry and refresh older patch descriptors.
+Sync patch rule sets from the registry; refresh older descriptors.
 
 Requires network access.
 
@@ -151,9 +149,9 @@ ocx patch test [OPTIONS] <--descriptor <FILE>|--rules <FILE>> <BASE-ID> [-- <COM
 | `--fact` | `NAME=VALUE` | Fact to evaluate the rules with, as `NAME=VALUE`. Repeatable |
 | `--isolate` |  | Remove every value OCX applied to the calling environment before composing |
 | `--platform`, `-p` | `PLATFORM` | Target platform for composing the environment. Defaults to the host platform |
-| `--registry` | `HOST/PATH` | Patch registry to compose against, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) |
+| `--registry` | `HOST/PATH` | Patch registry to compose against, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) [config: patches.registry] |
 | `--rules` | `FILE` | Path to the authored rule document (version 2) to evaluate |
-| `--script` | `SCRIPT` | Path to a Starlark test script to run in the composed environment. Mutually exclusive with a trailing command |
+| `--script` | `PATH` | Path to a Starlark test script to run in the composed environment. Mutually exclusive with a trailing command |
 | `--self` |  | Use the base's own surface, the one its launchers see, instead of its consumers' |
 
 ## `ocx patch why` {#patch-why}

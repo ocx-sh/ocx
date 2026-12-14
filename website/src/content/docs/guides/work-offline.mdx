@@ -84,7 +84,7 @@ When the offline machine has neither the packages nor a mirror, export them on a
 - **Bare identifier** (e.g., `nodejs/node`) downloads every tag.
 - **Tagged identifier** (e.g., `nodejs/node:24`) fetches only that single tag, ideal for lock file workflows.
 
-To refresh a whole registry rather than one package, [`ocx index sync <REGISTRY>`][cmd-index-sync] refreshes every package that registry's own catalog lists, each as if named bare.
+To refresh a whole registry rather than one package, [`ocx index sync <REGISTRIES>...`][cmd-index-sync] refreshes every package that registry's own catalog lists, each as if named bare.
 
 On a fresh machine, [`ocx package install nodejs/node:24`][cmd-package-install] does not need an explicit `index update` first. When the local index has no entry for the requested tag, OCX resolves it against the registry, persists it and proceeds with the install.
 

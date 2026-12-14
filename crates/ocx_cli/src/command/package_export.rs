@@ -32,7 +32,7 @@ pub struct PackageExport {
     referrers: options::ExportReferrers,
 
     /// Packages to export, as `registry/repository:tag` or `registry/repository@sha256:<hex>`.
-    #[arg(required = true, num_args = 1.., value_name = "PACKAGE")]
+    #[arg(required = true, num_args = 1.., value_name = "PACKAGES")]
     packages: Vec<options::Identifier>,
 }
 

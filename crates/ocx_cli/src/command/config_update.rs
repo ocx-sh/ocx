@@ -53,8 +53,9 @@ pub struct ConfigUpdateArgs {
     #[arg(long, conflicts_with_all = ["pause", "resume"])]
     check: bool,
 
-    /// Pause the background refresh for a duration (e.g. `4h`, `3d`; max `7d`); an update without `--pause` clears it.
+    /// Pause the background refresh for a duration (default: none)
     ///
+    /// Examples are `4h` and `3d`; the longest pause is `7d`. An update without `--pause` clears it.
     /// Without a VERSION, freezes the on-disk state as-is (no fetch). With a
     /// VERSION, syncs the pin first and records the pause only on success.
     /// A pause is a temporary hold - for a permanent opt-out set

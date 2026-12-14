@@ -38,7 +38,7 @@ pub struct Which {
     lazy_mode: options::LazyMode,
 
     /// Package identifiers to resolve.
-    #[arg(required = true, num_args = 1.., value_name = "PACKAGE")]
+    #[arg(required = true, num_args = 1.., value_name = "PACKAGES")]
     packages: Vec<options::Identifier>,
 }
 

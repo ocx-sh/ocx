@@ -77,7 +77,7 @@ Nothing in this pipeline is specific to `ocx-mirror`. It uses existing `ocx` com
 
 `c/index.json` is derived data. Every entry restates a digest that the root document beside it already carries. Every writer except one only ever *adds* to it (see [Crash-safe updates][local-crash-safety]). That leaves one drift that nothing else repairs. An entry may name a package whose root document is gone, deleted by hand or pruned by an external tool.
 
-[`ocx index regenerate <REGISTRY>`][cmd-index-regenerate] re-derives the whole catalog from the `p/` tree on disk. It replaces the catalog wholesale. It is the one operation that clears such an entry.
+[`ocx index regenerate <REGISTRIES>...`][cmd-index-regenerate] re-derives the whole catalog from the `p/` tree on disk. It replaces the catalog wholesale. It is the one operation that clears such an entry.
 
 It never contacts a source and moves no pin. [`--frozen`][arg-frozen] and [`--offline`][arg-offline] therefore both permit it. They refuse [`ocx index update`][cmd-index-update] and [`ocx index sync`][cmd-index-sync]. `regenerate` is the only command whose *purpose* is to write while they are set, and it rewrites the catalog deliberately.
 

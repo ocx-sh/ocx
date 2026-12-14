@@ -97,7 +97,7 @@ pub struct PatchTestArgs {
 
     /// Path to a Starlark test script to run in the composed environment.
     /// Mutually exclusive with a trailing command.
-    #[clap(long, conflicts_with = "command")]
+    #[clap(long, value_name = "PATH", conflicts_with = "command")]
     script: Option<PathBuf>,
 
     #[clap(flatten)]

@@ -26,7 +26,7 @@ const GITLAB_REFUSAL: &str =
 /// Delete tags from a package's registry repository, guarded by the index.
 #[derive(Parser)]
 #[command(
-    override_usage = "ocx package prune [OPTIONS] <PACKAGE> [TAG]...",
+    override_usage = "ocx package prune [OPTIONS] <PACKAGE> [TAGS]...",
     long_about = "\
     Delete tags from a package's registry repository, guarded by the index.\n\n\
     Name the tags to delete, or pass `--prerelease` to select every build of one pre-release \
@@ -141,7 +141,7 @@ pub struct PackagePrune {
     package: options::Identifier,
 
     /// Delete exactly these tags.
-    #[arg(value_name = "TAG", value_parser = prune::parse_tag)]
+    #[arg(value_name = "TAGS", value_parser = prune::parse_tag)]
     tags: Vec<String>,
 }
 

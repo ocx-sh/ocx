@@ -134,6 +134,7 @@ pub struct PackageVerify {
     trusted_root: Option<std::path::PathBuf>,
 
     /// Package identifier to verify (`registry/repo:tag[@digest]`).
+    #[arg(value_name = "PACKAGE")]
     identifier: options::Identifier,
 }
 

@@ -7,7 +7,7 @@ use clap::Parser;
 
 use crate::{api, conventions, options};
 
-/// Set the current version of one or more packages.
+/// Mark the current version of one or more packages.
 ///
 /// Resolves each package via the index and verifies that its content is present
 /// in the local object store, then updates the per-repo `current` symlink to
@@ -22,7 +22,7 @@ pub struct Select {
     platform: options::PlatformOption,
 
     /// Package identifiers to select.
-    #[arg(required = true, num_args = 1.., value_name = "PACKAGE")]
+    #[arg(required = true, num_args = 1.., value_name = "PACKAGES")]
     packages: Vec<options::Identifier>,
 }
 

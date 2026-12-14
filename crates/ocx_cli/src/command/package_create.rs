@@ -41,7 +41,7 @@ pub struct PackageCreate {
     #[clap(short, long)]
     platform: Option<ocx_oci::Platform>,
     /// Output file or directory, if a directory is provided the filename will be inferred
-    #[clap(short, long)]
+    #[clap(short, long, value_name = "PATH")]
     output: Option<std::path::PathBuf>,
     /// Force overwrite of output file if it already exists
     #[clap(short, long)]
@@ -81,9 +81,9 @@ pub struct PackageCreate {
         does.")]
     #[clap(long)]
     no_libc_lint: bool,
-    /// Treat PATH as an archive (tar, gzip, xz, zstd, bzip2 or zip, read from the file name) and bundle what it extracts to
+    /// Treat PATH as an archive (tar family or zip) and bundle its contents
     #[arg(long_help = "\
-        Treat PATH as an archive and bundle what it extracts to\n\n\
+        Treat PATH as an archive (tar family or zip) and bundle its contents\n\n\
         The format is taken from the file name - tar, tar with gzip, xz, zstd or bzip2 compression, \
         or zip. The archive is unpacked into a temporary directory that is removed when the command \
         exits, and that tree, not the archive file, is what everything else sees: the metadata \

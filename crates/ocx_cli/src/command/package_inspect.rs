@@ -48,7 +48,7 @@ pub struct PackageInspect {
     closure: bool,
 
     /// Package identifiers to inspect (each a tag or `@digest`).
-    #[arg(required = true, num_args = 1.., value_name = "PACKAGE")]
+    #[arg(required = true, num_args = 1.., value_name = "PACKAGES")]
     packages: Vec<options::Identifier>,
 }
 

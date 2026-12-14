@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! `ocx remove <identifier>...` — drop one or more bindings from
+//! `ocx remove <BINDINGS>...` — drop one or more bindings from
 //! `ocx.toml` and rewrite `ocx.lock` for the affected groups.
 
 use std::process::ExitCode;
@@ -27,14 +27,14 @@ use crate::options;
 pub struct Remove {
     /// Bindings to remove (binding name or fully-qualified
     /// identifier, e.g. `node` or `ocx.sh/nodejs/node:24`).
-    #[arg(required = true, num_args = 1.., value_name = "BINDING")]
+    #[arg(required = true, num_args = 1.., value_name = "BINDINGS")]
     pub identifiers: Vec<String>,
 
     /// Target a specific group. Use `default` to target the implicit
     /// `[tools]` table, or a named group (e.g. `ci`) to target
     /// `[group.ci]`. Without this flag, all groups are searched; if the
     /// binding appears in more than one group an error is returned.
-    #[arg(long = "group", short = 'g', value_name = "NAME")]
+    #[arg(long = "group", short = 'g', value_name = "GROUP")]
     pub group: Option<String>,
 
     #[clap(flatten)]

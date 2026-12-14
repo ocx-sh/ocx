@@ -35,9 +35,9 @@ pub enum PatchGroup {
         the subcommand.")]
     Freeze(super::patch_freeze::PatchFreezeArgs),
 
-    /// Pin patch rule sets from the registry; refresh older descriptors.
+    /// Sync patch rule sets from the registry; refresh older descriptors.
     #[command(long_about = "\
-        Pin patch rule sets from the registry and refresh older patch descriptors.\n\n\
+        Sync patch rule sets from the registry; refresh older descriptors\n\n\
         Requires network access.\n\n\
         When the host names rule-set sources, it admits and pins each one and reports \
         `pinned`, `unchanged` or `failed` per source, with the rules this OCX cannot evaluate. \
@@ -76,9 +76,9 @@ pub enum PatchGroup {
         before any network work, so a malformed file fails with its path named.")]
     Publish(super::patch_publish::PatchPublishArgs),
 
-    /// Publish a patch rule document to the patch registry.
+    /// Push a patch rule document to the patch registry.
     #[command(long_about = "\
-        Publish a patch rule document to the patch registry.\n\n\
+        Push a patch rule document to the patch registry.\n\n\
         Validates the authored document, compiles every script it names, prints lints, inlines \
         the scripts, and pushes it as an OCI artifact with no layers. A tag starting with \
         `__ocx.` is refused. Companion references that do not resolve are warned about, since a mistyped \

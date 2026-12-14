@@ -10,6 +10,7 @@ use crate::app::CliRefusal;
 use crate::options;
 
 const WITH_LONG_HELP: &str = "\
+Add a package that `ocx.toml` does not pin to the composed environment\n\n\
 Repeatable. The package is installed when missing and layered on top of the project's tools, so it \
 wins a name clash on PATH. A project tool of the same repository is replaced by the `--with` \
 package instead, so `--with tool:2` runs version 2 of a pinned tool. Nothing is written to `ocx.toml` \

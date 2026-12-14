@@ -63,9 +63,9 @@ pub struct PackagePush {
     #[clap(flatten)]
     keep_tag: options::KeepTag,
 
-    /// Append a UTC build-metadata segment to the published tag, which must be `X.Y.Z` (variant or pre-release allowed) with no build metadata yet.
+    /// Append a UTC build-metadata segment to the published tag
     #[arg(long_help = "\
-        Append a UTC build-metadata segment to the published tag.\n\n\
+        Append a UTC build-metadata segment to the published tag\n\n\
         `datetime` appends `_YYYYMMDDhhmmss`, `date` appends `_YYYYMMDD`, `none` is a no-op. \
         Passing the flag without a value defaults to `datetime`. Must use `=` when supplying an \
         explicit value (`--build-timestamp=date`); bare `--build-timestamp` with no `=` uses the \
@@ -95,7 +95,7 @@ pub struct PackagePush {
     #[clap(short, long)]
     metadata: Option<std::path::PathBuf>,
 
-    /// Record an OCI annotation on the platform manifests and the index. Repeatable.
+    /// Record an OCI annotation on the platform manifests and the published image index. Repeatable
     #[arg(long_help = "\
         Record an OCI annotation on the platform manifests and the published image index. \
         Repeatable.\n\n\
@@ -157,7 +157,7 @@ pub struct PackagePush {
     #[clap(long = "tags-file", value_name = "PATH")]
     tags_file: Option<std::path::PathBuf>,
 
-    /// Attest this CycloneDX SBOM against the pushed manifest, before any tag is written
+    /// Attest this CycloneDX SBOM against the pushed manifest
     #[arg(long_help = "\
         Attest this CycloneDX SBOM against the pushed manifest.\n\n\
         Sugar for `ocx package attest --type cyclonedx` on the digest this push just wrote. The \
@@ -169,7 +169,7 @@ pub struct PackagePush {
     #[clap(long = "sbom", value_name = "PATH")]
     sbom: Option<std::path::PathBuf>,
 
-    /// Sign each platform manifest this push writes, inline, before any tag is written
+    /// Sign each platform manifest this push writes, inline
     #[arg(long_help = "\
         Sign each platform manifest this push writes, inline.\n\n\
         Opt-in: a push without it signs nothing. The signature covers the platform manifest, whose \

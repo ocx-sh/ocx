@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use crate::{api, options};
 use clap::Parser;
 
-/// Remove the current-version symlink for one or more packages.
+/// Unmark the current version of one or more packages.
 ///
 /// The package is deselected but not uninstalled: its candidate symlink and
 /// object-store content remain intact.  To also remove the installed files
@@ -14,7 +14,7 @@ use clap::Parser;
 #[derive(Parser)]
 pub struct Deselect {
     /// Package identifiers to deselect.
-    #[arg(required = true, num_args = 1.., value_name = "PACKAGE")]
+    #[arg(required = true, num_args = 1.., value_name = "PACKAGES")]
     packages: Vec<options::Identifier>,
 }
 

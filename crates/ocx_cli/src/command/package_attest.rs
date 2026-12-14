@@ -43,7 +43,7 @@ pub struct PackageAttest {
     )]
     platform: Option<ocx_oci::Platform>,
 
-    /// Predicate document to attach (JSON), at most 15 MiB; on Unix a symlink at PATH is refused
+    /// Predicate document to attach (JSON), no larger than 15 MiB; on Unix a symlink at PATH is refused
     ///
     /// A larger file exits 65 (`predicate_too_large`). Read before any network call, so a bad path
     /// costs no round-trip.
@@ -127,6 +127,7 @@ pub struct PackageAttest {
     tags: TagsOpt,
 
     /// Package identifier to attest (`registry/repo:tag[@digest]`).
+    #[arg(value_name = "PACKAGE")]
     identifier: options::Identifier,
 }
 
