@@ -28,17 +28,17 @@ const SCHEMAS = join(HERE, '..', 'dist', 'schemas');
 // The published set, as the `schemas` genrule's `outs` in crates/ocx_schema/BUILD.bazel lists it: a
 // stale version on disk must not stand in for a current one.
 const PUBLISHED = [
-  'config-v2/v1.json',
   'config/v1.json',
+  'config/v2.json',
   'errors/v1.json',
   'execution-record/v1.json',
   'metadata/v1.json',
-  'patch-v2/v1.json',
   'patch/v1.json',
+  'patch/v2.json',
   'project-lock/v4.json',
   'project/v1.json',
   'reports/v1.json',
-  'vendor-manifest/v2.json',
+  'vendor-manifest/v1.json',
 ];
 const REQUIRE_DIST = process.env.WEBSITE_REQUIRE_DIST === '1';
 

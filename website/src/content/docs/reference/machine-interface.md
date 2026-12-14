@@ -115,10 +115,12 @@ Each document is described by a JSON Schema published on this site, so a program
 | Success reports, every root | [reports][schema-reports] |
 | Error document | [errors][schema-errors] |
 | `config.toml`, any tier | [config][schema-config] |
+| Config document (`config.v2`) | [config-v2][schema-config-v2] |
 | `ocx.toml`, project file | [project][schema-project] |
 | `ocx.lock`, machine-generated | [project-lock][schema-project-lock] |
 | `metadata.json`, package | [metadata][schema-metadata] |
 | Patch descriptor (`ocx patch publish --descriptor`) | [patch][schema-patch] |
+| Patch rule document (`patch.v2`) | [patch-v2][schema-patch-v2] |
 | Execution record (`[records]` sink) | [execution-record][schema-execution-record] |
 | Vendor manifest (`manifest.json` of `ocx vendor`) | [vendor-manifest][schema-vendor-manifest] |
 
@@ -140,12 +142,14 @@ See the [command reference][cmd-reference] for flags, arguments and output modes
 [schema-reports]: https://ocx.sh/schemas/reports/v1.json
 [schema-errors]: https://ocx.sh/schemas/errors/v1.json
 [schema-config]: https://ocx.sh/schemas/config/v1.json
+[schema-config-v2]: https://ocx.sh/schemas/config/v2.json
 [schema-project]: https://ocx.sh/schemas/project/v1.json
 [schema-project-lock]: https://ocx.sh/schemas/project-lock/v4.json
 [schema-metadata]: https://ocx.sh/schemas/metadata/v1.json
 [schema-patch]: https://ocx.sh/schemas/patch/v1.json
+[schema-patch-v2]: https://ocx.sh/schemas/patch/v2.json
 [schema-execution-record]: https://ocx.sh/schemas/execution-record/v1.json
-[schema-vendor-manifest]: https://ocx.sh/schemas/vendor-manifest/v2.json
+[schema-vendor-manifest]: https://ocx.sh/schemas/vendor-manifest/v1.json
 
 <!-- commands -->
 [cmd-reference]: ./command-line/index.md

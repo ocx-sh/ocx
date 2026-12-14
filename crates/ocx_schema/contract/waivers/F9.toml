@@ -1,0 +1,6 @@
+waiver = [
+    { rule = "L21", document = "reports", pointer = "/$defs/ExportReport/properties/written_size", reason = "the byte count is renamed `*_bytes` by family F9" },
+    { rule = "L21", document = "reports", pointer = "/$defs/ExportReportRoot/properties/written_size", reason = "the byte count is renamed `*_bytes` by family F9" },
+    { rule = "L18", document = "reports", pointer = "/$defs/AnnounceReport/properties/desc_status", reason = "the status-restating property is removed by family F9" },
+    { rule = "L18", document = "reports", pointer = "/$defs/AnnounceReportRoot/properties/desc_status", reason = "the status-restating property is removed by family F9" },
+]

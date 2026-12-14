@@ -1,6 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ocx.sh/schemas/reports/v1.json",
+  "type": "object",
+  "required": [
+    "schema_version"
+  ],
   "reports": {
     "About": {
       "$ref": "#/$defs/AboutRoot"
@@ -433,9 +437,8 @@
         },
         "pull_request_number": {
           "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The opened or updated pull request's number; absent under the same\nconditions as `pull_request_url`."
+          "description": "The opened or updated pull request's number; absent under the same\nconditions as `pull_request_url`.",
+          "minimum": 0
         },
         "fork": {
           "type": "string",
@@ -527,7 +530,8 @@
           "value": "updated",
           "description": "The run created or moved the content."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "Forge": {
       "description": "The forge the run wrote to, after `--forge`.",
@@ -541,7 +545,8 @@
           "value": "gitlab",
           "description": "GitLab.com or a self-managed GitLab instance."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "Transport": {
       "description": "The write transport the run used.",
@@ -555,7 +560,8 @@
           "value": "git",
           "description": "A local `git` clone and one authenticated push."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "CredentialKind": {
       "description": "The API credential's kind.\n\nocx reports only a kind it can observe: a personal access token, a deploy\ntoken and an OAuth token all report as `token`.",
@@ -573,7 +579,8 @@
           "value": "none",
           "description": "The ladder resolved nothing — the unauthenticated `--output` path."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "PushCredentialKind": {
       "description": "The push credential's kind; absent when the `api` transport pushed nothing.\n\n`git_helper` is a different statement: a push happened and git's own\ncredential helpers authenticated it.",
@@ -591,7 +598,8 @@
           "value": "git_helper",
           "description": "Nothing was injected; git's own credential helpers are in charge."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "BranchState": {
       "description": "What the announce branch was worth when the run began.",
@@ -613,7 +621,8 @@
           "value": "stale",
           "description": "Unmerged commits the index base moved away from, with a pull request still open; the run\nrebuilds on the base and carries the branch's tags."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "BranchRefUpdate": {
       "description": "How the run moved the announce branch.",
@@ -631,7 +640,8 @@
           "value": "reset",
           "description": "The branch was repointed at a commit on the index base, replacing its head."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "CapabilityCheckEntry": {
       "type": "object",
@@ -675,7 +685,8 @@
           "value": "job_token_allowlist",
           "description": "Whether the index project's job-token allowlist admits the publishing project."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "CapabilityStatus": {
       "description": "How one capability check came out. There is no `failed`: a check that fails raises an error\nand no report is rendered.",
@@ -693,7 +704,8 @@
           "value": "skipped",
           "description": "The check does not apply to this run's forge, transport or credential."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "AttestationReport": {
       "type": "object",
@@ -748,9 +760,8 @@
         },
         "transparency_log_index": {
           "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The Rekor log index of the transparency record this run created.\n\nAbsent when no record was created: legal under a key, where\n`--rekor-upload` is opt-in, and on an unsigned attach."
+          "description": "The Rekor log index of the transparency record this run created.\n\nAbsent when no record was created: legal under a key, where\n`--rekor-upload` is opt-in, and on an unsigned attach.",
+          "minimum": 0
         }
       },
       "required": [
@@ -806,7 +817,8 @@
           "value": "k8s",
           "description": "A Kubernetes secret."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "Catalog": {
       "type": "object",
@@ -904,9 +916,8 @@
         },
         "pull_request_number": {
           "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The opened or updated request's number; absent when the run opened none."
+          "description": "The opened or updated request's number; absent when the run opened none.",
+          "minimum": 0
         },
         "fork": {
           "type": "string",
@@ -951,9 +962,8 @@
         },
         "id": {
           "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The forge's immutable numeric account id."
+          "description": "The forge's immutable numeric account id.",
+          "minimum": 0
         }
       },
       "required": [
@@ -978,7 +988,8 @@
           "value": "ci_environment",
           "description": "The CI environment's variables named the identity."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "Clean": {
       "type": "object",
@@ -1047,7 +1058,8 @@
           "value": "launchers",
           "description": "A superseded launcher generation directory."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "ConfigSetupData": {
       "type": "object",
@@ -1127,7 +1139,8 @@
           "value": "would_refresh",
           "description": "Dry run: the adopted snapshot would be refreshed."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "ConfigTestData": {
       "type": "object",
@@ -1392,7 +1405,8 @@
           "value": "check_unavailable",
           "description": "A probe-only report (`--check`) whose registry probe could NOT run —\noffline, no client, source absent, auth failure, or a registry error.\nDistinct from `already_current` so operators can tell \"verified\ncurrent\" apart from \"couldn't check\" — the report degrades to\nlocal-state only (source/digest/fetched-at, no live drift)."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "Timestamp": {
       "type": "string",
@@ -1441,7 +1455,8 @@
           "value": "unreadable",
           "description": "The successor could not be read."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "UpdateLayerOut": {
       "type": "object",
@@ -1502,7 +1517,8 @@
           "value": "new",
           "description": "The document was not in the chain before this refresh."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "RuleSetOut": {
       "type": "object",
@@ -1569,7 +1585,8 @@
           "value": "failed",
           "description": "The source could not be admitted."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "UnsupportedRuleOut": {
       "type": "object",
@@ -1618,7 +1635,8 @@
           "value": "failed",
           "description": "The legacy refresh failed; `reason` says why."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "ConfigUpgradeReport": {
       "type": "object",
@@ -1691,7 +1709,8 @@
           "value": "not_moved",
           "description": "`--revert` found no recorded move."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "ConfigLayerOut": {
       "type": "object",
@@ -1847,7 +1866,8 @@
           "value": "unusable",
           "description": "A chain is recorded but cannot apply (a stored document is missing or torn); `fallback` says why."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "DeduplicatedOut": {
       "type": "object",
@@ -2087,7 +2107,8 @@
           "value": "interface",
           "description": "Visible to consumers only."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "DependenciesTrace": {
       "type": "object",
@@ -2249,7 +2270,8 @@
           "value": "default",
           "description": "Sets the variable only when it has no existing value."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "EntrySource": {
       "oneOf": [
@@ -2396,7 +2418,8 @@
           "value": "combined_path_value",
           "description": "A `path` value combining `${self.installPath}` with anything else, which the launcher cannot substitute."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "ExportReport": {
       "type": "object",
@@ -2414,9 +2437,8 @@
         },
         "blob_count": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Blobs this run wrote."
+          "description": "Blobs this run wrote.",
+          "minimum": 0
         },
         "written_size": {
           "$ref": "#/$defs/ByteSize",
@@ -2454,9 +2476,8 @@
         },
         "referrer_count": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Referrer manifests carried; 0 under `--no-referrers`."
+          "description": "Referrer manifests carried; 0 under `--no-referrers`.",
+          "minimum": 0
         }
       },
       "required": [
@@ -2509,7 +2530,8 @@
           "value": "conflict",
           "description": "The tag is pinned to another digest and was kept; `home_digest` names it. Import only, never for a named package."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "ExportedPlatformRow": {
       "type": "object",
@@ -2546,7 +2568,8 @@
           "value": "present",
           "description": "The directory held them already."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "ByteSize": {
       "type": "integer",
@@ -2660,7 +2683,8 @@
           "value": "present",
           "description": "The home held it already."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "CatalogPreview": {
       "type": "object",
@@ -2724,9 +2748,8 @@
         },
         "roots": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "The root documents the `p/` walk found."
+          "description": "The root documents the `p/` walk found.",
+          "minimum": 0
         },
         "added": {
           "type": "array",
@@ -2800,9 +2823,8 @@
         },
         "tlog_index": {
           "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The Rekor log index; absent when no upload happened."
+          "description": "The Rekor log index; absent when no upload happened.",
+          "minimum": 0
         }
       },
       "required": [
@@ -2896,7 +2918,8 @@
           "value": 1,
           "description": "The first bundle metadata format."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "Env": {
       "type": "array",
@@ -2928,7 +2951,8 @@
               "value": "interface",
               "description": "Visible to consumers only."
             }
-          ]
+          ],
+          "x-extensible-enum": true
         }
       },
       "required": [
@@ -3172,10 +3196,9 @@
         },
         "strip_components": {
           "type": "integer",
-          "format": "uint8",
+          "description": "Number of leading path components to strip when extracting the bundle.\nThis is a convenient feature for archives not created by OCX, which often contain a single top-level directory.\nBy default, OCX will not strip any components, and will extract the archive as-is.",
           "minimum": 0,
-          "maximum": 255,
-          "description": "Number of leading path components to strip when extracting the bundle.\nThis is a convenient feature for archives not created by OCX, which often contain a single top-level directory.\nBy default, OCX will not strip any components, and will extract the archive as-is."
+          "maximum": 255
         },
         "env": {
           "$ref": "#/$defs/Env",
@@ -3521,7 +3544,8 @@
           "value": "duplicate",
           "description": "The alias carries more than one entry for this platform. Only the last\none resolves, so a shadowed entry is invisible to every consumer while\nstill being published — including when the surviving one is exactly what\nthe fold expects. One row per shadowed entry, beside the row for the\nentry that wins."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "IndexFinding": {
       "oneOf": [
@@ -3951,15 +3975,13 @@
         },
         "referrers_copied": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Referrer manifests carried over — signatures, SBOMs, attestations."
+          "description": "Referrer manifests carried over — signatures, SBOMs, attestations.",
+          "minimum": 0
         },
         "sidecars_copied": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "cosign `<algorithm>-<hex>.{sig,att,sbom}` sidecar tags carried over."
+          "description": "cosign `<algorithm>-<hex>.{sig,att,sbom}` sidecar tags carried over.",
+          "minimum": 0
         },
         "sidecar_conflicts": {
           "type": "array",
@@ -4003,7 +4025,8 @@
           "value": "planned",
           "description": "`--dry-run`: the copy was planned and nothing was written."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "CopiedPlatformRow": {
       "type": "object",
@@ -4048,28 +4071,26 @@
           "value": "kept_not_in_source",
           "description": "The target offers this platform and the source does not, so the merge\nleaves it alone."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "BlobSummary": {
       "type": "object",
       "properties": {
         "present": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Already at the target — nothing transferred."
+          "description": "Already at the target — nothing transferred.",
+          "minimum": 0
         },
         "mounted": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Mounted from another repository in the same registry."
+          "description": "Mounted from another repository in the same registry.",
+          "minimum": 0
         },
         "uploaded": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Downloaded from the source and uploaded to the target."
+          "description": "Downloaded from the source and uploaded to the target.",
+          "minimum": 0
         }
       },
       "required": [
@@ -4095,7 +4116,8 @@
           "value": "skipped_dry_run",
           "description": "`--dry-run` was in force, so the description was not read or written."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "PackageDescriptions": {
       "type": "object",
@@ -4693,9 +4715,8 @@
             },
             "keep_builds": {
               "type": "integer",
-              "format": "uint32",
-              "minimum": 1,
-              "description": "Keep the newest this many builds and the rolling tag; at least 1.\nAbsent when every build is selected."
+              "description": "Keep the newest this many builds and the rolling tag; at least 1.\nAbsent when every build is selected.",
+              "minimum": 1
             }
           },
           "required": [
@@ -4797,7 +4818,8 @@
           "value": "not_attempted",
           "description": "Never reached: an earlier refusal or error stopped the run."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "PruneReason": {
       "description": "Why a tag was kept or refused.",
@@ -4823,7 +4845,8 @@
           "value": "shared_version",
           "description": "The version carrying it also carries a tag outside the selection."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "PackageReceipt": {
       "type": "object",
@@ -4844,15 +4867,13 @@
       "properties": {
         "companions": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Number of companion packages pinned by the snapshot."
+          "description": "Number of companion packages pinned by the snapshot.",
+          "minimum": 0
         },
         "descriptors": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Number of descriptor blobs pinned by the snapshot."
+          "description": "Number of descriptor blobs pinned by the snapshot.",
+          "minimum": 0
         },
         "path": {
           "type": "string",
@@ -4860,9 +4881,8 @@
         },
         "format_version": {
           "type": "integer",
-          "format": "uint32",
-          "minimum": 0,
-          "description": "The snapshot's `format_version` (2 or 3); omitted until the freeze reports it."
+          "description": "The snapshot's `format_version` (2 or 3); omitted until the freeze reports it.",
+          "minimum": 0
         },
         "world": {
           "description": "The patch world the snapshot pins.",
@@ -4888,7 +4908,8 @@
           "value": "v2",
           "description": "The version 2 rule sets answered."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "PatchPublishReport": {
       "type": "object",
@@ -4903,9 +4924,8 @@
         },
         "rules": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Number of rules in the published descriptor."
+          "description": "Number of rules in the published descriptor.",
+          "minimum": 0
         }
       },
       "required": [
@@ -4920,21 +4940,18 @@
       "properties": {
         "bases_checked": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Number of installed bases (plus global root) that were checked."
+          "description": "Number of installed bases (plus global root) that were checked.",
+          "minimum": 0
         },
         "descriptors_updated": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Number of descriptor blobs where the upstream digest advanced."
+          "description": "Number of descriptor blobs where the upstream digest advanced.",
+          "minimum": 0
         },
         "companions_installed": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Number of companion packages installed or re-installed."
+          "description": "Number of companion packages installed or re-installed.",
+          "minimum": 0
         },
         "rule_sets": {
           "type": "array",
@@ -5089,7 +5106,8 @@
           "value": "cannot_evaluate",
           "description": "A condition could not be evaluated for the base."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "DecidingOut": {
       "type": "object",
@@ -5100,9 +5118,8 @@
         },
         "index": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Zero-based position of the deciding condition in its list."
+          "description": "Zero-based position of the deciding condition in its list.",
+          "minimum": 0
         }
       },
       "required": [
@@ -5123,7 +5140,8 @@
           "value": "unless",
           "description": "The `unless` conditions decided the rule."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "PatchWhyReport": {
       "type": "object",
@@ -5298,7 +5316,8 @@
           "value": "shim",
           "description": "The generated shim directory of a deferred tool. Its `bin/` holds one\nlauncher per declared name; the package directory does not exist yet."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "Paths": {
       "type": "object",
@@ -5366,7 +5385,8 @@
           "value": "would_fetch",
           "description": "A real `ocx pull` would download it."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "PushReport": {
       "type": "object",
@@ -5485,28 +5505,26 @@
           "value": "pushed",
           "description": "The push landed; the registry merge is idempotent, so a repeat push lands too."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "LayerCounts": {
       "type": "object",
       "properties": {
         "mounted": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Layers a cross-repository blob mount placed in the target repository\nwithout any upload."
+          "description": "Layers a cross-repository blob mount placed in the target repository\nwithout any upload.",
+          "minimum": 0
         },
         "uploaded": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Layers uploaded rather than mounted or verified.\n\nA layer the registry already held may still count here, so this does\nnot strictly mean \"bytes crossed the wire\"."
+          "description": "Layers uploaded rather than mounted or verified.\n\nA layer the registry already held may still count here, so this does\nnot strictly mean \"bytes crossed the wire\".",
+          "minimum": 0
         },
         "verified": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Layers referenced by digest and confirmed already present in the registry."
+          "description": "Layers referenced by digest and confirmed already present in the registry.",
+          "minimum": 0
         }
       },
       "required": [
@@ -5566,7 +5584,8 @@
           "value": "failed",
           "description": "This tag failed. The sweep carried on to the rest and the run exits\nnon-zero at the end."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "SignatureReport": {
       "type": "object",
@@ -5612,9 +5631,8 @@
         },
         "transparency_log_index": {
           "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The Rekor log index of the transparency record this run created.\n\nAbsent when no record was created: legal under a key, where\n`--rekor-upload` is opt-in."
+          "description": "The Rekor log index of the transparency record this run created.\n\nAbsent when no record was created: legal under a key, where\n`--rekor-upload` is opt-in.",
+          "minimum": 0
         }
       },
       "required": [
@@ -5667,7 +5685,8 @@
           "value": "both",
           "description": "Write both shapes.\n\n**Write-side only**: a verify pins exactly one shape, and the read-side\nresolver refuses this value."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "AttestationOutcome": {
       "type": "object",
@@ -5706,7 +5725,8 @@
           "value": "succeeded",
           "description": "The attestation was published on the pushed manifest."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "PushKind": {
       "description": "What a push published (an open set).",
@@ -5724,7 +5744,8 @@
           "value": "patch_v2",
           "description": "A `patch.v2` rule set."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "SupersededBase": {
       "type": "object",
@@ -5830,7 +5851,8 @@
           "value": "absent",
           "description": "Nothing was there to remove."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "SbomListingReport": {
       "type": "object",
@@ -5874,27 +5896,23 @@
         },
         "total": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "`verified + unverified + refused` — every candidate the scan examined."
+          "description": "`verified + unverified + refused` — every candidate the scan examined.",
+          "minimum": 0
         },
         "verified": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Attestations that passed every check."
+          "description": "Attestations that passed every check.",
+          "minimum": 0
         },
         "unverified": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Documents no signature was checked for. Counted apart from\n`verified` so a script branches on the trust class instead of\nfiltering the array — an unverified document is a real answer to \"what\nSBOMs does this carry\" and not a real answer to \"who vouches for them\"."
+          "description": "Documents no signature was checked for. Counted apart from\n`verified` so a script branches on the trust class instead of\nfiltering the array — an unverified document is a real answer to \"what\nSBOMs does this carry\" and not a real answer to \"who vouches for them\".",
+          "minimum": 0
         },
         "refused": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Candidates examined and refused."
+          "description": "Candidates examined and refused.",
+          "minimum": 0
         }
       },
       "required": [
@@ -5919,7 +5937,8 @@
           "value": "partial_failure",
           "description": "At least one candidate was refused; see `refused`."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "ListingVerification": {
       "description": "Which trust contract the whole listing was produced under.\n\nUnder `verified` an unverified row cannot occur (an unsigned attachment is\nrefused, not listed), so every entry carries a checked signature. Under\n`unverified` nothing was checked and every entry is unverified, even one a\npublisher signed: this run has no evidence to tell them apart.",
@@ -5933,7 +5952,8 @@
           "value": "unverified",
           "description": "Nothing was checked; every row is unverified."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "SbomEntry": {
       "type": "object",
@@ -6002,9 +6022,8 @@
         },
         "component_count": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Length of the top-level `components` array."
+          "description": "Length of the top-level `components` array.",
+          "minimum": 0
         },
         "top_level_component": {
           "type": "string",
@@ -6093,7 +6112,8 @@
           "value": "timeout",
           "description": "The wall-clock budget elapsed before the script finished."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "AssertionRecord": {
       "type": "object",
@@ -6126,15 +6146,13 @@
         },
         "line": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "1-indexed line."
+          "description": "1-indexed line.",
+          "minimum": 0
         },
         "column": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "1-indexed column."
+          "description": "1-indexed column.",
+          "minimum": 0
         }
       },
       "required": [
@@ -6162,9 +6180,8 @@
         },
         "duration_ms": {
           "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "Wall-clock duration in milliseconds."
+          "description": "Wall-clock duration in milliseconds.",
+          "minimum": 0
         },
         "truncated": {
           "type": "boolean",
@@ -6267,7 +6284,8 @@
           "value": "skipped",
           "description": "At least one profile carried user edits and was left untouched."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "BootstrapEntry": {
       "type": "object",
@@ -6306,7 +6324,8 @@
           "value": "would_pull",
           "description": "Dry run: the requested ocx would be pulled."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "ProfileEntry": {
       "type": "object",
@@ -6346,7 +6365,8 @@
           "value": "skipped_unwritable",
           "description": "The profile could not be written and was left untouched."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "SessionPathEntry": {
       "type": "object",
@@ -6394,7 +6414,8 @@
           "value": "failed",
           "description": "Writing the store failed; the run warned and carried on."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "ExtraCaCertsEntry": {
       "type": "object",
@@ -6405,9 +6426,8 @@
         },
         "certificates": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "How many certificates the resolved value holds; absent on `not_configured` and `system_locked`."
+          "description": "How many certificates the resolved value holds; absent on `not_configured` and `system_locked`.",
+          "minimum": 0
         }
       },
       "required": [
@@ -6439,7 +6459,8 @@
           "value": "system_locked",
           "description": "The system tier locks the setting, so nothing was validated or written."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "SelfUpdateData": {
       "type": "object",
@@ -6494,7 +6515,8 @@
           "value": "pulled",
           "description": "The release was downloaded but nothing was activated — `current` still\nnames the previously installed binary."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "SkippedReason": {
       "oneOf": [
@@ -6889,7 +6911,8 @@
           "value": "none",
           "description": "Neither. The reconciler withdraws whatever it owns and adds nothing."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "EnvStateReport": {
       "type": "object",
@@ -6900,21 +6923,18 @@
         },
         "major": {
           "type": "integer",
-          "format": "uint32",
-          "minimum": 0,
-          "description": "The major version this ocx reads."
+          "description": "The major version this ocx reads.",
+          "minimum": 0
         },
         "minor": {
           "type": "integer",
-          "format": "uint32",
-          "minimum": 0,
-          "description": "The minor version the state was written with; present when readable."
+          "description": "The minor version the state was written with; present when readable.",
+          "minimum": 0
         },
         "found_major": {
           "type": "integer",
-          "format": "uint32",
-          "minimum": 0,
-          "description": "The major the header carries; present when unreadable and the header parsed."
+          "description": "The major the header carries; present when unreadable and the header parsed.",
+          "minimum": 0
         },
         "narrowing": {
           "type": "array",
@@ -6992,7 +7012,8 @@
           "value": "unreadable",
           "description": "The value is set and could not be read; only the header fields follow."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "NarrowingName": {
       "description": "A narrowing the header carries.",
@@ -7014,7 +7035,8 @@
           "value": "credential_helper",
           "description": "A credential helper child; implies offline."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "TruncationReport": {
       "description": "What the encoder dropped to fit the size cap.",
@@ -7032,7 +7054,8 @@
           "value": "payload_dropped",
           "description": "The whole payload was dropped; only the header remains."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "PolicyReport": {
       "type": "object",
@@ -7244,7 +7267,8 @@
           "value": "constant",
           "description": "The whole value."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "OwnerReport": {
       "description": "Who applied a record.",
@@ -7258,7 +7282,8 @@
           "value": "inherited",
           "description": "An outer frame; this process only inherits it."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "ScopeIdReport": {
       "description": "The scope a session record belongs to.",
@@ -7272,7 +7297,8 @@
           "value": "project",
           "description": "The project in effect."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "SourceReport": {
       "description": "Where a session record came from.",
@@ -7286,7 +7312,8 @@
           "value": "invocation",
           "description": "From `ocx shell --with` or `--env`; removed, never refreshed."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "PriorReport": {
       "oneOf": [
@@ -7361,15 +7388,13 @@
       "properties": {
         "env_count": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Environment values launchers re-apply."
+          "description": "Environment values launchers re-apply.",
+          "minimum": 0
         },
         "launch_identity_count": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Package identities launchers match patch rules by."
+          "description": "Package identities launchers match patch rules by.",
+          "minimum": 0
         }
       },
       "required": [
@@ -7540,7 +7565,8 @@
           "value": "path",
           "description": "Clause 3 — the canonical directory is covered by `[shell.consent]\npaths`: by an entry naming it exactly, or by a trailing-`/*` entry\nnaming it or an ancestor of it and granting that whole subtree. Opens\nthe project `[env]` channel, also for a checkout the entry never named."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "PriorStatus": {
       "type": "object",
@@ -7611,7 +7637,8 @@
           "value": "mise",
           "description": "Yielded on `MISE_SHELL` **or** `__MISE_ORIG_PATH` being present."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "Reason": {
       "oneOf": [
@@ -7798,7 +7825,8 @@
           "value": "project",
           "description": "The project in effect."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "Note": {
       "oneOf": [
@@ -7939,15 +7967,13 @@
             },
             "major": {
               "type": "integer",
-              "format": "uint32",
-              "minimum": 0,
-              "description": "The major this ocx reads."
+              "description": "The major this ocx reads.",
+              "minimum": 0
             },
             "found_major": {
               "type": "integer",
-              "format": "uint32",
-              "minimum": 0,
-              "description": "The major the header carries, when the header parsed."
+              "description": "The major the header carries, when the header parsed.",
+              "minimum": 0
             },
             "reason": {
               "type": "string",
@@ -8268,10 +8294,9 @@
         },
         "lock_version": {
           "type": "integer",
-          "format": "uint8",
+          "description": "The lock file format version.",
           "minimum": 0,
-          "maximum": 255,
-          "description": "The lock file format version."
+          "maximum": 255
         },
         "declaration_hash": {
           "type": "string",
@@ -8767,7 +8792,8 @@
           "value": "up_to_date",
           "description": "No newer release exists within the policy."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "BeyondMajor": {
       "type": "object",
@@ -8866,9 +8892,8 @@
         },
         "tool_count": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Launchers the manifest lists; 0 under `--manifest-only`."
+          "description": "Launchers the manifest lists; 0 under `--manifest-only`.",
+          "minimum": 0
         },
         "written_size": {
           "$ref": "#/$defs/ByteSize",
@@ -8899,7 +8924,8 @@
           "value": "absent",
           "description": "Only `manifest.json` was written."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "VendoredPackageRow": {
       "type": "object",
@@ -8990,9 +9016,8 @@
         },
         "rekor_log_index": {
           "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "Rekor log index, the dedup key when present."
+          "description": "Rekor log index, the dedup key when present.",
+          "minimum": 0
         }
       },
       "required": [
@@ -9019,7 +9044,8 @@
           "value": "sidecar_tag",
           "description": "The cosign `sha256-<hex>.sig` / `.att` / `.sbom` sidecar tag."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "VerboseVersionData": {
       "type": "object",
@@ -9064,15 +9090,13 @@
       "properties": {
         "errors": {
           "type": "integer",
-          "format": "uint32",
-          "minimum": 0,
-          "description": "The error document's `schema_version`."
+          "description": "The error document's `schema_version`.",
+          "minimum": 0
         },
         "commands": {
           "type": "object",
           "additionalProperties": {
             "type": "integer",
-            "format": "uint32",
             "minimum": 0
           },
           "description": "Each command's contract version, keyed by its path below `ocx`, space-separated."
@@ -9081,7 +9105,6 @@
           "type": "object",
           "additionalProperties": {
             "type": "integer",
-            "format": "uint32",
             "minimum": 0
           },
           "description": "Each `--format json` root's `schema_version`, keyed by the root name the command grammar uses."
@@ -9293,9 +9316,8 @@
         },
         "pull_request_number": {
           "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The opened or updated pull request's number; absent under the same\nconditions as `pull_request_url`."
+          "description": "The opened or updated pull request's number; absent under the same\nconditions as `pull_request_url`.",
+          "minimum": 0
         },
         "fork": {
           "type": "string",
@@ -9434,9 +9456,8 @@
         },
         "transparency_log_index": {
           "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The Rekor log index of the transparency record this run created.\n\nAbsent when no record was created: legal under a key, where\n`--rekor-upload` is opt-in, and on an unsigned attach."
+          "description": "The Rekor log index of the transparency record this run created.\n\nAbsent when no record was created: legal under a key, where\n`--rekor-upload` is opt-in, and on an unsigned attach.",
+          "minimum": 0
         }
       },
       "required": [
@@ -9535,9 +9556,8 @@
         },
         "pull_request_number": {
           "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The opened or updated request's number; absent when the run opened none."
+          "description": "The opened or updated request's number; absent when the run opened none.",
+          "minimum": 0
         },
         "fork": {
           "type": "string",
@@ -10073,9 +10093,8 @@
         },
         "blob_count": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Blobs this run wrote."
+          "description": "Blobs this run wrote.",
+          "minimum": 0
         },
         "written_size": {
           "$ref": "#/$defs/ByteSize",
@@ -10203,9 +10222,8 @@
         },
         "tlog_index": {
           "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The Rekor log index; absent when no upload happened."
+          "description": "The Rekor log index; absent when no upload happened.",
+          "minimum": 0
         }
       },
       "required": [
@@ -10402,15 +10420,13 @@
         },
         "referrers_copied": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Referrer manifests carried over — signatures, SBOMs, attestations."
+          "description": "Referrer manifests carried over — signatures, SBOMs, attestations.",
+          "minimum": 0
         },
         "sidecars_copied": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "cosign `<algorithm>-<hex>.{sig,att,sbom}` sidecar tags carried over."
+          "description": "cosign `<algorithm>-<hex>.{sig,att,sbom}` sidecar tags carried over.",
+          "minimum": 0
         },
         "sidecar_conflicts": {
           "type": "array",
@@ -10582,15 +10598,13 @@
         },
         "companions": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Number of companion packages pinned by the snapshot."
+          "description": "Number of companion packages pinned by the snapshot.",
+          "minimum": 0
         },
         "descriptors": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Number of descriptor blobs pinned by the snapshot."
+          "description": "Number of descriptor blobs pinned by the snapshot.",
+          "minimum": 0
         },
         "path": {
           "type": "string",
@@ -10598,9 +10612,8 @@
         },
         "format_version": {
           "type": "integer",
-          "format": "uint32",
-          "minimum": 0,
-          "description": "The snapshot's `format_version` (2 or 3); omitted until the freeze reports it."
+          "description": "The snapshot's `format_version` (2 or 3); omitted until the freeze reports it.",
+          "minimum": 0
         },
         "world": {
           "description": "The patch world the snapshot pins.",
@@ -10633,9 +10646,8 @@
         },
         "rules": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Number of rules in the published descriptor."
+          "description": "Number of rules in the published descriptor.",
+          "minimum": 0
         }
       },
       "required": [
@@ -10656,21 +10668,18 @@
         },
         "bases_checked": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Number of installed bases (plus global root) that were checked."
+          "description": "Number of installed bases (plus global root) that were checked.",
+          "minimum": 0
         },
         "descriptors_updated": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Number of descriptor blobs where the upstream digest advanced."
+          "description": "Number of descriptor blobs where the upstream digest advanced.",
+          "minimum": 0
         },
         "companions_installed": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Number of companion packages installed or re-installed."
+          "description": "Number of companion packages installed or re-installed.",
+          "minimum": 0
         },
         "rule_sets": {
           "type": "array",
@@ -11523,9 +11532,8 @@
         },
         "transparency_log_index": {
           "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The Rekor log index of the transparency record this run created.\n\nAbsent when no record was created: legal under a key, where\n`--rekor-upload` is opt-in."
+          "description": "The Rekor log index of the transparency record this run created.\n\nAbsent when no record was created: legal under a key, where\n`--rekor-upload` is opt-in.",
+          "minimum": 0
         }
       },
       "required": [
@@ -11837,9 +11845,8 @@
         },
         "tool_count": {
           "type": "integer",
-          "format": "uint",
-          "minimum": 0,
-          "description": "Launchers the manifest lists; 0 under `--manifest-only`."
+          "description": "Launchers the manifest lists; 0 under `--manifest-only`.",
+          "minimum": 0
         },
         "written_size": {
           "$ref": "#/$defs/ByteSize",

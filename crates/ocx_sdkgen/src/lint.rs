@@ -12,8 +12,8 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::subset::{
-    ALLOWLIST, ENUM_ENTRY_MEMBERS, VOCABULARY, VOCABULARY_FORMATS, X_ENUM, arm_tag, is_kebab_case, is_marked_unknown,
-    is_opaque, is_snake_case, is_unknown_arm, ref_target,
+    ALLOWLIST, ENUM_ENTRY_MEMBERS, VOCABULARY, VOCABULARY_FORMATS, X_ENUM, X_EXTENSIBLE_ENUM, arm_tag, is_kebab_case,
+    is_marked_unknown, is_opaque, is_snake_case, is_unknown_arm, ref_target,
 };
 
 /// Which document a lint run reads.
@@ -80,7 +80,13 @@ id_enum! {
         L15 "no additionalProperties: false, no unevaluatedProperties",
         L16 "error.context properties are vocabulary $refs",
         L17 "keyword outside the allowlist",
-        L18 "status is a scalar-enum $ref with no dry_run beside it",
+        L18 "status is a scalar-enum $ref, and no dry_run, outcome, disposition or desc_status property restates it",
+        L19 "an identity property is `identifier`, `pinned_identifier` or `<role>_identifier` with its one type",
+        L21 "a ByteSize property ends _bytes",
+        L22 "a Digest property is digest/*_digest(s); a Timestamp property ends _at",
+        L23 "booleans, `_count` integers and `_counts` objects are required",
+        L24 "a status value is not a banned word, `already_*` or `*dry*`",
+        L25 "x-extensible-enum is present exactly when x-ocx-enum is",
         C01 "every non-hidden command and arg has help",
         C02 "a short letter has one meaning",
         C03 "long flags kebab-case, choice values snake_case",
@@ -98,7 +104,19 @@ impl Rule {
     pub const fn applies(self, kind: Kind) -> bool {
         match kind {
             Kind::Input => matches!(self, Self::L06),
-            Kind::Errors => !matches!(self, Self::L09 | Self::L10 | Self::L13 | Self::L14 | Self::L18),
+            Kind::Errors => !matches!(
+                self,
+                Self::L09
+                    | Self::L10
+                    | Self::L13
+                    | Self::L14
+                    | Self::L18
+                    | Self::L19
+                    | Self::L21
+                    | Self::L22
+                    | Self::L23
+                    | Self::L24
+            ),
             Kind::Reports => !matches!(self, Self::L16),
             // The report root rules (wrapper, top-level entries, `*Root` reach) have no root list to read.
             Kind::VendorManifest => !matches!(self, Self::L09 | Self::L13 | Self::L14 | Self::L16),
@@ -128,6 +146,7 @@ const DATA_KEYWORDS: &[&str] = &[
     "maxLength",
     "uniqueItems",
     X_ENUM,
+    X_EXTENSIBLE_ENUM,
     "x-ocx-unknown-variant",
     "x-ocx-opaque",
 ];
@@ -165,6 +184,26 @@ fn finding(rule: Rule, pointer: impl Into<String>, message: impl Into<String>) -
     }
 }
 
+/// Status values the status vocabulary of `.claude/artifacts/adr_interface_freeze.md#naming-rule` retires;
+/// `already_*` and anything containing `dry` are retired too and matched by `banned_status`.
+const BANNED_STATUS: &[&str] = &[
+    "ok",
+    "none",
+    "success",
+    "completed",
+    "planned",
+    "no_op",
+    "cached",
+    "checked",
+];
+
+/// Property names that restate or fork `status`: the outcome of a run is one `status` value.
+const BANNED_OUTCOME_PROPERTIES: &[&str] = &["dry_run", "outcome", "disposition", "desc_status"];
+
+fn banned_status(value: &str) -> bool {
+    BANNED_STATUS.contains(&value) || value.starts_with("already_") || value.contains("dry")
+}
+
 /// Where the walk is: inside an opaque leaf, an unknown arm, its `not`, or a named `$def`.
 #[derive(Clone, Copy, Default)]
 struct Scope<'a> {
@@ -179,6 +218,8 @@ struct SchemaLint<'a> {
     kind: Kind,
     defs: Option<&'a Map<String, Value>>,
     vocabulary_patterns: BTreeSet<&'a str>,
+    /// `$def`s whose banned status values are already reported, so two `status` properties sharing one report once.
+    status_defs_seen: BTreeSet<&'a str>,
     report: Report,
 }
 
@@ -196,6 +237,7 @@ impl<'a> SchemaLint<'a> {
             kind,
             defs,
             vocabulary_patterns,
+            status_defs_seen: BTreeSet::new(),
             report: Report::default(),
         }
     }
@@ -250,7 +292,7 @@ impl<'a> SchemaLint<'a> {
                 );
             }
             match keyword.as_str() {
-                "properties" => self.properties(child, &at, scope),
+                "properties" => self.properties(child, map.get("required"), &at, scope),
                 "$defs" => self.defs_map(child, &at),
                 "reports" if root_list => {
                     for (name, entry) in child.as_object().into_iter().flatten() {
@@ -311,7 +353,7 @@ impl<'a> SchemaLint<'a> {
         }
     }
 
-    fn properties(&mut self, child: &'a Value, at: &str, scope: Scope<'a>) {
+    fn properties(&mut self, child: &'a Value, required: Option<&'a Value>, at: &str, scope: Scope<'a>) {
         let Some(properties) = child.as_object() else { return };
         for (name, schema) in properties {
             self.report.visit.properties += 1;
@@ -332,6 +374,9 @@ impl<'a> SchemaLint<'a> {
                     );
                 }
                 self.vocabulary_by_name(name, schema, &pointer);
+                self.identity_naming(name, schema, &pointer);
+                self.typed_naming(name, schema, &pointer);
+                self.always_emitted(name, schema, required, &pointer);
             }
             let union_tag = name == "type" && is_tag(schema);
             if !union_tag && !has_description(schema) {
@@ -342,7 +387,8 @@ impl<'a> SchemaLint<'a> {
                 );
             }
             if name == "status" {
-                let scalar_enum = ref_target(schema)
+                let target = ref_target(schema);
+                let scalar_enum = target
                     .and_then(|target| self.def(target))
                     .is_some_and(|def| def.get(X_ENUM).is_some());
                 if !scalar_enum {
@@ -352,34 +398,120 @@ impl<'a> SchemaLint<'a> {
                         "`status` is not a `$ref` to a scalar-enum `$def`",
                     );
                 }
-                if properties.contains_key("dry_run") {
-                    self.push(Rule::L18, format!("{at}/dry_run"), "a `dry_run` flag beside `status`");
+                if let Some(target) = target {
+                    self.banned_status_values(target);
                 }
+            }
+            if !scope.opaque && BANNED_OUTCOME_PROPERTIES.contains(&name.as_str()) {
+                self.push(
+                    Rule::L18,
+                    pointer.clone(),
+                    format!("`{name}` restates `status`: the outcome is one `status` value"),
+                );
             }
             self.node(schema, pointer, scope);
         }
     }
 
-    fn vocabulary_by_name(&mut self, name: &str, schema: &Value, pointer: &str) {
-        let Some(expected) = vocabulary_for(name) else { return };
-        let mut referenced = vec![ref_target(schema)];
-        if let Some(items) = schema.get("items") {
-            referenced.push(ref_target(items));
+    /// L24: each retired value of the scalar-enum `$def` a `status` property names, once per `$def`.
+    fn banned_status_values(&mut self, target: &'a str) {
+        let Some(entries) = self
+            .def(target)
+            .and_then(|def| def.get(X_ENUM))
+            .and_then(Value::as_array)
+        else {
+            return;
+        };
+        if !self.status_defs_seen.insert(target) {
+            return;
         }
-        for composite in ["anyOf", "oneOf"] {
-            for arm in schema.get(composite).and_then(Value::as_array).into_iter().flatten() {
-                referenced.push(ref_target(arm));
+        for (index, entry) in entries.iter().enumerate() {
+            if let Some(value) = entry.get("value").and_then(Value::as_str)
+                && banned_status(value)
+            {
+                self.push(
+                    Rule::L24,
+                    format!("/$defs/{}/{X_ENUM}/{index}/value", escape(target)),
+                    format!("status value `{value}` is retired"),
+                );
             }
         }
-        if !referenced
-            .into_iter()
-            .flatten()
-            .any(|target| expected.contains(&target))
-        {
+    }
+
+    fn vocabulary_by_name(&mut self, name: &str, schema: &Value, pointer: &str) {
+        let Some(expected) = vocabulary_for(name) else { return };
+        if !referenced_defs(schema).iter().any(|target| expected.contains(target)) {
             self.push(
                 Rule::L11,
                 pointer.to_owned(),
                 format!("`{name}` is not a `$ref` to {}", expected.join(" or ")),
+            );
+        }
+    }
+
+    /// A package identity is spelled `identifier`, `pinned_identifier` or `<role>_` of either. A name spelled for
+    /// the other identity type is `vocabulary_by_name`'s, so one defect is one finding.
+    fn identity_naming(&mut self, name: &str, schema: &Value, pointer: &str) {
+        let referenced = referenced_defs(schema);
+        let package = referenced.contains(&"PackageRef");
+        let pinned = referenced.contains(&"PinnedPackageRef");
+        let named = name == "identifier" || name.ends_with("_identifier");
+        if (package || pinned) && !named {
+            self.push(
+                Rule::L19,
+                pointer.to_owned(),
+                format!(
+                    "`{name}` holds a package identity: name it `identifier`, `pinned_identifier` or `<role>_identifier`"
+                ),
+            );
+        }
+    }
+
+    /// A byte count is spelled `*_bytes`, a digest `digest`/`*_digest(s)`, a timestamp `*_at`: the reverse of
+    /// `vocabulary_by_name`, which goes from the name to the type.
+    fn typed_naming(&mut self, name: &str, schema: &Value, pointer: &str) {
+        let referenced = referenced_defs(schema);
+        if referenced.contains(&"ByteSize") && !name.ends_with("_bytes") {
+            self.push(
+                Rule::L21,
+                pointer.to_owned(),
+                format!("`{name}` is a `ByteSize`: name it `*_bytes`"),
+            );
+        }
+        let digest_name = ["digest", "digests"]
+            .iter()
+            .any(|word| name == *word || name.ends_with(&format!("_{word}")));
+        if referenced.contains(&"Digest") && !digest_name {
+            self.push(
+                Rule::L22,
+                pointer.to_owned(),
+                format!("`{name}` is a `Digest`: name it `digest` or `*_digest(s)`"),
+            );
+        }
+        if referenced.contains(&"Timestamp") && !name.ends_with("_at") {
+            self.push(
+                Rule::L22,
+                pointer.to_owned(),
+                format!("`{name}` is a `Timestamp`: name it `*_at`"),
+            );
+        }
+    }
+
+    /// A boolean, a `*_count` integer and a `*_counts` object are always emitted: a reader tells zero from absent.
+    fn always_emitted(&mut self, name: &str, schema: &Value, required: Option<&Value>, pointer: &str) {
+        let counts = referenced_defs(schema).iter().any(|def| def.ends_with("Counts"));
+        let counted = schema.get("type").and_then(Value::as_str) == Some("boolean")
+            || name.ends_with("_count")
+            || name.ends_with("_counts")
+            || counts;
+        let listed = required
+            .and_then(Value::as_array)
+            .is_some_and(|names| names.iter().any(|entry| entry.as_str() == Some(name)));
+        if counted && !listed {
+            self.push(
+                Rule::L23,
+                pointer.to_owned(),
+                format!("`{name}` is a boolean or a count and is not in `required`"),
             );
         }
     }
@@ -428,6 +560,16 @@ impl<'a> SchemaLint<'a> {
         }
         if let Some(entries) = map.get(X_ENUM) {
             self.scalar_enum(map, entries, pointer, scope);
+        }
+        let flagged = map.get(X_EXTENSIBLE_ENUM) == Some(&Value::Bool(true));
+        if map.contains_key(X_ENUM) && !flagged {
+            self.push(Rule::L25, at(X_ENUM), "`x-ocx-enum` without `x-extensible-enum: true`");
+        } else if !map.contains_key(X_ENUM) && map.contains_key(X_EXTENSIBLE_ENUM) {
+            self.push(
+                Rule::L25,
+                at(X_EXTENSIBLE_ENUM),
+                "`x-extensible-enum` without `x-ocx-enum`",
+            );
         }
         if let Some(arms) = map.get("oneOf").and_then(Value::as_array) {
             self.union(arms, pointer);
@@ -705,18 +847,35 @@ fn is_tag(schema: &Value) -> bool {
     schema.get("const").is_some_and(Value::is_string) || schema.get("not").is_some()
 }
 
+/// The `$def`s a property schema references directly, through `items` at any depth, or through a `oneOf`/`anyOf` arm.
+fn referenced_defs(schema: &Value) -> Vec<&str> {
+    let mut referenced = vec![ref_target(schema)];
+    let mut items = schema.get("items");
+    while let Some(level) = items {
+        referenced.push(ref_target(level));
+        items = level.get("items");
+    }
+    for composite in ["anyOf", "oneOf"] {
+        for arm in schema.get(composite).and_then(Value::as_array).into_iter().flatten() {
+            referenced.push(ref_target(arm));
+        }
+    }
+    referenced.into_iter().flatten().collect()
+}
+
 /// The vocabulary `$def`s a property named `name` must reference.
 fn vocabulary_for(name: &str) -> Option<&'static [&'static str]> {
-    const IDENTIFIER: &[&str] = &["PackageRef", "PinnedPackageRef"];
     const PATH: &[&str] = &["AbsolutePath", "RelativePath"];
     let suffixed = |suffix: &str| name == suffix || name.ends_with(&format!("_{suffix}"));
-    if suffixed("identifier") {
-        Some(IDENTIFIER)
+    if suffixed("pinned_identifier") {
+        Some(&["PinnedPackageRef"])
+    } else if suffixed("identifier") {
+        Some(&["PackageRef"])
     } else if suffixed("digest") {
         Some(&["Digest"])
     } else if name.ends_with("_at") {
         Some(&["Timestamp"])
-    } else if suffixed("size") {
+    } else if suffixed("size") || name.ends_with("_bytes") {
         Some(&["ByteSize"])
     } else if name.ends_with("_path") || name.ends_with("_dir") || suffixed("home") {
         Some(PATH)
@@ -1156,12 +1315,306 @@ mod tests {
         assert_eq!(rules, [Rule::L01]);
     }
 
+    /// The rules that fire for one property named `name` with this schema, in a vendor-manifest document.
+    fn rules_for_schema(name: &str, schema: Value) -> Vec<Rule> {
+        let doc = json!({"$defs": {
+            "PackageRef": {"description": "A ref.", "type": "string"},
+            "PinnedPackageRef": {"description": "A pinned ref.", "type": "string"},
+            "Thing": {
+                "description": "A thing.",
+                "type": "object",
+                "properties": {name: schema},
+            },
+        }});
+        run(&doc, Kind::VendorManifest)
+            .findings
+            .into_iter()
+            .map(|finding| finding.rule)
+            .collect()
+    }
+
+    /// The rules that fire for one property typed `$ref: <def>`, in a vendor-manifest document.
+    fn rules_for(name: &str, def: &str) -> Vec<Rule> {
+        rules_for_schema(
+            name,
+            json!({"description": "A property.", "$ref": format!("#/$defs/{def}")}),
+        )
+    }
+
+    #[test]
+    fn an_identity_is_named_for_its_type() {
+        assert_eq!(rules_for("package", "PackageRef"), [Rule::L19]);
+        assert_eq!(rules_for("identifier", "PackageRef"), []);
+        assert_eq!(rules_for("pinned_identifier", "PinnedPackageRef"), []);
+        assert_eq!(rules_for("from_identifier", "PackageRef"), []);
+        assert_eq!(rules_for("base_pinned_identifier", "PinnedPackageRef"), []);
+        assert_eq!(rules_for("identifier", "PinnedPackageRef"), [Rule::L11]);
+        // A role-prefixed name typed the other way is one defect: the vocabulary rule reports it, the identity rule
+        // stays quiet so the property needs one waiver, not two.
+        assert_eq!(rules_for("from_identifier", "PinnedPackageRef"), [Rule::L11]);
+        assert_eq!(rules_for("base_pinned_identifier", "PackageRef"), [Rule::L11]);
+        assert_eq!(rules_for("pinned_identifier", "PackageRef"), [Rule::L11]);
+    }
+
+    /// An identity reached through nested arrays is judged like one reached directly.
+    #[test]
+    fn an_identity_nested_in_arrays_is_named_for_its_type() {
+        let nested = |levels: usize| {
+            let mut schema = json!({"$ref": "#/$defs/PackageRef"});
+            for _ in 0..levels {
+                schema = json!({"type": "array", "items": schema});
+            }
+            schema["description"] = json!("A property.");
+            schema
+        };
+        for levels in 0..=3 {
+            assert_eq!(
+                rules_for_schema("paths", nested(levels)),
+                [Rule::L19],
+                "{levels} levels"
+            );
+            assert_eq!(rules_for_schema("identifier", nested(levels)), [], "{levels} levels");
+        }
+        assert_eq!(rules_for_schema("pinned_identifier", nested(2)), [Rule::L11]);
+    }
+
+    /// The rules that fire for one property named `name` typed `$ref: <def>`, in a vendor-manifest document.
+    fn typed_rules(name: &str, def: &str) -> Vec<Rule> {
+        let doc = json!({"$defs": {
+            "ByteSize": {"description": "Bytes.", "type": "integer"},
+            "Digest": {"description": "A digest.", "type": "string"},
+            "Timestamp": {"description": "A time.", "type": "string"},
+            "Thing": {
+                "description": "A thing.",
+                "type": "object",
+                "properties": {name: {"description": "A property.", "$ref": format!("#/$defs/{def}")}},
+            },
+        }});
+        run(&doc, Kind::VendorManifest)
+            .findings
+            .into_iter()
+            .map(|finding| finding.rule)
+            .collect()
+    }
+
+    #[test]
+    fn bytes_digests_and_timestamps_are_named_for_their_type() {
+        assert_eq!(typed_rules("written_size", "ByteSize"), [Rule::L21]);
+        assert_eq!(typed_rules("written_bytes", "ByteSize"), []);
+        assert_eq!(typed_rules("committed", "Digest"), [Rule::L22]);
+        for fine in ["digest", "digests", "base_digest", "layer_digests"] {
+            assert_eq!(typed_rules(fine, "Digest"), [], "{fine}");
+        }
+        assert_eq!(typed_rules("created", "Timestamp"), [Rule::L22]);
+        assert_eq!(typed_rules("created_at", "Timestamp"), []);
+        // A plain integer named `*_bytes` breaks the by-name vocabulary rule; the typed-naming rule only judges a
+        // property that already references `ByteSize`.
+        let plain = json!({"$defs": {"Thing": {"description": "A thing.", "type": "object",
+            "properties": {"written_bytes": {"description": "A property.", "type": "integer"}}}}});
+        assert_eq!(
+            run(&plain, Kind::VendorManifest)
+                .findings
+                .iter()
+                .map(|f| f.rule)
+                .collect::<Vec<_>>(),
+            [Rule::L11]
+        );
+        for rule in [Rule::L21, Rule::L22] {
+            assert!(!rule.applies(Kind::Errors) && !rule.applies(Kind::Cli) && !rule.applies(Kind::Input));
+            assert!(rule.applies(Kind::Reports) && rule.applies(Kind::VendorManifest));
+        }
+    }
+
+    /// The rules for one property in a Thing whose `required` list is `required`.
+    fn required_rules(property: Value, name: &str, required: &[&str]) -> Vec<Rule> {
+        let doc = json!({"$defs": {
+            "FooCounts": {"description": "Counts.", "type": "object"},
+            "Thing": {
+                "description": "A thing.",
+                "type": "object",
+                "properties": {name: property},
+                "required": required,
+            },
+        }});
+        run(&doc, Kind::VendorManifest)
+            .findings
+            .into_iter()
+            .map(|finding| finding.rule)
+            .collect()
+    }
+
+    /// The rules for a Thing whose `status` names a def with these values, plus the extra properties.
+    fn status_rules(values: &[&str], extra: Value) -> Vec<Rule> {
+        let entries: Vec<Value> = values
+            .iter()
+            .map(|value| json!({"value": value, "description": "A value."}))
+            .collect();
+        let mut properties = json!({"status": {"description": "Status.", "$ref": "#/$defs/Phase"}});
+        properties
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let doc = json!({"$defs": {
+            "Phase": {"description": "A phase.", "type": "string", X_ENUM: entries},
+            "Thing": {"description": "A thing.", "type": "object", "properties": properties},
+            "Other": {"description": "Another.", "type": "object", "properties": {"status": {"description": "Status.", "$ref": "#/$defs/Phase"}}},
+        }});
+        run(&doc, Kind::VendorManifest)
+            .findings
+            .into_iter()
+            .map(|finding| finding.rule)
+            .filter(|rule| matches!(rule, Rule::L18 | Rule::L24))
+            .collect()
+    }
+
+    fn extensible_rules(node: Value) -> Vec<Rule> {
+        let doc = json!({"$defs": {"Phase": node}});
+        run(&doc, Kind::Reports)
+            .findings
+            .into_iter()
+            .map(|finding| finding.rule)
+            .filter(|rule| *rule == Rule::L25)
+            .collect()
+    }
+
+    #[test]
+    fn the_extensible_flag_is_present_exactly_when_the_enum_is() {
+        let entries = json!([{"value": "a", "description": "A."}]);
+        let bare = json!({"description": "P.", "type": "string", X_ENUM: entries});
+        assert_eq!(extensible_rules(bare.clone()), [Rule::L25]);
+        let mut stray = json!({"description": "P.", "type": "string"});
+        stray[X_EXTENSIBLE_ENUM] = json!(true);
+        assert_eq!(extensible_rules(stray), [Rule::L25]);
+        let mut both = bare;
+        both[X_EXTENSIBLE_ENUM] = json!(true);
+        assert_eq!(extensible_rules(both), []);
+    }
+
+    #[test]
+    fn retired_status_values_fire_once_per_def() {
+        assert_eq!(status_rules(&["completed"], json!({})), [Rule::L24]);
+        assert_eq!(
+            status_rules(&["already_present", "has_dry_run"], json!({})),
+            [Rule::L24, Rule::L24]
+        );
+        assert_eq!(status_rules(&["succeeded", "would_pull"], json!({})), []);
+        for kind in [Kind::Errors, Kind::Cli, Kind::Input] {
+            assert!(!Rule::L24.applies(kind));
+        }
+    }
+
+    /// The list is spelled out here, so dropping a word from `BANNED_STATUS` reds the walk below.
+    #[test]
+    fn every_retired_status_word_fires() {
+        let words = [
+            "ok",
+            "none",
+            "success",
+            "completed",
+            "planned",
+            "no_op",
+            "cached",
+            "checked",
+        ];
+        assert_eq!(BANNED_STATUS, words, "the retired list is exactly these words");
+        for word in words {
+            assert_eq!(status_rules(&[word], json!({})), [Rule::L24], "{word}");
+        }
+        for word in [
+            "already_present",
+            "already_pulled",
+            "dry_run",
+            "has_dry_run",
+            "skipped_dry_run",
+        ] {
+            assert_eq!(status_rules(&[word], json!({})), [Rule::L24], "{word}");
+        }
+        for word in [
+            "succeeded",
+            "would_pull",
+            "unchanged",
+            "skipped_offline",
+            "okay",
+            "nonexistent",
+        ] {
+            assert_eq!(status_rules(&[word], json!({})), [], "{word}");
+        }
+    }
+
+    /// Spelled out here for the same reason: each name restates `status` beside it and on its own.
+    #[test]
+    fn every_status_restating_property_fires() {
+        let names = ["dry_run", "outcome", "disposition", "desc_status"];
+        assert_eq!(
+            BANNED_OUTCOME_PROPERTIES, names,
+            "the restating list is exactly these names"
+        );
+        for name in names {
+            let extra = json!({name: {"description": "Flag.", "type": "string"}});
+            assert_eq!(
+                status_rules(&["succeeded"], extra.clone()),
+                [Rule::L18],
+                "{name} beside status"
+            );
+            let alone = json!({"$defs": {"Thing": {"description": "T.", "type": "object", "properties": extra}}});
+            let rules: Vec<Rule> = run(&alone, Kind::VendorManifest)
+                .findings
+                .into_iter()
+                .map(|finding| finding.rule)
+                .collect();
+            assert_eq!(rules, [Rule::L18], "{name} alone");
+        }
+    }
+
+    #[test]
+    fn outcome_properties_fire_without_status_beside_them() {
+        let extra = |name: &str| json!({name: {"description": "Flag.", "type": "string"}});
+        assert_eq!(status_rules(&["succeeded"], extra("outcome")), [Rule::L18]);
+        assert_eq!(status_rules(&["succeeded"], extra("dry_run")), [Rule::L18]);
+        let alone = json!({"$defs": {"Thing": {"description": "T.", "type": "object", "properties": {"dry_run": {"description": "D.", "type": "string"}}}}});
+        let rules: Vec<Rule> = run(&alone, Kind::VendorManifest)
+            .findings
+            .into_iter()
+            .map(|f| f.rule)
+            .collect();
+        assert_eq!(rules, [Rule::L18]);
+    }
+
+    #[test]
+    fn booleans_and_counts_are_always_emitted() {
+        let flag = || json!({"description": "A flag.", "type": "boolean"});
+        assert_eq!(required_rules(flag(), "flag", &[]), [Rule::L23]);
+        assert_eq!(required_rules(flag(), "flag", &["flag"]), []);
+        let count = json!({"description": "A count.", "type": "integer", "minimum": 0});
+        assert_eq!(required_rules(count.clone(), "layer_count", &[]), [Rule::L23]);
+        assert_eq!(required_rules(count, "layer_count", &["layer_count"]), []);
+        let counts = || json!({"description": "Counts.", "$ref": "#/$defs/FooCounts"});
+        assert_eq!(required_rules(counts(), "tally", &[]), [Rule::L23]);
+        assert_eq!(required_rules(counts(), "tally", &["tally"]), []);
+        for kind in [Kind::Errors, Kind::Cli, Kind::Input] {
+            assert!(!Rule::L23.applies(kind));
+        }
+        assert!(Rule::L23.applies(Kind::Reports) && Rule::L23.applies(Kind::VendorManifest));
+    }
+
+    #[test]
+    fn identity_naming_never_fires_for_an_error_document() {
+        assert!(!Rule::L19.applies(Kind::Errors));
+        assert!(!Rule::L19.applies(Kind::Cli));
+        assert!(!Rule::L19.applies(Kind::Input));
+        assert!(Rule::L19.applies(Kind::Reports) && Rule::L19.applies(Kind::VendorManifest));
+    }
+
     #[test]
     fn vocabulary_is_chosen_by_name() {
+        assert_eq!(vocabulary_for("identifier"), Some(&["PackageRef"][..]));
+        assert_eq!(vocabulary_for("from_identifier"), Some(&["PackageRef"][..]));
+        assert_eq!(vocabulary_for("pinned_identifier"), Some(&["PinnedPackageRef"][..]));
         assert_eq!(
-            vocabulary_for("identifier"),
-            Some(&["PackageRef", "PinnedPackageRef"][..])
+            vocabulary_for("base_pinned_identifier"),
+            Some(&["PinnedPackageRef"][..])
         );
+        assert_eq!(vocabulary_for("x_bytes"), Some(&["ByteSize"][..]));
         assert_eq!(vocabulary_for("base_digest"), Some(&["Digest"][..]));
         assert_eq!(vocabulary_for("created_at"), Some(&["Timestamp"][..]));
         assert_eq!(

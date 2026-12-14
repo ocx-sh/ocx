@@ -34,56 +34,25 @@
     },
     "lazy-mode": {
       "description": "Top-level `lazy-mode`, the least specific setting: outranked by `[group.<g>]`,\n`[package.\"<id>\"]` and the CLI flag. Absent falls through to `OCX_LAZY_MODE`; it does not\nmean `never`.\n\nAn edit never invalidates `ocx.lock`.",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/LazyMode"
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "$ref": "#/$defs/LazyMode"
     },
     "lazy-report": {
       "description": "Top-level `lazy-report`. Absent falls through to `OCX_LAZY_REPORT`, then to `silent`.\n\nAn edit never invalidates `ocx.lock`.",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/LazyReport"
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "$ref": "#/$defs/LazyReport"
     },
     "activate": {
       "description": "Top-level `activate` mode: how a project's rendered toolchain reaches a shell —\nper-prompt environment composition (`env`, the default), a `PATH` entry for\n`<home>/toolchain/active/bin` (`bin`), or neither (`none`). Absent falls through to\n`OCX_TOOLCHAIN_ACTIVATE`, then to `env`.\n\nAn unrecognized value is a parse error (exit 78). An edit never invalidates `ocx.lock`.",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/ActivateMode"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": "env"
+      "default": "env",
+      "$ref": "#/$defs/ActivateMode"
     },
     "pinned": {
       "description": "Top-level `pinned`: whether composed paths follow the rendered `links/<group>/<entry>`\nlinks (`false`, the default) or pin to digest roots (`true`). Absent falls through to\n`OCX_TOOLCHAIN_PINNED`.\n\nAn edit never invalidates `ocx.lock`.",
-      "type": [
-        "boolean",
-        "null"
-      ],
+      "type": "boolean",
       "default": false
     },
     "trust": {
       "description": "Identity-pinned verification policies; `[[trust.policy]]` in TOML.\n\nConsumed by `ocx package verify`. A project policy applies only to targets that no\n`config.toml` policy matches; it never pools with them. Resolve-time policy, not a tool\nbinding: a policy edit never invalidates `ocx.lock`.",
-      "anyOf": [
-        {
-          "$ref": "#/$defs/TrustConfig"
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "$ref": "#/$defs/TrustConfig"
     }
   },
   "additionalProperties": false,
@@ -185,14 +154,7 @@
         },
         "lazy-mode": {
           "description": "Group-level `lazy-mode` override: outranks the top-level setting and is outranked by\n`[package.\"<id>\"]` and the CLI flag. Absent inherits from the top-level setting; it does not\nmean `never`.\n\nAn edit never invalidates `ocx.lock`.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/LazyMode"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/LazyMode"
         }
       },
       "additionalProperties": false
@@ -223,25 +185,11 @@
         },
         "lazy-mode": {
           "description": "Package-level `lazy-mode` override, the most specific setting: only the CLI flag outranks\nit. Absent inherits from the group and top-level settings; it does not mean `never`.\n\nAn edit never invalidates `ocx.lock`.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/LazyMode"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/LazyMode"
         },
         "lazy-report": {
           "description": "Package-level `lazy-report` override. Absent inherits from the top-level setting.\n\nAn edit never invalidates `ocx.lock`.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/LazyReport"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/LazyReport"
         }
       },
       "additionalProperties": false
@@ -301,23 +249,11 @@
       "properties": {
         "scope": {
           "description": "Which packages this policy applies to: one prefix pattern, or an include/exclude set of them.\n\nA pattern matches on `/`-separated path-segment boundaries, and an absent scope is a catch-all.\n\n```toml\nscope = \"ghcr.io/acme/*\"\nscope = { include = [\"ghcr.io/acme/*\"], exclude = [\"ghcr.io/acme/experimental/*\"] }\n```",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ScopeSpec"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          "$ref": "#/$defs/ScopeSpec"
         },
         "builder": {
           "description": "Expected SLSA provenance builder identity, matched against the\nprovenance predicate during attestation verify.\n\nIgnored in signature mode, without an error.",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
+          "type": "string"
         },
         "signers": {
           "description": "The signers this policy accepts: an **ANY-of** set, each entry tagged\n`kind = \"keyless\"` or `kind = \"key\"`.\n\n```toml\nsigners = [\n  { kind = \"keyless\", identity = \"release@acme.example\", oidc_issuer = \"https://accounts.google.com\" },\n  { kind = \"key\",     key = \"etc/acme-release.pub\" },\n]\n```\n\n**Every added entry widens what verifies**, and an empty set is a configuration error, not a\ncatch-all.",
@@ -425,27 +361,15 @@
       "properties": {
         "identity": {
           "description": "Exact expected certificate SAN (byte-equal).\n\nMutually exclusive with `identity_regexp`.",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
+          "type": "string"
         },
         "identity_regexp": {
           "description": "Regex the certificate SAN must match in full (anchored `\\A…\\z`).\n\nMutually exclusive with `identity`.",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
+          "type": "string"
         },
         "oidc_issuer": {
           "description": "Exact expected OIDC issuer URL (byte-equal).",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
+          "type": "string"
         },
         "claims": {
           "description": "Fulcio certificate claims that must all match, keyed by claim name or raw OID.\n\nEvery listed claim must match, and values compare as exact strings. A key is a known claim name\n(`build_signer_uri`, `source_repository_identifier`, `source_repository_owner_identifier`,\n`build_trigger`, `build_signer_digest`) or a raw OID under `1.3.6.1.4.1.57264.1.`; an unknown\nname matches nobody.\n\nAlone or beside `identity` / `identity_regexp`.",
@@ -456,14 +380,7 @@
         },
         "sigstore": {
           "description": "The Sigstore instance this signer trusts, named by the authority of its Fulcio (`host[:port]`).\n\nAbsent means the public instance, `fulcio.sigstore.dev`. The matching `[sigstore.\"<authority>\"]` table\nsupplies the trust root.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SigstoreAuthority"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/SigstoreAuthority"
         }
       }
     },
@@ -473,22 +390,15 @@
       "properties": {
         "key": {
           "description": "A key reference (`[scheme://]<rest>`), the same spelling `--key` takes on the command line.\n\nMutually exclusive with `key_pem`, and refused in a managed-config payload.",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
+          "type": "string"
         },
         "key_pem": {
           "description": "Verbatim SPKI PEM.\n\nMutually exclusive with `key`.",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
+          "type": "string"
         }
       }
     }
   },
-  "$id": "https://ocx.sh/schemas/project/v1.json"
+  "$id": "https://ocx.sh/schemas/project/v1.json",
+  "$comment": "tool-releases: >=0.7.0"
 }

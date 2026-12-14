@@ -35,19 +35,29 @@ tasks:
           git cat-file -e "refs/tags/$TAG:{{.GOLDEN}}/$name" || {
             echo "contract:rotate: $TAG has no {{.GOLDEN}}/$name; nothing written" >&2; exit 1; }
         done
-        mkdir -p '{{.BASELINE}}'
-        # A tag cut before the vendor manifest shipped has no such golden: rotate the three it has
-        # and write no baseline for it, so the next release carries it in. Removed first, so the
-        # previous release's copy cannot outlive a tag that lacks it.
-        for name in cli.json errors.json reports.json vendor-manifest.json; do
-          rm -f -- "{{.BASELINE}}/$name"
-          if git cat-file -e "refs/tags/$TAG:{{.GOLDEN}}/$name" 2>/dev/null; then
-            git cat-file blob "refs/tags/$TAG:{{.GOLDEN}}/$name" > "{{.BASELINE}}/$name"
-          fi
+        # Stage the complete new baseline beside the old one, publish it with renames: a failed
+        # copy leaves the old baseline whole, never a mix of two releases.
+        stage=$(mktemp -d '{{.CONTRACT}}/.baseline-stage.XXXXXX')
+        old='{{.CONTRACT}}/.baseline-old'
+        # $old is the only copy of the old baseline while the publish rename is in flight: keep it
+        # unless the new baseline is in place.
+        trap 'rm -rf -- "$stage" "{{.CONTRACT}}/ledger.toml.tmp"; [ ! -d "{{.BASELINE}}" ] || rm -rf -- "$old"' EXIT
+        chmod 755 "$stage"
+        # Every golden the tag carries, so a new document needs no edit here. Nothing of the old
+        # baseline is copied: a tag that lacks a document (a release cut before it shipped) must
+        # not inherit the previous copy.
+        files=$(git ls-tree --name-only "refs/tags/$TAG" -- '{{.GOLDEN}}/')
+        for f in $files; do
+          case "$f" in
+            *.json) git cat-file blob "refs/tags/$TAG:$f" > "$stage/$(basename "$f")" ;;
+          esac
         done
-        printf '%s\n' "$TAG" > '{{.BASELINE}}/RELEASE'
+        printf '%s\n' "$TAG" > "$stage/RELEASE"
         # Drop the acknowledged breaks, keep the header that documents the format.
         sed '/^\[\[break\]\]/,$d' '{{.CONTRACT}}/ledger.toml' > '{{.CONTRACT}}/ledger.toml.tmp'
+        rm -rf -- "$old"
+        if [ -d '{{.BASELINE}}' ]; then mv '{{.BASELINE}}' "$old"; fi
+        mv "$stage" '{{.BASELINE}}' || { [ ! -d "$old" ] || mv "$old" '{{.BASELINE}}'; exit 1; }
         mv '{{.CONTRACT}}/ledger.toml.tmp' '{{.CONTRACT}}/ledger.toml'
       # The baseline lint over the result: a stale or wrong TAG reds here, not in CI.
       - uv run --directory test pytest lint/test_contract_baseline.py -q -p no:cacheprovider

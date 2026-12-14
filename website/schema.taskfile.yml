@@ -31,17 +31,17 @@ tasks:
       # then rename.
       - cmd: |
           set -eu
-          expected='config-v2/v1.json
-          config/v1.json
+          expected='config/v1.json
+          config/v2.json
           errors/v1.json
           execution-record/v1.json
           metadata/v1.json
-          patch-v2/v1.json
           patch/v1.json
+          patch/v2.json
           project-lock/v4.json
           project/v1.json
           reports/v1.json
-          vendor-manifest/v2.json'
+          vendor-manifest/v1.json'
           expected=$(printf '%s\n' "$expected" | sort)
           err=$(mktemp)
           trap 'rm -f "$err" "{{.SCHEMA_DIR}}"/*/*.new' EXIT

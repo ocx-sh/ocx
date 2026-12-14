@@ -33,9 +33,8 @@
         "declaration_hash_version": {
           "description": "Canonicalization contract version for `declaration_hash`. Currently\nalways `1`.",
           "type": "integer",
-          "format": "uint8",
-          "minimum": 0,
-          "maximum": 255
+          "maximum": 255,
+          "minimum": 0
         },
         "declaration_hash": {
           "description": "`sha256:<hex>` of the RFC 8785 JCS-canonicalized declaration.",
@@ -85,10 +84,7 @@
         },
         "declared": {
           "description": "The `ocx.toml` spelling this entry was resolved from (e.g.\n`ocx.sh/nodejs/node:24`). Present on every `V4` entry, absent on `V3`.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": "string"
         },
         "platforms": {
           "description": "Available-only per-platform leaf digests, keyed by the canonical\nplatform string (`os/arch[/variant][+feature,...]` or `any`).",

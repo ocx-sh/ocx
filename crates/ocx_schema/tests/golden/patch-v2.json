@@ -7,7 +7,6 @@
     "api": {
       "description": "The matcher-interface generation the document needs; this release supports `1`.\n\n`ocx patch push` sets the lowest generation that covers what the document uses.",
       "type": "integer",
-      "format": "uint32",
       "minimum": 1
     },
     "rule": {
@@ -36,14 +35,7 @@
         },
         "mode": {
           "description": "What a matched rule demands of its companions. Defaults to `required`.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RuleMode"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/RuleMode"
         },
         "packages": {
           "description": "The companion packages the rule applies when it matches, as literal OCI references. 1 to 64 entries.",
@@ -104,12 +96,8 @@
       "properties": {
         "on": {
           "description": "The field the condition reads: `package:identifier`, `package:digest`, `annotation:<key>` or `fact:<name>`.\n\nRequired for every kind except `always` and `script`.",
-          "type": [
-            "string",
-            "null"
-          ],
-          "pattern": "^(package:identifier|package:digest|annotation:.{1,256}|fact:[a-z][a-z0-9_]{0,63})$",
-          "default": null
+          "type": "string",
+          "pattern": "^(package:identifier|package:digest|annotation:.{1,256}|fact:[a-z][a-z0-9_]{0,63})$"
         },
         "match": {
           "description": "How the field is compared with `values`.",
@@ -117,31 +105,16 @@
         },
         "values": {
           "description": "The values to compare with; a list means any of. At most 256 entries of at most 512 bytes each.\n\nRequired for `literal`, `glob` and `version`; forbidden for `present`, `always` and `script`.\n\nOn `package:digest` only `literal` is allowed, with `sha256`, `sha384` or `sha512` and the full-length\nlowercase hex: `sha256:` plus 64 digits, `sha384:` plus 96, `sha512:` plus 128. In a `glob`, `?`\nmatches one character and `[set]` matches one character of the set.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ConditionValues"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/ConditionValues"
         },
         "script": {
           "description": "The file name of the script beside the authored document, which `ocx patch push` inlines.\n\nA plain file name: no separator, no `:`, no `..`, not a symlink. The published form keeps it as a display name.",
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
+          "type": "string"
         },
         "script_source": {
           "description": "The script text, as the published form stores it.\n\n`ocx patch push` inlines the script file's bytes unchanged, so line endings are published as authored and are not normalised.",
-          "type": [
-            "string",
-            "null"
-          ],
-          "maxLength": 16384,
-          "default": null
+          "type": "string",
+          "maxLength": 16384
         }
       },
       "required": [
@@ -200,5 +173,6 @@
       ]
     }
   },
-  "$id": "https://ocx.sh/schemas/patch-v2/v1.json"
+  "$id": "https://ocx.sh/schemas/patch/v2.json",
+  "$comment": "tool-releases: >=0.7.0"
 }

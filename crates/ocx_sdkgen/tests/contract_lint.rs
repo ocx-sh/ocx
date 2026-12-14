@@ -12,15 +12,24 @@ use std::path::{Path, PathBuf};
 use ocx_sdkgen::lint::{self, Entry, Finding, Kind, Reconciled, Rule, Visit};
 use serde_json::{Value, json};
 
-/// One waiver file per area, so parallel work packages edit disjoint files.
-const AREAS: &[&str] = &[
-    "reports-g1",
-    "reports-g2",
-    "reports-g3",
-    "reports-g4",
-    "reports-g5",
-    "errors",
-    "cli",
+/// One waiver file per area, so parallel work packages edit disjoint files, and the row count each file is seeded
+/// with: a ratchet that only shrinks. A step that seeds rows raises its own area here in the same commit, a family
+/// that clears rows lowers it in the same commit, and a row beyond the ceiling reds. A file outside this table reds.
+const CEILING: &[(&str, usize)] = &[
+    ("F1", 17),
+    ("F2", 10),
+    ("F3", 2),
+    ("F4", 5),
+    ("F5", 2),
+    ("F6", 5),
+    ("F7", 11),
+    ("F8", 1),
+    ("F9", 4),
+    ("F10a", 15),
+    ("F10b", 8),
+    ("F11", 4),
+    ("errors", 0),
+    ("cli", 0),
 ];
 
 fn workspace_root() -> PathBuf {
@@ -47,32 +56,47 @@ fn codes(findings: &[Finding]) -> BTreeSet<Rule> {
     findings.iter().map(|finding| finding.rule).collect()
 }
 
-/// `exemptions.toml` and every `waivers/<area>.toml`; git drops an emptied `waivers/`, so absent reads as none.
-fn contract_entries() -> (Vec<Entry>, Vec<Entry>) {
-    let contract = workspace_root().join("crates/ocx_schema/contract");
-    let exemptions = lint::parse_exemptions(&read(&contract.join("exemptions.toml"))).expect("exemptions.toml parses");
-    assert!(!exemptions.is_empty(), "read no exemption");
-    let mut waivers = Vec::new();
-    let waiver_dir = contract.join("waivers");
+/// The area a waiver file belongs to; a file outside `CEILING` panics.
+fn waiver_area(path: &Path) -> String {
+    let area = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or_default()
+        .to_owned();
+    assert!(
+        path.extension().is_some_and(|ext| ext == "toml") && CEILING.iter().any(|(name, _)| *name == area),
+        "{}: not one of the waiver areas {:?}",
+        path.display(),
+        CEILING.iter().map(|(name, _)| *name).collect::<Vec<_>>()
+    );
+    area
+}
+
+/// Every `waivers/<area>.toml` with its rows; git drops an emptied `waivers/`, so absent reads as none.
+fn waiver_files() -> Vec<(String, Vec<Entry>)> {
+    let waiver_dir = workspace_root().join("crates/ocx_schema/contract/waivers");
     let listing = match std::fs::read_dir(&waiver_dir) {
         Ok(listing) => listing.collect::<Vec<_>>(),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(error) => panic!("{}: {error}", waiver_dir.display()),
     };
-    for entry in listing {
-        let path = entry.expect("readable directory entry").path();
-        let area = path
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .unwrap_or_default()
-            .to_owned();
-        assert!(
-            path.extension().is_some_and(|ext| ext == "toml") && AREAS.contains(&area.as_str()),
-            "{}: not one of the waiver areas {AREAS:?}",
-            path.display()
-        );
-        waivers.extend(lint::parse_waivers(&read(&path)).unwrap_or_else(|error| panic!("{}: {error}", path.display())));
-    }
+    listing
+        .into_iter()
+        .map(|entry| {
+            let path = entry.expect("readable directory entry").path();
+            let area = waiver_area(&path);
+            let rows = lint::parse_waivers(&read(&path)).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            (area, rows)
+        })
+        .collect()
+}
+
+/// `exemptions.toml` and every waiver row.
+fn contract_entries() -> (Vec<Entry>, Vec<Entry>) {
+    let contract = workspace_root().join("crates/ocx_schema/contract");
+    let exemptions = lint::parse_exemptions(&read(&contract.join("exemptions.toml"))).expect("exemptions.toml parses");
+    assert!(!exemptions.is_empty(), "read no exemption");
+    let waivers = waiver_files().into_iter().flat_map(|(_, rows)| rows).collect();
     (exemptions, waivers)
 }
 
@@ -85,6 +109,7 @@ fn live_findings() -> Vec<(&'static str, Finding)> {
         ("reports", &reports, Kind::Reports),
         ("errors", &golden("errors"), Kind::Errors),
         ("cli", &cli, Kind::Cli),
+        ("vendor-manifest", &golden("vendor-manifest"), Kind::VendorManifest),
         ("metadata", &golden("metadata"), Kind::Input),
         ("patch", &golden("patch"), Kind::Input),
     ] {
@@ -141,12 +166,67 @@ fn the_published_documents_hold_to_the_contract() {
 }
 
 #[test]
-fn no_waiver_remains() {
-    let (_, waivers) = contract_entries();
-    assert!(
-        waivers.is_empty(),
-        "the phase-1 exit leaves `contract/waivers/` empty; fix the finding instead of waiving it: {waivers:?}"
-    );
+fn waivers_never_exceed_their_seeded_ceiling() {
+    for (area, rows) in waiver_files() {
+        let ceiling = CEILING
+            .iter()
+            .find(|(name, _)| *name == area)
+            .unwrap_or_else(|| panic!("{area}: no CEILING row"))
+            .1;
+        assert!(
+            rows.len() <= ceiling,
+            "{area}: {} waiver rows exceed the seeded ceiling {ceiling}; fix the finding instead of waiving it: {rows:?}",
+            rows.len()
+        );
+    }
+}
+
+/// A family label: an `F`, digits, then at most one trailing `a` or `b`.
+fn is_family(word: &str) -> bool {
+    let Some(rest) = word.strip_prefix('F') else {
+        return false;
+    };
+    let digits = rest.strip_suffix(['a', 'b']).unwrap_or(rest);
+    !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())
+}
+
+/// A row's reason names the family that clears it; the row belongs in that family's file, so two families never
+/// edit one file.
+#[test]
+fn every_waiver_row_sits_in_the_file_of_the_family_its_reason_names() {
+    let mut read = 0;
+    for (area, rows) in waiver_files() {
+        for row in rows {
+            read += 1;
+            let families: BTreeSet<&str> = row
+                .reason
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .filter(|word| is_family(word))
+                .collect();
+            assert_eq!(
+                families,
+                BTreeSet::from([area.as_str()]),
+                "waivers/{area}.toml holds a row whose reason names {families:?}: {row:?}"
+            );
+        }
+    }
+    assert!(read > 0, "read no waiver row");
+}
+
+#[test]
+fn a_reason_names_a_family_by_its_label() {
+    for family in ["F1", "F2", "F10a", "F10b", "F11"] {
+        assert!(is_family(family), "{family}");
+    }
+    for other in ["", "F", "Fa", "F1c", "F1ab", "OCI", "f1", "family"] {
+        assert!(!is_family(other), "{other}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "not one of the waiver areas")]
+fn a_waiver_file_outside_the_areas_panics() {
+    waiver_area(Path::new("waivers/reports-g1.toml"));
 }
 
 // ---------------------------------------------------------------------------
@@ -174,6 +254,7 @@ const DATA_KEYWORDS: &[&str] = &[
     "maxLength",
     "uniqueItems",
     "x-ocx-enum",
+    "x-extensible-enum",
     "x-ocx-unknown-variant",
     "x-ocx-opaque",
 ];
@@ -287,6 +368,7 @@ fn the_lint_reads_every_node_of_every_document() {
         ("reports", Kind::Reports, 50),
         ("errors", Kind::Errors, 1),
         ("cli", Kind::Cli, 50),
+        ("vendor-manifest", Kind::VendorManifest, 1),
         ("metadata", Kind::Input, 1),
         ("patch", Kind::Input, 1),
     ] {
@@ -418,6 +500,13 @@ fn the_red_fixtures_fire_exactly_every_rule() {
             ("L17", "/$defs/Thing/properties/merged/allOf"),
             ("L18", "/$defs/Thing/properties/dry_run"),
             ("L18", "/$defs/Thing/properties/status"),
+            ("L19", "/$defs/Thing/properties/package"),
+            ("L21", "/$defs/Thing/properties/byte_total"),
+            ("L22", "/$defs/Thing/properties/committed"),
+            ("L23", "/$defs/Thing/properties/flag"),
+            ("L24", "/$defs/Phase/x-ocx-enum/0/value"),
+            ("L25", "/$defs/Thing/properties/mode/x-ocx-enum"),
+            ("L25", "/$defs/Thing/properties/stray/x-extensible-enum"),
         ]
     );
     assert_eq!(
@@ -844,7 +933,8 @@ fn every_rule_has_a_title() {
 fn each_kind_runs_exactly_its_rules() {
     use Rule::*;
     let schema_rules = [
-        L01, L02, L03, L04, L05, L06, L07, L08, L09, L10, L11, L12, L13, L14, L15, L16, L17, L18,
+        L01, L02, L03, L04, L05, L06, L07, L08, L09, L10, L11, L12, L13, L14, L15, L16, L17, L18, L19, L21, L22, L23,
+        L24, L25,
     ];
     let command_rules = [C01, C02, C03, C04, C05, C06, C07, C08, C09];
     let every_rule: BTreeSet<Rule> = schema_rules.into_iter().chain(command_rules).collect();
@@ -863,7 +953,10 @@ fn each_kind_runs_exactly_its_rules() {
             .collect()
     };
     assert_eq!(applying(Kind::Input), BTreeSet::from([L06]));
-    assert_eq!(applying(Kind::Errors), without(&[L09, L10, L13, L14, L18]));
+    assert_eq!(
+        applying(Kind::Errors),
+        without(&[L09, L10, L13, L14, L18, L19, L21, L22, L23, L24])
+    );
     assert_eq!(applying(Kind::Reports), without(&[L16]));
     assert_eq!(applying(Kind::Cli), BTreeSet::new());
 }

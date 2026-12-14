@@ -133,6 +133,20 @@ const CONSTRAINTS: &[&str] = &[
     "propertyNames",
 ];
 
+/// A constraint's value as the wire sees it: a `uint*` format only states a lower bound of 0, so it is no
+/// constraint of its own and a node with one and no `minimum` reads as `minimum: 0`.
+fn constraint(map: &Map<String, Value>, key: &str) -> Option<Value> {
+    let uint = map
+        .get("format")
+        .and_then(Value::as_str)
+        .is_some_and(|f| f.starts_with("uint"));
+    match key {
+        "format" if uint => None,
+        "minimum" if uint && !map.contains_key("minimum") => Some(Value::from(0)),
+        _ => map.get(key).cloned(),
+    }
+}
+
 /// Every object key under `value` except the names inside a name map.
 fn raw(value: &Value) -> usize {
     match value {
@@ -280,7 +294,10 @@ impl<'a> Schemas<'a> {
         if old_map.get("description") != new_map.get("description") {
             self.emit(Code::D01, base_ptr, "description changed");
         }
-        if CONSTRAINTS.iter().any(|key| old_map.get(*key) != new_map.get(*key)) {
+        if CONSTRAINTS
+            .iter()
+            .any(|key| constraint(old_map, key) != constraint(new_map, key))
+        {
             self.emit(Code::B06, base_ptr, "constraint keyword changed");
         }
         // A `$ref` arm may carry siblings (a flattened tagged union), so its own structure is compared as well.
@@ -1280,6 +1297,53 @@ mod tests {
         assert!(release_reached("0.1"));
         assert!(!release_reached("99.0"));
         assert!(!release_reached("99.0.0-rc1"));
+    }
+
+    fn node(json: &str) -> Map<String, Value> {
+        serde_json::from_str(json).unwrap()
+    }
+
+    fn constraints_differ(old: &str, new: &str) -> bool {
+        let (old, new) = (node(old), node(new));
+        CONSTRAINTS
+            .iter()
+            .any(|key| constraint(&old, key) != constraint(&new, key))
+    }
+
+    #[test]
+    fn uint_format_and_minimum_zero_read_equal() {
+        for format in ["uint", "uint8", "uint16", "uint32", "uint64"] {
+            let base = format!(r#"{{"format":"{format}","minimum":0}}"#);
+            assert!(!constraints_differ(&base, r#"{"minimum":0}"#));
+            assert!(!constraints_differ(
+                &format!(r#"{{"format":"{format}"}}"#),
+                r#"{"minimum":0}"#
+            ));
+        }
+    }
+
+    #[test]
+    fn a_changed_minimum_under_a_uint_format_is_b06() {
+        assert!(constraints_differ(
+            r#"{"format":"uint64","minimum":0}"#,
+            r#"{"minimum":1}"#
+        ));
+        assert!(constraints_differ(r#"{"format":"uint64","minimum":0}"#, r#"{}"#));
+        assert!(constraints_differ(r#"{"format":"uint64"}"#, r#"{}"#));
+    }
+
+    #[test]
+    fn any_other_format_added_or_removed_is_b06() {
+        for format in ["int32", "date-time", "uri"] {
+            assert!(constraints_differ(&format!(r#"{{"format":"{format}"}}"#), r#"{}"#));
+            assert!(constraints_differ(r#"{}"#, &format!(r#"{{"format":"{format}"}}"#)));
+        }
+        // Only a `uint*` format is a bound of 0 in disguise: a signed format beside `minimum: 0` still differs from
+        // the bare minimum.
+        assert!(constraints_differ(
+            r#"{"format":"int32","minimum":0}"#,
+            r#"{"minimum":0}"#
+        ));
     }
 
     #[test]

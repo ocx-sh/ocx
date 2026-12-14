@@ -1171,14 +1171,7 @@ fn exit_page(codes: &[ExitCodeEntry]) -> Page {
         .join(", ");
     let mut codes = codes.iter().collect::<Vec<_>>();
     codes.sort_by_key(|code| code.code);
-    let specific = codes
-        .iter()
-        .filter(|code| code.code > SYSEXITS_MAX)
-        .map(|code| code.code);
-    let range = match (specific.clone().min(), specific.max()) {
-        (Some(first), Some(last)) => format!(" Codes {first} to {last} are specific to OCX."),
-        _ => String::new(),
-    };
+    let range = specific_codes_sentence(codes.iter().map(|code| code.code).filter(|code| *code > SYSEXITS_MAX));
     let entries = codes
         .into_iter()
         .map(|code| {
@@ -1218,6 +1211,35 @@ fn exit_page(codes: &[ExitCodeEntry]) -> Page {
 
 /// The highest number BSD `sysexits.h` assigns.
 const SYSEXITS_MAX: u8 = 78;
+
+/// Names the OCX-specific codes as runs, so a gap left by a retired number never reads as a live code.
+///
+/// `codes` is ascending; the result is empty for none, else a sentence with a leading space.
+fn specific_codes_sentence(codes: impl Iterator<Item = u8>) -> String {
+    let mut runs: Vec<(u8, u8)> = Vec::new();
+    for code in codes {
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == code => *last = code,
+            _ => runs.push((code, code)),
+        }
+    }
+    let names: Vec<String> = runs
+        .iter()
+        .map(|(first, last)| match last - first {
+            0 => first.to_string(),
+            _ => format!("{first} to {last}"),
+        })
+        .collect();
+    let (list, plural) = match names.as_slice() {
+        [] => return String::new(),
+        [only] => (only.clone(), runs[0].0 != runs[0].1),
+        [head @ .., tail] => (format!("{} and {tail}", head.join(", ")), true),
+    };
+    match plural {
+        true => format!(" Codes {list} are specific to OCX."),
+        false => format!(" Code {list} is specific to OCX."),
+    }
+}
 
 /// Ends the text with a full stop unless it already ends a sentence.
 fn sentence(text: &str) -> String {

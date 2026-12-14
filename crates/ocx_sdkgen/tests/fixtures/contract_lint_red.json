@@ -28,10 +28,33 @@
       "type": "string",
       "pattern": "^sha256:[0-9a-f]+$"
     },
+    "ByteSize": {
+      "description": "A byte count.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "PackageRef": {
+      "description": "A package reference.",
+      "type": "string"
+    },
     "Kinds": {
       "description": "L04: a closed `enum`.",
       "type": "string",
       "enum": ["first", "second"]
+    },
+    "Phase": {
+      "description": "L24: a status def carrying a retired value.",
+      "type": "string",
+      "x-extensible-enum": true,
+      "x-ocx-enum": [{ "value": "completed", "description": "A retired status word." }]
+    },
+    "Stage": {
+      "description": "Names the Phase def from a `status` property.",
+      "type": "object",
+      "properties": {
+        "status": { "description": "The stage outcome.", "$ref": "#/$defs/Phase" }
+      },
+      "required": ["status"]
     },
     "Thing": {
       "description": "One violation per property.",
@@ -45,13 +68,18 @@
           "type": "string",
           "x-ocx-enum": [{ "value": "Bad-Value", "description": "Not snake_case." }]
         },
+        "stray": { "description": "L25: the flag without x-ocx-enum.", "type": "string", "x-extensible-enum": true },
         "undocumented": { "type": "string" },
+        "package": { "description": "L19: a package identity not named identifier.", "$ref": "#/$defs/PackageRef" },
+        "byte_total": { "description": "L21: a ByteSize not named `*_bytes`.", "$ref": "#/$defs/ByteSize" },
+        "committed": { "description": "L22: a Digest not named `digest` or `*_digest`.", "$ref": "#/$defs/Digest" },
         "created_at": { "description": "L11: not a `Timestamp`.", "type": "string" },
         "hash": { "description": "L12: the digest pattern outside `Digest`.", "type": "string", "pattern": "^sha256:[0-9a-f]+$" },
         "extra": { "description": "L15.", "type": "object", "additionalProperties": false },
         "merged": { "description": "L17.", "allOf": [{ "type": "string" }] },
         "status": { "description": "L18: not a scalar-enum `$def`.", "type": "string" },
         "dry_run": { "description": "L18: a dry run beside `status`.", "type": "boolean" },
+        "flag": { "description": "L23: a boolean outside `required`.", "type": "boolean" },
         "variant": {
           "description": "L05: a union with no unknown arm.",
           "oneOf": [
@@ -64,7 +92,7 @@
           ]
         }
       },
-      "required": ["maybe", "either", "camelCase", "mode", "undocumented", "created_at", "hash", "extra", "merged", "status", "dry_run", "variant"]
+      "required": ["maybe", "either", "camelCase", "mode", "undocumented", "package", "byte_total", "committed", "created_at", "hash", "extra", "merged", "status", "dry_run", "variant"]
     }
   }
 }

@@ -17,6 +17,8 @@ const ABSENT_WHEN_NONE: &str = "x-ocx-absent-when-none";
 
 /// Marks a publisher-supplied leaf; nothing below it is rewritten.
 const OPAQUE: &str = "x-ocx-opaque";
+const X_ENUM: &str = "x-ocx-enum";
+const X_EXTENSIBLE_ENUM: &str = "x-extensible-enum";
 
 /// Annotations a published document drops: none of them constrains a value.
 const ANNOTATIONS: &[&str] = &["default", "examples", "$comment"];
@@ -118,6 +120,9 @@ pub fn reports_schema() -> String {
         Value::String("https://json-schema.org/draft/2020-12/schema".to_owned()),
     );
     document.insert("$id".to_owned(), Value::String(REPORTS_ID.to_owned()));
+    // Without these a bare `null`, `{}` or string validates against the document root.
+    document.insert("type".to_owned(), json!("object"));
+    document.insert("required".to_owned(), json!(["schema_version"]));
     document.insert("reports".to_owned(), Value::Object(roots));
     document.insert("$defs".to_owned(), Value::Object(defs));
 
@@ -149,6 +154,7 @@ pub fn publish(schema: &mut Value) {
     for annotation in ANNOTATIONS {
         map.remove(*annotation);
     }
+    uint_to_minimum(map);
     for (keyword, child) in map.iter_mut() {
         match keyword.as_str() {
             "properties" | "$defs" => child
@@ -179,7 +185,22 @@ pub fn publish(schema: &mut Value) {
         }
     }
     open_enum(map);
+    if map.contains_key(X_ENUM) {
+        map.insert(X_EXTENSIBLE_ENUM.to_owned(), Value::Bool(true));
+    }
     open_union(map);
+}
+
+/// `format: uint*` is a schemars annotation no validator checks; the published form states the bound as `minimum: 0`.
+pub(crate) fn uint_to_minimum(map: &mut Map<String, Value>) {
+    if map
+        .get("format")
+        .and_then(Value::as_str)
+        .is_some_and(|f| f.starts_with("uint"))
+    {
+        map.remove("format");
+        map.entry("minimum").or_insert(Value::from(0));
+    }
 }
 
 /// A `oneOf` of documented string or integer `const`s becomes `{"type": …, "x-ocx-enum": [{value, description}]}`.
@@ -210,7 +231,7 @@ fn open_enum(map: &mut Map<String, Value>) {
     };
     map.remove("oneOf");
     map.insert("type".to_owned(), Value::from(kind));
-    map.insert("x-ocx-enum".to_owned(), Value::Array(entries));
+    map.insert(X_ENUM.to_owned(), Value::Array(entries));
 }
 
 /// A `oneOf` whose every arm is tagged by a required `type` `const` gains the unknown arm.
@@ -254,6 +275,7 @@ pub fn normalize(node: &mut Value) {
             }
         }
         Value::Object(map) => {
+            uint_to_minimum(map);
             if map.contains_key("properties") {
                 correct_required(map);
             }
@@ -319,7 +341,7 @@ fn is_nullable(property: &Value) -> bool {
 }
 
 /// Remove the `null` alternative a property schema admits, if any.
-fn strip_null(property: &mut Value) {
+pub(crate) fn strip_null(property: &mut Value) {
     let Value::Object(map) = property else {
         return;
     };
@@ -490,30 +512,16 @@ mod tests {
     }
 
     #[test]
-    fn roots_start_at_one_except_those_with_a_recorded_break_at_two() {
-        let at_two: Vec<&str> = ocx::api::report_versions()
-            .into_iter()
-            .filter(|(_, version)| *version != 1)
-            .map(|(name, version)| {
-                assert_eq!(version, 2, "{name}");
-                name
-            })
-            .collect();
-        assert_eq!(
-            at_two,
-            [
-                "AttestationReport",
-                "PushReport",
-                "SbomListingReport",
-                "SelfSetupData",
-                "ShellStateReport",
-                "SignatureReport",
-                "SweepReport<AttestationReport>",
-                "SweepReport<SignatureReport>",
-                "VerboseShellState",
-                "VerificationReport",
-            ]
-        );
+    fn uint_formats_become_a_zero_minimum() {
+        let mut node = json!({"type": "integer", "format": "uint64", "minimum": 0});
+        uint_to_minimum(node.as_object_mut().unwrap());
+        assert_eq!(node, json!({"type": "integer", "minimum": 0}));
+        let mut node = json!({"type": "integer", "format": "uint32"});
+        uint_to_minimum(node.as_object_mut().unwrap());
+        assert_eq!(node, json!({"type": "integer", "minimum": 0}));
+        let mut node = json!({"type": "integer", "format": "int32"});
+        uint_to_minimum(node.as_object_mut().unwrap());
+        assert_eq!(node, json!({"type": "integer", "format": "int32"}));
     }
 
     #[test]
@@ -690,6 +698,7 @@ mod tests {
             json!({
                 "description": "A documented set.",
                 "type": "string",
+                "x-extensible-enum": true,
                 "x-ocx-enum": [
                     {"value": "first", "description": "The first."},
                     {"value": "second", "description": "The second."}
@@ -710,6 +719,7 @@ mod tests {
             json!({
                 "description": "A version.",
                 "type": "integer",
+                "x-extensible-enum": true,
                 "x-ocx-enum": [{"value": 1, "description": "The first."}]
             })
         );

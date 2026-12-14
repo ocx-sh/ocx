@@ -1,0 +1,7 @@
+waiver = [
+    { rule = "L19", document = "reports", pointer = "/$defs/SbomEntry/properties/package", reason = "the identity property is renamed by family F6" },
+    { rule = "L19", document = "reports", pointer = "/$defs/RefusedEntry/properties/package", reason = "the identity property is renamed by family F6" },
+    { rule = "L23", document = "reports", pointer = "/$defs/AttestationOutcome/properties/signed", reason = "the boolean or count is always emitted by family F6" },
+    { rule = "L24", document = "reports", pointer = "/$defs/SweptStatus/x-ocx-enum/0/value", reason = "the status value is renamed by family F6" },
+    { rule = "L24", document = "reports", pointer = "/$defs/ListingStatus/x-ocx-enum/0/value", reason = "the status value is renamed by family F6" },
+]
