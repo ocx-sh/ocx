@@ -1,0 +1,8 @@
+tool = []
+
+[metadata]
+lock_version = 4
+declaration_hash_version = 1
+declaration_hash = "sha256:3110f8345dc4c5212b94d6a8286773b2e86ab817db53cf02ce7eede77c2c36ab"
+generated_by = "ocx 0.7.0"
+generated_at = "2026-12-14T00:27:34Z"

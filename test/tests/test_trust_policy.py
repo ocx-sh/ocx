@@ -684,3 +684,50 @@ def test_builder_pin_different_builder_refuses(
     assert envelope["error"]["detail"] == "builder_mismatch", (
         f"a builder-mismatch refusal must name its own slug: {envelope['error']}"
     )
+
+
+def test_project_policy_with_a_misspelled_builder_warns_in_attestation_mode(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    sigstore_stack: SigstoreStack,
+    identity_token: Path,
+    tmp_path: Path,
+) -> None:
+    """A `buider` key in a project policy is named once in attestation mode.
+
+    The typo drops the builder pin, so the run exits 0; the correctly spelt
+    control names the wrong builder and refuses with 65. This is the mode
+    where the pin changes the verdict.
+    """
+    pkg = published_package
+    _sign(ocx, sigstore_stack, identity_token, pkg)
+    predicate = tmp_path / "provenance.json"
+    predicate.write_text(_V1_BUILDER_PROVENANCE)
+    _attest(ocx, sigstore_stack, identity_token, pkg, predicate, "slsaprovenance1")
+
+    scope = f"{ocx.registry}/{pkg.repo}"
+    block = _policy_block(
+        scope, sigstore_stack.issuer,
+        identity=sigstore_stack.identity,
+        builder="https://evil.example/other-builder",
+    )
+    project_toml = tmp_path / "ocx.toml"
+    env = {"OCX_PROJECT": str(project_toml)}
+
+    project_toml.write_text(block)
+    control = _verify(
+        ocx, sigstore_stack, pkg, extra_env=env,
+        attestation=True, predicate_type="slsaprovenance1",
+    )
+
+    project_toml.write_text(block.replace("builder =", "buider ="))
+    typo = _verify(
+        ocx, sigstore_stack, pkg, extra_env=env,
+        attestation=True, predicate_type="slsaprovenance1",
+    )
+
+    notice = "unknown key `buider` in `trust.policy[0]`"
+    assert control.returncode == 65, control.stderr
+    assert notice not in control.stderr
+    assert typo.returncode == 0, typo.stderr
+    assert typo.stderr.count(notice) == 1, typo.stderr

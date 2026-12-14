@@ -35,7 +35,7 @@ use sdk::types::ExitCode;
 use sdk::{Error, Outcome, Raw};
 
 /// Fewer cases than this means the walk read a different directory than the corpus.
-const CASE_FLOOR: usize = 30;
+const CASE_FLOOR: usize = 35;
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../ocx_schema/contract/conformance")

@@ -120,6 +120,15 @@ mod tests {
     }
 
     #[test]
+    fn the_public_warning_records_its_notice_in_the_process_wide_set() {
+        let path = Path::new("pass-through-unique/ocx.toml");
+        warn_unknown_trust_keys(path, TYPO);
+        warn_unknown_trust_keys(path, TYPO);
+        let line = "pass-through-unique/ocx.toml: unknown key `buider` in `trust.policy[0]` is ignored";
+        assert!(SEEN.lock().unwrap().contains(line));
+    }
+
+    #[test]
     fn a_clean_trust_table_yields_no_notice() {
         assert!(notices("[[trust.policy]]\nscope = \"a\"\nbuilder = \"x\"\nsigners = []\n").is_empty());
         assert!(notices("[tools]\n").is_empty());

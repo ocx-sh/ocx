@@ -39,6 +39,10 @@ filegroup(
 filegroup(
     name = "contract",
     srcs = glob(["contract/**"]),
+    visibility = [
+        "//crates:__subpackages__",
+        "//test:__pkg__",
+    ],
 )
 
 # The `ocx_schema` binary (`src/main.rs`, cargo's default `[[bin]]`), built

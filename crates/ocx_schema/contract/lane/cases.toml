@@ -1,0 +1,439 @@
+# cases.toml: one run of the built binary per case, read by `scripts/contract_lane.py samples`.
+#
+# Every JSON-emitting leaf has a `usage` case. A leaf without a hermetic `success`, `not_found` or
+# `empty` case is listed in `known-case-findings.json`, which only shrinks. `--offline` throughout:
+# a case never reaches a registry. `cwd` is relative to this file; `samples` runs the cases on a
+# temporary copy of this directory, because `lock` and `update` rewrite the lock of the project fixture.
+
+schema_version = 1
+tool = "ocx"
+
+[[case]]
+command = "env"
+type = "usage"
+argv = ["--format", "json", "--offline", "env", "--not-a-flag"]
+
+[[case]]
+command = "add"
+type = "usage"
+argv = ["--format", "json", "--offline", "add", "--not-a-flag"]
+
+[[case]]
+command = "clean"
+type = "usage"
+argv = ["--format", "json", "--offline", "clean", "--not-a-flag"]
+
+[[case]]
+command = "config setup"
+type = "usage"
+argv = ["--format", "json", "--offline", "config", "setup", "--not-a-flag"]
+
+[[case]]
+command = "config update"
+type = "usage"
+argv = ["--format", "json", "--offline", "config", "update", "--not-a-flag"]
+
+[[case]]
+command = "config upgrade"
+type = "usage"
+argv = ["--format", "json", "--offline", "config", "upgrade", "--not-a-flag"]
+
+[[case]]
+command = "config why"
+type = "usage"
+argv = ["--format", "json", "--offline", "config", "why", "--not-a-flag"]
+
+[[case]]
+command = "config test"
+type = "usage"
+argv = ["--format", "json", "--offline", "config", "test", "--not-a-flag"]
+
+[[case]]
+command = "config push"
+type = "usage"
+argv = ["--format", "json", "--offline", "config", "push", "--not-a-flag"]
+
+[[case]]
+command = "direnv export"
+type = "usage"
+argv = ["--format", "json", "--offline", "direnv", "export", "--not-a-flag"]
+
+[[case]]
+command = "index catalog"
+type = "usage"
+argv = ["--format", "json", "--offline", "index", "catalog", "--not-a-flag"]
+
+[[case]]
+command = "index list"
+type = "usage"
+argv = ["--format", "json", "--offline", "index", "list", "--not-a-flag"]
+
+[[case]]
+command = "index sync"
+type = "usage"
+argv = ["--format", "json", "--offline", "index", "sync", "--not-a-flag"]
+
+[[case]]
+command = "index regenerate"
+type = "usage"
+argv = ["--format", "json", "--offline", "index", "regenerate", "--not-a-flag"]
+
+[[case]]
+command = "index sign"
+type = "usage"
+argv = ["--format", "json", "--offline", "index", "sign", "--not-a-flag"]
+
+[[case]]
+command = "about"
+type = "usage"
+argv = ["--format", "json", "--offline", "about", "--not-a-flag"]
+
+[[case]]
+command = "lock"
+type = "usage"
+argv = ["--format", "json", "--offline", "lock", "--not-a-flag"]
+
+[[case]]
+command = "login"
+type = "usage"
+argv = ["--format", "json", "--offline", "login", "--not-a-flag"]
+
+[[case]]
+command = "logout"
+type = "usage"
+argv = ["--format", "json", "--offline", "logout", "--not-a-flag"]
+
+[[case]]
+command = "update"
+type = "usage"
+argv = ["--format", "json", "--offline", "update", "--not-a-flag"]
+
+[[case]]
+command = "upgrade"
+type = "usage"
+argv = ["--format", "json", "--offline", "upgrade", "--not-a-flag"]
+
+[[case]]
+command = "vendor"
+type = "usage"
+argv = ["--format", "json", "--offline", "vendor", "--not-a-flag"]
+
+[[case]]
+command = "package announce"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "announce", "--not-a-flag"]
+
+[[case]]
+command = "package attest"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "attest", "--not-a-flag"]
+
+[[case]]
+command = "package cascade check"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "cascade", "check", "--not-a-flag"]
+
+[[case]]
+command = "package cascade repair"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "cascade", "repair", "--not-a-flag"]
+
+[[case]]
+command = "package claim"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "claim", "--not-a-flag"]
+
+[[case]]
+command = "package copy"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "copy", "--not-a-flag"]
+
+[[case]]
+command = "package description pull"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "description", "pull", "--not-a-flag"]
+
+[[case]]
+command = "package deps"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "deps", "--not-a-flag"]
+
+[[case]]
+command = "package env"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "env", "--not-a-flag"]
+
+[[case]]
+command = "package export"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "export", "--not-a-flag"]
+
+[[case]]
+command = "package import"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "import", "--not-a-flag"]
+
+[[case]]
+command = "package inspect"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "inspect", "--not-a-flag"]
+
+[[case]]
+command = "package install"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "install", "--not-a-flag"]
+
+[[case]]
+command = "package prune"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "prune", "--not-a-flag"]
+
+[[case]]
+command = "package pull"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "pull", "--not-a-flag"]
+
+[[case]]
+command = "package push"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "push", "--not-a-flag"]
+
+[[case]]
+command = "package receipt"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "receipt", "--not-a-flag"]
+
+[[case]]
+command = "package sbom"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "sbom", "--not-a-flag"]
+
+[[case]]
+command = "package select"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "select", "--not-a-flag"]
+
+[[case]]
+command = "package deselect"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "deselect", "--not-a-flag"]
+
+[[case]]
+command = "package sign"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "sign", "--not-a-flag"]
+
+[[case]]
+command = "package test"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "test", "--not-a-flag"]
+
+[[case]]
+command = "package vendor"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "vendor", "--not-a-flag"]
+
+[[case]]
+command = "package verify"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "verify", "--not-a-flag"]
+
+[[case]]
+command = "package uninstall"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "uninstall", "--not-a-flag"]
+
+[[case]]
+command = "package which"
+type = "usage"
+argv = ["--format", "json", "--offline", "package", "which", "--not-a-flag"]
+
+[[case]]
+command = "patch freeze"
+type = "usage"
+argv = ["--format", "json", "--offline", "patch", "freeze", "--not-a-flag"]
+
+[[case]]
+command = "patch sync"
+type = "usage"
+argv = ["--format", "json", "--offline", "patch", "sync", "--not-a-flag"]
+
+[[case]]
+command = "patch publish"
+type = "usage"
+argv = ["--format", "json", "--offline", "patch", "publish", "--not-a-flag"]
+
+[[case]]
+command = "patch push"
+type = "usage"
+argv = ["--format", "json", "--offline", "patch", "push", "--not-a-flag"]
+
+[[case]]
+command = "patch test"
+type = "usage"
+argv = ["--format", "json", "--offline", "patch", "test", "--not-a-flag"]
+
+[[case]]
+command = "patch why"
+type = "usage"
+argv = ["--format", "json", "--offline", "patch", "why", "--not-a-flag"]
+
+[[case]]
+command = "pull"
+type = "usage"
+argv = ["--format", "json", "--offline", "pull", "--not-a-flag"]
+
+[[case]]
+command = "remove"
+type = "usage"
+argv = ["--format", "json", "--offline", "remove", "--not-a-flag"]
+
+[[case]]
+command = "export"
+type = "usage"
+argv = ["--format", "json", "--offline", "export", "--not-a-flag"]
+
+[[case]]
+command = "import"
+type = "usage"
+argv = ["--format", "json", "--offline", "import", "--not-a-flag"]
+
+[[case]]
+command = "shell completion"
+type = "usage"
+argv = ["--format", "json", "--offline", "shell", "completion", "--not-a-flag"]
+
+[[case]]
+command = "shell state"
+type = "usage"
+argv = ["--format", "json", "--offline", "shell", "state", "--not-a-flag"]
+
+[[case]]
+command = "self activate"
+type = "usage"
+argv = ["--format", "json", "--offline", "self", "activate", "--not-a-flag"]
+
+[[case]]
+command = "self setup"
+type = "usage"
+argv = ["--format", "json", "--offline", "self", "setup", "--not-a-flag"]
+
+[[case]]
+command = "self update"
+type = "usage"
+argv = ["--format", "json", "--offline", "self", "update", "--not-a-flag"]
+
+[[case]]
+command = "status"
+type = "usage"
+argv = ["--format", "json", "--offline", "status", "--not-a-flag"]
+
+[[case]]
+command = "inspect"
+type = "usage"
+argv = ["--format", "json", "--offline", "inspect", "--not-a-flag"]
+
+[[case]]
+command = "version"
+type = "usage"
+argv = ["--format", "json", "--offline", "version", "--not-a-flag"]
+
+[[case]]
+command = "clean"
+type = "success"
+argv = ["--format", "json", "--offline", "clean"]
+
+[[case]]
+command = "about"
+type = "success"
+argv = ["--format", "json", "--offline", "about"]
+
+[[case]]
+command = "version"
+type = "success"
+argv = ["--format", "json", "--offline", "version"]
+
+[[case]]
+command = "logout"
+type = "success"
+argv = ["--format", "json", "--offline", "logout"]
+
+[[case]]
+command = "config update"
+type = "success"
+argv = ["--format", "json", "--offline", "config", "update"]
+
+[[case]]
+command = "config upgrade"
+type = "success"
+argv = ["--format", "json", "--offline", "config", "upgrade"]
+
+[[case]]
+command = "config why"
+type = "success"
+argv = ["--format", "json", "--offline", "config", "why"]
+
+[[case]]
+command = "shell state"
+type = "success"
+argv = ["--format", "json", "--offline", "shell", "state"]
+
+[[case]]
+command = "index catalog"
+type = "success"
+argv = ["--format", "json", "--offline", "index", "catalog"]
+
+[[case]]
+command = "status"
+type = "success"
+argv = ["--format", "json", "--offline", "status"]
+cwd = "cases/project"
+
+[[case]]
+command = "lock"
+type = "success"
+argv = ["--format", "json", "--offline", "lock"]
+cwd = "cases/project"
+
+[[case]]
+command = "update"
+type = "success"
+argv = ["--format", "json", "--offline", "update"]
+cwd = "cases/project"
+
+[[case]]
+command = "index list"
+type = "not_found"
+argv = ["--format", "json", "--offline", "index", "list", "nosuch/pkg"]
+
+[[case]]
+command = "config test"
+type = "not_found"
+argv = ["--format", "json", "--offline", "config", "test", "nosuch.toml"]
+
+[[case]]
+command = "package receipt"
+type = "not_found"
+argv = ["--format", "json", "--offline", "package", "receipt", "nosuch.json"]
+
+[[case]]
+command = "remove"
+type = "not_found"
+argv = ["--format", "json", "--offline", "remove", "nosuch/pkg:1"]
+cwd = "cases/project"
+
+[[case]]
+command = "clean"
+type = "empty"
+argv = ["--format", "json", "--offline", "clean"]
+
+[[case]]
+command = "index catalog"
+type = "empty"
+argv = ["--format", "json", "--offline", "index", "catalog"]
+
+[[case]]
+command = "lock"
+type = "empty"
+argv = ["--format", "json", "--offline", "lock"]
+cwd = "cases/project"

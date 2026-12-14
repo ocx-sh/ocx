@@ -3,6 +3,9 @@
 Each profile directory holds `SUITE_FLOOR`, `SKIP_CEILING` and `XFAIL_CEILING`, one integer per file. A ceiling is
 the count the merged acceptance job measured, so the file cannot carry the run it came from. This table does.
 
+The per-command success floor of `scripts/conformance_floor.py` fails a run on the default profile (`test/`) only; a
+platform profile prints the report leaves it did not observe, since its host skips cases it cannot run.
+
 Read the numbers off the `accept floor:` line of the merged acceptance job of a `verify-deep.yml` run. A change to a
 ceiling updates its row in the same commit.
 

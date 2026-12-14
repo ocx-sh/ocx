@@ -79,7 +79,7 @@ def test_config_test_never_prints_url_credentials(ocx: OcxRunner, tmp_path: Path
     )
 
     outputs = [
-        ocx.run("config", "test", str(candidate)).stdout,
+        ocx.run("config", "test", str(candidate), format=None).stdout,
         ocx.run("config", "test", str(candidate), "--format", "json").stdout,
     ]
 
@@ -87,6 +87,27 @@ def test_config_test_never_prints_url_credentials(ocx: OcxRunner, tmp_path: Path
         assert "custom" in output, "the candidate was read: its unknown key is reported"
         for secret in ("tok3n", "abc123", "frag9"):
             assert secret not in output, f"{secret} leaked:\n{output}"
+
+
+def test_config_test_never_prints_a_url_nested_in_a_query_value(
+    ocx: OcxRunner, tmp_path: Path
+) -> None:
+    """A URL nested in a query value, with a token inside it, is never printed."""
+    url = "https://outer.example/p?next=https://user:n3st3dtok@inner.example/x?k=v"
+    candidate = _write_candidate(
+        tmp_path,
+        f'[custom]\nurls = ["{url}"]\n[facts]\nendpoint = "{url}"\n',
+    )
+
+    outputs = [
+        ocx.run("config", "test", str(candidate), format=None).stdout,
+        ocx.run("config", "test", str(candidate), "--format", "json").stdout,
+    ]
+
+    for output in outputs:
+        assert "custom" in output, "the candidate was read: its unknown key is reported"
+        for absent in ("n3st3dtok", "inner.example", "outer.example"):
+            assert absent not in output, f"{absent} leaked:\n{output}"
 
 
 def test_config_test_writes_nothing(

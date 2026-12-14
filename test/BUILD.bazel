@@ -356,6 +356,14 @@ acceptance_suite(
             "tests/test_execution_records.py",
         ] + _PROJECT_TOOLCHAIN,
         "tests/test_execution_records.py": ["//crates/ocx_schema:ocx_schema_bin"] + _PROJECT_TOOLCHAIN,
+        # `scripts/contract_lane.py samples` runs the cases table against the built binary; the table,
+        # its fixtures and `known-case-findings.json` ride in `:contract`, the wrapper and the vendored
+        # lints in `//:contract_lane`, and the floor is read by this module alone.
+        "tests/test_json_cases.py": [
+            "CASE_FLOOR",
+            "//:contract_lane",
+            "//crates/ocx_schema:contract",
+        ],
         "tests/test_lazy_loading.py": ["tests/test_patches.py"] + _PROJECT_TOOLCHAIN,
         "tests/test_project_env.py": ["//crates/ocx_schema:ocx_schema_bin"] + _PROJECT_TOOLCHAIN,
         "tests/test_purge.py": ["tests/test_assembly.py"],

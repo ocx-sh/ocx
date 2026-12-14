@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from src import conformance
 from src.helpers import make_package
 from src.registry import fetch_manifest_digest, fetch_platform_manifest_digest
 from src.runner import OcxRunner, PackageInfo, current_platform
@@ -82,6 +83,7 @@ def _pvendor(
         stdin=subprocess.DEVNULL,
         check=False,
     )
+    conformance.observe(argv[1:], result.stdout, result.returncode)
     if check and result.returncode != 0:
         raise AssertionError(
             f"{shlex.join(argv[3:])} failed (rc={result.returncode})\nstderr: {result.stderr.strip()}"

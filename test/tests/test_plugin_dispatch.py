@@ -568,7 +568,7 @@ def test_bare_help_prints_top_level(ocx: OcxRunner) -> None:
     routes through External and ``resolve_plugin_binary("help")`` looks for
     ``ocx-help`` on PATH — wrong. With the special-case, clap's top-level
     ``print_help`` is invoked directly and the user sees the same output as
-    ``ocx --help``.
+    ``ocx --help``, env tags included.
 
     Co-guards ``test_help_survives_invalid_ambient_config`` in test_config.py
     which exercises this path with a malformed config file (the bare ``help``
@@ -585,6 +585,10 @@ def test_bare_help_prints_top_level(ocx: OcxRunner) -> None:
     )
     assert "package" in combined, (
         f"expected built-in 'package' in top-level help; got {combined!r}"
+    )
+    jobs_lines = [line for line in combined.splitlines() if "--jobs" in line]
+    assert any("[env: OCX_JOBS]" in line for line in jobs_lines), (
+        f"bare 'ocx help' must print the tagged tree with env tags; got {combined!r}"
     )
 
 

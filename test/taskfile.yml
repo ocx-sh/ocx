@@ -350,9 +350,10 @@ tasks:
       vars: [JUNIT_DIR]
     cmds:
       # EXPECT_SHARDS=N also requires shard-0-of-N.xml … shard-<N-1>-of-N.xml.
-      # LIMITS_DIR=<dir> reads the three limit files there, else from test/.
+      # LIMITS_DIR=<dir> reads the three limit files there, else from test/; a platform dir also
+      # makes the conformance leaf check report instead of fail.
       - python3 {{toSlash .ROOT_DIR}}/scripts/accept_floor.py --junit {{.JUNIT_DIR}}{{if .EXPECT_SHARDS}} --expect-shards {{.EXPECT_SHARDS}}{{end}}{{if .LIMITS_DIR}} --limits-dir {{.LIMITS_DIR}}{{end}}
-      - python3 {{toSlash .ROOT_DIR}}/scripts/conformance_floor.py --junit {{.JUNIT_DIR}}
+      - python3 {{toSlash .ROOT_DIR}}/scripts/conformance_floor.py --junit {{.JUNIT_DIR}}{{if .LIMITS_DIR}} --limits-dir {{.LIMITS_DIR}}{{end}}
 
   windows-local:
     desc: >-
