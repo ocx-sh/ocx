@@ -625,6 +625,7 @@ fn every_schema_kind_the_binary_prints_carries_its_canonical_id() {
         ("reports", "https://ocx.sh/schemas/reports/v1.json"),
         ("errors", "https://ocx.sh/schemas/errors/v2.json"),
         ("cli-schema", "https://ocx.sh/schemas/cli/v1.json"),
+        ("index", "https://ocx.sh/schemas/index/v1.json"),
     ] {
         let output = run_binary(kind);
         assert!(

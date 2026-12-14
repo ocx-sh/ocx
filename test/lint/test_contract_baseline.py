@@ -641,10 +641,10 @@ def test_a_golden_without_a_class_row_is_red(tmp_path: Path) -> None:
     for source in (PROJECT_ROOT / GOLDEN_DIR).glob("*.json"):
         (golden / source.name).write_bytes(source.read_bytes())
     assert class_problems(tmp_path) == []
-    (golden / "index.json").write_text("{}\n", encoding="utf-8")
+    (golden / "unclassed.json").write_text("{}\n", encoding="utf-8")
     problems = class_problems(tmp_path)
     assert len(problems) == 1
-    assert "index.json" in problems[0] and "contract.toml" in problems[0]
+    assert "unclassed.json" in problems[0] and "contract.toml" in problems[0]
 
 
 def test_the_class_table_parses_and_carries_no_state_class() -> None:

@@ -102,3 +102,12 @@ direction = "both"
 class = "wire"
 role = "other"
 reader = "tolerant"
+
+[[schema]]
+path = "../tests/golden/index.json"
+document = "index"
+tool = "ocx"
+direction = "both"
+class = "wire"
+role = "other"
+reader = "tolerant"

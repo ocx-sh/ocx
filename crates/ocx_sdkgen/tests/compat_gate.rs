@@ -767,3 +767,169 @@ fn a_break_below_a_deep_chain_of_renamed_defs_is_still_found() {
         [("B04", "/$defs/RRoot/properties/next".to_owned(), vec!["R".to_owned()])]
     );
 }
+
+/// Report keys that kept their name and shape but now mean something else. Only a hand list can say
+/// "another meaning": the differ sees a description change, which a `doc` row would pass.
+const KEPT_NAME_NEW_MEANING: &[&str] = &[
+    "/$defs/AttestationReportSweptTag/properties/kind",
+    "/$defs/ChainOut/properties/role",
+    "/$defs/ConfigUpdateDataRoot/properties/drift",
+    "/$defs/DependencyNode/properties/identifier",
+    "/$defs/EnvStateReport/properties/relaxing_policy",
+    "/$defs/FlatDependency/properties/identifier",
+    "/$defs/SelfSetupDataRoot/properties/extra_ca_certs",
+    "/$defs/SignatureReportSweptTag/properties/kind",
+    "/$defs/SignedPlatformReport/properties/kind",
+    "/$defs/TagsRoot/properties/items",
+    "/$defs/AttestationReport/properties/identifier",
+    "/$defs/SignatureReport/properties/identifier",
+    "/$defs/InstallEntry/properties/identifier",
+];
+
+/// Pointers of `KEPT_NAME_NEW_MEANING` that are allowed to be missing from one document, for a key
+/// the baseline or the current document legitimately lacks. Empty today: all of them resolve in both.
+const KEPT_NAME_EXPECTED_ABSENT: &[&str] = &[];
+
+/// A guard pointer present in only one document would be skipped silently by the walk below, so a
+/// rename or removal would drop the guard without a failure.
+fn kept_name_pointers_missing_from_a_document(base: &Value, current: &Value) -> Vec<String> {
+    KEPT_NAME_NEW_MEANING
+        .iter()
+        .filter(|pointer| !KEPT_NAME_EXPECTED_ABSENT.contains(pointer))
+        .filter(|pointer| base.pointer(pointer).is_none() || current.pointer(pointer).is_none())
+        .map(|pointer| (*pointer).to_owned())
+        .collect()
+}
+
+/// The keys of a property that carry its type, leaving out prose and bounds.
+fn shape_of(property: &Value) -> Value {
+    let keep = ["type", "$ref", "items", "enum", "anyOf", "oneOf"];
+    Value::Object(
+        property
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(key, _)| keep.contains(&key.as_str()))
+            .map(|(key, value)| (key.clone(), strip_prose(value)))
+            .collect(),
+    )
+}
+
+fn strip_prose(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .filter(|(key, _)| !matches!(key.as_str(), "description" | "title"))
+                .map(|(key, value)| (key.clone(), strip_prose(value)))
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(strip_prose).collect()),
+        other => other.clone(),
+    }
+}
+
+/// Pointers whose kept name needs a `semantic` or B-code `reports` row and has none: every pointer of
+/// `KEPT_NAME_NEW_MEANING` present in both documents, and every shared property whose shape changed.
+/// A row at the enclosing `<Def>Root` def counts for the def itself.
+fn rows_missing_for_changed_meaning(base: &Value, current: &Value, ledger: &[LedgerEntry]) -> Vec<String> {
+    let acknowledged = |pointer: &str, with_root: bool| {
+        let root = with_root
+            .then(|| pointer.split_once("/properties/"))
+            .flatten()
+            .map(|(def, key)| format!("{def}Root/properties/{key}"));
+        ledger.iter().any(|row| {
+            row.document == "reports"
+                && !matches!(row.rule, EntryRule::Doc)
+                && (row.pointer == pointer || root.as_deref() == Some(row.pointer.as_str()))
+        })
+    };
+    let mut missing = BTreeSet::new();
+    for pointer in KEPT_NAME_NEW_MEANING {
+        // A changed shape is the walker's case below, where a B-code row also counts.
+        if base
+            .pointer(pointer)
+            .zip(current.pointer(pointer))
+            .is_some_and(|(a, b)| shape_of(a) == shape_of(b))
+            && !ledger
+                .iter()
+                .any(|row| row.document == "reports" && row.rule == EntryRule::Semantic && row.pointer == *pointer)
+        {
+            missing.insert((*pointer).to_owned());
+        }
+    }
+    for (def, body) in base["$defs"].as_object().into_iter().flatten() {
+        for (key, property) in body["properties"].as_object().into_iter().flatten() {
+            let pointer = format!("/$defs/{def}/properties/{key}");
+            let Some(now) = current.pointer(&pointer) else { continue };
+            if key != "schema_version" && shape_of(property) != shape_of(now) && !acknowledged(&pointer, true) {
+                missing.insert(pointer);
+            }
+        }
+    }
+    missing.into_iter().collect()
+}
+
+const INSTALL_IDENTIFIER: &str = "/$defs/InstallEntry/properties/identifier";
+
+fn identifier_documents(base_ref: &str, current_ref: &str) -> (Value, Value) {
+    let document = |target: &str, description: &str| {
+        json!({"$defs": {"InstallEntry": {"properties": {
+            "identifier": {"$ref": format!("#/$defs/{target}"), "description": description}
+        }}}})
+    };
+    (
+        document(base_ref, "the pinned reference"),
+        document(current_ref, "the name as given"),
+    )
+}
+
+#[test]
+fn a_kept_name_with_another_meaning_needs_a_semantic_row() {
+    let (base, current) = identifier_documents("PackageRef", "PackageRef");
+    let doc = [entry("reports", &["Installs"], EntryRule::Doc, INSTALL_IDENTIFIER)];
+    assert_eq!(
+        rows_missing_for_changed_meaning(&base, &current, &doc),
+        [INSTALL_IDENTIFIER.to_owned()]
+    );
+    let semantic = [entry("reports", &["Installs"], EntryRule::Semantic, INSTALL_IDENTIFIER)];
+    assert_eq!(
+        rows_missing_for_changed_meaning(&base, &current, &semantic),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_type_change_needs_a_semantic_or_b_code_row() {
+    let (base, current) = identifier_documents("PackageRef", "OtherRef");
+    let doc = [entry("reports", &["Installs"], EntryRule::Doc, INSTALL_IDENTIFIER)];
+    assert_eq!(
+        rows_missing_for_changed_meaning(&base, &current, &doc),
+        [INSTALL_IDENTIFIER.to_owned()]
+    );
+    for rule in [EntryRule::Semantic, EntryRule::Code(Code::B04)] {
+        let ledger = [entry("reports", &["Installs"], rule, INSTALL_IDENTIFIER)];
+        assert_eq!(
+            rows_missing_for_changed_meaning(&base, &current, &ledger),
+            Vec::<String>::new()
+        );
+    }
+}
+
+#[test]
+fn the_live_ledger_names_every_kept_name_meaning_change() {
+    let contract = workspace_root().join("crates/ocx_schema/contract");
+    let text = std::fs::read_to_string(contract.join("ledger.toml")).expect("ledger.toml");
+    let ledger = compat::parse_ledger(&text).expect("ledger.toml parses");
+    let base = json_at(&contract.join("baseline/reports.json"));
+    let current = json_at(&workspace_root().join("crates/ocx_schema/tests/golden/reports.json"));
+    assert_eq!(
+        kept_name_pointers_missing_from_a_document(&base, &current),
+        Vec::<String>::new(),
+        "each pointer must resolve in both documents, or be listed in KEPT_NAME_EXPECTED_ABSENT"
+    );
+    assert_eq!(
+        rows_missing_for_changed_meaning(&base, &current, &ledger),
+        Vec::<String>::new(),
+        "each pointer needs a `semantic` or B-code row in ledger.toml"
+    );
+}

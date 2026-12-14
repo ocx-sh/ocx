@@ -51,6 +51,12 @@ macro_rules! vendor_manifest_version {
         1
     };
 }
+// `ocx_index::SUPPORTED_FORMAT_VERSION` owns the number; a test below pins the equality.
+macro_rules! index_version {
+    () => {
+        1
+    };
+}
 
 pub mod cli;
 pub mod docs;
@@ -67,6 +73,9 @@ const EXECUTION_RECORD_ID: &str = schema_id!("execution-record", execution_recor
 /// `$id` of the vendor-manifest schema; the version is `ocx_package::vendor::SCHEMA_VERSION`.
 const VENDOR_MANIFEST_ID: &str = schema_id!("vendor-manifest", vendor_manifest_version!());
 
+/// `$id` of the index-wire schema; the version is `ocx_index::SUPPORTED_FORMAT_VERSION`.
+const INDEX_ID: &str = schema_id!("index", index_version!());
+
 /// Top-level `$comment` of the project-lock schema, telling editors not to hand-author `ocx.lock`.
 const PROJECT_LOCK_COMMENT: &str = "machine-generated; format may evolve across OCX versions — do not hand-edit";
 
@@ -80,7 +89,7 @@ const TOOL_RELEASES_COMMENT: &str = "tool-releases: >=0.7.0";
 /// Generate the JSON Schema for `kind`, or `None` for an unknown kind.
 ///
 /// Kinds: `metadata`, `config`, `config-v2`, `project`, `patch-v2`, `project-lock`, `patch`, `reports`, `execution-record`, `vendor-manifest`, `errors`,
-/// `cli` (the grammar document itself) and `cli-schema` (the JSON Schema of `cli`).
+/// `cli` (the grammar document itself), `cli-schema` (the JSON Schema of `cli`) and `index` (the index wire, golden only).
 /// `$id` is `https://ocx.sh/schemas/<kind>/<version>.json`: `v1`, except `project-lock` at `v4`;
 /// `config-v2` and `patch-v2` are served as `config/v2.json` and `patch/v2.json`; `cli` has none.
 pub fn schema_for(kind: &str) -> Option<String> {
@@ -136,6 +145,11 @@ pub fn schema_for(kind: &str) -> Option<String> {
         "errors" => Some(errors::errors_schema()),
         "cli" => Some(cli::cli_json()),
         "cli-schema" => Some(cli::cli_schema()),
+        "index" => Some(generate_schema::<document::IndexWire>(
+            INDEX_ID,
+            None,
+            Shape::Deserialized,
+        )),
         _ => None,
     }
 }
@@ -249,6 +263,7 @@ mod tests {
         );
         assert_eq!(errors_version!(), ocx::error_document::ERRORS_SCHEMA_VERSION);
         assert_eq!(vendor_manifest_version!(), ocx_package::vendor::SCHEMA_VERSION);
+        assert_eq!(index_version!(), ocx_index::SUPPORTED_FORMAT_VERSION);
     }
 
     /// Collect every node that states a `null` type, a `default: null` or a `format: uint*`.
