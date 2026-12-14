@@ -7,7 +7,9 @@
     "schema_version": {
       "description": "Version of this document's shape.",
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 4294967295,
+      "const": 2
     },
     "command": {
       "description": "The command that failed, as its words (`\"package sign\"`); empty when the command line named none.",
@@ -80,11 +82,13 @@
       }
     },
     "PackageRef": {
-      "description": "OCI identifier in the format 'registry/repository[:tag][@digest]'.",
+      "description": "An identifier in the format 'registry/repository[:tag][@digest]'.",
       "type": "string"
     },
     "ExitCode": {
       "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
       "description": "The process exit code.",
       "x-extensible-enum": true,
       "x-ocx-enum": [

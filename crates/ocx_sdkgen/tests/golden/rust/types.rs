@@ -67,7 +67,7 @@ impl Unknowns for About {
 /// Absolute path in the native spelling of the host that wrote it.
 pub type AbsolutePath = String;
 
-/// How a rendered toolchain home reaches a shell's environment.
+/// How a rendered toolchain tree reaches a shell's environment.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ActivateMode {
@@ -76,7 +76,7 @@ pub enum ActivateMode {
     /// Put `<home>/toolchain/active/bin` on `PATH` and compose nothing else, so a tool is resolved
     /// by its launcher at invocation time.
     Bin,
-    /// Neither. The reconciler withdraws whatever it owns and adds nothing.
+    /// Neither. The shell hook withdraws whatever it owns and adds nothing.
     None,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
@@ -130,7 +130,7 @@ impl Unknowns for ActivateMode {
     }
 }
 
-/// What the registry holds at an alias tag, taken as a whole.
+/// What the registry holds at a rolling tag, taken as a whole.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum AliasState {
@@ -674,7 +674,7 @@ pub type Binaries = Vec<String>;
 /// A single admitted `binaries`/`entrypoints` claim, attributed to the package that declared it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BinaryAttribution {
-    /// The claimed executable or entrypoint name.
+    /// The claimed executable or entry point name.
     pub name: String,
     /// The declaring package; absent when attribution is unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -798,7 +798,7 @@ impl Unknowns for BlobCounts {
     }
 }
 
-/// Whether this run installed ocx into its own content store.
+/// Whether this run installed ocx into its own object store.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BootstrapEntry {
     /// What the bootstrap did.
@@ -806,7 +806,7 @@ pub struct BootstrapEntry {
     /// The version pulled, or that a dry run would pull.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
-    /// Resolved content digest; present when a pinned version produced one.
+    /// Resolved digest; present when a pinned version produced one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub digest: Option<Digest>,
 }
@@ -1692,12 +1692,12 @@ pub struct ClosureDepOut {
     /// asserts zero interface executables.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binaries: Option<Vec<String>>,
-    /// The dep's declared entrypoint names.
+    /// The dep's declared entry point names.
     pub entrypoints: Vec<String>,
-    /// The dep's own declared integration namespace keys, lexicographically ordered. Keys only —
-    /// a closure node is not installed, so `${installPath}` has no value and an interpolated
-    /// payload would be a half-truth. Always present, `\[\]` when the dep declares none: absent and
-    /// empty are the same state here (unlike `binaries`' tri-state).
+    /// The dep's own declared integration keys, lexicographically ordered. Keys only — a closure
+    /// node is not installed, so `${installPath}` has no value and an interpolated payload would be
+    /// a half-truth. Always present, `\[\]` when the dep declares none: absent and empty are the
+    /// same state here (unlike `binaries`' tri-state).
     pub integrations: Vec<String>,
     /// The dep's own declared dependency edges (as authored) — lets a consumer rebuild the DAG
     /// from the flat list.
@@ -2348,7 +2348,7 @@ impl Unknowns for ConfigWhyReport {
 /// either way.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ConflictsOut {
-    /// Entrypoint names claimed by more than one package.
+    /// Entry point names claimed by more than one package.
     pub entrypoints: Vec<EntrypointConflictOut>,
     /// Repositories resolved to more than one digest.
     pub repositories: Vec<RepositoryConflictOut>,
@@ -2626,7 +2626,7 @@ impl Unknowns for DependenciesTrace {
 /// A pinned dependency descriptor.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Dependency {
-    /// Fully qualified pinned OCX identifier with required explicit registry and digest. The tag
+    /// Fully qualified pinned identifier with required explicit registry and digest. The tag
     /// portion is advisory (for update tooling) — only the digest is used for resolution.
     pub identifier: PinnedPackageRef,
     /// Controls how this dependency's environment variables propagate. Default: `sealed` — no env
@@ -2914,7 +2914,7 @@ pub struct DryRunEntry {
     pub digest: Digest,
     /// Whether the tool is already in the store or would be pulled.
     pub status: PullStatus,
-    /// The package root; absent when nothing is materialised yet.
+    /// The package root; absent when nothing is materialized yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
 }
@@ -3010,11 +3010,11 @@ impl Unknowns for EntrySource {
     }
 }
 
-/// A single named entrypoint for a package.
+/// A single named entry point for a package.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entrypoint {
     /// Dispatch target resolved on the composed `PATH`, when it differs from the invocable name.
-    /// Absent means the entrypoint name *is* the command (the common case): a package may expose
+    /// Absent means the entry point name *is* the command (the common case): a package may expose
     /// `hello` while dispatching a differently named binary such as `hello-bin`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<EntrypointName>,
@@ -3033,10 +3033,10 @@ impl Unknowns for Entrypoint {
     }
 }
 
-/// Two or more interface-admitted closure nodes declare the same entrypoint name.
+/// Two or more interface-admitted closure nodes declare the same entry point name.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EntrypointConflictOut {
-    /// The contested entrypoint name.
+    /// The contested entry point name.
     pub name: String,
     /// Every package claiming it.
     pub packages: Vec<String>,
@@ -3049,14 +3049,14 @@ impl Unknowns for EntrypointConflictOut {
     }
 }
 
-/// Entrypoint name for invocation by users. Must match ^\[a-z0-9\]\[a-z0-9_-\]*$ and be at most 64
+/// Entry point name for invocation by users. Must match ^\[a-z0-9\]\[a-z0-9_-\]*$ and be at most 64
 /// characters.
 pub type EntrypointName = String;
 
-/// Map of entrypoint names to entrypoint definitions. Each key is the user-invokable command name;
-/// the value object carries an optional `command` field naming the binary the generated launcher
-/// dispatches to when it differs from the invokable name (omit it and the name is dispatched
-/// directly).
+/// Map of entry point names to entry point definitions. Each key is the user-invokable command
+/// name; the value object carries an optional `command` field naming the binary the generated
+/// launcher dispatches to when it differs from the invokable name (omit it and the name is
+/// dispatched directly).
 pub type Entrypoints = BTreeMap<String, Entrypoint>;
 
 /// A package's declared environment variables, in declaration order.
@@ -3282,8 +3282,8 @@ pub struct EnvVars {
     pub entrypoints: Vec<BinaryAttribution>,
     /// Admitted integration payloads, one per (package, namespace) pair.
     pub integrations: Vec<IntegrationAttribution>,
-    /// Advisories raised for the **deferred** tools in this composition — always present, empty
-    /// whenever nothing was deferred. Warning-only.
+    /// Advisories raised for the **deferred** packages in this composition — always present,
+    /// empty whenever nothing was deferred. Warning-only.
     pub advisories: Vec<LazyAdvisoryReport>,
 }
 
@@ -6896,7 +6896,7 @@ pub enum IndexFinding {
     /// The index committed a different digest than the alias points at today. Repair cannot fix
     /// this — announcing the tag can.
     Stale {
-        /// The alias tag.
+        /// The rolling tag.
         tag: AliasTag,
         /// The digest the index committed.
         committed_digest: Digest,
@@ -6905,7 +6905,7 @@ pub enum IndexFinding {
     },
     /// The registry carries the alias and the index has never recorded it.
     NotCommitted {
-        /// The alias tag.
+        /// The rolling tag.
         tag: AliasTag,
     },
     /// A variant this SDK was not generated for: the whole object, as sent.
@@ -7333,7 +7333,7 @@ pub enum LazyAdvisoryKind {
     /// A `constant` or `list` variable interpolating `${self.installPath}`, which a tool may read
     /// before the package is materialized.
     InstallPathRootedNonPathVar,
-    /// No `binaries` claim, so the deferred tool's launcher names cannot be enumerated.
+    /// No `binaries` claim, so the deferred package's launcher names cannot be enumerated.
     UndeclaredBinaries,
     /// A `path` value combining `${self.installPath}` with anything else, which the launcher cannot
     /// substitute.
@@ -7390,7 +7390,7 @@ impl Unknowns for LazyAdvisoryKind {
     }
 }
 
-/// One advisory raised while composing a **deferred** tool, in wire shape.
+/// One advisory raised while composing a **deferred** package, in wire shape.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LazyAdvisoryReport {
     /// What the advisory flags.
@@ -7982,7 +7982,7 @@ pub enum Metadata {
         /// Ordered list of package dependencies, pinned by digest. Array order defines environment
         /// import order.
         dependencies: Option<Dependencies>,
-        /// Named entrypoints that `ocx install` generates launchers for.
+        /// Named entry points that `ocx install` generates launchers for.
         entrypoints: Option<Entrypoints>,
         /// Publisher-declared, unverified claim of interface-surface executable names exposed on
         /// `PATH` by this package. Absent means undeclared (predates this field); `\[\]` means the
@@ -8168,7 +8168,7 @@ impl Unknowns for ModifierKind {
     }
 }
 
-/// One integration namespace a closure node declares, attributed to the declaring package.
+/// One integration key a closure node declares, attributed to the declaring package.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NamespaceAttribution {
     /// The integration key.
@@ -8291,8 +8291,8 @@ pub enum Note {
     },
     /// The `ocx.toml` that answers for the reported scope exists but will not parse.
     ToolchainManifestUnparsed {
-        /// The `ocx.toml` that would not parse — `$OCX_HOME/ocx.toml` for the global tier, the
-        /// project's own otherwise.
+        /// The `ocx.toml` that would not parse — `$OCX_HOME/ocx.toml` for the global toolchain,
+        /// the project's own otherwise.
         manifest: String,
         /// The parse failure, rendered for a human.
         message: String,
@@ -8665,7 +8665,7 @@ pub type OpaqueJson = Value;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum OriginReport {
-    /// From `ocx.toml` groups or the global tier; refreshed each prompt.
+    /// From `ocx.toml` groups or the global toolchain; refreshed each prompt.
     Composed,
     /// From `ocx shell --with` or `--env`; removed, never refreshed.
     Invocation,
@@ -8940,7 +8940,7 @@ impl Unknowns for PackageReceipt {
     }
 }
 
-/// OCI identifier in the format 'registry/repository\[:tag\]\[@digest\]'.
+/// An identifier in the format 'registry/repository\[:tag\]\[@digest\]'.
 pub type PackageRef = String;
 
 /// Per-package resolve-time policy from `\[package."<id>"\]`.
@@ -9271,8 +9271,8 @@ impl Unknowns for PathEntry {
 pub enum PathKind {
     /// The package root: the parent of `content/` and `launchers/`.
     Package,
-    /// The generated shim directory of a deferred tool. Its `bin/` holds one launcher per declared
-    /// name; the package directory does not exist yet.
+    /// The generated shim directory of a deferred package. Its `bin/` holds one launcher per
+    /// declared name; the package directory does not exist yet.
     Shim,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
@@ -9360,14 +9360,14 @@ impl Unknowns for PinOut {
     }
 }
 
-/// Pinned OCI identifier with a required digest and an optional advisory tag:
+/// A pinned identifier with a required digest and an optional advisory tag:
 /// 'registry/repository\[:tag\]@digest'.
 pub type PinnedPackageRef = String;
 
 /// One alias index to write, recomputed whole.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlannedWrite {
-    /// The alias tag to write.
+    /// The rolling tag to write.
     pub tag: AliasTag,
     /// The complete index to PUT at `tag`.
     pub image_index: Value,
@@ -10620,7 +10620,7 @@ impl Unknowns for RegenerateEntry {
     }
 }
 
-/// What `ocx index regenerate <REGISTRY>...` changed, per registry, in argument order.
+/// What `ocx index regenerate <REGISTRIES>...` changed, per registry, in argument order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RegenerateReport {
     /// One entry per registry, in argument order.
@@ -10751,7 +10751,7 @@ pub struct RepairEntry {
     pub planned: Vec<PlannedWrite>,
     /// Empty for a preview run: nothing was attempted.
     pub outcomes: Vec<RepairOutcome>,
-    /// The alias tags this run left present in the registry - the same lines written to
+    /// The rolling tags this run left present in the registry - the same lines written to
     /// `--tags-file`, echoed here so a JSON consumer gets them without reading the file back.
     pub tags: Vec<String>,
 }
@@ -10766,10 +10766,10 @@ impl Unknowns for RepairEntry {
     }
 }
 
-/// What happened to one alias tag in a repair run.
+/// What happened to one rolling tag in a repair run.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RepairOutcome {
-    /// The alias tag.
+    /// The rolling tag.
     pub tag: AliasTag,
     /// What the write did.
     pub result: WriteOutcome,
@@ -11271,7 +11271,7 @@ impl Unknowns for SbomSummaryOut {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ScopeId {
-    /// The global toolchain tier.
+    /// The global toolchain.
     Global,
     /// The project in effect.
     Project,
@@ -11329,7 +11329,7 @@ impl Unknowns for ScopeId {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ScopeIdReport {
-    /// The global toolchain tier.
+    /// The global toolchain.
     Global,
     /// The project in effect.
     Project,
@@ -11387,7 +11387,7 @@ impl Unknowns for ScopeIdReport {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum ScopeReport {
-    /// The global toolchain tier.
+    /// The global toolchain.
     Global,
     /// A project, by the root it was composed from.
     Project {
@@ -11678,7 +11678,7 @@ impl Unknowns for SelectionReport {
 pub struct SelfSetupData {
     /// The run's overall outcome; `skipped_dirty` when a managed block was left dirty.
     pub status: SelfSetupStatus,
-    /// Whether this run installed ocx into its own content store.
+    /// Whether this run installed ocx into its own object store.
     pub bootstrap: BootstrapEntry,
     /// The env files this run wrote.
     pub env_files: Vec<String>,
@@ -12450,7 +12450,7 @@ impl Unknowns for SkippedBinding {
 /// hold.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SlotRow {
-    /// The alias tag this slot belongs to.
+    /// The rolling tag this slot belongs to.
     pub tag: AliasTag,
     /// The slot's platform.
     pub platform: Platform,
@@ -12699,7 +12699,7 @@ impl Unknowns for SupersededBase {
     }
 }
 
-/// One projected surface — binaries/entrypoints/env/integrations admitted on a single axis.
+/// One projected surface — binaries/entry points/env/integrations admitted on a single axis.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SurfaceOut {
     /// Admitted `binaries` claims on this axis, attributed to their packages.
@@ -12710,12 +12710,12 @@ pub struct SurfaceOut {
     /// (`package`), with the author's value text (`value`), `${installPath}`-style keys unexpanded:
     /// they are only concrete after install.
     pub env: Vec<EnvVarAttribution>,
-    /// Integration namespace keys each admitted node declares, attributed to the declaring package.
+    /// Integration keys each admitted node declares, attributed to the declaring package.
     /// Payload-free — a closure node is not installed, so `${installPath}` has no value and the
     /// payload would be a half-truth, the same reason `env` omits values.
     pub integrations: Vec<NamespaceAttribution>,
     /// `false` iff any admitted node has undeclared `binaries` ("couldn't determine \u{2260}
-    /// determined zero"). Entrypoints have no such flag — the entrypoint map keys are always
+    /// determined zero"). Entry points have no such flag — the entry point map keys are always
     /// authoritative.
     pub binaries_complete: bool,
 }
@@ -12730,7 +12730,7 @@ impl Unknowns for SurfaceOut {
     }
 }
 
-/// The two symmetric surface projections of a closure — "what binaries / entrypoints / env keys
+/// The two symmetric surface projections of a closure — "what binaries / entry points / env keys
 /// would land, and on which axis, if this were installed", without installing.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SurfacesOut {
@@ -13175,7 +13175,7 @@ pub enum Unrepairable {
     /// A planned entry points at a child manifest the registry no longer holds, so writing the
     /// alias would publish a dangling pointer.
     ChildManifestMissing {
-        /// The alias tag.
+        /// The rolling tag.
         tag: AliasTag,
         /// The missing child manifest.
         digest: Digest,
@@ -13184,7 +13184,7 @@ pub enum Unrepairable {
     /// still there could not be checked at all. Distinct from `child_manifest_missing`: nothing was
     /// observed to be gone — the alias is refused because the check could not be made.
     ChildDigestUnaddressable {
-        /// The alias tag.
+        /// The rolling tag.
         tag: AliasTag,
         /// The child digest exactly as the index writes it; no `Digest`, since this build cannot
         /// parse it.
@@ -13193,7 +13193,7 @@ pub enum Unrepairable {
     /// Repairing the alias would leave it with no entries at all. Refused: an empty index is worse
     /// than a stale one.
     WouldEmptyIndex {
-        /// The alias tag.
+        /// The rolling tag.
         tag: AliasTag,
     },
     /// A variant this SDK was not generated for: the whole object, as sent.
@@ -14253,7 +14253,7 @@ impl Unknowns for WarmedPath {
 pub struct WarmedPaths {
     /// One row per pre-warmed tool, in lock order.
     pub items: Vec<WarmedPath>,
-    /// Advisories for the deferred tools this run pre-warmed, in the shape `ocx env` emits; also
+    /// Advisories for the deferred packages this run pre-warmed, in the shape `ocx env` emits; also
     /// written to stderr.
     pub advisories: Vec<LazyAdvisoryReport>,
 }

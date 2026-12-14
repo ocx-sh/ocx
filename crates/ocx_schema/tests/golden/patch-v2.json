@@ -7,7 +7,8 @@
     "api": {
       "description": "The matcher-interface generation the document needs; this release supports `1`.\n\n`ocx patch push` sets the lowest generation that covers what the document uses.",
       "type": "integer",
-      "minimum": 1
+      "minimum": 1,
+      "maximum": 4294967295
     },
     "rule": {
       "description": "The rules, in order. At least 1 and at most 256.",

@@ -128,17 +128,17 @@
           "const": "exec"
         },
         {
-          "description": "`ocx package exec` — the OCI tier.",
+          "description": "`ocx package exec` — a package run by identifier.",
           "type": "string",
           "const": "package exec"
         },
         {
-          "description": "`ocx launcher exec` — a generated entrypoint re-entry.",
+          "description": "`ocx launcher exec` — a generated entry point re-entry.",
           "type": "string",
           "const": "launcher exec"
         },
         {
-          "description": "`ocx launcher shim` — a deferred tool's first invocation, the one frame\nthat downloads the content it is about to run.",
+          "description": "`ocx launcher shim` — a deferred package's first invocation, the one frame\nthat downloads the content it is about to run.",
           "type": "string",
           "const": "launcher shim"
         }
@@ -166,7 +166,8 @@
         "pid": {
           "description": "The process that runs the tool.",
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 4294967295
         },
         "parent": {
           "description": "The launching process. Best-effort; omitted when undeterminable.",
@@ -201,7 +202,8 @@
         "pid": {
           "description": "The launching process id.",
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 4294967295
         }
       },
       "required": [
@@ -335,7 +337,7 @@
           ]
         },
         {
-          "description": "`ocx launcher exec` — a generated entrypoint re-entry.",
+          "description": "`ocx launcher exec` — a generated entry point re-entry.",
           "type": "object",
           "properties": {
             "tier": {
@@ -371,7 +373,7 @@
       ]
     },
     "Resolution": {
-      "description": "The resolution policy in force for this invocation.\n\nFrame-varying fields distinguish two states an empty collection cannot: a\nmissing key (or `null`) means the frame has no such context at all (the\nlauncher frame), an empty value means it has the context and it is empty —\na package-tier record carries `\"mirrors\": {}`, a launcher record omits it.\n\n`autoInstalled` together with a `sh.ocx.resolved-from: tag` annotation is\nwhat shows an invocation resolved a floating tag and materialized the\npackage on the spot — the one state no pull-time record can capture.",
+      "description": "The resolution policy in force for this invocation.\n\nFrame-varying fields distinguish two states an empty collection cannot: a\nmissing key (or `null`) means the frame has no such context at all (the\nlauncher frame), an empty value means it has the context and it is empty —\na package-tier record carries `\"mirrors\": {}`, a launcher record omits it.\n\n`autoInstalled` together with a `sh.ocx.resolved-from: tag` annotation is\nwhat shows an invocation resolved a rolling tag and materialized the\npackage on the spot — the one state no pull-time record can capture.",
       "type": "object",
       "properties": {
         "offline": {
@@ -492,7 +494,7 @@
           "type": "string"
         },
         "digest": {
-          "description": "Content digest as `algorithm → bare lowercase hex`.\n\nNever `sha256:<hex>` inside the value, never a transport prefix, never\nuppercase: the algorithm is the key, which is the point of the map. The\nvalue is the **platform leaf** manifest digest, never the multi-arch\nindex digest — it names the exact bits that ran.",
+          "description": "Digest as `algorithm → bare lowercase hex`.\n\nNever `sha256:<hex>` inside the value, never a transport prefix, never\nuppercase: the algorithm is the key, which is the point of the map. The\nvalue is the **platform leaf** manifest digest, never the multi-arch\nindex digest — it names the exact bits that ran.",
           "type": "object",
           "additionalProperties": {
             "type": "string"

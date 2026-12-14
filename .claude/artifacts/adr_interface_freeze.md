@@ -96,6 +96,9 @@ Only the alternatives the owner was offered and declined.
 | 21 | Integration branch pushed as a draft pull request after each phase | 2026-12-12 |
 | 22 | Consumer grants: setup-ocx, www-setup, ocx-mirror-sdk, ocx-sdk-python; e2e-index and the pinned fleet stay with the owner | 2026-12-12 |
 | 23 | `OCX_TELEMETRY` is no exception to ruling 11: an invalid value exits 78; unset or empty stays ignored | 2026-12-12 |
+| 29 | Integer bounds: every integer node the schema lint flags gets an upper bound from one generator pass; a bound equal to the type's own limit is no change to the gate; the two hand-built nodes (exit code, bundle metadata version) get 255 | 2026-12-13 |
+| 30 | Help text: every lint finding whose fix is help text is fixed in 0.7.0 (value names, summary wording, the `[env: ...]` and `[config: ...]` tags in flag help); the shrink-only findings file never holds one, and the 0.7.x list no longer names the env tags | 2026-12-13 |
+| 31 | Unknown keys in a `[trust]` table of `ocx.toml`: a warning on stderr; the reader stays tolerant and the published schema stays open | 2026-12-13 |
 
 ### Consequences
 
@@ -377,7 +380,7 @@ Stated, not made here: `AGENTS.md` § Stability tiers (release line, deprecation
 - Differ codes for a stability demotion and an early tombstone removal.
 - Rust identifier renames behind the wire-only renames (an optional `chore:`).
 - A feature-flag system for experimental features (follow-up issue), `OCX_DEPRECATIONS`, an error `hint` field.
-- Additive CLI work: `--no-offline` and siblings, `[env: ...]` tags in help, countable `-v`, `--limit` and `--cursor` on list commands. No default limit is ever introduced.
+- Additive CLI work: `--no-offline` and siblings, countable `-v`, `--limit` and `--cursor` on list commands. No default limit is ever introduced.
 
 ## Pins
 
@@ -498,7 +501,7 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 ### Pin P7
 
 **`--no-tty` and orphan `--no-*` switches**
-- Kept: `--no-tty` where the rule says `--no-input`; 8 orphan `--no-*` switches. Against FAM-VOC-23, ARGS-VAL-04.
+- Kept: five `--no-*` switches with no positive form: `--no-tty` (where the rule says `--no-input`), `--no-cache`, `--no-default-annotations`, `--no-libc-lint` and `--no-modify-path`. Against FAM-VOC-23, ARGS-VAL-04. The other `no`-names a first count listed (`--no-config`, `--no-project`, `--no-update-check`, `--no-config-refresh`, `--no-patches`) are environment variables or `ocx.toml` keys with no flag on the exported surface.
 - Why: released; listed once.
 - Lift: not ruled. Positive siblings may follow in 0.7.x.
 
@@ -515,6 +518,62 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 - Kept: `--export-file`, `--index`, `--index-repo`, `--junit`, `package test --output`, `OCX_TOOLCHAIN_PINNED`, `OCX_AUTH_{REGISTRY}_USER`. Against FAM-VOC-12, SEAM-01.
 - Why: ruled (R9).
 - Lift: not ruled.
+
+### Pin K11
+
+**Path-valued config keys stay bare strings**
+- Kept: `toolchain_dir` and `cache_dir` in `config` and `config-v2`. Against FAM-VOC-20. 4 findings (2 pointers, 2 documents).
+- Why: `toolchain_dir` accepts `~` and relative paths; `cache_dir` takes an absolute path or one relative to its config file. The shared path definition describes neither.
+- Lift: not ruled.
+- Status: proposed until the owner rules.
+
+### Pin K12
+
+**One operand or value name per role: the residue**
+- Kept: `--registry` as `REGISTRY` on `index sign` and `HOST/PATH` on `patch publish` and `patch test`; `--tags` on `package announce`; the operands `BASE-ID`, `PACKAGE` and `REGISTRIES` that differ in requiredness or repetition from the same role elsewhere. Against ARGS-CMD-02 (2 findings), ARGS-CMD-03 (3) and FAM-VOC-12 (1).
+- Why: the value names are fixed in 0.7.0 wherever a name alone differs. These rows differ in grammar (required or repeatable, or two meanings of one flag name) on released spellings, so a rename would break a script.
+- Lift: not ruled.
+- Status: proposed until the owner rules.
+
+### Pin K13
+
+**Commands without an inverse**
+- Kept: `package create`, `direnv export`, `config push`, `patch push`, `pull` and `index sign` (no sibling inverse command), and `package export` and `package import` (the inverse exists, but the operands of the two are not a prefix of each other). Against ARGS-CMD-12. 8 findings.
+- Why: for the six, an inverse command may be added in 0.7.x as an addition; none is needed to freeze the existing grammar. For export and import the released operand grammar stays, as in K12.
+- Lift: an inverse added in 0.7.x removes its row.
+- Status: proposed until the owner rules.
+
+### Pin K14
+
+**`self setup --profile`**
+- Kept: `--profile` for an explicit shell profile file of `self setup`, repeatable. Against FAM-VOC-24. 1 finding.
+- Why: the name is released and means a shell profile file, not a build profile.
+- Lift: not ruled.
+- Status: proposed until the owner rules.
+
+### Pin K15
+
+**`package install --select`**
+- Kept: `--select` as a switch that also sets the installed version as current. Against SEAM-24. 1 finding.
+- Why: released; the rule reads the name as a query language, and here it names no query.
+- Lift: not ruled.
+- Status: proposed until the owner rules.
+
+### Pin K16
+
+**`package test --identifier` is required**
+- Kept: the required flag `--identifier` on a command with no subject operand. Against ARGS-CMD-04. 1 finding.
+- Why: released; the flag names the tag-form identifier under which the package is materialized, and the operands are the layers and the command.
+- Lift: not ruled.
+- Status: proposed until the owner rules.
+
+### Pin K17
+
+**`launcher exec` has no `x` alias**
+- Kept: the hidden `launcher exec` without the alias its two twins carry. Against ARGS-CMD-13. 1 finding.
+- Why: the command is plumbing that generated launchers call; an alias would add a spelling nobody types.
+- Lift: not ruled.
+- Status: proposed until the owner rules.
 
 ### Recorded decision: `--json` with `--format`
 
@@ -540,3 +599,4 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 |------|--------|--------|
 | 2026-12-12 | Architect (Opus) | Initial record of the owner rulings, plan corrections and pins (plan package P0.10) |
 | 2026-12-13 | Owner rulings | The check rule (a check that could not run fails by cause; a blocked config move exits 82), `index list` names every missing package, the digest refusal exits 64, `subject_digest` is dropped, required pin on always-pinned rows |
+| 2026-12-13 | Owner rulings | Rulings 29 to 31 (integer bounds, help text, trust-table warning); pins K11 to K17 proposed for the script lint lane (K18 and K19 were exporter artefacts, fixed in `crates/ocx_schema/src`, and hold no pin); the env-tag phrase leaves the 0.7.x list |

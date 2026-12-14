@@ -160,10 +160,11 @@ Per-entry rules:
   `--certificate-identity-regexp` precedent).
 - `oidc_issuer` (String, **required**) — exact-match issuer URL.
 
-Serde field names verbatim: `identity_regexp`, `oidc_issuer`. The **entry** carries
-`#[serde(deny_unknown_fields)]` (matches `PackageSettings` / `RegistryDefaults`
-precedent — typos fail fast). The **container** (`[trust]` table) does **not**
-`deny_unknown_fields` (forward-compat, mirrors `Config` root).
+Serde field names verbatim: `identity_regexp`, `oidc_issuer`. Neither the **entry**
+nor the **container** (`[trust]` table) denies unknown fields (fleet forward
+compatibility, mirrors the `Config` root). A typo in a project `ocx.toml` is
+reported by a warning on stderr and not refused; the sketch below is the
+superseded form noted at the top of this record.
 
 `[[trust.policy]]` is TOML for "a `trust` table holding a `policy` array-of-tables", so
 the Rust container is a `trust` table with a `policy: Vec<TrustPolicy>` field.

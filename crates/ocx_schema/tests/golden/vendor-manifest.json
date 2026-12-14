@@ -8,6 +8,7 @@
       "description": "Always [`SCHEMA_VERSION`].",
       "type": "integer",
       "minimum": 0,
+      "maximum": 4294967295,
       "const": 1
     },
     "platform": {
@@ -172,7 +173,7 @@
       "pattern": "^sha(256|384|512):[0-9a-f]+$"
     },
     "PinnedPackageRef": {
-      "description": "Pinned OCI identifier with a required digest and an optional advisory tag: 'registry/repository[:tag]@digest'.",
+      "description": "A pinned identifier with a required digest and an optional advisory tag: 'registry/repository[:tag]@digest'.",
       "type": "string"
     },
     "ByteSize": {
@@ -189,7 +190,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "bundle"
+              "const": "bundle",
+              "description": "Names the variant of this object."
             }
           },
           "$ref": "#/$defs/Bundle",
@@ -206,6 +208,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "bundle"
@@ -218,6 +221,8 @@
     },
     "BundleMetadataVersion": {
       "description": "Bundle metadata format version.",
+      "minimum": 0,
+      "maximum": 255,
       "type": "integer",
       "x-ocx-enum": [
         {
@@ -273,7 +278,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "path"
+              "const": "path",
+              "description": "Names the variant of this object."
             }
           },
           "$ref": "#/$defs/Path",
@@ -287,7 +293,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "constant"
+              "const": "constant",
+              "description": "Names the variant of this object."
             }
           },
           "$ref": "#/$defs/Constant",
@@ -301,7 +308,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "default"
+              "const": "default",
+              "description": "Names the variant of this object."
             }
           },
           "$ref": "#/$defs/DefaultValue",
@@ -315,7 +323,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "list"
+              "const": "list",
+              "description": "Names the variant of this object."
             }
           },
           "$ref": "#/$defs/List",
@@ -332,6 +341,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "path",
@@ -415,11 +425,11 @@
       }
     },
     "Dependency": {
-      "description": "A pinned dependency descriptor.\n\nThe digest references either an OCI Image Index (for platform-aware\nresolution) or a single manifest (for explicit platform pinning).\nFor cross-compilation, pin the platform-specific manifest digest directly.",
+      "description": "A pinned dependency descriptor.\n\nThe digest references either an OCI image index (for platform-aware\nresolution) or a single manifest (for explicit platform pinning).\nFor cross-compilation, pin the platform-specific manifest digest directly.",
       "type": "object",
       "properties": {
         "identifier": {
-          "description": "Fully qualified pinned OCX identifier with required explicit registry\nand digest. The tag portion is advisory (for update tooling) — only\nthe digest is used for resolution.",
+          "description": "Fully qualified pinned identifier with required explicit registry\nand digest. The tag portion is advisory (for update tooling) — only\nthe digest is used for resolution.",
           "$ref": "#/$defs/PinnedPackageRef"
         },
         "visibility": {
@@ -466,7 +476,7 @@
       "maxLength": 64
     },
     "Entrypoints": {
-      "description": "Map of entrypoint names to entrypoint definitions. Each key is the user-invokable command name; the value object carries an optional `command` field naming the binary the generated launcher dispatches to when it differs from the invokable name (omit it and the name is dispatched directly). An optional `args` array supplies fixed leading arguments the generated launcher prepends before user args; each element may carry `${self.installPath}` (or its alias `${installPath}`), optionally suffixed `:native` or `:posix`, while `${deps.*}` and `${self.env.*}` are not permitted in args and every other `${...}` is rejected — write `$${` for a literal `${`.",
+      "description": "Map of entry point names to entry point definitions. Each key is the user-invokable command name; the value object carries an optional `command` field naming the binary the generated launcher dispatches to when it differs from the invokable name (omit it and the name is dispatched directly). An optional `args` array supplies fixed leading arguments the generated launcher prepends before user args; each element may carry `${self.installPath}` (or its alias `${installPath}`), optionally suffixed `:native` or `:posix`, while `${deps.*}` and `${self.env.*}` are not permitted in args and every other `${...}` is rejected — write `$${` for a literal `${`.",
       "type": "object",
       "additionalProperties": {
         "$ref": "#/$defs/Entrypoint"
@@ -477,11 +487,11 @@
       }
     },
     "Entrypoint": {
-      "description": "A single named entrypoint for a package.\n\nThe map key in `entrypoints` supplies the *invocable name* — the filename\nof the generated launcher; this object holds the per-entry value. The\nlauncher re-enters via `ocx launcher exec '<package-root>' -- <name> [args...]`,\npreserving clean-env execution semantics, and resolves the *dispatch\ncommand* against the composed `PATH` from the package's `env` block:\n`command` when set, otherwise the invocable name itself.",
+      "description": "A single named entry point for a package.\n\nThe map key in `entrypoints` supplies the *invocable name* — the filename\nof the generated launcher; this object holds the per-entry value. The\nlauncher re-enters via `ocx launcher exec '<package-root>' -- <name> [args...]`,\npreserving clean-env execution semantics, and resolves the *dispatch\ncommand* against the composed `PATH` from the package's `env` block:\n`command` when set, otherwise the invocable name itself.",
       "type": "object",
       "properties": {
         "command": {
-          "description": "Dispatch target resolved on the composed `PATH`, when it differs from\nthe invocable name. Absent means the entrypoint name *is* the command\n(the common case): a package may expose `hello` while dispatching a\ndifferently named binary such as `hello-bin`.",
+          "description": "Dispatch target resolved on the composed `PATH`, when it differs from\nthe invocable name. Absent means the entry point name *is* the command\n(the common case): a package may expose `hello` while dispatching a\ndifferently named binary such as `hello-bin`.",
           "$ref": "#/$defs/EntrypointName"
         },
         "args": {
@@ -494,7 +504,7 @@
       }
     },
     "EntrypointName": {
-      "description": "Entrypoint name for invocation by users. Must match ^[a-z0-9][a-z0-9_-]*$ and be at most 64 characters.",
+      "description": "Entry point name for invocation by users. Must match ^[a-z0-9][a-z0-9_-]*$ and be at most 64 characters.",
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9_-]*$",
       "maxLength": 64
@@ -513,7 +523,7 @@
       "additionalProperties": true
     },
     "Bundle": {
-      "description": "Bundle package metadata.\n\nDeclares the format version, optional extraction options, environment variables,\ndependencies, and entrypoints that OCX should expose when running commands with\nthis package.",
+      "description": "Bundle package metadata.\n\nDeclares the format version, optional extraction options, environment variables,\ndependencies, and entry points that OCX should expose when running commands with\nthis package.",
       "type": "object",
       "properties": {
         "version": {
@@ -535,7 +545,7 @@
           "$ref": "#/$defs/Dependencies"
         },
         "entrypoints": {
-          "description": "Named entrypoints that `ocx install` generates launchers for.\n\nEach entry produces a launcher `NAME` (`NAME.exe` on Windows) and its\n`NAME.launch` record under the package's `launchers/<generation>/`\ndirectory at install time.\nAbsent or empty means no launchers are generated.",
+          "description": "Named entry points that `ocx install` generates launchers for.\n\nEach entry produces a launcher `NAME` (`NAME.exe` on Windows) and its\n`NAME.launch` record under the package's `launchers/<generation>/`\ndirectory at install time.\nAbsent or empty means no launchers are generated.",
           "$ref": "#/$defs/Entrypoints"
         },
         "binaries": {
@@ -679,14 +689,14 @@
           }
         },
         "entrypoints": {
-          "description": "The dep's declared entrypoint names.",
+          "description": "The dep's declared entry point names.",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
         "integrations": {
-          "description": "The dep's own declared integration namespace keys, lexicographically\nordered. Keys only — a closure node is not installed, so\n`${installPath}` has no value and an interpolated payload would be a\nhalf-truth. Always present, `[]` when the dep declares none: absent and\nempty are the same state here (unlike `binaries`' tri-state).",
+          "description": "The dep's own declared integration keys, lexicographically\nordered. Keys only — a closure node is not installed, so\n`${installPath}` has no value and an interpolated payload would be a\nhalf-truth. Always present, `[]` when the dep declares none: absent and\nempty are the same state here (unlike `binaries`' tri-state).",
           "type": "array",
           "items": {
             "type": "string"
@@ -711,7 +721,7 @@
       ]
     },
     "PackageRef": {
-      "description": "OCI identifier in the format 'registry/repository[:tag][@digest]'.",
+      "description": "An identifier in the format 'registry/repository[:tag][@digest]'.",
       "type": "string"
     },
     "ClosureEdgeOut": {
@@ -738,7 +748,7 @@
       ]
     },
     "SurfacesOut": {
-      "description": "The two symmetric surface projections of a closure — \"what binaries /\nentrypoints / env keys would land, and on which axis, if this were\ninstalled\", without installing.",
+      "description": "The two symmetric surface projections of a closure — \"what binaries /\nentry points / env keys would land, and on which axis, if this were\ninstalled\", without installing.",
       "type": "object",
       "properties": {
         "interface": {
@@ -756,7 +766,7 @@
       ]
     },
     "SurfaceOut": {
-      "description": "One projected surface — binaries/entrypoints/env/integrations admitted on\na single axis.",
+      "description": "One projected surface — binaries/entry points/env/integrations admitted on\na single axis.",
       "type": "object",
       "properties": {
         "binaries": {
@@ -781,14 +791,14 @@
           }
         },
         "integrations": {
-          "description": "Integration namespace keys each admitted node declares, attributed to\nthe declaring package. Payload-free — a closure node is not installed,\nso `${installPath}` has no value and the payload would be a half-truth,\nthe same reason `env` omits values.",
+          "description": "Integration keys each admitted node declares, attributed to\nthe declaring package. Payload-free — a closure node is not installed,\nso `${installPath}` has no value and the payload would be a half-truth,\nthe same reason `env` omits values.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/NamespaceAttribution"
           }
         },
         "binaries_complete": {
-          "description": "`false` iff any admitted node has undeclared `binaries`\n(\"couldn't determine \\u{2260} determined zero\"). Entrypoints have no\nsuch flag — the entrypoint map keys are always authoritative.",
+          "description": "`false` iff any admitted node has undeclared `binaries`\n(\"couldn't determine \\u{2260} determined zero\"). Entry points have no\nsuch flag — the entry point map keys are always authoritative.",
           "type": "boolean"
         }
       },
@@ -805,7 +815,7 @@
       "type": "object",
       "properties": {
         "name": {
-          "description": "The claimed executable or entrypoint name.",
+          "description": "The claimed executable or entry point name.",
           "type": "string"
         },
         "package": {
@@ -871,7 +881,7 @@
       "x-extensible-enum": true
     },
     "NamespaceAttribution": {
-      "description": "One integration namespace a closure node declares, attributed to the\ndeclaring package.\n\nNo `value`: the closure envelope is payload-free — a closure node is not\ninstalled, so `${installPath}` has no value.",
+      "description": "One integration key a closure node declares, attributed to the\ndeclaring package.\n\nNo `value`: the closure envelope is payload-free — a closure node is not\ninstalled, so `${installPath}` has no value.",
       "type": "object",
       "properties": {
         "integration_key": {
@@ -892,7 +902,7 @@
       "type": "object",
       "properties": {
         "entrypoints": {
-          "description": "Entrypoint names claimed by more than one package.",
+          "description": "Entry point names claimed by more than one package.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/EntrypointConflictOut"
@@ -912,11 +922,11 @@
       ]
     },
     "EntrypointConflictOut": {
-      "description": "Two or more interface-admitted closure nodes declare the same entrypoint\nname.",
+      "description": "Two or more interface-admitted closure nodes declare the same entry point\nname.",
       "type": "object",
       "properties": {
         "name": {
-          "description": "The contested entrypoint name.",
+          "description": "The contested entry point name.",
           "type": "string"
         },
         "packages": {
@@ -997,7 +1007,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "package"
+              "const": "package",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
@@ -1010,7 +1021,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "patch"
+              "const": "patch",
+              "description": "Names the variant of this object."
             },
             "rule": {
               "description": "The descriptor rule glob that admitted the companion for the base.",
@@ -1036,6 +1048,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "package",

@@ -247,9 +247,13 @@ rust_test(
         ],
         allow_empty = True,
         exclude = ["tests/*.rs"],
-    ),
+    ) + [":ocx_schema_bin"],
     edition = "2024",
-    rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_schema"},
+    # The surface-binary tests run the schema binary: `CARGO_BIN_EXE_ocx_schema` as in `schema_outputs`.
+    rustc_env = {
+        "CARGO_BIN_EXE_ocx_schema": "$(rootpath :ocx_schema_bin)",
+        "CARGO_MANIFEST_DIR": "crates/ocx_schema",
+    },
     version = OCX_VERSION,
     deps = all_crate_deps(
         normal = True,

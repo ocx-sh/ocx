@@ -5,6 +5,8 @@
   "required": [
     "schema_version"
   ],
+  "title": "OCX report contract",
+  "description": "The JSON documents `ocx --format json` prints on stdout, one root per command, each tagged by schema_version.",
   "reports": {
     "About": {
       "$ref": "#/$defs/AboutRoot"
@@ -381,7 +383,8 @@
         },
         "run_url": {
           "type": "string",
-          "description": "Direct link to the run that produced this binary.\nComposed as `{server_url}/{repository}/actions/runs/{run_id}`."
+          "description": "Direct link to the run that produced this binary.\nComposed as `{server_url}/{repository}/actions/runs/{run_id}`.",
+          "format": "uri"
         },
         "workflow": {
           "type": "string",
@@ -439,12 +442,14 @@
         },
         "pull_request_url": {
           "type": "string",
-          "description": "The opened or updated pull request's web URL.\n\nAlways absent for `--output`. In `--fork` mode absent only when the run made\nno pull request: an unchanged run whose announce branch is ahead of the\nindex base still ensures, and therefore reports, one. So does an unchanged\nrun whose branch has diverged from the index base but still holds an open,\nmergeable pull request."
+          "description": "The opened or updated pull request's web URL.\n\nAlways absent for `--output`. In `--fork` mode absent only when the run made\nno pull request: an unchanged run whose announce branch is ahead of the\nindex base still ensures, and therefore reports, one. So does an unchanged\nrun whose branch has diverged from the index base but still holds an open,\nmergeable pull request.",
+          "format": "uri"
         },
         "pull_request_number": {
           "type": "integer",
           "description": "The opened or updated pull request's number; absent under the same\nconditions as `pull_request_url`.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "fork": {
           "type": "string",
@@ -526,7 +531,7 @@
     },
     "PackageRef": {
       "type": "string",
-      "description": "OCI identifier in the format 'registry/repository[:tag][@digest]'."
+      "description": "An identifier in the format 'registry/repository[:tag][@digest]'."
     },
     "WriteStatus": {
       "description": "Whether a forge write moved anything.",
@@ -775,7 +780,8 @@
         "transparency_log_index": {
           "type": "integer",
           "description": "The Rekor log index of the transparency record this run created.\n\nAbsent when no record was created: legal under a key, where\n`--rekor-upload` is opt-in, and on an unsigned attach.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -789,7 +795,7 @@
     },
     "PinnedPackageRef": {
       "type": "string",
-      "description": "Pinned OCI identifier with a required digest and an optional advisory tag: 'registry/repository[:tag]@digest'."
+      "description": "A pinned identifier with a required digest and an optional advisory tag: 'registry/repository[:tag]@digest'."
     },
     "Digest": {
       "type": "string",
@@ -923,12 +929,14 @@
         },
         "pull_request_url": {
           "type": "string",
-          "description": "The opened or updated request's web URL; absent when the run opened none."
+          "description": "The opened or updated request's web URL; absent when the run opened none.",
+          "format": "uri"
         },
         "pull_request_number": {
           "type": "integer",
           "description": "The opened or updated request's number; absent when the run opened none.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "fork": {
           "type": "string",
@@ -973,7 +981,8 @@
         "id": {
           "type": "integer",
           "description": "The forge's immutable numeric account id.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -2242,7 +2251,7 @@
           "items": {
             "$ref": "#/$defs/LazyAdvisoryReport"
           },
-          "description": "Advisories raised for the **deferred** tools in this composition —\nalways present, empty whenever nothing was deferred. Warning-only."
+          "description": "Advisories raised for the **deferred** packages in this composition —\nalways present, empty whenever nothing was deferred. Warning-only."
         }
       },
       "required": [
@@ -2252,7 +2261,7 @@
         "integrations",
         "advisories"
       ],
-      "description": "Resolved environment variables for one or more packages, in declaration order.\n\nEach `items` entry carries its modifier `kind`: `constant` replaces any\nexisting value for the key, `path` prepends using the platform path separator.\nA key may appear more than once, with different kinds.\n\nJSON format: `{\"items\", \"binaries\", \"entrypoints\", \"integrations\",\n\"advisories\"}`, each always present as an array, possibly empty. The last four\nare top-level siblings, never nested inside `items`, and `integrations` is\nnever collapsed for a single root."
+      "description": "Resolved environment variables for one or more packages, in declaration order.\n\nEach `items` entry carries its modifier `kind`: `constant` replaces any\nexisting value for the key, `path` prepends using the platform path separator.\nA key may appear more than once, with different kinds.\n\nJSON format: `{\"items\", \"binaries\", \"entrypoints\", \"integrations\", \"advisories\"}`,\neach always present as an array, possibly empty. The last four\nare top-level siblings, never nested inside `items`, and `integrations` is\nnever collapsed for a single root."
     },
     "EnvEntry": {
       "type": "object",
@@ -2319,7 +2328,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "package"
+              "const": "package",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
@@ -2332,7 +2342,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "patch"
+              "const": "patch",
+              "description": "Names the variant of this object."
             },
             "rule": {
               "type": "string",
@@ -2359,6 +2370,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "package",
@@ -2376,7 +2388,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "The claimed executable or entrypoint name."
+          "description": "The claimed executable or entry point name."
         },
         "package": {
           "type": "string",
@@ -2439,7 +2451,7 @@
         "package",
         "message"
       ],
-      "description": "One advisory raised while composing a **deferred** tool, in wire shape.\n\n`kind` is the machine discriminator — a consumer branches on it and never\non `message`, which is the human rendering of the same fact. `key` is\npresent only for the two variants that name an environment variable.\n\nAdvisories are warning-only and never fail a compose. They flag a deferred\ntool's declared metadata that will not substitute cleanly until its content\nmaterializes."
+      "description": "One advisory raised while composing a **deferred** package, in wire shape.\n\n`kind` is the machine discriminator — a consumer branches on it and never\non `message`, which is the human rendering of the same fact. `key` is\npresent only for the two variants that name an environment variable.\n\nAdvisories are warning-only and never fail a compose. They flag a deferred package's\ndeclared metadata that will not substitute cleanly until its content\nmaterializes."
     },
     "LazyAdvisoryKind": {
       "description": "What a lazy advisory flags.",
@@ -2451,7 +2463,7 @@
         },
         {
           "value": "undeclared_binaries",
-          "description": "No `binaries` claim, so the deferred tool's launcher names cannot be enumerated."
+          "description": "No `binaries` claim, so the deferred package's launcher names cannot be enumerated."
         },
         {
           "value": "combined_path_value",
@@ -2477,7 +2489,8 @@
         "blob_count": {
           "type": "integer",
           "description": "Blobs this run wrote.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "written_bytes": {
           "$ref": "#/$defs/ByteSize",
@@ -2524,7 +2537,8 @@
         "referrer_count": {
           "type": "integer",
           "description": "Referrer manifests carried; 0 under `--no-referrers`.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -2792,7 +2806,7 @@
       "required": [
         "items"
       ],
-      "description": "What `ocx index regenerate <REGISTRY>...` changed, per registry, in argument order."
+      "description": "What `ocx index regenerate <REGISTRIES>...` changed, per registry, in argument order."
     },
     "RegenerateEntry": {
       "type": "object",
@@ -2804,7 +2818,8 @@
         "root_document_count": {
           "type": "integer",
           "description": "The root documents the `p/` walk found.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "added": {
           "type": "array",
@@ -2879,7 +2894,8 @@
         "transparency_log_index": {
           "type": "integer",
           "description": "The Rekor transparency log index; absent when no upload happened.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -2948,7 +2964,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "bundle"
+              "const": "bundle",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
@@ -2964,6 +2981,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "bundle"
@@ -2977,6 +2995,8 @@
     },
     "BundleMetadataVersion": {
       "description": "Bundle metadata format version.",
+      "minimum": 0,
+      "maximum": 255,
       "type": "integer",
       "x-ocx-enum": [
         {
@@ -3031,7 +3051,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "path"
+              "const": "path",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
@@ -3045,7 +3066,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "constant"
+              "const": "constant",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
@@ -3059,7 +3081,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "default"
+              "const": "default",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
@@ -3073,7 +3096,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "list"
+              "const": "list",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
@@ -3090,6 +3114,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "path",
@@ -3178,7 +3203,7 @@
       "properties": {
         "identifier": {
           "$ref": "#/$defs/PinnedPackageRef",
-          "description": "Fully qualified pinned OCX identifier with required explicit registry\nand digest. The tag portion is advisory (for update tooling) — only\nthe digest is used for resolution."
+          "description": "Fully qualified pinned identifier with required explicit registry\nand digest. The tag portion is advisory (for update tooling) — only\nthe digest is used for resolution."
         },
         "visibility": {
           "$ref": "#/$defs/Visibility",
@@ -3193,7 +3218,7 @@
         "identifier",
         "visibility"
       ],
-      "description": "A pinned dependency descriptor.\n\nThe digest references either an OCI Image Index (for platform-aware\nresolution) or a single manifest (for explicit platform pinning).\nFor cross-compilation, pin the platform-specific manifest digest directly."
+      "description": "A pinned dependency descriptor.\n\nThe digest references either an OCI image index (for platform-aware\nresolution) or a single manifest (for explicit platform pinning).\nFor cross-compilation, pin the platform-specific manifest digest directly."
     },
     "DependencyName": {
       "type": "string",
@@ -3203,7 +3228,7 @@
     },
     "Entrypoints": {
       "type": "object",
-      "description": "Map of entrypoint names to entrypoint definitions. Each key is the user-invokable command name; the value object carries an optional `command` field naming the binary the generated launcher dispatches to when it differs from the invokable name (omit it and the name is dispatched directly). An optional `args` array supplies fixed leading arguments the generated launcher prepends before user args; each element may carry `${self.installPath}` (or its alias `${installPath}`), optionally suffixed `:native` or `:posix`, while `${deps.*}` and `${self.env.*}` are not permitted in args and every other `${...}` is rejected — write `$${` for a literal `${`.",
+      "description": "Map of entry point names to entry point definitions. Each key is the user-invokable command name; the value object carries an optional `command` field naming the binary the generated launcher dispatches to when it differs from the invokable name (omit it and the name is dispatched directly). An optional `args` array supplies fixed leading arguments the generated launcher prepends before user args; each element may carry `${self.installPath}` (or its alias `${installPath}`), optionally suffixed `:native` or `:posix`, while `${deps.*}` and `${self.env.*}` are not permitted in args and every other `${...}` is rejected — write `$${` for a literal `${`.",
       "additionalProperties": {
         "$ref": "#/$defs/Entrypoint"
       },
@@ -3216,7 +3241,7 @@
       "type": "object",
       "properties": {
         "command": {
-          "description": "Dispatch target resolved on the composed `PATH`, when it differs from\nthe invocable name. Absent means the entrypoint name *is* the command\n(the common case): a package may expose `hello` while dispatching a\ndifferently named binary such as `hello-bin`.",
+          "description": "Dispatch target resolved on the composed `PATH`, when it differs from\nthe invocable name. Absent means the entry point name *is* the command\n(the common case): a package may expose `hello` while dispatching a\ndifferently named binary such as `hello-bin`.",
           "$ref": "#/$defs/EntrypointName"
         },
         "args": {
@@ -3227,11 +3252,11 @@
           "description": "Fixed leading arguments the generated launcher prepends before the user's\nown arguments. Each element may carry `${self.installPath}` — or its alias\n`${installPath}` — optionally suffixed `:native` or `:posix`; `${deps.*}`\nand `${self.env.*}` are NOT permitted here, and every other `${...}` is rejected\n(write `$${` for a literal `${`). Absent/empty serializes to nothing."
         }
       },
-      "description": "A single named entrypoint for a package.\n\nThe map key in `entrypoints` supplies the *invocable name* — the filename\nof the generated launcher; this object holds the per-entry value. The\nlauncher re-enters via `ocx launcher exec '<package-root>' -- <name> [args...]`,\npreserving clean-env execution semantics, and resolves the *dispatch\ncommand* against the composed `PATH` from the package's `env` block:\n`command` when set, otherwise the invocable name itself."
+      "description": "A single named entry point for a package.\n\nThe map key in `entrypoints` supplies the *invocable name* — the filename\nof the generated launcher; this object holds the per-entry value. The\nlauncher re-enters via `ocx launcher exec '<package-root>' -- <name> [args...]`,\npreserving clean-env execution semantics, and resolves the *dispatch\ncommand* against the composed `PATH` from the package's `env` block:\n`command` when set, otherwise the invocable name itself."
     },
     "EntrypointName": {
       "type": "string",
-      "description": "Entrypoint name for invocation by users. Must match ^[a-z0-9][a-z0-9_-]*$ and be at most 64 characters.",
+      "description": "Entry point name for invocation by users. Must match ^[a-z0-9][a-z0-9_-]*$ and be at most 64 characters.",
       "pattern": "^[a-z0-9][a-z0-9_-]*$",
       "maxLength": 64
     },
@@ -3271,7 +3296,7 @@
         },
         "entrypoints": {
           "$ref": "#/$defs/Entrypoints",
-          "description": "Named entrypoints that `ocx install` generates launchers for.\n\nEach entry produces a launcher `NAME` (`NAME.exe` on Windows) and its\n`NAME.launch` record under the package's `launchers/<generation>/`\ndirectory at install time.\nAbsent or empty means no launchers are generated."
+          "description": "Named entry points that `ocx install` generates launchers for.\n\nEach entry produces a launcher `NAME` (`NAME.exe` on Windows) and its\n`NAME.launch` record under the package's `launchers/<generation>/`\ndirectory at install time.\nAbsent or empty means no launchers are generated."
         },
         "binaries": {
           "description": "Publisher-declared, unverified claim of interface-surface executable\nnames exposed on `PATH` by this package. Absent means undeclared\n(predates this field); `[]` means the publisher asserts zero interface\nbinaries. Deliberately distinct wire states.",
@@ -3285,7 +3310,7 @@
       "required": [
         "version"
       ],
-      "description": "Bundle package metadata.\n\nDeclares the format version, optional extraction options, environment variables,\ndependencies, and entrypoints that OCX should expose when running commands with\nthis package."
+      "description": "Bundle package metadata.\n\nDeclares the format version, optional extraction options, environment variables,\ndependencies, and entry points that OCX should expose when running commands with\nthis package."
     },
     "LockReport": {
       "type": "object",
@@ -3444,7 +3469,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "present"
+              "const": "present",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
@@ -3457,7 +3483,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "absent"
+              "const": "absent",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
@@ -3470,7 +3497,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "not_an_index"
+              "const": "not_an_index",
+              "description": "Names the variant of this object."
             },
             "observed_digest": {
               "$ref": "#/$defs/Digest",
@@ -3488,7 +3516,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "diverged"
+              "const": "diverged",
+              "description": "Names the variant of this object."
             },
             "observed_digest": {
               "$ref": "#/$defs/Digest",
@@ -3520,6 +3549,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "present",
@@ -3532,7 +3562,7 @@
           }
         }
       ],
-      "description": "What the registry holds at an alias tag, taken as a whole."
+      "description": "What the registry holds at a rolling tag, taken as a whole."
     },
     "PackageVersion": {
       "type": "string",
@@ -3543,7 +3573,7 @@
       "properties": {
         "tag": {
           "$ref": "#/$defs/AliasTag",
-          "description": "The alias tag this slot belongs to."
+          "description": "The rolling tag this slot belongs to."
         },
         "platform": {
           "$ref": "#/$defs/Platform",
@@ -3615,11 +3645,12 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "stale"
+              "const": "stale",
+              "description": "Names the variant of this object."
             },
             "tag": {
               "$ref": "#/$defs/AliasTag",
-              "description": "The alias tag."
+              "description": "The rolling tag."
             },
             "committed_digest": {
               "$ref": "#/$defs/Digest",
@@ -3643,11 +3674,12 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "not_committed"
+              "const": "not_committed",
+              "description": "Names the variant of this object."
             },
             "tag": {
               "$ref": "#/$defs/AliasTag",
-              "description": "The alias tag."
+              "description": "The rolling tag."
             }
           },
           "required": [
@@ -3665,6 +3697,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "stale",
@@ -3675,7 +3708,7 @@
           }
         }
       ],
-      "description": "A disagreement between the registry graph and the public index that\npublishes it.\n\nOnly ever produced for a logical identifier: a physical repository has no\nreverse mapping back to an index root, so the layer is skipped entirely."
+      "description": "A disagreement between the registry graph and the public index that\npublishes it.\n\nOnly ever produced for a logical identifier: a physical repository has no\nreverse mapping back to a root document, so the layer is skipped entirely."
     },
     "Unrepairable": {
       "oneOf": [
@@ -3684,11 +3717,12 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "child_manifest_missing"
+              "const": "child_manifest_missing",
+              "description": "Names the variant of this object."
             },
             "tag": {
               "$ref": "#/$defs/AliasTag",
-              "description": "The alias tag."
+              "description": "The rolling tag."
             },
             "digest": {
               "$ref": "#/$defs/Digest",
@@ -3707,11 +3741,12 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "child_digest_unaddressable"
+              "const": "child_digest_unaddressable",
+              "description": "Names the variant of this object."
             },
             "tag": {
               "$ref": "#/$defs/AliasTag",
-              "description": "The alias tag."
+              "description": "The rolling tag."
             },
             "digest_text": {
               "type": "string",
@@ -3730,11 +3765,12 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "would_empty_index"
+              "const": "would_empty_index",
+              "description": "Names the variant of this object."
             },
             "tag": {
               "$ref": "#/$defs/AliasTag",
-              "description": "The alias tag."
+              "description": "The rolling tag."
             }
           },
           "required": [
@@ -3752,6 +3788,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "child_manifest_missing",
@@ -3815,7 +3852,7 @@
           "items": {
             "type": "string"
           },
-          "description": "The alias tags this run left present in the registry - the same lines\nwritten to `--tags-file`, echoed here so a JSON consumer gets them\nwithout reading the file back."
+          "description": "The rolling tags this run left present in the registry - the same lines\nwritten to `--tags-file`, echoed here so a JSON consumer gets them\nwithout reading the file back."
         }
       },
       "required": [
@@ -3851,7 +3888,7 @@
       "properties": {
         "tag": {
           "$ref": "#/$defs/AliasTag",
-          "description": "The alias tag to write."
+          "description": "The rolling tag to write."
         },
         "image_index": {
           "description": "The complete index to PUT at `tag`."
@@ -3892,7 +3929,7 @@
       "properties": {
         "tag": {
           "$ref": "#/$defs/AliasTag",
-          "description": "The alias tag."
+          "description": "The rolling tag."
         },
         "result": {
           "$ref": "#/$defs/WriteOutcome",
@@ -3903,7 +3940,7 @@
         "tag",
         "result"
       ],
-      "description": "What happened to one alias tag in a repair run."
+      "description": "What happened to one rolling tag in a repair run."
     },
     "WriteOutcome": {
       "oneOf": [
@@ -3912,7 +3949,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "written"
+              "const": "written",
+              "description": "Names the variant of this object."
             },
             "digest": {
               "$ref": "#/$defs/Digest",
@@ -3942,7 +3980,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "refused"
+              "const": "refused",
+              "description": "Names the variant of this object."
             },
             "reason": {
               "$ref": "#/$defs/Unrepairable",
@@ -3960,7 +3999,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "raced"
+              "const": "raced",
+              "description": "Names the variant of this object."
             },
             "observed_digest": {
               "description": "The digest the plan expected; absent when the plan expected no alias.",
@@ -3981,7 +4021,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "failed"
+              "const": "failed",
+              "description": "Names the variant of this object."
             },
             "message": {
               "type": "string",
@@ -4003,6 +4044,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "written",
@@ -4056,12 +4098,14 @@
         "copied_referrer_count": {
           "type": "integer",
           "description": "Referrer manifests carried over — signatures, SBOMs, attestations.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "copied_sidecar_count": {
           "type": "integer",
           "description": "cosign `<algorithm>-<hex>.{sig,att,sbom}` sidecar tags carried over.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "sidecar_conflicts": {
           "type": "array",
@@ -4160,17 +4204,20 @@
         "present_count": {
           "type": "integer",
           "description": "Already at the target — nothing transferred.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "mounted_count": {
           "type": "integer",
           "description": "Mounted from another repository in the same registry.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "uploaded_count": {
           "type": "integer",
           "description": "Downloaded from the source and uploaded to the target.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -4498,14 +4545,14 @@
           "items": {
             "type": "string"
           },
-          "description": "The dep's declared entrypoint names."
+          "description": "The dep's declared entry point names."
         },
         "integrations": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "The dep's own declared integration namespace keys, lexicographically\nordered. Keys only — a closure node is not installed, so\n`${installPath}` has no value and an interpolated payload would be a\nhalf-truth. Always present, `[]` when the dep declares none: absent and\nempty are the same state here (unlike `binaries`' tri-state)."
+          "description": "The dep's own declared integration keys, lexicographically\nordered. Keys only — a closure node is not installed, so\n`${installPath}` has no value and an interpolated payload would be a\nhalf-truth. Always present, `[]` when the dep declares none: absent and\nempty are the same state here (unlike `binaries`' tri-state)."
         },
         "dependencies": {
           "type": "array",
@@ -4565,7 +4612,7 @@
         "interface",
         "private"
       ],
-      "description": "The two symmetric surface projections of a closure — \"what binaries /\nentrypoints / env keys would land, and on which axis, if this were\ninstalled\", without installing."
+      "description": "The two symmetric surface projections of a closure — \"what binaries /\nentry points / env keys would land, and on which axis, if this were\ninstalled\", without installing."
     },
     "SurfaceOut": {
       "type": "object",
@@ -4596,11 +4643,11 @@
           "items": {
             "$ref": "#/$defs/NamespaceAttribution"
           },
-          "description": "Integration namespace keys each admitted node declares, attributed to\nthe declaring package. Payload-free — a closure node is not installed,\nso `${installPath}` has no value and the payload would be a half-truth,\nthe same reason `env` omits values."
+          "description": "Integration keys each admitted node declares, attributed to\nthe declaring package. Payload-free — a closure node is not installed,\nso `${installPath}` has no value and the payload would be a half-truth,\nthe same reason `env` omits values."
         },
         "binaries_complete": {
           "type": "boolean",
-          "description": "`false` iff any admitted node has undeclared `binaries`\n(\"couldn't determine \\u{2260} determined zero\"). Entrypoints have no\nsuch flag — the entrypoint map keys are always authoritative."
+          "description": "`false` iff any admitted node has undeclared `binaries`\n(\"couldn't determine \\u{2260} determined zero\"). Entry points have no\nsuch flag — the entry point map keys are always authoritative."
         }
       },
       "required": [
@@ -4610,7 +4657,7 @@
         "integrations",
         "binaries_complete"
       ],
-      "description": "One projected surface — binaries/entrypoints/env/integrations admitted on\na single axis."
+      "description": "One projected surface — binaries/entry points/env/integrations admitted on\na single axis."
     },
     "EnvVarAttribution": {
       "type": "object",
@@ -4657,7 +4704,7 @@
       "required": [
         "integration_key"
       ],
-      "description": "One integration namespace a closure node declares, attributed to the\ndeclaring package.\n\nNo `value`: the closure envelope is payload-free — a closure node is not\ninstalled, so `${installPath}` has no value."
+      "description": "One integration key a closure node declares, attributed to the\ndeclaring package.\n\nNo `value`: the closure envelope is payload-free — a closure node is not\ninstalled, so `${installPath}` has no value."
     },
     "ConflictsOut": {
       "type": "object",
@@ -4667,7 +4714,7 @@
           "items": {
             "$ref": "#/$defs/EntrypointConflictOut"
           },
-          "description": "Entrypoint names claimed by more than one package."
+          "description": "Entry point names claimed by more than one package."
         },
         "repositories": {
           "type": "array",
@@ -4688,7 +4735,7 @@
       "properties": {
         "name": {
           "type": "string",
-          "description": "The contested entrypoint name."
+          "description": "The contested entry point name."
         },
         "packages": {
           "type": "array",
@@ -4702,7 +4749,7 @@
         "name",
         "packages"
       ],
-      "description": "Two or more interface-admitted closure nodes declare the same entrypoint\nname."
+      "description": "Two or more interface-admitted closure nodes declare the same entry point\nname."
     },
     "RepositoryConflictOut": {
       "type": "object",
@@ -4776,7 +4823,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "tags"
+              "const": "tags",
+              "description": "Names the variant of this object."
             },
             "tags": {
               "type": "array",
@@ -4797,7 +4845,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "prerelease"
+              "const": "prerelease",
+              "description": "Names the variant of this object."
             },
             "prerelease": {
               "$ref": "#/$defs/PackageVersion",
@@ -4806,7 +4855,8 @@
             "keep_build_count": {
               "type": "integer",
               "description": "Keep the newest this many builds and the rolling tag; 0 selects every build.",
-              "minimum": 0
+              "minimum": 0,
+              "maximum": 4294967295
             }
           },
           "required": [
@@ -4825,6 +4875,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "tags",
@@ -4842,7 +4893,8 @@
       "properties": {
         "url": {
           "type": "string",
-          "description": "Where the served root was read from."
+          "description": "Where the served root was read from.",
+          "format": "uri"
         },
         "root_digest": {
           "$ref": "#/$defs/Digest",
@@ -4959,12 +5011,14 @@
         "companion_count": {
           "type": "integer",
           "description": "Number of companion packages pinned by the snapshot.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "descriptor_count": {
           "type": "integer",
           "description": "Number of descriptor blobs pinned by the snapshot.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "path": {
           "type": "string",
@@ -4973,7 +5027,8 @@
         "snapshot_version": {
           "type": "integer",
           "description": "The snapshot file's own `version` (2 or 3), reported as `snapshot_version`; omitted until the freeze reports it.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 4294967295
         },
         "world": {
           "description": "The patch world the snapshot pins.",
@@ -5016,7 +5071,8 @@
         "rule_count": {
           "type": "integer",
           "description": "Number of rules in the published descriptor.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -5032,17 +5088,20 @@
         "checked_base_count": {
           "type": "integer",
           "description": "Number of installed bases (plus global root) that were checked.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "updated_descriptor_count": {
           "type": "integer",
           "description": "Number of descriptor blobs where the upstream digest advanced.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "installed_companion_count": {
           "type": "integer",
           "description": "Number of companion packages installed or re-installed.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "rule_sets": {
           "type": "array",
@@ -5210,7 +5269,8 @@
         "position": {
           "type": "integer",
           "description": "Zero-based position of the deciding condition in its list.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -5420,7 +5480,7 @@
         },
         {
           "value": "shim",
-          "description": "The generated shim directory of a deferred tool. Its `bin/` holds one\nlauncher per declared name; the package directory does not exist yet."
+          "description": "The generated shim directory of a deferred package. Its `bin/` holds one\nlauncher per declared name; the package directory does not exist yet."
         }
       ],
       "x-extensible-enum": true
@@ -5506,7 +5566,7 @@
         },
         "path": {
           "type": "string",
-          "description": "The package root; absent when nothing is materialised yet."
+          "description": "The package root; absent when nothing is materialized yet."
         }
       },
       "required": [
@@ -5515,7 +5575,7 @@
         "digest",
         "status"
       ],
-      "description": "A single dry-run preview row.\n\n`path` is the package root directory (parent of `content/` and\n`launchers/`) for `unchanged` rows and absent for `would_pull` rows, where\nnothing has been materialised yet."
+      "description": "A single dry-run preview row.\n\n`path` is the package root directory (parent of `content/` and\n`launchers/`) for `unchanged` rows and absent for `would_pull` rows, where\nnothing has been materialized yet."
     },
     "PullStatus": {
       "description": "Whether a locked tool is already in the object store or would be\npulled by a real `ocx pull`.",
@@ -5663,17 +5723,20 @@
         "mounted_count": {
           "type": "integer",
           "description": "Layers a cross-repository blob mount placed in the target repository\nwithout any upload.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "uploaded_count": {
           "type": "integer",
           "description": "Layers uploaded rather than mounted or verified.\n\nA layer the registry already held may still count here, so this does\nnot strictly mean \"bytes crossed the wire\".",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "verified_count": {
           "type": "integer",
           "description": "Layers referenced by digest and confirmed already present in the registry.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -5807,7 +5870,8 @@
         "transparency_log_index": {
           "type": "integer",
           "description": "The Rekor log index of the transparency record this run created.\n\nAbsent when no record was created: legal under a key, where\n`--rekor-upload` is opt-in.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -6114,22 +6178,26 @@
         "total_count": {
           "type": "integer",
           "description": "`verified + unverified + refused` — every candidate the scan examined.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "verified_count": {
           "type": "integer",
           "description": "Attestations that passed every check.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "unverified_count": {
           "type": "integer",
           "description": "Documents no signature was checked for. Counted apart from\n`verified_count` so a script branches on the trust class instead of\nfiltering the array — an unverified document is a real answer to \"what\nSBOMs does this carry\" and not a real answer to \"who vouches for them\".",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "refused_count": {
           "type": "integer",
           "description": "Candidates examined and refused.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -6213,7 +6281,8 @@
         "component_count": {
           "type": "integer",
           "description": "Length of the top-level `components` array.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "top_level_component": {
           "type": "string",
@@ -6337,12 +6406,14 @@
         "line": {
           "type": "integer",
           "description": "1-indexed line.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "column": {
           "type": "integer",
           "description": "1-indexed column.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -6358,7 +6429,9 @@
         "exit_code": {
           "type": "integer",
           "format": "int32",
-          "description": "Child exit code (or `128 + signal` when signal-killed)."
+          "description": "Child exit code (or `128 + signal` when signal-killed).",
+          "minimum": -2147483648,
+          "maximum": 2147483647
         },
         "stdout": {
           "type": "string",
@@ -6371,7 +6444,8 @@
         "duration_ms": {
           "type": "integer",
           "description": "Wall-clock duration in milliseconds.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "truncated": {
           "type": "boolean",
@@ -6396,7 +6470,7 @@
         },
         "bootstrap": {
           "$ref": "#/$defs/BootstrapEntry",
-          "description": "Whether this run installed ocx into its own content store."
+          "description": "Whether this run installed ocx into its own object store."
         },
         "env_files": {
           "type": "array",
@@ -6490,14 +6564,14 @@
           "description": "The version pulled, or that a dry run would pull."
         },
         "digest": {
-          "description": "Resolved content digest; present when a pinned version produced one.",
+          "description": "Resolved digest; present when a pinned version produced one.",
           "$ref": "#/$defs/Digest"
         }
       },
       "required": [
         "status"
       ],
-      "description": "Whether this run installed ocx into its own content store."
+      "description": "Whether this run installed ocx into its own object store."
     },
     "BootstrapStatus": {
       "description": "What a bootstrap did.",
@@ -6618,7 +6692,8 @@
         "certificate_count": {
           "type": "integer",
           "description": "How many certificates the resolved value holds; 0 on `not_configured` and `system_locked`.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -6709,7 +6784,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "spawn_failed"
+              "const": "spawn_failed",
+              "description": "Names the variant of this object."
             },
             "message": {
               "type": "string",
@@ -6727,12 +6803,15 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "exited"
+              "const": "exited",
+              "description": "Names the variant of this object."
             },
             "exit_code": {
               "type": "integer",
               "format": "int32",
-              "description": "The setup's exit code."
+              "description": "The setup's exit code.",
+              "minimum": -2147483648,
+              "maximum": 2147483647
             }
           },
           "required": [
@@ -6746,12 +6825,15 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "signalled"
+              "const": "signalled",
+              "description": "Names the variant of this object."
             },
             "signal": {
               "type": "integer",
               "format": "int32",
-              "description": "The signal number."
+              "description": "The signal number.",
+              "minimum": -2147483648,
+              "maximum": 2147483647
             }
           },
           "required": [
@@ -6769,6 +6851,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "spawn_failed",
@@ -6934,7 +7017,7 @@
       "description": "What `ocx shell state` reports: all derived, none of it mutating.\n\nRead-only: it never writes a stamp, repairs the state or emits a plan.\nRepair is `unset __OCX_ENV_STATE` or a new shell."
     },
     "ActivateMode": {
-      "description": "How a rendered toolchain home reaches a shell's environment.\n\nWire values are `\"env\"`, `\"bin\"` and `\"none\"`; any other `ocx.toml` value\nis a parse error (exit 78), never a silent default.",
+      "description": "How a rendered toolchain tree reaches a shell's environment.\n\nWire values are `\"env\"`, `\"bin\"` and `\"none\"`; any other `ocx.toml` value\nis a parse error (exit 78), never a silent default.",
       "type": "string",
       "x-ocx-enum": [
         {
@@ -6947,7 +7030,7 @@
         },
         {
           "value": "none",
-          "description": "Neither. The reconciler withdraws whatever it owns and adds nothing."
+          "description": "Neither. The shell hook withdraws whatever it owns and adds nothing."
         }
       ],
       "x-extensible-enum": true
@@ -6962,17 +7045,20 @@
         "major": {
           "type": "integer",
           "description": "The major version this ocx reads.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 4294967295
         },
         "minor": {
           "type": "integer",
           "description": "The minor version the state was written with; present when readable.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 4294967295
         },
         "found_major": {
           "type": "integer",
           "description": "The major the header carries; present when unreadable and the header parsed.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 4294967295
         },
         "narrowing": {
           "type": "array",
@@ -7204,20 +7290,22 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "global"
+              "const": "global",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
             "type"
           ],
-          "description": "The global toolchain tier."
+          "description": "The global toolchain."
         },
         {
           "type": "object",
           "properties": {
             "type": {
               "type": "string",
-              "const": "project"
+              "const": "project",
+              "description": "Names the variant of this object."
             },
             "project_dir": {
               "$ref": "#/$defs/AbsolutePath",
@@ -7239,6 +7327,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "global",
@@ -7340,7 +7429,7 @@
       "x-ocx-enum": [
         {
           "value": "global",
-          "description": "The global toolchain tier."
+          "description": "The global toolchain."
         },
         {
           "value": "project",
@@ -7355,7 +7444,7 @@
       "x-ocx-enum": [
         {
           "value": "composed",
-          "description": "From `ocx.toml` groups or the global tier; refreshed each prompt."
+          "description": "From `ocx.toml` groups or the global toolchain; refreshed each prompt."
         },
         {
           "value": "invocation",
@@ -7371,7 +7460,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "unset"
+              "const": "unset",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
@@ -7384,7 +7474,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "value"
+              "const": "value",
+              "description": "Names the variant of this object."
             },
             "value": {
               "type": "string",
@@ -7402,7 +7493,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "withheld"
+              "const": "withheld",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
@@ -7419,6 +7511,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "unset",
@@ -7438,12 +7531,14 @@
         "env_count": {
           "type": "integer",
           "description": "Environment values launchers re-apply.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "launch_identity_count": {
           "type": "integer",
           "description": "Package identities launchers match patch rules by.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -7459,7 +7554,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "follow_cwd"
+              "const": "follow_cwd",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
@@ -7472,7 +7568,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "pinned_project"
+              "const": "pinned_project",
+              "description": "Names the variant of this object."
             },
             "project_dir": {
               "$ref": "#/$defs/AbsolutePath",
@@ -7512,7 +7609,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "pinned_global"
+              "const": "pinned_global",
+              "description": "Names the variant of this object."
             },
             "groups": {
               "type": "array",
@@ -7537,6 +7635,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "follow_cwd",
@@ -7735,7 +7834,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "no_stamp_no_grant"
+              "const": "no_stamp_no_grant",
+              "description": "Names the variant of this object."
             },
             "derived_sources": {
               "type": "array",
@@ -7773,7 +7873,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "source_set_drift"
+              "const": "source_set_drift",
+              "description": "Names the variant of this object."
             },
             "new_sources": {
               "type": "array",
@@ -7795,7 +7896,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "hook_disabled"
+              "const": "hook_disabled",
+              "description": "Names the variant of this object."
             },
             "rung": {
               "type": "string",
@@ -7818,7 +7920,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "yielded_to"
+              "const": "yielded_to",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
@@ -7831,7 +7934,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "state_over_cap"
+              "const": "state_over_cap",
+              "description": "Names the variant of this object."
             },
             "scope": {
               "$ref": "#/$defs/ScopeId",
@@ -7849,7 +7953,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "state_unreadable"
+              "const": "state_unreadable",
+              "description": "Names the variant of this object."
             },
             "first_prompt": {
               "type": "boolean",
@@ -7867,7 +7972,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "lock_unavailable"
+              "const": "lock_unavailable",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
@@ -7884,6 +7990,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "no_stamp_no_grant",
@@ -7907,7 +8014,7 @@
       "x-ocx-enum": [
         {
           "value": "global",
-          "description": "The global toolchain tier."
+          "description": "The global toolchain."
         },
         {
           "value": "project",
@@ -7923,7 +8030,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "symlinked_candidate_skipped"
+              "const": "symlinked_candidate_skipped",
+              "description": "Names the variant of this object."
             },
             "candidate": {
               "type": "string",
@@ -7946,7 +8054,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "active_via_paths_grant"
+              "const": "active_via_paths_grant",
+              "description": "Names the variant of this object."
             },
             "entry": {
               "type": "string",
@@ -7964,7 +8073,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "project_unresolved"
+              "const": "project_unresolved",
+              "description": "Names the variant of this object."
             },
             "message": {
               "type": "string",
@@ -7982,7 +8092,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "paths_near_miss"
+              "const": "paths_near_miss",
+              "description": "Names the variant of this object."
             },
             "entry": {
               "type": "string",
@@ -8005,7 +8116,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "paths_defect"
+              "const": "paths_defect",
+              "description": "Names the variant of this object."
             },
             "entry": {
               "type": "string",
@@ -8028,11 +8140,12 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "toolchain_manifest_unparsed"
+              "const": "toolchain_manifest_unparsed",
+              "description": "Names the variant of this object."
             },
             "manifest": {
               "type": "string",
-              "description": "The `ocx.toml` that would not parse — `$OCX_HOME/ocx.toml` for the\nglobal tier, the project's own otherwise."
+              "description": "The `ocx.toml` that would not parse — `$OCX_HOME/ocx.toml` for the\nglobal toolchain, the project's own otherwise."
             },
             "message": {
               "type": "string",
@@ -8051,17 +8164,20 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "env_state_unreadable"
+              "const": "env_state_unreadable",
+              "description": "Names the variant of this object."
             },
             "major": {
               "type": "integer",
               "description": "The major this ocx reads.",
-              "minimum": 0
+              "minimum": 0,
+              "maximum": 4294967295
             },
             "found_major": {
               "type": "integer",
               "description": "The major the header carries, when the header parsed.",
-              "minimum": 0
+              "minimum": 0,
+              "maximum": 4294967295
             },
             "reason": {
               "type": "string",
@@ -8084,7 +8200,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "env_state_stood_down"
+              "const": "env_state_stood_down",
+              "description": "Names the variant of this object."
             }
           },
           "required": [
@@ -8097,7 +8214,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "env_state_truncated"
+              "const": "env_state_truncated",
+              "description": "Names the variant of this object."
             },
             "truncation": {
               "$ref": "#/$defs/TruncationReport",
@@ -8115,7 +8233,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "relaxing_policy"
+              "const": "relaxing_policy",
+              "description": "Names the variant of this object."
             },
             "names": {
               "type": "array",
@@ -8136,7 +8255,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "binary_pin_missing"
+              "const": "binary_pin_missing",
+              "description": "Names the variant of this object."
             },
             "path": {
               "type": "string",
@@ -8154,7 +8274,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "received_config_missing"
+              "const": "received_config_missing",
+              "description": "Names the variant of this object."
             },
             "path": {
               "type": "string",
@@ -8176,6 +8297,7 @@
           "properties": {
             "type": {
               "type": "string",
+              "description": "Names the variant of this object.",
               "not": {
                 "enum": [
                   "symlinked_candidate_skipped",
@@ -9018,7 +9140,8 @@
         "launcher_count": {
           "type": "integer",
           "description": "Launchers the manifest lists; 0 under `--manifest-only`.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "written_bytes": {
           "$ref": "#/$defs/ByteSize",
@@ -9157,7 +9280,8 @@
         "transparency_log_index": {
           "type": "integer",
           "description": "Rekor log index, the dedup key when present.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -9231,13 +9355,15 @@
         "errors": {
           "type": "integer",
           "description": "The error document's `schema_version`.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 4294967295
         },
         "commands": {
           "type": "object",
           "additionalProperties": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 4294967295
           },
           "description": "Each command's contract version, keyed by its path below `ocx`, space-separated."
         },
@@ -9245,7 +9371,8 @@
           "type": "object",
           "additionalProperties": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 4294967295
           },
           "description": "Each `--format json` root's `schema_version`, keyed by the root name the command grammar uses."
         }
@@ -9310,7 +9437,7 @@
           "items": {
             "$ref": "#/$defs/LazyAdvisoryReport"
           },
-          "description": "Advisories for the deferred tools this run pre-warmed, in the shape `ocx env` emits; also written to stderr."
+          "description": "Advisories for the deferred packages this run pre-warmed, in the shape `ocx env` emits; also written to stderr."
         }
       },
       "required": [
@@ -9467,12 +9594,14 @@
         },
         "pull_request_url": {
           "type": "string",
-          "description": "The opened or updated pull request's web URL.\n\nAlways absent for `--output`. In `--fork` mode absent only when the run made\nno pull request: an unchanged run whose announce branch is ahead of the\nindex base still ensures, and therefore reports, one. So does an unchanged\nrun whose branch has diverged from the index base but still holds an open,\nmergeable pull request."
+          "description": "The opened or updated pull request's web URL.\n\nAlways absent for `--output`. In `--fork` mode absent only when the run made\nno pull request: an unchanged run whose announce branch is ahead of the\nindex base still ensures, and therefore reports, one. So does an unchanged\nrun whose branch has diverged from the index base but still holds an open,\nmergeable pull request.",
+          "format": "uri"
         },
         "pull_request_number": {
           "type": "integer",
           "description": "The opened or updated pull request's number; absent under the same\nconditions as `pull_request_url`.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "fork": {
           "type": "string",
@@ -9616,7 +9745,8 @@
         "transparency_log_index": {
           "type": "integer",
           "description": "The Rekor log index of the transparency record this run created.\n\nAbsent when no record was created: legal under a key, where\n`--rekor-upload` is opt-in, and on an unsigned attach.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -9708,12 +9838,14 @@
         },
         "pull_request_url": {
           "type": "string",
-          "description": "The opened or updated request's web URL; absent when the run opened none."
+          "description": "The opened or updated request's web URL; absent when the run opened none.",
+          "format": "uri"
         },
         "pull_request_number": {
           "type": "integer",
           "description": "The opened or updated request's number; absent when the run opened none.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "fork": {
           "type": "string",
@@ -10214,7 +10346,7 @@
           "items": {
             "$ref": "#/$defs/LazyAdvisoryReport"
           },
-          "description": "Advisories raised for the **deferred** tools in this composition —\nalways present, empty whenever nothing was deferred. Warning-only."
+          "description": "Advisories raised for the **deferred** packages in this composition —\nalways present, empty whenever nothing was deferred. Warning-only."
         }
       },
       "required": [
@@ -10225,7 +10357,7 @@
         "integrations",
         "advisories"
       ],
-      "description": "Resolved environment variables for one or more packages, in declaration order.\n\nEach `items` entry carries its modifier `kind`: `constant` replaces any\nexisting value for the key, `path` prepends using the platform path separator.\nA key may appear more than once, with different kinds.\n\nJSON format: `{\"items\", \"binaries\", \"entrypoints\", \"integrations\",\n\"advisories\"}`, each always present as an array, possibly empty. The last four\nare top-level siblings, never nested inside `items`, and `integrations` is\nnever collapsed for a single root."
+      "description": "Resolved environment variables for one or more packages, in declaration order.\n\nEach `items` entry carries its modifier `kind`: `constant` replaces any\nexisting value for the key, `path` prepends using the platform path separator.\nA key may appear more than once, with different kinds.\n\nJSON format: `{\"items\", \"binaries\", \"entrypoints\", \"integrations\", \"advisories\"}`,\neach always present as an array, possibly empty. The last four\nare top-level siblings, never nested inside `items`, and `integrations` is\nnever collapsed for a single root."
     },
     "ExportReportRoot": {
       "type": "object",
@@ -10249,7 +10381,8 @@
         "blob_count": {
           "type": "integer",
           "description": "Blobs this run wrote.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "written_bytes": {
           "$ref": "#/$defs/ByteSize",
@@ -10329,7 +10462,7 @@
         "schema_version",
         "items"
       ],
-      "description": "What `ocx index regenerate <REGISTRY>...` changed, per registry, in argument order."
+      "description": "What `ocx index regenerate <REGISTRIES>...` changed, per registry, in argument order."
     },
     "IndexSignReportRoot": {
       "type": "object",
@@ -10378,7 +10511,8 @@
         "transparency_log_index": {
           "type": "integer",
           "description": "The Rekor transparency log index; absent when no upload happened.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -10571,12 +10705,14 @@
         "copied_referrer_count": {
           "type": "integer",
           "description": "Referrer manifests carried over — signatures, SBOMs, attestations.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "copied_sidecar_count": {
           "type": "integer",
           "description": "cosign `<algorithm>-<hex>.{sig,att,sbom}` sidecar tags carried over.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "sidecar_conflicts": {
           "type": "array",
@@ -10744,12 +10880,14 @@
         "companion_count": {
           "type": "integer",
           "description": "Number of companion packages pinned by the snapshot.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "descriptor_count": {
           "type": "integer",
           "description": "Number of descriptor blobs pinned by the snapshot.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "path": {
           "type": "string",
@@ -10758,7 +10896,8 @@
         "snapshot_version": {
           "type": "integer",
           "description": "The snapshot file's own `version` (2 or 3), reported as `snapshot_version`; omitted until the freeze reports it.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 4294967295
         },
         "world": {
           "description": "The patch world the snapshot pins.",
@@ -10792,7 +10931,8 @@
         "rule_count": {
           "type": "integer",
           "description": "Number of rules in the published descriptor.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -10814,17 +10954,20 @@
         "checked_base_count": {
           "type": "integer",
           "description": "Number of installed bases (plus global root) that were checked.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "updated_descriptor_count": {
           "type": "integer",
           "description": "Number of descriptor blobs where the upstream digest advanced.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "installed_companion_count": {
           "type": "integer",
           "description": "Number of companion packages installed or re-installed.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "rule_sets": {
           "type": "array",
@@ -11240,7 +11383,7 @@
         },
         "bootstrap": {
           "$ref": "#/$defs/BootstrapEntry",
-          "description": "Whether this run installed ocx into its own content store."
+          "description": "Whether this run installed ocx into its own object store."
         },
         "env_files": {
           "type": "array",
@@ -11692,7 +11835,8 @@
         "transparency_log_index": {
           "type": "integer",
           "description": "The Rekor log index of the transparency record this run created.\n\nAbsent when no record was created: legal under a key, where\n`--rekor-upload` is opt-in.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -12006,7 +12150,8 @@
         "launcher_count": {
           "type": "integer",
           "description": "Launchers the manifest lists; 0 under `--manifest-only`.",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "written_bytes": {
           "$ref": "#/$defs/ByteSize",
@@ -12188,7 +12333,7 @@
           "items": {
             "$ref": "#/$defs/LazyAdvisoryReport"
           },
-          "description": "Advisories for the deferred tools this run pre-warmed, in the shape `ocx env` emits; also written to stderr."
+          "description": "Advisories for the deferred packages this run pre-warmed, in the shape `ocx env` emits; also written to stderr."
         }
       },
       "required": [

@@ -34,7 +34,7 @@ REQUIRED_FILES = ("cli.json", "errors.json", "reports.json")
 # so a baseline must hold each one its release tag carries.
 COMPAT_READ_FILES = (*REQUIRED_FILES, "vendor-manifest.json")
 CLASS_TABLE = f"{CONTRACT_DIR}/contract.toml"
-# `surface` is added by a later package.
+# `surface` is a golden-only kind: it has no contract class and no baseline copy until the rotation.
 UNCLASSED = {"cli", "cli-schema", "surface"}
 DIRECTIONS = {"input", "output", "both"}
 CLASSES = {"input-fleet", "input-strict", "output", "lock", "wire"}

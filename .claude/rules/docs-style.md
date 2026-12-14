@@ -83,9 +83,10 @@ One term per concept: approved vocabulary is the decisions table in
 
 - A word used in a second sense is **reworded**, never explained in place. The build links every usage of a term, so a second-sense use is fixed by the full term, an `except` phrase, `excludePages` or a reword (`vocabulary.md` § The glossary).
 - A glossary word is plain prose: the build links it (`website/src/data/glossary.json`, `adr_docs_glossary.md`). Never hand-link it or wrap it in `<Tooltip>`; to add or change a term see `vocabulary.md` § The glossary.
+- Schema descriptions and OCX-written JSON keys hold the glossary too, held by `website/tests/schema-terms.test.mjs`. A published key that must keep a retired word is listed in its `ALLOWED` map with a reason.
 - Define a new term in one sentence or link the page that owns it.
 - The product is **OCX** in prose; `ocx` is only the command, in code font. Wordmark `ocx` stays in site title, logo, README heading. `website/tests/product-name.test.mjs` fails a bare lowercase `ocx` on any page but the changelog.
-- An env variable's reader column is labelled "Audience" (C16); `ocx remove` takes a `<BINDING>` (D8).
+- An env variable's reader column is labelled "Audience" (C16); `ocx remove` takes a `<BINDINGS>` (D8).
 
 ---
 

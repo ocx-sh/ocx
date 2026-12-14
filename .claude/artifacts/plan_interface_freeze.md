@@ -3,11 +3,12 @@
 ## Status
 
 - **Plan:** plan_interface_freeze
-- **Active phase:** 3 — Gates on the final surface, glossary tie, document sweeps (to plan)
-- **Step:** /hex-plan → phase 3 to plan (phases 0, 1 and 2 are executed, reviewed and approved; phase 2 is pushed and its pull request checks decide)
-- **Phase plan:** [`plan_interface_freeze_p2.md`](./plan_interface_freeze_p2.md), done (each phase runs through its own hex plan; phase 0: [`plan_interface_freeze_p0.md`](./plan_interface_freeze_p0.md), phase 1: [`plan_interface_freeze_p1.md`](./plan_interface_freeze_p1.md), both done)
-- **Last update:** 2026-12-13 (phase 2 approved on a green local gate)
+- **Active phase:** 4 — Coverage, recapture, rules (not planned yet)
+- **Step:** phase 4 planning (phases 0 to 3 are executed, reviewed and approved; phase 3 is pushed and its pull request checks decide)
+- **Phase plan:** [`plan_interface_freeze_p3.md`](./plan_interface_freeze_p3.md), done (each phase runs through its own hex plan; phase 0: [`plan_interface_freeze_p0.md`](./plan_interface_freeze_p0.md), phase 1: [`plan_interface_freeze_p1.md`](./plan_interface_freeze_p1.md), phase 2: [`plan_interface_freeze_p2.md`](./plan_interface_freeze_p2.md), all done)
+- **Last update:** 2026-12-13 (phase 3 approved on a green local gate)
 - **Phase 2:** 2026-12-13 executed, reviewed in one call over three rounds and approved; rulings R24 to R28 and decisions O1 to O15 are in [`plan_interface_freeze_p2.md`](./plan_interface_freeze_p2.md)
+- **Phase 3:** 2026-12-13 executed, reviewed in one call over three rounds and approved; rulings R29 to R31, decisions O18 to O42 and the proposed pins K11 to K17 are in [`plan_interface_freeze_p3.md`](./plan_interface_freeze_p3.md)
 
 Built from a read-only design run (18 code maps, 6 designs, 2 work-package graphs) and
 checked by a 5-dimension review whose confirmed findings are applied here.
@@ -88,8 +89,7 @@ Rulings of 2026-12-12 on this plan:
   every key of the patch.v2 and config.v2 documents, the metadata key `entrypoints`.
 - The 8 low-confidence renames and the 45 rows moved back to "kept".
 - Any experimental gate (`OCX_EXPERIMENTAL`, a flag or a config key).
-- Additive work that may follow in 0.7.x: `--no-offline` and its siblings, `[env: ...]`
-  tags in help, countable `-v`, `--limit` and `--cursor` on list commands.
+- Additive work that may follow in 0.7.x: `--no-offline` and its siblings, countable `-v`, `--limit` and `--cursor` on list commands.
 - `CHANGELOG.md` is generated from commit subjects and is never edited.
 
 ## 4. Corrections from the design run

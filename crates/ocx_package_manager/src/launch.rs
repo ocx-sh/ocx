@@ -814,6 +814,10 @@ mod firewall_tests {
             "integration test running the built schema generator",
         ),
         (
+            "ocx_schema/tests/cli_fields.rs",
+            "integration test running the built schema generator",
+        ),
+        (
             "ocx_script/src/ocx_module.rs",
             "`ocx.run` spawns on the env the `package test` projection handed in, with reserved keys refused",
         ),

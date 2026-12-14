@@ -9,6 +9,7 @@
 //! the matching sha256 in the test module's `RECORDED_SHA256`, and write `python3 scripts/shim_inputs.py
 //! --print` to `shim_inputs.sha256`. A change to any other build input (toolchain, `shim` profile, the
 //! launcher's dependencies, the Zig or cargo-zigbuild pin) needs the same refresh; that digest is how CI sees one.
+//! A leg whose fresh build is byte-identical to the committed blob owes no new commit: CI passes it by byte equality.
 
 // Blobs built with rustc 1.95.0, cargo-zigbuild 0.22.3, Zig 0.16.0 (the ziglang.org tarball
 // `launcher-build.yml` pins by sha256).
@@ -108,19 +109,19 @@ mod tests {
         ),
         (
             "x86_64-apple-darwin",
-            "47c2dfe90916aaab1c0de5fce23bd1439a155c1cfd1f8cbf81292d3b45a21d39",
+            "5e98aaf4d712ca6552b161b8a2e9432c8064575bea3ddb3d5ed8183f942ee355",
         ),
         (
             "aarch64-apple-darwin",
-            "0f5fd94101b020e5d1c581e3f5177b1ff32892f1fa4b117d13152f7ec8d998d7",
+            "b80b8c84f513c896fabf7048670c0d4e3d9cc328a6ff798952a150c95abe5f44",
         ),
         (
             "x86_64-pc-windows-gnullvm",
-            "c22ec9b9a0b1481818d3ea8c85480ae92f15b1a03a1001ca39adc885ba5767fe",
+            "1c5584a4759857ae969c0a87c9333d4be097897f827fc6f39a3b2533ff0f5714",
         ),
         (
             "aarch64-pc-windows-gnullvm",
-            "2bfb82e50737ce073d42baa5db2c7da823ebee127003930602babe5e3bfe422c",
+            "4ab45f0610cb697f48e5e0a017305162e114b9082d90d21b4a8a411da3f1cb15",
         ),
     ];
 

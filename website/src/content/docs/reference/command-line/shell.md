@@ -23,9 +23,9 @@ ocx shell <COMMAND>
 | `--clean` |  | Start the child from an empty environment holding only the composed variables (plus `SystemRoot` on Windows) |
 | `--consent` |  | Record a consent stamp (the default unless OCX_NO_CONSENT is set) |
 | `--env` | `NAME\|KEY[:TYPE[:SEP]]=VALUE` | Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64 |
-| `--group`, `-g` | `GROUPS` | Restrict to the named group(s) |
+| `--group`, `-g` | `GROUP` | Restrict to the named group(s) |
 | `--isolate` |  | Remove every value OCX applied to the calling environment before composing |
-| `--no-consent` |  | Run without consenting to this project's shell activation |
+| `--no-consent` |  | Run without consenting to this project's shell activation [env: OCX_NO_CONSENT] |
 | `--no-pinned` |  | Compose through the toolchain links instead of digest paths |
 | `--pinned` |  | Compose digest paths instead of the toolchain links |
 | `--with` | `IDENTIFIER` | Add a package that `ocx.toml` does not pin to the composed environment |
@@ -49,7 +49,7 @@ Exits 64 when no `ocx.toml` governs PATH, and when PATH names the OCX home: the 
 https://ocx.sh/docs/explanation/shell-integration/
 
 ```text
-ocx shell allow [OPTIONS] [PATH]
+ocx shell allow [OPTIONS] [DIRECTORY]
 ```
 
 ## `ocx shell completion` {#shell-completion}
@@ -88,7 +88,7 @@ Exits 64 when no `ocx.toml` governs PATH.
 https://ocx.sh/docs/explanation/shell-integration/
 
 ```text
-ocx shell revoke [OPTIONS] [PATH]
+ocx shell revoke [OPTIONS] [DIRECTORY]
 ```
 
 ## `ocx shell state` {#shell-state}

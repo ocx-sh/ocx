@@ -8,7 +8,8 @@
       "properties": {
         "type": {
           "type": "string",
-          "const": "bundle"
+          "const": "bundle",
+          "description": "Names the variant of this object."
         }
       },
       "$ref": "#/$defs/AuthoringBundle",
@@ -20,6 +21,8 @@
   "$defs": {
     "BundleMetadataVersion": {
       "description": "Bundle metadata format version.",
+      "minimum": 0,
+      "maximum": 255,
       "oneOf": [
         {
           "description": "The first bundle metadata format.",
@@ -75,7 +78,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "path"
+              "const": "path",
+              "description": "Names the variant of this object."
             }
           },
           "$ref": "#/$defs/Path",
@@ -89,7 +93,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "constant"
+              "const": "constant",
+              "description": "Names the variant of this object."
             }
           },
           "$ref": "#/$defs/Constant",
@@ -103,7 +108,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "default"
+              "const": "default",
+              "description": "Names the variant of this object."
             }
           },
           "$ref": "#/$defs/DefaultValue",
@@ -117,7 +123,8 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "list"
+              "const": "list",
+              "description": "Names the variant of this object."
             }
           },
           "$ref": "#/$defs/List",
@@ -200,7 +207,7 @@
       "type": "object",
       "properties": {
         "identifier": {
-          "description": "OCX identifier with a required explicit registry. The digest is\noptional in the authoring form: absent means \"pin me at\n`ocx package create` time\". The tag is advisory once a digest is\npresent.",
+          "description": "Identifier with a required explicit registry. The digest is\noptional in the authoring form: absent means \"pin me at\n`ocx package create` time\". The tag is advisory once a digest is\npresent.",
           "$ref": "#/$defs/PackageRef"
         },
         "visibility": {
@@ -225,7 +232,7 @@
       ]
     },
     "PackageRef": {
-      "description": "OCI identifier in the format 'registry/repository[:tag][@digest]'.",
+      "description": "An identifier in the format 'registry/repository[:tag][@digest]'.",
       "type": "string"
     },
     "Visibility": {
@@ -260,7 +267,7 @@
       "maxLength": 64
     },
     "Entrypoints": {
-      "description": "Map of entrypoint names to entrypoint definitions. Each key is the user-invokable command name; the value object carries an optional `command` field naming the binary the generated launcher dispatches to when it differs from the invokable name (omit it and the name is dispatched directly). An optional `args` array supplies fixed leading arguments the generated launcher prepends before user args; each element may carry `${self.installPath}` (or its alias `${installPath}`), optionally suffixed `:native` or `:posix`, while `${deps.*}` and `${self.env.*}` are not permitted in args and every other `${...}` is rejected — write `$${` for a literal `${`.",
+      "description": "Map of entry point names to entry point definitions. Each key is the user-invokable command name; the value object carries an optional `command` field naming the binary the generated launcher dispatches to when it differs from the invokable name (omit it and the name is dispatched directly). An optional `args` array supplies fixed leading arguments the generated launcher prepends before user args; each element may carry `${self.installPath}` (or its alias `${installPath}`), optionally suffixed `:native` or `:posix`, while `${deps.*}` and `${self.env.*}` are not permitted in args and every other `${...}` is rejected — write `$${` for a literal `${`.",
       "type": "object",
       "additionalProperties": {
         "$ref": "#/$defs/Entrypoint"
@@ -271,11 +278,11 @@
       }
     },
     "Entrypoint": {
-      "description": "A single named entrypoint for a package.\n\nThe map key in `entrypoints` supplies the *invocable name* — the filename\nof the generated launcher; this object holds the per-entry value. The\nlauncher re-enters via `ocx launcher exec '<package-root>' -- <name> [args...]`,\npreserving clean-env execution semantics, and resolves the *dispatch\ncommand* against the composed `PATH` from the package's `env` block:\n`command` when set, otherwise the invocable name itself.",
+      "description": "A single named entry point for a package.\n\nThe map key in `entrypoints` supplies the *invocable name* — the filename\nof the generated launcher; this object holds the per-entry value. The\nlauncher re-enters via `ocx launcher exec '<package-root>' -- <name> [args...]`,\npreserving clean-env execution semantics, and resolves the *dispatch\ncommand* against the composed `PATH` from the package's `env` block:\n`command` when set, otherwise the invocable name itself.",
       "type": "object",
       "properties": {
         "command": {
-          "description": "Dispatch target resolved on the composed `PATH`, when it differs from\nthe invocable name. Absent means the entrypoint name *is* the command\n(the common case): a package may expose `hello` while dispatching a\ndifferently named binary such as `hello-bin`.",
+          "description": "Dispatch target resolved on the composed `PATH`, when it differs from\nthe invocable name. Absent means the entry point name *is* the command\n(the common case): a package may expose `hello` while dispatching a\ndifferently named binary such as `hello-bin`.",
           "anyOf": [
             {
               "$ref": "#/$defs/EntrypointName"
@@ -295,7 +302,7 @@
       }
     },
     "EntrypointName": {
-      "description": "Entrypoint name for invocation by users. Must match ^[a-z0-9][a-z0-9_-]*$ and be at most 64 characters.",
+      "description": "Entry point name for invocation by users. Must match ^[a-z0-9][a-z0-9_-]*$ and be at most 64 characters.",
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9_-]*$",
       "maxLength": 64
@@ -327,9 +334,8 @@
             "integer",
             "null"
           ],
-          "format": "uint8",
-          "minimum": 0,
-          "maximum": 255
+          "maximum": 255,
+          "minimum": 0
         },
         "env": {
           "description": "Environment variables the package contributes.",
@@ -340,7 +346,7 @@
           "$ref": "#/$defs/AuthoringDependencies"
         },
         "entrypoints": {
-          "description": "Named entrypoints that `ocx package install` generates launchers for.",
+          "description": "Named entry points that `ocx package install` generates launchers for.",
           "$ref": "#/$defs/Entrypoints"
         },
         "binaries": {

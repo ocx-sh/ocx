@@ -434,7 +434,8 @@
           "properties": {
             "kind": {
               "type": "string",
-              "const": "keyless"
+              "const": "keyless",
+              "description": "Names the variant of this object."
             }
           },
           "$ref": "#/$defs/KeylessMatcher",
@@ -448,7 +449,8 @@
           "properties": {
             "kind": {
               "type": "string",
-              "const": "key"
+              "const": "key",
+              "description": "Names the variant of this object."
             }
           },
           "$ref": "#/$defs/KeyMatcher",
@@ -462,7 +464,8 @@
           "properties": {
             "kind": {
               "type": "string",
-              "const": "unknown"
+              "const": "unknown",
+              "description": "Names the variant of this object."
             }
           },
           "required": [

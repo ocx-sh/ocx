@@ -336,6 +336,7 @@ def _step_reaches(step: dict, task: str) -> bool:
     [
         pytest.param("ci:lint", "claude:tests", True, id="lint-reaches-the-claude-tests"),
         pytest.param("ci:lint", "bazel:build:drift", True, id="lint-reaches-a-bazel-gate"),
+        pytest.param("ci:lint", "contract:lint", True, id="lint-reaches-the-contract-lane"),
         pytest.param("ci:build", "rust:build", True, id="build-reaches-the-build"),
         pytest.param("ci:build", "claude:tests", False, id="build-does-not-reach-the-claude-tests"),
         pytest.param("ci:docs", "bazel:test:unit", False, id="docs-does-not-reach-the-unit-tests"),

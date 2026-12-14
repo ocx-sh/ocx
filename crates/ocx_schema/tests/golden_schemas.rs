@@ -97,5 +97,6 @@ golden_tests! {
     vendor_manifest_schema_matches_golden => "vendor-manifest",
     cli_document_matches_golden => "cli",
     cli_schema_matches_golden => "cli-schema",
+    surface_document_matches_golden => "surface",
     index_schema_matches_golden => "index",
 }

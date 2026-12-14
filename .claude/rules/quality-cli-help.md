@@ -30,7 +30,7 @@ What it does, how to invoke, what input, when it fails. Only audience = user who
 
 - **Lead with the action.** "Compose and print the toolchain environment." not "This command is responsible for composing...".
 - **Link out for depth.** Max one or two inline examples; heavy examples and narrative live on the website. Deep-link the page/anchor (model: `crates/ocx_cli/src/options/content_path.rs` -> `https://ocx.sh/docs/reference/command-line#path-resolution`).
-- **Flags state default and env-var equivalent** when they have one ("Defaults to plain." / "Equivalent env var: `OCX_REMOTE`.").
+- **Flags state their default.** The variable and the config key that set a flag are generated tags (`[env: OCX_REMOTE]`, `[config: records.dir]`, the env tag first) appended to the first paragraph of the help and the long help from the variable table and the config key table; never type them or a sentence that only restates them. The ~70 character limit counts the sentence before the tags. Prose that states behaviour (a list separator, which source wins) stays.
 - **Stability prefix.** An experimental command's short help starts with `(experimental)`, kept equal to the table in `command/stability.rs`; the prefix counts toward the ~70 character limit. An internal command takes no prefix: it is labelled in `cli.json` only. A deprecated spelling is hidden. No runtime gate exists: the level is a label.
 
 ## Applies to every clap surface
@@ -89,6 +89,7 @@ Gates run in `task verify`; new CLI surfaces covered automatically (guards walk 
 | `app::tests::cli_definition_is_valid` | clap structural invariants (tree builds). |
 | `app::tests::cli_help_text_is_ascii` | every clap-rendered string is ASCII. |
 | `app::tests::cli_help_text_has_no_internal_references` | no `§` / `handshake` / `adr_` / `amended` / ISO-date / 8+-digit timestamp in help. |
+| `help_surface::tags_*` (`every_flag_bound_to_a_variable_carries_the_env_tag`, `every_config_key_row_tags_each_flag_it_names`, `a_flag_without_a_variable_or_key_carries_no_tag`) | every flag with a public `OCX_` variable or a config key row carries its tag; a flag with neither carries none; the short help stays the first paragraph of the long help. |
 | `test/tests/test_completion_ascii.py` | generated completion + `self activate` output bytes are ASCII. |
 
 Guards backstop unambiguous markers only; apply this rule by hand. Spelled-out `section N`, jargon and stale facts are too generic to detect; catch in review.

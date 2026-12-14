@@ -772,7 +772,7 @@ Mutually exclusive with `key`.
 
 ## `trust.policy.signers.kind` {#keys-trust-policy-signers-kind}
 
-Selects the variant of this entry; the other fields depend on the value.
+Names the variant of this object.
 
 - Type: `string`
 - Values:

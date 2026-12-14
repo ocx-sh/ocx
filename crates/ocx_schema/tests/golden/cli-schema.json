@@ -130,6 +130,10 @@
       "description": "A spelling that still works and is removed in a named release.",
       "type": "object",
       "properties": {
+        "since": {
+          "description": "The release that opened the window.",
+          "type": "string"
+        },
         "replacement": {
           "type": "string"
         },
@@ -138,6 +142,7 @@
         }
       },
       "required": [
+        "since",
         "replacement",
         "removal"
       ]
@@ -372,7 +377,7 @@
           ]
         },
         "config_key": {
-          "description": "The dotted config key this flag also sets.",
+          "description": "The dotted config key this flag also sets. A user-chosen segment is written in braces.",
           "type": [
             "string",
             "null"

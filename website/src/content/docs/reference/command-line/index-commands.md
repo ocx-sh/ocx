@@ -22,12 +22,12 @@ Uses the local index by default; with the root `--remote` option it queries the 
 With the root `--remote` option, a registry served by an index is listed from that index's catalog, and fails when the index serves none rather than listing nothing.
 
 ```text
-ocx index catalog [OPTIONS] [REGISTRY]...
+ocx index catalog [OPTIONS] [REGISTRIES]...
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--no-verify` |  | Skip the signed index catalog check for this run |
+| `--no-verify` |  | Skip the signed index catalog check for this run [env: OCX_NO_VERIFY] |
 | `--verify` |  | Check the signed index catalog even when `OCX_NO_VERIFY` is set |
 | `--with-tags` |  | List tags for each repository in the catalog |
 
@@ -42,12 +42,12 @@ A tag-only identifier (`<pkg>:<tag>`) filters the returned list. With `--platfor
 - Alias: `ls`
 
 ```text
-ocx index list [OPTIONS] <PACKAGE>...
+ocx index list [OPTIONS] <PACKAGES>...
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--no-verify` |  | Skip the signed index catalog check for this run |
+| `--no-verify` |  | Skip the signed index catalog check for this run [env: OCX_NO_VERIFY] |
 | `--platforms` |  | Shows which platforms are available for each package. Uses the tag from the identifier, or `latest` if none specified |
 | `--variants` |  | Lists unique variant names found in the tags |
 | `--verify` |  | Check the signed index catalog even when `OCX_NO_VERIFY` is set |
@@ -66,7 +66,7 @@ It consults no source and moves no pin, so `--frozen` and `--offline` both permi
 
 It also clears a stale `c/index.json.etag` beside it if one is present, which matters if your served tree tracks that file in version control.
 
-Each `<REGISTRY>` must be a published index source (one configured with `[registries."<ns>"] index`). A derived, plain-OCI namespace has no catalog document by grammar (its catalog is the package enumeration itself) and is refused with exit 78.
+Each registry named must be a published index source (one configured with `[registries."<ns>"] index`). A derived, plain-OCI namespace has no catalog document by grammar (its catalog is the package enumeration itself) and is refused with exit 78.
 
 The tree may come from another implementation or have no prior `c/index.json`; a tree whose catalog already matches is left byte-identical.
 
@@ -75,7 +75,7 @@ It enumerates neither symlinked root documents nor symlinked directories under `
 A symlinked directory takes everything beneath it in one step.
 
 ```text
-ocx index regenerate [OPTIONS] <REGISTRY>...
+ocx index regenerate [OPTIONS] <REGISTRIES>...
 ```
 
 ## `ocx index sign` {#index-sign}
@@ -98,16 +98,16 @@ ocx index sign [OPTIONS] --registry <REGISTRY> <INDEX_DIR>
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--expires-in` | `DURATION` | Time until the signed catalog expires (suffix s, m, h or d; at most 366d) |
+| `--expires-in` | `DURATION` | Time from now until the signed catalog stops being trusted |
 | `--fulcio-url` | `URL` | Fulcio CA endpoint (the keyless certificate issuer) |
 | `--identity-token-file` | `PATH` | Read the OIDC identity token from this file (highest precedence) |
 | `--identity-token-stdin` |  | Read the OIDC identity token from stdin (second precedence) |
 | `--key` | `REF` | Sign or verify with a key pair instead of keyless Sigstore |
-| `--no-rekor-upload` |  | Skip the Rekor entry |
+| `--no-rekor-upload` |  | Skip the Rekor entry [config: sigstore.{name}.rekor_upload] |
 | `--no-tty` |  | Suppress the interactive browser OAuth fallback (CI / headless) |
 | `--registry` | `REGISTRY` | Registry the index serves, for example `ocx.sh` |
-| `--rekor-upload` |  | Record the signature in the Rekor transparency log |
-| `--rekor-url` | `URL` | Rekor transparency-log endpoint |
+| `--rekor-upload` |  | Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload] |
+| `--rekor-url` | `URL` | Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url] |
 
 ## `ocx index sync` {#index-sync}
 
@@ -127,7 +127,7 @@ It drops only an ephemeral row the source no longer lists. A package that has di
 
 It cannot retract a package, for which the answer is a fresh index home.
 
-Every `<REGISTRY>` is enumerated before any is refused, so one unreachable source does not cost the others their snapshot. The command still fails afterwards, reporting each failure.
+Every registry named is enumerated before any is refused, so one unreachable source does not cost the others their snapshot. The command still fails afterwards, reporting each failure.
 
 A source that answers but serves no catalog document at all is a failure too, never an empty set. A catalog listing zero packages is the only clean way to snapshot nothing.
 
@@ -148,13 +148,13 @@ The first successful sync for a published source also writes its `config.json` w
 Details: <https://ocx.sh/docs/reference/command-line/index-commands/#index-sync>
 
 ```text
-ocx index sync [OPTIONS] <REGISTRY>...
+ocx index sync [OPTIONS] <REGISTRIES>...
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--dry-run` |  | Print the packages this would refresh and refresh none; nothing is written, not even `config.json`, and no `[patches]` sync runs |
-| `--no-verify` |  | Skip the signed index catalog check for this run |
+| `--no-verify` |  | Skip the signed index catalog check for this run [env: OCX_NO_VERIFY] |
 | `--verify` |  | Check the signed index catalog even when `OCX_NO_VERIFY` is set |
 
 ## `ocx index update` {#index-update}
@@ -173,7 +173,7 @@ A tagged identifier (`nodejs/node:24`) records only that tag; a bare identifier 
 
 Only the packages you name are touched: every other package keeps the version it already resolves to. The local copy is the set of snapshots you asked for, never a mirror of a floating remote.
 
-`ocx index sync <REGISTRY>` is the same work over a registry's whole catalog, and is equally explicit.
+`ocx index sync <REGISTRIES>...` is the same work over a registry's whole catalog, and is equally explicit.
 
 A merge never deletes a durable pin. It does drop an ephemeral local row the source's root no longer lists.
 
@@ -188,10 +188,10 @@ The first successful update for a published source also writes that source's `co
 Details: <https://ocx.sh/docs/reference/command-line/index-commands/#index-update>
 
 ```text
-ocx index update [OPTIONS] <PACKAGE>...
+ocx index update [OPTIONS] <PACKAGES>...
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--no-verify` |  | Skip the signed index catalog check for this run |
+| `--no-verify` |  | Skip the signed index catalog check for this run [env: OCX_NO_VERIFY] |
 | `--verify` |  | Check the signed index catalog even when `OCX_NO_VERIFY` is set |

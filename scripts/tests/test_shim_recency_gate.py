@@ -29,10 +29,10 @@ def commit(repo: Path, path: str, text: str) -> None:
     subprocess.run([*git, "commit", "-q", "--no-verify", "-m", f"c {path}"], cwd=repo, check=True)
 
 
-def run_step(repo: Path) -> subprocess.CompletedProcess[str]:
+def run_step(repo: Path, built: str = "") -> subprocess.CompletedProcess[str]:
     script = repo / "step.sh"
     script.write_text(step_script(), encoding="utf-8")
-    env = {**os.environ, "COMMITTED": BLOB}
+    env = {**os.environ, "COMMITTED": BLOB, "BUILT": built}
     return subprocess.run(["bash", str(script)], cwd=repo, env=env, capture_output=True, text=True)
 
 
@@ -66,3 +66,31 @@ def test_a_source_pathspec_that_matches_nothing_fails_and_names_the_paths(tmp_pa
     assert result.returncode == 1, result.stdout + result.stderr
     assert "crates/ocx_shim/" in result.stdout + result.stderr
     assert "crates/ocx_launch/" in result.stdout + result.stderr
+
+
+def stale_repo(tmp_path: Path) -> Path:
+    repo = make_repo(tmp_path)
+    commit(repo, BLOB, "b")
+    commit(repo, "crates/ocx_shim/src/main.rs", "a")
+    return repo
+
+
+def test_a_stale_blob_equal_to_this_runs_build_passes(tmp_path: Path) -> None:
+    repo = stale_repo(tmp_path)
+    (repo / "built").write_text("b", encoding="utf-8")
+    result = run_step(repo, "built")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "equals the committed bytes" in result.stdout
+
+
+def test_a_stale_blob_differing_from_this_runs_build_fails(tmp_path: Path) -> None:
+    repo = stale_repo(tmp_path)
+    (repo / "built").write_text("other", encoding="utf-8")
+    assert run_step(repo, "built").returncode == 1
+
+
+def test_a_missing_or_empty_build_never_passes(tmp_path: Path) -> None:
+    repo = stale_repo(tmp_path)
+    assert run_step(repo, "absent").returncode == 1
+    (repo / "empty").write_text("", encoding="utf-8")
+    assert run_step(repo, "empty").returncode == 1
