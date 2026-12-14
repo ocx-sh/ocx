@@ -144,8 +144,6 @@ enum SwitchState {
     /// `log`: arms the run with stderr as its sink.
     Log,
     Off,
-    /// Not a boolean spelling, or not UTF-8: off, so a typo never defers to a file that could arm it.
-    Invalid,
 }
 
 fn classify_switch(value: Option<OsString>) -> SwitchState {
@@ -153,7 +151,7 @@ fn classify_switch(value: Option<OsString>) -> SwitchState {
         return SwitchState::Unset;
     };
     let Some(text) = value.to_str() else {
-        return SwitchState::Invalid;
+        return SwitchState::Off;
     };
     // Same rule as the boolean spellings: case folded, never trimmed.
     if text.eq_ignore_ascii_case("log") {
@@ -162,7 +160,8 @@ fn classify_switch(value: Option<OsString>) -> SwitchState {
     match BooleanString::try_from(text) {
         Ok(parsed) if bool::from(parsed) => SwitchState::On,
         Ok(_) => SwitchState::Off,
-        Err(_) => SwitchState::Invalid,
+        // `check_declared` refuses an unmatched value (exit 78) before the gate runs; off keeps a typo from arming export.
+        Err(_) => SwitchState::Off,
     }
 }
 
@@ -248,7 +247,7 @@ fn opt_out(section: Option<&TelemetryConfig>, offline: bool) -> Option<Decision>
             let asked = match read_switch() {
                 SwitchState::On | SwitchState::Log => true,
                 SwitchState::Unset => section.is_some_and(|section| section.enabled == Some(true)),
-                SwitchState::Off | SwitchState::Invalid => false,
+                SwitchState::Off => false,
             };
             let warnings = if asked {
                 vec![format!(
@@ -313,15 +312,6 @@ pub fn precheck(section: Option<&TelemetryConfig>, offline: bool) -> Precheck {
     let switch = read_switch();
     match switch {
         SwitchState::Off => return Precheck::Settled(Decision::off(OffReason::Switch)),
-        SwitchState::Invalid => {
-            return Precheck::Settled(Decision::Off {
-                reason: OffReason::Switch,
-                warnings: vec![format!(
-                    "telemetry is off: {} is not a recognised value; set it to true, false or log, or unset it",
-                    ocx_env::OCX_TELEMETRY.name
-                )],
-            });
-        }
         SwitchState::On | SwitchState::Log | SwitchState::Unset => {}
     }
     if let Some(section) = section {
@@ -434,7 +424,6 @@ mod tests {
         On,
         Log,
         Off,
-        Invalid,
     }
 
     #[derive(Clone, Copy, Debug)]
@@ -491,7 +480,7 @@ mod tests {
             OptOut::None => {}
         }
         match switch {
-            Switch::Off | Switch::Invalid => return Verdict::Off(OffReason::Switch),
+            Switch::Off => return Verdict::Off(OffReason::Switch),
             Switch::On | Switch::Log | Switch::Unset => {}
         }
         match kind {
@@ -539,7 +528,7 @@ mod tests {
 
     #[test]
     fn gate_truth_table() {
-        let switches = [Switch::Unset, Switch::On, Switch::Log, Switch::Off, Switch::Invalid];
+        let switches = [Switch::Unset, Switch::On, Switch::Log, Switch::Off];
         let opt_outs = [
             OptOut::None,
             OptOut::DoNotTrack,
@@ -567,7 +556,6 @@ mod tests {
                         Switch::On => env.set(&ocx_env::OCX_TELEMETRY, "1"),
                         Switch::Log => env.set(&ocx_env::OCX_TELEMETRY, "log"),
                         Switch::Off => env.set(&ocx_env::OCX_TELEMETRY, "off"),
-                        Switch::Invalid => env.set(&ocx_env::OCX_TELEMETRY, "maybe"),
                     }
                     match opt_out {
                         OptOut::DoNotTrack => env.set(&ocx_env::DO_NOT_TRACK, "1"),
@@ -585,7 +573,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(cases, 175, "the table must cover every combination");
+        assert_eq!(cases, 140, "the table must cover every combination");
     }
 
     // ── the destination table ────────────────────────────────────────────────
@@ -646,10 +634,11 @@ mod tests {
             ("off", SwitchState::Off),
             ("log", SwitchState::Log),
             ("LOG", SwitchState::Log),
-            (" log ", SwitchState::Invalid),
-            ("logs", SwitchState::Invalid),
-            ("2", SwitchState::Invalid),
-            ("enable", SwitchState::Invalid),
+            // `check_declared` refuses these before the gate; read as off so a typo never arms export.
+            (" log ", SwitchState::Off),
+            ("logs", SwitchState::Off),
+            ("2", SwitchState::Off),
+            ("enable", SwitchState::Off),
         ];
         for (value, expected) in table {
             let env = lock();
@@ -667,7 +656,7 @@ mod tests {
         let not_utf8 = std::os::unix::ffi::OsStringExt::from_vec(vec![0xff, 0xfe]);
         #[cfg(windows)]
         let not_utf8 = std::os::windows::ffi::OsStringExt::from_wide(&[0xd800]);
-        assert_eq!(classify_switch(Some(not_utf8)), SwitchState::Invalid);
+        assert_eq!(classify_switch(Some(not_utf8)), SwitchState::Off);
     }
 
     fn warnings_of(decision: &Decision) -> &[String] {
@@ -681,7 +670,7 @@ mod tests {
         let env = lock();
         clear(&env);
 
-        // An invalid switch warns by name and never shows the value.
+        // An unmatched switch is read as off without a warning: `check_declared` refused it earlier.
         env.set(&ocx_env::OCX_TELEMETRY, "maybe");
         let decision = decide(None, false);
         assert!(matches!(
@@ -691,10 +680,7 @@ mod tests {
                 ..
             }
         ));
-        assert_eq!(warnings_of(&decision).len(), 1);
-        assert!(warnings_of(&decision)[0].contains("OCX_TELEMETRY"));
-        assert!(!warnings_of(&decision)[0].contains("maybe"));
-        assert_eq!(warnings_of(&decision)[0], SWITCH_WARNING);
+        assert!(warnings_of(&decision).is_empty());
 
         // An opt-out ahead of the switch reads nothing further, so nothing warns.
         env.set(&ocx_env::DO_NOT_TRACK, "1");
@@ -760,9 +746,6 @@ mod tests {
             assert!(matches!(decide(None, false), Decision::Armed { .. }), "{value:?}");
         }
     }
-
-    const SWITCH_WARNING: &str =
-        "telemetry is off: OCX_TELEMETRY is not a recognised value; set it to true, false or log, or unset it";
 
     const DNT_WARNING: &str =
         "telemetry is off: DO_NOT_TRACK is set to a value that is not a boolean; it is read as an opt-out";
@@ -835,7 +818,7 @@ mod tests {
             (Some("0"), None, false),
             // An explicit off is an opinion: the file's `enabled = true` is not what asked.
             (Some("0"), Some(enabled(Some(true))), false),
-            // An invalid switch asks for nothing either: no warning, and its own typo goes unreported while the opt-out wins.
+            // An unmatched switch is read as off and asks for nothing either, so no warning.
             (Some("maybe"), Some(enabled(Some(true))), false),
             (Some("1"), None, true),
             (None, Some(enabled(Some(true))), true),
@@ -1148,15 +1131,21 @@ mod tests {
     }
 
     #[test]
-    fn every_declared_ocx_telemetry_choice_is_a_valid_switch() {
+    fn every_declared_ocx_telemetry_choice_is_read_as_a_switch() {
         let ocx_env::EnvValue::Choice(choices) = ocx_env::OCX_TELEMETRY.value else {
             panic!("OCX_TELEMETRY declares a choice list");
         };
         for choice in choices {
-            assert_ne!(
+            let expected = match *choice {
+                "1" | "y" | "yes" | "on" | "true" => SwitchState::On,
+                "log" => SwitchState::Log,
+                "0" | "n" | "no" | "off" | "false" => SwitchState::Off,
+                other => panic!("{other} is declared but this test does not know what the gate should read it as"),
+            };
+            assert_eq!(
                 classify_switch(Some((*choice).into())),
-                SwitchState::Invalid,
-                "{choice} is declared but the gate refuses it"
+                expected,
+                "{choice} is declared but the gate reads it differently"
             );
         }
     }

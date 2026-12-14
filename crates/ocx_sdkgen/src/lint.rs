@@ -81,7 +81,7 @@ id_enum! {
         L16 "error.context properties are vocabulary $refs",
         L17 "keyword outside the allowlist",
         L18 "status is a scalar-enum $ref, and no dry_run, outcome, disposition or desc_status property restates it",
-        L19 "an identity property is `identifier`, `pinned_identifier` or `<role>_identifier` with its one type",
+        L19 "an identity property is `identifier`, `pinned_identifier` or `<role>_identifier` with its one type; `identifier`, `pinned_identifier` and `digest` are all required, or the row is a listed optional-pin row",
         L21 "a ByteSize property ends _bytes",
         L22 "a Digest property is digest/*_digest(s); a Timestamp property ends _at",
         L23 "booleans, `_count` integers and `_counts` objects are required",
@@ -124,6 +124,15 @@ impl Rule {
         }
     }
 }
+
+/// The rows whose producers do not always know the digest, so `pinned_identifier` and `digest` are optional on them.
+const OPTIONAL_PIN_ROWS: &[&str] = &[
+    "TagsEntry",
+    "RemovedEntry",
+    "ExportedPackageRow",
+    "ImportedItem",
+    "PackageInspect",
+];
 
 /// Keywords whose value is data, never a schema to descend into.
 const DATA_KEYWORDS: &[&str] = &[
@@ -355,6 +364,9 @@ impl<'a> SchemaLint<'a> {
 
     fn properties(&mut self, child: &'a Value, required: Option<&'a Value>, at: &str, scope: Scope<'a>) {
         let Some(properties) = child.as_object() else { return };
+        if !scope.opaque {
+            self.identity_triple(properties, required, at, scope.def);
+        }
         for (name, schema) in properties {
             self.report.visit.properties += 1;
             let pointer = format!("{at}/{}", escape(name));
@@ -449,13 +461,16 @@ impl<'a> SchemaLint<'a> {
         }
     }
 
-    /// A package identity is spelled `identifier`, `pinned_identifier` or `<role>_` of either. A name spelled for
+    /// A package identity is spelled `identifier`, `pinned_identifier` or `<role>_` of either; an array of them takes the plural. A name spelled for
     /// the other identity type is `vocabulary_by_name`'s, so one defect is one finding.
     fn identity_naming(&mut self, name: &str, schema: &Value, pointer: &str) {
         let referenced = referenced_defs(schema);
         let package = referenced.contains(&"PackageRef");
         let pinned = referenced.contains(&"PinnedPackageRef");
-        let named = name == "identifier" || name.ends_with("_identifier");
+        let plural = schema.get("type").and_then(Value::as_str) == Some("array");
+        let named = name == "identifier"
+            || name.ends_with("_identifier")
+            || (plural && (name == "identifiers" || name.ends_with("_identifiers")));
         if (package || pinned) && !named {
             self.push(
                 Rule::L19,
@@ -465,6 +480,37 @@ impl<'a> SchemaLint<'a> {
                 ),
             );
         }
+    }
+
+    /// L19: a row that names `identifier` and `pinned_identifier` declares both and `digest` required, unless its
+    /// producers do not always know the digest ([`OPTIONAL_PIN_ROWS`]). A row that never pins declares `identifier` alone.
+    fn identity_triple(
+        &mut self,
+        properties: &Map<String, Value>,
+        required: Option<&Value>,
+        at: &str,
+        def: Option<&str>,
+    ) {
+        if !(properties.contains_key("identifier") && properties.contains_key("pinned_identifier")) {
+            return;
+        }
+        let required: Vec<&str> = required
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let all_required = ["identifier", "pinned_identifier", "digest"]
+            .iter()
+            .all(|key| required.contains(key));
+        if all_required || def.is_some_and(|def| OPTIONAL_PIN_ROWS.contains(&def)) {
+            return;
+        }
+        self.push(
+            Rule::L19,
+            at.to_owned(),
+            "`identifier` and `pinned_identifier` sit together: require `pinned_identifier` and `digest` too, or declare `identifier` alone",
+        );
     }
 
     /// A byte count is spelled `*_bytes`, a digest `digest`/`*_digest(s)`, a timestamp `*_at`: the reverse of
@@ -1356,6 +1402,52 @@ mod tests {
         assert_eq!(rules_for("pinned_identifier", "PackageRef"), [Rule::L11]);
     }
 
+    /// The rules that fire for a row named `def` whose identity keys are `required`.
+    fn triple_rules(def: &str, keys: &[&str], required: &[&str]) -> Vec<Rule> {
+        let properties: serde_json::Map<String, Value> = keys
+            .iter()
+            .map(|key| {
+                let target = if *key == "pinned_identifier" {
+                    "PinnedPackageRef"
+                } else if *key == "digest" {
+                    "Digest"
+                } else {
+                    "PackageRef"
+                };
+                (
+                    (*key).to_owned(),
+                    json!({"description": "A key.", "$ref": format!("#/$defs/{target}")}),
+                )
+            })
+            .collect();
+        let doc = json!({"$defs": {
+            "PackageRef": {"description": "A ref.", "type": "string"},
+            "PinnedPackageRef": {"description": "A pinned ref.", "type": "string"},
+            "Digest": {"description": "A digest.", "type": "string"},
+            def: {"description": "A row.", "type": "object", "properties": properties, "required": required},
+        }});
+        run(&doc, Kind::VendorManifest)
+            .findings
+            .into_iter()
+            .map(|finding| finding.rule)
+            .collect()
+    }
+
+    #[test]
+    fn a_row_declares_all_three_identity_keys_required_or_identifier_alone() {
+        let all = ["identifier", "pinned_identifier", "digest"];
+        // Green: all three required; identifier alone; an optional row.
+        assert_eq!(triple_rules("Pushed", &all, &all), []);
+        assert_eq!(triple_rules("Named", &["identifier"], &["identifier"]), []);
+        assert_eq!(triple_rules("TagsEntry", &all, &["identifier"]), []);
+        // Red: the pin keys declared optional on a row that is not on the short list.
+        assert_eq!(triple_rules("Pushed", &all, &["identifier"]), [Rule::L19]);
+        assert_eq!(
+            triple_rules("Pushed", &all, &["identifier", "pinned_identifier"]),
+            [Rule::L19]
+        );
+    }
+
     /// An identity reached through nested arrays is judged like one reached directly.
     #[test]
     fn an_identity_nested_in_arrays_is_named_for_its_type() {
@@ -1376,6 +1468,29 @@ mod tests {
             assert_eq!(rules_for_schema("identifier", nested(levels)), [], "{levels} levels");
         }
         assert_eq!(rules_for_schema("pinned_identifier", nested(2)), [Rule::L11]);
+    }
+
+    /// The plural names belong to an array of identities, however deep; a scalar keeps the singular.
+    #[test]
+    fn identifiers_name_an_array_of_identities() {
+        let nested = |levels: usize| {
+            let mut schema = json!({"$ref": "#/$defs/PackageRef"});
+            for _ in 0..levels {
+                schema = json!({"type": "array", "items": schema});
+            }
+            schema["description"] = json!("A property.");
+            schema
+        };
+        for levels in 1..=3 {
+            assert_eq!(rules_for_schema("identifiers", nested(levels)), [], "{levels} levels");
+            assert_eq!(
+                rules_for_schema("from_identifiers", nested(levels)),
+                [],
+                "{levels} levels"
+            );
+        }
+        assert_eq!(rules_for_schema("identifiers", nested(0)), [Rule::L19]);
+        assert_eq!(rules_for_schema("from_identifiers", nested(0)), [Rule::L19]);
     }
 
     /// The rules that fire for one property named `name` typed `$ref: <def>`, in a vendor-manifest document.
@@ -1691,6 +1806,49 @@ mod tests {
             l05(&doc(json!([tagged("One"), tagged("Two")]))),
             vec!["/$defs/Union/oneOf 0 unknown arms; a tagged union has exactly one"]
         );
+    }
+
+    /// Every [`OPTIONAL_PIN_ROWS`] name is a live row that still requires `identifier` alone of the triple.
+    #[test]
+    fn every_optional_pin_row_exists_and_requires_identifier_alone() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/ocx_schema/tests/golden");
+        let goldens: Vec<Value> = ["reports", "vendor-manifest"]
+            .iter()
+            .map(|name| {
+                let path = root.join(format!("{name}.json"));
+                let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+                serde_json::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+            })
+            .collect();
+        for name in OPTIONAL_PIN_ROWS {
+            let defs: Vec<&Value> = goldens
+                .iter()
+                .filter_map(|golden| golden.pointer(&format!("/$defs/{name}")))
+                .collect();
+            assert!(
+                !defs.is_empty(),
+                "{name} is in OPTIONAL_PIN_ROWS but no golden defines it"
+            );
+            for def in defs {
+                let properties = def.get("properties").and_then(Value::as_object);
+                assert!(
+                    properties.is_some_and(|p| p.contains_key("identifier") && p.contains_key("pinned_identifier")),
+                    "{name} is in OPTIONAL_PIN_ROWS but does not declare the identity pair"
+                );
+                let required: Vec<&str> = def
+                    .get("required")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect();
+                assert!(required.contains(&"identifier"), "{name}: identifier is not required");
+                assert!(
+                    !required.contains(&"pinned_identifier") && !required.contains(&"digest"),
+                    "{name} requires the pin now: drop it from OPTIONAL_PIN_ROWS"
+                );
+            }
+        }
     }
 
     #[test]

@@ -13,7 +13,8 @@ pub const MAX_PAUSE_INTERVAL: std::time::Duration = std::time::Duration::from_se
 /// On-disk pause state at [`ManagedConfigPaths::pause_file`].
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ManagedConfigPause {
-    /// ISO-8601 UTC instant until which the background tick is paused.
+    /// Whole-second UTC instant until which the background tick is paused.
+    #[serde(rename = "pause_ends_at")]
     pub paused_until: String,
     /// Version spec pinned with the pause, for `--check` reporting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -28,7 +29,7 @@ impl ManagedConfigPause {
         let paused_until =
             chrono::Utc::now() + chrono::Duration::from_std(capped).unwrap_or_else(|_| chrono::Duration::days(7));
         Self {
-            paused_until: paused_until.to_rfc3339(),
+            paused_until: paused_until.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             pinned_version,
         }
     }
@@ -154,7 +155,7 @@ mod tests {
         std::fs::write(paths.pause_file(), b"{not json").unwrap();
         assert!(read_pause(&paths).await.is_none(), "corrupt JSON must read as absent");
 
-        std::fs::write(paths.pause_file(), b"{\"paused_until\":\"not-a-timestamp\"}").unwrap();
+        std::fs::write(paths.pause_file(), b"{\"pause_ends_at\":\"not-a-timestamp\"}").unwrap();
         assert!(
             read_pause(&paths).await.is_none(),
             "an unparsable timestamp must read as absent"

@@ -261,15 +261,35 @@ fn only_a_secret_is_a_credential() {
 }
 
 #[test]
-fn the_hardening_set_refuses_invalid_values() {
-    let refusing: Vec<&str> = live()
-        .into_iter()
-        .filter(|var| var.on_invalid == OnInvalid::Error)
-        .map(|var| var.name)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    assert_eq!(refusing, HARDENING);
+fn the_hardening_switches_still_refuse_invalid_values() {
+    for name in HARDENING {
+        let var = live().into_iter().find(|var| var.name == *name).expect(name);
+        assert_eq!(var.on_invalid, OnInvalid::Error, "{name}");
+    }
+}
+
+/// Every public closed-grammar row refuses; a foreign row never does. The rows with a validator
+/// outside `ocx_env` stay `Default` here.
+#[test]
+fn every_public_closed_grammar_row_refuses_invalid() {
+    const STAYS_DEFAULT: &[&str] = &["OCX_LOG_LEVEL", "OCX_LOG_CONSOLE", "OCX_MIRRORS", "OCX_PATCHES"];
+    for var in live() {
+        let closed = matches!(
+            var.value,
+            EnvValue::Bool | EnvValue::TriBool | EnvValue::Choice(_) | EnvValue::Integer
+        );
+        match var.visibility {
+            Visibility::Public if closed && !var.is_pattern() => {
+                assert_eq!(var.on_invalid, OnInvalid::Error, "{} refuses", var.name);
+            }
+            Visibility::Foreign => assert_eq!(var.on_invalid, OnInvalid::Default, "{} stays lenient", var.name),
+            _ => {}
+        }
+    }
+    for name in STAYS_DEFAULT {
+        let var = live().into_iter().find(|var| var.name == *name).expect(name);
+        assert_eq!(var.on_invalid, OnInvalid::Default, "{name}");
+    }
 }
 
 #[test]

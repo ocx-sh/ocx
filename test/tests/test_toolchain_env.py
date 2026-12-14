@@ -160,27 +160,17 @@ def test_env_in_project_default_plain(ocx: OcxRunner, tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# C2 — subcommand `--format` was deleted; JSON requires root `--format json`
+# C2 — `--format` is a global flag: before or after the subcommand
 # ---------------------------------------------------------------------------
 
 
-def test_env_subcommand_format_flag_rejected(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``ocx env --format plain`` → exit 64 (flag no longer exists on subcommand).
-
-    The subcommand ``--format`` flag was deleted from ``ToolchainEnv``.  Format
-    is now a ROOT flag concern (``ocx --format plain env``).  Passing
-    ``--format`` after the subcommand is a clap unrecognised-argument error →
-    exit 64 (OCX maps all clap usage errors to EX_USAGE 64).
-    """
-    project, _ = _make_project(ocx, tmp_path, "no_sub_format")
-    result = run_in(ocx, project, "env", "--format", "plain")
-    assert result.returncode == EXIT_USAGE, (
-        f"ocx env --format plain must exit {EXIT_USAGE} (subcommand --format deleted); "
-        f"got {result.returncode}\nstderr:\n{result.stderr}"
-    )
-    assert "unexpected argument" in result.stderr.lower() or "format" in result.stderr.lower(), (
-        f"expected clap unrecognised-argument message in stderr; got:\n{result.stderr}"
-    )
+def test_env_subcommand_format_flag_is_the_global_flag(ocx: OcxRunner, tmp_path: Path) -> None:
+    """``ocx env --format json`` equals ``ocx --format json env``: ``--format`` is a global flag."""
+    project, _ = _make_project(ocx, tmp_path, "global_format")
+    after = run_in(ocx, project, "env", "--format", "json")
+    before = run_in(ocx, project, "--format", "json", "env")
+    assert after.returncode == before.returncode == EXIT_SUCCESS, (after.stderr, before.stderr)
+    assert json.loads(after.stdout) == json.loads(before.stdout)
 
 
 def test_env_root_format_json_emits_json(ocx: OcxRunner, tmp_path: Path) -> None:
@@ -1269,7 +1259,7 @@ def test_env_json_integrations_ordered_across_roots(
     assert result.returncode == EXIT_SUCCESS, result.stderr
     data = json.loads(result.stdout)
 
-    namespaces_in_order = [row["namespace"] for row in data["integrations"]]
+    namespaces_in_order = [row["integration_key"] for row in data["integrations"]]
     assert namespaces_in_order == ["com.example.zz-a-tool", "com.example.aa-c-tool"], (
         f"integrations must appear in binding-name order (a_tool before "
         f"c_tool), NOT namespace-sort order (which would put aa-c-tool "
@@ -1295,7 +1285,7 @@ def test_env_shell_and_ci_exclude_integrations(ocx: OcxRunner, tmp_path: Path) -
     # nothing at all.
     json_result = run_in(ocx, project, "--format", "json", "env")
     assert json_result.returncode == EXIT_SUCCESS, json_result.stderr
-    json_namespaces = [row["namespace"] for row in json.loads(json_result.stdout)["integrations"]]
+    json_namespaces = [row["integration_key"] for row in json.loads(json_result.stdout)["integrations"]]
     assert "com.example.te-probe" in json_namespaces, (
         f"sanity: the fixture must actually declare the namespace; got {json_namespaces}"
     )
@@ -1349,7 +1339,7 @@ def test_integrations_tier_parity_between_env_and_package_env(
         return [
             row["payload"]
             for row in json.loads(result.stdout)["integrations"]
-            if row["namespace"] == "com.microsoft.vscode"
+            if row["integration_key"] == "com.microsoft.vscode"
         ]
 
     project_filtered = _filtered(["env"], project)
@@ -2497,3 +2487,23 @@ def test_default_project_constant_beats_package_default_and_later_package_defaul
     values = {key: [e["value"] for e in rows if e["key"] == key] for key in (pinned, shared)}
     assert values[pinned] == ["project"], rows
     assert values[shared] == ["second"], rows
+
+
+def test_package_exec_refuses_a_command_without_the_terminator(ocx: OcxRunner, tmp_path: Path) -> None:
+    """Without `--` the command word reads as another package and no command is left: exit 64."""
+    repo = f"t_{uuid4().hex[:8]}_noterm"
+    make_package(ocx, repo, "1.0.0", tmp_path, cascade=False, bins=["hello"])
+    result = run_in(ocx, tmp_path, "package", "exec", f"{ocx.registry}/{repo}:1.0.0", "sh")
+    assert result.returncode == 64, result.stderr
+    assert "required" in result.stderr, result.stderr
+
+
+def test_package_exec_flags_after_the_terminator_reach_the_child(ocx: OcxRunner, tmp_path: Path) -> None:
+    """`-q` after `--` is the child's argument, not the global `--quiet`."""
+    repo = f"t_{uuid4().hex[:8]}_childflag"
+    make_package(ocx, repo, "1.0.0", tmp_path, cascade=False, bins=["hello"])
+    result = run_in(
+        ocx, tmp_path, "package", "exec", f"{ocx.registry}/{repo}:1.0.0", "--", "sh", "-c", "echo $1", "_", "-q"
+    )
+    assert result.returncode == EXIT_SUCCESS, result.stderr
+    assert result.stdout.strip() == "-q"

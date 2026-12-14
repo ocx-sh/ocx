@@ -93,8 +93,9 @@ pub struct Exec {
     packages: Vec<options::Identifier>,
 
     /// Command to execute, with arguments. The command will be executed with the environment with the packages.
-    // clap enforces non-emptiness, which the `.expect` in `execute` relies on.
-    #[clap(allow_hyphen_values = true, required = true, num_args = 1..)]
+    // `--` is mandatory and ends ocx's own flags, so the global `-q`, `--json` and `--format` reach the child.
+    // clap enforces non-emptiness, which the `.expect` in `execute` relies on. `last` needs clap 4.5.57 or later.
+    #[clap(allow_hyphen_values = true, last = true, required = true, num_args = 1..)]
     command: Vec<String>,
 }
 
@@ -250,5 +251,31 @@ mod tests {
         assert_eq!(mode(&["--isolate"]).ok(), Some(ExecMode::Isolate));
         assert_eq!(mode(&["--clean"]).ok(), Some(ExecMode::Clean));
         assert!(mode(&["--isolate", "--clean"]).is_err());
+    }
+
+    /// A flag after the `--` that ends the packages belongs to the child, though the root flags are global.
+    #[test]
+    fn child_flags_after_the_terminator_stay_the_childs() {
+        let cli = <crate::app::Cli as clap::Parser>::try_parse_from([
+            "ocx", "package", "exec", "node:20", "--", "sh", "-q", "--json", "--format", "x",
+        ])
+        .expect("parses");
+        assert!(!cli.context.quiet);
+        let Some(crate::command::Command::Package(crate::command::package::Package::Exec(exec))) = cli.command else {
+            panic!("expected package exec");
+        };
+        assert_eq!(exec.command, ["sh", "-q", "--json", "--format", "x"]);
+    }
+
+    /// The usage line shows the command after a mandatory `--`; without `last` it would read as a second positional run.
+    #[test]
+    fn the_command_sits_after_a_mandatory_terminator() {
+        let mut command = <crate::app::Cli as clap::CommandFactory>::command();
+        let exec = command
+            .find_subcommand_mut("package")
+            .and_then(|package| package.find_subcommand_mut("exec"))
+            .expect("package exec");
+        let usage = exec.render_usage().to_string();
+        assert!(usage.contains("-- <COMMAND>"), "{usage}");
     }
 }

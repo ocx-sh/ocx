@@ -50,7 +50,7 @@ crate::env_vars! {
     /// `ocx index update` to refresh the snapshot.
     ///
     /// Digest-addressed reads still consult the local index first. `--remote` takes precedence.
-    pub OCX_REMOTE: Bool, Public, propagation = UserInput;
+    pub OCX_REMOTE: Bool, Public, on_invalid = Error, propagation = UserInput;
     /// Paths to explicit configuration files, separated like `PATH` (`:` on Unix, `;` on Windows).
     /// Mirrors `--config`, which takes one path.
     ///
@@ -70,7 +70,7 @@ crate::env_vars! {
     ///
     /// Env-only: there is no `--no-config` flag. Hermetic pattern:
     /// `OCX_NO_CONFIG=1 ocx --config /ci/ocx.toml ...`.
-    pub OCX_NO_CONFIG: Bool, Public, propagation = UserInput;
+    pub OCX_NO_CONFIG: Bool, Public, on_invalid = Error, propagation = UserInput;
     /// Path to an explicit project `ocx.toml`. Mirrors `--project`.
     ///
     /// A file loads directly and a directory resolves to `<dir>/ocx.toml`. Precedence: `--project`,
@@ -89,7 +89,7 @@ crate::env_vars! {
     ///
     /// Forwarded so children also skip discovery. Hermetic pattern:
     /// `OCX_NO_PROJECT=1 ocx --project /ci/ocx.toml exec -- ...`.
-    pub OCX_NO_PROJECT: Bool, Public, propagation = UserInput;
+    pub OCX_NO_PROJECT: Bool, Public, on_invalid = Error, propagation = UserInput;
     /// Path at which the CWD walk for a project `ocx.toml` stops; relative values join onto the
     /// working directory. An explicit `--project` or `OCX_PROJECT` is not bounded by it.
     ///
@@ -159,7 +159,7 @@ crate::env_vars! {
     /// online and against a local copy with no network. `ocx index update` does not bypass it. A
     /// digest-pinned reference never needs it, and a project resolved from `ocx.lock` is
     /// unaffected by a yank.
-    pub OCX_ALLOW_YANKED: Bool, Public, propagation = UserInput;
+    pub OCX_ALLOW_YANKED: Bool, Public, on_invalid = Error, propagation = UserInput;
 
     // ── Resolution and launch state ──
 
@@ -195,7 +195,7 @@ crate::env_vars! {
     ///
     /// The opt-out persists as `modify_path = false`; there is no positive flag. Only truthy values
     /// enable it.
-    pub OCX_NO_MODIFY_PATH: Bool, Public, propagation = UserInput;
+    pub OCX_NO_MODIFY_PATH: Bool, Public, on_invalid = Error, propagation = UserInput;
     /// OCI reference overriding `[managed].source` for this invocation only; empty is unset,
     /// `OCX_NO_CONFIG` suppresses it. Forwarded to child OCX.
     ///
@@ -215,7 +215,7 @@ crate::env_vars! {
     ///
     /// The tick is also off when `CI` is truthy, `OCX_OFFLINE` is set or stderr is not a terminal.
     /// Distinct from `OCX_NO_UPDATE_CHECK`, which covers the OCX self-update notice.
-    pub OCX_NO_CONFIG_REFRESH: Bool, Public, propagation = UserInput;
+    pub OCX_NO_CONFIG_REFRESH: Bool, Public, on_invalid = Error, propagation = UserInput;
     /// Directory execution records are written to; absent or empty turns recording off.
     /// Forwarded so every frame of a launch chain records into the outermost sink.
     ///
@@ -247,10 +247,10 @@ crate::env_vars! {
     /// line on stderr and sends nothing: no connection opens and no installation id is written.
     /// Every opt-out, `--offline` and a locked `enabled = false` turns a `log` run off too.
     ///
-    /// Any other value, a non-UTF-8 one included, is an explicit off. It adds one warning per run
-    /// that names this variable and never the value. A typo never arms export and never defers to a
-    /// file that could. Forwarded to child OCX, so a nested run agrees with its parent.
-    pub OCX_TELEMETRY: Choice["1", "y", "yes", "on", "true", "0", "n", "no", "off", "false", "log"], Public, propagation = UserInput;
+    /// Any other value, a non-UTF-8 one included, exits 78 naming this variable and never the value,
+    /// before any command runs. A typo never arms export and never defers to a file that could.
+    /// Forwarded to child OCX, so a nested run agrees with its parent.
+    pub OCX_TELEMETRY: Choice["1", "y", "yes", "on", "true", "0", "n", "no", "off", "false", "log"], Public, on_invalid = Error, propagation = UserInput;
 
     // ── Toolchain ──
 
@@ -261,9 +261,9 @@ crate::env_vars! {
     /// `never` (default) composes eagerly, `always` composes a shim that defers the download to
     /// first invocation. Case-insensitive, unlike the `--lazy-mode` flag and the `ocx.toml` key.
     ///
-    /// An unrecognized value is ignored with a warning. Overridden by the `--lazy-mode` flag,
+    /// An unrecognized value exits 78 naming this variable. Overridden by the `--lazy-mode` flag,
     /// `[package."<id>"]`, `[group.<name>]` and the top-level `lazy-mode` key.
-    pub OCX_LAZY_MODE: Choice["never", "always"], Public, propagation = UserInput;
+    pub OCX_LAZY_MODE: Choice["never", "always"], Public, on_invalid = Error, propagation = UserInput;
     /// Lazy materialization report (`silent` / `progress`); not forwarded, like `OCX_LAZY_MODE`.
     ///
     /// `silent` (default) or `progress`, case-insensitive. `progress` opens a channel on the
@@ -272,16 +272,16 @@ crate::env_vars! {
     ///
     /// Read inside `ocx launcher shim`, never by the composing command. Overridden by
     /// `--lazy-report`, `[package."<id>"]` and the top-level key; there is no group tier.
-    pub OCX_LAZY_REPORT: Choice["silent", "progress"], Public, propagation = UserInput;
+    pub OCX_LAZY_REPORT: Choice["silent", "progress"], Public, on_invalid = Error, propagation = UserInput;
     /// Toolchain activation mode (`env` / `bin` / `none`), the weakest tier of the `activate`
     /// ladder. Not forwarded, like `OCX_LAZY_MODE`.
     ///
     /// `env` composes the toolchain environment every prompt (default), `bin` puts the home's
     /// `active/bin` on `PATH` only, `none` withdraws what OCX owns. Case-insensitive, not trimmed.
     ///
-    /// An unrecognized value warns and falls through to the next tier; the `ocx.toml` key is a
+    /// An unrecognized value exits 78 naming this variable; the `ocx.toml` key is a
     /// parse error (exit 78). Sits below the `ocx.toml` `activate` key.
-    pub OCX_TOOLCHAIN_ACTIVATE: Choice["env", "bin", "none"], Public, propagation = UserInput;
+    pub OCX_TOOLCHAIN_ACTIVATE: Choice["env", "bin", "none"], Public, on_invalid = Error, propagation = UserInput;
     /// Boolean — composed paths pin to digest roots; the weakest tier of the `pinned` ladder.
     ///
     /// Unset and an explicit `false` are different answers. Below `--pinned` / `--no-pinned` and
@@ -291,8 +291,8 @@ crate::env_vars! {
     /// environment; false follows the rendered `links/<group>/<entry>` links, the default.
     ///
     /// A root entry whose link is absent or stale composes on its digest path; dependency paths
-    /// always do. An unparseable value warns and falls through.
-    pub OCX_TOOLCHAIN_PINNED: TriBool, Public, propagation = UserInput;
+    /// always do. An unparseable value exits 78 naming this variable.
+    pub OCX_TOOLCHAIN_PINNED: TriBool, Public, on_invalid = Error, propagation = UserInput;
     /// Root under which project toolchain homes render — the env tier of `toolchain_dir`.
     ///
     /// Weakest tier: `config.toml` wins. A refused root exits 78.
@@ -334,7 +334,7 @@ crate::env_vars! {
     ///
     /// `ocx shell completion` without `--if-enabled` generates the script regardless; with it, this
     /// variable is the first rung of the policy that decides whether anything prints.
-    pub OCX_NO_COMPLETION: Bool, Public, propagation = UserInput;
+    pub OCX_NO_COMPLETION: Bool, Public, on_invalid = Error, propagation = UserInput;
     /// Boolean — disables the per-prompt shell hook; `ocx self activate` still runs at shell start.
     ///
     /// `ocx self activate` still prepends `PATH`, loads completions and evals the global env, but
@@ -344,7 +344,7 @@ crate::env_vars! {
     /// The only variable that makes a shell wholly inert: `OCX_NO_CONFIG` leaves explicit
     /// `--config` files and the consent grants active. Boolean, not tri-state; `--hook` is the
     /// positive channel.
-    pub OCX_NO_HOOK: Bool, Public, propagation = UserInput;
+    pub OCX_NO_HOOK: Bool, Public, on_invalid = Error, propagation = UserInput;
 
     // ── Output, logging and runtime ──
 
@@ -353,16 +353,16 @@ crate::env_vars! {
     /// Log level for console messages only; outranks `OCX_LOG_LEVEL` there.
     pub OCX_LOG_CONSOLE: String, Public, propagation = UserInput;
     /// Boolean — suppresses the stdout report and the transfer progress bars.
-    pub OCX_QUIET: Bool, Public, propagation = UserInput;
+    pub OCX_QUIET: Bool, Public, on_invalid = Error, propagation = UserInput;
     /// Maximum number of root packages pulled in parallel.
     ///
     /// Applies to every command that fans out through the package manager (`install`, `pull`,
     /// `package pull`, `exec`, `env`). `0` uses all logical cores, unlike Cargo's `--jobs 0` which
     /// errors.
     ///
-    /// Negative or non-numeric values are ignored with a warning; unset is unbounded. `--jobs`
+    /// Negative or non-numeric values exit 78 naming this variable; unset is unbounded. `--jobs`
     /// takes precedence.
-    pub OCX_JOBS: Integer, Public, propagation = UserInput;
+    pub OCX_JOBS: Integer, Public, on_invalid = Error, propagation = UserInput;
     /// Boolean — kill switch for the background self-update and toolchain drift checks; forwarded to child OCX.
     ///
     /// The checks are also off when `CI` is truthy, `OCX_OFFLINE` is set, stderr is not a terminal,
@@ -371,40 +371,40 @@ crate::env_vars! {
     /// throttle state write.
     ///
     /// Distinct from `OCX_NO_CONFIG_REFRESH`, which silences only the managed-config tick.
-    pub OCX_NO_UPDATE_CHECK: Bool, Public, propagation = UserInput;
+    pub OCX_NO_UPDATE_CHECK: Bool, Public, on_invalid = Error, propagation = UserInput;
     /// Throttle interval of the background update checks, `\d+[smhd]?` (bare digits = seconds).
     ///
     /// Beats `[update] interval`. Not forwarded: a personal preference, like `OCX_LAZY_MODE`.
     ///
     /// Unset means `1d`; `0` checks on every eligible invocation; units are `s`, `m`, `h`, `d`.
-    /// Surrounding whitespace is trimmed. An invalid value is logged at debug level and falls through to `[update] interval`.
+    /// Surrounding whitespace is trimmed. An invalid value exits 78.
     ///
     /// The check waits for a registry round trip and never fails the command. It is also suppressed
     /// when stderr is not a terminal or `CI` is set, whatever the interval; `ocx self update`
     /// always bypasses it.
-    pub OCX_UPDATE_CHECK_INTERVAL: String, Public, propagation = UserInput;
+    pub OCX_UPDATE_CHECK_INTERVAL: String, Public, on_invalid = Error, propagation = UserInput;
     /// `RefreshPolicy` wire value for OCX's own update check; beats `[update] self`. Not forwarded.
     ///
     /// `notify` (default) prints a notice naming `ocx self update`, `apply` installs the newer OCX
     /// after the command finishes without changing its exit code, `manual` never checks. Lowercase
-    /// only; an unrecognized value is ignored at debug level and falls through.
+    /// only; an unrecognized value exits 78 naming this variable.
     ///
     /// Beats the config file. `apply` needs a terminal on stderr, `CI` unset, online, and
     /// `OCX_NO_UPDATE_CHECK` unset, and does nothing for an OCX that `ocx self setup` did not
     /// install.
-    pub OCX_SELF_UPDATE: Choice["apply", "notify", "manual"], Public, propagation = UserInput;
+    pub OCX_SELF_UPDATE: Choice["apply", "notify", "manual"], Public, on_invalid = Error, propagation = UserInput;
     /// `RefreshPolicy` wire value for the toolchain drift check; beats `[update] toolchain`. Not forwarded.
     ///
     /// `notify` (default) prints one stderr line per toolchain file with drift, naming
     /// `ocx update`; `apply` is read as `notify`, since only `ocx update` moves a pin; `manual` never
-    /// checks. Lowercase only; other values are ignored at debug level.
+    /// checks. Lowercase only; other values exit 78 naming this variable.
     ///
     /// The check compares the lock's platform digests with the registry without writing the local
     /// index. It probes a project only when it is consented. It stays silent on a missing or
     /// stale lock, a registry error or a 5-second timeout.
-    pub OCX_TOOLCHAIN_UPDATE: Choice["apply", "notify", "manual"], Public, propagation = UserInput;
+    pub OCX_TOOLCHAIN_UPDATE: Choice["apply", "notify", "manual"], Public, on_invalid = Error, propagation = UserInput;
     /// Boolean — skip ad-hoc code signing of macOS binaries after installation.
-    pub OCX_NO_CODESIGN: Bool, Public, propagation = UserInput;
+    pub OCX_NO_CODESIGN: Bool, Public, on_invalid = Error, propagation = UserInput;
 
     // ── Credentials and certificates ──
 

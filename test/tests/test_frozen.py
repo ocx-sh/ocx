@@ -132,6 +132,27 @@ def test_frozen_with_remote_flag_exits_64(ocx: OcxRunner) -> None:
     )
 
 
+def test_frozen_with_remote_has_one_refusal_text_on_every_path(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """The typed cross-level pair and the env pair refuse in the same words."""
+    typed = _run(ocx, "--frozen", "version", "--remote")
+    env = _run(
+        ocx,
+        "package",
+        "install",
+        "whatever:1",
+        extra_env={"OCX_FROZEN": "1", "OCX_REMOTE": "1"},
+    )
+    assert typed.returncode == USAGE_ERROR and env.returncode == USAGE_ERROR, (
+        typed.stderr,
+        env.stderr,
+    )
+    text = "--frozen cannot be combined with --remote (OCX_FROZEN and OCX_REMOTE)"
+    assert text in typed.stderr, typed.stderr
+    assert text in env.stderr, env.stderr
+
+
 def test_frozen_bare_repo_exits_81(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:

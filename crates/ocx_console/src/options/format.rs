@@ -4,22 +4,32 @@
 use clap::ValueEnum;
 
 // `overrides_with`, never `conflicts_with`: a conflict makes plain unreachable when `--json` comes from an alias.
-/// How stdout reports are rendered.
+/// How stdout reports are rendered. Both flags are global: they parse before or after the subcommand.
 #[derive(clap::Args, Clone, Debug, Default)]
 pub struct Format {
     /// Output format for stdout reports: `plain` (default) or `json`.
     ///
-    /// Applies to every command; there is no per-command `--format`. The
+    /// Applies to every command, before or after the subcommand. The
     /// `--shell[=NAME]` output of `env` / `package env` is unaffected. Each report's fields are
     /// in the reports schema, <https://ocx.sh/schemas/reports/v1.json>.
-    #[clap(long, value_enum, value_name = "FORMAT", overrides_with = "json")]
+    #[clap(long, global = true, value_enum, value_name = "FORMAT", overrides_with = "json")]
     format: Option<FormatMode>,
 
     /// Shorthand for `--format json`.
     ///
     /// Last one wins if combined with `--format`.
-    #[clap(long, overrides_with = "format")]
+    #[clap(long, global = true, overrides_with = "format")]
     json: bool,
+
+    /// Which spelling came last on the command line, when the caller knows; see [`Self::note_json_last`].
+    #[clap(skip)]
+    last: Option<LastFlag>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LastFlag {
+    Format,
+    Json,
 }
 
 /// Resolved output format for stdout reports.
@@ -39,7 +49,23 @@ impl Format {
     /// The format the command line asked for, or `None` without a flag, for a binary whose commands keep a
     /// default of their own that an explicit `--format plain` must override.
     pub fn requested(&self) -> Option<FormatMode> {
+        // Both set only across command levels (clap's `overrides_with` is per level): the caller's word decides.
+        if self.last == Some(LastFlag::Json) && self.json {
+            return Some(FormatMode::Json);
+        }
         self.format.or(self.json.then_some(FormatMode::Json))
+    }
+
+    /// Records that `--json` came last on the command line. clap reconciles `--format` and `--json`
+    /// within one command level only, so a global flag typed on both sides of the subcommand leaves
+    /// both set and only the caller can tell the order.
+    pub fn note_json_last(&mut self) {
+        self.last = Some(LastFlag::Json);
+    }
+
+    /// Records that `--format` came last on the command line; see [`Self::note_json_last`].
+    pub fn note_format_last(&mut self) {
+        self.last = Some(LastFlag::Format);
     }
 }
 
@@ -113,6 +139,20 @@ mod tests {
         );
         assert_eq!(mode(&["--json", "--format", "json"]), FormatMode::Json);
         assert_eq!(mode(&["--format", "json", "--json"]), FormatMode::Json);
+    }
+
+    /// With both set across command levels, the spelling the caller names as last wins.
+    #[test]
+    fn note_last_decides_when_both_are_set() {
+        let mut both = Harness::try_parse_from(["harness", "--format", "plain"])
+            .expect("parse")
+            .format;
+        both.json = true;
+        assert_eq!(both.requested(), Some(FormatMode::Plain));
+        both.note_json_last();
+        assert_eq!(both.requested(), Some(FormatMode::Json));
+        both.note_format_last();
+        assert_eq!(both.requested(), Some(FormatMode::Plain));
     }
 
     /// `mode`'s doc claims clap drops the losing occurrence, so at most one

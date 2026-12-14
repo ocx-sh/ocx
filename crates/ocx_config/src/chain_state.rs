@@ -13,11 +13,13 @@ use crate::Config;
 use crate::document::GateRefusal;
 
 /// The pointer file: the one file that says which chain is live.
-// Host state is derived, not kept backward compatible: an unknown `format` reads as "no chain".
+// Host state is derived, not kept backward compatible: an unknown `schema_version` reads as "no chain".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ChainState {
+    #[serde(rename = "schema_version")]
     pub format: u32,
     /// OCX version that wrote it (diagnostics only).
+    #[serde(rename = "ocx_version")]
     pub written_by: String,
     pub resolved_at: String,
     /// The effective seed this chain is bound to.
@@ -54,8 +56,8 @@ pub struct ChainLayerState {
     /// The manifest version annotation, absent when the manifest has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
-    /// Signer identities that satisfied the covering policies; absent for an unverified layer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Signer identities (`signer_identities`) that satisfied the covering policies; absent for an unverified layer.
+    #[serde(rename = "signer_identities", default, skip_serializing_if = "Option::is_none")]
     pub verified_by: Option<Vec<String>>,
     pub first_path: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,7 +71,7 @@ pub struct ChainLayerState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replaced_in: Option<String>,
     /// Every non-first path that reached this layer (deduplicated diamond arms).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "other_paths", default, skip_serializing_if = "Vec::is_empty")]
     pub also_via: Vec<Vec<String>>,
 }
 
@@ -123,8 +125,6 @@ pub enum ChainUnusable {
     /// A prefix, empty or non-UTF-8 pointer: what a crash or a bad copy leaves behind.
     #[error("the chain pointer is truncated or malformed")]
     PointerTorn,
-    #[error("the chain pointer has the unknown format {format}")]
-    UnknownFormat { format: u32 },
     /// A required tier with no stored chain and no matching legacy snapshot: deleted, or of a format this binary
     /// does not read.
     #[error("no stored configuration chain or snapshot applies to this required tier")]
@@ -135,7 +135,7 @@ pub enum ChainUnusable {
     DocumentUnreadable { config_digest: Digest },
     #[error("`{reference}` is not applicable: {refusal}")]
     RequiresUnmet { reference: String, refusal: GateRefusal },
-    /// A layer without `verified_by` where signatures are `required` (ADR § 7.11.5).
+    /// A layer without `signer_identities` where signatures are `required` (ADR § 7.11.5).
     #[error("`{reference}` is not verified and signatures are required")]
     SignatureRequired { reference: String },
     /// A layer's `[mirrors]` entry would fail the host's transport checks, so loading the chain would brick the
@@ -177,7 +177,7 @@ fn io_error(path: PathBuf) -> impl FnOnce(std::io::Error) -> ChainStateError {
     move |source| ChainStateError::Io { path, source }
 }
 
-/// Lock-free read with the one retry of ADR § 7.9. `Ok(None)` when no pointer exists or its `format` is
+/// Lock-free read with the one retry of ADR § 7.9. `Ok(None)` when no pointer exists or its `schema_version` is
 /// unknown (a newer file never applies).
 ///
 /// # Errors
@@ -273,9 +273,9 @@ fn read_documents(paths: &ChainPaths, state: ChainState) -> Result<Option<Stored
 fn parse_pointer(bytes: &[u8]) -> Result<Option<ChainState>, ChainUnusable> {
     let torn = || ChainUnusable::PointerTorn;
     let text = std::str::from_utf8(bytes).map_err(|_| torn())?;
-    // `format` first: a newer pointer need not fit this struct, nor end the way this binary's pointers do.
+    // `schema_version` first: a newer pointer need not fit this struct, nor end the way this binary's pointers do.
     let header: toml::Table = toml::from_str(text).map_err(|_| torn())?;
-    match header.get("format").and_then(toml::Value::as_integer) {
+    match header.get("schema_version").and_then(toml::Value::as_integer) {
         Some(format) if format != i64::from(ChainState::FORMAT) => return Ok(None),
         _ => {}
     }
@@ -379,8 +379,8 @@ mod tests {
 
     // ADR § 7.12.2 verbatim, the `sha256:…` placeholders replaced by well-formed digests.
     const EXAMPLE: &str = r#"
-format = 1
-written_by = "0.7.0"
+schema_version = 1
+ocx_version = "0.7.0"
 resolved_at = "2026-12-04T10:00:00Z"
 seed = "registry.corp/ocx/config:1"                  # effective seed this chain is bound to
 seed_digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
@@ -394,7 +394,7 @@ reference = "registry.corp/ocx/config-v2/org:1"
 manifest_digest = "sha256:3333333333333333333333333333333333333333333333333333333333333333"
 config_digest = "sha256:4444444444444444444444444444444444444444444444444444444444444444"
 version = "1.4.0"                                    # manifest version annotation, omitted when absent
-verified_by = ["org-ci@corp.example"]                # omitted when the layer was accepted unverified (§ 7.11.3)
+signer_identities = ["org-ci@corp.example"]                # omitted when the layer was accepted unverified (§ 7.11.3)
 first_path = ["registry.corp/ocx/config-v2/leaf-ber:2", "registry.corp/ocx/config-v2/org:1"]
 pinned_by = "registry.corp/ocx/config-v2/leaf-ber:2" # omitted unless an override acted
 "#;
@@ -422,8 +422,8 @@ pinned_by = "registry.corp/ocx/config-v2/leaf-ber:2" # omitted unless an overrid
     #[test]
     fn optional_keys_are_omitted_when_absent() {
         let minimal = r#"
-format = 1
-written_by = "0.7.0"
+schema_version = 1
+ocx_version = "0.7.0"
 resolved_at = "2026-12-04T10:00:00Z"
 seed = "registry.corp/ocx/config:1"
 root = "registry.corp/ocx/config:1"
@@ -553,25 +553,25 @@ moved = false
     }
 
     #[test]
-    fn read_chain_unknown_format_is_no_chain() {
+    fn read_chain_unknown_schema_version_is_no_chain() {
         let home = tempfile::tempdir().unwrap();
         let paths = paths_in(&home);
         std::fs::create_dir_all(paths.root()).unwrap();
-        // A future format may not even fit today's struct: only `format` is looked at first.
+        // A future format may not even fit today's struct: only `schema_version` is looked at first.
         std::fs::write(
             paths.pointer(),
-            "format = 99\nsomething_new = [1, 2]\n# ocx-chain-end\n",
+            "schema_version = 99\nsomething_new = [1, 2]\n# ocx-chain-end\n",
         )
         .unwrap();
         assert!(read_chain(&paths).unwrap().is_none());
     }
 
     #[test]
-    fn read_chain_unknown_format_without_end_marker_is_no_chain() {
+    fn read_chain_unknown_schema_version_without_end_marker_is_no_chain() {
         let home = tempfile::tempdir().unwrap();
         let paths = paths_in(&home);
         std::fs::create_dir_all(paths.root()).unwrap();
-        std::fs::write(paths.pointer(), "format = 99\nsomething_new = [1, 2]\n").unwrap();
+        std::fs::write(paths.pointer(), "schema_version = 99\nsomething_new = [1, 2]\n").unwrap();
         assert!(
             read_chain(&paths).unwrap().is_none(),
             "a newer ocx's pointer is not a torn one"

@@ -159,19 +159,28 @@ def test_config_interval_sets_the_self_check_window(ocx: OcxRunner, unique_repo:
     [
         pytest.param("1d", 23 * _HOUR, 25 * _HOUR, id="suffix-day"),
         pytest.param("3600", 50 * 60, 70 * 60, id="bare-seconds"),
-        pytest.param("bogus", 23 * _HOUR, 25 * _HOUR, id="invalid-falls-back-to-1d"),
     ],
 )
 def test_env_interval_sets_the_self_check_window(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path, value: str, inside: int, beyond: int
 ) -> None:
-    """`OCX_UPDATE_CHECK_INTERVAL` sets the window; an invalid value is ignored and
-    the 1 d default applies. The command exits 0 in every case."""
+    """`OCX_UPDATE_CHECK_INTERVAL` sets the window. The command exits 0 in every case."""
     env = {**_self_env(ocx, unique_repo), "OCX_UPDATE_CHECK_INTERVAL": value}
     state = _seed(ocx, tmp_path, env)
 
     assert not _fires_after(ocx, tmp_path, env, state, inside), f"{value!r}: inside the window, throttled"
     assert _fires_after(ocx, tmp_path, env, state, beyond), f"{value!r}: past the window, probes"
+
+
+@pytest.mark.requires_testing_build
+def test_invalid_env_interval_is_refused(ocx: OcxRunner, unique_repo: str) -> None:
+    """an invalid `OCX_UPDATE_CHECK_INTERVAL` exits 78, names the variable and never echoes the value."""
+    env = {**_self_env(ocx, unique_repo), "OCX_UPDATE_CHECK_INTERVAL": "bogus"}
+    result = ocx.run("version", check=False, env_overrides=env)
+
+    assert result.returncode == 78, result.stderr
+    assert "OCX_UPDATE_CHECK_INTERVAL" in result.stderr
+    assert "bogus" not in result.stdout + result.stderr
 
 
 @pytest.mark.requires_testing_build

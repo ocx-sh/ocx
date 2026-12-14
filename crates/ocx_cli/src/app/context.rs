@@ -1605,23 +1605,15 @@ pub fn is_published_namespace(
     true
 }
 
-/// Resolves `--jobs` ▸ `OCX_JOBS` ▸ unbounded; `0` means the logical-core count, and an
-/// invalid env value is warned about and ignored.
+/// Resolves `--jobs` ▸ `OCX_JOBS` ▸ unbounded; `0` means the logical-core count; an
+/// invalid env value is refused at startup (exit 78).
 fn resolve_concurrency(jobs: Option<usize>) -> ocx_package_manager::Concurrency {
     use std::num::NonZeroUsize;
 
     let raw = match jobs {
         Some(n) => Some(n),
-        None => ocx_env::OCX_JOBS
-            .get_raw()
-            .and_then(|v| v.into_string().ok())
-            .and_then(|v| match v.parse::<usize>() {
-                Ok(n) => Some(n),
-                Err(e) => {
-                    ocx_util::diagnostic_warn!("ignoring invalid OCX_JOBS value {v:?}: {e}");
-                    None
-                }
-            }),
+        // `apply_env` already refused any set value that is not a non-negative integer.
+        None => ocx_env::OCX_JOBS.get().and_then(|v| v.parse::<usize>().ok()),
     };
 
     match raw {
@@ -1662,7 +1654,7 @@ fn check_global_project_exclusivity(global: bool, project_flag: bool) -> Result<
 fn check_frozen_remote_exclusivity(frozen: bool, remote: bool) -> Result<(), crate::error::UsageError> {
     if frozen && remote {
         return Err(crate::error::UsageError::new(
-            "--frozen cannot be combined with --remote (OCX_FROZEN and OCX_REMOTE)",
+            super::context_options::FROZEN_REMOTE_REFUSAL,
         ));
     }
     Ok(())
@@ -2447,7 +2439,7 @@ mod tests {
         ocx_package_manager::AutoVerifyInput,
     ) {
         let expires = (chrono::Utc::now() + chrono::Duration::days(30)).format("%Y-%m-%dT%H:%M:%SZ");
-        let catalog = format!(r#"{{"format_version":1,"packages":{{}},"expires":"{expires}"}}"#).into_bytes();
+        let catalog = format!(r#"{{"format_version":1,"packages":{{}},"expires_at":"{expires}"}}"#).into_bytes();
         let signature = sign_fixture_catalog(&catalog).await;
         let address = serve_routes(std::collections::HashMap::from([
             ("/config.json", br#"{"format_version":1}"#.to_vec()),
@@ -4140,16 +4132,35 @@ mod tests {
         assert_eq!(output.matches(notice).count(), 1, "exactly one notice: {output}");
     }
 
-    #[tokio::test]
-    async fn try_init_warns_once_naming_an_invalid_boolean_and_never_its_value() {
-        let home = tempfile::tempdir().unwrap();
+    #[test]
+    fn apply_env_refuses_an_invalid_public_boolean_naming_the_key_and_never_the_value() {
+        use clap::Parser as _;
+
         let env = ocx_env::overrides::lock();
+        env.hermetic(std::env::temp_dir());
         env.set(&ocx_env::OCX_NO_UPDATE_CHECK, "ture-s3cr3t");
 
+        let mut cli = crate::app::Cli::parse_from(["ocx", "index", "catalog"]);
+        let error = cli
+            .context
+            .apply_env()
+            .expect_err("an invalid public boolean is refused");
+        assert_eq!(crate::exit::classify_error(&error), ExitCode::ConfigError);
+        let message = error.to_string();
+        assert!(message.contains("OCX_NO_UPDATE_CHECK"), "names the key: {message}");
+        assert!(!message.contains("ture-s3cr3t"), "never the value: {message}");
+    }
+
+    #[tokio::test]
+    async fn try_init_warns_once_naming_an_invalid_foreign_boolean_and_never_its_value() {
+        let home = tempfile::tempdir().unwrap();
+        let env = ocx_env::overrides::lock();
+        env.set(&ocx_env::CI, "ture-s3cr3t");
+
         let (result, output) = init_capturing_warnings(&env, home.path()).await;
-        result.expect("an invalid non-hardening boolean falls back to its default");
+        result.expect("an invalid foreign boolean falls back to its default");
         assert_eq!(
-            output.matches("OCX_NO_UPDATE_CHECK").count(),
+            output.matches("'CI'").count(),
             1,
             "exactly one warning naming the key: {output}"
         );
@@ -4196,7 +4207,7 @@ mod tests {
     #[test]
     fn an_invalid_hardening_value_exits_78_naming_the_key_and_never_the_value() {
         let hardening: Vec<_> = ocx_env::all()
-            .filter(|var| var.on_invalid == ocx_env::OnInvalid::Error)
+            .filter(|var| var.on_invalid == ocx_env::OnInvalid::Error && matches!(var.value, ocx_env::EnvValue::Bool))
             .collect();
         assert!(
             hardening.len() >= 4,

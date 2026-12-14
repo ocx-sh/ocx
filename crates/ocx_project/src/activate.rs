@@ -52,7 +52,7 @@ impl FromStr for ActivateMode {
 
 impl ActivateMode {
     /// Reads the `OCX_TOOLCHAIN_ACTIVATE` tier: empty is unset, an unrecognised
-    /// value warns and counts as absent, whitespace is not trimmed.
+    /// value is refused at startup (exit 78), whitespace is not trimmed.
     /// Through the `ocx_env` registry, never `std::env::var`, or the unit tests
     /// lose the override seam and race in nextest's shared process.
     pub fn from_env() -> Option<Self> {
@@ -251,8 +251,8 @@ mod tests {
         assert_eq!(ActivateMode::from_env(), Some(ActivateMode::None));
     }
 
-    /// C-006: an unrecognised value warns and falls back — never an error,
-    /// never a short-circuit to the floor.
+    /// C-006: an unrecognised value read directly is absent — never an error,
+    /// never a short-circuit to the floor; the CLI refuses it at startup (exit 78).
     ///
     /// `None` rather than `Some(ACTIVATE_FLOOR)` is the whole assertion. The
     /// two readings are indistinguishable through

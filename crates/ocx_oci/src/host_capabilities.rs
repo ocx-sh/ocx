@@ -590,7 +590,7 @@ struct LoaderRecord {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HostCapabilityRecord {
-    version: RecordVersion,
+    schema_version: RecordVersion,
     /// The record's only claim; families derive from it, so one no loader produced is unrepresentable.
     loaders: Vec<LoaderRecord>,
     detected_at: std::time::SystemTime,
@@ -622,7 +622,7 @@ impl HostCapabilityRecord {
             });
         }
         Some(Self {
-            version: RecordVersion::V2,
+            schema_version: RecordVersion::V2,
             loaders,
             detected_at: std::time::SystemTime::now(),
             ttl_seconds: TTL_SECS,
@@ -1539,7 +1539,7 @@ mod tests {
         // evidence list parses, and asserts nothing.
         let evidence_free = format!(
             concat!(
-                r#"{{"version":2,"loaders":[],"#,
+                r#"{{"schema_version":2,"loaders":[],"#,
                 r#""detected_at":{{"secs_since_epoch":{now},"nanos_since_epoch":0}},"#,
                 r#""ttl_seconds":3600}}"#
             ),
@@ -1559,8 +1559,8 @@ mod tests {
 
     /// Each guard on "this writer could have produced this file" is proven to
     /// red on its own, so neither is silently doing the other's work: a stale
-    /// `version` is refused with no stray fields present, and a stray field is
-    /// refused with the correct `version` present.
+    /// `schema_version` is refused with no stray fields present, and a stray field is
+    /// refused with the correct `schema_version` present.
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn a_record_this_writer_could_not_have_produced_is_refused() {
@@ -1573,14 +1573,34 @@ mod tests {
         let json = String::from_utf8(bytes).expect("record is UTF-8");
 
         // Control: unmodified, it reads back.
+        assert!(
+            json.contains(r#""schema_version":2"#),
+            "the writer emits schema_version"
+        );
         tokio::fs::write(&path, json.as_bytes()).await.expect("write record");
         assert!(
             read_record(&path).await.is_some(),
-            "the unmodified record must be honoured, or the two mutations below prove nothing"
+            "the unmodified record must be honoured, or the mutations below prove nothing"
+        );
+
+        // Released key: a 0.6.8 file names `version`; it is discarded, never read as an alias.
+        let released = json.replace(r#""schema_version":2"#, r#""version":2"#);
+        assert_ne!(released, json, "the released-key mutation must land");
+        tokio::fs::write(&path, released.as_bytes())
+            .await
+            .expect("write released-key record");
+        assert!(
+            read_record(&path).await.is_none(),
+            "a file with the released `version` key must be a miss and be rebuilt"
+        );
+        write_record(path.clone(), &record).await;
+        assert!(
+            read_record(&path).await.is_some(),
+            "the next write replaces the discarded file with a readable record"
         );
 
         // Version axis alone: same bytes, older format tag.
-        let older = json.replace(r#""version":2"#, r#""version":1"#);
+        let older = json.replace(r#""schema_version":2"#, r#""schema_version":1"#);
         assert_ne!(older, json, "the version mutation must land");
         tokio::fs::write(&path, older.as_bytes())
             .await
@@ -1592,7 +1612,10 @@ mod tests {
 
         // Unknown-field axis alone: correct version, one key this writer never
         // emits — including the `os_features` key the old format carried.
-        let stray = json.replace(r#""version":2"#, r#""version":2,"os_features":["libc.glibc"]"#);
+        let stray = json.replace(
+            r#""schema_version":2"#,
+            r#""schema_version":2,"os_features":["libc.glibc"]"#,
+        );
         assert_ne!(stray, json, "the stray-field mutation must land");
         tokio::fs::write(&path, stray.as_bytes())
             .await

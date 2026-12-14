@@ -40,7 +40,7 @@ pub(crate) async fn read_capped(path: &Path) -> Result<Vec<u8>, Error> {
     Err(Error::from(ProjectError::new(path.to_path_buf(), kind)))
 }
 
-/// Reads the `var` tier as `T`, case-insensitively; empty or unrecognised (warned) is
+/// Reads the `var` tier as `T`, case-insensitively; empty or unrecognised (the CLI refuses the latter at startup) is
 /// absent, so the ladder continues.
 pub(crate) fn enum_from_env<T>(var: &'static ocx_env::EnvVar) -> Option<T>
 where

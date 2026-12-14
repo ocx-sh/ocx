@@ -335,7 +335,7 @@ Applies to every command that fans out through the package manager (`install`, `
 `package pull`, `exec`, `env`). `0` uses all logical cores, unlike Cargo's `--jobs 0` which
 errors.
 
-Negative or non-numeric values are ignored with a warning; unset is unbounded. `--jobs`
+Negative or non-numeric values exit 78 naming this variable; unset is unbounded. `--jobs`
 takes precedence.
 
 - Audience: public
@@ -367,7 +367,7 @@ Not forwarded: it changes when content materializes, never which digest resolves
 `never` (default) composes eagerly, `always` composes a shim that defers the download to
 first invocation. Case-insensitive, unlike the `--lazy-mode` flag and the `ocx.toml` key.
 
-An unrecognized value is ignored with a warning. Overridden by the `--lazy-mode` flag,
+An unrecognized value exits 78 naming this variable. Overridden by the `--lazy-mode` flag,
 `[package."<id>"]`, `[group.<name>]` and the top-level `lazy-mode` key.
 
 - Audience: public
@@ -693,7 +693,7 @@ Digest-addressed reads still consult the local index first. `--remote` takes pre
 
 `notify` (default) prints a notice naming `ocx self update`, `apply` installs the newer OCX
 after the command finishes without changing its exit code, `manual` never checks. Lowercase
-only; an unrecognized value is ignored at debug level and falls through.
+only; an unrecognized value exits 78 naming this variable.
 
 Beats the config file. `apply` needs a terminal on stderr, `CI` unset, online, and
 `OCX_NO_UPDATE_CHECK` unset, and does nothing for an OCX that `ocx self setup` did not
@@ -743,9 +743,9 @@ Switch for exporting usage telemetry; unset or empty defers to `[telemetry]` in 
 
 `log` prints the payload as one JSON line on stderr and sends nothing: no connection opens and no installation id is written. Every opt-out, `--offline` and a locked `enabled = false` turns a `log` run off too.
 
-Any other value, a non-UTF-8 one included, is an explicit off. It adds one warning per run that names this variable and never the value.
+Any other value, a non-UTF-8 one included, exits 78 naming this variable and never the value, before any command runs. A typo never arms export and never defers to a file that could.
 
-A typo never arms export and never defers to a file that could. Forwarded to child OCX, so a nested run agrees with its parent.
+Forwarded to child OCX, so a nested run agrees with its parent.
 
 - Audience: public
 - Value: `choice: 1, y, yes, on, true, 0, n, no, off, false, log`
@@ -771,7 +771,7 @@ Toolchain activation mode (`env` / `bin` / `none`), the weakest tier of the `act
 `env` composes the toolchain environment every prompt (default), `bin` puts the home's
 `active/bin` on `PATH` only, `none` withdraws what OCX owns. Case-insensitive, not trimmed.
 
-An unrecognized value warns and falls through to the next tier; the `ocx.toml` key is a
+An unrecognized value exits 78 naming this variable; the `ocx.toml` key is a
 parse error (exit 78). Sits below the `ocx.toml` `activate` key.
 
 - Audience: public
@@ -799,7 +799,7 @@ True names the digest roots `ocx.lock` pins, so a later `ocx update` does not re
 environment; false follows the rendered `links/<group>/<entry>` links, the default.
 
 A root entry whose link is absent or stale composes on its digest path; dependency paths
-always do. An unparseable value warns and falls through.
+always do. An unparseable value exits 78 naming this variable.
 
 - Audience: public
 - Value: `tri_bool`
@@ -811,7 +811,7 @@ always do. An unparseable value warns and falls through.
 
 `notify` (default) prints one stderr line per toolchain file with drift, naming
 `ocx update`; `apply` is read as `notify`, since only `ocx update` moves a pin; `manual` never
-checks. Lowercase only; other values are ignored at debug level.
+checks. Lowercase only; other values exit 78 naming this variable.
 
 The check compares the lock's platform digests with the registry without writing the local index. It probes a project only when it is consented.
 
@@ -829,7 +829,7 @@ Beats `[update] interval`. Not forwarded: a personal preference, like `OCX_LAZY_
 
 Unset means `1d`; `0` checks on every eligible invocation; units are `s`, `m`, `h`, `d`. Surrounding whitespace is trimmed.
 
-An invalid value is logged at debug level and falls through to `[update] interval`.
+An invalid value exits 78.
 
 The check waits for a registry round trip and never fails the command. It is also suppressed
 when stderr is not a terminal or `CI` is set, whatever the interval; `ocx self update`

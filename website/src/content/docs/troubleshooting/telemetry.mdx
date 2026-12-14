@@ -44,7 +44,7 @@ A command in the [never-send table][telemetry-never-send] prints nothing, with n
 
 The causes, in the order to check them:
 
-- **The switch is spelled wrong.** `OCX_TELEMETRY` accepts the boolean spellings and `log` in any letter case, and it is not trimmed. Any other value turns export off with one warning that names the variable and the accepted values.
+- **The switch is spelled wrong.** `OCX_TELEMETRY` accepts the boolean spellings and `log` in any letter case, and it is not trimmed. Any other value exits 78 with an error that names the variable.
 - **No destination is set.** The switch alone sends nothing. Set `OTEL_EXPORTER_OTLP_ENDPOINT` or `[telemetry].endpoint`, as [Turn it on][telemetry-on] shows.
 - **An opt-out is set in the environment.** `DO_NOT_TRACK`, `OTEL_SDK_DISABLED`, `OTEL_LOGS_EXPORTER=none`, `--offline` and `OCX_OFFLINE` each beat the switch. Run `env` and look for the first three.
 - **A system lock turns it off.** A locked `enabled = false` in the system tier beats `OCX_TELEMETRY`, including `log`.
@@ -61,7 +61,7 @@ This issue occurs when an input is set but unusable. Each warning names a variab
 Fix the input the warning names:
 
 - **A timeout.** A value outside 1 to 10000 milliseconds falls back to 500 ms. Set a whole number in range or unset it.
-- **`OCX_TELEMETRY`.** A value that is not a boolean or `log` turns export off. Set `true`, `false` or `log` with no padding, or unset the variable.
+- **`OCX_TELEMETRY`.** A value that is not a boolean or `log` exits 78. Set `true`, `false` or `log` with no padding, or unset the variable.
 - **`DO_NOT_TRACK`.** A value that is not a boolean is read as an opt-out, and it warns only on a run that asked for export. Set `1` to opt out and `0` to opt in, or unset the variable.
 - **`OTEL_SDK_DISABLED`.** A value that is not a boolean is ignored, with one warning on a run that exports. Set `true` or `false`, or unset it.
 - **`OTEL_EXPORTER_OTLP_PROTOCOL`.** Only `http/protobuf` works, so set it to that or unset it.
