@@ -7,7 +7,7 @@ use std::str::FromStr;
 use clap::Parser;
 use ocx_config::chain_state::ChainState;
 use ocx_package_manager::tasks::config_chain::{
-    DocumentError, LegacyRefresh, RuleSourceSync, RuleSourceSyncReport, blocked_reason,
+    DocumentError, LegacyRefresh, RuleSourceSync, RuleSourceSyncReport, SuccessorOffer, blocked_reason,
 };
 use ocx_package_manager::tasks::config_graph::{document_error, identifier_of};
 use ocx_package_manager::tasks::patch_sync::SyncRequest;
@@ -171,12 +171,15 @@ impl ConfigUpdateArgs {
             }
         };
         // The refresh logs its own warnings (rule sources, lower versions followed); printing them again would double them.
+        // `refresh_chain` has already published the chain when the offer fails here: the layers moved, and the
+        // command still fails by the cause of the first failed successor candidate. A held pause is restored.
         let successor = refreshed.successor.as_ref();
+        let successor_report = plain_successor_report(successor, &managed_paths, held.as_ref()).await?;
         if let Some(notice) = successor.and_then(successor_notice) {
             eprintln!("{notice}");
         }
         let mut chain = ConfigUpdateChain {
-            successor: successor.map(successor_out),
+            successor: successor_report,
             rule_sets: sync.take_rows(),
             ..Default::default()
         };
@@ -304,10 +307,7 @@ async fn execute_check(
     let pause = ocx_config::managed_config::read_pause(&context.file_structure().state.managed_config()).await;
 
     let outcome = context.manager().check_chain().await?;
-    let mut chain = ConfigUpdateChain {
-        successor: outcome.successor.as_ref().map(successor_out),
-        ..Default::default()
-    };
+    let mut chain = ConfigUpdateChain::default();
 
     // A torn chain is not "no chain": the host runs without it, and the plain update repairs it.
     let unusable = match read_stored_chain(context).await {
@@ -363,6 +363,8 @@ async fn execute_check(
             )
         }
     };
+    // Only after the layer checks passed: a layer error is decided before the successor.
+    chain.successor = check_successor(outcome.successor.as_ref())?;
 
     let exit = check_exit(status, chain.blocked);
     context.api().report(&ConfigUpdateData {
@@ -379,6 +381,30 @@ async fn execute_check(
         chain,
     })?;
     Ok(exit)
+}
+
+/// The successor report of `--check`, evaluated after the layer checks so that their error wins. An unreadable
+/// successor fails the check by the code of its cause, as it fails the plain run.
+fn check_successor(successor: Option<&SuccessorOffer>) -> anyhow::Result<Option<SuccessorOut>> {
+    successor.map(successor_out).transpose()
+}
+
+/// The successor report of a plain run. The refresh has already published the chain when an unreadable successor
+/// fails the command here, and a pause that `--resume` cleared is written back.
+async fn plain_successor_report(
+    successor: Option<&SuccessorOffer>,
+    managed_paths: &ocx_config::managed_config::ManagedConfigPaths,
+    held: Option<&ocx_config::managed_config::ManagedConfigPause>,
+) -> anyhow::Result<Option<SuccessorOut>> {
+    match successor.map(successor_out).transpose() {
+        Ok(report) => Ok(report),
+        Err(error) => {
+            if let Some(pause) = held {
+                ocx_config::managed_config::write_pause(managed_paths, pause).await?;
+            }
+            Err(error)
+        }
+    }
 }
 
 /// Exit code of a `--check` that printed its report: 82 when a moved layer needs a newer ocx (the plain update
@@ -438,10 +464,9 @@ fn tag_of(reference: &str) -> Option<String> {
         .map(|(_, tag)| tag.to_owned())
 }
 
-fn successor_out(offer: &ocx_package_manager::tasks::config_chain::SuccessorOffer) -> SuccessorOut {
-    use ocx_package_manager::tasks::config_chain::SuccessorOffer;
-
-    match offer {
+/// The successor object of the report. An unreadable successor is no report: it fails with the code of its cause.
+fn successor_out(offer: &SuccessorOffer) -> anyhow::Result<SuccessorOut> {
+    Ok(match offer {
         SuccessorOffer::Offered { source, reason } => SuccessorOut {
             status: SuccessorStatus::Offered,
             source: Some(source.clone()),
@@ -452,17 +477,13 @@ fn successor_out(offer: &ocx_package_manager::tasks::config_chain::SuccessorOffe
             source: Some(source.clone()),
             reason: Some(blocked_reason(layer, refusal)),
         },
-        SuccessorOffer::Unreadable { reason } => SuccessorOut {
-            status: SuccessorStatus::Unreadable,
-            source: None,
-            reason: Some(reason.clone()),
-        },
+        SuccessorOffer::Unreadable { cause, .. } => return Err(anyhow::Error::new(cause.clone())),
         SuccessorOffer::None => SuccessorOut {
             status: SuccessorStatus::NoSuccessor,
             source: None,
             reason: None,
         },
-    }
+    })
 }
 
 fn legacy_refresh_out(refresh: &LegacyRefresh) -> Option<LegacyRefreshOut> {
@@ -742,11 +763,104 @@ mod tests {
 
     use ocx_config::chain_state::ChainState;
 
+    use ocx_package_manager::tasks::config_chain::{SuccessorCause, SuccessorOffer};
+
     use super::{
-        active_kill_switches, derive_check_status, derive_layers_status, moved_layer_block, parse_pause_duration,
-        update_layers,
+        active_kill_switches, check_successor, derive_check_status, derive_layers_status, moved_layer_block,
+        parse_pause_duration, plain_successor_report, update_layers,
     };
     use crate::api::data::config_update::{ConfigUpdateStatus, LayerDrift, UpdateLayerOut};
+
+    fn unreadable_offer(cause: SuccessorCause) -> SuccessorOffer {
+        SuccessorOffer::Unreadable { cause }
+    }
+
+    fn causes() -> [(SuccessorCause, ocx_exit::ExitCode); 2] {
+        use ocx_package_manager::tasks::config_chain::DocumentError;
+
+        [
+            (
+                SuccessorCause::new(
+                    "x",
+                    ocx_package_manager::Error::Document(DocumentError::NotFound { reference: "x".into() }),
+                ),
+                ocx_exit::ExitCode::NotFound,
+            ),
+            (
+                SuccessorCause::new(
+                    "next",
+                    ocx_package_manager::Error::OciClient(ocx_oci::client::error::ClientError::RegistryTransient(
+                        Box::new(std::io::Error::other("connect timed out")),
+                    )),
+                ),
+                ocx_exit::ExitCode::TempFail,
+            ),
+        ]
+    }
+
+    /// The plain run fails by the code of the successor's cause; the refresh has already published the chain.
+    #[tokio::test]
+    async fn an_unreadable_successor_fails_a_plain_run_by_cause() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ocx_config::managed_config::ManagedConfigPaths::new(dir.path());
+        for (cause, code) in causes() {
+            let error = plain_successor_report(Some(&unreadable_offer(cause)), &paths, None)
+                .await
+                .expect_err("the plain run fails by cause");
+            assert_eq!(crate::exit::classify_error(&*error), code);
+        }
+        assert!(
+            plain_successor_report(Some(&SuccessorOffer::None), &paths, None)
+                .await
+                .is_ok(),
+            "no successor is no failure"
+        );
+    }
+
+    /// `--check` fails the same way, and writes nothing.
+    #[test]
+    fn an_unreadable_successor_fails_a_check_by_cause() {
+        for (cause, code) in causes() {
+            let error = check_successor(Some(&unreadable_offer(cause))).expect_err("--check fails by cause");
+            assert_eq!(crate::exit::classify_error(&*error), code);
+        }
+        assert!(check_successor(Some(&SuccessorOffer::None)).is_ok());
+        assert!(check_successor(None).is_ok());
+    }
+
+    /// `--resume` clears the pause before the refresh: an unreadable successor ends the run, so the pause comes back.
+    #[tokio::test]
+    async fn a_held_pause_is_restored_when_the_successor_ends_a_plain_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ocx_config::managed_config::ManagedConfigPaths::new(dir.path());
+        let pause =
+            ocx_config::managed_config::ManagedConfigPause::for_duration(std::time::Duration::from_secs(3600), None);
+        assert!(
+            ocx_config::managed_config::read_pause(&paths).await.is_none(),
+            "setup: the resume cleared the pause"
+        );
+
+        let (cause, _) = causes().into_iter().next().unwrap();
+        plain_successor_report(Some(&unreadable_offer(cause)), &paths, Some(&pause))
+            .await
+            .expect_err("the unreadable successor fails the run");
+
+        let restored = ocx_config::managed_config::read_pause(&paths)
+            .await
+            .expect("the held pause is written back");
+        assert_eq!(restored.paused_until, pause.paused_until);
+    }
+
+    /// The error names the candidate that failed, not only the cause.
+    #[test]
+    fn the_failure_names_the_candidate() {
+        let (cause, _) = causes().into_iter().nth(1).unwrap();
+        let error = check_successor(Some(&unreadable_offer(cause))).expect_err("--check fails by cause");
+        assert!(
+            format!("{error:#}").contains("the successor 'next' could not be read"),
+            "{error:#}"
+        );
+    }
 
     #[test]
     fn received_kill_switches_are_reported_until_the_variable_says_otherwise() {

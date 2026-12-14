@@ -824,14 +824,18 @@ def test_legacy_payload_policy_refuses_unsigned_successor(
     seed(ocx, kdocs.ref("flat", "1"))
 
     upgrade = ocx.run("config", "upgrade", check=False)
-    # An unverifiable candidate is not offered (7.8.2): `unreadable`, exit 0, naming the missing signature.
-    assert upgrade.returncode == 0, upgrade.stderr
-    report = json.loads(upgrade.stdout)
-    assert report["status"] == "unreadable"
-    assert "needs a signature" in report["message"]
+    # An unverifiable candidate is not offered (7.8.2): the move fails with the signature refusal, exit 81.
+    assert upgrade.returncode == 81, upgrade.stderr
+    error = json.loads(upgrade.stdout)["error"]
+    assert error["detail"] == "document_signature_required"
+    assert kdocs.ref("next") in error["message"], "the refusal names the successor"
     assert not (chain_dir(ocx) / "current.toml").exists(), (
         "a refused move leaves the host unmoved"
     )
+
+    check = ocx.run("config", "upgrade", "--check", check=False)
+    assert check.returncode == 81, check.stderr
+    assert json.loads(check.stdout)["error"]["detail"] == "document_signature_required"
 
 
 def test_moved_root_stays_verified_under_legacy_line_policy(

@@ -22,6 +22,7 @@ pub struct ConfigUpgradeArgs {
     ///
     /// Prints the offer status and who signed the candidate root. Never writes host state. Exits 88 when a
     /// successor is offered (`would_move`), 82 when the only candidate needs a newer ocx (`blocked`), else 0.
+    /// A successor that cannot be read or verified fails with the exit code of its cause.
     #[clap(long = "check", conflicts_with = "revert")]
     check: bool,
 
@@ -47,7 +48,7 @@ impl ConfigUpgradeArgs {
         };
 
         if self.check {
-            let report = check_report(manager.check_chain().await?, from);
+            let report = check_report(manager.check_chain().await?, from)?;
             let exit = check_exit(report.status);
             context.api().report(&report)?;
             return Ok(exit);
@@ -74,7 +75,8 @@ impl ConfigUpgradeArgs {
 }
 
 /// A `--check` exits 88 when the plain upgrade would move and 82 when it would refuse the candidate; every other
-/// status is a state the plain upgrade reports without failing, so it exits 0.
+/// status is a state the plain upgrade reports without failing, so it exits 0. A successor that cannot be read
+/// never reaches here: it is an error.
 fn check_exit(status: ConfigUpgradeStatus) -> ExitCode {
     match status {
         ConfigUpgradeStatus::WouldMove => ocx_exit::ExitCode::PendingWork.into(),
@@ -94,9 +96,9 @@ fn bare(status: ConfigUpgradeStatus) -> ConfigUpgradeReport {
     }
 }
 
-/// `--check`: the offer, never a move.
-fn check_report(outcome: CheckOutcome, from: Option<String>) -> ConfigUpgradeReport {
-    match outcome.successor {
+/// `--check`: the offer, never a move. An unreadable successor fails with the code of its cause.
+fn check_report(outcome: CheckOutcome, from: Option<String>) -> anyhow::Result<ConfigUpgradeReport> {
+    Ok(match outcome.successor {
         Some(SuccessorOffer::Offered { source, .. }) => ConfigUpgradeReport {
             from,
             to: Some(source),
@@ -108,15 +110,12 @@ fn check_report(outcome: CheckOutcome, from: Option<String>) -> ConfigUpgradeRep
             reason: Some(blocked_reason(&layer, &refusal)),
             ..bare(ConfigUpgradeStatus::Blocked)
         },
-        Some(SuccessorOffer::Unreadable { reason }) => ConfigUpgradeReport {
-            reason: Some(reason),
-            ..bare(ConfigUpgradeStatus::Unreadable)
-        },
+        Some(SuccessorOffer::Unreadable { cause, .. }) => return Err(anyhow::Error::new(cause)),
         Some(SuccessorOffer::None) | None => bare(ConfigUpgradeStatus::NoSuccessor),
-    }
+    })
 }
 
-/// A move or `--revert`; only blocked candidates fail, with the error document an old ocx owes (82).
+/// A move or `--revert`; a blocked candidate fails with 82, an unreadable one with the code of its cause.
 fn move_report(
     outcome: UpgradeOutcome,
     from: Option<String>,
@@ -134,10 +133,7 @@ fn move_report(
         UpgradeOutcome::Reverted => bare(ConfigUpgradeStatus::Reverted),
         UpgradeOutcome::NotMoved => bare(ConfigUpgradeStatus::Unchanged),
         UpgradeOutcome::Blocked { layer, refusal, .. } => return Err(blocked_error(layer, refusal)),
-        UpgradeOutcome::None(SuccessorOffer::Unreadable { reason }) => ConfigUpgradeReport {
-            reason: Some(reason),
-            ..bare(ConfigUpgradeStatus::Unreadable)
-        },
+        UpgradeOutcome::None(SuccessorOffer::Unreadable { cause, .. }) => return Err(anyhow::Error::new(cause)),
         UpgradeOutcome::None(_) => bare(ConfigUpgradeStatus::NoSuccessor),
     })
 }
@@ -152,6 +148,13 @@ fn blocked_error(reference: String, refusal: GateRefusal) -> anyhow::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn unreadable_cause() -> ocx_package_manager::tasks::config_chain::SuccessorCause {
+        ocx_package_manager::tasks::config_chain::SuccessorCause::new(
+            "x",
+            ocx_package_manager::Error::Document(DocumentError::NotFound { reference: "x".into() }),
+        )
+    }
 
     fn offer(source: &str) -> SuccessorOffer {
         SuccessorOffer::Offered {
@@ -195,6 +198,7 @@ mod tests {
                 },
                 Some("corp/cfg:1".into()),
             )
+            .unwrap()
         };
         assert_eq!(check(None, &[]).status, S::NoSuccessor, "no managed seed");
         assert_eq!(check(Some(SuccessorOffer::None), &[]).status, S::NoSuccessor);
@@ -208,9 +212,6 @@ mod tests {
         let blocked_check = check(Some(blocked()), &[]);
         assert_eq!(blocked_check.status, S::Blocked);
         assert_eq!(blocked_check.reason.as_deref(), Some("needs ocx >=0.8.0"));
-        let unreadable = check(Some(SuccessorOffer::Unreadable { reason: "gone".into() }), &[]);
-        assert_eq!(unreadable.status, S::Unreadable);
-
         let moved = move_report(
             UpgradeOutcome::Moved {
                 root: "corp/cfg:2".into(),
@@ -254,16 +255,35 @@ mod tests {
                 .status,
             S::NoSuccessor
         );
-        assert_eq!(
-            move_report(
-                UpgradeOutcome::None(SuccessorOffer::Unreadable { reason: "x".into() }),
-                None,
-                Vec::new()
-            )
-            .unwrap()
-            .status,
-            S::Unreadable
+    }
+
+    /// An unreadable successor is an error with the exit code of its cause, in `--check` and in the move alike.
+    #[test]
+    fn an_unreadable_successor_fails_by_cause_in_both_modes() {
+        let transient = ocx_package_manager::tasks::config_chain::SuccessorCause::new(
+            "next",
+            ocx_package_manager::Error::OciClient(ocx_oci::client::error::ClientError::RegistryTransient(Box::new(
+                std::io::Error::other("connect timed out"),
+            ))),
         );
+        for (cause, code) in [
+            (unreadable_cause(), ocx_exit::ExitCode::NotFound),
+            (transient, ocx_exit::ExitCode::TempFail),
+        ] {
+            let offer = || SuccessorOffer::Unreadable { cause: cause.clone() };
+            let check = check_report(
+                CheckOutcome {
+                    successor: Some(offer()),
+                    verified_by: Vec::new(),
+                },
+                None,
+            )
+            .expect_err("--check fails by cause");
+            assert_eq!(crate::exit::classify_error(&*check), code, "--check");
+            let moved =
+                move_report(UpgradeOutcome::None(offer()), None, Vec::new()).expect_err("the move fails by cause");
+            assert_eq!(crate::exit::classify_error(&*moved), code, "move");
+        }
     }
 
     #[test]
@@ -274,7 +294,7 @@ mod tests {
             ExitCode::from(ocx_exit::ExitCode::PendingWork)
         );
         assert_eq!(check_exit(S::Blocked), ExitCode::from(ocx_exit::ExitCode::Unsupported));
-        for status in [S::Moved, S::NoSuccessor, S::Unreadable, S::Reverted, S::Unchanged] {
+        for status in [S::Moved, S::NoSuccessor, S::Reverted, S::Unchanged] {
             assert_eq!(check_exit(status), ExitCode::SUCCESS, "{status}");
         }
     }
