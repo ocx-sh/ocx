@@ -190,13 +190,13 @@ impl RekorClient {
             .url
             .join("api/v1/log/entries")
             .map_err(|e| SignErrorKind::Internal(Box::new(e)))?;
-        let response = ocx_oci::endpoint::sigstore_http_client()
-            .post(endpoint)
-            .header("Content-Type", "application/json")
-            .body(body)
-            .send()
-            .await
-            .map_err(send_failure)?;
+        let response = send(
+            ocx_oci::endpoint::sigstore_http_client()
+                .post(endpoint)
+                .header("Content-Type", "application/json")
+                .body(body),
+        )
+        .await?;
 
         let status = response.status();
         if retried && status == reqwest::StatusCode::CONFLICT {
@@ -222,11 +222,7 @@ impl RekorClient {
             .url
             .join(&format!("api/v1/log/entries/{entry_id}"))
             .map_err(|e| SignErrorKind::Internal(Box::new(e)))?;
-        let response = ocx_oci::endpoint::sigstore_http_client()
-            .get(endpoint)
-            .send()
-            .await
-            .map_err(send_failure)?;
+        let response = send(ocx_oci::endpoint::sigstore_http_client().get(endpoint)).await?;
         if !response.status().is_success() {
             return Err(classify_upload_status(response.status()));
         }
@@ -262,6 +258,11 @@ fn dsse_proposal_body(envelope_json: &str, leaf_pem: &str) -> Result<Vec<u8>, Si
         },
     };
     serde_json::to_vec(&proposal).map_err(|e| SignErrorKind::Internal(Box::new(e)))
+}
+
+/// Send one Rekor request; both the upload and the entry lookup go through here so a failure is classified once.
+async fn send(request: reqwest::RequestBuilder) -> Result<reqwest::Response, SignErrorKind> {
+    request.send().await.map_err(send_failure)
 }
 
 /// The kind a failed Rekor request answers with: a refused tunnel is an authentication failure, a transient fault a
@@ -339,6 +340,41 @@ mod tests {
     async fn a_proxy_407_on_a_rekor_request_is_an_authentication_failure() {
         let error = crate::sign::error::refused_by_a_407_proxy().await;
         assert!(matches!(super::send_failure(error), SignErrorKind::ProxyAuthRefused));
+    }
+
+    /// A client whose proxy answers every tunnel request with a 407.
+    async fn client_behind_a_407_proxy() -> reqwest::Client {
+        let proxy = ocx_test_support::net::serve_canned(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").await;
+        reqwest::Client::builder()
+            .proxy(reqwest::Proxy::all(format!("http://{proxy}")).expect("proxy url"))
+            .build()
+            .expect("a client with a proxy builds")
+    }
+
+    /// `send` reads a 407 on a POST (the upload's request kind) as an authentication failure.
+    #[tokio::test]
+    async fn send_reads_a_proxy_407_on_a_post_as_an_authentication_failure() {
+        let client = client_behind_a_407_proxy().await;
+        let failure = send(client.post("https://sigstore.invalid/api/v1/log/entries"))
+            .await
+            .err();
+        assert!(
+            matches!(failure, Some(SignErrorKind::ProxyAuthRefused)),
+            "POST got: {failure:?}"
+        );
+    }
+
+    /// `send` reads a 407 on a GET (the entry lookup's request kind) as an authentication failure.
+    #[tokio::test]
+    async fn send_reads_a_proxy_407_on_a_get_as_an_authentication_failure() {
+        let client = client_behind_a_407_proxy().await;
+        let failure = send(client.get("https://sigstore.invalid/api/v1/log/entries"))
+            .await
+            .err();
+        assert!(
+            matches!(failure, Some(SignErrorKind::ProxyAuthRefused)),
+            "GET got: {failure:?}"
+        );
     }
 
     fn b64(bytes: &[u8]) -> String {
