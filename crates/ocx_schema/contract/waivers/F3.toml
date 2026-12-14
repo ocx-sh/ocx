@@ -1,0 +1,4 @@
+waiver = [
+    { rule = "L19", document = "reports", pointer = "/$defs/DryRunEntry/properties/package", reason = "the identity property is renamed by family F3" },
+    { rule = "L24", document = "reports", pointer = "/$defs/PullStatus/x-ocx-enum/0/value", reason = "the status value is renamed by family F3" },
+]

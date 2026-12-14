@@ -1,0 +1,3 @@
+waiver = [
+    { rule = "L18", document = "reports", pointer = "/$defs/RuleOut/properties/outcome", reason = "the status-restating property is removed by family F8" },
+]

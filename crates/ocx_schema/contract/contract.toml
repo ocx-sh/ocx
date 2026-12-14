@@ -1,0 +1,104 @@
+# The document class table: direction, class and reader of every persisted or published document.
+# Read by test/lint/test_contract_baseline.py and by the vendored schema_lint.py and schema_diff.py
+# under .claude/skills/cli-json-reference/checks. The Rust gate keeps its own document list. The cli and cli-schema goldens are not listed (the Rust gate owns cli.json); state files are not an interface and have no class.
+schema_version = 1
+
+[[schema]]
+path = "../tests/golden/reports.json"
+document = "reports"
+tool = "ocx"
+direction = "output"
+class = "output"
+role = "report"
+
+[[schema]]
+path = "../tests/golden/errors.json"
+document = "errors"
+tool = "ocx"
+direction = "output"
+class = "output"
+role = "error"
+
+[[schema]]
+path = "../tests/golden/vendor-manifest.json"
+document = "vendor_manifest"
+tool = "ocx"
+direction = "output"
+class = "output"
+role = "bundle"
+
+[[schema]]
+path = "../tests/golden/execution-record.json"
+document = "execution_record"
+tool = "ocx"
+direction = "output"
+class = "output"
+role = "provenance"
+borrowed = "camelCase launcher envelope"
+
+[[schema]]
+path = "../tests/golden/config.json"
+document = "config"
+tool = "ocx"
+direction = "input"
+class = "input-fleet"
+role = "config"
+reader = "tolerant"
+source_format = "toml"
+
+[[schema]]
+path = "../tests/golden/config-v2.json"
+document = "config_v2"
+tool = "ocx"
+direction = "input"
+class = "input-fleet"
+role = "config"
+reader = "tolerant"
+source_format = "toml"
+
+[[schema]]
+path = "../tests/golden/patch-v2.json"
+document = "patch_v2"
+tool = "ocx"
+direction = "input"
+class = "input-fleet"
+role = "config"
+reader = "tolerant"
+source_format = "toml"
+
+[[schema]]
+path = "../tests/golden/metadata.json"
+document = "metadata"
+tool = "ocx"
+direction = "input"
+class = "input-fleet"
+role = "other"
+reader = "tolerant"
+
+[[schema]]
+path = "../tests/golden/project.json"
+document = "project"
+tool = "ocx"
+direction = "input"
+class = "input-strict"
+role = "config"
+reader = "strict"
+source_format = "toml"
+
+[[schema]]
+path = "../tests/golden/project-lock.json"
+document = "project_lock"
+tool = "ocx"
+direction = "both"
+class = "lock"
+role = "other"
+source_format = "toml"
+
+[[schema]]
+path = "../tests/golden/patch.json"
+document = "patch"
+tool = "ocx"
+direction = "both"
+class = "wire"
+role = "other"
+reader = "tolerant"

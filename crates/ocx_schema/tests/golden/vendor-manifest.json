@@ -7,7 +7,6 @@
     "schema_version": {
       "description": "Always [`SCHEMA_VERSION`].",
       "type": "integer",
-      "format": "uint32",
       "minimum": 0,
       "const": 1
     },
@@ -229,7 +228,8 @@
           "value": 1,
           "description": "The first bundle metadata format."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "Env": {
       "description": "A package's declared environment variables, in declaration order.",
@@ -262,7 +262,8 @@
               "value": "interface",
               "description": "Visible to consumers only."
             }
-          ]
+          ],
+          "x-extensible-enum": true
         }
       },
       "required": [
@@ -459,7 +460,8 @@
           "value": "interface",
           "description": "Visible to consumers only."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "DependencyName": {
       "description": "Interpolation name for this dependency. Must match ^[a-z0-9][a-z0-9_-]*$ (max 64 chars).",
@@ -525,9 +527,8 @@
         "strip_components": {
           "description": "Number of leading path components to strip when extracting the bundle.\nThis is a convenient feature for archives not created by OCX, which often contain a single top-level directory.\nBy default, OCX will not strip any components, and will extract the archive as-is.",
           "type": "integer",
-          "format": "uint8",
-          "minimum": 0,
-          "maximum": 255
+          "maximum": 255,
+          "minimum": 0
         },
         "env": {
           "description": "Environment variables the package declares, in declaration order.",
@@ -856,7 +857,8 @@
           "value": "default",
           "description": "Sets the variable only when it has no existing value."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "NamespaceAttribution": {
       "description": "One integration namespace a closure node declares, attributed to the\ndeclaring package.\n\nNo `value`: the closure envelope is payload-free — a closure node is not\ninstalled, so `${installPath}` has no value.",
@@ -1098,7 +1100,8 @@
           "value": "skip",
           "description": "Write no link."
         }
-      ]
+      ],
+      "x-extensible-enum": true
     },
     "VendorPackage": {
       "description": "One package of the closure on disk.",

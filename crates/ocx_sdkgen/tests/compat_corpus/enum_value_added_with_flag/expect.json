@@ -1,0 +1,6 @@
+{
+  "kind": "reports",
+  "verdict": "non_break",
+  "change": "PushStatus gains the value `deferred` and carries `x-extensible-enum` on both sides.",
+  "findings": []
+}

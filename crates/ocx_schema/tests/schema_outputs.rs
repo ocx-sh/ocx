@@ -600,8 +600,8 @@ fn config_schema_publishes_the_toolchain_dir_root_key_in_snake_case() {
         });
     assert_eq!(
         types,
-        vec!["string", "null"],
-        "`toolchain_dir` is an optional path scalar, so the schema admits a string or null; got {toolchain_dir}"
+        vec!["string"],
+        "`toolchain_dir` is an optional path scalar, so the schema admits a string and the key is simply absent; got {toolchain_dir}"
     );
 }
 
@@ -616,6 +616,10 @@ fn every_schema_kind_the_binary_prints_carries_its_canonical_id() {
         ("metadata", "https://ocx.sh/schemas/metadata/v1.json"),
         ("config", "https://ocx.sh/schemas/config/v1.json"),
         ("project", "https://ocx.sh/schemas/project/v1.json"),
+        ("config-v2", "https://ocx.sh/schemas/config/v2.json"),
+        ("patch", "https://ocx.sh/schemas/patch/v1.json"),
+        ("patch-v2", "https://ocx.sh/schemas/patch/v2.json"),
+        ("vendor-manifest", "https://ocx.sh/schemas/vendor-manifest/v1.json"),
         ("project-lock", "https://ocx.sh/schemas/project-lock/v4.json"),
         ("execution-record", "https://ocx.sh/schemas/execution-record/v1.json"),
         ("reports", "https://ocx.sh/schemas/reports/v1.json"),

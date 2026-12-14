@@ -1,0 +1,6 @@
+{
+  "kind": "reports",
+  "verdict": "non_break",
+  "change": "PushStatus gains `x-extensible-enum` beside its `x-ocx-enum`, a keyword on the allowlist.",
+  "findings": []
+}

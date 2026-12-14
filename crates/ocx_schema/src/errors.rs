@@ -83,6 +83,7 @@ fn exit_code_def() -> Value {
     json!({
         "type": "integer",
         "description": "The process exit code.",
+        "x-extensible-enum": true,
         "x-ocx-enum": entries,
     })
 }
@@ -101,6 +102,7 @@ fn error_category_def() -> Value {
     json!({
         "type": "string",
         "description": "The coarse class of an error.",
+        "x-extensible-enum": true,
         "x-ocx-enum": entries,
     })
 }
@@ -122,6 +124,7 @@ fn error_detail_def() -> Value {
     json!({
         "type": "string",
         "description": "The specific error within its class.",
+        "x-extensible-enum": true,
         "x-ocx-enum": entries,
     })
 }

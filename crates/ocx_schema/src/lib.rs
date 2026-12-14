@@ -74,11 +74,15 @@ const PROJECT_LOCK_COMMENT: &str = "machine-generated; format may evolve across 
 const EXECUTION_RECORD_COMMENT: &str =
     "machine-generated; one record per tool launch, written before the launch — not an authored document";
 
+/// Top-level `$comment` of the editor-facing kinds: the first release whose reader accepts the document.
+const TOOL_RELEASES_COMMENT: &str = "tool-releases: >=0.7.0";
+
 /// Generate the JSON Schema for `kind`, or `None` for an unknown kind.
 ///
 /// Kinds: `metadata`, `config`, `config-v2`, `project`, `patch-v2`, `project-lock`, `patch`, `reports`, `execution-record`, `vendor-manifest`, `errors`,
 /// `cli` (the grammar document itself) and `cli-schema` (the JSON Schema of `cli`).
-/// `$id` is `https://ocx.sh/schemas/<kind>/<version>.json`: `v1`, except `project-lock` at `v4`; `cli` has none.
+/// `$id` is `https://ocx.sh/schemas/<kind>/<version>.json`: `v1`, except `project-lock` at `v4`;
+/// `config-v2` and `patch-v2` are served as `config/v2.json` and `patch/v2.json`; `cli` has none.
 pub fn schema_for(kind: &str) -> Option<String> {
     match kind {
         // Authoring form with digest-optional dependencies, so published blobs stay a valid subset of the
@@ -90,33 +94,33 @@ pub fn schema_for(kind: &str) -> Option<String> {
         )),
         "config" => Some(generate_schema::<Config>(
             "https://ocx.sh/schemas/config/v1.json",
-            None,
-            Shape::Deserialized,
+            Some(TOOL_RELEASES_COMMENT),
+            Shape::Toml { keep_null: false },
         )),
         "project" => Some(generate_schema::<ProjectConfig>(
             "https://ocx.sh/schemas/project/v1.json",
-            None,
-            Shape::Deserialized,
+            Some(TOOL_RELEASES_COMMENT),
+            Shape::Toml { keep_null: false },
         )),
         "project-lock" => Some(generate_schema::<ProjectLock>(
             PROJECT_LOCK_ID,
             Some(PROJECT_LOCK_COMMENT),
-            Shape::Deserialized,
+            Shape::Toml { keep_null: false },
         )),
         "config-v2" => Some(generate_schema::<document::ConfigDocumentV2>(
-            "https://ocx.sh/schemas/config-v2/v1.json",
-            None,
-            Shape::Deserialized,
+            "https://ocx.sh/schemas/config/v2.json",
+            Some(TOOL_RELEASES_COMMENT),
+            Shape::Toml { keep_null: false },
         )),
         "patch-v2" => Some(generate_schema::<document::RuleDocumentV2>(
-            "https://ocx.sh/schemas/patch-v2/v1.json",
-            None,
-            Shape::Deserialized,
+            "https://ocx.sh/schemas/patch/v2.json",
+            Some(TOOL_RELEASES_COMMENT),
+            Shape::Toml { keep_null: false },
         )),
         "patch" => Some(generate_schema::<PatchDescriptor>(
             "https://ocx.sh/schemas/patch/v1.json",
-            None,
-            Shape::Deserialized,
+            Some(TOOL_RELEASES_COMMENT),
+            Shape::Toml { keep_null: true },
         )),
         "execution-record" => Some(generate_schema::<ExecutionRecord>(
             EXECUTION_RECORD_ID,
@@ -140,6 +144,9 @@ pub fn schema_for(kind: &str) -> Option<String> {
 enum Shape {
     /// Parsed by ocx; schemars' rendering already matches the reader.
     Deserialized,
+    /// A TOML document an author edits: `format: uint*` becomes `minimum: 0`, `url` strings get `format: uri`, and an
+    /// absent key is the only unset (`null` and `default: null` go) unless `keep_null` (the v1 `patch` descriptor).
+    Toml { keep_null: bool },
     /// Written by ocx; `Option` fields are corrected to what serde emits.
     Serialized,
     /// Written by ocx and sharing the report contract's types: generated and published as `reports` is, so a shared
@@ -178,6 +185,9 @@ fn generate_schema<T: schemars::JsonSchema>(id: &str, comment: Option<&str>, sha
     if matches!(shape, Shape::Published) {
         reports::publish(&mut value);
     }
+    if let Shape::Toml { keep_null } = shape {
+        toml_post_pass(&mut value, keep_null);
+    }
     if let Some(obj) = value.as_object_mut() {
         obj.insert("$id".to_owned(), serde_json::Value::String(id.to_owned()));
         if let Some(c) = comment {
@@ -187,6 +197,35 @@ fn generate_schema<T: schemars::JsonSchema>(id: &str, comment: Option<&str>, sha
 
     // SAFETY: pretty-printing an in-memory `Value` cannot fail.
     serde_json::to_string_pretty(&value).expect("serde_json::Value is always serializable to a JSON string")
+}
+
+/// Walks every node: unsets become absent keys, unsigned integers state `minimum: 0`, URL strings state `format: uri`.
+fn toml_post_pass(node: &mut serde_json::Value, keep_null: bool) {
+    use serde_json::Value;
+    if !keep_null {
+        reports::strip_null(node);
+    }
+    match node {
+        Value::Array(items) => items.iter_mut().for_each(|item| toml_post_pass(item, keep_null)),
+        Value::Object(map) => {
+            if map.get("default").is_some_and(Value::is_null) && !keep_null {
+                map.remove("default");
+            }
+            reports::uint_to_minimum(map);
+            map.values_mut().for_each(|child| toml_post_pass(child, keep_null));
+            if let Some(Value::Object(properties)) = map.get_mut("properties") {
+                for (name, property) in properties.iter_mut() {
+                    let is_url = name == "url" || name.ends_with("_url");
+                    if let (true, Some(property)) = (is_url, property.as_object_mut())
+                        && property.get("type").and_then(Value::as_str) == Some("string")
+                    {
+                        property.insert("format".to_owned(), "uri".into());
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -212,6 +251,85 @@ mod tests {
         assert_eq!(vendor_manifest_version!(), ocx_package::vendor::SCHEMA_VERSION);
     }
 
+    /// Collect every node that states a `null` type, a `default: null` or a `format: uint*`.
+    fn null_default_or_uint(node: &serde_json::Value, path: &str, found: &mut Vec<String>) {
+        use serde_json::Value;
+        match node {
+            Value::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    null_default_or_uint(item, &format!("{path}/{index}"), found);
+                }
+            }
+            Value::Object(map) => {
+                let null_type = match map.get("type") {
+                    Some(Value::String(name)) => name == "null",
+                    Some(Value::Array(names)) => names.iter().any(|name| name == "null"),
+                    _ => false,
+                };
+                if null_type {
+                    found.push(format!("{path}: type null"));
+                }
+                if map.get("default").is_some_and(Value::is_null) {
+                    found.push(format!("{path}: default null"));
+                }
+                if map
+                    .get("format")
+                    .and_then(Value::as_str)
+                    .is_some_and(|format| format.starts_with("uint"))
+                {
+                    found.push(format!("{path}: format uint"));
+                }
+                for (key, child) in map {
+                    null_default_or_uint(child, &format!("{path}/{key}"), found);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The five TOML kinds hold no `null` type, no `default: null`, no `format: uint*`; `patch` keeps its `null`.
+    #[test]
+    fn toml_kinds_hold_no_null_default_null_or_uint_format() {
+        for kind in ["config", "config-v2", "project", "project-lock", "patch-v2"] {
+            let mut found = Vec::new();
+            null_default_or_uint(&schema_value(kind), "", &mut found);
+            assert!(found.is_empty(), "{kind}: a TOML key is absent, never null: {found:?}");
+        }
+        let mut patch = Vec::new();
+        null_default_or_uint(&schema_value("patch"), "", &mut patch);
+        assert!(
+            patch.iter().any(|entry| entry.ends_with("type null")),
+            "patch keeps its null: {patch:?}"
+        );
+        assert!(
+            patch.iter().all(|entry| !entry.ends_with("format uint")),
+            "patch: uint format: {patch:?}"
+        );
+    }
+
+    /// `fulcio_url` and `rekor_url` are URIs; the five editor kinds say which release first read them.
+    #[test]
+    fn signing_urls_are_uri_strings_and_editor_kinds_carry_the_release_comment() {
+        for kind in ["config", "config-v2"] {
+            let value = schema_value(kind);
+            let table = value
+                .pointer("/$defs/SigstoreInstance/properties")
+                .expect("sigstore instance");
+            for key in ["fulcio_url", "rekor_url"] {
+                let node = table.get(key).unwrap_or_else(|| panic!("{kind}: {key}"));
+                assert_eq!(node.get("type"), Some(&serde_json::json!("string")), "{kind}.{key}");
+                assert_eq!(node.get("format"), Some(&serde_json::json!("uri")), "{kind}.{key}");
+            }
+        }
+        for kind in ["config", "config-v2", "project", "patch", "patch-v2"] {
+            assert_eq!(
+                schema_value(kind).get("$comment"),
+                Some(&serde_json::json!("tool-releases: >=0.7.0")),
+                "{kind}"
+            );
+        }
+    }
+
     fn schema_value(kind: &str) -> serde_json::Value {
         serde_json::from_str(&schema_for(kind).unwrap_or_else(|| panic!("{kind} schema exists")))
             .expect("schema parses")
@@ -230,7 +348,7 @@ mod tests {
         let document = schema_value("config-v2");
         assert_eq!(
             document.get("$id").and_then(|id| id.as_str()),
-            Some("https://ocx.sh/schemas/config-v2/v1.json")
+            Some("https://ocx.sh/schemas/config/v2.json")
         );
         let names = property_names(&document);
         let mut expected = property_names(&schema_value("config"));
@@ -251,7 +369,7 @@ mod tests {
         let document = schema_value("patch-v2");
         assert_eq!(
             document.get("$id").and_then(|id| id.as_str()),
-            Some("https://ocx.sh/schemas/patch-v2/v1.json")
+            Some("https://ocx.sh/schemas/patch/v2.json")
         );
         assert_eq!(
             property_names(&document),
@@ -651,6 +769,17 @@ mod tests {
             !root_properties.contains_key("extra_ca_certs_system_locked"),
             "`extra_ca_certs_system_locked` is runtime provenance and must never be published as a config key"
         );
+    }
+
+    #[test]
+    fn published_kinds_hold_no_uint_format() {
+        for kind in ["reports", "errors", "vendor-manifest", "execution-record"] {
+            let schema = schema_for(kind).expect("kind exists");
+            assert!(
+                !schema.contains("\"format\": \"uint"),
+                "{kind} still carries a uint format"
+            );
+        }
     }
 
     /// The execution-record schema is the published half of a two-channel

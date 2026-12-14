@@ -1,0 +1,4 @@
+waiver = [
+    { rule = "L24", document = "reports", pointer = "/$defs/CopyStatus/x-ocx-enum/1/value", reason = "the status value is renamed by family F5" },
+    { rule = "L18", document = "reports", pointer = "/$defs/CopiedPlatformRow/properties/disposition", reason = "the status-restating property is removed by family F5" },
+]

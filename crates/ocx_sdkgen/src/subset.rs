@@ -33,6 +33,7 @@ pub const ALLOWLIST: &[&str] = &[
     "uniqueItems",
     "propertyNames",
     X_ENUM,
+    X_EXTENSIBLE_ENUM,
     X_UNKNOWN_VARIANT,
     X_OPAQUE,
 ];
@@ -42,6 +43,8 @@ pub const ENUM_ENTRY_MEMBERS: &[&str] = &["value", "name", "description", "categ
 
 /// Scalar-enum marker: an open enum whose entries document each known value.
 pub const X_ENUM: &str = "x-ocx-enum";
+/// Marks a closed-looking enum a later release may extend; data only, no reader constraint.
+pub const X_EXTENSIBLE_ENUM: &str = "x-extensible-enum";
 /// Marks the one catch-all arm of a tagged union.
 pub const X_UNKNOWN_VARIANT: &str = "x-ocx-unknown-variant";
 /// Marks a leaf whose content is passed through unchanged.
@@ -188,7 +191,7 @@ mod tests {
 
     #[test]
     fn allowlist_holds_the_shared_input_keywords() {
-        for keyword in ["maxLength", "uniqueItems", "propertyNames"] {
+        for keyword in ["maxLength", "uniqueItems", "propertyNames", X_EXTENSIBLE_ENUM] {
             assert!(ALLOWLIST.contains(&keyword), "{keyword}");
         }
         for keyword in ["allOf", "anyOf", "minItems", "if", "default", "examples", "$comment"] {

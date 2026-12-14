@@ -61,5 +61,6 @@
       "type": "string"
     }
   },
-  "$id": "https://ocx.sh/schemas/patch/v1.json"
+  "$id": "https://ocx.sh/schemas/patch/v1.json",
+  "$comment": "tool-releases: >=0.7.0"
 }

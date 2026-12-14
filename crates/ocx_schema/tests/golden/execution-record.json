@@ -166,7 +166,6 @@
         "pid": {
           "description": "The process that runs the tool.",
           "type": "integer",
-          "format": "uint32",
           "minimum": 0
         },
         "parent": {
@@ -202,7 +201,6 @@
         "pid": {
           "description": "The launching process id.",
           "type": "integer",
-          "format": "uint32",
           "minimum": 0
         }
       },

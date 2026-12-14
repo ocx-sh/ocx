@@ -1,0 +1,6 @@
+{
+  "kind": "reports",
+  "verdict": "non_break",
+  "change": "PushStatus drops `x-extensible-enum` and keeps its `x-ocx-enum`.",
+  "findings": []
+}

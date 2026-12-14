@@ -306,8 +306,8 @@ fn command_spec(command: &Command, path: &[String], inherited: &BTreeSet<String>
         version,
         summary: command.get_about().map(ToString::to_string).unwrap_or_default(),
         hidden: command.is_hide_set(),
-        // No spelling is in flight since 0.7; `Deprecation` and the `deprecated` fields stay for the next
-        // window, when `command/deprecated.rs` is created again.
+        // `command/deprecated.rs` exists with empty tables and is not read here yet, so `cli.json` publishes
+        // no deprecation until a window fills a row and this field is wired to it.
         deprecated: None,
         external_subcommands: command.is_allow_external_subcommands_set(),
         output,

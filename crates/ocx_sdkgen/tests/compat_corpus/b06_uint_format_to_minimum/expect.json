@@ -1,0 +1,6 @@
+{
+  "kind": "reports",
+  "verdict": "non_break",
+  "change": "A uint format is dropped while `minimum: 0` stays; the two spell the same bound.",
+  "findings": []
+}

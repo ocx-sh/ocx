@@ -3,7 +3,7 @@ title: "Exit codes"
 ---
 <!-- doc_type: reference -->
 
-Codes follow BSD sysexits.h where one fits. Codes 79 to 82 are specific to OCX.
+Codes follow BSD sysexits.h where one fits. Codes 79 to 82 and 88 are specific to OCX.
 
 Values are stable across releases, so branching on `$?` is supported. Exit numbers 83, 84, 85, 86, 87 are retired and never reused.
 
@@ -139,6 +139,7 @@ The command line is invalid: unknown flag, wrong argument count or bad syntax.
 | `prune_not_a_prerelease` | The --prerelease value is not a pre-release without a build |
 | `prune_package_not_bare` | The package argument carries a tag or digest |
 | `rekor_upload_required_for_keyless` | Skipping the transparency log upload requires a signing key |
+| `removed_spelling` | The command or flag spelling was removed; the replacement is named |
 | `self_fork_refused` | The fork namespace is the upstream's own |
 | `sidecar_requires_signature` | A sidecar signature format was requested without a signing identity |
 | `terminal_output_refused` | Unsanitized document bytes were bound for a terminal; redirect to a file or a pipe |
@@ -701,3 +702,7 @@ The operation as requested is not supported or not enabled by this registry, for
 | `referrers_unsupported` | The registry supports neither the OCI Referrers API nor a referrers fallback tag |
 | `registry_delete_unsupported` | The registry API cannot delete tags; on ghcr.io, `ocx package prune --forge github` deletes them |
 | `unsupported_key_backend` | A key reference names a recognised key backend this build does not implement |
+
+## `88` PendingWork {#exit-88}
+
+A --check found work pending; run the command without --check to apply it.

@@ -44,6 +44,11 @@ jobs:
         with:
           command: check
           args: "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+      - name: Only a rotation commit touches the contract baseline
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/contract_rotation_check.py "$BASE_SHA" "$HEAD_SHA"
 
   # The scripts under `scripts/` are the gates themselves, and their tests ran only on a developer's
   # machine until they had a job. The job always runs, so its required check is never left unknown by a

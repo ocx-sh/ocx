@@ -7,7 +7,6 @@
     "schema_version": {
       "description": "Version of this document's shape.",
       "type": "integer",
-      "format": "uint32",
       "minimum": 0
     },
     "command": {
@@ -82,6 +81,7 @@
     "ExitCode": {
       "type": "integer",
       "description": "The process exit code.",
+      "x-extensible-enum": true,
       "x-ocx-enum": [
         {
           "value": 0,
@@ -160,12 +160,19 @@
           "name": "Unsupported",
           "description": "The operation as requested is not supported or not enabled by this registry, forge or build; retrying will not help",
           "category": "unsupported"
+        },
+        {
+          "value": 88,
+          "name": "PendingWork",
+          "description": "A --check found work pending; run the command without --check to apply it",
+          "category": "internal"
         }
       ]
     },
     "ErrorCategory": {
       "type": "string",
       "description": "The coarse class of an error.",
+      "x-extensible-enum": true,
       "x-ocx-enum": [
         {
           "value": "usage_error",
@@ -227,6 +234,7 @@
     "ErrorDetail": {
       "type": "string",
       "description": "The specific error within its class.",
+      "x-extensible-enum": true,
       "x-ocx-enum": [
         {
           "value": "activation_failed",
@@ -2406,6 +2414,11 @@
         {
           "value": "rekor_upload_required_for_keyless",
           "description": "Skipping the transparency log upload requires a signing key",
+          "exit_code": 64
+        },
+        {
+          "value": "removed_spelling",
+          "description": "The command or flag spelling was removed; the replacement is named",
           "exit_code": 64
         },
         {

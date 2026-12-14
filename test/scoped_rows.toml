@@ -203,6 +203,9 @@ ocx_sdkgen = ["tests/test_schema.py"]
 "config_why.rs" = "escalate"     # the layer provenance report every config key reads through
 "contract.rs" = "escalate"       # every verb's output modes, read by the cli.json export
 "leaf.rs" = "escalate"           # every leaf's name and path, the one place a command is spelled
+"deprecated.rs" = "escalate"     # the table of spellings in a deprecation window, read by every verb
+"removed.rs" = "escalate"        # the table of removed spellings, read by every verb
+"stability.rs" = "escalate"      # each command's stability level, read by every verb
 
 # Repo-relative globs that always escalate, checked before any other route.
 # Matched with fnmatch, where `*` also crosses `/`: `**` reads as "anything
