@@ -2223,6 +2223,12 @@ class TestSubsystemCliCommandsTableCoverage:
         "contract",
         # `leaf.rs` = the `Leaf` enum every command name derives from (not a command).
         "leaf",
+        # `deprecated.rs` / `removed.rs` = the tables of spellings in a deprecation
+        # window and of removed ones; `stability.rs` = each command's stability
+        # level (tables `cli.json` reads, not commands).
+        "deprecated",
+        "removed",
+        "stability",
         # `app.rs` / `command.rs` rooted dispatchers (not commands themselves).
     }
 

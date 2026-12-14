@@ -30,6 +30,7 @@ impl ExitCode {
             Self::AuthError => Some(ErrorCategory::AuthError),
             Self::PolicyBlocked => Some(ErrorCategory::PermissionDenied),
             Self::Unsupported => Some(ErrorCategory::Unsupported),
+            Self::PendingWork => Some(ErrorCategory::Internal),
             _ => None,
         }
     }
@@ -475,6 +476,7 @@ impl ErrorDetail {
             Self::RekorSetInvalid => Some(ExitCode::DataError),
             Self::RekorSetMalformed => Some(ExitCode::DataError),
             Self::RekorUploadRequiredForKeyless => Some(ExitCode::UsageError),
+            Self::RemovedSpelling => Some(ExitCode::UsageError),
             Self::RenderedConfigTooLarge => Some(ExitCode::ConfigError),
             Self::RepositoryEscapesIndexHome => Some(ExitCode::DataError),
             Self::RepositoryMismatch => Some(ExitCode::DataError),

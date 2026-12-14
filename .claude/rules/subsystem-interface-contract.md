@@ -46,7 +46,7 @@ Each rule names its enforcing lint. A rule with no lint is held by the semantic-
 | IC-19 | `error.context` holds vocabulary types only; URLs are `RedactedUrl` | L16 |
 | IC-20 | Defaults are literals; env applies in `ContextOptions`, not in clap | C07 |
 | IC-21 | Every command declares its output modes and version | C09 |
-| IC-22 | Exit code and `error.kind` name a caller's next action, never a feature; feature identity is an `error.detail` slug; ≥3 distinct slugs per code; 83–87 retired | `every_exit_code_carries_at_least_three_distinct_detail_slugs`, `retired_numbers_are_never_reused` |
+| IC-22 | Exit code and `error.kind` name a caller's next action, never a feature; feature identity is an `error.detail` slug; ≥3 distinct slugs per code (`Success` and `PendingWork` 88, a slug-free verdict, are exempt); 83–87 retired | `every_exit_code_carries_at_least_three_distinct_detail_slugs`, `retired_numbers_are_never_reused` |
 
 ## Counterparts — change both in one commit
 

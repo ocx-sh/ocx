@@ -52,7 +52,6 @@ A version requirement the running OCX version must satisfy, in the rule document
 A bound denotes its whole line: `>=0.7.0` admits `0.7.0-rc1` and development builds of `0.7.0`.
 
 - Type: `string`
-- Default: unset
 - See: [Manage configuration for a fleet](../guides/manage-config-centrally.mdx)
 
 ## `successor` {#config-document-successor}

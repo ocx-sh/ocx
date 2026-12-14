@@ -44,7 +44,7 @@ Two facts make the collapse cheap now. First, no contract baseline exists: `comp
 
 An exit code, and its `error.kind`, names what the caller can do next. It never names which feature failed. Feature identity lives in the `error.detail` slug. A new code is justified only by a next action no existing code offers. A retired number is never reused.
 
-### The resulting code set (13)
+### The resulting code set (14)
 
 | Code | `ExitCode` | `error.kind` | Caller's next action |
 |---|---|---|---|
@@ -61,6 +61,7 @@ An exit code, and its `error.kind`, names what the caller can do next. It never 
 | 80 | `AuthError` | `auth_error` | Supply or refresh credentials |
 | 81 | `PolicyBlocked` | `permission_denied` | Loosen the local policy flag, or pass `--force` (gRPC `FAILED_PRECONDITION`) |
 | 82 | `Unsupported` | `unsupported` | Use another registry, forge or build, or have its operator enable the capability; never retry (gRPC `UNIMPLEMENTED`) |
+| 88 | `PendingWork` | none (never in an error document) | Run the command without `--check` to apply the pending work; a verdict, not an error |
 
 New summaries:
 
@@ -68,6 +69,10 @@ New summaries:
 |---|---|
 | `ExitCode::Unsupported` and `ErrorCategory::Unsupported` | "The operation as requested is not supported or not enabled by this registry, forge or build; retrying will not help" |
 | `ExitCode::PolicyBlocked` | "A local policy or safeguard refused the operation; loosen the flag or pass --force" |
+
+### Verdict code 88
+
+`PendingWork` (88) is a verdict, not an error: a `--check` run found work pending. The code table carries category `Internal` for 0 and for 88 as a table default; neither code ever appears in an error document or the docs page's kind column. 88 has no `error.kind` and no `error.detail` slug. No detail row exits 88; the three-slug rule exempts `Success` and `PendingWork` only. 83-87 remain retired. First use is in phase 1, for `--check`.
 
 ### The `error.kind` set (11)
 
@@ -172,7 +177,7 @@ The chosen option is the collapse above. Rejected:
 ## Consequences
 
 **Positive:**
-- A script's `case $?` needs 13 arms, and none of them changes when a feature ships.
+- A script's `case $?` needs 14 arms, and none of them changes when a feature ships.
 - One rule decides every future code: a new next action, or no new code.
 - `TempFail` (75) is now the complete retry set. A transient Rekor failure becomes retryable by the same arm as a transient registry failure.
 
@@ -195,7 +200,7 @@ The chosen option is the collapse above. Rejected:
 
 ## Validation
 
-- `errors.json` lists 13 `ExitCode` and 11 `ErrorCategory` entries.
+- `errors.json` lists 14 `ExitCode` and 11 `ErrorCategory` entries.
 - The slug-set diff, before against after, shows 0 removals and exactly 3 additions.
 - Each mutation red is shown: the 3-slug test, `RETIRED`, `advisory_for`, and `_SHAREABLE_RULES`.
 - Acceptance: `package prune` on a delete-refusing registry exits 82 `unsupported`; an edited profile makes `self setup` exit 81; Rekor down exits 75; a Rekor key 404 exits 69.

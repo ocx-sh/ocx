@@ -4204,6 +4204,8 @@ pub enum ErrorDetail {
     RekorSetMalformed,
     /// Skipping the transparency log upload requires a signing key
     RekorUploadRequiredForKeyless,
+    /// The command or flag spelling was removed; the replacement is named
+    RemovedSpelling,
     /// Persisting the extra CA bundle would exceed the config size limit
     RenderedConfigTooLarge,
     /// An index repository path escapes its source directory
@@ -4939,6 +4941,7 @@ impl ErrorDetail {
             Self::RekorSetInvalid => "rekor_set_invalid",
             Self::RekorSetMalformed => "rekor_set_malformed",
             Self::RekorUploadRequiredForKeyless => "rekor_upload_required_for_keyless",
+            Self::RemovedSpelling => "removed_spelling",
             Self::RenderedConfigTooLarge => "rendered_config_too_large",
             Self::RepositoryEscapesIndexHome => "repository_escapes_index_home",
             Self::RepositoryMismatch => "repository_mismatch",
@@ -5527,6 +5530,7 @@ impl ErrorDetail {
             "rekor_set_invalid" => Self::RekorSetInvalid,
             "rekor_set_malformed" => Self::RekorSetMalformed,
             "rekor_upload_required_for_keyless" => Self::RekorUploadRequiredForKeyless,
+            "removed_spelling" => Self::RemovedSpelling,
             "rendered_config_too_large" => Self::RenderedConfigTooLarge,
             "repository_escapes_index_home" => Self::RepositoryEscapesIndexHome,
             "repository_mismatch" => Self::RepositoryMismatch,
@@ -5754,6 +5758,8 @@ pub enum ExitCode {
     /// The operation as requested is not supported or not enabled by this registry, forge or build;
     /// retrying will not help
     Unsupported,
+    /// A --check found work pending; run the command without --check to apply it
+    PendingWork,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(i64),
 }
@@ -5775,6 +5781,7 @@ impl ExitCode {
             Self::AuthError => 80,
             Self::PolicyBlocked => 81,
             Self::Unsupported => 82,
+            Self::PendingWork => 88,
             Self::Unknown(value) => *value,
         }
     }
@@ -5795,6 +5802,7 @@ impl ExitCode {
             80 => Self::AuthError,
             81 => Self::PolicyBlocked,
             82 => Self::Unsupported,
+            88 => Self::PendingWork,
             _ => Self::Unknown(value),
         }
     }
