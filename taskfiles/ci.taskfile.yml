@@ -64,6 +64,7 @@ tasks:
       - task: :test:lint
       - task: :test:lint:structure
       - task: :bazel:pin:check
+      - task: :contract:lint
 
   test:
     desc: 'Test tier: bazel unit tests, the cargo-only workspace guards and the website tests'

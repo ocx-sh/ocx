@@ -146,6 +146,7 @@ tasks:
         test/scoped_rows.toml and the `command` markers),
         bazel:pin:check (the Bazel pin authority; it reads text and one
         `bazel --version`, loads no graph, and so belongs in the parallel leg),
+        contract:lint (the script lint lane over the contract goldens),
         website:test (the docs site's node tests)
       Phase 2 (sequential, .verify:build-test): rust:license:check,
         rust:license:deps, rust:license:notice:check,
@@ -483,6 +484,8 @@ tasks:
       # as well as on the scoped arm, because an escalated run is how a new
       # command file or test module usually arrives.
       - task: test:rows:check
+      # The script lint lane over the frozen documents: reads goldens and builds nothing.
+      - task: contract:lint
       # The docs site's node tests (plugins, scripts; tests/ skip without dist).
       - task: website:test
       # `website:lint:links` is not here: it reads the built site, so it runs in

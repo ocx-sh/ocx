@@ -19,7 +19,7 @@ PATH_RE = re.compile(r"\b[a-z][a-z-]*/v\d+\.json\b")
 def _id_path_by_kind() -> dict[str, str]:
     paths = {}
     for golden in GOLDEN.glob("*.json"):
-        if golden.stem in ("cli", "cli-schema", "index"):
+        if golden.stem in ("cli", "cli-schema", "index", "surface"):
             continue
         schema_id = json.loads(golden.read_text(encoding="utf-8"))["$id"]
         prefix = "https://ocx.sh/schemas/"

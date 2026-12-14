@@ -1,0 +1,646 @@
+# vocabulary.toml: the OCX row of the family registry (schema version 1, FAM-VOC-01).
+#
+# Read by the vendored lint scripts under .claude/skills/cli-json-reference/checks through
+# scripts/contract_lane.py (task contract:lint). It declares; it never silences. A deviation
+# from a pinned default carries a comment that names the decision it rests on, in the
+# decision record `.claude/artifacts/adr_interface_freeze.md` (a Pin K or P heading) or, for
+# the naming rule, its "Naming rule" section. A finding that stays is a row in exemptions.toml.
+# The Rust gate in `crates/ocx_schema` stays the authority (ruling 15); this lane is the second.
+#
+# Rows that rest on a pin still marked `proposed` in the record (K11 onward) are in
+# exemptions.toml, not here: this file holds no proposed pin.
+
+schema_version = 1
+family = "ocx"
+key_order = "declaration"
+
+noun_leaves = ["status", "version", "about", "context", "schema", "env", "deps", "receipt", "which", "completion", "tui", "mcp"]
+plural_ok = []
+# Switches released without a positive twin (pin P7). The five that the exported surface shows;
+# a new orphan `--no-*` is a finding.
+orphans_allow = ["--no-cache", "--no-default-annotations", "--no-libc-lint", "--no-modify-path", "--no-tty"]
+# `__OCX_*` are the process-to-process variables the shell hook and the launcher set for
+# themselves: no user sets them and no document lists them as interface (pin P4).
+foreign_env = ["NO_COLOR", "CLICOLOR", "CLICOLOR_FORCE", "CI", "TERM", "HOME", "PAGER", "OTEL_*", "__OCX_*"]
+
+[[tool]]
+name = "ocx"
+runtime = "rust"
+owned = true
+env_prefix = "OCX"
+# `catalog` (index catalog) and `freeze` (patch freeze) are released verbs (pin P5).
+local_verbs = ["catalog", "freeze"]
+report_then_fail = []
+
+[exit.usage]
+rust = 64
+go = 64
+node = 64
+swift = 64
+python = 2
+class = [2, 64]
+
+# ---------------------------------------------------------------------------
+# Standard flags: the family rows, unchanged. A flag row exists for each name a document key
+# echoes (JDOC-NAME-10 reads these names), so `--no-verify` has its own row below.
+# ---------------------------------------------------------------------------
+
+[[flag]]
+name = "--help"
+type = "bool"
+short = "h"
+meaning = "print help and exit 0"
+scope = "global"
+forbid = ["--usage"]
+owner = "UX-CLI-02"
+
+[[flag]]
+name = "--version"
+type = "bool"
+short = "V"
+meaning = "print NAME SEMVER and exit 0; root only"
+scope = "root"
+owner = "UX-CLI-08"
+
+[[flag]]
+name = "--verbose"
+type = "count"
+short = "v"
+meaning = "more detail, same output shape"
+scope = "global"
+
+[[flag]]
+name = "--debug"
+type = "bool"
+meaning = "diagnostic trace output; distinct from --verbose and --log-level"
+scope = "global"
+
+[[flag]]
+name = "--quiet"
+type = "bool"
+short = "q"
+meaning = "less output; errors still print"
+scope = "global"
+forbid = ["--silent"]
+
+[[flag]]
+name = "--log-level"
+type = "enum"
+meaning = "diagnostic threshold"
+scope = "global"
+value_name = "LEVEL"
+forbid = ["--loglevel", "--log"]
+
+[[flag]]
+name = "--format"
+type = "enum"
+meaning = "output format; the one global output selector"
+scope = "global"
+value_name = "FORMAT"
+values = ["plain", "json"]     # pinned. never "text" (SEAM-21)
+owner = "SEAM-20"
+
+[[flag]]
+name = "--json"
+type = "bool"
+meaning = "exact alias of --format json"
+scope = "global"
+owner = "SEAM-20"
+
+[[flag]]
+name = "--fields"
+type = "string"
+meaning = "bounded field selection; names listed in help"
+scope = "command"
+value_name = "FIELD"
+forbid = ["--query", "--jq", "--template", "--jsonpath", "--go-template"]
+owner = "SEAM-24"
+
+[[flag]]
+name = "--output"
+type = "path"
+short = "o"
+meaning = "destination of the primary result; - is stdout; never a format"
+scope = "command"
+value_name = "PATH"
+forbid = ["--out", "--out-dir", "--outdir"]
+owner = "SEAM-22"
+
+[[flag]]
+name = "--force"
+type = "bool"
+meaning = "override a protective refusal; no short letter"
+scope = "command"
+owner = "UX-ACT-17"
+
+[[flag]]
+name = "--yes"
+type = "bool"
+short = "y"
+meaning = "answer a prompt"
+scope = "command"
+forbid = ["--assume-yes"]
+owner = "UX-ACT-17"
+
+[[flag]]
+name = "--no-input"
+type = "bool"
+meaning = "never prompt; exit with the usage code when an answer is needed"
+scope = "command"
+forbid = ["--non-interactive"]
+
+[[flag]]
+name = "--dry-run"
+type = "bool"
+short = "n"
+meaning = "preview, write nothing; refuse as the real run would"
+scope = "command"
+forbid = ["--what-if", "--noop", "--simulate"]
+owner = "UX-ACT-13"
+
+[[flag]]
+name = "--dry-run-mode"
+type = "enum"
+meaning = "client or server dry run; only for a tool that mirrors a Kubernetes API"
+scope = "command"
+values = ["client", "server"]
+
+[[flag]]
+name = "--check"
+type = "bool"
+meaning = "read-only verify; pending work exits per ARGS-CMD-15"
+scope = "command"
+forbid = ["--verify-only"]
+owner = "ARGS-CMD-15"
+
+[[flag]]
+name = "--update"
+type = "bool"
+meaning = "rewrite the baseline or golden file"
+scope = "command"
+
+[[flag]]
+name = "--baseline"
+type = "path"
+meaning = "golden file read by --check and written by --update"
+scope = "command"
+value_name = "PATH"
+
+[[flag]]
+name = "--offline"
+type = "bool"
+meaning = "no network; independent of --locked"
+scope = "global"
+forbid = ["--no-network"]
+
+[[flag]]
+name = "--locked"
+type = "bool"
+meaning = "the lock must not change: fail, write nothing, keep the network"
+scope = "global"
+forbid = ["--immutable"]
+
+[[flag]]
+name = "--frozen"
+type = "bool"
+meaning = "--locked plus --offline"
+scope = "global"
+
+[[flag]]
+name = "--config"
+type = "path"
+short = "c"
+meaning = "the tool's own configuration file, never a project file"
+scope = "global"
+value_name = "PATH"
+
+[[flag]]
+name = "--project"
+type = "path"
+meaning = "the project file or directory"
+scope = "global"
+value_name = "PATH"
+forbid = ["--manifest-path"]
+
+[[flag]]
+name = "--directory"
+type = "path"
+short = "C"
+meaning = "run as if started in DIR"
+scope = "global"
+value_name = "DIR"
+forbid = ["--cwd", "--chdir", "--working-dir"]
+
+[[flag]]
+name = "--global"
+type = "bool"
+short = "g"
+meaning = "global scope instead of the project"
+scope = "global"
+forbid = ["--system"]
+
+[[flag]]
+name = "--jobs"
+type = "int"
+short = "j"
+meaning = "parallel workers; 0 means all logical cores"
+scope = "global"
+value_name = "N"
+forbid = ["--concurrency", "--parallel", "--workers"]   # --threads stays: it is the compression thread count of package create (pin P1)
+
+[[flag]]
+name = "--timeout"
+type = "duration"
+meaning = "per-operation limit, <DURATION> grammar of ARGS-VAL-18"
+scope = "command"
+value_name = "DURATION"
+forbid = ["--timeout-ms"]
+
+[[flag]]
+name = "--root"
+type = "path"
+meaning = "root of the tree to act on; default ."
+scope = "command"
+value_name = "PATH"
+forbid = ["--repo-root", "--dir", "--base-dir"]
+
+[[flag]]
+name = "--work-dir"
+type = "path"
+meaning = "scratch working directory"
+scope = "command"
+value_name = "PATH"
+forbid = ["--workdir", "--tmp-dir"]
+
+[[flag]]
+name = "--limit"
+type = "int"
+meaning = "maximum items returned; no short letter"
+scope = "command"
+value_name = "N"
+
+[[flag]]
+name = "--include"
+type = "glob"
+repeatable = true
+meaning = "select paths by glob"
+scope = "command"
+value_name = "GLOB"
+
+[[flag]]
+name = "--exclude"
+type = "glob"
+repeatable = true
+meaning = "drop paths by glob"
+scope = "command"
+value_name = "GLOB"
+
+[[flag]]
+name = "--username"
+type = "string"
+short = "u"
+meaning = "login name for a remote service"
+scope = "command"
+value_name = "USERNAME"
+
+[[flag]]
+name = "--repo"
+type = "string"
+meaning = "forge repository slug OWNER/REPO, never a path"
+scope = "command"
+value_name = "OWNER/REPO"
+
+[[flag]]
+name = "--profile"
+type = "reserved"
+meaning = "no family meaning; a tool that ships it states its meaning in its own row"
+scope = "command"
+
+# Flags of check scripts (FAM-GATE-23, FAM-VOC-11).
+
+[[flag]]
+name = "--must-only"
+type = "bool"
+meaning = "report SHOULD findings but fail only on MUST"
+scope = "command"
+
+[[flag]]
+name = "--strict"
+type = "bool"
+meaning = "promote advisory findings to blocking"
+scope = "command"
+
+[[flag]]
+name = "--self-test"
+type = "bool"
+meaning = "run the script over its bundled fixtures"
+scope = "command"
+forbid = ["--selftest", "--test"]
+
+[[flag]]
+name = "--today"
+type = "string"
+meaning = "clock override YYYY-MM-DD for date checks"
+scope = "command"
+value_name = "YYYY-MM-DD"
+forbid = ["--now", "--date"]
+
+[[flag]]
+name = "--no-verify"
+type = "bool"
+meaning = "skip signature verification on a read that would verify; its report key is no_verify"
+scope = "command"
+
+# ---------------------------------------------------------------------------
+# Short letters (FAM-VOC-04b, 05, 06, 25). The released letters of pin P2 are `local` rows of
+# this tool: each keeps its meaning and says why it is not a family letter. A letter bound to two
+# long names (g, j) has one family row and one local row.
+# ---------------------------------------------------------------------------
+
+[[short]]
+letter = "h"
+policy = "bound"
+long = "--help"
+
+[[short]]
+letter = "V"
+policy = "bound"
+long = "--version"
+
+[[short]]
+letter = "v"
+policy = "bound"
+long = "--verbose"
+
+[[short]]
+letter = "q"
+policy = "bound"
+long = "--quiet"
+
+[[short]]
+letter = "j"
+policy = "bound"
+long = "--jobs"
+
+[[short]]
+letter = "o"
+policy = "bound"
+long = "--output"
+why = "output destination in cc and curl; a format in kubectl, helm and az, so -o is destination-only here (SEAM-22)"
+
+[[short]]
+letter = "g"
+policy = "bound"
+long = "--global"
+why = "global scope in npm and yarn; before a subcommand it is --global, after it --group (pin P2)"
+
+[[short]]
+letter = "c"
+policy = "bound-weak"
+long = "--config"
+why = "a constraint file in pip and uv, key=value in git, a context in docker; released, so kept (pin P2)"
+
+[[short]]
+letter = "u"
+policy = "bound"
+long = "--username"
+why = "user name in curl and docker login"
+
+[[short]]
+letter = "y"
+policy = "bound"
+long = "--yes"
+why = "assume yes in apt-get and dnf"
+
+[[short]]
+letter = "n"
+policy = "bound"
+long = "--dry-run"
+why = "dry run in git, make and rsync; no-cache in uv and ruff; namespace in kubectl and helm"
+
+[[short]]
+letter = "C"
+policy = "bound"
+long = "--directory"
+why = "change directory in git, make and tar"
+
+[[short]]
+letter = "g"
+policy = "local"
+long = "--group"
+tool = "ocx"
+why = "released as the group selector on every project command; the second meaning of -g (pin P2)"
+
+[[short]]
+letter = "j"
+policy = "local"
+long = "--threads"
+tool = "ocx"
+why = "released as the compression threads of package create; --jobs is concurrent pulls (pins P1, P2)"
+
+[[short]]
+letter = "f"
+policy = "local"
+long = "--force"
+tool = "ocx"
+why = "released on package create; -f is force in rm and cp (pin P2)"
+
+[[short]]
+letter = "i"
+policy = "local"
+long = "--identifier"
+tool = "ocx"
+why = "released as the package identifier flag of the publish and test commands; -i is interactive in rm and cp (pin P2)"
+
+[[short]]
+letter = "l"
+policy = "local"
+long = "--log-level"
+tool = "ocx"
+why = "released on the root command; -l is a long listing in ls (pin P2)"
+
+[[short]]
+letter = "m"
+policy = "local"
+long = "--metadata"
+tool = "ocx"
+why = "released as the metadata file of package create and its siblings (pin P2)"
+
+[[short]]
+letter = "p"
+policy = "local"
+long = "--platform"
+tool = "ocx"
+why = "released as the platform selector on every package command (pin P2)"
+
+[[short]]
+letter = "r"
+policy = "local"
+long = "--remote"
+tool = "ocx"
+why = "released on the root command: read through the remote index (pin P2)"
+
+[[short]]
+letter = "s"
+policy = "local"
+long = "--select"
+tool = "ocx"
+why = "released on package install: select the installed package as current (pin P2)"
+
+[[short]]
+letter = "d"
+policy = "local"
+long = "--deselect"
+tool = "ocx"
+why = "released on package uninstall: clear the current selection (pin P2)"
+
+[[short]]
+letter = "W"
+policy = "reserved"
+why = "POSIX reserves -W for vendor options"
+
+[[short]]
+letter = "?"
+policy = "reserved"
+why = "help on some platforms; a shell glob character"
+
+# ---------------------------------------------------------------------------
+# Terms. The digest row keeps the family spellings that a published key may not use. `_hash`
+# and `pinned` are not forbidden: `declaration_hash` mirrors the ocx.lock key and `pinned` is a
+# boolean, not a digest (pin K7).
+# ---------------------------------------------------------------------------
+
+[[term]]
+concept = "digest"
+canonical = ["digest", "*_digest"]
+forbidden = ['^sha256$', '_checksum$']
+type_ref = "Digest"
+
+[kind]
+values = []
+
+# The 11 error.kind values of the errors document, each mapped to a retry class (pin K2).
+[error_kinds]
+usage_error = "invalid_input"
+config_error = "invalid_input"
+data_error = "invalid_input"
+auth_error = "unauthorized"
+permission_denied = "policy"
+not_found = "not_found"
+unavailable = "unavailable"
+temp_fail = "timeout"
+unsupported = "policy"
+io_error = "unavailable"
+internal = "internal"
+
+[verbs]
+add = { effect = "declare an entry in the project manifest", inverse = "remove", gloss = ["declare"], forbidden = ["append", "insert", "require"] }
+remove = { effect = "undeclare an entry in the project manifest", inverse = "add", gloss = ["undeclare", "delete"], forbidden = ["rm", "erase", "drop"] }
+install = { effect = "materialize into the host or client", inverse = "uninstall", gloss = ["materialize"], forbidden = ["deploy"] }
+uninstall = { effect = "delete the files and the install record", inverse = "install", gloss = ["remove", "delete"], forbidden = ["purge", "destroy"] }
+list = { effect = "enumerate a collection", gloss = ["enumerate", "show"], forbidden = ["ls", "enumerate", "catalog"] }
+show = { effect = "read one entity record or its content", gloss = ["print", "display", "read"], forbidden = ["info", "display", "view", "print"] }
+get = { effect = "read one scalar key in a keyed store", gloss = ["print", "read"], forbidden = ["read"] }
+set = { effect = "write one scalar key in a keyed store", inverse = "unset", gloss = ["write"], forbidden = ["write", "assign", "configure"] }
+unset = { effect = "delete one scalar key in a keyed store", inverse = "set", gloss = ["remove", "clear"] }
+inspect = { effect = "report metadata or resolution of a reference without mutating", gloss = ["report", "describe"], forbidden = ["describe", "examine", "probe"] }
+search = { effect = "find entries by a query", gloss = ["find", "query"], forbidden = ["find", "query", "lookup"] }
+init = { effect = "scaffold project files in the current directory", gloss = ["create", "scaffold", "initialize"], forbidden = ["new", "scaffold", "bootstrap"] }
+setup = { effect = "adopt or refresh host-level integration, idempotent", gloss = ["set", "configure", "adopt"], forbidden = ["configure", "integrate"] }
+build = { effect = "produce a local artifact from local source, no network", gloss = ["compile", "assemble", "produce", "pack", "create"], forbidden = ["make", "pack", "generate"] }
+create = { effect = "make a record in a stateful system", inverse = "delete", gloss = ["make", "register"], forbidden = ["new", "allocate"] }
+delete = { effect = "destroy a record in a stateful system", inverse = "create", gloss = ["destroy", "remove"] }
+push = { effect = "upload bytes to a remote store", inverse = "pull", gloss = ["upload", "send"], forbidden = ["upload", "put"] }
+pull = { effect = "download into the local store without activating", inverse = "push", gloss = ["download", "fetch"], forbidden = ["fetch", "download"] }
+publish = { effect = "make a set discoverable: push plus index or announce", gloss = ["release", "announce"], forbidden = ["release", "deploy"] }
+export = { effect = "write a portable offline bundle", inverse = "import", gloss = ["write", "bundle"], forbidden = ["dump", "backup"] }
+import = { effect = "read a portable offline bundle", inverse = "export", gloss = ["load", "read"], forbidden = ["load", "restore"] }
+vendor = { effect = "write a relocatable self-contained tree", gloss = ["write", "copy"], forbidden = ["bundle", "freeze"] }
+exec = { effect = "run an external command in the composed environment", gloss = ["run", "execute"], forbidden = ["run", "invoke", "launch"] }
+lock = { effect = "resolve and write pins", gloss = ["resolve", "pin", "write"], forbidden = ["freeze", "pin", "resolve"] }
+update = { effect = "refresh within the declared constraints (ARGS-CMD-08)", gloss = ["refresh", "re-resolve"], forbidden = ["refresh", "renew"] }
+upgrade = { effect = "move the declared constraints (ARGS-CMD-08)", gloss = ["move", "bump"], forbidden = ["bump"] }
+sync = { effect = "converge local state to the declaration (ARGS-CMD-08)", gloss = ["converge", "refresh", "mirror"], forbidden = ["reconcile", "mirror"] }
+check = { effect = "report drift against expected state, never write", gloss = ["verify", "compare"], forbidden = ["diff", "audit"] }
+validate = { effect = "static schema check", gloss = ["check"], forbidden = ["lint", "parse"] }
+verify = { effect = "cryptographic or attestation check", inverse = "sign", gloss = ["check"], forbidden = ["confirm"] }
+test = { effect = "run a candidate locally", gloss = ["run", "try"], forbidden = ["try", "preview"] }
+sign = { effect = "add a signature", inverse = "verify", gloss = ["stamp"], forbidden = ["stamp", "notarize"] }
+attest = { effect = "add an attestation", gloss = ["sign", "record"] }
+login = { effect = "store registry credentials", inverse = "logout", gloss = ["log", "store", "authenticate"], forbidden = ["auth", "signin"] }
+logout = { effect = "remove registry credentials", inverse = "login", gloss = ["log", "remove"] }
+allow = { effect = "grant consent", inverse = "revoke", gloss = ["grant", "trust"], forbidden = ["trust", "approve"] }
+revoke = { effect = "withdraw consent", inverse = "allow", gloss = ["withdraw"], forbidden = ["deny"] }
+select = { effect = "mark one entry current", inverse = "deselect", gloss = ["mark", "use"], forbidden = ["use", "default", "switch"] }
+deselect = { effect = "unmark the current entry", inverse = "select", gloss = ["unmark", "clear"] }
+copy = { effect = "duplicate to another registry or location", gloss = ["duplicate"], forbidden = ["cp", "clone", "promote"] }
+clean = { effect = "garbage-collect unreferenced local data", gloss = ["remove", "collect"], forbidden = ["gc", "purge", "tidy"] }
+prune = { effect = "delete entries matching a staleness predicate; needs --dry-run", gloss = ["delete", "remove"], forbidden = ["trim", "expire"] }
+why = { effect = "explain which declaration or rule caused a state, read-only", gloss = ["explain", "show", "trace"], forbidden = ["explain", "trace"] }
+
+[aliases]
+rm = "remove"
+ls = "list"
+x = "exec"
+
+[limits]
+depth = 3
+top_level = 30
+
+# Operand pairs that two kinds of operand are allowed on (ARGS-CMD-01). Both are released
+# operands: the second one narrows the first.
+[[operand_pair]]
+tool = "ocx"
+command = "package prune"
+operands = ["PACKAGE", "TAGS"]
+category = "subject_placement"
+
+[[operand_pair]]
+tool = "ocx"
+command = "package import"
+operands = ["PATH", "PACKAGES"]
+category = "subject_placement"
+
+# The two flags whose variable is not the flag name uppercased (pin P4, SEAM-01).
+[[env_exception]]
+tool = "ocx"
+env = "OCX_BLOB_CACHE_DIR"
+flag = "--blob-cache-dir"
+reason = "released variable name; the config key is blobs.cache_dir, so the derived name would differ (pin P4)"
+
+[[env_exception]]
+tool = "ocx"
+env = "OCX_BLOB_DIR"
+flag = "--blob-dir"
+reason = "released variable name; the config key is blobs.dirs, so the derived name would differ (pin P4)"
+
+# ---------------------------------------------------------------------------
+# JSON documents (JDOC-NAME-02, JDOC-SHAPE-05).
+# ---------------------------------------------------------------------------
+
+[json]
+key_case = "snake"
+enum_case = "snake"
+discriminator = "type"
+timestamp_digits = 0
+enums_open = []
+map_paths = []
+float_paths = []
+portable_paths = []
+# Numbers without a unit suffix, beyond the vendored default (exit_code, line, column, total,
+# schema_version, position). Each added key is a plain noun used in the goldens as named here;
+# the list matches by key name in any document, so a new key of the same name is not seen.
+#   size: an OCI blob size (naming rule, "Byte sizes"), through ByteSize in reports.json and vendor-manifest.json
+#   version: the output-contract version of a command, CommandSpec in cli-schema.json
+#   major, minor, found_major: the format-header major and minor numbers of EnvStateReport and Note in reports.json
+#   signal: the signal number that killed a setup process, HandoffFailure in reports.json
+#   id: the numeric owner id of OwnerEntry in reports.json
+#   errors: the errors-document contract version, ContractVersions in reports.json
+#   strip_components: the archive depth stripped, Bundle in reports.json and vendor-manifest.json
+#   name_segments: the segment count a package name must have, index.json
+unitless_keys = ["exit_code", "line", "column", "total", "schema_version", "position", "size", "version", "major", "minor", "found_major", "signal", "id", "errors", "strip_components", "name_segments"]
+mirrors = []
+
+[json.presence]
+policy = "omit"
+opaque_paths = []

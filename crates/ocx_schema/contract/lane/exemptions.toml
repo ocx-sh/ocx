@@ -1,0 +1,267 @@
+# exemptions.toml: the findings of the script lint lane that stay, each with the decision that keeps it.
+#
+# Read by scripts/contract_lane.py through the vendored lint scripts. An `exemption` silences one
+# finding at one place; a `pin` silences one rule for the tool. A row that matches no finding is
+# itself a finding (FAM-GATE-05), so a fixed deviation takes its row with it.
+#
+# A pin's `scope` is `all` or a command path. Only the argument-surface lint knows a command, so a
+# schema-lint rule can be pinned at `all` only, and a pin at `all` stops the lane from seeing a new
+# violation of its rule. Where the kept places of a rule are a finite released set, the rule is also
+# listed in `pinned-findings.json`: the wrapper runs the lints again without that pin and compares
+# what they find with the list (today JDOC-NAME-01, SEAM-03, JDOC-NAME-10 and JSCH-08). A rule narrowed
+# by scope (ARGS-CMD-12, one pin per command) needs no list. A pin for a systematic deviation
+# (JDOC-NAME-06) has none and its reason says what it stops seeing.
+#
+# Every `decision` is a file of the repository and an anchor that is a heading of that file. A pin
+# `K11` or later is marked `proposed` in the decision record until the owner rules; the test in
+# scripts/tests/test_contract_lane.py lists them. More than three exemptions for one rule would
+# draw FAM-GATE-06 in the surface lint (it counts every exemption row of this file, never a pin),
+# so such a rule takes pins and its `reason` names the places it covers and what the pin stops
+# seeing.
+#
+# What the lane does not hold: a finding that the owning pipeline fixes (bounds and descriptions
+# in the generator, help text in the command definitions). Those have no row.
+
+schema_version = 1
+
+# --- Schema documents ----------------------------------------------------------
+
+[[exemption]]
+rule = "JDOC-NAME-01"
+tool = "ocx"
+pointer = "/$defs/Platform/properties/os.features"
+reason = "Borrowed OCI image-spec platform field, spelled as the specification spells it (reports and vendor-manifest)."
+decision = "../../../../.claude/artifacts/adr_ocx_interface_contract.md#waivers-and-exemptions"
+
+[[exemption]]
+rule = "JDOC-NAME-01"
+tool = "ocx"
+pointer = "/$defs/Platform/properties/os.version"
+reason = "Borrowed OCI image-spec platform field, spelled as the specification spells it (reports and vendor-manifest)."
+decision = "../../../../.claude/artifacts/adr_ocx_interface_contract.md#waivers-and-exemptions"
+
+[[pin]]
+rule = "JDOC-NAME-01"
+tool = "ocx"
+scope = "all"
+reason = "The hyphen keys lazy-mode, lazy-report and no-patches of ocx.toml are released and stay (pin K4). The lane compares this rule's findings without the pin with pinned-findings.json, so a new non-snake_case key fails it; the Rust gate also checks every key."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k4"
+
+[[pin]]
+rule = "SEAM-03"
+tool = "ocx"
+scope = "all"
+reason = "The hyphen keys lazy-mode, lazy-report and no-patches of ocx.toml are released and stay (pin K4). The lane compares this rule's findings without the pin with pinned-findings.json, so a new non-snake_case config key fails it."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k4"
+
+[[exemption]]
+rule = "SEAM-04"
+tool = "ocx"
+pointer = "/$defs/PackageSettings/properties/no-patches"
+reason = "The released ocx.toml key no-patches is negated and stays (pin K4)."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k4"
+
+[[pin]]
+rule = "JDOC-NAME-06"
+tool = "ocx"
+scope = "all"
+reason = "A tagged union is constant arms plus one unknown-variant arm (the representation subset), and the published tag key stays type or kind (rulings R6, R10, R11 of the naming rule); no schema form gives the unknown-variant arm a constant tag. A new union without a constant tag goes unseen by this rule here."
+decision = "../../../../.claude/artifacts/adr_ocx_interface_contract.md#representation-subset-shared-by-lint-differ-generator"
+
+[[exemption]]
+rule = "JSCH-12"
+tool = "ocx"
+pointer = "/reports"
+reason = "The reports root key is the one-way root convention of the published documents."
+decision = "../../../../.claude/artifacts/adr_ocx_interface_contract.md#root-convention"
+
+[[exemption]]
+rule = "JSCH-08"
+tool = "ocx"
+pointer = "/$defs/ShellConsent"
+reason = "ShellConsent is closed on purpose: dropping an unknown narrowing key would widen consent, so the reader and the schema both refuse it (config and config-v2)."
+decision = "../../../../.claude/artifacts/adr_shell_env_overhaul.md#rationale-from-code-ocx_config"
+
+[[pin]]
+rule = "JSCH-08"
+tool = "ocx"
+scope = "all"
+reason = "Closed objects in documents read by many versions stay: the trust nodes of ocx.toml (the reader has accepted unknown keys there since 0.6.8 and warns on them, ruling 31) and the index wire (naming rule R11: the schema is derived from the tolerant reader and does not model keys that no writer emits). The lane compares this rule's findings without the pin with pinned-findings.json, so a new closed object in such a document fails it."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#rulings"
+
+[[exemption]]
+rule = "JDOC-SHAPE-09"
+tool = "ocx"
+pointer = "/$defs/RootTag/properties/ephemeral"
+reason = "The index key ephemeral is not required: 0.6.8 writers omit it and the byte-exact fixtures pin that (naming rule R11)."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#naming-rule"
+
+[[pin]]
+rule = "JDOC-NAME-10"
+tool = "ocx"
+scope = "all"
+reason = "The no_* booleans of the policy and package-settings reports echo released OCX_NO_* policy variables and ocx.toml keys; they have no flag of that name (naming rule R6 and R10). The lane compares this rule's findings without the pin with pinned-findings.json, so a new no_* boolean without a flag fails it."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#naming-rule"
+
+[[exemption]]
+rule = "FAM-VOC-20"
+tool = "ocx"
+pointer = "/properties/toolchain_dir"
+reason = "toolchain_dir accepts ~ and relative paths, which no shared path definition describes."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k11"
+
+[[exemption]]
+rule = "FAM-VOC-20"
+tool = "ocx"
+pointer = "/$defs/BlobsConfig/properties/cache_dir"
+reason = "cache_dir takes an absolute path or one relative to its config file, which no shared path definition describes."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k11"
+
+# --- Argument surface ----------------------------------------------------------
+
+[[exemption]]
+rule = "ARGS-CMD-02"
+tool = "ocx"
+pointer = "index sign --registry"
+reason = "--registry is a flag here and an operand name on 3 other commands; released."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k12"
+
+[[exemption]]
+rule = "ARGS-CMD-02"
+tool = "ocx"
+pointer = "package announce --tags"
+reason = "--tags is a repeatable flag here and a TAGS operand on the commands that select tags: two shapes of one released name."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k12"
+
+[[exemption]]
+rule = "ARGS-CMD-03"
+tool = "ocx"
+pointer = "patch test BASE-ID"
+reason = "BASE-ID is required here, while `patch publish` requires it unless `--global` is given, which the surface file reads as optional; released grammar."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k12"
+
+[[exemption]]
+rule = "ARGS-CMD-03"
+tool = "ocx"
+pointer = "package announce PACKAGE"
+reason = "PACKAGE is required here and optional or repeatable for the same role elsewhere; released grammar."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k12"
+
+[[exemption]]
+rule = "ARGS-CMD-03"
+tool = "ocx"
+pointer = "index sync REGISTRIES"
+reason = "REGISTRIES is a required repeatable operand where the same role is a flag elsewhere; released grammar."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k12"
+
+[[exemption]]
+rule = "FAM-VOC-12"
+tool = "ocx"
+pointer = "patch publish --registry"
+reason = "--registry takes HOST/PATH here and REGISTRY on index sign; released grammar."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k12"
+
+[[exemption]]
+rule = "FAM-VOC-12"
+tool = "ocx"
+pointer = "package test --output"
+reason = "--output names a directory here and a file elsewhere; the owner kept it."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-p9"
+
+[[exemption]]
+rule = "ARGS-CMD-04"
+tool = "ocx"
+pointer = "package test --identifier"
+reason = "The package under test is named by the required flag --identifier; released."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k16"
+
+[[exemption]]
+rule = "ARGS-CMD-13"
+tool = "ocx"
+pointer = "launcher exec"
+reason = "The hidden launcher group is plumbing that generated launchers call; it carries no x alias."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k17"
+
+[[exemption]]
+rule = "FAM-VOC-06"
+tool = "ocx"
+pointer = "package create --force"
+reason = "-f on --force is released."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-p2"
+
+[[exemption]]
+rule = "FAM-VOC-09"
+tool = "ocx"
+pointer = "--frozen"
+reason = "--frozen means the tags resolve from the local index; the help line states how that differs from Cargo."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-p3"
+
+[[exemption]]
+rule = "FAM-VOC-24"
+tool = "ocx"
+pointer = "self setup --profile"
+reason = "--profile names a shell profile file, not a build profile."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k14"
+
+[[exemption]]
+rule = "SEAM-24"
+tool = "ocx"
+pointer = "package install --select"
+reason = "--select is a switch that also sets the installed version as current; it embeds no query."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k15"
+
+[[pin]]
+rule = "ARGS-CMD-12"
+tool = "ocx"
+scope = "package create"
+reason = "`package create` has no inverse command; an inverse may follow in 0.7.x as an addition."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"
+
+[[pin]]
+rule = "ARGS-CMD-12"
+tool = "ocx"
+scope = "direnv export"
+reason = "`direnv export` has no inverse command; an inverse may follow in 0.7.x as an addition."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"
+
+[[pin]]
+rule = "ARGS-CMD-12"
+tool = "ocx"
+scope = "config push"
+reason = "`config push` has no inverse command; an inverse may follow in 0.7.x as an addition."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"
+
+[[pin]]
+rule = "ARGS-CMD-12"
+tool = "ocx"
+scope = "patch push"
+reason = "`patch push` has no inverse command; an inverse may follow in 0.7.x as an addition."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"
+
+[[pin]]
+rule = "ARGS-CMD-12"
+tool = "ocx"
+scope = "pull"
+reason = "`pull` has no inverse command; an inverse may follow in 0.7.x as an addition."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"
+
+[[pin]]
+rule = "ARGS-CMD-12"
+tool = "ocx"
+scope = "index sign"
+reason = "`index sign` has no inverse command; an inverse may follow in 0.7.x as an addition."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"
+
+[[pin]]
+rule = "ARGS-CMD-12"
+tool = "ocx"
+scope = "package export"
+reason = "the operands of `package export` and `package import` are not a prefix of each other; the released operand grammar stays."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"
+
+[[pin]]
+rule = "ARGS-CMD-12"
+tool = "ocx"
+scope = "package import"
+reason = "the operands of `package export` and `package import` are not a prefix of each other; the released operand grammar stays."
+decision = "../../../../.claude/artifacts/adr_interface_freeze.md#pin-k13"
