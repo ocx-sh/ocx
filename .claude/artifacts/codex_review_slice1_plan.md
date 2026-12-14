@@ -54,7 +54,7 @@ Publishing a raw bearer token on argv is a security footgun: leaks through proce
 
 ### C-S1-5: Canonical Exit-Code Alignment Is Not Actually Aligned Yet
 
-Citations: `plan:695`, `plan:391`, `plan:648`, `quality-rust-exit_codes.md:80`.
+Citations: `plan:695`, `plan:391`, `plan:648`, `quality-rust-exit-codes.md:80`.
 
 The plan claims the canonical rule file was updated, but the current rule still describes `RekorUnavailable = 82` as "signing path only," while this plan uses `82` on verify too. The plan's verify-side use of `82` is correct; the blocker is that the supposed source of truth still disagrees. **Reconcile the rule file first**, then keep plan/ADR/PRD in lockstep.
 

@@ -610,7 +610,7 @@ Order matters: perf refactor → audit → normalize → dispatch → mirror →
   - `docs(cli): expand --config help text to mention OCX_CONFIG and OCX_NO_CONFIG` — Step 1.5
   - `docs(config): correct macOS user-tier path; expand --config and environment references` — Step 5.1–5.5
   - `test(config): add FileTooLarge, merge-precedence, exit-code, help-text, kill-switch acceptance tests` — Phase 3
-  - `docs(rules): add quality-rust-errors and quality-rust-exit_codes rule files` — separate commit capturing the extracted quality rules
+  - `docs(rules): add quality-rust-errors and quality-rust-exit-codes rule files` — separate commit capturing the extracted quality rules
 
   No CHANGELOG entry required — OCX is pre-v1 and breaks APIs throughout without formal ceremony.
 

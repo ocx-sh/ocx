@@ -292,7 +292,7 @@ impl PullCoordinator {
 
 **`max_entries = 1024` rationale:** one entry per concurrently-downloading blob within one pull. OCI client default fan-out is 16 layers per manifest × 64× headroom for multi-manifest pulls. Per-pull scope means the group is dropped after each pull completes; no accumulation across CLI runs.
 
-**Capacity-exceeded behavior:** `singleflight::Group::try_acquire` returns `Error::CapacityExceeded { max }`. `PullCoordinator::stage_blob_bytes` surfaces it as `crate::Error::Singleflight(_)`. The CLI classification (`classify_error`, `quality-rust-exit_codes.md`) maps it to `ExitCode::TempFail` (75) — retry succeeds once in-flight blobs complete. Backstop, not expected path.
+**Capacity-exceeded behavior:** `singleflight::Group::try_acquire` returns `Error::CapacityExceeded { max }`. `PullCoordinator::stage_blob_bytes` surfaces it as `crate::Error::Singleflight(_)`. The CLI classification (`classify_error`, `quality-rust-exit-codes.md`) maps it to `ExitCode::TempFail` (75) — retry succeeds once in-flight blobs complete. Backstop, not expected path.
 
 **Resolved-entry retention:** the research artifact (§6) notes `Group` retains resolved entries for its lifetime. Per-pull scope bounds this to one pull operation; mirror flows that pull thousands of packages drop the coordinator between pulls.
 
@@ -568,7 +568,7 @@ The `acceptance-tests` job's `needs: [build, cross-compile]` is unchanged — cr
 - Research: [`./research_file_lock_primitives.md`](./research_file_lock_primitives.md) — `LockFileEx` semantics, `MoveFileEx` + `FILE_SHARE_DELETE`, `tempfile` Windows behavior, `std::fs::File::lock` (Rust 1.89), `singleflight` API surface, decision matrix.
 - Sibling commits already on `main`: `5f869dc2` (F1 fix), `15226b7d` (F2 fix).
 - Affected source: `crates/ocx_lib/src/file_lock.rs`, `crates/ocx_lib/src/file_structure/blob_store/blob_guard.rs`, `crates/ocx_lib/src/oci/index/local_index/tag_guard.rs`, `crates/ocx_lib/src/project/mutation.rs`, `crates/ocx_lib/src/project/project_lock.rs`, `crates/ocx_lib/src/file_structure/temp_store.rs`, `crates/ocx_lib/src/package_manager/tasks/common.rs`, `crates/ocx_lib/src/package/install_status.rs`, `crates/ocx_lib/src/auth/store.rs`, `crates/ocx_lib/src/utility/fs.rs`, `crates/ocx_lib/src/utility/singleflight.rs`.
-- Subsystem rules consulted: `subsystem-file-structure.md` (BlobStore + ReferenceManager + GC), `subsystem-oci.md` (LocalIndex write paths), `subsystem-package.md` (install_status), `subsystem-package-manager.md` (acquire_select_lock + pull_local), `subsystem-cli-api.md` (exit code mapping). Quality rules: `quality-rust.md` (visibility, async patterns, RAII), `quality-rust-errors.md` (new `Error::Singleflight` variant follows `#[non_exhaustive]` + lowercase rule), `quality-rust-exit_codes.md` (TempFail = 75 for transient lock contention).
+- Subsystem rules consulted: `subsystem-file-structure.md` (BlobStore + ReferenceManager + GC), `subsystem-oci.md` (LocalIndex write paths), `subsystem-package.md` (install_status), `subsystem-package-manager.md` (acquire_select_lock + pull_local), `subsystem-cli-api.md` (exit code mapping). Quality rules: `quality-rust.md` (visibility, async patterns, RAII), `quality-rust-errors.md` (new `Error::Singleflight` variant follows `#[non_exhaustive]` + lowercase rule), `quality-rust-exit-codes.md` (TempFail = 75 for transient lock contention).
 - CI workflow: `.github/workflows/verify-deep.yml`.
 
 ---

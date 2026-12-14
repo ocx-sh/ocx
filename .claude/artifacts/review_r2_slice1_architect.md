@@ -30,7 +30,7 @@ Plan Step 3.10 (line 385) gates the live-Sigstore happy path behind `OCX_TEST_SI
 
 ### F4 — `ReferrersUnsupported = 83` — **ADDRESSED**
 
-Canonical enum at `.claude/rules/quality-rust-exit_codes.md` lines 85–88 adds `ReferrersUnsupported = 83` with accurate semantics (registry capability gap, hard error). Script case-statement updated at line 201. ADR exit-code table row 83 (line 247) is present with full remediation text. `ClientError::ReferrersUnsupported` variant at ADR line 388; classifier impl at lines 504–517 routes `SignErrorKind::ReferrersUnsupported` → `ExitCode::ReferrersUnsupported`. Plan Step 3.9 (lines 357, 369) asserts the mapping for both sign and verify kinds. Full coverage.
+Canonical enum at `.claude/rules/quality-rust-exit-codes.md` lines 85–88 adds `ReferrersUnsupported = 83` with accurate semantics (registry capability gap, hard error). Script case-statement updated at line 201. ADR exit-code table row 83 (line 247) is present with full remediation text. `ClientError::ReferrersUnsupported` variant at ADR line 388; classifier impl at lines 504–517 routes `SignErrorKind::ReferrersUnsupported` → `ExitCode::ReferrersUnsupported`. Plan Step 3.9 (lines 357, 369) asserts the mapping for both sign and verify kinds. Full coverage.
 
 ### F5 — Collapse of `signing_context()` + `verify_context()` — **PARTIAL**
 

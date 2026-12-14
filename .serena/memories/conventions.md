@@ -18,11 +18,11 @@ Banned in commits/reviews/completion reports: "should work", "probably", "likely
 
 Explain *why*, never *what*. No comment that restates code. Reader = senior engineer.
 
-## Rust specifics (`.claude/rules/quality-rust.md`, `quality-rust-errors.md`, `quality-rust-exit_codes.md`)
+## Rust specifics (`.claude/rules/quality-rust.md`, `quality-rust-errors.md`, `quality-rust-exit-codes.md`)
 
 - Edition 2024. Max line width 120 (`rustfmt.toml`).
 - Error types: don't over-engineer variants — distinguish caller-actionable cases only.
-- CLI exit codes: see `quality-rust-exit_codes.md` for the canonical mapping.
+- CLI exit codes: see `quality-rust-exit-codes.md` for the canonical mapping.
 - Performance checklist: no blocking `std::fs::*` in async, no `MutexGuard` across `.await`, no unbounded channels without backpressure.
 
 ## CLI design

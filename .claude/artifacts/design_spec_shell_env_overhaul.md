@@ -2465,7 +2465,7 @@ here would consent to the very project it is diagnosing (A-29).
 | Malformed `OCX_CONSENT_NAMESPACES` on the env channel | **no exit code** | The whole contribution is discarded with one warning and the config tiers stand alone (D3 forbids breaking a prompt) |
 | `ocx self setup --hook` / `--completion` write failure | **74** `IoError` | **82 `DirtyRcBlock` does not apply** — the `[shell]` write is not fenced |
 
-**No new `ExitCode` variant is introduced by this design.** `quality-rust-exit_codes.md` requires these
+**No new `ExitCode` variant is introduced by this design.** `quality-rust-exit-codes.md` requires these
 named; they are named here so no work package invents one.
 
 **The startup path emits no diagnostics at all.** `ocx self activate` at shell start emits env-setting

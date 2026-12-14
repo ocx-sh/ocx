@@ -108,7 +108,7 @@ pub enum PackageErrorKind {
 }
 ```
 
-Outer struct attaches per-object context (identifier); inner enum carries discriminant kind. Chain walking via `source()` surfaces inner kind for programmatic dispatch (e.g., exit-code classification — see [`quality-rust-exit_codes.md`](./quality-rust-exit_codes.md)).
+Outer struct attaches per-object context (identifier); inner enum carries discriminant kind. Chain walking via `source()` surfaces inner kind for programmatic dispatch (e.g., exit-code classification — see [`quality-rust-exit-codes.md`](./quality-rust-exit-codes.md)).
 
 ---
 

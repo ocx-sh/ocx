@@ -1761,7 +1761,7 @@ Enumerated because a plan that omits them ships an undocumented contract.
 | `website/.vitepress/config.mts` | Sidebar rows for `threat-model.md` and both new user-guide pages — every docs page is registered by a literal sidebar entry, so a page without a row here ships unreachable. |
 | `.claude/rules/subsystem-cli-commands.md` | Two new command rows + the changed verify flags. |
 | `.claude/rules/arch-principles.md` | ADR index row; `oci/attest` + `sbom` in "Where Features Land". |
-| `.claude/rules/quality-rust-exit_codes.md` | 83's doc comment reworded for the slug rename (number unchanged). |
+| `.claude/rules/quality-rust-exit-codes.md` | 83's doc comment reworded for the slug rename (number unchanged). |
 | `.claude/rules.md` | Catalog rows for any rule file touched, same commit. |
 
 # Testing Strategy

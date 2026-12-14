@@ -43,7 +43,7 @@ Any `.claude/rules/` change reflects here in same commit:
 | Multi-agent (hex) workflows | [workflow-workers.md](./rules/workflow-workers.md), [workflow-feature.md](./rules/workflow-feature.md), skills `hex-plan`, `hex-execute`, `hex-review` |
 | Code quality audit | [quality-core.md](./rules/quality-core.md), `quality-{lang}.md`, skill `code-check` |
 | Error type design (Rust) | [quality-rust.md](./rules/quality-rust.md), [quality-rust-errors.md](./rules/quality-rust-errors.md) |
-| CLI exit code design (Rust) | [quality-rust.md](./rules/quality-rust.md), [quality-rust-exit_codes.md](./rules/quality-rust-exit_codes.md) |
+| CLI exit code design (Rust) | [quality-rust.md](./rules/quality-rust.md), [quality-rust-exit-codes.md](./rules/quality-rust-exit-codes.md) |
 | Env composition / visibility / entrypoints | [subsystem-package-manager.md](./rules/subsystem-package-manager.md), [subsystem-package.md](./rules/subsystem-package.md), website `reference/env-composition.md` |
 | Starlark host API (`ocx package test --script`, typed values) | [subsystem-script.md](./rules/subsystem-script.md), [subsystem-tests.md](./rules/subsystem-tests.md) |
 | The launcher (`ocx_shim`) or `ocx_launch`: size budget, allowed dependencies, record invariants, command lookup | [subsystem-launcher.md](./rules/subsystem-launcher.md), [subsystem-ci.md](./rules/subsystem-ci.md) (shim workflow), [subsystem-package-manager.md](./rules/subsystem-package-manager.md) (launcher writer) |
@@ -63,7 +63,7 @@ Any `.claude/rules/` change reflects here in same commit:
 
 | Language | Quality rule | Related |
 |---|---|---|
-| Rust | [quality-rust.md](./rules/quality-rust.md) | [rust-quality.md](./rules/rust-quality.md), [rust-cargo.md](./rules/rust-cargo.md), [quality-rust-errors.md](./rules/quality-rust-errors.md), [quality-rust-exit_codes.md](./rules/quality-rust-exit_codes.md), [arch-principles.md](./rules/arch-principles.md), [quality-core.md](./rules/quality-core.md), [subsystem-deps.md](./rules/subsystem-deps.md) |
+| Rust | [quality-rust.md](./rules/quality-rust.md) | [rust-quality.md](./rules/rust-quality.md), [rust-cargo.md](./rules/rust-cargo.md), [quality-rust-errors.md](./rules/quality-rust-errors.md), [quality-rust-exit-codes.md](./rules/quality-rust-exit-codes.md), [arch-principles.md](./rules/arch-principles.md), [quality-core.md](./rules/quality-core.md), [subsystem-deps.md](./rules/subsystem-deps.md) |
 | Python (acceptance tests) | [quality-python.md](./rules/quality-python.md) | [subsystem-tests.md](./rules/subsystem-tests.md), [python-quality.md](./rules/python-quality.md) (shareable), [python-packaging.md](./rules/python-packaging.md) (shareable) |
 | TypeScript (website) | [quality-typescript.md](./rules/quality-typescript.md) | [quality-vite.md](./rules/quality-vite.md), [subsystem-website.md](./rules/subsystem-website.md), [typescript-quality.md](./rules/typescript-quality.md) (shareable), [typescript-packaging.md](./rules/typescript-packaging.md) (shareable) |
 | Bash (tasks, hooks) | [quality-bash.md](./rules/quality-bash.md) | [shell-quality.md](./rules/shell-quality.md) (vendored; every shell dialect, CI `run:` steps, Taskfile items) |
@@ -95,7 +95,7 @@ Mirrors `AGENTS.md` subsystem table. Catalog = single source of truth; `AGENTS.m
 
 | Edit path | Rules that auto-load |
 |---|---|
-| `**/*.rs` | [rust-quality.md](./rules/rust-quality.md), [quality-rust.md](./rules/quality-rust.md), [quality-rust-errors.md](./rules/quality-rust-errors.md), [quality-rust-exit_codes.md](./rules/quality-rust-exit_codes.md) (+ [arch-principles.md](./rules/arch-principles.md) under `crates/**`, `external/**`) |
+| `**/*.rs` | [rust-quality.md](./rules/rust-quality.md), [quality-rust.md](./rules/quality-rust.md), [quality-rust-errors.md](./rules/quality-rust-errors.md), [quality-rust-exit-codes.md](./rules/quality-rust-exit-codes.md) (+ [arch-principles.md](./rules/arch-principles.md) under `crates/**`, `external/**`) |
 | `**/Cargo.toml`, `**/Cargo.lock` | [quality-rust.md](./rules/quality-rust.md) |
 | `**/Cargo.toml`, `**/rustfmt.toml`, `**/deny.toml`, `**/rust-toolchain.toml` | [rust-cargo.md](./rules/rust-cargo.md) |
 | `Cargo.toml`, `crates/*/Cargo.toml`, `deny.toml`, `.licenserc.toml` | [subsystem-deps.md](./rules/subsystem-deps.md) |

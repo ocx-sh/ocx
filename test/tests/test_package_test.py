@@ -8,7 +8,7 @@ execution in the composed env, tempdir lifecycle (auto-clean vs ``--keep``),
 metadata validation, surface selection (``--self``), ``--clean`` env stripping,
 and identifier validation.
 
-Exit codes per quality-rust-exit_codes.md:
+Exit codes per quality-rust-exit-codes.md:
   0  = Success
   1  = Failure (child propagation)
   64 = UsageError

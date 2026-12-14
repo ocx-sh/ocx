@@ -10,7 +10,7 @@
 - **Cross-model gate**: ran (Codex found a genuine regression the Claude panel missed — see Block-2)
 - **Architect/SOTA signals surfaced in Summary**:
   - Architect flagged `product-context.md` NOT updated despite introducing OCX's first ambient-config surface (Update Protocol violation).
-  - SOTA found no major gaps; flagged one `deny.toml` hygiene item (`MPL-2.0` provenance undocumented) and one deferred design note (`ClassifyExitCode` trait-vs-free-function divergence from repo's own `quality-rust-exit_codes.md`).
+  - SOTA found no major gaps; flagged one `deny.toml` hygiene item (`MPL-2.0` provenance undocumented) and one deferred design note (`ClassifyExitCode` trait-vs-free-function divergence from repo's own `quality-rust-exit-codes.md`).
 
 ---
 
@@ -27,7 +27,7 @@ Spec-compliance review reports **Pass** against both plan artifacts:
 Minor discrepancies:
 
 - **S1 (Suggest, actionable)** — Stale TODO `crates/ocx_mirror/src/main.rs:72` (`// TODO: Phase 4 — dispatch logic lands inside MirrorError::kind_exit_code.`) — dispatch already landed at `error.rs:26-33`.
-- **S2 (Suggest, deferred)** — Implementation uses a `ClassifyExitCode` trait ladder instead of the central free-function `match` ladder the plan (`plan_config_review_cleanup.md:482-536`) and `quality-rust-exit_codes.md` both call for. Net behavior is identical. Human judgment needed on whether to accept the deviation (and update `quality-rust-exit_codes.md`) or revert to the central ladder.
+- **S2 (Suggest, deferred)** — Implementation uses a `ClassifyExitCode` trait ladder instead of the central free-function `match` ladder the plan (`plan_config_review_cleanup.md:482-536`) and `quality-rust-exit-codes.md` both call for. Net behavior is identical. Human judgment needed on whether to accept the deviation (and update `quality-rust-exit-codes.md`) or revert to the central ladder.
 - **S3 (Suggest, deferred)** — Scope-creep TODO at `cli/classify.rs:24-27` (proc-macro `derive(ClassifyExitCode)`) not in the plan's "Out of Scope" list.
 
 ### Test coverage (Specify-phase adequacy)
@@ -134,7 +134,7 @@ Clean architectural results:
 - Layered config shape matches uv/Cargo SOTA. CWD walk correctly deferred to #33.
 - `[registries.<name>]` plural namespace matches Cargo RFC 2141.
 - Exit codes 79/80/81 in the safe private range — no collision with popular tools.
-- `ClassifyExitCode` trait-vs-free-function divergence from repo's own `quality-rust-exit_codes.md` rule — **Warn, deferred** (mirrors spec-compliance S2).
+- `ClassifyExitCode` trait-vs-free-function divergence from repo's own `quality-rust-exit-codes.md` rule — **Warn, deferred** (mirrors spec-compliance S2).
 - `dirs = "6"` is SOTA (MIT/Apache-2.0 — the MPL-2.0 transitive comes from `option-ext`); `etcetera` not widely adopted enough to warrant the swap.
 - **SOTA-actionable**: `deny.toml` MPL-2.0 allow has no comment naming the crate that requires it. Run `cargo deny check licenses`, identify the crate, add a provenance comment. Without it, future reviewers cannot tell whether the allow is still justified.
 
@@ -222,7 +222,7 @@ Findings clustered: Codex Block-2 (bare `ocx` regression), Test-coverage gap for
 
 | ID | File | Reason deferred (human judgment) |
 |---|---|---|
-| S2 | `cli/classify.rs` | Trait-vs-free-function: both work. Decide whether to accept the trait pattern and update `quality-rust-exit_codes.md`, or refactor to match the plan. |
+| S2 | `cli/classify.rs` | Trait-vs-free-function: both work. Decide whether to accept the trait pattern and update `quality-rust-exit-codes.md`, or refactor to match the plan. |
 | S3 | `cli/classify.rs:24-27` | `derive(ClassifyExitCode)` TODO scope-creep — decide: capture as follow-up issue or remove comment. |
 | S-3 | `config/loader.rs:212-218` | `$OCX_HOME` under sudo — product-level decision on threat model. |
 | D1 | `config/loader.rs` | Concurrent config-load test — needs multi-process fixture design. |

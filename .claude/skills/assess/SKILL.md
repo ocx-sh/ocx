@@ -1,6 +1,6 @@
 ---
 name: assess
-description: Use when a feature request or enhancement issue needs assessment before planning — "assess this feature", "is this feature worth it". Read-only, timeboxed. Gives a verdict (already-supported, accept, needs-design, out-of-scope, …), the need behind the ask, existing capability, interface surfaces touched, directions and size. Bug counterpart: rca.
+description: 'Use when a feature request or enhancement issue needs assessment before planning — "assess this feature", "is this feature worth it". Read-only, timeboxed. Gives a verdict (already-supported, accept, needs-design, out-of-scope, …), the need behind the ask, existing capability, interface surfaces touched, directions and size. Bug counterpart: rca.'
 user-invocable: true
 argument-hint: "issue-number | url | description"
 triggers:

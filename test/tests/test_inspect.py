@@ -15,7 +15,7 @@ asserted here.
 Default mode lists each binding's locked platform candidates and touches no
 registry.
 
-Exit codes per quality-rust-exit_codes.md:
+Exit codes per quality-rust-exit-codes.md:
     0  = Success
     64 = UsageError (unknown group or binding name)
     65 = DataError (stale lock; unrealizable closure surface)

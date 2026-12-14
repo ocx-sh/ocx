@@ -31,7 +31,7 @@ Step 3.11 (plan lines 390-395) covers registry 403→77, 429→75, 5xx→69, Rek
 ### A3 — `RekorUnavailable = 82` in canonical `ExitCode` enum
 **Status: ADDRESSED**
 
-`quality-rust-exit_codes.md` lines 80-88 include both `RekorUnavailable = 82` (with doc comment distinguishing from `Unavailable`) and `ReferrersUnsupported = 83`. The scripts case-branch example (lines 198-202) also includes codes 82 and 83.
+`quality-rust-exit-codes.md` lines 80-88 include both `RekorUnavailable = 82` (with doc comment distinguishing from `Unavailable`) and `ReferrersUnsupported = 83`. The scripts case-branch example (lines 198-202) also includes codes 82 and 83.
 
 ---
 

@@ -8,7 +8,7 @@ states that make every other project-tier command refuse to run — an absent
 lock (78 elsewhere), a drifted one (65 elsewhere), an unparseable one — so each
 of those is asserted to exit 0 here and carry the condition in the payload.
 
-Exit codes per quality-rust-exit_codes.md:
+Exit codes per quality-rust-exit-codes.md:
     0  = Success (including "no lock", "stale lock", "unreadable lock")
     64 = UsageError (no ocx.toml in scope; a selector was passed)
 """

@@ -3,7 +3,7 @@
 **Reviewer:** reviewer (focus: quality), Opus 5
 **Target:** `.claude/artifacts/plan_index_claim_command.md` (State: plan-approved, tier high)
 **Standards:** `quality-core.md`, `quality-rust.md`, `quality-rust-errors.md`,
-`quality-rust-exit_codes.md`, `arch-principles.md`, `subsystem-cli*.md`, `subsystem-tests.md`,
+`quality-rust-exit-codes.md`, `arch-principles.md`, `subsystem-cli*.md`, `subsystem-tests.md`,
 `CLAUDE.md`
 **Rules of engagement:** accepted ADR decisions are not re-litigated. Every ruling below opened
 the file it names.

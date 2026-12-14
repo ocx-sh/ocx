@@ -647,7 +647,7 @@ Each phase has its own acceptance test (pytest) and review loop.
 - `pull_all` (reused unmodified): `crates/ocx_lib/src/package_manager/tasks/pull.rs:111`
 - `resolve_env` (reused unmodified): `crates/ocx_lib/src/package_manager/tasks/resolve.rs`
 - `ProfileBuilder` (reused for shell export syntax): `crates/ocx_lib/src/shell/profile_builder.rs`
-- Exit code taxonomy: `.claude/rules/quality-rust-exit_codes.md`
+- Exit code taxonomy: `.claude/rules/quality-rust-exit-codes.md`
 - Three-layer error pattern: `.claude/rules/quality-rust-errors.md`
 
 ---

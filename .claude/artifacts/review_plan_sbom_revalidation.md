@@ -196,7 +196,7 @@ own file cell forbids. The plan already annotates every other split contract —
   only `/swarm-*` Step values, so `awaiting /hex-execute` is unlisted. It passes the
   gate: `TestPlanStatusBlock._MANDATORY_FIELDS` checks the four field *labels*, not
   Step membership. This is an AI-config edit, not owned by this plan (WP11 carries
-  `subsystem-cli-commands`, `arch-principles`, `quality-rust-exit_codes`, `rules.md`
+  `subsystem-cli-commands`, `arch-principles`, `quality-rust-exit-codes`, `rules.md`
   — not `meta-ai-config.md`). Route separately.
 - **WP0's flag census lists `app/context.rs`, which carries no `--trusted-root`.**
   Verified: `:983-987` names only `OCX_SIGSTORE_TRUSTED_ROOT` and `[trust.sigstore]`,

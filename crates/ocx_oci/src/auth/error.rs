@@ -134,7 +134,7 @@ fn helper_failure(error: &AuthError, rows: [Row; 5]) -> Pick<'_> {
 //
 // One test per `AuthError` variant. Pins
 // the AuthError → ExitCode classification contract for downstream consumers
-// (CI scripts case on numeric values, see `quality-rust-exit_codes.md`).
+// (CI scripts case on numeric values, see `quality-rust-exit-codes.md`).
 #[cfg(test)]
 mod tests {
     use super::*;

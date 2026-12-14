@@ -160,7 +160,7 @@ class TestShareableQualityRules:
         "quality-typescript.md",
         "quality-bash.md",
         "quality-vite.md",
-        "quality-rust-exit_codes.md",
+        "quality-rust-exit-codes.md",
     ]
 
     def test_shareable_rules_no_ocx_leak(self) -> None:

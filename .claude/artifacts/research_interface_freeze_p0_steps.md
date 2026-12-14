@@ -681,8 +681,8 @@ CONTRACTS:
   acc: Lock first mode is still Report, so existing consumers of CONTRACT[..].2[0] are unchanged
 
 --- step 5: ADR, IC-22 row and exit-code rule text
-  files: .claude/artifacts/adr_exit_code_taxonomy.md, .claude/rules/quality-rust-exit_codes.md, .claude/rules/subsystem-interface-contract.md
-  brief: ADR: add row 88 to the code table :55-63 plus a short 'Verdict code' section (success-class, no error.kind, no slug, never in an error document; first use in phase 1 for --check). quality-rust-exit_codes.md: enum block + one bullet in Choosing a code + case-statement line. IC-22 row only in the interface rule. Docs only, one chore/docs commit.
+  files: .claude/artifacts/adr_exit_code_taxonomy.md, .claude/rules/quality-rust-exit-codes.md, .claude/rules/subsystem-interface-contract.md
+  brief: ADR: add row 88 to the code table :55-63 plus a short 'Verdict code' section (success-class, no error.kind, no slug, never in an error document; first use in phase 1 for --check). quality-rust-exit-codes.md: enum block + one bullet in Choosing a code + case-statement line. IC-22 row only in the interface rule. Docs only, one chore/docs commit.
   test_first: Docs: task claude:tests is the check (catalog and ADR anchor links). No code test.
   test_command: task claude:tests
   acc: IC-22 row names Success and PendingWork as slug-exempt

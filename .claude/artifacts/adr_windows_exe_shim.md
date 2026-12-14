@@ -334,7 +334,7 @@ the same change set (KISS/YAGNI). It spends at most one innovation token
 ## Error Taxonomy
 
 The shim is a separate binary; it does not use OCX's `Error` enum. It maps each
-failure to a process exit code aligned with `quality-rust-exit_codes.md`
+failure to a process exit code aligned with `quality-rust-exit-codes.md`
 (sysexits.h base 64; tool-specific range 79+). The shim never panics in a
 released build (`panic = "abort"`; all fallible paths return an exit code).
 Diagnostics go to **stderr**, one lowercase line, no trailing period

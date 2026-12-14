@@ -270,7 +270,7 @@ this, it is a separate branch + PR against the fork's `ocx/integration` branch, 
 
 ## 3. Exit codes and CLI grammar — decided concretely
 
-Aligned with [`quality-rust-exit_codes.md`](../rules/quality-rust-exit_codes.md) and
+Aligned with [`quality-rust-exit-codes.md`](../rules/quality-rust-exit-codes.md) and
 [`subsystem-cli.md`](../rules/subsystem-cli.md). Every row below has matching contract text in **C-051**,
 so no work package invents a variant. No new `ExitCode` enum variant is introduced.
 

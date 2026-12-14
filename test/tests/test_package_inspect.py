@@ -12,7 +12,7 @@ Read-only, ref-shape adaptive:
 ``-p/--platform`` applies only with ``--resolve``. Honors global
 ``--offline`` / ``--format``.
 
-Exit codes per quality-rust-exit_codes.md:
+Exit codes per quality-rust-exit-codes.md:
   0  = Success
   79 = NotFound (unknown tag)
   81 = PolicyBlocked (offline + config blob absent locally)

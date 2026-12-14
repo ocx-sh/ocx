@@ -236,7 +236,7 @@ def test_direnv_export_default_survives_broken_ocx_index(
     tries the local index first; a broken index home fails that read/write,
     but the resolver falls back to a live registry fetch instead of
     aborting. The failure is surfaced as a stderr warning — never silent,
-    never a panic (`quality-rust-exit_codes.md`: no numeric exit code changes
+    never a panic (`quality-rust-exit-codes.md`: no numeric exit code changes
     when a lower layer self-heals via fallback, so exit stays 0)."""
     project = _make_locked_unpulled_project(ocx, tmp_path, "export_bad_index")
 

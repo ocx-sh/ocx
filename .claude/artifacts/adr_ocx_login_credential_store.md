@@ -323,7 +323,7 @@ Conditions that would flip the recommendation back to Option A or trigger migrat
 - `crates/ocx_lib/src/file_lock.rs` — `FileLock::lock_exclusive_with_timeout` primitive used for atomic config write
 - `crates/ocx_lib/Cargo.toml:35,47` — Existing `docker_credential = "1.3.2"` and `which = "8"` deps
 - `.claude/rules/quality-rust-errors.md` — Error message conventions (lowercase, no period, `#[source]`, `#[non_exhaustive]`)
-- `.claude/rules/quality-rust-exit_codes.md` — `ExitCode` design, classification protocol
+- `.claude/rules/quality-rust-exit-codes.md` — `ExitCode` design, classification protocol
 - `.claude/rules/subsystem-cli.md` / `subsystem-cli-commands.md` / `subsystem-cli-api.md` — CLI surface and Printable layer conventions
 - `.claude/rules/product-context.md` — Backend-first, offline-first, content-addressed positioning informing "no surprise downloads" + "CI-friendly exit codes"
 - [Rust API Guidelines `C-GOOD-ERR`](https://rust-lang.github.io/api-guidelines/interoperability.html#error-types-are-meaningful-and-well-behaved-c-good-err) — Error message style

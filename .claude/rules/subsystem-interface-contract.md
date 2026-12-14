@@ -134,7 +134,7 @@ A pin keeps a deviation from the installed rule sets; the lint lane cites its an
 - Does it add an enum value or union variant? Additive; every success check on it must still fail closed.
 - Does it rename or remove a flag, env name, slug or field? Break: a spelling kept for the window lives in `command/deprecated.rs` from 0.7.0 until its removal at 1.0.0; a removed spelling gets a row in `command/removed.rs` (tombstone, kept at least two releases, never reused), a registry row and a repository sweep (ARGS-EVO-09); a retired env name stays in `RETIRED`.
 - Does it demote a stable item to experimental or internal? Break: a `!` subject and a stability row change; a stable item breaks only at 1.0.
-- Does it add an exit code or `error.kind`? Cite the `adr_exit_code_taxonomy.md` row for its new next action; a feature is a slug, not a code. Design: [`quality-rust-exit_codes.md`](./quality-rust-exit_codes.md) § Choosing a code.
+- Does it add an exit code or `error.kind`? Cite the `adr_exit_code_taxonomy.md` row for its new next action; a feature is a slug, not a code. Design: [`quality-rust-exit-codes.md`](./quality-rust-exit-codes.md) § Choosing a code.
 
 ## Override of the vendored exit-code rows
 

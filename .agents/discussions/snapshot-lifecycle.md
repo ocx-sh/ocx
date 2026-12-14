@@ -123,6 +123,6 @@ Company setup: CI pushes packages and announces them to a *dev* index; a promote
 
 - Acceptance tests against the local registry + fake forge: push N+k canary builds, prune `--retain N` → registry and index hold exactly the newest N build tags plus the rolling tag; rolling tag digest unchanged.
 - MR teardown: prune whole channel → no `-mr<id>` tags left in registry or index root; unrelated channels and release tags untouched.
-- Guard: prune/remove of an **unmarked** tag is refused (exit code per `quality-rust-exit_codes.md`); production-style index without markers is byte-identical after a prune run.
+- Guard: prune/remove of an **unmarked** tag is refused (exit code per `quality-rust-exit-codes.md`); production-style index without markers is byte-identical after a prune run.
 - A consumer locked to a pruned build digest still installs from local store; re-resolve of a pruned tag fails with a clear not-found.
 - Index root parse: roots without the new marker still parse (published-package read-path compatibility).

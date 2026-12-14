@@ -1605,7 +1605,7 @@ Re-checked against the **reduced** design, per
 [`arch-principles.md`](../rules/arch-principles.md),
 [`quality-core.md`](../rules/quality-core.md), [`quality-rust.md`](../rules/quality-rust.md),
 [`quality-rust-errors.md`](../rules/quality-rust-errors.md),
-[`quality-rust-exit_codes.md`](../rules/quality-rust-exit_codes.md), and
+[`quality-rust-exit-codes.md`](../rules/quality-rust-exit-codes.md), and
 [`CLAUDE.md`](../../CLAUDE.md).
 
 **Clean:**

@@ -5,7 +5,7 @@ Tests panic with `unimplemented!()` against the
 current stubs — that is the contract-first TDD specification gate.
 
 Each test invokes the compiled ``ocx`` binary and asserts:
-  * exit code (sysexits-aligned per ``quality-rust-exit_codes.md``)
+  * exit code (sysexits-aligned per ``quality-rust-exit-codes.md``)
   * stdout / stderr substrings (lower-case error rule per ``quality-rust-errors.md``)
   * post-state of ``~/.docker/config.json`` where relevant
 

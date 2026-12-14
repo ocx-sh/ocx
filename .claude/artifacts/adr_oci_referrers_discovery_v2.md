@@ -38,7 +38,7 @@ What Slice 1 built and Slice 2 imports **as-is** (no modifications):
 | Verify pipeline (v0.3 bundle) + TUF root + identity match | `ocx_lib/src/oci/verify/{pipeline,trust_root,identity,error}.rs` | Yes — `verify` command extended; the v0.3 code path is unchanged |
 | Verify context accessor | `ocx_cli/src/app/context.rs::verify_context()` | Yes — the same accessor is reused and also provides the backing for Slice 2's new `sbom_context()` |
 | JSON error envelope (`schema_version: 1`) | `ocx_cli/src/error_envelope.rs` | Yes — `ocx sbom` uses it verbatim; no schema bump |
-| Exit-code taxonomy | `quality-rust-exit_codes.md` + Slice 1 ADR §Exit Code Taxonomy | Yes — Slice 2 adds no new variants |
+| Exit-code taxonomy | `quality-rust-exit-codes.md` + Slice 1 ADR §Exit Code Taxonomy | Yes — Slice 2 adds no new variants |
 
 Slice 2 **only adds**:
 
@@ -608,6 +608,6 @@ Both tests run in the existing `test/` pytest harness using `registry` + `packag
   - [CycloneDX 1.5 spec](https://cyclonedx.org/docs/1.5/json/) — SBOM format
   - [SPDX 2.3 spec](https://spdx.github.io/spdx-spec/v2.3/) — SBOM format
 - Rules:
-  - [`quality-rust.md`](../rules/quality-rust.md) + [`quality-rust-errors.md`](../rules/quality-rust-errors.md) + [`quality-rust-exit_codes.md`](../rules/quality-rust-exit_codes.md) — error patterns + exit codes
+  - [`quality-rust.md`](../rules/quality-rust.md) + [`quality-rust-errors.md`](../rules/quality-rust-errors.md) + [`quality-rust-exit-codes.md`](../rules/quality-rust-exit-codes.md) — error patterns + exit codes
   - [`subsystem-oci.md`](../rules/subsystem-oci.md) — OciTransport trait, ChainMode, `Result<Option<T>>` convention
   - [`subsystem-cli.md`](../rules/subsystem-cli.md) + [`subsystem-cli-api.md`](../rules/subsystem-cli-api.md) + [`subsystem-cli-commands.md`](../rules/subsystem-cli-commands.md) — Printable trait, single-table rule, typed enums

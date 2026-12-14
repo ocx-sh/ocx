@@ -70,7 +70,7 @@ Phase 5 Codex cross-model (BLOCK on first pass; fixed + spec-recheck PASS):
 
 ### Rule updates
 
-- `.claude/rules/quality-rust-exit_codes.md` — `RekorUnavailable = 82` docstring now covers both sign path (Rekor upload failure) AND verify path (SET absent + TSA absent, or Rekor 5xx/timeout). `ReferrersUnsupported = 83` variant added for registries lacking OCI Distribution Spec v1.1 Referrers API.
+- `.claude/rules/quality-rust-exit-codes.md` — `RekorUnavailable = 82` docstring now covers both sign path (Rekor upload failure) AND verify path (SET absent + TSA absent, or Rekor 5xx/timeout). `ReferrersUnsupported = 83` variant added for registries lacking OCI Distribution Spec v1.1 Referrers API.
 
 ---
 
@@ -90,7 +90,7 @@ Phase 5 Codex cross-model (BLOCK on first pass; fixed + spec-recheck PASS):
 | C-S1-2 | `VerifyErrorKind` variant names + 77-vs-80 exit conflict | 1 | ADR inventory canonical; identity mismatch exits 77 everywhere (PRD S10+FR-10+S7+FR-2 fixed inline) |
 | C-S1-3 | `fake_fulcio`/`fake_rekor` not runnable with planned seams | 1 | Added `fulcio_url`/`rekor_url`/`trust_root` injection to `SignContext`/`VerifyContext`; single `fake_sigstore.toml` protocol |
 | C-S1-4 | `--identity-token` raw-argv security footgun | 1 | Replaced with `--identity-token-file`, `--identity-token-stdin`, `OCX_IDENTITY_TOKEN` env var |
-| C-S1-5 | Canonical exit-code rule stale | 1 | `quality-rust-exit_codes.md:80` updated for dual sign+verify use of `RekorUnavailable = 82` |
+| C-S1-5 | Canonical exit-code rule stale | 1 | `quality-rust-exit-codes.md:80` updated for dual sign+verify use of `RekorUnavailable = 82` |
 | C-S2-1 | Offline-cache contract self-contradictory | 2 | `sbom_context()` returns `Option<&Client>`, never errors on `remote_client=None`; cold cache exits 81 `OfflineBlocked` (ADR §Context-injection fixed inline) |
 | C-S2-2 | Legacy `.sig`/`.att` tag probe specified 3 ways | 2 | Frozen: `sha256-<digest>.{sig,att}` for BOTH tag- and digest-addressed subjects; `AttTag` method in `ReferrerDiscoveryMethod` |
 | C-S2-3 | Exit-83 + cache-corruption contract not locked by tests | 2 | Added `test_referrers_unsupported_registry_exits_83` (verify + sbom); cache corruption is debug-only in release |

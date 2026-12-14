@@ -100,7 +100,7 @@ refusal, digest-shared-with-retained-tag refusal, prefix-collision refusal) —
 - **`ocx_oci::ssrf`** already guards every host OCX dials; the DELETE call inherits it for
   free **provided** it is added to `Client` as a normal transport call, not a bespoke
   bypass.
-- **Exit codes** (`.claude/rules/quality-rust-exit_codes.md`): `PolicyBlocked = 81` fits
+- **Exit codes** (`.claude/rules/quality-rust-exit-codes.md`): `PolicyBlocked = 81` fits
   "refused: unmarked tag" / "refused: digest shared with a retained tag"; `AuthError = 80`
   fits a token lacking delete scope. No new code needed — 79-84 already covers it.
 - **`ocx_trust`**'s tiered `[[trust.policy]]` shape is a reasonable template for a future
@@ -175,5 +175,5 @@ Build it, gated behind four deliverables none of which exist yet:
 | `crates/ocx_announce/src/forge/credentials.rs` | Local | Job-token/allowlist pattern to extend |
 | `crates/ocx_oci/src/client.rs`, `ssrf.rs` | Local | No delete path; SSRF reused if routed through `Client` |
 | `.claude/rules/subsystem-oci.md` | Local rule | Index-is-the-lock digest invariant |
-| `.claude/rules/quality-rust-exit_codes.md` | Local rule | `PolicyBlocked=81`, `AuthError=80` fit |
+| `.claude/rules/quality-rust-exit-codes.md` | Local rule | `PolicyBlocked=81`, `AuthError=80` fit |
 | `crates/ocx_cli/src/command/clean.rs` etc. | Local | Dry-run/`--force` UX precedent |

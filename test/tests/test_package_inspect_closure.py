@@ -11,7 +11,7 @@ for an un-warmed dependency, image-index platform selection, and diamond
 dedup (each shared dep listed exactly once, both in JSON ``closure.deps`` and
 in the flat plain ``deps`` section — no ``(*)`` marker, no nesting).
 
-Exit codes per quality-rust-exit_codes.md:
+Exit codes per quality-rust-exit-codes.md:
     0  = Success
     81 = PolicyBlocked (offline + a closure-reachable blob absent locally)
 """

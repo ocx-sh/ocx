@@ -339,7 +339,7 @@ toolchain-dir = "~/.cache/ocx/toolchain"          # Unix
 - `OCX_TOOLCHAIN_DIR` is the env spelling; resolution-affecting, so it joins `OcxConfigView` and `Env::apply_ocx_config` (`crates/ocx_lib/src/env.rs:609-687`) and is documented in `environment.md`.
 - Forward-compat: no `deny_unknown_fields` anywhere in the `Config` tree, so an older binary ignores the key.
 
-**Three refusals at config parse, all security controls** (exit **78**, `ConfigError`, per `quality-rust-exit_codes.md`):
+**Three refusals at config parse, all security controls** (exit **78**, `ConfigError`, per `quality-rust-exit-codes.md`):
 
 1. **The root must resolve inside the user's own home or inside `$OCX_HOME`.** After canonicalization it is required to be a descendant of `$HOME` (Unix) / `%USERPROFILE%` (Windows), or of `$OCX_HOME` — compared component-wise, never as a string prefix. Anything else is refused. *(added 2026-09-05, cross-model gate)* This is the load-bearing check, and it subsumes the enumeration below.
 2. **Never a filesystem root or a system prefix**, kept as a defence in depth for the case where `$HOME` itself is set to something absurd: refused if it resolves to `/`, or to any of `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/etc`, `/var`, `/opt`, `/boot`, `/dev`, `/proc`, `/sys`, `/System`, `/Library`, `/Applications`, `/private`, a bare drive root (`C:\`), `%SystemRoot%` and its subtree, `C:\Program Files`, `C:\Program Files (x86)`, or `C:\ProgramData`. The reason is B2 below: an owned prefix is a *deletion* authority.

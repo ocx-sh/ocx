@@ -8,7 +8,7 @@
 `research_index_announce_bots.md`, `research_ghcr_constraints.md`
 **Subsystem rules honored:** `subsystem-oci.md`, `subsystem-package-manager.md`,
 `subsystem-cli.md`, `subsystem-cli-api.md`, `quality-rust-errors.md`,
-`quality-rust-exit_codes.md`, `arch-principles.md`
+`quality-rust-exit-codes.md`, `arch-principles.md`
 
 ---
 
@@ -683,7 +683,7 @@ working; `ocx.sh` alias covers stragglers (D14).
 
 New error type in `registry_index/error.rs`, following `quality-rust-errors.md`
 (thiserror, `#[non_exhaustive]`, lowercase no-period messages, `#[source]` on wrapping
-variants) and mapped to exit codes per `quality-rust-exit_codes.md`. **No new `ExitCode`
+variants) and mapped to exit codes per `quality-rust-exit-codes.md`. **No new `ExitCode`
 variant is introduced** — every failure maps onto an existing sysexits-aligned code
 (YAGNI; the exit-code rule cautions against adding codes).
 

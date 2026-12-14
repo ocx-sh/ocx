@@ -4,7 +4,7 @@ Status: Approved (revised model — replaces the per-group / partial-upgrade des
 Scope: per-platform lock pinning V2 (#142), branch `goat`
 Relates to: `.claude/artifacts/adr_per_platform_lock_pinning.md` (Decision 2, Codex-R2, Codex-H1)
 Authoritative subsystem rules: `subsystem-package-manager.md`, `subsystem-cli-commands.md`,
-`quality-rust-errors.md`, `quality-rust-exit_codes.md`, `quality-cli-help.md`
+`quality-rust-errors.md`, `quality-rust-exit-codes.md`, `quality-cli-help.md`
 
 ---
 

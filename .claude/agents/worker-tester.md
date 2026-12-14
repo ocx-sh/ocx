@@ -1,6 +1,6 @@
 ---
 name: worker-tester
-description: Writes tests and validates implementations against specs. Two modes: Rust unit tests and pytest acceptance tests.
+description: 'Writes tests and validates implementations against specs. Two modes: Rust unit tests and pytest acceptance tests.'
 tools: Read, Write, Edit, Bash, Glob, Grep
 model: sonnet
 ---

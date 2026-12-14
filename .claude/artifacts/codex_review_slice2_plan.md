@@ -34,7 +34,7 @@ Summary: 5 Actionable · 0 Deferred · 3 Trivia dropped.
 
 ### C-S2-3: Exit-code `83` and cache-corruption handling are not locked by executable tests
 
-- Exit-code rule reserves `ReferrersUnsupported = 83` at `quality-rust-exit_codes.md:85`.
+- Exit-code rule reserves `ReferrersUnsupported = 83` at `quality-rust-exit-codes.md:85`.
 - ADR activates it for Branch 4b fallback failure at `adr:483`.
 - Phase 3 test inventory only covers the success side of Branch 4b at `plan:576`; error-envelope tests stop at 65/74/80 at `plan:655`; acceptance table never exercises `83` at `plan:1005`.
 - Cache corruption taxonomy is inconsistent: `plan:470` lists corrupt referrer cache under exit `65`, while `plan:989` and `plan:1059` say it is debug-only and should not affect exit code. Must resolve to one contract.

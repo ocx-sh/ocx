@@ -14,7 +14,7 @@ Project-independent, shareable. Project-specific types/modules → subsystem rul
 **Sibling rules (deep dives):**
 
 - [`quality-rust-errors.md`](./quality-rust-errors.md) — Rust error design: API Guidelines message rule, `thiserror`/`anyhow` conventions, three-layer chain patterns, library vs CLI boundary styles.
-- [`quality-rust-exit_codes.md`](./quality-rust-exit_codes.md) — `ExitCode` enum shape for Rust CLI, sysexits.h alignment, error-to-exit-code classification, anti-patterns.
+- [`quality-rust-exit-codes.md`](./quality-rust-exit-codes.md) — `ExitCode` enum shape for Rust CLI, sysexits.h alignment, error-to-exit-code classification, anti-patterns.
 
 ---
 
@@ -53,7 +53,7 @@ pub enum Version { V1 = 1 }
 - **`.unwrap()` / `.expect()` in library code** — panics cross API boundaries without caller consent. `clippy::unwrap_used` and `clippy::expect_used` in restriction group; enable both as `warn` in `[lints.rust]` for lib crates. `.expect("reason")` OK for invariants proven at compile time or by preceding logic (regex group guaranteed capture, length checked before `.next()`). Fallible ops → return `Result`. Tests may use `.unwrap()`.
 - **`anyhow` / erased errors in library APIs** — `anyhow::Error` kills downstream `match`. Rule: libs use `thiserror`, binaries use `anyhow`. Both fine; mixing roles not. See [`quality-rust-errors.md`](./quality-rust-errors.md) for full boundary rule.
 - **Sentence-case / trailing-punctuation `#[error("...")]` strings** — violates Rust API Guidelines `C-GOOD-ERR`, reads inconsistent in chained output. Full rule + normalization in [`quality-rust-errors.md`](./quality-rust-errors.md).
-- **Magic numeric exit codes or `std::process::exit(N)` with bare literals** — CLI binaries own typed `ExitCode` enum aligned with `sysexits.h`. See [`quality-rust-exit_codes.md`](./quality-rust-exit_codes.md) for shape + classification.
+- **Magic numeric exit codes or `std::process::exit(N)` with bare literals** — CLI binaries own typed `ExitCode` enum aligned with `sysexits.h`. See [`quality-rust-exit-codes.md`](./quality-rust-exit-codes.md) for shape + classification.
 - **Silent error swallowing** — `let _ = result` or `.ok()` without comment explaining why ignored.
 - **`.to_string()` in `map_err()` erasing source errors** — never `map_err(|e| SomeError(e.to_string()))`. Carry source structurally via `#[source]` or `Box<dyn Error + Send + Sync>`.
 - **`String` wrapping structured error's Display output** — if field holds `error.to_string()`, hold error itself.

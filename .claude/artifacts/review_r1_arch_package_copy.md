@@ -67,7 +67,7 @@ module docs at `oci/copy.rs:14-17` state it explicitly.
   `package::cascade::resolve_cascade_tags`. It never reaches `client.transport()`. Its
   dependency on `package::cascade` mirrors `publisher.rs:209`'s existing edge — precedent,
   not novelty. Its dependency on `crate::cli::UsageError` matches the sanctioned home for
-  the exit-code taxonomy (`quality-rust-exit_codes.md`: "define enum in library crate's
+  the exit-code taxonomy (`quality-rust-exit-codes.md`: "define enum in library crate's
   `cli` submodule") and the existing `MetadataResolutionError` in the same file.
 
 No leak in the wrong direction. Nothing in `oci/copy.rs` would have to change if the

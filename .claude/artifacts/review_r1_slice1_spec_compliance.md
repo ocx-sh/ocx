@@ -32,11 +32,11 @@ The plan is well-structured and has internalized all 9 Codex findings from the p
 
 ---
 
-### Finding A3 — `RekorUnavailable = 82` not in the canonical `ExitCode` enum in `quality-rust-exit_codes.md`
+### Finding A3 — `RekorUnavailable = 82` not in the canonical `ExitCode` enum in `quality-rust-exit-codes.md`
 **Question:** #4 (exit code discipline)
-**Location:** `adr_oci_referrers_signing_v1.md:230–241`, `.claude/rules/quality-rust-exit_codes.md` (canonical enum stops at `OfflineBlocked = 81`)
-**Gap:** The ADR introduces `RekorUnavailable = 82` as a new `ExitCode` variant (marked **NEW**). The canonical `ExitCode` enum in `quality-rust-exit_codes.md` — the single source of truth per the rule — does not include `= 82`. The plan's exit-code classification tests (Step 3.9) will test a variant that doesn't exist in the referenced enum definition, causing the rule and the plan to diverge.
-**Remediation:** Add `RekorUnavailable = 82` to the `ExitCode` enum in `.claude/rules/quality-rust-exit_codes.md` (with doc comment: "Rekor transparency log unavailable — distinct from registry 5xx at 69; temporal proof cannot be validated.") and update the sysexits case-branch example in that rule to include code 82. This is a rule-file edit, not a code edit, but it must precede the stub phase so the `ClassifyExitCode` implementation has a canonical target.
+**Location:** `adr_oci_referrers_signing_v1.md:230–241`, `.claude/rules/quality-rust-exit-codes.md` (canonical enum stops at `OfflineBlocked = 81`)
+**Gap:** The ADR introduces `RekorUnavailable = 82` as a new `ExitCode` variant (marked **NEW**). The canonical `ExitCode` enum in `quality-rust-exit-codes.md` — the single source of truth per the rule — does not include `= 82`. The plan's exit-code classification tests (Step 3.9) will test a variant that doesn't exist in the referenced enum definition, causing the rule and the plan to diverge.
+**Remediation:** Add `RekorUnavailable = 82` to the `ExitCode` enum in `.claude/rules/quality-rust-exit-codes.md` (with doc comment: "Rekor transparency log unavailable — distinct from registry 5xx at 69; temporal proof cannot be validated.") and update the sysexits case-branch example in that rule to include code 82. This is a rule-file edit, not a code edit, but it must precede the stub phase so the `ClassifyExitCode` implementation has a canonical target.
 
 ---
 

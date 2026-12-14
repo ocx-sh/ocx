@@ -64,7 +64,7 @@ The current plan conflates the two, making Gate 4 dependent on a live external s
 
 **Problem:** The capability cache returns "unsupported" when the registry explicitly returns 404 on `/v2/<name>/referrers/`. The ADR maps this to `ReferrersUnsupported → exit 69 (Unavailable)`. But `Unavailable = 69` is documented as "Registry unreachable (DNS / connection refused)" — a transient fault. `ReferrersUnsupported` is a *permanent* registry capability gap, not a transient failure. Users reading exit 69 from shell scripts will retry on 69 (it's in the sysexits semantic family of "come back later"), but `ReferrersUnsupported` is not retry-worthy. This is a user-contract violation: the exit code advises retry, but the condition is permanent.
 
-The Codex-scripted example at the bottom of `quality-rust-exit_codes.md` shows `69 → "registry unreachable; retry with backoff"`. A user following that script will loop forever on GHCR.
+The Codex-scripted example at the bottom of `quality-rust-exit-codes.md` shows `69 → "registry unreachable; retry with backoff"`. A user following that script will loop forever on GHCR.
 
 **Required fix:** Add a new exit code `83 = ReferrersUnsupported` in the exit-code table (one slot above `RekorUnavailable = 82`). Map `ReferrersUnsupported` → 83. Update `ClientError::ReferrersUnsupported`'s `ClassifyExitCode` impl accordingly. The remediation message must say "this registry does not support the OCI Referrers API; use a supported registry" — not "check network."
 

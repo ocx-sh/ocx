@@ -13,12 +13,12 @@
 
 ### Amendment Log
 
-- **2026-04-19 (R1 fix pass):** Incorporates R1 review feedback (Architect F1-F8, Spec-Compliance A1-A10, Researcher A1-A5). Key changes: swap archived `ci-id` for `ambient-id` + inline fallback (Researcher A1); document Rekor v2 SET-absent risk and pin `sigstore = "=0.13"` with v2 incompatibility note (Researcher A2); correct Fulcio endpoint to `/api/v2/signingCert` (Researcher A4); correct DSSE v2 rationale (Researcher A5); tighten fallback-tag defence (Architect F1); introduce `Signer` trait abstraction for OIDC vs. bundle push separation (Architect F2); add `ReferrersUnsupported = 83` and remap network 5xx to 69 per quality-rust-exit_codes.md canonical enum (Architect F4 + resolve flagged 81 question); collapse `signing_context()`/`verify_context()` into a single `online_context()` accessor (Architect F5); justify each new `Sign/VerifyErrorKind` variant (Architect F6); introduce `ClassifyErrorKind` trait to route kinds to exit codes (Architect F7); record sigstore-rs 0.14 upgrade risk (Architect F8); document JSON envelope shape stability + `context` fields (Spec A1, A7); add expanded error-kind inventory (Spec A4); cosign interop pin `>=3.0.6` (Researcher A3).
+- **2026-04-19 (R1 fix pass):** Incorporates R1 review feedback (Architect F1-F8, Spec-Compliance A1-A10, Researcher A1-A5). Key changes: swap archived `ci-id` for `ambient-id` + inline fallback (Researcher A1); document Rekor v2 SET-absent risk and pin `sigstore = "=0.13"` with v2 incompatibility note (Researcher A2); correct Fulcio endpoint to `/api/v2/signingCert` (Researcher A4); correct DSSE v2 rationale (Researcher A5); tighten fallback-tag defence (Architect F1); introduce `Signer` trait abstraction for OIDC vs. bundle push separation (Architect F2); add `ReferrersUnsupported = 83` and remap network 5xx to 69 per quality-rust-exit-codes.md canonical enum (Architect F4 + resolve flagged 81 question); collapse `signing_context()`/`verify_context()` into a single `online_context()` accessor (Architect F5); justify each new `Sign/VerifyErrorKind` variant (Architect F6); introduce `ClassifyErrorKind` trait to route kinds to exit codes (Architect F7); record sigstore-rs 0.14 upgrade risk (Architect F8); document JSON envelope shape stability + `context` fields (Spec A1, A7); add expanded error-kind inventory (Spec A4); cosign interop pin `>=3.0.6` (Researcher A3).
 - **2026-05-14 (R3 fix pass — RCA Cluster B + D):** Adds Amendments 1–7 (see "Amendments — Round-3 Review" section below): B1 transport-accessor pattern (Amendment 1), F1 endpoint cross-subsystem leak (Amendment 2), G1 `state/` fourth tier (Amendment 3), BLOCK-1 Rekor v2 client tracking (Amendment 4), BLOCK-2 TUF rotation SLA (Amendment 5), capability-cache TTL drift (Amendment 6), G3 `Signer::sign` return shape (Amendment 7). Each amendment is append-only — superseded sections remain in place with back-links from the amendment text. Decision log: `.claude/artifacts/review_r3_adr_decisions.md`.
 - **2026-05-14 (R3 fix pass — RCA Cluster B follow-up):** Adds Amendment 8 — explicit defer of architect findings F2 (`AmbientProvider::detect()` static-trait blocks heterogeneous dispatch) and F3 (`DispatchingTokenProvider::new(override, no_tty)` constructor narrowness) to v2; v1 token-provider machinery ships unchanged with named v2 design seam (instance-method `AmbientProvider` + `DispatchingTokenProvider::builder()` pattern). Adds a back-ref banner above the §"`Signer` trait abstraction" code block pointing readers to Amendment 7 as the canonical signature for `Signer::sign` (kind-only return); original code block preserved per append-only convention. Decision log: `.claude/artifacts/review_r3_adr_decisions.md` (Amendment 8 entry).
 - **2026-10-03 (partial supersession):** `adr_ocx_interface_contract.md` replaces the bump rule for new `error.kind` values and new top-level envelope fields (Amendment 9's second consequence and § "Stability contract (frozen v1)"): adding a value is additive and bumps nothing, and consumers tolerate unknown values. The text below is left as written.
 - **2026-08-02 (rebase onto main, owner ruling):** Adds Amendment 9 — the JSON error envelope is CLI-wide, not sign/verify-scoped. The §"JSON error envelope" opening sentence is superseded; shape, stability contract, kind inventory and `context` catalog are unchanged. Records the report-then-fail suppression latch and the `--quiet` interaction.
-- **2026-06-07 (rebase onto main):** Rebasing slice-1 onto current `main` introduced `ExitCode::DirtyRcBlock = 82` (from `adr_self_setup.md`), which collides with this ADR's original numbering. To resolve, `RekorUnavailable` moved 82 → **83** and `ReferrersUnsupported` moved 83 → **84**. Per the append-only convention the body below (taxonomy table §Exit-Code, variant inventory, scenarios) retains the original 82/83 numbers; the **canonical** exit-code source is now `crates/ocx_lib/src/cli/exit_code.rs` and `quality-rust-exit_codes.md` (both updated, in lockstep). No other mapping changed: `RekorUnavailable=83`, `ReferrersUnsupported=84`, `DirtyRcBlock=82` (main-owned), `OfflineBlocked=81`.
+- **2026-06-07 (rebase onto main):** Rebasing slice-1 onto current `main` introduced `ExitCode::DirtyRcBlock = 82` (from `adr_self_setup.md`), which collides with this ADR's original numbering. To resolve, `RekorUnavailable` moved 82 → **83** and `ReferrersUnsupported` moved 83 → **84**. Per the append-only convention the body below (taxonomy table §Exit-Code, variant inventory, scenarios) retains the original 82/83 numbers; the **canonical** exit-code source is now `crates/ocx_lib/src/cli/exit_code.rs` and `quality-rust-exit-codes.md` (both updated, in lockstep). No other mapping changed: `RekorUnavailable=83`, `ReferrersUnsupported=84`, `DirtyRcBlock=82` (main-owned), `OfflineBlocked=81`.
 
 ## Amendments — Round-3 Review (2026-05-14)
 
@@ -525,7 +525,7 @@ The asymmetry in the original design (sign under `package`, verify at top-level)
 
 ## Exit Code Taxonomy
 
-Extends `quality-rust-exit_codes.md`'s `ExitCode` enum. Values below 64 are shell-reserved; 128+ are signal-derived. New variants required for Slice 1 marked **NEW**; existing variants referenced by number when semantics unchanged.
+Extends `quality-rust-exit-codes.md`'s `ExitCode` enum. Values below 64 are shell-reserved; 128+ are signal-derived. New variants required for Slice 1 marked **NEW**; existing variants referenced by number when semantics unchanged.
 
 | Code | Variant | Sysexits name | Semantics (sign / verify) | Actionable advice |
 |---|---|---|---|---|
@@ -550,9 +550,9 @@ Extends `quality-rust-exit_codes.md`'s `ExitCode` enum. Values below 64 are shel
 
 ### Exit code 81 conflict resolution (Architect F4)
 
-An earlier draft of this ADR flagged a conflict: the initial design brief had assigned exit 81 to "registry 5xx / network," while `.claude/rules/quality-rust-exit_codes.md` pre-existing `ExitCode::OfflineBlocked = 81` preserves the semantic distinction "user asked for offline, policy denied."
+An earlier draft of this ADR flagged a conflict: the initial design brief had assigned exit 81 to "registry 5xx / network," while `.claude/rules/quality-rust-exit-codes.md` pre-existing `ExitCode::OfflineBlocked = 81` preserves the semantic distinction "user asked for offline, policy denied."
 
-**Resolution (locked):** The canonical `ExitCode` enum wins. Keep `OfflineBlocked = 81` unchanged (it is part of the public exit-code contract documented in `man ocx` and consumed by shell scripts). Route network 5xx to existing `Unavailable = 69`. Add `RekorUnavailable = 82` (new, Rekor-specific) and `ReferrersUnsupported = 83` (new, distinct from generic `Unavailable` because the registry *is* reachable, just missing a capability — the operator's fix is "change registry," not "retry later"). Both new variants are added to `quality-rust-exit_codes.md` in the same R1 pass as this ADR so the canonical enum and this table remain in lockstep.
+**Resolution (locked):** The canonical `ExitCode` enum wins. Keep `OfflineBlocked = 81` unchanged (it is part of the public exit-code contract documented in `man ocx` and consumed by shell scripts). Route network 5xx to existing `Unavailable = 69`. Add `RekorUnavailable = 82` (new, Rekor-specific) and `ReferrersUnsupported = 83` (new, distinct from generic `Unavailable` because the registry *is* reachable, just missing a capability — the operator's fix is "change registry," not "retry later"). Both new variants are added to `quality-rust-exit-codes.md` in the same R1 pass as this ADR so the canonical enum and this table remain in lockstep.
 
 ## Architecture Decisions
 
@@ -793,7 +793,7 @@ pub enum VerifyErrorKind {
 
 ### `ClassifyErrorKind` trait (Architect F7)
 
-Routing a kind to an exit code is a single-responsibility operation: the kind *knows* its mapping (it's an invariant of the kind's definition), and the CLI just dispatches. A free function `classify_error(&anyhow::Error)` (per `quality-rust-exit_codes.md`) still owns the outermost dispatch walking `.chain()`, but the leaf-kind lookup lives on the kind itself via a tiny trait:
+Routing a kind to an exit code is a single-responsibility operation: the kind *knows* its mapping (it's an invariant of the kind's definition), and the CLI just dispatches. A free function `classify_error(&anyhow::Error)` (per `quality-rust-exit-codes.md`) still owns the outermost dispatch walking `.chain()`, but the leaf-kind lookup lives on the kind itself via a tiny trait:
 
 ```rust
 // crates/ocx_lib/src/cli/classify.rs  (name subject to builder layout)
@@ -1053,7 +1053,7 @@ Failure at any step short-circuits with the appropriate typed error → exit cod
 - `.claude/artifacts/research_oci_referrers_2026.md`
 - `.claude/artifacts/codex_review_plan_oci_referrers.md`
 - `.claude/rules/quality-rust-errors.md` — three-layer error pattern enforcement
-- `.claude/rules/quality-rust-exit_codes.md` — sysexits-aligned `ExitCode` enum
+- `.claude/rules/quality-rust-exit-codes.md` — sysexits-aligned `ExitCode` enum
 - `.claude/rules/subsystem-oci.md` — OciTransport trait, ChainMode, Result\<Option\<T\>\> convention
 - `.claude/rules/subsystem-cli.md` + `subsystem-cli-api.md` + `subsystem-cli-commands.md` — Printable trait, single-table rule, typed enums
 - [OCI Distribution Spec v1.1](https://github.com/opencontainers/distribution-spec/blob/main/spec.md) — Referrers API
