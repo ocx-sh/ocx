@@ -92,8 +92,8 @@ pub enum IndexTrustError {
     #[error("{registry} root for {package} does not match the digest its signed catalog lists")]
     #[exit(
         DataError,
-        slug = "index_root_digest_mismatch",
-        summary = "A package root differs from the digest its signed catalog lists"
+        slug = "root_document_digest_mismatch",
+        summary = "A root document differs from the digest its signed catalog lists"
     )]
     RootDigestMismatch { registry: String, package: String },
 
@@ -110,7 +110,7 @@ pub enum IndexTrustError {
     #[error("{registry} signed catalog lists {package}, which the index does not serve")]
     #[exit(
         NotFound,
-        slug = "index_root_not_found",
+        slug = "root_document_not_found",
         summary = "A package the signed catalog lists is not served"
     )]
     RootNotFound { registry: String, package: String },

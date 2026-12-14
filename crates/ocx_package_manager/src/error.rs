@@ -142,7 +142,7 @@ pub enum Error {
     #[error("JSON serialization error")]
     #[exit(
         DataError,
-        slug = "package_manager_serialization",
+        slug = "package_serialization",
         summary = "A package document could not be serialized"
     )]
     SerializationFailure(#[from] serde_json::Error),
@@ -199,12 +199,12 @@ pub enum Error {
         source: ocx_launch::launch::RecordError,
     },
 
-    /// A toolchain root baked into a launch record is not absolute.
-    #[error("toolchain home is not an absolute path: {value:?}")]
+    /// A project directory baked into a launch record is not absolute.
+    #[error("project directory is not an absolute path: {value:?}")]
     #[exit(
         DataError,
-        slug = "toolchain_home_not_absolute",
-        summary = "The toolchain root baked into a launcher is not an absolute path"
+        slug = "project_dir_not_absolute",
+        summary = "The project directory baked into a launcher is not an absolute path"
     )]
     ToolchainHomeNotAbsolute { value: String },
     /// An OCI signature verification failed.
@@ -532,8 +532,8 @@ pub enum PackageErrorKind {
     #[error("identifier has no digest after resolution")]
     #[exit(
         DataError,
-        slug = "digest_missing",
-        summary = "The identifier carries no digest after resolution"
+        slug = "pinned_identifier_missing_digest",
+        summary = "An identifier that must be pinned carries no digest"
     )]
     DigestMissing,
     /// Two or more packages in the closure's interface surface declare the same entrypoint name.
@@ -544,7 +544,7 @@ pub enum PackageErrorKind {
     )]
     #[exit(
         DataError,
-        slug = "entrypoint_collision",
+        slug = "entry_point_collision",
         summary = "Two packages declare the same entry point name"
     )]
     EntrypointCollision {

@@ -140,7 +140,7 @@ pub enum PublishGateError {
     )]
     #[exit(
         DataError,
-        slug = "dependency_pinned_to_index",
+        slug = "dependency_pinned_to_image_index",
         summary = "A dependency is pinned to an image index rather than a platform manifest"
     )]
     DependencyPinnedToIndex { identifier: Box<ocx_oci::PinnedPackageRef> },

@@ -1318,9 +1318,9 @@ mod tests {
             IndexTrustError::PublishersUnrecognized { .. } => "index_publishers_unrecognized",
             IndexTrustError::CatalogExpired { .. } => "index_catalog_expired",
             IndexTrustError::CatalogRollback { .. } => "index_catalog_rollback",
-            IndexTrustError::RootDigestMismatch { .. } => "index_root_digest_mismatch",
+            IndexTrustError::RootDigestMismatch { .. } => "root_document_digest_mismatch",
             IndexTrustError::PackageNotInCatalog { .. } => "index_package_not_in_catalog",
-            IndexTrustError::RootNotFound { .. } => "index_root_not_found",
+            IndexTrustError::RootNotFound { .. } => "root_document_not_found",
         }
     }
 

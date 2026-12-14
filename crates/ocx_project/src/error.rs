@@ -226,7 +226,7 @@ pub enum ProjectErrorKind {
     )]
     #[exit(
         ConfigError,
-        slug = "no_host_leaf",
+        slug = "no_host_platform_manifest",
         summary = "ocx.lock pins no platform this host can run"
     )]
     NoHostLeaf { name: String, platform: String },
@@ -240,7 +240,7 @@ pub enum ProjectErrorKind {
     )]
     #[exit(
         DataError,
-        slug = "ambiguous_host_leaf",
+        slug = "ambiguous_host_platform_manifest",
         summary = "ocx.lock pins several platforms this host could run, none preferred"
     )]
     AmbiguousHostLeaf {
@@ -553,6 +553,21 @@ pub enum ProjectErrorKind {
         source: Box<dyn std::error::Error + Send + Sync>,
     },
 
+    /// A proxy refused the CONNECT tunnel for want of credentials; not retried.
+    ///
+    /// Kept apart from [`ProjectErrorKind::AuthFailure`], which blames the registry's credentials.
+    #[error("a proxy refused the tunnel to the registry of '{identifier}' for want of credentials")]
+    #[exit(
+        AuthError,
+        slug = "registry_proxy_auth_failed",
+        summary = "A proxy refused the registry request's tunnel for want of credentials"
+    )]
+    ProxyAuthFailure {
+        identifier: Box<PackageRef>,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+
     /// The registry stayed unreachable through the retry budget.
     #[error("registry unreachable for '{identifier}'")]
     #[exit(with = registry_unreachable, rows((Unavailable, slug = "registry_unreachable", summary = "The registry could not be reached")))]
@@ -590,8 +605,8 @@ pub enum ProjectErrorKind {
     #[error("binding '{name}' not declared in ocx.toml")]
     #[exit(
         NotFound,
-        slug = "binding_not_declared",
-        summary = "The named binding is not declared in ocx.toml"
+        slug = "binding_not_found",
+        summary = "The named binding does not exist in ocx.toml"
     )]
     ToolNotInConfig { name: String },
 

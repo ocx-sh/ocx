@@ -435,7 +435,7 @@ mod tests {
         ];
         for kind in &kinds {
             let (slug, code) = match kind {
-                CopyErrorKind::IndexNamedByDigest => ("index_named_by_digest", ExitCode::UsageError),
+                CopyErrorKind::IndexNamedByDigest => ("image_index_named_by_digest", ExitCode::UsageError),
                 CopyErrorKind::PlatformRequired => ("platform_required", ExitCode::UsageError),
                 CopyErrorKind::PlatformAmbiguous => ("platform_ambiguous", ExitCode::UsageError),
                 CopyErrorKind::NoMatchingPlatform { .. } => ("no_matching_platform", ExitCode::UsageError),

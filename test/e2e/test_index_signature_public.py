@@ -149,7 +149,7 @@ def test_a_variant_signed_by_a_listed_signer_updates_silently(
     ("variant", "code", "detail"),
     [
         ("expired", 81, "index_catalog_expired"),
-        ("tampered", 65, "index_root_digest_mismatch"),
+        ("tampered", 65, "root_document_digest_mismatch"),
         ("tampered-catalog", 65, "index_signature_invalid"),
         ("unsigned", 79, "index_signature_not_found"),
     ],

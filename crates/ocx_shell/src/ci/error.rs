@@ -15,7 +15,7 @@ pub enum Error {
     MissingEnv(String),
     /// Writing a CI runtime file failed.
     #[error("failed to write CI file '{path}': {source}")]
-    #[exit(IoError, slug = "ci_file_write", summary = "Writing a CI export file failed")]
+    #[exit(IoError, slug = "ci_output_file_write", summary = "Writing a CI output file failed")]
     File {
         path: std::path::PathBuf,
         #[source]

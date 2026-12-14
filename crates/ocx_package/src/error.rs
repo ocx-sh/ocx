@@ -136,7 +136,7 @@ pub enum Error {
     #[error("integrations namespace {namespace:?} is invalid: {reason}")]
     #[exit(
         DataError,
-        slug = "integration_namespace_invalid",
+        slug = "integration_key_invalid",
         summary = "An integration key is invalid"
     )]
     IntegrationNamespaceInvalid { namespace: String, reason: &'static str },

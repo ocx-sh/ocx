@@ -19,7 +19,7 @@ mod tests {
             path: "/github/env".into(),
             source: std::io::Error::other("disk full"),
         };
-        assert_detail(&file, "ci_file_write");
+        assert_detail(&file, "ci_output_file_write");
         assert_detail(&CiError::Write(std::io::Error::other("broken pipe")), "ci_export_write");
     }
 }

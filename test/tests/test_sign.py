@@ -1389,7 +1389,7 @@ def test_sign_with_platform_against_a_bare_manifest_is_refused(
         f"expected NotFound (79), got {result.returncode}\n{result.stderr}"
     )
     envelope = json.loads(result.stdout)
-    assert envelope["error"]["detail"] == "target_not_an_index", (
+    assert envelope["error"]["detail"] == "target_not_an_image_index", (
         f"expected the dedicated slug, got {envelope['error']}"
     )
 

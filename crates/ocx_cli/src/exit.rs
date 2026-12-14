@@ -399,6 +399,70 @@ pub(crate) mod tests {
         assert!(defects.is_empty(), "{}", defects.join("\n"));
     }
 
+    /// The 24 slugs retired by the glossary rename or the duplicate merge are gone, and the 23 names
+    /// that replace them (19 renamed, 4 survivors the merges land on) are registered.
+    ///
+    /// Reds on: an old slug still registered, or a new name missing.
+    #[test]
+    fn renamed_detail_slugs_are_registered_under_the_new_name() {
+        const OLD: [&str; 24] = [
+            "integration_namespace_invalid",
+            "tlog_binding_mismatch",
+            "unsupported_tlog_entry_kind",
+            "toolchain_home_not_absolute",
+            "entrypoint_collision",
+            "ci_file_write",
+            "index_root_digest_mismatch",
+            "index_root_missing_field",
+            "index_root_not_found",
+            "index_root_not_object",
+            "index_root_parse",
+            "toolchain_dir_inside_global_home",
+            "unrecognized_interpreter",
+            "ambiguous_host_leaf",
+            "no_host_leaf",
+            "dependency_pinned_to_index",
+            "target_not_an_index",
+            "index_named_by_digest",
+            "lookup_io",
+            "digest_missing",
+            "missing_digest",
+            "invalid_trust_policy",
+            "package_manager_serialization",
+            "binding_not_declared",
+        ];
+        const NEW: [&str; 23] = [
+            "integration_key_invalid",
+            "transparency_log_binding_mismatch",
+            "unsupported_transparency_log_entry_kind",
+            "project_dir_not_absolute",
+            "entry_point_collision",
+            "ci_output_file_write",
+            "root_document_digest_mismatch",
+            "root_document_missing_field",
+            "root_document_not_found",
+            "root_document_not_object",
+            "root_document_parse",
+            "toolchain_dir_inside_global_toolchain_tree",
+            "unrecognized_dynamic_loader",
+            "ambiguous_host_platform_manifest",
+            "no_host_platform_manifest",
+            "dependency_pinned_to_image_index",
+            "target_not_an_image_index",
+            "image_index_named_by_digest",
+            "blob_dir_io",
+            "pinned_identifier_missing_digest",
+            "trust_policy_invalid",
+            "package_serialization",
+            "binding_not_found",
+        ];
+        let slugs: std::collections::BTreeSet<&str> = super::detail_registry().iter().map(|row| row.slug).collect();
+        let still_old: Vec<_> = OLD.iter().filter(|slug| slugs.contains(*slug)).collect();
+        let missing: Vec<_> = NEW.iter().filter(|slug| !slugs.contains(*slug)).collect();
+        assert!(still_old.is_empty(), "old slugs still registered: {still_old:?}");
+        assert!(missing.is_empty(), "new slugs not registered: {missing:?}");
+    }
+
     /// `detail_registry()` as `detail_rows.txt` holds it: sorted, not deduplicated, `family` left out.
     fn rendered_detail_rows() -> String {
         let mut rows: Vec<String> = super::detail_registry()

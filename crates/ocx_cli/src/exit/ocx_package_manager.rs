@@ -347,7 +347,7 @@ mod tests {
                     ),
                 ))),
                 ExitCode::ConfigError,
-                "no_host_leaf",
+                "no_host_platform_manifest",
             ),
             (
                 VendorError::Package(PackageManagerError::ResolveFailed(vec![PackageError::new(
@@ -451,7 +451,7 @@ mod tests {
         };
         let shared = singleflight::SharedError::for_test(collision);
         let setup = DependencyError::SetupFailed(singleflight::Error::Failed(shared));
-        assert_detail(&setup, "entrypoint_collision");
+        assert_detail(&setup, "entry_point_collision");
     }
 
     /// `PackageErrorKind::RequiredCompanionFailed` delegates exit-code

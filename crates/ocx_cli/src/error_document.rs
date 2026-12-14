@@ -193,7 +193,7 @@ mod tests {
         let rendered = render_error_document("package copy", &error).expect("render");
         let value: serde_json::Value = serde_json::from_str(&rendered).expect("valid json");
 
-        assert_eq!(value["error"]["detail"], "index_named_by_digest", "{rendered}");
+        assert_eq!(value["error"]["detail"], "image_index_named_by_digest", "{rendered}");
         assert_eq!(value["error"]["context"]["source"], "dev.example.com/acme/tool:1.4.2");
         assert_eq!(value["error"]["context"]["target"], "prod.example.com/acme/tool:1.4.2");
         assert_eq!(
@@ -331,6 +331,20 @@ mod tests {
         assert_eq!(parsed["exit_code"], 80);
         assert_eq!(parsed["error"]["kind"], "auth_error");
         assert_eq!(parsed["error"]["context"]["identifier"], "registry.example/pkg:1.0");
+    }
+
+    #[test]
+    fn a_refused_proxy_tunnel_renders_as_an_authentication_failure_on_sign_and_verify() {
+        let id = || ocx_oci::PackageRef::parse("registry.example/pkg:1.0").unwrap();
+        let sign = ocx_sign::sign::SignError::new(id(), ocx_sign::sign::SignErrorKind::ProxyAuthRefused);
+        let verify = ocx_sign::verify::VerifyError::new(id(), ocx_sign::verify::VerifyErrorKind::ProxyAuthRefused);
+        for err in [anyhow::Error::from(sign), anyhow::Error::from(verify)] {
+            let json = render_error_document("package sign", &err).expect("render ok");
+            let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+            assert_eq!(parsed["exit_code"], 80, "{json}");
+            assert_eq!(parsed["error"]["kind"], "auth_error", "{json}");
+            assert_eq!(parsed["error"]["detail"], "sigstore_proxy_auth_failed", "{json}");
+        }
     }
 
     #[test]

@@ -391,7 +391,7 @@ def test_enforce_refuses_a_root_whose_bytes_differ_from_the_catalog_digest_and_c
     root = server.root / "p" / f"{repository}.json"
     root.write_text(json.dumps(json.loads(root.read_text()), indent=1))
 
-    assert_refused(update(ocx, [repository]), 65, "index_root_digest_mismatch")
+    assert_refused(update(ocx, [repository]), 65, "root_document_digest_mismatch")
     committed = [
         path
         for path in (ocx.ocx_home / "index").rglob("*")
@@ -420,7 +420,7 @@ def test_enforce_refuses_a_listed_root_the_server_does_not_have_and_never_falls_
     [repository] = serve(ocx, server, key_a, unique_repo)
     (server.root / "p" / f"{repository}.json").unlink()
 
-    assert_refused(update(ocx, [repository]), 79, "index_root_not_found")
+    assert_refused(update(ocx, [repository]), 79, "root_document_not_found")
 
 
 def test_enforce_refetches_once_when_the_first_signature_belongs_to_the_previous_catalog(
@@ -772,7 +772,7 @@ def test_ocx_update_refuses_a_tampered_root_though_it_commits_nothing(
 
     result = ocx.run("--project", str(manifest), "update", check=False)
 
-    assert_refused(result, 65, "index_root_digest_mismatch")
+    assert_refused(result, 65, "root_document_digest_mismatch")
 
 
 def test_package_prune_refuses_a_tampered_root(
@@ -798,7 +798,7 @@ def test_package_prune_refuses_a_tampered_root(
     control = ocx.run(
         "package", "prune", "--dry-run", f"ocx.sh/{repository}", "1.0.0", check=False
     )
-    assert "index_root_digest_mismatch" not in control.stdout, (
+    assert "root_document_digest_mismatch" not in control.stdout, (
         "the untampered root passes the digest check"
     )
 
@@ -808,7 +808,7 @@ def test_package_prune_refuses_a_tampered_root(
         "package", "prune", "--dry-run", f"ocx.sh/{repository}", "1.0.0", check=False
     )
 
-    assert_refused(result, 65, "index_root_digest_mismatch")
+    assert_refused(result, 65, "root_document_digest_mismatch")
 
 
 # ──────────────────────────────────────────────────────────────────────────────

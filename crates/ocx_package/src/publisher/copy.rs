@@ -38,7 +38,7 @@ pub enum CopyErrorKind {
     #[error("names an image index by digest; copy the tag instead")]
     #[exit(
         UsageError,
-        slug = "index_named_by_digest",
+        slug = "image_index_named_by_digest",
         summary = "The source names an image index by digest, which cannot merge into the target"
     )]
     IndexNamedByDigest,
