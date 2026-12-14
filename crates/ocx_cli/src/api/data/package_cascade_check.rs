@@ -107,7 +107,7 @@ impl PackageCascadeCheck {
 }
 
 impl Printable for PackageCascadeCheck {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "PackageCascadeCheck";
 
     fn print_plain(&self, data: &ocx_console::DataInterface) {
@@ -246,7 +246,7 @@ mod tests {
             rows[0][4], "sha256:aaaaaaaaaaaa -> sha256:bbbbbbbbbbbb",
             "a stale slot shows the move it needs"
         );
-        assert_eq!(rows[1][3], "ok");
+        assert_eq!(rows[1][3], "unchanged");
         assert_eq!(
             rows[1][4], "sha256:bbbbbbbbbbbb",
             "an unchanged slot shows one digest, not a transition to itself"
@@ -369,8 +369,8 @@ mod tests {
         let value = serde_json::to_value(PackageCascadeCheck::new(vec![report])).unwrap();
         let item = &value["items"][0];
         assert_eq!(
-            item["aliases"]["latest"],
-            serde_json::json!({"type": "not_an_index", "digest": OBSERVED})
+            item["rolling_tags"]["latest"],
+            serde_json::json!({"type": "not_an_index", "observed_digest": OBSERVED})
         );
         assert_eq!(
             item["index_findings"][0],
@@ -385,7 +385,8 @@ mod tests {
             !row.contains_key("observed"),
             "an unset digest is omitted, never null: {row:?}"
         );
-        assert!(!item.as_object().unwrap().contains_key("logical"), "{item}");
+        assert!(!item.as_object().unwrap().contains_key("logical_identifier"), "{item}");
+        assert!(!item.as_object().unwrap().contains_key("aliases"), "{item}");
     }
 
     #[test]
@@ -427,14 +428,14 @@ mod tests {
         assert_eq!(
             keys,
             vec![
-                "aliases",
                 "identifier",
                 "ignored_tags",
                 "index_findings",
+                "rolling_tags",
                 "rows",
                 "unrepairable",
             ],
-            "pin the field set a --format json consumer parses; an unset `logical` is omitted: {value}"
+            "pin the field set a --format json consumer parses; an unset `logical_identifier` is omitted: {value}"
         );
     }
 

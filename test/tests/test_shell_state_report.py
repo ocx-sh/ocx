@@ -80,12 +80,12 @@ def test_an_unset_carrier_reports_only_its_status(ocx: OcxRunner) -> None:
         "minor",
         "found_major",
         "policy",
-        "replay",
         "selection",
-        "truncated",
+        "truncation",
         "applied",
     ):
         assert absent not in env_state, f"an unset carrier carries no `{absent}`"
+    assert env_state["replay_counts"] == {"env_count": 0, "launch_identity_count": 0}
     assert not {"env_state_unreadable", "env_state_stood_down"} & set(
         _note_types(report)
     )
@@ -186,11 +186,12 @@ def test_a_readable_state_reports_every_field(ocx: OcxRunner) -> None:
     assert env_state["status"] == "readable"
     assert (env_state["major"], env_state["minor"]) == (exec_state.MAJOR, 3)
     assert env_state["narrowing"] == ["offline", "frozen"]
-    assert env_state["home"] == exec_state.absolute("/opt/ocx-fixture-home")
-    assert "truncated" not in env_state
+    assert env_state["ocx_home"] == exec_state.absolute("/opt/ocx-fixture-home")
+    assert "truncation" not in env_state
     assert env_state["session_claimed"] is True
     assert "token" not in json.dumps(env_state), "the session token is not published"
     assert env_state["policy"]["remote"] is False
+    assert env_state["policy"]["no_project"] is False, "an unrecorded flag is a plain false"
     assert env_state["policy"]["no_verify"] is True
     assert env_state["policy"]["config_paths"] == [str(config_path)]
     assert {"type": "received_config_missing", "path": str(config_path)} in report[
@@ -198,14 +199,14 @@ def test_a_readable_state_reports_every_field(ocx: OcxRunner) -> None:
     ]
     assert env_state["inherited_scopes"] == [
         {"type": "global"},
-        {"type": "project", "root": exec_state.absolute("/work/outer")},
+        {"type": "project", "project_dir": exec_state.absolute("/work/outer")},
     ]
-    assert env_state["replay"] == {"env_count": 1, "launch_identity_count": 0}
+    assert env_state["replay_counts"] == {"env_count": 1, "launch_identity_count": 0}
     assert env_state["selection"] == {
         "type": "pinned_project",
         "project_dir": exec_state.absolute("/work/pinned"),
         "groups": ["ci"],
-        "with_names": ["ocx.sh/cmake:3"],
+        "with_packages": ["ocx.sh/cmake:3"],
         "env_keys": ["FIXTURE_KEY"],
     }
 
@@ -218,7 +219,7 @@ def test_a_readable_state_reports_every_field(ocx: OcxRunner) -> None:
     assert by_key["FIXTURE_CONSTANT"]["owner"] == "session"
     assert (
         by_key["FIXTURE_CONSTANT"]["scope"],
-        by_key["FIXTURE_CONSTANT"]["source"],
+        by_key["FIXTURE_CONSTANT"]["origin"],
     ) == ("global", "composed")
     assert by_key["FIXTURE_CONSTANT"]["value"] == "alpha"
     assert by_key["INHERITED_CONSTANT"]["owner"] == "inherited"
@@ -246,12 +247,12 @@ def test_the_relaxing_classification_names_relaxing_fields_and_home(
 
     assert report["env_state"]["relaxing_policy"] == [
         "allow_yanked",
-        "home",
         "no_verify",
+        "ocx_home",
     ]
     relaxing = [note for note in report["notes"] if note["type"] == "relaxing_policy"]
     assert [note["names"] for note in relaxing] == [
-        ["allow_yanked", "home", "no_verify"]
+        ["allow_yanked", "no_verify", "ocx_home"]
     ]
 
 
@@ -296,8 +297,9 @@ def test_an_unreadable_state_keeps_the_header_and_notes_the_refusal(
     assert env_state["status"] == "unreadable"
     assert env_state["major"] == exec_state.MAJOR
     assert env_state["found_major"] == found_major
-    for body in ("policy", "applied", "inherited_scopes", "replay", "selection"):
+    for body in ("policy", "applied", "inherited_scopes", "selection"):
         assert body not in env_state, f"an unreadable payload publishes no `{body}`"
+    assert env_state["replay_counts"] == {"env_count": 0, "launch_identity_count": 0}
 
     unreadable = [
         note for note in report["notes"] if note["type"] == "env_state_unreadable"
@@ -322,7 +324,7 @@ def test_an_other_major_header_still_reports_narrowing_and_home(ocx: OcxRunner) 
     _, report = _state(ocx, None, raw=raw)
 
     assert report["env_state"]["narrowing"] == ["offline", "no_consent"]
-    assert report["env_state"]["home"] == exec_state.absolute("/opt/ocx-fixture-home")
+    assert report["env_state"]["ocx_home"] == exec_state.absolute("/opt/ocx-fixture-home")
 
 
 def test_the_stood_down_note_is_withheld_when_the_hook_is_disabled(
@@ -361,9 +363,9 @@ def test_a_truncated_state_is_a_note_never_an_error(
     _, report = _state(ocx, state, raw=raw)
 
     assert report["env_state"]["status"] == "readable"
-    assert report["env_state"]["truncated"] == truncated
+    assert report["env_state"]["truncation"] == truncated
     notes = [note for note in report["notes"] if note["type"] == "env_state_truncated"]
-    assert [note["truncated"] for note in notes] == [truncated]
+    assert [note["truncation"] for note in notes] == [truncated]
     assert "inert_reason" not in report, (
         "a truncated state still reads; the note reports it, not an inert reason"
     )
@@ -389,7 +391,7 @@ def test_a_readable_state_answers_the_fingerprint_and_the_recorded_tiers(
     ]
     _, report = _state(ocx, state)
 
-    assert report["fingerprint_current"] is False, (
+    assert report["fingerprint_current"] == "stale", (
         "a recorded fingerprint no watch set folds to is stale"
     )
     assert exec_state.absolute("/work/overlay-fixture/config.toml") in [
@@ -401,9 +403,21 @@ def test_a_readable_state_answers_the_fingerprint_and_the_recorded_tiers(
 
     state["session"]["fp"] = ""
     _, report = _state(ocx, state)
-    assert "fingerprint_current" not in report, (
+    assert report["fingerprint_current"] == "not_compared", (
         "no recorded fingerprint, nothing to compare"
     )
+
+
+def test_the_hook_answer_is_off_or_auto_by_its_ladder(ocx: OcxRunner) -> None:
+    off = ocx.run(
+        "shell",
+        "state",
+        env_overrides={"OCX_NO_PROJECT": "1", "OCX_NO_HOOK": "1"},
+    )
+    auto = ocx.run("shell", "state", env_overrides={"OCX_NO_PROJECT": "1"})
+
+    assert json.loads(off.stdout)["hook"]["enabled"] == "off"
+    assert json.loads(auto.stdout)["hook"]["enabled"] == "auto"
 
 
 def test_an_unset_carrier_is_the_first_prompt_reason(ocx: OcxRunner) -> None:
@@ -443,7 +457,7 @@ def test_the_binary_pin_names_the_running_binary_and_matches_it(ocx: OcxRunner) 
     _, report = _state(ocx, None)
 
     pin = report["binary_pin"]
-    assert pin["exists"] is True
+    assert pin["present"] is True
     assert pin["matches_running"] is True
     assert Path(pin["path"]).resolve() == ocx.binary.resolve()
     assert "binary_pin_missing" not in _note_types(report)
@@ -475,7 +489,7 @@ def test_the_binary_pin_follows_the_installed_link_and_still_matches_the_running
     assert pin["path"] == str(installed), (
         "the pin is the installed path through `current`, not its target"
     )
-    assert pin["exists"] is True
+    assert pin["present"] is True
     assert pin["matches_running"] is True
 
 
@@ -542,7 +556,7 @@ def test_the_json_report_carries_the_state_verbatim_where_json_escapes_it(
     result, report = _state(ocx, _hostile_state())
 
     env_state = report["env_state"]
-    assert env_state["inherited_scopes"][0]["root"] == exec_state.absolute(
+    assert env_state["inherited_scopes"][0]["project_dir"] == exec_state.absolute(
         f"/work/outer{HOSTILE}root"
     )
     assert env_state["selection"]["project_dir"] == exec_state.absolute(

@@ -451,7 +451,7 @@ def resolved_toolchain_home(
 ) -> Path:
     """The home ``ocx`` itself resolves for ``cwd`` (C-056).
 
-    Reads the ``toolchain_home`` contract field of ``ocx --format json shell
+    Reads the ``toolchain_tree`` contract field of ``ocx --format json shell
     state``, which is the supported discovery path when ``toolchain_dir``
     relocates the tree — so a relocation case never has to re-derive a 16-hex
     project key by hand.
@@ -462,7 +462,7 @@ def resolved_toolchain_home(
         f"{result.stderr}"
     )
     payload = json.loads(result.stdout)
-    return Path(payload["toolchain_home"])
+    return Path(payload["toolchain_tree"])
 
 
 def links_root(home: Path) -> Path:
@@ -528,7 +528,7 @@ def resolved_toolchain_bin(
 
     Reads the ``toolchain_bin`` contract field of ``ocx --format json shell
     state`` — the supported discovery path for a consumer that needs the
-    directory to put on ``PATH``. It is *not* ``toolchain_home + "/bin"``: that
+    directory to put on ``PATH``. It is *not* ``toolchain_tree + "/bin"``: that
     concatenation names a directory which does not exist under this layout and
     still exits 0, which is the silent failure the field replaces.
     """
@@ -539,7 +539,7 @@ def resolved_toolchain_bin(
     )
     payload = json.loads(result.stdout)
     assert "toolchain_bin" in payload, (
-        f"RUL-51 — `toolchain_bin` is present whenever `toolchain_home` is; "
+        f"RUL-51 — `toolchain_bin` is present whenever `toolchain_tree` is; "
         f"got keys {sorted(payload)}"
     )
     return Path(payload["toolchain_bin"])

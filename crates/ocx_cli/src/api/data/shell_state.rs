@@ -77,6 +77,18 @@ pub struct WatchMember {
     pub modified_at: Option<Timestamp>,
 }
 
+/// Whether the recorded fingerprint still matches the watch set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FingerprintStatus {
+    /// The recorded fingerprint matches the watch set now.
+    Current,
+    /// The watch set changed since the fingerprint was recorded.
+    Stale,
+    /// There was nothing to compare.
+    NotCompared,
+}
+
 /// Whether the project scope still holds the prior for one constant it owns.
 ///
 /// Nothing can reconstruct a prior, and the `unset __OCX_ENV_STATE` repair
@@ -100,10 +112,33 @@ pub struct HookStatus {
     /// The config tier that **actually** set it; present only when rung 4 decided.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tier: Option<String>,
-    /// The resolved answer; absent on rung 5, where "auto" is decided shell-side
+    /// The resolved answer; `auto` on rung 5, where it is decided shell-side
     /// by the shim's interactivity probe, which a diagnostic cannot observe.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub enabled: Option<bool>,
+    pub enabled: HookEnabled,
+}
+
+/// The hook's resolved enablement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HookEnabled {
+    /// The hook runs.
+    On,
+    /// The hook is switched off.
+    Off,
+    /// Decided per shell at startup.
+    Auto,
+}
+
+impl HookEnabled {
+    /// A configured answer; no answer is `auto`.
+    #[must_use]
+    pub fn from_flag(flag: Option<bool>) -> Self {
+        match flag {
+            Some(true) => Self::On,
+            Some(false) => Self::Off,
+            None => Self::Auto,
+        }
+    }
 }
 
 /// A reason row that is not an inertness reason, because it does not make the
@@ -130,7 +165,7 @@ pub enum Note {
     /// `ocx.toml`, a canonicalization failure).
     ProjectUnresolved {
         /// The resolution failure, rendered for a human.
-        detail: String,
+        message: String,
     },
     /// A `paths` entry that would grant `canonical` if the compare folded ASCII case.
     ///
@@ -152,7 +187,7 @@ pub enum Note {
         /// The malformed entry.
         entry: PathBuf,
         /// What is wrong with the entry, rendered for a human.
-        defect: String,
+        message: String,
     },
     /// The `ocx.toml` that answers for the reported scope exists but will not parse.
     ///
@@ -165,7 +200,7 @@ pub enum Note {
         /// global tier, the project's own otherwise.
         manifest: PathBuf,
         /// The parse failure, rendered for a human.
-        detail: String,
+        message: String,
     },
     /// `__OCX_ENV_STATE` is set and cannot be read, so its payload is ignored.
     EnvStateUnreadable {
@@ -185,7 +220,7 @@ pub enum Note {
     /// The state dropped data to fit the size cap.
     EnvStateTruncated {
         /// What was dropped.
-        truncated: TruncationReport,
+        truncation: TruncationReport,
     },
     /// The inherited state carries settings that relax a protection.
     RelaxingPolicy {
@@ -238,7 +273,7 @@ pub struct ShellStateReport {
     // Not a `Reason` arm: "setup has not run" is not a consent state.
     pub shell_integration_installed: bool,
 
-    /// The **resolved toolchain home**, a machine-readable contract field.
+    /// The **resolved toolchain tree**, a machine-readable contract field.
     ///
     /// The supported way for an IDE, a devcontainer feature or a CI step to find
     /// a project's tree when `config.toml` relocates it with `toolchain_dir`:
@@ -248,13 +283,13 @@ pub struct ShellStateReport {
     /// fails config load with exit 78 instead.
     // Non-optional because once the configuration parses the home is always spellable, rendered or not.
     #[schemars(with = "AbsolutePath")]
-    pub toolchain_home: PathBuf,
+    pub toolchain_tree: PathBuf,
 
     /// The **PATH-facing trampoline directory** for the same tier, which a consumer outside ocx puts on `PATH`.
     ///
-    /// `toolchain_home` answers *where the tree is*; this answers *what to
+    /// `toolchain_tree` answers *where the tree is*; this answers *what to
     /// export*, and the two are not one join apart, so never build this from
-    /// `toolchain_home`. Always present. It
+    /// `toolchain_tree`. Always present. It
     /// names a directory that need not exist yet: a home that has never been
     /// pulled reports the path it *would* hold.
     pub toolchain_bin: PathBuf,
@@ -304,11 +339,10 @@ pub struct ShellStateReport {
 
     /// Whether the state's recorded `fp` still matches the watch set on disk now.
     ///
-    /// Absent when there is no recorded fingerprint to compare against, **and**
+    /// `not_compared` when there is no recorded fingerprint to compare against, **and**
     /// when no fold is available to compare with.
     // Compared with the reconciler's own `reconcile::fingerprint`; a second fold here reports every fresh shell stale.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub fingerprint_current: Option<bool>,
+    pub fingerprint_current: FingerprintStatus,
 
     /// The watch set, with each member's presence, size and modification time.
     pub watch_set: Vec<WatchMember>,
@@ -431,7 +465,7 @@ impl ShellStateReport {
         out.push(format!(
             "{} {}",
             theme.label("toolchain:"),
-            quoted_path(&self.toolchain_home)
+            quoted_path(&self.toolchain_tree)
         ));
         out.push(theme.field("  ", "bin", quoted_path(&self.toolchain_bin)));
         out.push(theme.field("  ", "activate", self.activate.to_string()));
@@ -502,10 +536,10 @@ impl ShellStateReport {
                     .join(", ")
             },
         ));
-        if let Some(home) = state.home.as_deref() {
+        if let Some(home) = state.ocx_home.as_deref() {
             out.push(theme.field("  ", "home", state_path(home)));
         }
-        if let Some(truncated) = state.truncated {
+        if let Some(truncated) = state.truncation {
             out.push(theme.field("  ", "truncated", theme.alert(truncated.as_str())));
         }
         if state.status == EnvStateStatus::Unreadable {
@@ -537,7 +571,7 @@ impl ShellStateReport {
         for scope in &state.inherited_scopes {
             match scope {
                 ScopeReport::Global => out.push("    - global".to_owned()),
-                ScopeReport::Project { root } => out.push(format!("    - project {}", state_path(root))),
+                ScopeReport::Project { project_dir } => out.push(format!("    - project {}", state_path(project_dir))),
             }
         }
         out.push(theme.field("  ", "applied", ""));
@@ -557,16 +591,15 @@ impl ShellStateReport {
                 theme.note(format!("({})", record.owner_description())),
             ));
         }
-        if let Some(replay) = state.replay.as_ref() {
-            out.push(theme.field(
-                "  ",
-                "replay",
-                format!(
-                    "{} env, {} launch identities",
-                    replay.env_count, replay.launch_identity_count
-                ),
-            ));
-        }
+        let replay = state.replay_counts;
+        out.push(theme.field(
+            "  ",
+            "replay",
+            format!(
+                "{} env, {} launch identities",
+                replay.env_count, replay.launch_identity_count
+            ),
+        ));
         if let Some(selection) = state.selection.as_ref() {
             out.push(theme.field("  ", "selection", ""));
             selection.push_lines(theme, out);
@@ -605,7 +638,7 @@ impl ShellStateReport {
             "path",
             pin.path.as_deref().map_or_else(|| "none".to_owned(), state_path),
         ));
-        out.push(theme.field("  ", "exists", if pin.exists { "yes" } else { "no" }));
+        out.push(theme.field("  ", "exists", if pin.present { "yes" } else { "no" }));
         out.push(theme.field(
             "  ",
             "matches running binary",
@@ -620,9 +653,9 @@ impl ShellStateReport {
             "  ",
             "matches watch set",
             match self.fingerprint_current {
-                Some(true) => theme.ok("yes"),
-                Some(false) => theme.alert("no"),
-                None => "not compared".to_owned(),
+                FingerprintStatus::Current => theme.ok("yes"),
+                FingerprintStatus::Stale => theme.alert("no"),
+                FingerprintStatus::NotCompared => "not compared".to_owned(),
             },
         ));
         out.push(theme.field("  ", "watch set", ""));
@@ -657,9 +690,9 @@ impl ShellStateReport {
             "  ",
             "enabled",
             match self.hook.enabled {
-                Some(true) => theme.ok("yes"),
-                Some(false) => theme.alert("no"),
-                None => format!("auto {}", theme.note("(decided per shell at startup)")),
+                HookEnabled::On => theme.ok("yes"),
+                HookEnabled::Off => theme.alert("no"),
+                HookEnabled::Auto => format!("auto {}", theme.note("(decided per shell at startup)")),
             },
         ));
         out.push(theme.field("  ", "deciding rung", quoted(&self.hook.rung)));
@@ -674,7 +707,7 @@ impl ShellStateReport {
         let state = &self.env_state;
         self.project_dir.is_some()
             && state.status == EnvStateStatus::Readable
-            && state.truncated.is_none()
+            && state.truncation.is_none()
             && !state
                 .applied
                 .iter()
@@ -755,12 +788,12 @@ impl ShellStateReport {
                     out.push(theme.field("  ", "entry", quoted_path(entry)));
                     out.push("  source-set drift is not tracked for path grants".to_owned());
                 }
-                Note::ProjectUnresolved { detail } => {
+                Note::ProjectUnresolved { message } => {
                     out.push(format!(
                         "{} a project file is reachable but could not be resolved",
                         theme.label("note:")
                     ));
-                    out.push(theme.field("  ", "detail", quoted(detail)));
+                    out.push(theme.field("  ", "detail", quoted(message)));
                     push_fix(
                         theme,
                         out,
@@ -776,23 +809,23 @@ impl ShellStateReport {
                     out.push(theme.field("  ", "canonical dir", quoted_path(canonical)));
                     out.push("  entries are compared as literal bytes, so this does not grant".to_owned());
                 }
-                Note::PathsDefect { entry, defect } => {
+                Note::PathsDefect { entry, message } => {
                     out.push(format!(
                         "{} a paths entry can never match any project",
                         theme.label("note:")
                     ));
                     out.push(theme.field("  ", "entry", quoted_path(entry)));
                     // No `fix:` line: every_inert_arm_names_a_fix_and_no_other_arm_does reserves it for blocking arms.
-                    out.push(theme.field("  ", "problem", defect));
+                    out.push(theme.field("  ", "problem", message));
                 }
-                Note::ToolchainManifestUnparsed { manifest, detail } => {
+                Note::ToolchainManifestUnparsed { manifest, message } => {
                     out.push(format!(
                         "{} the toolchain manifest does not parse, so its activate and pinned are ignored",
                         theme.label("note:")
                     ));
                     out.push(theme.field("  ", "manifest", quoted_path(manifest)));
                     // The loader's message embeds the path: untrusted, so quoted.
-                    out.push(theme.field("  ", "detail", quoted(detail)));
+                    out.push(theme.field("  ", "detail", quoted(message)));
                     // No `fix:` line: every_inert_arm_names_a_fix_and_no_other_arm_does reserves it for blocking arms.
                     out.push(
                         "  repair the manifest - until it parses, activate and pinned fall to their floors".to_owned(),
@@ -825,12 +858,12 @@ impl ShellStateReport {
                     ));
                     out.push("  to re-arm it, start a new shell or unset __OCX_ENV_STATE".to_owned());
                 }
-                Note::EnvStateTruncated { truncated } => {
+                Note::EnvStateTruncated { truncation } => {
                     out.push(format!(
                         "{} the execution state dropped data to fit its size cap",
                         theme.label("note:")
                     ));
-                    out.push(theme.field("  ", "dropped", truncated.as_str()));
+                    out.push(theme.field("  ", "dropped", truncation.as_str()));
                     out.push("  declare less environment, or run the command from a clean shell".to_owned());
                 }
                 Note::RelaxingPolicy { names } => {
@@ -1148,28 +1181,23 @@ impl TruncationReport {
     }
 }
 
-/// The inherited settings that are set; same names as the state's `policy`.
+/// The inherited settings; same names as the state's `policy`. A flag the parent did not record is `false`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct PolicyReport {
-    /// `OCX_REMOTE`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub remote: Option<bool>,
-    /// `OCX_NO_PROJECT`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub no_project: Option<bool>,
-    /// `OCX_NO_CONFIG_REFRESH`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub no_config_refresh: Option<bool>,
-    /// `OCX_NO_UPDATE_CHECK`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub no_update_check: Option<bool>,
+    /// `OCX_REMOTE`; `false` when the parent did not record it.
+    pub remote: bool,
+    /// `OCX_NO_PROJECT`; `false` when the parent did not record it.
+    pub no_project: bool,
+    /// `OCX_NO_CONFIG_REFRESH`; `false` when the parent did not record it.
+    pub no_config_refresh: bool,
+    /// `OCX_NO_UPDATE_CHECK`; `false` when the parent did not record it.
+    pub no_update_check: bool,
     /// The config files the parent named, in order: `OCX_CONFIG`'s list and/or `--config`. Omitted when none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(with = "Vec<AbsolutePath>")]
     pub config_paths: Vec<PathBuf>,
-    /// `OCX_NO_CONFIG`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub no_config: Option<bool>,
+    /// `OCX_NO_CONFIG`; `false` when the parent did not record it.
+    pub no_config: bool,
     /// `OCX_INDEX`.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<AbsolutePath>")]
@@ -1191,9 +1219,8 @@ pub struct PolicyReport {
     /// `OCX_MANAGED_CONFIG`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub managed_config: Option<String>,
-    /// `OCX_NO_VERIFY`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub no_verify: Option<bool>,
+    /// `OCX_NO_VERIFY`; `false` when the parent did not record it.
+    pub no_verify: bool,
     /// `OCX_RECORDS_DIR`.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<AbsolutePath>")]
@@ -1201,9 +1228,8 @@ pub struct PolicyReport {
     /// `OCX_RECORDS_NAME`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub records_name: Option<String>,
-    /// `OCX_ALLOW_YANKED`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub allow_yanked: Option<bool>,
+    /// `OCX_ALLOW_YANKED`; `false` when the parent did not record it.
+    pub allow_yanked: bool,
     /// `OCX_DEFAULT_REGISTRY`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_registry: Option<String>,
@@ -1254,22 +1280,22 @@ impl PolicyReport {
             })
             .unwrap_or_default();
         Self {
-            remote,
-            no_project,
-            no_config_refresh,
-            no_update_check,
+            remote: remote.unwrap_or(false),
+            no_project: no_project.unwrap_or(false),
+            no_config_refresh: no_config_refresh.unwrap_or(false),
+            no_update_check: no_update_check.unwrap_or(false),
             config_paths,
-            no_config,
+            no_config: no_config.unwrap_or(false),
             index_dir,
             toolchain_dir,
             mirrors,
             patches,
             patch_snapshot_path,
             managed_config,
-            no_verify,
+            no_verify: no_verify.unwrap_or(false),
             records_dir,
             records_name,
-            allow_yanked,
+            allow_yanked: allow_yanked.unwrap_or(false),
             default_registry,
             insecure_registries,
             blob_dirs: blob_dir.unwrap_or_default(),
@@ -1279,7 +1305,7 @@ impl PolicyReport {
 
     /// Each set field with its value spelled for a human, in declaration order.
     fn set_values(&self) -> Vec<(&'static str, String)> {
-        let flag = |value: Option<bool>| value.map(|value| value.to_string());
+        let flag = |value: bool| value.then(|| "true".to_owned());
         let path = |value: &Option<PathBuf>| value.as_ref().map(|value| value.display().to_string());
         [
             ("remote", flag(self.remote)),
@@ -1335,7 +1361,8 @@ pub enum ScopeReport {
     /// A project, by the root it was composed from.
     Project {
         /// The project directory as the state recorded it.
-        root: PathBuf,
+        #[schemars(with = "AbsolutePath")]
+        project_dir: PathBuf,
     },
 }
 
@@ -1362,7 +1389,7 @@ pub enum ScopeIdReport {
 /// Where a session record came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum SourceReport {
+pub enum OriginReport {
     /// From `ocx.toml` groups or the global tier; refreshed each prompt.
     Composed,
     /// From `ocx shell --with` or `--env`; removed, never refreshed.
@@ -1431,7 +1458,6 @@ pub struct AppliedReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub separator: Option<String>,
     /// The element was already present and was only moved; reverting keeps it.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pre_existing: bool,
     /// Who applied it.
     pub owner: OwnerReport,
@@ -1440,7 +1466,7 @@ pub struct AppliedReport {
     pub scope: Option<ScopeIdReport>,
     /// The origin of a session record.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub source: Option<SourceReport>,
+    pub origin: Option<OriginReport>,
     /// What a constant held before; absent for a path or list record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prior: Option<PriorReport>,
@@ -1456,8 +1482,8 @@ impl AppliedReport {
                     ScopeId::Project => ScopeIdReport::Project,
                 }),
                 Some(match source {
-                    SessionSource::Composed => SourceReport::Composed,
-                    SessionSource::Invocation => SourceReport::Invocation,
+                    SessionSource::Composed => OriginReport::Composed,
+                    SessionSource::Invocation => OriginReport::Invocation,
                 }),
             ),
             Owner::Inherited => (OwnerReport::Inherited, None, None),
@@ -1475,7 +1501,7 @@ impl AppliedReport {
             pre_existing: record.pre_existing,
             owner,
             scope,
-            source,
+            origin: source,
             prior: record.prior.as_ref().map(|prior| match prior {
                 Prior::Unset => PriorReport::Unset,
                 Prior::Value(value) => PriorReport::Value { value: value.clone() },
@@ -1485,7 +1511,7 @@ impl AppliedReport {
     }
 
     fn owner_description(&self) -> String {
-        match (self.owner, self.scope, self.source) {
+        match (self.owner, self.scope, self.origin) {
             (OwnerReport::Session, Some(scope), Some(source)) => {
                 format!(
                     "session {} {}",
@@ -1494,8 +1520,8 @@ impl AppliedReport {
                         ScopeIdReport::Project => "project",
                     },
                     match source {
-                        SourceReport::Composed => "composed",
-                        SourceReport::Invocation => "invocation",
+                        OriginReport::Composed => "composed",
+                        OriginReport::Invocation => "invocation",
                     }
                 )
             }
@@ -1529,7 +1555,7 @@ pub enum SelectionReport {
         groups: Vec<String>,
         /// `--with` identifiers as typed.
         #[serde(skip_serializing_if = "Vec::is_empty")]
-        with_names: Vec<String>,
+        with_packages: Vec<String>,
         /// `--env` keys; never their values.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         env_keys: Vec<String>,
@@ -1555,7 +1581,7 @@ impl SelectionReport {
                 PinnedTier::Project { dir } => Self::PinnedProject {
                     project_dir: dir.clone(),
                     groups: groups.clone(),
-                    with_names: with_names.clone(),
+                    with_packages: with_names.clone(),
                     env_keys: env_keys.clone(),
                 },
                 PinnedTier::Global => Self::PinnedGlobal { groups: groups.clone() },
@@ -1576,12 +1602,12 @@ impl SelectionReport {
             Self::PinnedProject {
                 project_dir,
                 groups,
-                with_names,
+                with_packages,
                 env_keys,
             } => {
                 out.push(theme.field("    ", "pinned project", state_path(project_dir)));
                 out.push(theme.field("    ", "groups", list(groups)));
-                out.push(theme.field("    ", "with", list(with_names)));
+                out.push(theme.field("    ", "with", list(with_packages)));
                 out.push(theme.field("    ", "env keys", list(env_keys)));
             }
             Self::PinnedGlobal { groups } => {
@@ -1611,14 +1637,14 @@ pub struct EnvStateReport {
     /// The `OCX_HOME` the header carries.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<AbsolutePath>")]
-    pub home: Option<PathBuf>,
+    pub ocx_home: Option<PathBuf>,
     /// What was dropped to fit the size cap; omitted when nothing was.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub truncated: Option<TruncationReport>,
+    pub truncation: Option<TruncationReport>,
     /// The inherited settings that are set; present when readable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub policy: Option<PolicyReport>,
-    /// The set settings that relax a protection, plus `home`, sorted.
+    /// The set settings that relax a protection, plus `ocx_home`, sorted.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub relaxing_policy: Vec<String>,
     /// Whether a shell instance claimed the session; the token itself is not published.
@@ -1629,9 +1655,8 @@ pub struct EnvStateReport {
     /// What was applied, oldest first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub applied: Vec<AppliedReport>,
-    /// Counts of the records launchers replay; present when readable.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub replay: Option<ReplayCounts>,
+    /// Counts of the records launchers replay; zero when the state is absent or unreadable.
+    pub replay_counts: ReplayCounts,
     /// What the writing invocation selected; present when readable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selection: Option<SelectionReport>,
@@ -1661,14 +1686,14 @@ impl EnvStateReport {
                 Self {
                     found_major: header.major,
                     narrowing: Some(narrowing_names(header.narrowing)),
-                    home: header.home.clone(),
+                    ocx_home: header.home.clone(),
                     ..Self::empty(EnvStateStatus::Unreadable)
                 }
             }
             Inherited::Readable(state) => {
                 let report = Self::from_state(state);
-                if let Some(truncated) = report.truncated {
-                    notes.push(Note::EnvStateTruncated { truncated });
+                if let Some(truncation) = report.truncation {
+                    notes.push(Note::EnvStateTruncated { truncation });
                 }
                 if !report.relaxing_policy.is_empty() {
                     notes.push(Note::RelaxingPolicy {
@@ -1688,14 +1713,17 @@ impl EnvStateReport {
             minor: None,
             found_major: None,
             narrowing: None,
-            home: None,
-            truncated: None,
+            ocx_home: None,
+            truncation: None,
             policy: None,
             relaxing_policy: Vec::new(),
             session_claimed: false,
             inherited_scopes: Vec::new(),
             applied: Vec::new(),
-            replay: None,
+            replay_counts: ReplayCounts {
+                env_count: 0,
+                launch_identity_count: 0,
+            },
             selection: None,
         }
     }
@@ -1708,16 +1736,25 @@ impl EnvStateReport {
             .map(|(name, _)| name)
             .filter(|name| match *name {
                 "home" => state.home.is_some(),
+                // A flag counts as set when the parent recorded it, `false` included; the report's plain bool cannot say.
+                "remote" => state.policy.remote.is_some(),
+                "no_project" => state.policy.no_project.is_some(),
+                "no_config_refresh" => state.policy.no_config_refresh.is_some(),
+                "no_update_check" => state.policy.no_update_check.is_some(),
+                "no_config" => state.policy.no_config.is_some(),
+                "no_verify" => state.policy.no_verify.is_some(),
+                "allow_yanked" => state.policy.allow_yanked.is_some(),
                 name => policy.set_values().iter().any(|(set, _)| *set == name),
             })
-            .map(str::to_owned)
+            // `ocx_config` names the setting `home`; the report spells it like its own key.
+            .map(|name| if name == "home" { "ocx_home" } else { name }.to_owned())
             .collect();
         relaxing_policy.sort();
         Self {
             minor: Some(state.minor),
             narrowing: Some(narrowing_names(state.narrowing)),
-            home: state.home.clone(),
-            truncated: TruncationReport::from_wire(state.truncated),
+            ocx_home: state.home.clone(),
+            truncation: TruncationReport::from_wire(state.truncated),
             policy: Some(policy),
             relaxing_policy,
             session_claimed: state.session.token.is_some(),
@@ -1726,14 +1763,16 @@ impl EnvStateReport {
                 .iter()
                 .map(|scope| match scope {
                     Scope::Global => ScopeReport::Global,
-                    Scope::Project { root } => ScopeReport::Project { root: root.clone() },
+                    Scope::Project { root } => ScopeReport::Project {
+                        project_dir: root.clone(),
+                    },
                 })
                 .collect(),
             applied: state.applied.iter().map(AppliedReport::from_wire).collect(),
-            replay: Some(ReplayCounts {
+            replay_counts: ReplayCounts {
                 env_count: state.replay.env.len(),
                 launch_identity_count: state.replay.launch_identities.len(),
-            }),
+            },
             selection: Some(SelectionReport::from_wire(&state.selection)),
             ..Self::empty(EnvStateStatus::Readable)
         }
@@ -1784,7 +1823,7 @@ pub struct BinaryPinReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
     /// Whether the pinned path exists.
-    pub exists: bool,
+    pub present: bool,
     /// Whether the pinned path and the running binary canonicalise to one file.
     pub matches_running: bool,
 }
@@ -1794,7 +1833,7 @@ impl BinaryPinReport {
     #[must_use]
     pub fn probe(path: Option<&Path>, running: Option<&Path>) -> Self {
         // An unreadable pin reads as missing: the report must not fail on the thing it diagnoses.
-        let exists = path.is_some_and(Path::exists);
+        let present = path.is_some_and(Path::exists);
         let matches_running = match (path, running) {
             (Some(path), Some(running)) => matches!(
                 (dunce::canonicalize(path), dunce::canonicalize(running)),
@@ -1804,7 +1843,7 @@ impl BinaryPinReport {
         };
         Self {
             path: path.map(Path::to_path_buf),
-            exists,
+            present,
             matches_running,
         }
     }
@@ -1812,7 +1851,7 @@ impl BinaryPinReport {
     /// [`Note::BinaryPinMissing`] when a pin is set and nothing is there.
     #[must_use]
     pub fn note(&self) -> Option<Note> {
-        match (&self.path, self.exists) {
+        match (&self.path, self.present) {
             (Some(path), false) => Some(Note::BinaryPinMissing { path: path.clone() }),
             _ => None,
         }
@@ -2197,21 +2236,23 @@ mod tests {
             applied[0],
             serde_json::json!({
                 "key": "CFLAGS", "value": "-O2", "kind": "list", "separator": " ", "pre_existing": true,
-                "owner": "session", "scope": "project", "source": "invocation"
+                "owner": "session", "scope": "project", "origin": "invocation"
             }),
             "an applied record carries `kind` and no `type`"
         );
         assert_eq!(
             applied[1],
             serde_json::json!({
-                "key": "GITHUB_TOKEN", "value": "tok-sentinel", "kind": "constant",
-                "owner": "session", "scope": "project", "source": "composed", "prior": {"type": "withheld"}
+                "key": "GITHUB_TOKEN", "value": "tok-sentinel", "kind": "constant", "pre_existing": false,
+                "owner": "session", "scope": "project", "origin": "composed", "prior": {"type": "withheld"}
             }),
             "a record carries its value verbatim and no `withheld` field"
         );
         assert_eq!(
             applied[2],
-            serde_json::json!({"key": "JAVA_HOME", "value": "/opt/jdk", "kind": "constant", "owner": "inherited"})
+            serde_json::json!({
+                "key": "JAVA_HOME", "value": "/opt/jdk", "kind": "constant", "pre_existing": false, "owner": "inherited"
+            })
         );
         assert_eq!(applied[3]["prior"], serde_json::json!({"type": "value", "value": "-g"}));
     }
@@ -2233,7 +2274,7 @@ mod tests {
             // A relocated home, not the in-project default: the never-eval-able
             // corpus only covers a rendering of this field if the fixture makes
             // it differ from a path already in the report.
-            toolchain_home: PathBuf::from("/home/u/toolchains/0123456789abcdef/toolchain"),
+            toolchain_tree: PathBuf::from("/home/u/toolchains/0123456789abcdef/toolchain"),
             toolchain_bin: PathBuf::from("/home/u/toolchains/0123456789abcdef/toolchain/active/bin"),
             activate: ocx_project::activate::ActivateMode::Bin,
             pinned: false,
@@ -2245,10 +2286,10 @@ mod tests {
                 path: Some(PathBuf::from(
                     "/home/u/.ocx/symlinks/ocx.sh/ocx/cli/current/content/bin/ocx",
                 )),
-                exists: true,
+                present: true,
                 matches_running: true,
             },
-            fingerprint_current: None,
+            fingerprint_current: FingerprintStatus::NotCompared,
             watch_set: vec![
                 WatchMember {
                     path: PathBuf::from("/etc/ocx/config.toml"),
@@ -2272,7 +2313,7 @@ mod tests {
             hook: HookStatus {
                 rung: "auto".to_owned(),
                 tier: None,
-                enabled: None,
+                enabled: HookEnabled::Auto,
             },
             yielded_to: Vec::new(),
             inert_reason: reason,
@@ -2311,7 +2352,7 @@ mod tests {
         env_rung.hook = HookStatus {
             rung: "OCX_NO_HOOK".to_owned(),
             tier: None,
-            enabled: Some(false),
+            enabled: HookEnabled::Off,
         };
         arms.push(("hook_disabled_env", env_rung));
 
@@ -2322,7 +2363,7 @@ mod tests {
         managed_rung.hook = HookStatus {
             rung: "[shell] hook".to_owned(),
             tier: Some("managed config".to_owned()),
-            enabled: Some(false),
+            enabled: HookEnabled::Off,
         };
         arms.push(("hook_disabled_managed_tier", managed_rung));
 
@@ -2333,7 +2374,7 @@ mod tests {
         explicit_rung.hook = HookStatus {
             rung: "[shell] hook".to_owned(),
             tier: Some("--config / OCX_CONFIG".to_owned()),
-            enabled: Some(false),
+            enabled: HookEnabled::Off,
         };
         arms.push(("hook_disabled_explicit_tier", explicit_rung));
 
@@ -2414,7 +2455,7 @@ mod tests {
         let mut paths_defect = base(None);
         paths_defect.notes = vec![Note::PathsDefect {
             entry: PathBuf::from("/w/*/tools"),
-            defect: "a `*` may appear only as the entry's final path component".to_owned(),
+            message: "a `*` may appear only as the entry's final path component".to_owned(),
         }];
         arms.push(("note_paths_defect", paths_defect));
 
@@ -2423,7 +2464,7 @@ mod tests {
             manifest: PathBuf::from("/home/u/.ocx/ocx.toml"),
             // The loader's own message, which embeds a project path: untrusted
             // bytes, and therefore quoted by the renderer.
-            detail: "/home/u/.ocx/ocx.toml: invalid TOML".to_owned(),
+            message: "/home/u/.ocx/ocx.toml: invalid TOML".to_owned(),
         }];
         arms.push(("note_toolchain_manifest_unparsed", manifest_unparsed));
 
@@ -2433,7 +2474,7 @@ mod tests {
         unresolved.notes = vec![Note::ProjectUnresolved {
             // A resolution failure carries the loader's own message, which
             // embeds a project path: untrusted bytes, and therefore quoted.
-            detail: "invalid TOML in '/work/proj\nexport OCX_EVIL=1/ocx.toml'".to_owned(),
+            message: "invalid TOML in '/work/proj\nexport OCX_EVIL=1/ocx.toml'".to_owned(),
         }];
         arms.push(("note_project_unresolved", unresolved));
 
@@ -2493,7 +2534,7 @@ mod tests {
         let mut pin_missing = base(None);
         pin_missing.binary_pin = BinaryPinReport {
             path: Some(PathBuf::from("/h/.ocx/ocx\nexport OCX_EVIL=7")),
-            exists: false,
+            present: false,
             matches_running: false,
         };
         pin_missing.notes = pin_missing.binary_pin.note().into_iter().collect();
@@ -3160,7 +3201,7 @@ mod tests {
         let mut report = base(None);
         report.project_dir = None;
         report.notes = vec![Note::ProjectUnresolved {
-            detail: "invalid TOML in '/work/proj/ocx.toml'".to_owned(),
+            message: "invalid TOML in '/work/proj/ocx.toml'".to_owned(),
         }];
         let text = answer(&report);
         assert!(
@@ -3189,9 +3230,9 @@ mod tests {
     #[test]
     fn c019_the_fingerprint_line_renders_all_three_states() {
         for (value, expected) in [
-            (Some(true), "  matches watch set: yes"),
-            (Some(false), "  matches watch set: no"),
-            (None, "  matches watch set: not compared"),
+            (FingerprintStatus::Current, "  matches watch set: yes"),
+            (FingerprintStatus::Stale, "  matches watch set: no"),
+            (FingerprintStatus::NotCompared, "  matches watch set: not compared"),
         ] {
             let mut report = base(None);
             report.fingerprint_current = value;
@@ -3416,7 +3457,7 @@ mod tests {
     fn the_structured_report_is_complete_at_both_tiers() {
         // Every optional set, since an unset optional is absent from the document by contract.
         let complete = || ShellStateReport {
-            fingerprint_current: Some(true),
+            fingerprint_current: FingerprintStatus::Current,
             ..base(Some(Reason::LockUnavailable))
         };
         let bare = serde_json::to_value(complete()).expect("the report serializes");
@@ -3593,13 +3634,13 @@ mod tests {
     /// renderer that printed `project_dir` and called it a home would not
     /// accidentally satisfy the assertions below.
     fn fixture_toolchain_home() -> String {
-        base(None).toolchain_home.display().to_string()
+        base(None).toolchain_tree.display().to_string()
     }
 
     /// The report with its toolchain home replaced.
     fn with_home(home: &str) -> ShellStateReport {
         let mut report = base(None);
-        report.toolchain_home = PathBuf::from(home);
+        report.toolchain_tree = PathBuf::from(home);
         // The pair travels together: a fixture that moved one and left the
         // other would exercise a state the builder cannot produce.
         report.toolchain_bin = PathBuf::from(home).join("active").join("bin");
@@ -3617,22 +3658,22 @@ mod tests {
     /// Mutation that reds it: making the field `Option<PathBuf>`, the shape a
     /// reader who has not seen RUL-51 reaches for.
     #[test]
-    fn the_json_report_always_carries_a_non_null_toolchain_home() {
+    fn the_json_report_always_carries_a_non_null_toolchain_tree() {
         for (arm, report) in every_arm() {
             let value = serde_json::to_value(&report).expect("the report serializes");
             let home = value
-                .get("toolchain_home")
-                .unwrap_or_else(|| panic!("arm `{arm}`: `toolchain_home` must be a field of the JSON report"));
+                .get("toolchain_tree")
+                .unwrap_or_else(|| panic!("arm `{arm}`: `toolchain_tree` must be a field of the JSON report"));
             assert!(!home.is_null(), "arm `{arm}`: RUL-51 — the resolved home is never null");
             let home = home
                 .as_str()
-                .unwrap_or_else(|| panic!("arm `{arm}`: `toolchain_home` must serialize as a path string, got {home}"));
+                .unwrap_or_else(|| panic!("arm `{arm}`: `toolchain_tree` must serialize as a path string, got {home}"));
             assert!(!home.is_empty(), "arm `{arm}`: an empty home names nothing");
         }
     }
 
     /// **G-1 / S-004** — `toolchain_bin` is a contract field on the same terms
-    /// as `toolchain_home`: present in every reportable state, never `null`,
+    /// as `toolchain_tree`: present in every reportable state, never `null`,
     /// and never equal to the home.
     ///
     /// The last clause is the one that matters. A field that answered the home
@@ -3640,7 +3681,7 @@ mod tests {
     /// leave every published recipe exactly as broken as the concatenation this
     /// field replaces — and both would still exit 0.
     ///
-    /// Mutation that reds it: populate it as `toolchain_home.join("bin")`, or
+    /// Mutation that reds it: populate it as `toolchain_tree.join("bin")`, or
     /// make it `Option<PathBuf>`.
     #[test]
     fn the_json_report_always_carries_a_launcher_directory_the_home_does_not_yield() {
@@ -3658,7 +3699,7 @@ mod tests {
                 .as_str()
                 .unwrap_or_else(|| panic!("arm `{arm}`: `toolchain_bin` must serialize as a path string, got {bin}"));
             let home = value
-                .get("toolchain_home")
+                .get("toolchain_tree")
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or_else(|| panic!("arm `{arm}`: the home is the field this one is paired with"));
 
@@ -3670,7 +3711,7 @@ mod tests {
             assert_ne!(
                 bin,
                 format!("{home}/bin"),
-                "arm `{arm}`: G-1 exists because `.toolchain_home + \"/bin\"` is not the answer; a field \
+                "arm `{arm}`: G-1 exists because `.toolchain_tree + \"/bin\"` is not the answer; a field \
                  that reproduced it would leave every published recipe broken and still exit 0"
             );
             assert!(
@@ -3889,18 +3930,24 @@ mod tests {
         assert_eq!(state["major"], 2);
         assert_eq!(state["minor"], 3);
         assert_eq!(state["narrowing"], serde_json::json!(["offline"]));
-        assert_eq!(state["home"], "/home/u/.ocx");
-        assert_eq!(state["truncated"], "inherited_dropped");
-        assert_eq!(state["policy"], serde_json::json!({"remote": true, "no_verify": true}));
-        assert_eq!(state["relaxing_policy"], serde_json::json!(["home", "no_verify"]));
+        assert_eq!(state["ocx_home"], "/home/u/.ocx");
+        assert_eq!(state["truncation"], "inherited_dropped");
+        assert_eq!(
+            state["policy"],
+            serde_json::json!({
+                "remote": true, "no_project": false, "no_config_refresh": false, "no_update_check": false,
+                "no_config": false, "no_verify": true, "allow_yanked": false
+            })
+        );
+        assert_eq!(state["relaxing_policy"], serde_json::json!(["no_verify", "ocx_home"]));
         assert_eq!(state["session_claimed"], true);
         assert_eq!(
             state["inherited_scopes"],
-            serde_json::json!([{"type": "global"}, {"type": "project", "root": "/work/lib"}])
+            serde_json::json!([{"type": "global"}, {"type": "project", "project_dir": "/work/lib"}])
         );
         assert_eq!(state["applied"].as_array().map(Vec::len), Some(4));
         assert_eq!(
-            state["replay"],
+            state["replay_counts"],
             serde_json::json!({"env_count": 0, "launch_identity_count": 0})
         );
         assert_eq!(
@@ -3915,13 +3962,188 @@ mod tests {
         );
     }
 
+    /// The released key spellings are gone from the published document, whatever arm built it.
+    #[test]
+    fn the_released_key_names_are_gone() {
+        fn walk(v: &serde_json::Value, path: &str, hits: &mut Vec<String>) {
+            const OLD: [&str; 9] = [
+                "toolchain_home",
+                "truncated",
+                "replay",
+                "exists",
+                "with_names",
+                "source",
+                "defect",
+                "detail",
+                "root",
+            ];
+            match v {
+                serde_json::Value::Object(m) => {
+                    for (k, child) in m {
+                        // `home` is only retired inside `env_state`; the value `home` is checked separately.
+                        if OLD.contains(&k.as_str()) || (k == "home" && path.contains("env_state")) {
+                            hits.push(format!("{path}/{k}"));
+                        }
+                        walk(child, &format!("{path}/{k}"), hits);
+                    }
+                }
+                serde_json::Value::Array(a) => a
+                    .iter()
+                    .enumerate()
+                    .for_each(|(i, c)| walk(c, &format!("{path}/{i}"), hits)),
+                serde_json::Value::String(s) if s == "home" && path.contains("relaxing") => hits.push(path.to_owned()),
+                _ => {}
+            }
+        }
+        let mut hits = Vec::new();
+        for (arm, report) in every_arm() {
+            walk(&json_of(&report), arm, &mut hits);
+        }
+        let mut full = base(None);
+        set_state(&mut full, full_state());
+        walk(&json_of(&full), "full", &mut hits);
+        assert!(hits.is_empty(), "released key names still published: {hits:?}");
+        let value = json_of(&full);
+        assert!(value.get("toolchain_tree").is_some(), "{value}");
+        assert!(value["env_state"].get("replay_counts").is_some(), "{value}");
+    }
+
+    /// A recorded `false` still counts as set for `relaxing_policy`, though the report's flag is a plain `false` either way.
+    #[test]
+    fn a_recorded_false_flag_still_relaxes_the_policy() {
+        let state = ExecState {
+            policy: Policy {
+                no_verify: Some(false),
+                ..Policy::default()
+            },
+            ..state_with_project()
+        };
+        let report = EnvStateReport::from_state(&state);
+        assert_eq!(report.relaxing_policy, vec!["no_verify".to_owned()]);
+        assert!(!report.policy.expect("readable").no_verify);
+    }
+
+    /// Every enum a report carries serialises to the words scripts read; a rename of one reads here before it ships.
+    #[test]
+    fn enum_wire_words_are_pinned_as_strings() {
+        fn word<T: Serialize>(value: T) -> String {
+            serde_json::to_value(value).unwrap().as_str().unwrap().to_owned()
+        }
+        assert_eq!(
+            [
+                word(FingerprintStatus::Current),
+                word(FingerprintStatus::Stale),
+                word(FingerprintStatus::NotCompared)
+            ],
+            ["current", "stale", "not_compared"]
+        );
+        assert_eq!(
+            [word(HookEnabled::On), word(HookEnabled::Off), word(HookEnabled::Auto)],
+            ["on", "off", "auto"]
+        );
+        assert_eq!(
+            [
+                word(EnvStateStatus::Absent),
+                word(EnvStateStatus::Readable),
+                word(EnvStateStatus::Unreadable)
+            ],
+            ["absent", "readable", "unreadable"]
+        );
+        assert_eq!(
+            [
+                word(NarrowingName::Offline),
+                word(NarrowingName::Frozen),
+                word(NarrowingName::NoConsent),
+                word(NarrowingName::CredentialHelper)
+            ],
+            ["offline", "frozen", "no_consent", "credential_helper"]
+        );
+        assert_eq!(
+            [
+                word(TruncationReport::InheritedDropped),
+                word(TruncationReport::AllAppliedDropped),
+                word(TruncationReport::PayloadDropped)
+            ],
+            ["inherited_dropped", "all_applied_dropped", "payload_dropped"]
+        );
+        assert_eq!(
+            [word(OwnerReport::Session), word(OwnerReport::Inherited)],
+            ["session", "inherited"]
+        );
+        assert_eq!(
+            [word(ScopeIdReport::Global), word(ScopeIdReport::Project)],
+            ["global", "project"]
+        );
+        assert_eq!(
+            [word(OriginReport::Composed), word(OriginReport::Invocation)],
+            ["composed", "invocation"]
+        );
+        assert_eq!(
+            [
+                word(ValueKindReport::Path),
+                word(ValueKindReport::List),
+                word(ValueKindReport::Constant)
+            ],
+            ["path", "list", "constant"]
+        );
+    }
+
+    /// Booleans and counts are always emitted; a third state is an enum, never an absent key.
+    #[test]
+    fn booleans_and_counts_are_always_emitted() {
+        const FLAGS: [&str; 7] = [
+            "remote",
+            "no_project",
+            "no_config_refresh",
+            "no_update_check",
+            "no_config",
+            "no_verify",
+            "allow_yanked",
+        ];
+        let mut arms = every_arm();
+        let mut full = base(None);
+        set_state(&mut full, full_state());
+        arms.push(("full", full));
+        for (arm, report) in arms {
+            let value = json_of(&report);
+            assert!(value["fingerprint_current"].is_string(), "{arm}: {value}");
+            assert!(value["hook"]["enabled"].is_string(), "{arm}: {value}");
+            let state = &value["env_state"];
+            assert!(
+                state["replay_counts"]["env_count"].as_u64().is_some(),
+                "{arm}: replay_counts is always an object: {state}"
+            );
+            if let Some(policy) = state.get("policy") {
+                for flag in FLAGS {
+                    assert!(
+                        policy[flag].is_boolean(),
+                        "{arm}: policy.{flag} is always a boolean: {policy}"
+                    );
+                }
+            }
+            for applied in state["applied"].as_array().into_iter().flatten() {
+                assert!(applied["pre_existing"].is_boolean(), "{arm}: {applied}");
+            }
+        }
+        let mut none = base(None);
+        without_state(&mut none);
+        let absent = json_of(&none);
+        assert_eq!(
+            absent["env_state"]["replay_counts"],
+            serde_json::json!({"env_count": 0, "launch_identity_count": 0})
+        );
+    }
+
     #[test]
     fn c029_an_absent_state_reports_only_its_status() {
         let mut report = base(Some(Reason::StateUnreadable { first_prompt: true }));
         without_state(&mut report);
         assert_eq!(
             json_of(&report)["env_state"],
-            serde_json::json!({"status": "absent", "major": 2, "session_claimed": false})
+            serde_json::json!({
+                "status": "absent", "major": 2, "session_claimed": false,
+                "replay_counts": {"env_count": 0, "launch_identity_count": 0}
+            })
         );
     }
 
@@ -3946,7 +4168,8 @@ mod tests {
             state,
             serde_json::json!({
                 "status": "unreadable", "major": 2, "found_major": 3, "narrowing": ["frozen"],
-                "home": "/h", "session_claimed": false
+                "ocx_home": "/h", "session_claimed": false,
+                "replay_counts": {"env_count": 0, "launch_identity_count": 0}
             })
         );
         assert_eq!(
@@ -3982,13 +4205,13 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!([
-                {"type": "env_state_truncated", "truncated": "inherited_dropped"},
-                {"type": "relaxing_policy", "names": ["home", "no_verify"]}
+                {"type": "env_state_truncated", "truncation": "inherited_dropped"},
+                {"type": "relaxing_policy", "names": ["no_verify", "ocx_home"]}
             ])
         );
         let missing = BinaryPinReport {
             path: Some(PathBuf::from("/gone/ocx")),
-            exists: false,
+            present: false,
             matches_running: false,
         };
         assert_eq!(
@@ -4004,22 +4227,22 @@ mod tests {
     #[test]
     fn c029_every_relaxing_field_is_reported_when_set() {
         let policy = PolicyReport {
-            remote: Some(true),
-            no_project: Some(true),
-            no_config_refresh: Some(true),
-            no_update_check: Some(true),
+            remote: true,
+            no_project: true,
+            no_config_refresh: true,
+            no_update_check: true,
             config_paths: vec![PathBuf::from("/c")],
-            no_config: Some(true),
+            no_config: true,
             index_dir: Some(PathBuf::from("/i")),
             toolchain_dir: Some(PathBuf::from("/t")),
             mirrors: Some("m".to_owned()),
             patches: Some("p".to_owned()),
             patch_snapshot_path: Some(PathBuf::from("/s")),
             managed_config: Some("g".to_owned()),
-            no_verify: Some(true),
+            no_verify: true,
             records_dir: Some(PathBuf::from("/r")),
             records_name: Some("n".to_owned()),
-            allow_yanked: Some(true),
+            allow_yanked: true,
             default_registry: Some("d".to_owned()),
             insecure_registries: Some("x".to_owned()),
             blob_dirs: vec![PathBuf::from("/b")],
@@ -4058,16 +4281,16 @@ mod tests {
         std::fs::write(&other, b"").expect("write");
 
         let same = BinaryPinReport::probe(Some(&pinned), Some(&pinned));
-        assert!(same.exists && same.matches_running);
+        assert!(same.present && same.matches_running);
         let different = BinaryPinReport::probe(Some(&pinned), Some(&other));
-        assert!(different.exists && !different.matches_running);
+        assert!(different.present && !different.matches_running);
         let missing = BinaryPinReport::probe(Some(&dir.path().join("gone")), Some(&pinned));
-        assert!(!missing.exists && !missing.matches_running);
+        assert!(!missing.present && !missing.matches_running);
         assert!(matches!(missing.note(), Some(Note::BinaryPinMissing { .. })));
         let unset = BinaryPinReport::probe(None, Some(&pinned));
         assert_eq!(
             serde_json::to_value(&unset).expect("serializes"),
-            serde_json::json!({"exists": false, "matches_running": false}),
+            serde_json::json!({"present": false, "matches_running": false}),
             "an unset pin omits `path`"
         );
         assert!(unset.note().is_none(), "no pin set is not a missing pin");
@@ -4104,7 +4327,7 @@ mod tests {
         set_state(&mut report, state);
         report.binary_pin = BinaryPinReport {
             path: Some(PathBuf::from(hostile("pin"))),
-            exists: false,
+            present: false,
             matches_running: false,
         };
         report.notes = report.binary_pin.note().into_iter().collect();

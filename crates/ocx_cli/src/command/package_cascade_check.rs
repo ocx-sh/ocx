@@ -20,7 +20,7 @@ use crate::options;
     index with the registry, so an entry that is stale there is reported too.\n\n\
     Read-only. It authenticates for pull only and never writes anything.\n\n\
     Give a tag (`nodejs/node:24`) to narrow the audit to that part of the graph.\n\n\
-    Exits 0 when everything agrees, 65 when anything does not, and 64 when a package names a \
+    Exits 0 when everything agrees, 88 when a difference is pending, 65 when a difference no repair can fix is found, and 64 when a package names a \
     digest or a tag that is not a version.\n\n\
     Nothing re-checks the cascade graph if a cascade push is interrupted partway through. \
     `check` finds that drift afterwards without republishing anything, and never writes to the \

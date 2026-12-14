@@ -6,7 +6,7 @@ It moves the declared tag in ``ocx.toml`` to the newest release and re-locks the
 never automatically (``ocx update`` only moves the lock). A tag keeps its precision and variant
 (``3.28`` -> ``3.29``, ``debug-3.28`` -> ``debug-3.29``) and stays within its major: a newer major
 lands in ``beyond_major`` and only ``--major`` crosses it. Digest-pinned, ``latest``, non-version
-and prerelease/build tags are skipped as report rows. ``--check`` writes nothing and exits 65 on a
+and prerelease/build tags are skipped as report rows. ``--check`` writes nothing and exits 88 on a
 pending upgrade; guards mirror ``update`` (no lock 78, drift 65, unknown name or group 64,
 ``--offline`` / ``--frozen`` 81). Assertions read the JSON payload and ``ocx.toml``, never text.
 """
@@ -30,7 +30,8 @@ pytestmark = pytest.mark.command("upgrade")
 
 EXIT_SUCCESS = 0
 EXIT_USAGE = 64  # unknown binding name or group
-EXIT_DATA = 65  # --check with an upgrade available, or a drifted ocx.toml
+EXIT_DATA = 65  # a drifted ocx.toml
+EXIT_PENDING = 88  # --check with an upgrade available
 EXIT_CONFIG = 78  # no predecessor ocx.lock
 EXIT_POLICY_BLOCKED = 81  # --offline / --frozen
 
@@ -236,7 +237,7 @@ def test_upgrade_major_flag_crosses_the_major(ocx: OcxRunner, tmp_path: Path) ->
 
 
 def test_upgrade_check_ignores_a_major_it_would_not_apply(ocx: OcxRunner, tmp_path: Path) -> None:
-    """``--check`` exits 65 only for a within-policy upgrade: a newer major alone is
+    """``--check`` exits 88 only for a within-policy upgrade: a newer major alone is
     information, so the run exits 0 and still writes nothing."""
     repo = f"t_{uuid4().hex[:8]}_up_checkmajor"
     project = _major_project(ocx, tmp_path, repo)
@@ -256,8 +257,8 @@ def test_upgrade_check_ignores_a_major_it_would_not_apply(ocx: OcxRunner, tmp_pa
 # ---------------------------------------------------------------------------
 
 
-def test_upgrade_check_exits_65_and_writes_nothing(ocx: OcxRunner, tmp_path: Path) -> None:
-    """With an upgrade available ``--check`` prints the report, exits 65, and leaves
+def test_upgrade_check_exits_88_and_writes_nothing(ocx: OcxRunner, tmp_path: Path) -> None:
+    """With an upgrade available ``--check`` prints the report, exits 88, and leaves
     ``ocx.toml`` and ``ocx.lock`` byte-identical."""
     repo = f"t_{uuid4().hex[:8]}_up_check"
     project = _minor_project(ocx, tmp_path, repo)
@@ -266,7 +267,7 @@ def test_upgrade_check_exits_65_and_writes_nothing(ocx: OcxRunner, tmp_path: Pat
 
     result = _upgrade(ocx, project, "--check")
 
-    assert result.returncode == EXIT_DATA, result.stderr
+    assert result.returncode == EXIT_PENDING, result.stderr
     payload = _payload(result)
     assert payload["upgrades"] == [{"name": "cmake", "group": "default", "from_tag": "3.28", "to_tag": "3.29"}], payload
     assert "1 tag would move; run `ocx upgrade` to apply" in result.stderr, result.stderr

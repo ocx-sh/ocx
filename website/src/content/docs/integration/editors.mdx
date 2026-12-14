@@ -55,7 +55,7 @@ The directory above stands in for the value the query printed. Use `terminal.int
 Run [`ocx pull`][cmd-pull] first. The query reports the directory even if nothing was rendered into it. A setting that points at an empty directory looks the same as a broken one. The [shell state report][explanation-shell-state] describes the other fields, and [Read OCX output from a script][p-scripts-and-json] covers the format.
 
 :::caution[Read the field, do not build the path]
-`toolchain_bin` is not `toolchain_home` plus a fixed suffix. A hand-joined path succeeds, the editor accepts any string, and the failure surfaces later as `node: command not found`, or as a different `node` from the inherited `PATH`, with no OCX process in the trace.
+`toolchain_bin` is not `toolchain_tree` plus a fixed suffix. A hand-joined path succeeds, the editor accepts any string, and the failure surfaces later as `node: command not found`, or as a different `node` from the inherited `PATH`, with no OCX process in the trace.
 :::
 
 A package can also publish editor configuration of its own. The [`integrations` field][reference-integrations] carries a vendor-keyed block such as `com.microsoft.vscode`, and `ocx --format json env` returns every block of the composition with its declaring package. A tool that wants those blocks reads the `integrations` array. OCX never interprets or merges the payloads, as [Integrations][explanation-integrations] explains.

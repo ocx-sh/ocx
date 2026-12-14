@@ -50,7 +50,7 @@ pub struct BeyondMajor {
     pub newest_tag: String,
 }
 
-/// Report emitted by `ocx upgrade` (and by `ocx upgrade --check` before it exits 65).
+/// Report emitted by `ocx upgrade` (and by `ocx upgrade --check` before it exits 88).
 ///
 /// Rows are ordered by `(group, name)`. `lock` is the `ocx update` report of the re-lock the
 /// retagged bindings caused.
@@ -67,7 +67,7 @@ pub struct UpgradeReport {
 }
 
 impl UpgradeReport {
-    /// Whether any declared tag moved, which `--check` turns into exit 65.
+    /// Whether any declared tag moved, which `--check` turns into exit 88.
     pub fn upgraded(&self) -> bool {
         !self.upgrades.is_empty()
     }
@@ -110,7 +110,7 @@ impl UpgradeReport {
 }
 
 impl Printable for UpgradeReport {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "UpgradeReport";
 
     fn print_plain(&self, printer: &DataInterface) {
@@ -124,7 +124,7 @@ impl Printable for UpgradeReport {
 pub struct VerboseUpgradeReport(pub UpgradeReport);
 
 impl Printable for VerboseUpgradeReport {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "VerboseUpgradeReport";
 
     fn print_plain(&self, printer: &DataInterface) {
@@ -178,6 +178,8 @@ mod tests {
         let plain = serde_json::to_value(&report).expect("the report serializes");
         let verbose = serde_json::to_value(VerboseUpgradeReport(report)).expect("the wrapper serializes");
         assert_eq!(plain, verbose);
+        assert_eq!(<UpgradeReport as Printable>::SCHEMA_VERSION, 2);
+        assert_eq!(<VerboseUpgradeReport as Printable>::SCHEMA_VERSION, 2);
         assert_eq!(plain["skipped"][0]["reason"], "latest");
         assert!(
             plain["skipped"][0].get("tag").is_none(),

@@ -169,9 +169,9 @@ One field is usually all a setting needs, so pipe the report through [jq][jq]: `
 
 `toolchain_bin` is the directory to put on `PATH`: the trampolines, resolved for the project in effect. Paste it into the setting. In [Visual Studio Code][vscode-settings] that is `.vscode/settings.json` under [`terminal.integrated.env.<platform>`][vscode-terminal-profiles].
 
-`toolchain_home`, beside it, is the toolchain tree itself, which is `$OCX_HOME/toolchain` when no project resolves. Both are always present and never `null`. Two more fields travel with them, resolved past the whole ladder and not read off one rung. `activate` is the effective mode, and `pinned` is the effective boolean.
+`toolchain_tree`, beside it, is the toolchain tree itself, which is `$OCX_HOME/toolchain` when no project resolves. Both are always present and never `null`. Two more fields travel with them, resolved past the whole ladder and not read off one rung. `activate` is the effective mode, and `pinned` is the effective boolean.
 
-**Read the field and do not build the path.** `toolchain_bin` is not `toolchain_home` plus a fixed suffix. A setting that holds a hand-joined path is the failure that costs the most to find. The join succeeds, `jq` exits 0 and the editor accepts any string. Three steps later, `node: command not found` surfaces with no OCX process anywhere in the trace.
+**Read the field and do not build the path.** `toolchain_bin` is not `toolchain_tree` plus a fixed suffix. A setting that holds a hand-joined path is the failure that costs the most to find. The join succeeds, `jq` exits 0 and the editor accepts any string. Three steps later, `node: command not found` surfaces with no OCX process anywhere in the trace.
 
 [`ocx pull`][cmd-pull] runs first for the same reason it does everywhere else on this page. The query reports the tree even when nothing was ever rendered into it. A setting that points at an empty directory looks exactly like a broken one.
 

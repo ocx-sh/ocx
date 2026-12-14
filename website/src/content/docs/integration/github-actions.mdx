@@ -186,7 +186,7 @@ A step's environment does not survive to the next step. Exporting `PATH` in one 
 
 The order is the whole recipe. [`ocx pull`][cmd-pull] writes the launchers and the render marker, and the append then publishes a directory that has something in it. Reversed, the append publishes an empty directory and the third step cannot find a launcher that was never rendered.
 
-`$GITHUB_PATH` accepts any string and never checks it. A wrong directory costs a green step and a failure in the next job. That is why the recipe reads the `toolchain_bin` field instead of joining a path: `.toolchain_home + "/bin"` looks right, appends cleanly and names nothing.
+`$GITHUB_PATH` accepts any string and never checks it. A wrong directory costs a green step and a failure in the next job. That is why the recipe reads the `toolchain_bin` field instead of joining a path: `.toolchain_tree + "/bin"` looks right, appends cleanly and names nothing.
 
 ## Go further \{#ci-next\}
 

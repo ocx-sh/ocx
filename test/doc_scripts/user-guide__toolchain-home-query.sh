@@ -20,8 +20,8 @@ ocx --format json shell state
 # reason unrelated to ocx.  Parse with the suite's own interpreter instead, and
 # with the real JSON parser rather than a grep over the text.
 home="$(ocx --format json shell state |
-    python3 -c 'import json,sys; print(json.load(sys.stdin)["toolchain_home"])')"
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["toolchain_tree"])')"
 [[ -d "$home" ]] || {
-    echo "expected toolchain_home to name an existing directory, got: $home" >&2
+    echo "expected toolchain_tree to name an existing directory, got: $home" >&2
     exit 1
 }

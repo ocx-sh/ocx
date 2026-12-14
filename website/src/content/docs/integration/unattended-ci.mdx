@@ -45,7 +45,7 @@ Set `OCX_NO_CONSENT=1` in the job or the image, never in an interactive profile.
 
 A pipeline should fail when its inputs move. OCX does most of that by default and gives you two switches for the rest.
 
-**The lock is checked for you.** `ocx pull` and `ocx exec` refuse a stale lock with exit 65. [`ocx lock --check`][cmd-lock] runs the same test with no network and no write. It exits 65 when `ocx.lock` does not match `ocx.toml` and 78 when the lock is missing. Run it first in a job to fail fast.
+**The lock is checked for you.** `ocx pull` and `ocx exec` refuse a stale lock with exit 65. [`ocx lock --check`][cmd-lock] runs the same test with no network and no write. It exits 88 when `ocx.lock` does not match `ocx.toml` and 78 when the lock is missing. Run it first in a job to fail fast.
 
 **`--frozen` closes version discovery.** [`ocx --frozen pull`][arg-frozen] resolves a tag only from the local index or the lock. An unknown tag exits 81. Digest-pinned content still downloads, so frozen is not a network ban.
 
@@ -56,7 +56,7 @@ A job that pulls once and then runs offline looks like this:
 <ShellSession>
 
 ```sh
-ocx lock --check          # exit 65 if ocx.toml and ocx.lock disagree
+ocx lock --check          # exit 88 if ocx.toml and ocx.lock disagree
 ocx --frozen pull         # download the locked digests, discover nothing new
 ocx --offline exec -- node --version
 ```

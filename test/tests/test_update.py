@@ -52,6 +52,7 @@ pytestmark = pytest.mark.command("update")
 EXIT_SUCCESS = 0
 EXIT_USAGE = 64        # clap unknown-arg / unknown group or name → EX_USAGE
 EXIT_DATA = 65         # scoped update on a drifted ocx.toml (LockOutOfSync)
+EXIT_PENDING = 88      # --check with a pin that would move
 EXIT_CONFIG = 78       # scoped update with no predecessor ocx.lock
 EXIT_POLICY_BLOCKED = 81
 
@@ -852,10 +853,10 @@ tool = "{fake_registry}/{repo}:1.0.0"
     )
 
 
-def test_update_check_exits_65_on_whole_file_drift(
+def test_update_check_exits_88_on_whole_file_drift(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """``ocx update --check`` exits 65 (DataError) without writing when
+    """``ocx update --check`` exits 88 (PendingWork) without writing when
     an advisory tag has moved upstream — even though ``ocx.toml`` is
     byte-identical to the lock's recorded ``declaration_hash``.
 
@@ -900,8 +901,8 @@ mover = "{ocx.registry}/{repo}:latest"
     assert snapshot.returncode == EXIT_SUCCESS, snapshot.stderr
 
     result = run_in(ocx, project, "update", "--check")
-    assert result.returncode == 65, (
-        f"ocx update --check must exit 65 when an advisory tag moved; "
+    assert result.returncode == EXIT_PENDING, (
+        f"ocx update --check must exit 88 when an advisory tag moved; "
         f"rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     after_lock = (project / "ocx.lock").read_bytes()
@@ -957,9 +958,9 @@ def test_update_scoped_check_isolates_scope(
     Two tools are locked at ``:latest``; only ``b`` advances upstream. A scoped
     ``--check`` on the still-current ``a`` exits 0 (``b``'s drift is out of
     scope and carried forward frozen), while a scoped ``--check`` on the moved
-    ``b`` exits 65. Neither writes ``ocx.lock``. This is the scoped counterpart
-    to ``test_update_check_exits_65_on_whole_file_drift``: a whole-file
-    ``--check`` here would exit 65 because ``b`` moved.
+    ``b`` exits 88. Neither writes ``ocx.lock``. This is the scoped counterpart
+    to ``test_update_check_exits_88_on_whole_file_drift``: a whole-file
+    ``--check`` here would exit 88 because ``b`` moved.
     """
     short = uuid4().hex[:8]
     repo_a = f"t_{short}_chk_a"
@@ -993,10 +994,10 @@ b = "{ocx.registry}/{repo_b}:latest"
         f"rc={in_scope_current.returncode}\nstderr:\n{in_scope_current.stderr}"
     )
 
-    # ``b`` moved → scoped --check on ``b`` refuses with 65.
+    # ``b`` moved → scoped --check on ``b`` refuses with 88.
     in_scope_moved = run_in(ocx, project, "update", "b", "--check")
-    assert in_scope_moved.returncode == EXIT_DATA, (
-        f"scoped --check on the moved 'b' must exit {EXIT_DATA}; "
+    assert in_scope_moved.returncode == EXIT_PENDING, (
+        f"scoped --check on the moved 'b' must exit {EXIT_PENDING}; "
         f"rc={in_scope_moved.returncode}\nstderr:\n{in_scope_moved.stderr}"
     )
 

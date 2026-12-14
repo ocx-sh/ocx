@@ -195,8 +195,8 @@ mod seam {
         let data = status(&fixture.env(&project, &[])).await;
 
         assert_eq!(data["lock"]["present"], false);
-        assert!(
-            data["lock"].get("current").is_none(),
+        assert_eq!(
+            data["lock"]["current"], "no_lock",
             "an absent lock cannot be current or stale"
         );
         assert!(
@@ -229,7 +229,7 @@ mod seam {
         let data = status(&fixture.env(&project, &[])).await;
 
         assert_eq!(data["lock"]["present"], true);
-        assert_eq!(data["lock"]["current"], true);
+        assert_eq!(data["lock"]["current"], "current");
         assert_eq!(
             data["lock"]["declaration_hash"],
             data["lock"]["declaration_hash_expected"]
@@ -295,7 +295,7 @@ mod seam {
 
         // ...while status answers.
         let data = status(&fixture.env(&project, &[])).await;
-        assert_eq!(data["lock"]["current"], false);
+        assert_eq!(data["lock"]["current"], "stale");
         assert_ne!(
             data["lock"]["declaration_hash"],
             data["lock"]["declaration_hash_expected"]
@@ -324,15 +324,15 @@ mod seam {
 
         assert_eq!(data["lock"]["present"], true);
         assert!(
-            data["lock"]["error"].as_str().is_some_and(|error| !error.is_empty()),
-            "the error key is the unreadable state; there is no separate boolean: {data}"
+            data["lock"]["message"].as_str().is_some_and(|error| !error.is_empty()),
+            "the message key names why the lock is unreadable: {data}"
         );
         assert!(
             data["lock"].get("readable").is_none(),
             "a boolean that is only ever false repeats what `error` already says"
         );
-        assert!(
-            data["lock"].get("current").is_none(),
+        assert_eq!(
+            data["lock"]["current"], "no_lock",
             "nothing was parsed, so nothing can be current"
         );
         assert!(

@@ -27,7 +27,7 @@ use crate::options;
 pub struct Upgrade {
     /// Report the tags that would move and exit without writing.
     ///
-    /// Exits 0 when every selected binding is up to date and 65 (`DataError`)
+    /// Exits 0 when every selected binding is up to date and 88 (`PendingWork`)
     /// when at least one would move. `ocx.toml` and `ocx.lock` are left
     /// untouched either way.
     #[arg(long = "check", default_value_t = false)]

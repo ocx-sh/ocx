@@ -23,7 +23,8 @@ use ocx_util::fs::path::AbsolutePath;
 use ocx_util::size::ByteSize;
 
 use crate::api::data::shell_state::{
-    BinaryPinReport, EnvStateReport, HookStatus, Note, ShellStateReport, VerboseShellState, WatchMember,
+    BinaryPinReport, EnvStateReport, FingerprintStatus, HookEnabled, HookStatus, Note, ShellStateReport,
+    VerboseShellState, WatchMember,
 };
 use crate::app::project_context::{self, ProjectContextError};
 use crate::options::hook::{Hook, Rung};
@@ -89,7 +90,9 @@ async fn derive(context: &crate::app::Context) -> anyhow::Result<ShellStateRepor
 
     let mut notes = Vec::new();
     if let Resolution::Failed(detail) = &resolution {
-        notes.push(Note::ProjectUnresolved { detail: detail.clone() });
+        notes.push(Note::ProjectUnresolved {
+            message: detail.clone(),
+        });
     }
     if let Some(project) = project {
         // Only the CWD walk skips symlinked candidates; an explicit selector follows them.
@@ -124,13 +127,17 @@ async fn derive(context: &crate::app::Context) -> anyhow::Result<ShellStateRepor
             let dir = project.map(|project| project.identity.dir.clone());
             let folded =
                 tokio::task::spawn_blocking(move || reconcile::current_fingerprint(&watch, dir.as_deref())).await?;
-            Some(session.fp == folded)
+            if session.fp == folded {
+                FingerprintStatus::Current
+            } else {
+                FingerprintStatus::Stale
+            }
         }
-        None => None,
+        None => FingerprintStatus::NotCompared,
     };
     // The entries `Context` skipped because their files are gone; a `--config` or `OCX_CONFIG` that won skipped nothing.
     notes.extend(received_config_missing_notes(context.skipped_received_config()));
-    let hook_active = hook.enabled != Some(false);
+    let hook_active = hook.enabled != HookEnabled::Off;
     let (env_state, env_state_notes) = EnvStateReport::from_inherited(&inherited, hook_active);
     notes.extend(env_state_notes);
     let priors = ShellStateReport::priors_for(&env_state);
@@ -146,7 +153,7 @@ async fn derive(context: &crate::app::Context) -> anyhow::Result<ShellStateRepor
         ocx_home,
         ocx_home_present,
         shell_integration_installed,
-        toolchain_home: toolchain.home,
+        toolchain_tree: toolchain.home,
         toolchain_bin: toolchain.bin,
         activate: toolchain.activate,
         pinned: toolchain.pinned,
@@ -175,7 +182,7 @@ async fn derive(context: &crate::app::Context) -> anyhow::Result<ShellStateRepor
 
 /// The toolchain facts the report adds, plus the note an unparseable manifest owes.
 struct ToolchainState {
-    /// The resolved home — see [`ShellStateReport::toolchain_home`].
+    /// The resolved home — see [`ShellStateReport::toolchain_tree`].
     home: PathBuf,
     /// The PATH-facing trampoline directory — see [`ShellStateReport::toolchain_bin`].
     bin: PathBuf,
@@ -253,7 +260,7 @@ async fn toolchain_settings(config_path: &Path) -> (ocx_project::activate::Activ
                 ocx_project::ProjectConfig::default(),
                 Some(Note::ToolchainManifestUnparsed {
                     manifest: config_path.to_path_buf(),
-                    detail: error.to_string(),
+                    message: error.to_string(),
                 }),
             )
         }
@@ -386,17 +393,17 @@ fn resolve_hook(context: &crate::app::Context) -> HookStatus {
     let rung = Hook::default().rung(true, configured);
     let (rung, tier, enabled) = match rung {
         // Unreachable today, but real arms, so a future flag pair cannot turn them into a panic.
-        Rung::FlagOff => ("--no-hook", None, Some(false)),
-        Rung::FlagOn => ("--hook", None, Some(true)),
-        Rung::EnvOptOut => ("OCX_NO_HOOK", None, Some(false)),
+        Rung::FlagOff => ("--no-hook", None, HookEnabled::Off),
+        Rung::FlagOn => ("--hook", None, HookEnabled::On),
+        Rung::EnvOptOut => ("OCX_NO_HOOK", None, HookEnabled::Off),
         Rung::Configured => (
             "[shell] hook",
             shell_config
                 .and_then(|shell| shell.hook_tier)
                 .map(|tier| tier.to_string()),
-            configured,
+            HookEnabled::from_flag(configured),
         ),
-        Rung::Auto => ("auto", None, None),
+        Rung::Auto => ("auto", None, HookEnabled::Auto),
     };
     HookStatus {
         rung: rung.to_owned(),
@@ -439,7 +446,7 @@ fn paths_grant_notes(project_dir: &Path, decision: &Decision, whitelist: &ShellC
         if let Some(defect) = consent_entry_defect(entry) {
             notes.push(Note::PathsDefect {
                 entry: entry.clone(),
-                defect: defect.to_string(),
+                message: defect.to_string(),
             });
         } else if consent_path_matches(entry, project_dir) {
             if matches!(decision, Decision::Activate(_)) {
@@ -471,7 +478,7 @@ fn inert_reason(
     project: Option<&ResolvedProject>,
     inherited: &Inherited,
 ) -> Option<Reason> {
-    if hook.enabled == Some(false) {
+    if hook.enabled == HookEnabled::Off {
         return Some(Reason::HookDisabled {
             rung: hook.rung.clone(),
             tier: hook.tier.clone(),
@@ -569,7 +576,7 @@ mod tests {
         HookStatus {
             rung: "auto".to_owned(),
             tier: None,
-            enabled: None,
+            enabled: HookEnabled::Auto,
         }
     }
 
@@ -663,7 +670,7 @@ mod tests {
         let hook = HookStatus {
             rung: "[shell] hook".to_owned(),
             tier: Some("managed config".to_owned()),
-            enabled: Some(false),
+            enabled: HookEnabled::Off,
         };
         let reason = inert_reason(&hook, &[direnv()], None, &Inherited::Absent);
         assert_eq!(
@@ -1102,7 +1109,7 @@ mod tests {
                 notes,
                 vec![Note::PathsDefect {
                     entry: path,
-                    defect: defect.to_string(),
+                    message: defect.to_string(),
                 }],
                 "entry {entry:?} must earn exactly one defect row"
             );
@@ -1169,7 +1176,7 @@ mod tests {
             notes,
             vec![Note::PathsDefect {
                 entry: entry.to_path_buf(),
-                defect: defect.to_string(),
+                message: defect.to_string(),
             }],
             "a defective entry must not also earn a near-miss row for the same problem: {notes:?}"
         );
@@ -1202,7 +1209,7 @@ mod tests {
             paths_grant_notes(&entry, &Decision::Inert(Reason::LockUnavailable), &whitelist),
             vec![Note::PathsDefect {
                 entry,
-                defect: defect.to_string(),
+                message: defect.to_string(),
             }]
         );
     }

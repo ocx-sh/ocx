@@ -1,17 +1,1 @@
-waiver = [
-    { rule = "L23", document = "reports", pointer = "/$defs/ShellStateReport/properties/fingerprint_current", reason = "the boolean or count is always emitted by family F10a" },
-    { rule = "L23", document = "reports", pointer = "/$defs/EnvStateReport/properties/replay", reason = "the boolean or count is always emitted by family F10a" },
-    { rule = "L23", document = "reports", pointer = "/$defs/PolicyReport/properties/remote", reason = "the boolean or count is always emitted by family F10a" },
-    { rule = "L23", document = "reports", pointer = "/$defs/PolicyReport/properties/no_project", reason = "the boolean or count is always emitted by family F10a" },
-    { rule = "L23", document = "reports", pointer = "/$defs/PolicyReport/properties/no_config_refresh", reason = "the boolean or count is always emitted by family F10a" },
-    { rule = "L23", document = "reports", pointer = "/$defs/PolicyReport/properties/no_update_check", reason = "the boolean or count is always emitted by family F10a" },
-    { rule = "L23", document = "reports", pointer = "/$defs/PolicyReport/properties/no_config", reason = "the boolean or count is always emitted by family F10a" },
-    { rule = "L23", document = "reports", pointer = "/$defs/PolicyReport/properties/no_verify", reason = "the boolean or count is always emitted by family F10a" },
-    { rule = "L23", document = "reports", pointer = "/$defs/PolicyReport/properties/allow_yanked", reason = "the boolean or count is always emitted by family F10a" },
-    { rule = "L23", document = "reports", pointer = "/$defs/AppliedReport/properties/pre_existing", reason = "the boolean or count is always emitted by family F10a" },
-    { rule = "L23", document = "reports", pointer = "/$defs/HookStatus/properties/enabled", reason = "the boolean or count is always emitted by family F10a" },
-    { rule = "L23", document = "reports", pointer = "/$defs/VerboseShellState/properties/fingerprint_current", reason = "the boolean or count is always emitted by family F10a" },
-    { rule = "L23", document = "reports", pointer = "/$defs/LockStatus/properties/current", reason = "the boolean or count is always emitted by family F10a" },
-    { rule = "L23", document = "reports", pointer = "/$defs/ShellStateReportRoot/properties/fingerprint_current", reason = "the boolean or count is always emitted by family F10a" },
-    { rule = "L23", document = "reports", pointer = "/$defs/VerboseShellStateRoot/properties/fingerprint_current", reason = "the boolean or count is always emitted by family F10a" },
-]
+waiver = []

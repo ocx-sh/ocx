@@ -68,13 +68,28 @@ pub struct GroupStatus {
     env: BTreeMap<String, EnvValueOut>,
 }
 
+/// Whether `ocx.lock` agrees with `ocx.toml`.
+#[derive(Serialize, schemars::JsonSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LockVerdict {
+    /// The lock binds to `ocx.toml`: its stored `declaration_hash` matches and
+    /// every entry names its declared repository.
+    Current,
+    /// The lock is present and readable but does not bind to `ocx.toml`: the
+    /// lock `ocx pull` and `ocx exec` refuse.
+    Stale,
+    /// There is no verdict: no `ocx.lock` exists, or it could not be parsed
+    /// (`message` says why).
+    NoLock,
+}
+
 /// The `ocx.lock` header, plus whether the lock agrees with `ocx.toml`.
 ///
-/// Everything but `present` is absent when there is no lock — that is a valid
-/// state (nothing has run `ocx lock` yet), not an error, so status reports it
-/// and exits 0. Same for a lock that exists but cannot be parsed (an
-/// unsupported `lock_version`, a corrupt file): `error` carries why, and the
-/// header fields stay absent.
+/// `present` and `current` are always emitted. The header fields are absent
+/// when there is no lock — that is a valid state (nothing has run `ocx lock`
+/// yet), not an error, so status reports it and exits 0. Same for a lock that
+/// exists but cannot be parsed (an unsupported `lock_version`, a corrupt
+/// file): `message` carries why, and the header fields stay absent.
 // Never an error: status is the command reached for when the project is broken.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct LockStatus {
@@ -85,12 +100,10 @@ pub struct LockStatus {
     /// already says. The header fields and every binding's `platform_digests` are
     /// absent alongside it: nothing was read.
     #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-    /// `true` when the lock binds to `ocx.toml`: its stored `declaration_hash`
-    /// matches and every entry names its declared repository. `false` is the
-    /// lock `ocx pull` and `ocx exec` refuse.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    current: Option<bool>,
+    message: Option<String>,
+    /// Whether the lock binds to `ocx.toml`; `no_lock` when there is nothing
+    /// readable to compare.
+    current: LockVerdict,
     /// The lock file format version.
     #[serde(skip_serializing_if = "Option::is_none")]
     lock_version: Option<u8>,
@@ -98,12 +111,12 @@ pub struct LockStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     declaration_hash: Option<String>,
     /// The hash recomputed from `ocx.toml` — what the lock's stored hash would
-    /// have to be for `current` to hold, so a consumer sees *why* `current` is
-    /// false without recomputing the project's canonicalization.
+    /// have to be for `current` to be `current`, so a consumer sees *why* it is
+    /// `stale` without recomputing the project's canonicalization.
     ///
     /// Both hashes cover `[tools]` and `[group.*]` only — `[env]` and
     /// `[package.*]` are excluded by design, so an edit to either leaves
-    /// `current` true.
+    /// `current` unchanged.
     declaration_hash_expected: String,
     /// The ocx version that wrote the lock.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -218,8 +231,12 @@ impl StatusReport {
         let lock_status = match lock {
             Some(lock) => LockStatus {
                 present: true,
-                error: None,
-                current: Some(lock.is_current(config)),
+                message: None,
+                current: if lock.is_current(config) {
+                    LockVerdict::Current
+                } else {
+                    LockVerdict::Stale
+                },
                 lock_version: Some(lock.metadata.lock_version as u8),
                 declaration_hash: Some(lock.metadata.declaration_hash.clone()),
                 declaration_hash_expected: config_hash,
@@ -228,8 +245,8 @@ impl StatusReport {
             },
             None => LockStatus {
                 present: false,
-                error: None,
-                current: None,
+                message: None,
+                current: LockVerdict::NoLock,
                 lock_version: None,
                 declaration_hash: None,
                 declaration_hash_expected: config_hash,
@@ -283,8 +300,8 @@ impl StatusReport {
             project: project.display().to_string(),
             lock: LockStatus {
                 present: true,
-                error: Some(error),
-                current: None,
+                message: Some(error),
+                current: LockVerdict::NoLock,
                 lock_version: None,
                 declaration_hash: None,
                 declaration_hash_expected: config.declaration_hash_cached().to_string(),
@@ -434,17 +451,17 @@ impl GroupStatus {
 }
 
 impl Printable for StatusReport {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "StatusReport";
 
     fn print_plain(&self, data: &DataInterface) {
-        let lock_label = match (self.lock.present, self.lock.error.as_deref(), self.lock.current) {
+        let lock_label = match (self.lock.present, self.lock.message.as_deref(), self.lock.current) {
             (false, _, _) => "lock: absent (run `ocx lock`)".to_owned(),
             (true, Some(error), _) => format!("lock: unreadable ({error})"),
-            (true, _, Some(true)) => "lock: current".to_owned(),
+            (true, _, LockVerdict::Current) => "lock: current".to_owned(),
             (true, _, _) => "lock: stale (does not match ocx.toml; run `ocx lock`)".to_owned(),
         };
-        let lock_readable = self.lock.present && self.lock.error.is_none();
+        let lock_readable = self.lock.present && self.lock.message.is_none();
         let mut sections = vec![Node::leaf(lock_label)];
 
         let shown: Vec<_> = self.groups.iter().filter(|(_, group)| !group.is_empty()).collect();
@@ -592,11 +609,37 @@ mod tests {
 
         let host: Platform = "linux/amd64".parse().expect("platform");
         let report = StatusReport::new(std::path::Path::new("/project"), &config, Ok(Some(&lock)), &host);
-        assert_eq!(report.lock.current, Some(false));
+        assert_eq!(report.lock.current, LockVerdict::Stale);
         assert_eq!(
             report.lock.declaration_hash.as_deref(),
             Some(report.lock.declaration_hash_expected.as_str()),
             "the fixture's hash matches; only the repository drifts"
         );
+    }
+
+    #[test]
+    fn a_project_without_a_lock_reports_no_lock_with_the_key_present() {
+        let config = ProjectConfig::from_toml_str("[tools]\ncmake = \"ocx.sh/cmake:3.28\"\n").expect("parse ocx.toml");
+        let host: Platform = "linux/amd64".parse().expect("platform");
+        let report = StatusReport::new(std::path::Path::new("/project"), &config, Ok(None), &host);
+        assert_eq!(report.lock.current, LockVerdict::NoLock);
+        let json = serde_json::to_value(&report.lock).expect("serialize");
+        assert_eq!(json["current"], "no_lock");
+    }
+
+    #[test]
+    fn an_unreadable_lock_names_why_under_message() {
+        let config = ProjectConfig::from_toml_str("[tools]\ncmake = \"ocx.sh/cmake:3.28\"\n").expect("parse ocx.toml");
+        let host: Platform = "linux/amd64".parse().expect("platform");
+        let report = StatusReport::new(
+            std::path::Path::new("/project"),
+            &config,
+            Err("corrupt".to_owned()),
+            &host,
+        );
+        let json = serde_json::to_value(&report.lock).expect("serialize");
+        assert_eq!(json["message"], "corrupt");
+        assert!(json.get("error").is_none());
+        assert_eq!(json["current"], "no_lock");
     }
 }

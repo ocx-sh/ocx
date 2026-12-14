@@ -1,7 +1,1 @@
-waiver = [
-    { rule = "L11", document = "reports", pointer = "/$defs/Dependency/properties/identifier", reason = "the identifier is typed by the identity split in family F4" },
-    { rule = "L19", document = "reports", pointer = "/$defs/BindingChange/properties/from", reason = "the identity property is renamed by family F4" },
-    { rule = "L19", document = "reports", pointer = "/$defs/BindingChange/properties/to", reason = "the identity property is renamed by family F4" },
-    { rule = "L19", document = "reports", pointer = "/$defs/DependenciesTrace/properties/paths", reason = "the identity property is renamed by family F4" },
-    { rule = "L19", document = "reports", pointer = "/$defs/DependenciesTraceRoot/properties/paths", reason = "the identity property is renamed by family F4" },
-]
+waiver = []
