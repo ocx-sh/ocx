@@ -417,6 +417,18 @@ type = "not_found"
 argv = ["--format", "json", "--offline", "package", "receipt", "nosuch.json"]
 
 [[case]]
+command = "config test"
+type = "success"
+argv = ["--format", "json", "--offline", "config", "test", "ocx.toml"]
+cwd = "cases/project"
+
+[[case]]
+command = "package receipt"
+type = "success"
+argv = ["--format", "json", "--offline", "package", "receipt", "hello-1.0.0.tar.xz"]
+cwd = "cases/receipt"
+
+[[case]]
 command = "remove"
 type = "not_found"
 argv = ["--format", "json", "--offline", "remove", "nosuch/pkg:1"]

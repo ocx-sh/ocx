@@ -228,7 +228,7 @@ def _level_messages(stderr: str, label: str, level: str) -> list[str]:
 
 
 def error_messages(stderr: str) -> list[str]:
-    """The error lines of an ocx run, with the prefix stripped — what an
+    """The error lines of an ocx invocation, with the prefix stripped — what an
     operator reads, comparable across invocations.
     """
     return _level_messages(stderr, "error", "ERROR")

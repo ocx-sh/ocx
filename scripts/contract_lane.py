@@ -27,7 +27,7 @@ prints the object for the named rules (those of the file when none are named) an
 means no second run.
 
 `samples` runs the vendored sample lint's self-test once, then the lint over `cases.toml` and the surface
-file in the lane directory (lane vocabulary and exemptions), against the absolute binary `--bin`, and keys
+file in the lane directory (lane vocabulary and exemptions), against the binary `--bin` (a path, resolved against the working directory), and keys
 the findings as above, and fails (exit 1) a `success` case whose command exits non-zero. Its own ratchet is `known-case-findings.json`: exit 1 for a finding that is not
 listed and for a listed finding no longer produced, 0 when the sets are equal, 2 when the script crashes,
 prints no findings document, or the known file is missing or malformed. `--emit-known` prints the current set. A run prints `cases run: N`, the number of rows it executed.
@@ -45,9 +45,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
-
 import tomllib
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKS = '.claude/skills/cli-json-reference/checks'
@@ -122,6 +121,7 @@ def collect_samples(binary: Path, golden: Path, lane: Path) -> tuple[list[list[s
     """The finding keys of the sample lint over the cases table, one line per `success` case whose command
     exits non-zero (the vendored lint has no such rule), and the number of cases run. Both read a copy of the cases tree, because `lock`
     and `update` rewrite the fixture project. Raises SystemExit(2) when a script breaks."""
+    binary = binary.resolve()
     code, out = run(_script("json_sample_lint.py", SELF_TEST))
     if code != 0:
         raise SystemExit(f"contract_lane: json_sample_lint.py {SELF_TEST} exited {code}\n{out}")
@@ -236,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     lint.add_argument("--emit-known", action="store_true", help="print the known-findings content for the current findings and exit 0")
     lint.add_argument("--emit-pinned", nargs="*", metavar="RULE", help="print the pinned-findings content for the named rules (those of the file when none) and exit 0")
     samples = sub.add_parser("samples", help="run the sample lint over cases.toml and compare with known-case-findings.json")
-    samples.add_argument("--bin", type=Path, required=True, metavar="PATH", help="absolute path of the binary the cases run")
+    samples.add_argument("--bin", type=Path, required=True, metavar="PATH", help="path of the binary the cases run; resolved against the working directory")
     samples.add_argument("--golden", type=Path, default=Path("crates/ocx_schema/tests/golden"), metavar="DIR", help="directory holding surface.json")
     samples.add_argument("--lane", type=Path, default=Path("crates/ocx_schema/contract/lane"), metavar="DIR", help="directory holding cases.toml, vocabulary.toml, exemptions.toml and known-case-findings.json")
     samples.add_argument("--emit-known", action="store_true", help="print the known-case-findings content for the current findings and exit 0")

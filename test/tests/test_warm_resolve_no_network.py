@@ -342,7 +342,7 @@ def test_warm_exec_and_run_succeed_with_the_index_and_the_registry_dead(
         "--project", str(warm_project.project_toml), "exec", "--", "hello", check=False
     )
     assert run_result.returncode == 0, (
-        f"a warm `ocx run` must not need either remote: rc={run_result.returncode}\n"
+        f"a warm `ocx exec` must not need either remote: rc={run_result.returncode}\n"
         f"stderr: {run_result.stderr.strip()}"
     )
 

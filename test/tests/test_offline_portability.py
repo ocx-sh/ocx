@@ -143,14 +143,14 @@ def test_offline_package_exec_runs_binary_from_copied_store(
 
 
 # ---------------------------------------------------------------------------
-# (c) Project toolchain (`ocx run --`) works fully offline
+# (c) Project toolchain (`ocx exec --`) works fully offline
 # ---------------------------------------------------------------------------
 
 
 def test_offline_project_toolchain_run_succeeds_from_copied_store(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """A project's ``ocx run -- <bin>`` executes fully offline against a home
+    """A project's ``ocx exec -- <bin>`` executes fully offline against a home
     whose store was reconstructed from ``blobs/`` + ``layers/`` + ``index/``
     only. ``ocx.lock`` resolution is index-free by design (locks store the
     platform-leaf digest directly), so this also proves the lock-driven path
@@ -190,7 +190,7 @@ def test_offline_project_toolchain_run_succeeds_from_copied_store(
         env=fresh_env, check=False,
     )
     assert result.returncode == 0, (
-        f"offline `ocx run` against a blobs+layers+index-only copy must succeed; "
+        f"offline `ocx exec` against a blobs+layers+index-only copy must succeed; "
         f"rc={result.returncode}\nstderr:\n{result.stderr}"
     )
     assert pkg.marker in result.stdout, (

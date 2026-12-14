@@ -11,7 +11,7 @@
 # actually performs. Deliberately NOT `git clone --filter=blob:none`: a clone
 # materialises a working tree, so it backfills nearly every blob reachable from
 # HEAD and transfers several times what ocx does. Measuring a clone would put a
-# number in the release notes that no ocx run can produce.
+# number in the release notes that no ocx invocation can produce.
 #
 # Gate 1 - blobless-fetch cost. Wall clock, on-disk size and bytes transferred,
 #   each reported beside an unfiltered fetch of the same refspec taken on the

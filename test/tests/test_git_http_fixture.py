@@ -707,7 +707,7 @@ def test_pushed_ref_is_visible_over_rest_when_the_push_returns(
 ) -> None:
     """A branch a push landed is on the REST surface by the time `git push` exits.
 
-    Imported after the reply, the next ocx run's REST branch read could beat the
+    Imported after the reply, the next ocx invocation's REST branch read could beat the
     import and see no branch, then push again (macOS CI, test_transport_git's
     unchanged-with-open-request row). The slowed import makes that window certain.
     """
@@ -2003,7 +2003,7 @@ def test_fetch_refuses_a_wrong_credential_with_401_and_a_forbidden_project_with_
     statuses.
 
     The write half's gate is not enough on its own. `require_credential` refuses
-    a credential-less ocx write at exit 80 *before* `git` starts, so no ocx run
+    a credential-less ocx write at exit 80 *before* `git` starts, so no ocx invocation
     can ever be observed meeting a receive-pack 401 — the fetch at
     `GitWorkspace::open` is the first and only place a resolved-but-wrong secret
     reaches a server. A bridge that authenticated only the push would leave

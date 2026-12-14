@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The OCX Authors
-"""Acceptance tests for ``ocx run``'s isolation contract (handshake_toolchain_cli.md §5).
+"""Acceptance tests for ``ocx exec``'s isolation contract (handshake_toolchain_cli.md §5).
 
 Encodes the contracts from handshake_toolchain_cli.md §5 Isolation & `run`:
 
-- ``ocx run -- <cmd>`` (bare) = PROJECT tier only; exit 64 when no project/lock
+- ``ocx exec -- <cmd>`` (bare) = PROJECT tier only; exit 64 when no project/lock
   in scope. Must NOT fall back to the global toolchain.
-- ``ocx --global run -- <cmd>`` = compose the GLOBAL toolchain
+- ``ocx --global exec -- <cmd>`` = compose the GLOBAL toolchain
   (``$OCX_HOME/ocx.toml``/``.lock``) env for THAT child process only; never
   mutates the parent shell.
 - Isolation is by PATH precedence only — there is NO in-shell PATH strip.
@@ -17,28 +17,28 @@ Encodes the contracts from handshake_toolchain_cli.md §5 Isolation & `run`:
 Test inventory
 --------------
 1.  ``test_bare_run_no_project_exits_64``
-    Bare ``ocx run -- echo`` in a dir with no ``ocx.toml`` → exit 64. Does NOT
+    Bare ``ocx exec -- echo`` in a dir with no ``ocx.toml`` → exit 64. Does NOT
     fall back to the global toolchain even when a global ``$OCX_HOME/ocx.toml``
     exists and carries a binding.
 
 2.  ``test_run_global_composes_global_toolchain_for_child``
-    ``ocx --global run -- <gtool>`` resolves a tool present only in
+    ``ocx --global exec -- <gtool>`` resolves a tool present only in
     ``$OCX_HOME/ocx.toml`` (added via ``ocx --global add``). Proves
     ``--global`` re-targets ``load_project_with_lock`` to the global file.
 
 3.  ``test_bare_run_in_project_cannot_resolve_global_only_tool``
-    Inside a project that does NOT declare a binding, bare ``ocx run`` cannot
+    Inside a project that does NOT declare a binding, bare ``ocx exec`` cannot
     resolve a tool present only in the global tier. Strict project-tier
     isolation — no implicit merge with the global toolchain.
 
 4.  ``test_run_global_does_not_mutate_parent_env``
-    ``ocx --global run`` spawns the child with the global toolchain env; the
+    ``ocx --global exec`` spawns the child with the global toolchain env; the
     *parent* shell process's ``PATH`` and env remain untouched. Verified by
-    checking that the parent's ``PATH`` before and after ``--global run``
+    checking that the parent's ``PATH`` before and after ``--global exec``
     contains no reference to the child's isolated OCX bin dir.
 
 5.  ``test_run_produces_no_strip_subshell_output``
-    ``ocx run`` (bare) and ``ocx --global run`` must not emit any
+    ``ocx exec`` (bare) and ``ocx --global exec`` must not emit any
     ``filter_path_excluding`` shell construct, ``_OCX_APPLIED`` sentinel, or
     PATH-strip subshell to stdout/stderr. Isolation is by PATH *prepend* in the
     child env only — the parent shell is never touched.
@@ -65,14 +65,14 @@ EXIT_USAGE = 64    # UsageError: no ocx.toml / no global file / binding not foun
 EXIT_CONFIG = 78   # ConfigError: ocx.lock absent
 
 # ---------------------------------------------------------------------------
-# 1. Bare `ocx run` with no project → exit 64, ignores global toolchain
+# 1. Bare `ocx exec` with no project → exit 64, ignores global toolchain
 # ---------------------------------------------------------------------------
 
 
 def test_bare_run_no_project_exits_64(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
-    """C7: ``ocx run -- echo`` in a dir with no ``ocx.toml`` → exit 64.
+    """C7: ``ocx exec -- echo`` in a dir with no ``ocx.toml`` → exit 64.
 
     Critically, a global ``$OCX_HOME/ocx.toml`` carrying a binding MUST NOT
     be consulted — bare ``run`` is project-tier only. No implicit global fallback.
@@ -96,7 +96,7 @@ def test_bare_run_no_project_exits_64(
     )
 
     assert result.returncode == EXIT_USAGE, (
-        f"bare `ocx run` with no project must exit {EXIT_USAGE} (UsageError); "
+        f"bare `ocx exec` with no project must exit {EXIT_USAGE} (UsageError); "
         f"the global toolchain must NOT be consulted; "
         f"rc={result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
@@ -106,14 +106,14 @@ def test_bare_run_no_project_exits_64(
 
 
 # ---------------------------------------------------------------------------
-# 2. `ocx run --global -- <gtool>` resolves from the global toolchain
+# 2. `ocx exec --global -- <gtool>` resolves from the global toolchain
 # ---------------------------------------------------------------------------
 
 
 def test_run_global_composes_global_toolchain_for_child(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
-    """C7: ``ocx --global run -- gtool`` resolves a tool present only in
+    """C7: ``ocx --global exec -- gtool`` resolves a tool present only in
     ``$OCX_HOME/ocx.toml`` (added via ``ocx --global add``).
 
     Proves that ``--global`` re-targets ``load_project_with_lock`` to the
@@ -135,14 +135,14 @@ def test_run_global_composes_global_toolchain_for_child(
     )
 
     assert result.returncode == EXIT_SUCCESS, (
-        f"`ocx --global run -- gtool` must succeed when the global toolchain "
+        f"`ocx --global exec -- gtool` must succeed when the global toolchain "
         f"carries 'gtool'; rc={result.returncode}\n"
         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
 
 
 # ---------------------------------------------------------------------------
-# 3. Bare `ocx run` inside a project cannot resolve a global-only tool
+# 3. Bare `ocx exec` inside a project cannot resolve a global-only tool
 # ---------------------------------------------------------------------------
 
 
@@ -151,7 +151,7 @@ def test_bare_run_in_project_cannot_resolve_global_only_tool(
 ) -> None:
     """C7: strict project-tier isolation.
 
-    Inside a project that does NOT declare a binding, bare ``ocx run`` must
+    Inside a project that does NOT declare a binding, bare ``ocx exec`` must
     NOT resolve a tool that exists only in ``$OCX_HOME/ocx.toml``. The project
     toolchain is the exclusive scope for bare ``run`` — no implicit merge with
     the global tier.
@@ -176,7 +176,7 @@ def test_bare_run_in_project_cannot_resolve_global_only_tool(
     # `gonly` is only in the global file → bare run inside project must fail.
     result = run_in(ocx, project, "exec", "gonly", "--", "gonly")
     assert result.returncode != EXIT_SUCCESS, (
-        f"bare `ocx run` inside a project must NOT resolve a global-only tool "
+        f"bare `ocx exec` inside a project must NOT resolve a global-only tool "
         f"(strict project-tier isolation); "
         f"rc={result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
@@ -187,19 +187,19 @@ def test_bare_run_in_project_cannot_resolve_global_only_tool(
 
 
 # ---------------------------------------------------------------------------
-# 4. `ocx run --global` does not mutate the parent shell env
+# 4. `ocx exec --global` does not mutate the parent shell env
 # ---------------------------------------------------------------------------
 
 
 def test_run_global_does_not_mutate_parent_env(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
-    """C7: ``ocx --global run`` is hermetic — only the spawned child process
+    """C7: ``ocx --global exec`` is hermetic — only the spawned child process
     gets the global toolchain env.
 
     Verified by capturing PATH from the test's Python process *before* and
-    *after* running ``ocx --global run``, then asserting they are identical.
-    The child subprocess runs in its own process; ``ocx run`` must not modify
+    *after* running ``ocx --global exec``, then asserting they are identical.
+    The child subprocess runs in its own process; ``ocx exec`` must not modify
     the current process's environment.
 
     Also verifies: the child's env contains the global toolchain's bin dir,
@@ -213,7 +213,7 @@ def test_run_global_does_not_mutate_parent_env(
     empty = tmp_path / "no_project"
     empty.mkdir()
 
-    # Capture parent's PATH before running ocx --global run.
+    # Capture parent's PATH before running ocx --global exec.
     parent_path_before = os.environ.get("PATH", "")
 
     # Run the child (gtool prints its binary path to stdout).
@@ -222,13 +222,13 @@ def test_run_global_does_not_mutate_parent_env(
         env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert result.returncode == EXIT_SUCCESS, (
-        f"--global run must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
+        f"--global exec must succeed; rc={result.returncode}\nstderr:\n{result.stderr}"
     )
 
-    # Parent's PATH must be untouched — ocx run never mutates the current process.
+    # Parent's PATH must be untouched — ocx exec never mutates the current process.
     parent_path_after = os.environ.get("PATH", "")
     assert parent_path_before == parent_path_after, (
-        "ocx --global run must not mutate the parent process's PATH;\n"
+        "ocx --global exec must not mutate the parent process's PATH;\n"
         f"before: {parent_path_before!r}\n"
         f"after:  {parent_path_after!r}"
     )
@@ -243,14 +243,14 @@ def test_run_global_does_not_mutate_parent_env(
 
 
 # ---------------------------------------------------------------------------
-# 5. No PATH-strip subshell in stdout/stderr of `ocx run`
+# 5. No PATH-strip subshell in stdout/stderr of `ocx exec`
 # ---------------------------------------------------------------------------
 
 
 def test_run_produces_no_strip_subshell_output(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
-    """C7 + C4: ``ocx run`` and ``ocx --global run`` must not emit any
+    """C7 + C4: ``ocx exec`` and ``ocx --global exec`` must not emit any
     PATH-strip shell construct or ``_OCX_APPLIED`` sentinel.
 
     The deleted strip mechanism (``emit_global_path_strip``, ``strip_global``,
@@ -286,21 +286,21 @@ def test_run_produces_no_strip_subshell_output(
     combined_bare = bare_result.stdout + bare_result.stderr
     for marker in strip_markers:
         assert marker not in combined_bare, (
-            f"bare `ocx run` must not emit strip marker '{marker}' to stdout/stderr;\n"
+            f"bare `ocx exec` must not emit strip marker '{marker}' to stdout/stderr;\n"
             f"stdout:\n{bare_result.stdout}\nstderr:\n{bare_result.stderr}"
         )
 
-    # Path 2: --global run (success path).
+    # Path 2: --global exec (success path).
     global_result = run_in(
         ocx, empty, "--global", "exec", "--", "gtool",
         env_extra={"OCX_NO_PROJECT": "1"},
     )
     assert global_result.returncode == EXIT_SUCCESS, (
-        f"--global run must succeed; rc={global_result.returncode}\nstderr:\n{global_result.stderr}"
+        f"--global exec must succeed; rc={global_result.returncode}\nstderr:\n{global_result.stderr}"
     )
     combined_global = global_result.stdout + global_result.stderr
     for marker in strip_markers:
         assert marker not in combined_global, (
-            f"`ocx --global run` must not emit strip marker '{marker}' to stdout/stderr;\n"
+            f"`ocx --global exec` must not emit strip marker '{marker}' to stdout/stderr;\n"
             f"stdout:\n{global_result.stdout}\nstderr:\n{global_result.stderr}"
         )

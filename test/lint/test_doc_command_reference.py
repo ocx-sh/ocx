@@ -92,7 +92,7 @@ def test_env_composition_states_default_run_inherits_and_prepends(
 # references today); fix that with a sweep, not by broadening the guard.
 # `exec` is deliberately absent: unlike the others, the name was reused.
 # The root `exec` that moved to `ocx package exec` is gone, and `ocx exec`
-# is now the live toolchain-tier command renamed from `ocx run`.
+# is now the live toolchain-tier command.
 MOVED_ROOT_COMMANDS = ("install", "uninstall", "select", "deselect", "which", "deps")
 _MOVED_INVOCATION = re.compile(
     r"(?<![\w.-])ocx\s+(?:" + "|".join(MOVED_ROOT_COMMANDS) + r")(?![\w-])"

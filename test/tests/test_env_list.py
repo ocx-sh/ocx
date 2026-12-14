@@ -220,7 +220,7 @@ def test_env_flag_list_contributions_with_separator_survive_launcher_reentry(
 def test_direct_launcher_exec_rejects_conflicting_list_separators(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
-    """A launcher invoked DIRECTLY (no `ocx run` / `package exec` parent)
+    """A launcher invoked DIRECTLY (no `ocx exec` / `package exec` parent)
     composes its own env from scratch, so it has to settle the same per-key
     separator agreement its callers do.
 

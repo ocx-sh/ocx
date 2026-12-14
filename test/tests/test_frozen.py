@@ -223,14 +223,14 @@ def test_frozen_allows_direct_registry_query(
 ) -> None:
     """``--frozen`` does not block commands that query the registry directly.
 
-    ``ocx package info`` calls ``Publisher::pull_description`` via
+    ``ocx package description pull`` calls ``Publisher::pull_description`` via
     ``context.remote_client()`` — the raw OCI client — bypassing the Index
     facade entirely.  The frozen policy only gates tag resolution through
     ``ChainedIndex``; it has no effect on code paths that never call
     ``default_index()``.
 
     Setup: push a package so the repo exists in the registry, then wipe the
-    local index so the tag is absent.  ``--frozen package info`` must still
+    local index so the tag is absent.  ``--frozen package description pull`` must still
     exit 0 because it does not perform tag resolution through the index.
 
     Routing evidence:
@@ -246,12 +246,12 @@ def test_frozen_allows_direct_registry_query(
     if index_home.exists():
         shutil.rmtree(index_home)
 
-    # ``package info`` queries the ``__ocx.desc`` tag via remote_client(),
+    # ``package description pull`` queries the ``__ocx.desc`` tag via remote_client(),
     # not the Index.  No description has been pushed, so it returns empty
     # results — but the command exits 0, not 81.
     result = _run(ocx, "--frozen", "package", "description", "pull", pkg.short)
     assert result.returncode == 0, (
-        f"--frozen package info must succeed (direct registry query bypasses index "
+        f"--frozen package description pull must succeed (direct registry query bypasses index "
         f"resolution); rc={result.returncode}\nstderr: {result.stderr}"
     )
 

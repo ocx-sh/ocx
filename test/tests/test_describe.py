@@ -1,4 +1,4 @@
-"""Tests for `ocx package describe` — push description data to __ocx.desc tag."""
+"""Tests for `ocx package description push` — push description data to __ocx.desc tag."""
 
 from __future__ import annotations
 

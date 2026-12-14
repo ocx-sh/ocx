@@ -345,7 +345,7 @@ mod tests {
         }
     }
 
-    /// `print_plain` shortens `bundle_digest`/`referrer_digest` to 12 hex (only
+    /// `print_plain` shortens `payload_digest`/`referrer_digest` to 12 hex (only
     /// the subject `digest` earns a full `sha256:<64hex>` row) and drops `signer`
     /// (constant for Slice 1) — smoke-checks the table renders without panic.
     #[test]
@@ -357,7 +357,7 @@ mod tests {
 
     /// Pins the plain-mode digest-shortening contract on the actual
     /// `(label, value)` pairs `print_plain` renders: the subject `digest` stays
-    /// full (it is the answer), `bundle_digest`/`referrer_digest` shorten to
+    /// full (it is the answer), `payload_digest`/`referrer_digest` shorten to
     /// 12 hex, and `signer` has no row at all (constant for Slice 1, present
     /// only in JSON).
     #[test]
