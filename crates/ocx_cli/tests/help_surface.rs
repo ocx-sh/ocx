@@ -128,3 +128,43 @@ fn self_setup_help_never_renders_the_hidden_handoff_flag() {
         "`--handoff` must stay hidden from `ocx self setup --help`; got:\n{rendered}"
     );
 }
+
+/// The `(experimental)` prefix is the level made visible: the about and the
+/// long about open with it exactly when the leaf table says experimental.
+/// Walks the live clap tree both ways, so a prefix without a row and a row
+/// without a prefix both fail.
+#[test]
+fn an_experimental_leaf_opens_its_help_with_the_prefix_and_no_other_leaf_does() {
+    use ocx::command::leaf::Leaf;
+    use ocx::command::stability::Stability;
+
+    let root = Cli::command();
+    for leaf in Leaf::ALL {
+        let mut command = &root;
+        for word in leaf.path() {
+            command = command
+                .find_subcommand(word)
+                .unwrap_or_else(|| panic!("`ocx {}` is not in the clap tree", leaf.path().join(" ")));
+        }
+        let experimental = leaf.stability() == Stability::Experimental;
+        let texts = [
+            command.get_about().map(ToString::to_string),
+            command.get_long_about().map(ToString::to_string),
+        ];
+        for text in texts.iter().flatten() {
+            assert_eq!(
+                text.starts_with("(experimental) "),
+                experimental,
+                "`ocx {}`: help `{text}` and its stability level disagree",
+                leaf.path().join(" ")
+            );
+        }
+        if experimental {
+            assert!(
+                texts.iter().all(Option::is_some),
+                "`ocx {}` is experimental and needs both an about and a long about",
+                leaf.path().join(" ")
+            );
+        }
+    }
+}

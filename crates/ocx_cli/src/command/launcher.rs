@@ -25,7 +25,7 @@ pub enum Launcher {
     /// Execute an installed package entrypoint from a generated launcher.
     ///
     /// Called by generated launcher scripts as:
-    ///   `ocx launcher exec '<pkg-root>' -- <argv0> [args...]`
+    ///   `ocx launcher exec '<package-root>' -- <argv0> [args...]`
     ///
     /// Validates the package root, forces self-view and silent presentation,
     /// then execs the resolved entrypoint binary.

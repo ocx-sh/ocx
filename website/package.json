@@ -6,7 +6,7 @@
     "dev": "astro dev --host",
     "build": "astro build",
     "preview": "astro preview",
-    "test": "node --test \"plugins/*.test.mjs\" \"scripts/*.test.mjs\" tests/glossary.test.mjs tests/product-name.test.mjs tests/shell-session.test.mjs",
+    "test": "node --test \"plugins/*.test.mjs\" \"scripts/*.test.mjs\" tests/glossary.test.mjs tests/product-name.test.mjs tests/stability-policy.test.mjs tests/shell-session.test.mjs",
     "lighthouse": "node scripts/lighthouse.mjs"
   },
   "dependencies": {

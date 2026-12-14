@@ -109,22 +109,22 @@ pub enum SelfGroup {
         Under `--frozen`, a tag-only pin missing from the local index exits 81.\n\n\
         Defaults: profiles are autodetected, `--toolchain-activate` leaves `ocx.toml` untouched, and \
         `--managed-config` resolves from `OCX_MANAGED_CONFIG`, then the existing seed.\n\n\
-        Under `--format json` the root `status` is `completed`, `no_op` or `skipped`. \
-        `skipped` means a profile or the `[managed]` fence carried user edits and exits 81.\n\n\
-        The report also carries `bootstrap`, `shims`, `profiles`, `session_path_stores`, \
+        Under `--format json` the root `status` is `written`, `unchanged` or `skipped_dirty`. \
+        `skipped_dirty` means a profile or the `[managed]` fence carried user edits and exits 81.\n\n\
+        The report also carries `bootstrap`, `env_files`, `profiles`, `session_path_stores`, \
         `managed_config` and `extra_ca_certs`. `reload_hint` is true when a PATH surface changed, \
-        and `dirty_profiles` lists the profiles skipped for user edits when `status` is `skipped`. `bootstrap.status` is `unchanged`, `pulled` or \
+        and `dirty_profiles` lists the profiles skipped for user edits when `status` is `skipped_dirty`. `bootstrap.status` is `unchanged`, `pulled` or \
         `would_pull`.\n\n\
-        A profile outcome is `completed`, `no_op`, `skipped_dirty` or \
+        A profile `status` is `written`, `unchanged`, `skipped_dirty` or \
         `skipped_unwritable`. A profile that cannot be read or written is reported, warned about on stderr \
         with the text to add by hand, and never fatal. A skipped profile does not change the root \
-        `status`, so a run that skipped every profile still reports `no_op`. Read each profile's \
-        `outcome` to tell that run from one with nothing to do. A session PATH store outcome is `written`, `unchanged`, `removed`, `skipped_opt_out`, \
+        `status`, so a run that skipped every profile still reports `unchanged`. Read each profile's \
+        `status` to tell that run from one with nothing to do. A session PATH store `status` is `written`, `unchanged`, `removed`, `skipped_opt_out`, \
         `skipped_unsupported` or `failed`.\n\n\
         `jq .status` returns the root status, not the bootstrap status. Read `jq .bootstrap.status` \
         for the install step.\n\n\
-        `managed_config.status` is `not_configured`, `already_adopted`, `adopted`, `refreshed`, \
-        `refresh_unavailable`, `cleared`, `dirty`, `would_adopt` or `would_refresh`. \
+        `managed_config.status` is `not_configured`, `unchanged`, `adopted`, `refreshed`, \
+        `refresh_unavailable`, `cleared`, `skipped_dirty`, `would_adopt` or `would_refresh`. \
         `extra_ca_certs.status` is `not_configured`, `persisted`, `unchanged`, `would_persist` or \
         `system_locked`.\n\n\
         https://ocx.sh/docs/getting-started/install-ocx/#manual")]

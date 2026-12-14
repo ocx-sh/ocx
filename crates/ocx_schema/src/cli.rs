@@ -14,6 +14,9 @@ use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::parser::ValueSource;
 use clap::{Arg, ArgAction, Command};
 use ocx::command::contract::{self, ValueType};
+use ocx::command::deprecated::{self, RenamedFlag};
+use ocx::command::leaf::Leaf;
+use ocx::command::removed::{Removed, Tombstone};
 use ocx_env::{Change, EnvValue, EnvVar, OnInvalid, Propagation, Retired, Status, Visibility};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -33,6 +36,8 @@ pub struct Cli {
     pub root: CommandSpec,
     pub env: Vec<EnvSpec>,
     pub retired: Vec<RetiredSpec>,
+    /// Command and flag spellings that no longer exist; each stays at least two releases.
+    pub removed: Vec<RemovedSpec>,
 }
 
 /// One command or command group.
@@ -44,6 +49,11 @@ pub struct CommandSpec {
     pub version: u32,
     pub summary: String,
     pub hidden: bool,
+    /// `stable`, `experimental` or `internal`.
+    pub stability: String,
+    /// Visible alternative names of the command.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deprecated: Option<Deprecation>,
     pub external_subcommands: bool,
@@ -66,6 +76,9 @@ pub struct ArgSpec {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub position: Option<usize>,
     pub value: ValueSpec,
+    /// The placeholder the help names the value by; absent for a switch and a counter.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value_name: Option<String>,
     pub required: bool,
     /// Arguments or groups that waive this argument's requirement; without one of them it is required.
     pub required_unless: Vec<String>,
@@ -76,6 +89,8 @@ pub struct ArgSpec {
     /// Accepted on every command below the declaring one.
     pub global: bool,
     pub hidden: bool,
+    /// `internal` for a hidden argument outside a deprecation window, else `stable`.
+    pub stability: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deprecated: Option<Deprecation>,
     pub default: Vec<String>,
@@ -98,6 +113,9 @@ pub struct ArgSpec {
     /// The environment variable that stands in for this flag.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub env: Option<String>,
+    /// The dotted config key this flag also sets.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub config_key: Option<String>,
 }
 
 /// How many values an argument takes per occurrence; `max` absent means unbounded.
@@ -172,8 +190,11 @@ pub struct EnvSpec {
     /// How the variable reaches a child process: `user_input`, `secret_input`, `setup_written`, `state`,
     /// `binary_pin`, `hook_local` or `credential`.
     pub propagation: String,
-    /// What a value outside the grammar does: `default` falls back, `error` refuses.
+    /// What a value outside the grammar does: `default` falls back, `error` refuses. A refusal happens at
+    /// startup for simple values and otherwise when the variable is read.
     pub on_invalid: String,
+    /// `internal` for a plumbing variable, else `stable`.
+    pub stability: String,
 }
 
 /// An environment spelling OCX no longer reads under its own name.
@@ -189,6 +210,19 @@ pub struct RetiredSpec {
     pub removal: Option<String>,
 }
 
+/// A command or flag spelling that no longer exists.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RemovedSpec {
+    /// Words of the command the spelling belonged to or sat under; empty for a top-level command.
+    pub path: Vec<String>,
+    /// The spelling as typed: a command name, `-c` or `--tags`.
+    pub spelling: String,
+    /// The release that removed it.
+    pub release: String,
+    /// What to type instead, without quotes around a spelling.
+    pub replacement: String,
+}
+
 /// A spelling that still works and is removed in a named release.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Deprecation {
@@ -202,6 +236,12 @@ pub struct Sources<'a> {
     pub env: Vec<&'a EnvVar>,
     pub retired: &'a [Retired],
     pub env_flags: &'a [(&'a EnvVar, &'a str)],
+    pub renamed_flags: &'a [RenamedFlag],
+    pub removed: &'a [Tombstone],
+    /// Leaf command path and its stability level.
+    pub stability: Vec<(&'a [&'a str], &'a str)>,
+    /// Flag as typed (`--blob-dir`), the dotted config key it binds and the commands it binds it on (none: all).
+    pub config_keys: &'a [(&'a str, &'a str, &'a [&'a str])],
 }
 
 impl Sources<'static> {
@@ -212,6 +252,13 @@ impl Sources<'static> {
             env: ocx_env::all().collect(),
             retired: ocx_env::RETIRED,
             env_flags: ocx::app::ENV_FLAGS,
+            renamed_flags: ocx::command::deprecated::FLAGS,
+            removed: ocx::command::removed::REMOVED,
+            stability: Leaf::ALL
+                .iter()
+                .map(|leaf| (leaf.path(), leaf.stability().as_str()))
+                .collect(),
+            config_keys: ocx::app::config_keys::CONFIG_KEYS,
         }
     }
 }
@@ -265,11 +312,13 @@ pub fn export(mut command: Command, sources: &Sources) -> Cli {
         .map(|var| env_spec(var, sources))
         .collect();
     let retired = sources.retired.iter().map(retired_spec).collect();
+    let removed = sources.removed.iter().map(removed_spec).collect();
     Cli {
         schema_version: CLI_SCHEMA_VERSION,
         root,
         env,
         retired,
+        removed,
     }
 }
 
@@ -306,8 +355,9 @@ fn command_spec(command: &Command, path: &[String], inherited: &BTreeSet<String>
         version,
         summary: command.get_about().map(ToString::to_string).unwrap_or_default(),
         hidden: command.is_hide_set(),
-        // `command/deprecated.rs` exists with empty tables and is not read here yet, so `cli.json` publishes
-        // no deprecation until a window fills a row and this field is wired to it.
+        stability: stability(command, path, sources),
+        aliases: command.get_visible_aliases().map(str::to_owned).collect(),
+        // The window renames flags only; no command row exists.
         deprecated: None,
         external_subcommands: command.is_allow_external_subcommands_set(),
         output,
@@ -355,11 +405,29 @@ fn arg_spec(command: &Command, arg: &Arg, relations: &Relations, root: bool, sou
                 .map(|(var, _)| var.name.to_owned())
         })
         .flatten();
+    let value = value_spec(arg, path);
+    // clap leaves the name unset when none was declared and help then shows the id, so the id stands in.
+    let value_name = (!matches!(value, ValueSpec::Switch | ValueSpec::Count)).then(|| {
+        arg.get_value_names()
+            .and_then(|names| names.first())
+            .map_or_else(|| id.to_uppercase(), ToString::to_string)
+    });
+    let deprecated = deprecation(arg, path, sources);
+    let config_key = long.as_deref().and_then(|long| {
+        sources
+            .config_keys
+            .iter()
+            .find(|(flag, _, commands)| {
+                flag.strip_prefix("--") == Some(long) && (commands.is_empty() || commands.contains(&path))
+            })
+            .map(|(_, key, _)| (*key).to_owned())
+    });
     ArgSpec {
         long,
         short: arg.get_short(),
         position: arg.get_index(),
-        value: value_spec(arg, path),
+        value,
+        value_name,
         required: arg.is_required_set(),
         required_unless: relations.required_unless.get(&id).cloned().unwrap_or_default(),
         num_args: Arity {
@@ -369,7 +437,13 @@ fn arg_spec(command: &Command, arg: &Arg, relations: &Relations, root: bool, sou
         repeatable: matches!(arg.get_action(), ArgAction::Append),
         global: arg.is_global_set(),
         hidden: arg.is_hide_set(),
-        deprecated: None,
+        stability: if arg.is_hide_set() && deprecated.is_none() {
+            "internal"
+        } else {
+            "stable"
+        }
+        .to_owned(),
+        deprecated,
         default: arg
             .get_default_values()
             .iter()
@@ -390,8 +464,48 @@ fn arg_spec(command: &Command, arg: &Arg, relations: &Relations, root: bool, sou
             .map(ToString::to_string)
             .unwrap_or_default(),
         env,
+        config_key,
         id,
     }
+}
+
+/// The level of the command at `path`: its leaf row, else `internal` when hidden, else `stable`.
+fn stability(command: &Command, path: &[String], sources: &Sources) -> String {
+    let level = sources
+        .stability
+        .iter()
+        .find(|(leaf, _)| leaf.iter().copied().eq(path.iter().map(String::as_str)))
+        .map(|(_, level)| *level)
+        .unwrap_or(if command.is_hide_set() { "internal" } else { "stable" });
+    level.to_owned()
+}
+
+/// A tombstone as the document states it; the stored replacement quotes a command name, the export does not.
+fn removed_spec(row: &Tombstone) -> RemovedSpec {
+    let (path, spelling) = match row.spelling {
+        Removed::Command { parent, name } => (parent, name.to_owned()),
+        Removed::Flag { path, old } => (path.path(), old.to_string()),
+    };
+    RemovedSpec {
+        path: path.iter().map(|word| (*word).to_owned()).collect(),
+        spelling,
+        release: row.release.to_string(),
+        replacement: row.replacement.replace('\'', ""),
+    }
+}
+
+/// The window `arg`'s spelling is in, from the flag rows of `sources.renamed_flags`.
+fn deprecation(arg: &Arg, path: &str, sources: &Sources) -> Option<Deprecation> {
+    // A long name wins over a short one, as it does when the argument is typed.
+    let (long, short) = (arg.get_long(), arg.get_short().filter(|_| arg.get_long().is_none()));
+    sources
+        .renamed_flags
+        .iter()
+        .find(|row| row.path.path().join(" ") == path && row.old.is_spelled(long, short))
+        .map(|row| Deprecation {
+            replacement: format!("{path} {}", row.new),
+            removal: deprecated::REMOVAL.to_string(),
+        })
 }
 
 fn value_spec(arg: &Arg, path: &str) -> ValueSpec {
@@ -534,6 +648,12 @@ fn env_spec(var: &EnvVar, sources: &Sources) -> EnvSpec {
         on_invalid: match var.on_invalid {
             OnInvalid::Default => "default",
             OnInvalid::Error => "error",
+        }
+        .to_owned(),
+        stability: if var.visibility == Visibility::Plumbing {
+            "internal"
+        } else {
+            "stable"
         }
         .to_owned(),
     }
@@ -1036,6 +1156,10 @@ mod tests {
             env: Vec::new(),
             retired: &[],
             env_flags: &[],
+            renamed_flags: &[],
+            removed: &[],
+            stability: Vec::new(),
+            config_keys: &[],
         }
     }
 
@@ -1564,6 +1688,88 @@ mod tests {
         assert!(waivers(&["package", "test"], "script").is_empty());
     }
 
+    fn spelled<'a>(spec: &'a CommandSpec, flag: &str) -> Vec<&'a ArgSpec> {
+        spec.args
+            .iter()
+            .filter(|arg| arg.long.as_deref() == flag.strip_prefix("--"))
+            .collect()
+    }
+
+    /// Each renamed flag spelling is exported hidden, with the window that removes it, beside a
+    /// visible argument under its replacement spelling.
+    #[test]
+    fn every_renamed_flag_exports_its_window() {
+        let rows = ocx::command::deprecated::FLAGS;
+        assert_eq!(
+            rows.len(),
+            2,
+            "the window holds the two login rows; a dropped row reds here"
+        );
+        let cli = export(ocx_command(), &Sources::ocx());
+        for row in rows {
+            let path = row.path.path();
+            let (flag, replacement) = (row.old.to_string(), row.new.to_string());
+            let spec = command_at(&cli.root, path);
+            let at = format!("ocx {} {flag}", path.join(" "));
+            let old = spelled(spec, &flag);
+            assert_eq!(old.len(), 1, "`{at}` names one argument");
+            assert!(old[0].hidden, "`{at}` is hidden");
+            let window = old[0]
+                .deprecated
+                .as_ref()
+                .unwrap_or_else(|| panic!("`{at}` exports no window"));
+            assert_eq!(window.replacement, format!("{} {replacement}", path.join(" ")));
+            assert_eq!(window.removal, "1.0.0");
+            assert!(
+                spelled(spec, &replacement)
+                    .iter()
+                    .any(|arg| !arg.hidden && arg.deprecated.is_none()),
+                "`{at}` is replaced by a visible `{replacement}`"
+            );
+        }
+    }
+
+    /// Every argument that takes a value names it; a switch or a counter names none.
+    #[test]
+    fn every_value_taking_argument_exports_a_value_name() {
+        fn walk(spec: &CommandSpec, checked: &mut usize) {
+            for arg in &spec.args {
+                match arg.value {
+                    ValueSpec::Switch | ValueSpec::Count => {
+                        assert!(arg.value_name.is_none(), "`{}` takes no value", arg.id);
+                    }
+                    _ => {
+                        *checked += 1;
+                        assert!(
+                            arg.value_name.as_deref().is_some_and(|name| !name.is_empty()),
+                            "`{}` of `ocx {}` names no value",
+                            arg.id,
+                            spec.path.join(" ")
+                        );
+                    }
+                }
+            }
+            spec.commands.iter().for_each(|sub| walk(sub, checked));
+        }
+        let mut checked = 0;
+        walk(&export(ocx_command(), &Sources::ocx()).root, &mut checked);
+        assert!(checked > 200, "only {checked} valued arguments read");
+    }
+
+    #[test]
+    fn visible_aliases_reach_the_export() {
+        let cli = export(ocx_command(), &Sources::ocx());
+        for (path, alias) in [
+            (&["remove"][..], "rm"),
+            (&["exec"], "x"),
+            (&["index", "list"], "ls"),
+            (&["package", "exec"], "x"),
+        ] {
+            assert_eq!(command_at(&cli.root, path).aliases, [alias], "ocx {}", path.join(" "));
+        }
+        assert!(command_at(&cli.root, &["add"]).aliases.is_empty());
+    }
+
     // ── Output contract ─────────────────────────────────────────────────────
 
     #[test]
@@ -1714,5 +1920,227 @@ mod tests {
         let shell = find(&cli.root, &["shell"]);
         assert_eq!(shell.version, 1);
         assert!(!shell.output.is_empty());
+    }
+
+    fn all_args<'a>(spec: &'a CommandSpec, out: &mut Vec<(&'a CommandSpec, &'a ArgSpec)>) {
+        out.extend(spec.args.iter().map(|arg| (spec, arg)));
+        spec.commands.iter().for_each(|sub| all_args(sub, out));
+    }
+
+    /// The level comes from the leaf table, then from `hidden`; an argument is internal only when hidden
+    /// outside a deprecation window.
+    #[test]
+    fn stability_follows_the_leaf_table_then_hidden() {
+        let command = Command::new("t")
+            .subcommand(Command::new("x"))
+            .subcommand(Command::new("y"))
+            .subcommand(Command::new("group").hide(true).subcommand(Command::new("inner")))
+            .arg(Arg::new("quiet").long("quiet").hide(true).action(ArgAction::SetTrue));
+        let table: Vec<(&[&str], &str)> = vec![(&["x"], "experimental")];
+        let cli = export(
+            command,
+            &Sources {
+                stability: table,
+                ..no_sources()
+            },
+        );
+        assert_eq!(command_at(&cli.root, &["x"]).stability, "experimental");
+        assert_eq!(command_at(&cli.root, &["y"]).stability, "stable");
+        assert_eq!(command_at(&cli.root, &["group"]).stability, "internal");
+        assert_eq!(arg_of(&cli, "quiet").stability, "internal");
+
+        let live = export(ocx_command(), &Sources::ocx());
+        for path in [&["launcher", "exec"][..], &["launcher", "shim"], &["shell", "state"]] {
+            assert_eq!(command_at(&live.root, path).stability, "internal", "{path:?}");
+        }
+        for path in [
+            &["vendor"][..],
+            &["export"],
+            &["import"],
+            &["package", "vendor"],
+            &["package", "export"],
+            &["package", "import"],
+        ] {
+            assert_eq!(command_at(&live.root, path).stability, "experimental", "{path:?}");
+        }
+        assert_eq!(command_at(&live.root, &["add"]).stability, "stable");
+        let login = command_at(&live.root, &["login"]);
+        let old = login
+            .args
+            .iter()
+            .find(|arg| arg.id == "deprecated_verify")
+            .expect("old flag");
+        assert!(old.hidden && old.deprecated.is_some());
+        assert_eq!(old.stability, "stable", "a hidden flag in its window stays stable");
+    }
+
+    /// An argument is internal exactly when it is hidden outside a deprecation window.
+    #[test]
+    fn a_hidden_argument_is_internal_unless_a_deprecation_window_keeps_it() {
+        let live = export(ocx_command(), &Sources::ocx());
+        let mut args = Vec::new();
+        all_args(&live.root, &mut args);
+        let hidden: Vec<_> = args
+            .iter()
+            .filter(|(_, arg)| arg.hidden && arg.deprecated.is_none())
+            .collect();
+        assert!(!hidden.is_empty(), "the tree has hidden arguments outside a window");
+        for (spec, arg) in &args {
+            let expected = if arg.hidden && arg.deprecated.is_none() {
+                "internal"
+            } else {
+                "stable"
+            };
+            assert_eq!(arg.stability, expected, "`{}` of `ocx {}`", arg.id, spec.path.join(" "));
+        }
+    }
+
+    /// A plumbing variable is internal and a public one stable, as for commands and arguments.
+    #[test]
+    fn a_plumbing_variable_is_internal_and_a_public_one_stable() {
+        let live = export(ocx_command(), &Sources::ocx());
+        let stability = |name: &str| {
+            live.env
+                .iter()
+                .find(|var| var.name == name)
+                .unwrap_or_else(|| panic!("no variable {name}"))
+                .stability
+                .as_str()
+        };
+        assert_eq!(stability("__OCX_ENV_STATE"), "internal");
+        assert_eq!(stability("OCX_REMOTE"), "stable");
+        let internal: Vec<_> = live.env.iter().filter(|var| var.stability == "internal").collect();
+        assert!(
+            internal.iter().all(|var| var.name.starts_with("__OCX_")),
+            "an internal variable is a plumbing one: {:?}",
+            internal.iter().map(|var| &var.name).collect::<Vec<_>>()
+        );
+    }
+
+    /// Each tombstone reaches the document with its words, its release and a replacement without quotes.
+    #[test]
+    fn removed_rows_reach_the_export() {
+        let cli = export(ocx_command(), &Sources::ocx());
+        assert_eq!(cli.removed.len(), ocx::command::removed::REMOVED.len());
+        let row = |path: &[&str], spelling: &str| {
+            cli.removed
+                .iter()
+                .find(|row| row.path == path && row.spelling == spelling)
+                .unwrap_or_else(|| panic!("no removed row {path:?} {spelling}"))
+        };
+        let push = row(&["config", "push"], "-c");
+        assert_eq!(
+            (push.release.as_str(), push.replacement.as_str()),
+            ("0.7.0", "--cascade")
+        );
+        let run = row(&[], "run");
+        assert_eq!(
+            run.replacement, "exec",
+            "the quotes of the tombstone text are not published"
+        );
+        assert_eq!(row(&["package"], "describe").replacement, "package description push");
+        assert!(cli.removed.iter().all(|row| !row.replacement.contains('\'')));
+    }
+
+    /// `-c` and `-l` were freed by the removals; no argument that applies to the command takes them again.
+    #[test]
+    fn a_freed_short_letter_is_not_rebound() {
+        let cli = export(ocx_command(), &Sources::ocx());
+        let mut checked = 0;
+        for row in cli
+            .removed
+            .iter()
+            .filter(|row| row.spelling.len() == 2 && row.spelling.starts_with('-') && !row.spelling.starts_with("--"))
+        {
+            checked += 1;
+            let letter = row.spelling.chars().nth(1).expect("short letter");
+            let mut chain = vec![&cli.root];
+            for word in &row.path {
+                let next = chain
+                    .last()
+                    .expect("chain")
+                    .commands
+                    .iter()
+                    .find(|sub| sub.path.last() == Some(word))
+                    .expect("command");
+                chain.push(next);
+            }
+            for (depth, spec) in chain.iter().enumerate() {
+                for arg in &spec.args {
+                    let applies = depth + 1 == chain.len() || arg.global;
+                    assert!(
+                        !(applies && arg.short == Some(letter)),
+                        "`ocx {}` rebinds the freed `-{letter}` with `{}`",
+                        row.path.join(" "),
+                        arg.id
+                    );
+                }
+            }
+        }
+        assert!(checked >= 4, "only {checked} removed short letters read");
+    }
+
+    /// Every row of the config key table names a key the docs know and a flag the tree declares.
+    #[test]
+    fn every_config_key_names_a_documented_key_and_a_live_flag() {
+        let keys = crate::docs::read_model().config_keys;
+        let cli = export(ocx_command(), &Sources::ocx());
+        let mut args = Vec::new();
+        all_args(&cli.root, &mut args);
+        let table = ocx::app::config_keys::CONFIG_KEYS;
+        assert_eq!(table.len(), 17, "the flag spellings that bind a config key");
+        for (flag, key, commands) in table {
+            assert!(
+                keys.iter().any(|entry| entry.key == *key),
+                "`{key}` is no documented config key"
+            );
+            let declared: Vec<_> = args
+                .iter()
+                .filter(|(_, arg)| arg.long.as_deref() == flag.strip_prefix("--"))
+                .collect();
+            assert!(!declared.is_empty(), "`{flag}` is declared by no command");
+            for (spec, arg) in declared {
+                let listed = commands.is_empty() || commands.contains(&spec.path.join(" ").as_str());
+                assert_eq!(
+                    arg.config_key.as_deref(),
+                    listed.then_some(*key),
+                    "`{flag}` of `ocx {}`",
+                    spec.path.join(" ")
+                );
+            }
+        }
+        let labelled = args.iter().filter(|(_, arg)| arg.config_key.is_some()).count();
+        assert!(labelled >= table.len(), "only {labelled} flags carry a config key");
+    }
+
+    /// `--registry` binds `patches.registry` on the two patch commands and names another registry on `index sign`.
+    #[test]
+    fn a_flag_name_shared_by_two_commands_is_labelled_only_where_its_row_names_the_command() {
+        let cli = export(ocx_command(), &Sources::ocx());
+        let mut args = Vec::new();
+        all_args(&cli.root, &mut args);
+        let key_on = |path: &str| -> Option<Option<String>> {
+            args.iter()
+                .find(|(spec, arg)| spec.path.join(" ") == path && arg.long.as_deref() == Some("registry"))
+                .map(|(_, arg)| arg.config_key.clone())
+        };
+        assert_eq!(key_on("patch publish"), Some(Some("patches.registry".to_owned())));
+        assert_eq!(key_on("patch test"), Some(Some("patches.registry".to_owned())));
+        assert_eq!(key_on("index sign"), Some(None));
+    }
+
+    #[test]
+    fn the_on_invalid_description_says_when_a_refusal_happens() {
+        let schema: serde_json::Value = serde_json::from_str(&cli_schema()).expect("valid JSON");
+        let text = schema["$defs"]["EnvSpec"]["properties"]["on_invalid"]["description"]
+            .as_str()
+            .expect("on_invalid has a description")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            text.contains("at startup for simple values") && text.contains("when the variable is read"),
+            "{text}"
+        );
     }
 }

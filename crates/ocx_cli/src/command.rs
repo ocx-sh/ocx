@@ -165,7 +165,7 @@ pub enum Command {
         patch companions included. Projects register in the `$OCX_HOME/projects/` ledger when \
         `ocx lock` or `ocx add` writes a lock file.\n\n\
         Dependencies of a removed package become unreferenced and are collected in the same pass.\n\n\
-        With `--format json`, each item carries `kind`, `dry_run`, `path` and `held_by`. \
+        With `--format json`, each item carries `kind`, `status`, `path` and `held_by`. `status` is `deleted`, `would_delete` or `skipped_held`. \
         A dry run adds a `Held By` column naming the projects that pin an object it keeps.\n\n\
         The rendered project toolchain under `<home>/toolchain/` is derived state that `ocx pull` \
         rewrites from `ocx.lock`; `clean` never collects packages through its links. Every run also removes the consent stamp of any project whose directory no longer exists, and `--dry-run` lists \
@@ -200,7 +200,7 @@ pub enum Command {
         Non-FHS layouts such as Gentoo Prefix and Homebrew on Linux are detected from a system \
         binary's loader path. NixOS is detected only while nix-ld is active.\n\n\
         The `Platform` row is the bare `os/arch` of the host.\n\n\
-        `--format json` emits `platforms`, `features`, `libc`, `shell` and `home`, plus the `commit`, \
+        `--format json` emits `platforms`, `features`, `libc`, `shell`, `default_registry` and `ocx_home`, plus the `commit`, \
         `build` and `ci` blocks when baked in. `platforms[0]` is the host as an OCI platform \
         object with its `os.features`.\n\n\
         `features` lists those `os.features`, and `libc` is its libc subset. A package runs on the \
@@ -331,9 +331,9 @@ pub enum Command {
         After writing, the new pins are materialized for the host platform, as `ocx update` \
         does.")]
     Upgrade(upgrade::Upgrade),
-    /// Write the project's tools, entry points and a manifest to a relocatable directory.
+    /// (experimental) Write the project's tools, entry points and a manifest to a relocatable directory.
     #[command(long_about = "\
-        Write the project's tools, entry points and a manifest to a relocatable directory.\n\n\
+        (experimental) Write the project's tools, entry points and a manifest to a relocatable directory.\n\n\
         Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` and writes the selected tools' packages, \
         one launcher per exposed name and `manifest.json` to DIR. The directory runs from wherever it is moved; \
         nothing in it names this machine. `-g` and NAME select as for `ocx exec`; `--platform` names the target \
@@ -424,9 +424,9 @@ pub enum Command {
         `PATH` outright; write `--env PATH:path=...` to prepend.")]
     #[command(visible_alias = "x")]
     Exec(toolchain_exec::ToolchainExec),
-    /// Write every package the project lock pins to a directory or archive file.
+    /// (experimental) Write every package the project lock pins to a directory or archive file.
     #[command(long_about = "\
-        Write every package the project lock pins to a directory or archive file.\n\n\
+        (experimental) Write every package the project lock pins to a directory or archive file.\n\n\
         Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` (the walk `--project` describes, or \
         `$OCX_HOME/ocx.lock` under `--global`) and writes each pinned platform leaf, its dependencies and, unless \
         `--no-referrers` is given, its signatures, SBOMs and attestations to the `-o` PATH, with a marker. Unlike \
@@ -439,9 +439,9 @@ pub enum Command {
         A missing `ocx.toml` exits 64 and a missing or stale `ocx.lock` exits 78 or 65, as for `ocx exec`. A \
         blob nowhere local under `--offline` exits 81.")]
     Export(export::Export),
-    /// Assemble the project lock's packages from an export directory or archive, offline.
+    /// (experimental) Assemble the project lock's packages from an export directory or archive, offline.
     #[command(long_about = "\
-        Assemble the project lock's packages from an export directory or archive, offline.\n\n\
+        (experimental) Assemble the project lock's packages from an export directory or archive, offline.\n\n\
         Reads the digest-pinned `ocx.lock` of the nearest `ocx.toml` (the walk `--project` describes, or \
         `$OCX_HOME/ocx.lock` under `--global`) and assembles the locked packages of the selected groups from the \
         directory or archive file `ocx export` wrote (the `PATH` argument), with no registry traffic. Without `-g` that is the default group, as for \
@@ -468,7 +468,7 @@ pub enum Command {
         Plain output marks a binding only where something needs attention: `not locked`, \
         `not locked for this platform`, `ambiguous for this platform` or `orphaned in ocx.lock`. \
         Group headings appear once the project declares more than one group.\n\n\
-        The JSON report carries `lock` (with `current` and `declaration_hash`), \
+        The JSON report carries `lock` (with `current`, one of `current`, `stale` or `no_lock`, and `declaration_hash`), \
         `groups.<name>.tools` and `package_settings`; the published reports schema describes it.\n\n\
         For what the declarations resolve to on this host, use `ocx inspect`.")]
     Status(status::Status),
@@ -577,6 +577,77 @@ mod tests {
             .or_else(|| group.get_about())
             .expect("the index group carries help text")
             .to_string()
+    }
+
+    /// The whole help text of the command at `path`, the long form when there is one.
+    fn help_of(path: &[&str]) -> String {
+        let mut command = super::Command::augment_subcommands(clap::Command::new("ocx"));
+        for word in path {
+            command = command
+                .find_subcommand(word)
+                .unwrap_or_else(|| panic!("`ocx {}` is not in the clap tree", path.join(" ")))
+                .clone();
+        }
+        command
+            .get_long_about()
+            .or_else(|| command.get_about())
+            .unwrap_or_else(|| panic!("`ocx {}` carries help text", path.join(" ")))
+            .to_string()
+    }
+
+    /// Help names the report keys and statuses the reports emit now. Each row is a
+    /// word a report renamed; the help of the command that prints that report must not use it.
+    #[test]
+    fn help_names_no_retired_report_word() {
+        let retired: [(&[&str], &str); 25] = [
+            (&["clean"], "`dry_run`"),
+            (&["about"], "`shell` and `home`"),
+            (&["package", "attest"], "`bundle_digest`"),
+            (&["package", "import"], "`conflict`"),
+            (&["package", "push"], "`annotations_written`"),
+            (&["package", "push"], "`aliases_written`"),
+            (&["package", "sbom"], "`summary.verification`"),
+            (&["package", "sbom"], "`summary.status`"),
+            (&["package", "sbom"], "`reason_kind`"),
+            (&["package", "verify"], "`rekor_log_index`"),
+            (&["package", "which"], ".[\"nodejs/node:24\"].path"),
+            // The managed-config status words `config setup` and `self setup` print.
+            (&["config", "setup"], "`already_adopted`"),
+            (&["config", "setup"], "`dirty`"),
+            // The report carries `default_registry`.
+            (&["config", "test"], "`registry_default`"),
+            // An unreadable successor fails the command by its cause; it is never a status.
+            (&["config", "upgrade"], "`unreadable`"),
+            (&["config", "update"], "`unreadable`"),
+            // `self setup` root status is written, unchanged or skipped_dirty; profiles carry `status`;
+            // the written files are `env_files`.
+            (&["self", "setup"], "`already_adopted`"),
+            (&["self", "setup"], "`dirty`"),
+            (&["self", "setup"], "`no_op`"),
+            (&["self", "setup"], "`completed`"),
+            (&["self", "setup"], "`shims`"),
+            (&["self", "setup"], "`outcome`"),
+            // A rule-set row carries `message` and `detail`; a patch why entry carries `key`.
+            (&["patch", "sync"], "`reason`"),
+            (&["patch", "why"], "`variable`"),
+            (&["patch", "why"], "`reason`"),
+        ];
+        for (path, token) in retired {
+            let help = help_of(path);
+            assert!(
+                !help.contains(token),
+                "`ocx {}` help still names the retired {token}",
+                path.join(" ")
+            );
+        }
+        let current: [(&[&str], &str); 2] = [(&["status"], "`no_lock`"), (&["clean"], "`skipped_held`")];
+        for (path, token) in current {
+            assert!(
+                help_of(path).contains(token),
+                "`ocx {}` help does not name {token}",
+                path.join(" ")
+            );
+        }
     }
 
     /// S-035: no forge write may land under `ocx index`.

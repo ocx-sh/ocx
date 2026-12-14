@@ -74,6 +74,8 @@ pub struct CommandEntry {
     pub aliases: Vec<String>,
     /// The command's own flags, not the global ones.
     pub flags: Vec<FlagEntry>,
+    /// `stable`, `experimental` or `internal`; a command group is `stable`.
+    pub stability: String,
 }
 
 /// One flag of a command or of the root.
@@ -91,6 +93,8 @@ pub struct FlagEntry {
     pub help: String,
     /// The rest of the flag's long help, empty when it has none.
     pub description: String,
+    /// The flag also works after the command name.
+    pub global: bool,
 }
 
 /// One environment variable.

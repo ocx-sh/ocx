@@ -44,7 +44,7 @@ pub enum Package {
         invocation did not publish. The `--tags` sweep behaves exactly as for `sign`, with \
         one attestation per distinct index, and the token sources are identical to `sign`.\n\n\
         `--format json` reports `identifier`, `digest`, `predicate_type` and `signed`, \
-        plus the `referrer_digest`, `bundle_digest` or `sidecar_digest` that was written.")]
+        plus the `referrer_digest`, `payload_digest` or `sidecar_digest` that was written.")]
     Attest(super::package_attest::PackageAttest),
     /// Audit and repair the rolling tags a published package cascades into.
     ///
@@ -172,9 +172,9 @@ pub enum Package {
         entries) instead of the interface surface (public and interface entries); `integrations` is always \
         empty under `--self`.")]
     Env(super::env::Env),
-    /// Write packages and their blobs to a directory or archive file for offline transfer.
+    /// (experimental) Write packages and their blobs to a directory or archive file for offline transfer.
     #[command(long_about = "\
-        Write packages and their blobs to a directory or archive file for offline transfer.\n\n\
+        (experimental) Write packages and their blobs to a directory or archive file for offline transfer.\n\n\
         Each package is exported with its dependencies, its metadata and, unless `--no-referrers` is given, the \
         signatures, SBOMs and attestations anchored to it. The directory holds a restricted copy of the index \
         for the exported tags (`index/`), the blobs (`blobs/`) and the marker `ocx-export.json`, which is written \
@@ -189,9 +189,9 @@ pub enum Package {
         registries whose names differ only in case, exits 65. A write failure exits 74.\n\n\
         Move the directory or file to the other machine and run `ocx package import` there.")]
     Export(super::package_export::PackageExport),
-    /// Import packages from an export directory or archive without network access.
+    /// (experimental) Import packages from an export directory or archive without network access.
     #[command(long_about = "\
-        Import packages from an export directory or archive without network access.\n\n\
+        (experimental) Import packages from an export directory or archive without network access.\n\n\
         Assembles the packages `ocx package export` wrote in the local object store and pins their tags in the \
         local index, with no registry traffic. It installs nothing: no candidate or `current` symlink is created, \
         so `ocx clean` collects an imported package nothing else holds. Name packages to import only those; without names every package \
@@ -200,7 +200,7 @@ pub enum Package {
         with `--archive`.\n\n\
         A package covered by a trust policy is verified from the signatures the export carries, and fails with \
         exit 79 when the export carries none. A tag the local index already pins to a different digest is kept and \
-        reported as `conflict`, unless the package was named, in which case it moves and is reported as \
+        reported as `skipped_conflict`, unless the package was named, in which case it moves and is reported as \
         `replaced`. A conflict is a report row and a warning, not an error. A package that fails to import \
         changes nothing.\n\n\
         A directory without a valid marker, or one that disagrees with its own index, exits 65, as does a file that \
@@ -283,11 +283,11 @@ pub enum Package {
         keywords for catalog display come from `ocx package description push`, not from \
         annotations.\n\n\
         `--format json` reports `platform_digests`, the platform manifest digest of each pushed \
-        platform keyed by platform, never the index digest. It also reports `annotations_written`, \
+        platform keyed by platform, never the index digest. It also reports `annotations`, \
         the annotations that landed on the index. Both keys are omitted when empty.\n\n\
         `signatures` has one row per platform `--sign` signed, and `attestation` records the \
         published `--sbom` attestation (`status`, `predicate_type` and `signed`); a failed \
-        attestation emits the error document instead. `aliases_written` lists the tags `--default` aliased onto the bare track.")]
+        attestation emits the error document instead. `default_tags_written` lists the tags `--default` aliased onto the bare track.")]
     Push(super::package_push::PackagePush),
     /// Print the build receipt `ocx package create` wrote beside a bundle
     #[command(long_about = "\
@@ -323,7 +323,7 @@ pub enum Package {
         setup.\n\n\
         Naming both flags is not an error (the later wins), but `--no-verify` with an identity \
         exits 64, and so does `--verify` with no identity source at all. An unverified entry \
-        carries `verified: false` in plain and JSON output, and `summary.verification` names the \
+        carries `verified: false` in plain and JSON output, and the top-level `verification` names the \
         mode.\n\n\
         `--output` and `--summary` are mutually exclusive with each other and with the default \
         listing; `--summary` works in both modes.\n\n\
@@ -331,10 +331,10 @@ pub enum Package {
         platform SBOM supersedes an index SBOM only within the same `predicate_type`.\n\n\
         A superseded document stays in JSON with `shadowed: true`, while the plain table shows the \
         winner. Two documents of one type on the same subject shadow neither.\n\n\
-        Candidates the scan rejected appear in `refused`, never silently. `summary.status` is \
-        `partial_failure` whenever `refused` is non-empty, else `success`.\n\n\
-        Each refused entry carries a `reason` and a `reason_kind` slug. Scripts branch on \
-        `reason_kind`, never on `reason`. A `--summary` document that cannot be read gets \
+        Candidates the scan rejected appear in `refused`, never silently. `status` is \
+        `partial_failure` whenever `refused` is non-empty, else `succeeded`; `candidate_counts` holds the totals.\n\n\
+        Each refused entry carries a `message` and a `detail` slug. Scripts branch on \
+        `detail`, never on `message`. A `--summary` document that cannot be read gets \
         `sbom_summary_failed`.\n\n\
         Plain listings truncate `refused` to the first 20. JSON never truncates it.")]
     Sbom(super::package_sbom::PackageSbom),
@@ -412,9 +412,9 @@ pub enum Package {
         suffix (`from` is ignored here, since nothing is pushed). A digest layer is fetched on \
         demand; a missing digest blob under `--offline` or `--frozen` exits 81.")]
     Test(super::package_test::PackageTest),
-    /// Write packages, launchers and a manifest to a relocatable directory.
+    /// (experimental) Write packages, launchers and a manifest to a relocatable directory.
     #[command(long_about = "\
-        Write packages, launchers and a manifest to a relocatable directory.\n\n\
+        (experimental) Write packages, launchers and a manifest to a relocatable directory.\n\n\
         Resolves each PACKAGE for `--platform` (the host by default), writes its content, one launcher per \
         exposed name and `manifest.json` to DIR. The directory runs from wherever it is moved; nothing in it \
         names this machine. A package is `registry/repository:tag` or `registry/repository@sha256:<hex>`.\n\n\
@@ -473,7 +473,7 @@ pub enum Package {
         `$OCX_HOME/sigstore/trusted-root.json` is not an error: resolution continues down the \
         ladder.\n\n\
         `--format json` reports `digest`, the signer identity and `signatures`, one row \
-        per signature found with its `discovery_method`, `signed_at` and `rekor_log_index`.")]
+        per signature found with its `discovery_method`, `signed_at` and `transparency_log_index`.")]
     Verify(super::package_verify::PackageVerify),
     /// Runs installed packages.
     #[command(long_about = "\

@@ -35,13 +35,13 @@ pub enum ConfigGroup {
         seed fence is written only on success. A fetch failure during first adoption, or while \
         self-healing a wiped or mismatched snapshot, leaves no partial state and fails.\n\n\
         A bare re-run against an adopted seed reconciles it every time: a newer digest replaces \
-        the snapshot (`refreshed`), unchanged content confirms it (`already_adopted`). That \
+        the snapshot (`refreshed`), unchanged content confirms it (`unchanged`). That \
         re-sync is best-effort: a fetch failure warns on stderr, keeps the snapshot and exits 0 \
         (`refresh_unavailable`).\n\n\
         A bare run with nothing configured at any level is a usage error (exit 64), unlike `ocx \
         self setup`, where an unresolved source is a no-op.\n\n\
-        The `managed_config` status is `adopted`, `already_adopted`, `refreshed`, \
-        `refresh_unavailable`, `cleared`, `dirty`, `would_adopt` or `would_refresh`.\n\n\
+        The `managed_config` status is `adopted`, `unchanged`, `refreshed`, \
+        `refresh_unavailable`, `cleared`, `skipped_dirty`, `would_adopt` or `would_refresh`.\n\n\
         Details: <https://ocx.sh/docs/reference/command-line/config/#config-setup>")]
     Setup(super::config_setup::ConfigSetupArgs),
 
@@ -65,7 +65,8 @@ pub enum ConfigGroup {
         work (`would_update`). It exits 82, with the report printed, when a moved document needs a newer OCX. \
         A check that cannot be made fails like the update: exit 81 with `--offline`, 79 for a document the \
         registry no longer serves, 65 for a document the registry serves malformed or with a digest that does not \
-        match, and 69, 75 or 80 for a registry failure.\n\n\
+        match, and 69, 75 or 80 for a registry failure. While a successor the root names cannot be read or \
+        verified, the update and `--check` fail with the exit code of its cause (79, 65, 75, 69, 80 or 81).\n\n\
         The `status` is `not_configured` (no source resolved), `unchanged` (the registry matches the local \
         state, or `--pause` without a VERSION fetched nothing), `updated` (a new snapshot or chain was \
         persisted) or, with `--check`, `would_update`. A status report also lists `kill_switches`, the active \
@@ -84,10 +85,11 @@ pub enum ConfigGroup {
         `--revert` forgets the recorded move: on a host seeded with a package it removes the \
         recorded chain, with no network access; on a host seeded directly with a `config.v2` \
         document it refreshes the seed's own chain. Rule-set pins stay.\n\n\
-        The `status` is `moved`, `would_move` (`--check`), `no_successor`, `blocked`, `unreadable`, \
+        The `status` is `moved`, `would_move` (`--check`), `no_successor`, `blocked`, \
         `reverted` or `unchanged`. `blocked` means every candidate needs a newer OCX: the move fails with exit \
-        82, and `--check` prints the report and exits 82. A successor that cannot be reached or read is \
-        `unreadable`, with exit 0. `--check` exits 88 for `would_move`, 82 for `blocked` and 0 for the other statuses.\n\n\
+        82, and `--check` prints the report and exits 82. A named successor that cannot be reached, read or \
+        verified fails the move and `--check` alike with the exit code of its cause (79, 65, 75, 69, 80 or 81) and an \
+        error document, and no report. `--check` exits 88 for `would_move`, 82 for `blocked` and 0 for the other statuses.\n\n\
         When the root configuration, the seed itself, cannot be fetched or read, the move and `--check` both fail \
         like `ocx config update`: exit 81 with `--offline`, 79 for a document the registry no longer serves, 65 for \
         a document or payload that is malformed or fails its digest check, and 69, 75 or 80 for a registry \
@@ -129,7 +131,7 @@ pub enum ConfigGroup {
         HTTP for a host the payload does not declare insecure. An empty `[patches] registry` \
         fails the command too.\n\n\
         `--format json` always carries `candidate`, `valid`, `registries`, `mirrors`, `plain_http` \
-        and `unknown_keys`, each `[]` when empty. `registry_default`, `patches` and `managed` \
+        and `unknown_keys`, each `[]` when empty. `default_registry`, `patches` and `managed` \
         appear only when their tier is configured.")]
     Test(super::config_test::ConfigTestArgs),
 

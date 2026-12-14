@@ -70,7 +70,7 @@ Stabilizing the CLI interface and package metadata format for long-term reliabil
 
 | Feature | Status | Link |
 |---|---|---|
-| Stable CLI semver | Planned | — |
+| Stable CLI semver | Shipped | [Stability][stability] |
 | Schema validation | Planned | — |
 | Idempotent PATH setup | Shipped | [#26](https://github.com/ocx-sh/ocx/issues/26) |
 | Relocatable symlinks | Not planned | [#23](https://github.com/ocx-sh/ocx/issues/23) |
@@ -82,6 +82,7 @@ Stabilizing the CLI interface and package metadata format for long-term reliabil
 [setup-ocx]: https://github.com/ocx-sh/setup-ocx
 
 <!-- internal -->
+[stability]: ./stability.md
 [integration-bazel]: ./integration/bazel.mdx
 [integration-github-actions]: ./integration/github-actions.mdx
 [guide-export-import]: ./guides/export-and-import.mdx
