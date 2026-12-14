@@ -12,6 +12,7 @@
 **Related:** `.agents/discussions/ocx-interface-contract.md` (ratified dossier, data), `discover_ocx_interface_contract.md` (claim diff at `34337a6a2`), `system_design_ocx_interface_contract.md` (component contracts), round-1 reviews `review_adr_interface_contract_{spec,quality,security,sota,codex}.md`, validation review `review_adr_interface_contract_validation.md`
 **Supersedes (in part):** `adr_oci_referrers_signing_v1.md` § "Stability contract (frozen v1)" (bump rule for new `kind` values and top-level fields) and the second bullet of its Amendment 9 (text in § Enum policy; that file is not edited here).
 **Amends (stated, not made):** `CLAUDE.md` § "Stability tiers" (interface list; the ecosystem-crate enumeration gains `ocx_env`) and § Architecture crate table; `.claude/rules/arch-principles.md` crate table; `.claude/rules/subsystem-cli-api.md` § "JSON Serialization"; `adr_crate_split_workspace.md` crate map (`ocx_env`, `ocx_sdkgen`, `ocx_schema` edges), § Stability tiers ecosystem list, the `ocx_config` charter row, and § "`env` splits" (superseded: vocabulary and accessor go to `ocx_env`, not `ocx_config`); `.claude/rules.md` catalog.
+**Amended by:** `adr_interface_freeze.md` (contract scope by document class from the v0.7.0 baseline, rotate-all, the two lanes, the representation-subset lines for the reports root, `format: uint*` and `x-extensible-enum`, and two supersessions: exit 78 on every public variable with a grammar, and the flag-rename removal release 1.0.0).
 **Superseded By:** —
 
 **Required artifacts:**
@@ -261,7 +262,9 @@ Component contracts and sketches: system design. This section fixes the rules.
 | Report roots | `reports` JSON Schema | `ocx.sh/schemas/reports/v1.json` | per-root `schema_version` | yes |
 | Error document + exit/category/slug registry | `errors` JSON Schema (new) | `ocx.sh/schemas/errors/v1.json` | in-band `schema_version` = `$id` major | yes |
 | CLI grammar, command→output mapping, env manifest (Public, Foreign, Plumbing; SDKs use Public) | `cli.json` data + `cli` JSON Schema | **unpublished** (golden; embedded in `ocx-sdkgen`) | per-command `version`; document `schema_version` for layout | yes |
-| `metadata`, `config`, `project`, `project-lock`, `patch`, `execution-record` | existing | unchanged | existing ADR rules | no |
+| `metadata`, `config`, `config-v2`, `project`, `project-lock`, `patch`, `patch-v2`, `execution-record`, `vendor-manifest`, `index` | existing | unchanged | existing ADR rules | from the v0.7.0 baseline, by class (`crates/ocx_schema/contract/contract.toml`) |
+
+Persisted input documents are listed and rotated with the others, but their breaks are not yet gated: the input-direction differ is not built (`KNOWN-MISSES.md`, "Persisted TOML documents in the Rust gate"). State files under `OCX_HOME` are not an interface and carry no class.
 
 `ocx version --format json` gains `contract: { errors: n, commands: {<path>: n}, reports: {<Root>: n} }` (additive), so an SDK refuses a mismatched command before spawning it.
 
@@ -296,6 +299,35 @@ The `schema_version` property and document `$id` are excluded from the differ; t
 - **Interim bump rule** (Q-W6 option c): from the bootstrap tag until the gate test exists, and permanently under a phase-2 no-go, any golden byte change to a report root, the `errors` document or a `cli.json` command node bumps that item's version by one. A T0 byte check compares with the newest `v*` tag's goldens: no differ, no ledger. It over-bumps by design (a description edit bumps).
 - The T0 lint validates `RELEASE` (`^v\d+\.\d+\.\d+$`, resolved with `git rev-parse --verify --end-of-options refs/tags/<v>^{commit}`), byte equality with the tag, ancestry, and reds when a newer ancestor **release** tag (same pattern) exists and `HEAD` is not that tag's commit (rotation pending). Non-release tags (`backup/*`, `0.3.1`, …) are ignored. CI checkouts fetch tags. `contract/**` gets a CODEOWNERS entry.
 
+### Rotate-all
+
+Rotation copies every `tests/golden/*.json` at the tag and inherits nothing from the old baseline: `baseline/` holds `RELEASE` plus the tag's goldens, and the ledger is truncated at its `[[break]]` rows. Only a commit with the subject `chore(contract): rotate the baseline to <tag>` that touches only `baseline/**` and `ledger.toml` may change `baseline/`; `scripts/contract_rotation_check.py` enforces it in `basic-repo.yml`. Ledger rows merge by union (`.gitattributes`). The release sequence is in `workflow-release.md` § Contract baseline at a release.
+
+### Two lanes
+
+- **Rust gate** (`ocx_sdkgen`): keeps break authority. It compares the goldens with the release baseline and the ledger and judges every break.
+- **Script lane** (`task contract:lint`, `scripts/contract_lane.py`, the `surface_lint.py` and `schema_lint.py` checks under `.claude/skills/cli-json-reference/checks`): lints naming and shape only and never judges a break. It runs in ratchet mode against the shrink-only `crates/ocx_schema/contract/lane/known-findings.json`; permanent decided exceptions live in `crates/ocx_schema/contract/lane/exemptions.toml` and the vocabulary in `crates/ocx_schema/contract/lane/vocabulary.toml`. A pin of scope `all` hides a new violation of its rule, so a pin is scoped to a command where the surface lint allows it, and a rule whose kept places are a finite released set is also listed in `crates/ocx_schema/contract/lane/pinned-findings.json`: the wrapper runs the two lints again without that rule's pins and fails on a finding that is not listed and on a listed finding that is gone.
+- Document classes come from one file, `contract.toml`; both lanes read it.
+
+### Surface file mapping
+
+`surface.json` (`crates/ocx_schema/src/surface.rs`) is the argument surface in the shape of `surface.schema.json`, a pure function of the same `Cli` value as `cli.json`: no version, clock or host. The script lane lints it. One rule per line:
+
+- `tool` is `ocx`; `extractor` is `clap` and names what it recovered and what it lost.
+- A command gives `path`, `aliases`, `hidden`, `summary`, `stability`, `output_mode`, `args`, `commands`. An argument gives `id` and the fields it holds; a false boolean and an empty list are absent.
+- `long` and `short` carry their dashes. `position` is zero-based. A switch or counter has no `value_name` and no `default_values`: clap's `false` is not a user default.
+- `value_optional` marks a valued flag whose value may be absent (`num_args.min == 0`). An operand that may be absent is not a flag and never carries it.
+- `digest` has no surface type and reads as `string`; a choice is `enum` with its values only.
+- `overrides` lists the override pair of a `--no-X` switch on both sides: each names the other.
+- An internal command or argument is `hidden` with an `internal` retirement row, never a stability; only `experimental` is written as a stability.
+- A flag in a deprecation window is a `window` row. A tombstone is a `removed` row, and a replacement that is prose, not a spelling, goes to `reason`. An environment spelling is no row.
+- A command with several output modes keeps one, in the order `report_then_fail`, `report`, `stream`, `passthrough`, `empty`. `shell_stream` reads as `stream` and `raw_document` as `report`, so a command that can print a JSON document stays visible to the sample lint.
+- `env_vars` holds the public and plumbing variables; `flag` names the root flag one backs. A name with a placeholder (`OCX_AUTH_{REGISTRY}_TOKEN`) is no variable name in the schema's grammar and is left out.
+- Every field a node holds, except `path`, `args`, `commands` and `id`, has a `native` provenance entry.
+- Conditional requirements (`required_unless`) and required argument groups are not carried: an argument that is required only unless another is given reads as not `required`, and `surface.schema.json` has no field name for either, so the `extractor` block cannot list them as lost. The surface lint's `ARGS-CMD-01` does not fire on `package prune TAGS` for that reason alone, and an `ARGS-CMD-03` exemption for `patch test BASE-ID` rests on the same omission.
+- Every internal command is `hidden`, `shell state` included, though its parent's help lists it: an internal command carries no stability promise, so the lint does not judge it (decision O38).
+- `delimiter`, `exit_codes` and `negates` are not in `cli.json` and are lost. `aliases` is recovered for commands; an argument carries none, and the schema has one `aliases` name for both.
+
 ### Enum policy (supersedes in part `adr_oci_referrers_signing_v1.md`)
 
 > Adding a value to any enumerated output field — `error.kind`, `error.detail`, `exit_code`, a status or outcome enum, a union `type` tag — is additive and bumps nothing. The published schema states this: scalar enums are open (`type` plus an `x-ocx-enum` value list), unions carry an explicit unknown-variant arm, so a validating consumer accepts new values. Consumers MUST tolerate unknown values; a consumer deciding success MUST treat an unknown status or outcome as failure, and the exit code is authoritative. Every OCX-generated SDK emits open forms and fail-closed success predicates. Removing or renaming a value is breaking. `command` is an open string gated once, through `cli.json`.
@@ -313,6 +345,9 @@ The `schema_version` property and document `$id` are excluded from the differ; t
 | Optional | omitted when unset; not in `required`; no `null` |
 | Map | `additionalProperties: <schema>` |
 | Opaque JSON | `{"x-ocx-opaque": true, "description"}` — publisher data, exempt from naming, vocabulary and nullability rules, compared as a leaf |
+| Reports root | `type: object` with `required: [schema_version]`; never `anyOf` (the subset and the generator refuse it) |
+| `format: uint*` | read by the differ as `minimum: 0` |
+| `x-extensible-enum: true` | allowlisted annotation beside `x-ocx-enum` |
 | Anything else | not allowed (lint `L17`), `unmodelled` in the differ |
 
 ### Vocabulary
@@ -338,6 +373,7 @@ Each type has one `JsonSchema` impl with a fixed `schema_name` and `schema_id`.
 - **Read path:** `EnvVar` declarations in `ocx_env` are the only read path; `std::env` reads are banned by clippy (Bazel and cargo lanes); `dynamic()` reads data-derived names, ratcheted inside `//crates/...`. Satellites declare their own variables with the same macro.
 - **Testing vars** are cfg-gated by the `env_vars!` expansion (`#[cfg(any(test, feature = "__testing"))]`) and absent from `DECLARED` and `all()`, so an ungated read fails a release build.
 - **Retired names:** within a rename window the old name warns once (name only) and is honoured; after the removal release it exits 78 naming the replacement; never silently ignored. A polarity change never rides an alias: the old name retires to an error immediately. Invalid values on hardening variables (`OCX_FROZEN`, `OCX_OFFLINE`, `OCX_NO_CONSENT`, `OCX_NO_VERIFY`, …) exit 78 instead of falling back to the default.
+  *Superseded in part by `adr_interface_freeze.md` § Supersedes and amends: exit 78 on an invalid value applies to every public variable with a grammar.*
 - **Secrets:** `secret` entries are never formatted (values wrapped in a type without `Display`; parse warnings name the key only); child propagation (`scrub`/`inherit`/`forward`) is a separate attribute from which `CREDENTIAL_KEYS`, the `ocx_script` deny set and mirror's forward list derive. `error.context` keys must be vocabulary types; free strings and raw URLs are refused by lint.
 
 **Decision 2026-11-23 (owner, [ocx-sh/ocx#765](https://github.com/ocx-sh/ocx/issues/765)): a change in meaning of an `OCX_*` variable is recorded in `cli.json` and in the commit subject, not in the ledger.** The record has two parts. A program diffs the variable's published fields in `cli.json` between two ocx versions: `value`, `choices`, `on_invalid`, `secret`, `accepts_reference`, `propagation` and `summary` (`EnvSpec`, `crates/ocx_schema/src/cli.rs`). A person reads the `!` commit subject, which is the changelog line. The ledger gains no entry kind for variables, and the gate is unchanged. The secret-reference change ([`521becc7`](https://github.com/ocx-sh/ocx/commit/521becc72197ad1d722e678467b505127918fce8), [ocx-sh/ocx#756](https://github.com/ocx-sh/ocx/issues/756)) is the first case: `accepts_reference` became `true` on each variable whose `file://`, `env://` or `plain://` value changed meaning, and the subject carries `!`. No retroactive entry is written for it.
@@ -424,6 +460,8 @@ Commit subjects only, one `!` commit per user-visible break (the error document'
 ### Flag renames — the batched window
 
 All phase-1 flag renames ship in one release using the `CLAUDE.md` carve-out (hidden variants in `deprecated.rs`, listed in `RENAMED`, one stderr warning, removal release named). If that release is a 0.6.x, they join the open 0.6 → 0.7 window. A freed short letter is not rebound in the same release. Choice-value renames use a parser that recognises the old spelling to warn. `ArgSpec.deprecated` exports the window so the differ classifies "hidden + deprecated" as additive and its removal in the named release as additive.
+
+*Superseded in part by `adr_interface_freeze.md` § Supersedes and amends: the removal release is 1.0.0.*
 
 ### Waivers and exemptions
 

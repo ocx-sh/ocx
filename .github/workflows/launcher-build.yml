@@ -334,12 +334,16 @@ jobs:
       # while the blobs kept the one-line parser, which made every Windows
       # trampoline exit 78 with a fully green tree.
       #
-      # Byte-reproducibility cannot close this (see above -- lld embeds a
-      # per-link build id). Reachability can. Runs LAST so the fresh-blob
+      # Byte-reproducibility cannot close this for every leg (see above -- lld
+      # embeds a per-link build id). Reachability can. A leg that links
+      # reproducibly answers by byte equality with this run's build, since git
+      # cannot record a re-cut that changes no byte; recency stays the rule for
+      # a leg whose link is not reproducible. Runs LAST so the fresh-blob
       # artifact this failure tells you to use has already been uploaded.
       - name: Committed blobs must be re-cut when shim sources change
         env:
           COMMITTED: ${{ steps.paths.outputs.committed }}
+          BUILT: ${{ steps.paths.outputs.built }}
         run: |
           set -euo pipefail
           # Recency, not membership. A range check ("did this branch touch both
@@ -371,6 +375,9 @@ jobs:
           if git merge-base --is-ancestor "$last_src" "$last_blob"; then
             echo "blobs re-cut at $(git log -1 --format=%h "$last_blob"), at or after the last source change"
             exit 0
+          fi
+          if [ -n "${BUILT:-}" ] && [ -f "$BUILT" ] && [ -s "$BUILT" ] && cmp -s "$BUILT" "$COMMITTED"; then
+            echo "this run's build equals the committed bytes of ${COMMITTED}: no re-cut owed"; exit 0
           fi
           echo "::error::the committed shim blobs are older than the shim sources."
           echo "last shim source change: $(git log -1 --format='%h %s' "$last_src")"

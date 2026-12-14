@@ -28,9 +28,10 @@
       "type": "object",
       "properties": {
         "format_version": {
+          "description": "The version of the index layout this index uses; a client reads only the versions it knows.",
           "type": "integer",
-          "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "name_segments": {
           "description": "Slash-separated segment count a package name must have within the\nnamespace; absent = no constraint. Never a security control.",
@@ -38,8 +39,8 @@
             "integer",
             "null"
           ],
-          "format": "uint32",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 4294967295
         }
       },
       "required": [
@@ -51,11 +52,13 @@
       "type": "object",
       "properties": {
         "format_version": {
+          "description": "The version of the index layout this catalog uses; a client reads only the versions it knows.",
           "type": "integer",
-          "format": "uint64",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "packages": {
+          "description": "Every package the index lists, by namespace and name, each with the digest of its root document.",
           "type": "object",
           "additionalProperties": {
             "type": "string"
@@ -67,7 +70,8 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "format": "date-time"
         }
       },
       "required": [
@@ -98,6 +102,7 @@
           "default": null
         },
         "deprecated_message": {
+          "description": "Why the package is deprecated, shown to the user; absent when the package carries no message.",
           "type": [
             "string",
             "null"
@@ -105,6 +110,7 @@
           "default": null
         },
         "superseded_by": {
+          "description": "The package that replaces this one; absent when none does.",
           "type": [
             "string",
             "null"
@@ -159,10 +165,12 @@
       "type": "object",
       "properties": {
         "reason": {
+          "description": "Why the publisher yanked the tag; empty when none was given.",
           "type": "string",
           "default": ""
         },
         "at": {
+          "description": "When the publisher yanked the tag; empty when none was given.",
           "type": "string",
           "default": ""
         }

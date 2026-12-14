@@ -58,7 +58,7 @@
   "additionalProperties": false,
   "$defs": {
     "PackageRef": {
-      "description": "OCI identifier in the format 'registry/repository[:tag][@digest]'.",
+      "description": "An identifier in the format 'registry/repository[:tag][@digest]'.",
       "type": "string"
     },
     "ProjectEnv": {
@@ -137,6 +137,7 @@
                 "type": "object",
                 "properties": {
                   "from": {
+                    "description": "The table whose entry of the same name is reused; only `default`, the top-level `[tools]` table, is accepted.",
                     "const": "default"
                   }
                 },
@@ -210,7 +211,7 @@
       ]
     },
     "ActivateMode": {
-      "description": "How a rendered toolchain home reaches a shell's environment.\n\nWire values are `\"env\"`, `\"bin\"` and `\"none\"`; any other `ocx.toml` value\nis a parse error (exit 78), never a silent default.",
+      "description": "How a rendered toolchain tree reaches a shell's environment.\n\nWire values are `\"env\"`, `\"bin\"` and `\"none\"`; any other `ocx.toml` value\nis a parse error (exit 78), never a silent default.",
       "oneOf": [
         {
           "description": "Compose the toolchain environment on every prompt. The default.",
@@ -223,7 +224,7 @@
           "const": "bin"
         },
         {
-          "description": "Neither. The reconciler withdraws whatever it owns and adds nothing.",
+          "description": "Neither. The shell hook withdraws whatever it owns and adds nothing.",
           "type": "string",
           "const": "none"
         }
@@ -314,7 +315,8 @@
           "properties": {
             "kind": {
               "type": "string",
-              "const": "keyless"
+              "const": "keyless",
+              "description": "Names the variant of this object."
             }
           },
           "$ref": "#/$defs/KeylessMatcher",
@@ -328,7 +330,8 @@
           "properties": {
             "kind": {
               "type": "string",
-              "const": "key"
+              "const": "key",
+              "description": "Names the variant of this object."
             }
           },
           "$ref": "#/$defs/KeyMatcher",
@@ -342,7 +345,8 @@
           "properties": {
             "kind": {
               "type": "string",
-              "const": "unknown"
+              "const": "unknown",
+              "description": "Names the variant of this object."
             }
           },
           "required": [

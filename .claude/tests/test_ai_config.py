@@ -1052,6 +1052,46 @@ class TestReleaseImplementation:
         )
 
 
+class TestContractReleaseRule:
+    """The release rule holds the contract baseline sequence; the contract ADR
+    records the two lanes, rotate-all and the two supersessions."""
+
+    def test_release_sequence_and_adr_amendment(self) -> None:
+        rule = (CLAUDE_DIR / "rules" / "workflow-release.md").read_text(encoding="utf-8")
+        adr = (CLAUDE_DIR / "artifacts" / "adr_ocx_interface_contract.md").read_text(encoding="utf-8")
+
+        assert "Contract baseline at a release" in rule
+        section = rule.split("Contract baseline at a release", 1)[1]
+        position = -1
+        for step in (
+            "release:prepare",
+            "release.yml",
+            "contract:rotate TAG=v0.7.0",
+            "KNOWN-MISSES.md",
+            "verify-deep.yml",
+        ):
+            found = section.find(step, position + 1)
+            assert found > position, f"release rule lacks step {step!r} in order"
+            position = found
+
+        assert re.search(r"^### Two lanes$", adr, re.M)
+        assert re.search(r"^### Rotate-all$", adr, re.M)
+        assert re.search(r"^## Waivers and exemptions$|^### Waivers and exemptions$", adr, re.M)
+        assert re.search(r"^## Open Questions$", adr, re.M)
+        assert "**Amended by:**" in adr
+
+        retired = next(line for line in adr.splitlines() if line.startswith("- **Retired names:**"))
+        assert "adr_interface_freeze.md" in retired or "adr_interface_freeze.md" in adr.split(retired, 1)[1].split("\n- **Secrets:**", 1)[0]
+        flags = adr.split("### Flag renames", 1)[1].split("\n### ", 1)[0]
+        assert "adr_interface_freeze.md" in flags
+
+        assert not re.search(r"\|\s*unchanged\s*\|\s*existing ADR rules\s*\|\s*no\s*\|", adr)
+
+    def test_adr_does_not_claim_input_breaks_gated(self) -> None:
+        adr = (CLAUDE_DIR / "artifacts" / "adr_ocx_interface_contract.md").read_text(encoding="utf-8")
+        assert "not yet gated" in adr
+
+
 # ---------------------------------------------------------------------------
 # Hook script safety
 # ---------------------------------------------------------------------------

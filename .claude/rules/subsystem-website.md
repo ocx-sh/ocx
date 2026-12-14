@@ -18,7 +18,7 @@ Starlight + shared `@ocx-sh/theme` (one theme across ocx.sh sites); interactive 
 | `astro.config.mjs` | Astro/Starlight config (base `/docs/`, sidebar, remark plugins, theme plugin) |
 | `plugins/redirects.mjs`, `redirects.d/<owner>.json` | Old-URL redirect map, one file per owner. The remark plugins (`includes` with `@/` = `src/`, `heading-ids`, `md-links`) come from `@ocx-sh/theme/remark`, passed in `astro.config.mjs` |
 | `plugins/code-braces.mjs` | Undoes the theme's `{'{'}` brace escaping in included code blocks (`tests/code-braces.test.mjs` guards the built site) |
-| `tests/` | Node tests (`node --test`); most need a built dist (`website:check`, `WEBSITE_REQUIRE_DIST=1`), `glossary`/`product-name`/`shell-session` run in `website:test`: redirect fixtures, cluster set, `old-urls.test.mjs` (every URL in `old-urls.txt` still resolves over a built dist) |
+| `tests/` | Node tests (`node --test`); most need a built dist (`website:check`, `WEBSITE_REQUIRE_DIST=1`), `glossary`/`product-name`/`schema-terms`/`stability-policy`/`shell-session` run in `website:test` (`schema-terms` holds the glossary over the schema golden descriptions and OCX-written JSON keys): redirect fixtures, cluster set, `old-urls.test.mjs` (every URL in `old-urls.txt` still resolves over a built dist) |
 | `old-urls.txt` | Every URL (and `page#anchor`) the previous site served, one per line |
 | `src/content/docs/**/*.{md,mdx}` | Documentation pages — the content root |
 | `src/content/docs/reference/*.md` | Reference pages (command-line, environment, metadata, ...) |

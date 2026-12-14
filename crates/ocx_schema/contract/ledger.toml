@@ -2182,3 +2182,675 @@ subjects = ["*"]
 rule = "G14"
 pointer = "/env/51"
 reason = "OCX_AUTH_{REGISTRY}_TYPE is now labelled on_invalid error: an unusable value is refused, not read as the default"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/ActivateMode"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/ActivateMode/x-ocx-enum/2"
+reason = "reworded to the glossary vocabulary of the interface freeze; the enum word and the condition it names are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["AnnounceReport"]
+rule = "B06"
+pointer = "/$defs/AnnounceReportRoot/properties/pull_request_url"
+reason = "the key gains format uri; it already carried a URL and the value is the same"
+
+[[break]]
+document = "reports"
+subjects = ["EnvVars", "InspectReport"]
+rule = "doc"
+pointer = "/$defs/BinaryAttribution/properties/name"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "doc"
+pointer = "/$defs/BootstrapEntry"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "doc"
+pointer = "/$defs/BootstrapEntry/properties/digest"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/Bundle"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "B06"
+pointer = "/$defs/BundleMetadataVersion"
+reason = "the node gains maximum 255, the largest value the exit code byte or the metadata version can hold; no value outside it was ever reported"
+
+[[break]]
+document = "reports"
+subjects = ["About", "VerboseVersionData", "VersionData"]
+rule = "B06"
+pointer = "/$defs/CiInfo/properties/run_url"
+reason = "the key gains format uri; it already carried a URL and the value is the same"
+
+[[break]]
+document = "reports"
+subjects = ["ClaimReport"]
+rule = "B06"
+pointer = "/$defs/ClaimReportRoot/properties/pull_request_url"
+reason = "the key gains format uri; it already carried a URL and the value is the same"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/ClosureDepOut/properties/entrypoints"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/ClosureDepOut/properties/integrations"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/ConflictsOut/properties/entrypoints"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/Dependency"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/Dependency/properties/identifier"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PullDryRun"]
+rule = "doc"
+pointer = "/$defs/DryRunEntry/properties/path"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["EnvVars", "InspectReport", "PatchTestReport"]
+rule = "doc"
+pointer = "/$defs/EntrySource/oneOf/0/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["EnvVars", "InspectReport", "PatchTestReport"]
+rule = "doc"
+pointer = "/$defs/EntrySource/oneOf/1/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/Entrypoint"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/Entrypoint/properties/command"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/EntrypointConflictOut"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/EntrypointConflictOut/properties/name"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/EntrypointName"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["EnvVars"]
+rule = "doc"
+pointer = "/$defs/EnvVarsRoot"
+reason = "line wrap changed; the text is the same"
+
+[[break]]
+document = "reports"
+subjects = ["EnvVars"]
+rule = "doc"
+pointer = "/$defs/EnvVarsRoot/properties/advisories"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SelfUpdateData"]
+rule = "doc"
+pointer = "/$defs/HandoffFailure/oneOf/0/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SelfUpdateData"]
+rule = "doc"
+pointer = "/$defs/HandoffFailure/oneOf/1/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SelfUpdateData"]
+rule = "doc"
+pointer = "/$defs/HandoffFailure/oneOf/2/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/IndexFinding"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/IndexFinding/oneOf/0/properties/tag"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/IndexFinding/oneOf/0/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/IndexFinding/oneOf/1/properties/tag"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/IndexFinding/oneOf/1/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["EnvVars", "WarmedPaths"]
+rule = "doc"
+pointer = "/$defs/LazyAdvisoryKind/x-ocx-enum/1"
+reason = "reworded to the glossary vocabulary of the interface freeze; the enum word and the condition it names are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["EnvVars", "WarmedPaths"]
+rule = "doc"
+pointer = "/$defs/LazyAdvisoryReport"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/Metadata/oneOf/0/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/NamespaceAttribution"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Note/oneOf/0/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Note/oneOf/1/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Note/oneOf/10/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Note/oneOf/11/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Note/oneOf/2/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Note/oneOf/3/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Note/oneOf/4/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Note/oneOf/5/properties/manifest"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Note/oneOf/5/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Note/oneOf/6/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Note/oneOf/7/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Note/oneOf/8/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Note/oneOf/9/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["AttestationReport", "Dependencies", "FlatDependencies", "InspectReport", "PackageCascadeCheck", "PackageCascadeRepair", "PackageReceipt", "PushReport", "SignatureReport", "SweepReport<AttestationReport>", "SweepReport<SignatureReport>", "UpdateCheckData"]
+rule = "doc"
+pointer = "/$defs/PackageRef"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/PinnedPackageRef"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/PlannedWrite/properties/tag"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/PriorReport/oneOf/0/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/PriorReport/oneOf/1/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/PriorReport/oneOf/2/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackagePrune"]
+rule = "B06"
+pointer = "/$defs/PruneIndexReport/properties/url"
+reason = "the key gains format uri; it already carried a URL and the value is the same"
+
+[[break]]
+document = "reports"
+subjects = ["PackagePrune"]
+rule = "doc"
+pointer = "/$defs/PruneSelection/oneOf/0/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackagePrune"]
+rule = "doc"
+pointer = "/$defs/PruneSelection/oneOf/1/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Reason/oneOf/0/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Reason/oneOf/1/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Reason/oneOf/3/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Reason/oneOf/4/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Reason/oneOf/5/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Reason/oneOf/6/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/Reason/oneOf/7/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["RegenerateReport"]
+rule = "doc"
+pointer = "/$defs/RegenerateReportRoot"
+reason = "the repeatable operand is quoted in its plural form; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/RepairEntry/properties/tags"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/RepairOutcome"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/RepairOutcome/properties/tag"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/ScopeId/x-ocx-enum/0"
+reason = "reworded to the glossary vocabulary of the interface freeze; the enum word and the condition it names are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/ScopeIdReport/x-ocx-enum/0"
+reason = "reworded to the glossary vocabulary of the interface freeze; the enum word and the condition it names are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/ScopeReport/oneOf/0"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/ScopeReport/oneOf/0/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/ScopeReport/oneOf/1/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/SelectionReport/oneOf/0/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/SelectionReport/oneOf/1/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["ShellStateReport", "VerboseShellState"]
+rule = "doc"
+pointer = "/$defs/SelectionReport/oneOf/2/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["SelfSetupData"]
+rule = "doc"
+pointer = "/$defs/SelfSetupDataRoot/properties/bootstrap"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/SlotRow/properties/tag"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/SurfaceOut"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/SurfaceOut/properties/binaries_complete"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/SurfaceOut/properties/integrations"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/SurfacesOut"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/Unrepairable/oneOf/0/properties/tag"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/Unrepairable/oneOf/0/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/Unrepairable/oneOf/1/properties/tag"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/Unrepairable/oneOf/1/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/Unrepairable/oneOf/2/properties/tag"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["PackageCascadeCheck", "PackageCascadeRepair"]
+rule = "doc"
+pointer = "/$defs/Unrepairable/oneOf/2/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/Var/oneOf/0/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/Var/oneOf/1/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["InspectReport"]
+rule = "doc"
+pointer = "/$defs/Var/oneOf/2/properties/type"
+reason = "the union tag node gains a description; the tag value and the shape are unchanged"
+
+[[break]]
+document = "reports"
+subjects = ["WarmedPaths"]
+rule = "doc"
+pointer = "/$defs/WarmedPathsRoot/properties/advisories"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "B06"
+pointer = "/$defs/ExitCode"
+reason = "the node gains maximum 255, the largest value the exit code byte or the metadata version can hold; no value outside it was ever reported"
+
+[[break]]
+document = "errors"
+subjects = ["*"]
+rule = "doc"
+pointer = "/$defs/PackageRef"
+reason = "reworded to the glossary vocabulary of the interface freeze; the meaning is unchanged"

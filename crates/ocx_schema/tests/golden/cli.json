@@ -35,7 +35,7 @@
         "last": false,
         "trailing_var_arg": false,
         "stdin_secret": false,
-        "help": "Path to the OCX configuration file",
+        "help": "Path to the OCX configuration file [env: OCX_CONFIG]",
         "env": "OCX_CONFIG"
       },
       {
@@ -65,7 +65,7 @@
         "last": false,
         "trailing_var_arg": false,
         "stdin_secret": false,
-        "help": "Project directory, or the project file itself (project-tier toolchain config)",
+        "help": "Project directory, or the project file itself (project-tier toolchain config) [env: OCX_PROJECT]",
         "env": "OCX_PROJECT"
       },
       {
@@ -128,7 +128,7 @@
         "last": false,
         "trailing_var_arg": false,
         "stdin_secret": false,
-        "help": "Route mutable lookups (tag list, catalog, tag->manifest) to the remote registry instead of the local index",
+        "help": "Route mutable lookups (tag list, catalog, tag->manifest) to the remote registry instead of the local index [env: OCX_REMOTE]",
         "env": "OCX_REMOTE"
       },
       {
@@ -157,7 +157,7 @@
         "last": false,
         "trailing_var_arg": false,
         "stdin_secret": false,
-        "help": "Disable all network access",
+        "help": "Disable all network access [env: OCX_OFFLINE]",
         "env": "OCX_OFFLINE"
       },
       {
@@ -188,7 +188,7 @@
         "last": false,
         "trailing_var_arg": false,
         "stdin_secret": false,
-        "help": "Freeze tag resolution to the local index; never fetch an unknown tag",
+        "help": "Freeze tag resolution to the local index; never fetch an unknown tag [env: OCX_FROZEN]",
         "env": "OCX_FROZEN"
       },
       {
@@ -287,7 +287,7 @@
         "last": false,
         "trailing_var_arg": false,
         "stdin_secret": false,
-        "help": "Suppress the stdout report and progress bars (errors and warnings remain)",
+        "help": "Suppress the stdout report and progress bars (errors and warnings remain) [env: OCX_QUIET]",
         "env": "OCX_QUIET"
       },
       {
@@ -315,7 +315,7 @@
         "last": false,
         "trailing_var_arg": false,
         "stdin_secret": false,
-        "help": "Maximum number of root packages to pull concurrently",
+        "help": "Limit how many root packages are pulled at once (default: unbounded) [env: OCX_JOBS]",
         "env": "OCX_JOBS"
       },
       {
@@ -343,7 +343,7 @@
         "last": false,
         "trailing_var_arg": false,
         "stdin_secret": false,
-        "help": "Overrides the local index home directory",
+        "help": "Overrides the local index home directory [env: OCX_INDEX]",
         "env": "OCX_INDEX"
       },
       {
@@ -372,7 +372,7 @@
         "last": false,
         "trailing_var_arg": false,
         "stdin_secret": false,
-        "help": "Directory searched, read-only, for blobs before a registry is contacted",
+        "help": "Directory searched, read-only, for blobs before a registry is contacted [env: OCX_BLOB_DIR] [config: blobs.dirs]",
         "env": "OCX_BLOB_DIR",
         "config_key": "blobs.dirs"
       },
@@ -401,7 +401,7 @@
         "last": false,
         "trailing_var_arg": false,
         "stdin_secret": false,
-        "help": "Directory where blobs fetched from a registry are kept for later runs",
+        "help": "Directory where blobs fetched from a registry are kept for later runs [env: OCX_BLOB_CACHE_DIR] [config: blobs.cache_dir]",
         "env": "OCX_BLOB_CACHE_DIR",
         "config_key": "blobs.cache_dir"
       },
@@ -457,7 +457,7 @@
         "last": false,
         "trailing_var_arg": false,
         "stdin_secret": false,
-        "help": "The log level to use",
+        "help": "The log level to use [env: OCX_LOG_LEVEL]",
         "env": "OCX_LOG_LEVEL"
       },
       {
@@ -532,7 +532,7 @@
             "value": {
               "type": "string"
             },
-            "value_name": "GROUPS",
+            "value_name": "GROUP",
             "required": false,
             "required_unless": [],
             "num_args": {
@@ -876,7 +876,7 @@
             "last": false,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Control when a package's content downloads: now, or on first use"
+            "help": "Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]"
           },
           {
             "id": "pinned",
@@ -1171,7 +1171,7 @@
             "value": {
               "type": "string"
             },
-            "value_name": "[NAME=]IDENTIFIER",
+            "value_name": "[NAME=]PACKAGES",
             "required": true,
             "required_unless": [],
             "num_args": {
@@ -1327,7 +1327,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Adopt this managed-config source; an empty string clears the seed and deletes the snapshot",
+                "help": "Adopt this managed-config source; an empty string clears the seed and deletes the snapshot [env: OCX_MANAGED_CONFIG] [config: managed.source]",
                 "config_key": "managed.source"
               },
               {
@@ -1501,7 +1501,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Pause the background refresh for a duration (e.g. `4h`, `3d`; max `7d`); an update without `--pause` clears it"
+                "help": "Pause the background refresh for a duration (default: none)"
               },
               {
                 "id": "resume",
@@ -1647,7 +1647,7 @@
                 "value": {
                   "type": "string"
                 },
-                "value_name": "KEY",
+                "value_name": "CONFIG-KEY",
                 "required": false,
                 "required_unless": [],
                 "num_args": {
@@ -1678,7 +1678,7 @@
               "test"
             ],
             "version": 1,
-            "summary": "Check a config file and preview the configuration it would produce",
+            "summary": "Test a config file and preview the configuration it would produce",
             "hidden": false,
             "stability": "stable",
             "external_subcommands": false,
@@ -1723,7 +1723,7 @@
                 "value": {
                   "type": "path"
                 },
-                "value_name": "CONFIG",
+                "value_name": "FILE",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -1754,7 +1754,7 @@
               "push"
             ],
             "version": 2,
-            "summary": "Publish a config file as a `config.v2` document",
+            "summary": "Push a config file as a `config.v2` document",
             "hidden": false,
             "stability": "stable",
             "external_subcommands": false,
@@ -1963,8 +1963,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Rekor transparency-log endpoint",
-                "config_key": "sigstore.<name>.rekor_url"
+                "help": "Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url]",
+                "config_key": "sigstore.{name}.rekor_url"
               },
               {
                 "id": "identity_token_file",
@@ -2162,14 +2162,16 @@
                   "sign"
                 ],
                 "conflicts": [],
-                "overrides": [],
+                "overrides": [
+                  "no_rekor_upload"
+                ],
                 "require_equals": false,
                 "allow_hyphen_values": false,
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Record the signature in the Rekor transparency log",
-                "config_key": "sigstore.<name>.rekor_upload"
+                "help": "Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]",
+                "config_key": "sigstore.{name}.rekor_upload"
               },
               {
                 "id": "no_rekor_upload",
@@ -2193,14 +2195,16 @@
                   "sign"
                 ],
                 "conflicts": [],
-                "overrides": [],
+                "overrides": [
+                  "rekor_upload"
+                ],
                 "require_equals": false,
                 "allow_hyphen_values": false,
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Skip the Rekor entry",
-                "config_key": "sigstore.<name>.rekor_upload"
+                "help": "Skip the Rekor entry [config: sigstore.{name}.rekor_upload]",
+                "config_key": "sigstore.{name}.rekor_upload"
               },
               {
                 "id": "platform",
@@ -2238,7 +2242,7 @@
                 "value": {
                   "type": "path"
                 },
-                "value_name": "CONFIG",
+                "value_name": "FILE",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -2284,7 +2288,7 @@
               "init"
             ],
             "version": 1,
-            "summary": "Write a `.envrc` wiring `ocx direnv export` into direnv",
+            "summary": "Create a `.envrc` wiring `ocx direnv export` into direnv",
             "hidden": false,
             "stability": "stable",
             "external_subcommands": false,
@@ -2332,7 +2336,7 @@
               "export"
             ],
             "version": 1,
-            "summary": "Print stateless shell exports for the project toolchain (direnv entry point)",
+            "summary": "Export the project toolchain as stateless shell exports (direnv entry point)",
             "hidden": false,
             "stability": "stable",
             "external_subcommands": false,
@@ -2349,7 +2353,7 @@
                 "value": {
                   "type": "string"
                 },
-                "value_name": "GROUPS",
+                "value_name": "GROUP",
                 "required": false,
                 "required_unless": [],
                 "num_args": {
@@ -2494,7 +2498,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Control when a package's content downloads: now, or on first use"
+                "help": "Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]"
               }
             ],
             "groups": [],
@@ -2566,7 +2570,7 @@
                 "value": {
                   "type": "string"
                 },
-                "value_name": "REGISTRY",
+                "value_name": "REGISTRIES",
                 "required": false,
                 "required_unless": [],
                 "num_args": {
@@ -2645,7 +2649,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Skip the signed index catalog check for this run"
+                "help": "Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]"
               }
             ],
             "groups": [],
@@ -2737,7 +2741,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "PACKAGE",
+                "value_name": "PACKAGES",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -2816,7 +2820,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Skip the signed index catalog check for this run"
+                "help": "Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]"
               }
             ],
             "groups": [],
@@ -2844,7 +2848,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "PACKAGE",
+                "value_name": "PACKAGES",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -2923,7 +2927,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Skip the signed index catalog check for this run"
+                "help": "Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]"
               }
             ],
             "groups": [],
@@ -2955,7 +2959,7 @@
                 "value": {
                   "type": "string"
                 },
-                "value_name": "REGISTRY",
+                "value_name": "REGISTRIES",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -3062,7 +3066,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Skip the signed index catalog check for this run"
+                "help": "Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]"
               }
             ],
             "groups": [],
@@ -3091,7 +3095,7 @@
                 "value": {
                   "type": "string"
                 },
-                "value_name": "REGISTRY",
+                "value_name": "REGISTRIES",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -3187,7 +3191,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Time until the signed catalog expires (suffix s, m, h or d; at most 366d)"
+                "help": "Time from now until the signed catalog stops being trusted"
               },
               {
                 "id": "fulcio_url",
@@ -3243,8 +3247,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Rekor transparency-log endpoint",
-                "config_key": "sigstore.<name>.rekor_url"
+                "help": "Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url]",
+                "config_key": "sigstore.{name}.rekor_url"
               },
               {
                 "id": "identity_token_file",
@@ -3397,8 +3401,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Record the signature in the Rekor transparency log",
-                "config_key": "sigstore.<name>.rekor_upload"
+                "help": "Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]",
+                "config_key": "sigstore.{name}.rekor_upload"
               },
               {
                 "id": "no_rekor_upload",
@@ -3428,8 +3432,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Skip the Rekor entry",
-                "config_key": "sigstore.<name>.rekor_upload"
+                "help": "Skip the Rekor entry [config: sigstore.{name}.rekor_upload]",
+                "config_key": "sigstore.{name}.rekor_upload"
               },
               {
                 "id": "index_dir",
@@ -3556,7 +3560,7 @@
             "last": false,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Run without consenting to this project's shell activation"
+            "help": "Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]"
           }
         ],
         "groups": [],
@@ -3968,6 +3972,7 @@
             "hidden": true,
             "stability": "stable",
             "deprecated": {
+              "since": "0.7.0",
               "replacement": "login --probe",
               "removal": "1.0.0"
             },
@@ -4004,6 +4009,7 @@
             "hidden": true,
             "stability": "stable",
             "deprecated": {
+              "since": "0.7.0",
               "replacement": "login --no-probe",
               "removal": "1.0.0"
             },
@@ -4342,7 +4348,7 @@
             "value": {
               "type": "string"
             },
-            "value_name": "GROUPS",
+            "value_name": "GROUP",
             "required": false,
             "required_unless": [],
             "num_args": {
@@ -4515,7 +4521,7 @@
             "value": {
               "type": "string"
             },
-            "value_name": "GROUPS",
+            "value_name": "GROUP",
             "required": false,
             "required_unless": [],
             "num_args": {
@@ -4679,7 +4685,7 @@
             "value": {
               "type": "string"
             },
-            "value_name": "GROUPS",
+            "value_name": "GROUP",
             "required": false,
             "required_unless": [],
             "num_args": {
@@ -4708,7 +4714,7 @@
             "value": {
               "type": "path"
             },
-            "value_name": "DIR",
+            "value_name": "PATH",
             "required": true,
             "required_unless": [],
             "num_args": {
@@ -4907,7 +4913,7 @@
             "value": {
               "type": "string"
             },
-            "value_name": "NAME",
+            "value_name": "NAMES",
             "required": false,
             "required_unless": [],
             "num_args": {
@@ -4951,7 +4957,7 @@
               "exec"
             ],
             "version": 2,
-            "summary": "Execute an installed package entrypoint from a generated launcher",
+            "summary": "Execute an installed package entry point from a generated launcher",
             "hidden": false,
             "stability": "internal",
             "external_subcommands": false,
@@ -5070,7 +5076,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Show progress while a deferred package downloads on first use"
+                "help": "Show progress while a deferred package downloads on first use [env: OCX_LAZY_REPORT]"
               },
               {
                 "id": "identifier",
@@ -5195,7 +5201,7 @@
                 "value": {
                   "type": "string"
                 },
-                "value_name": "TAGS",
+                "value_name": "TAG",
                 "required": false,
                 "required_unless": [
                   "refresh",
@@ -5492,7 +5498,7 @@
                 "value": {
                   "type": "path"
                 },
-                "value_name": "DIRECTORY",
+                "value_name": "PATH",
                 "required": false,
                 "required_unless": [],
                 "num_args": {
@@ -5685,7 +5691,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Predicate document to attach (JSON), at most 15 MiB; on Unix a symlink at PATH is refused"
+                "help": "Predicate document to attach (JSON), no larger than 15 MiB; on Unix a symlink at PATH is refused"
               },
               {
                 "id": "predicate_type",
@@ -5768,8 +5774,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Rekor transparency-log endpoint",
-                "config_key": "sigstore.<name>.rekor_url"
+                "help": "Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url]",
+                "config_key": "sigstore.{name}.rekor_url"
               },
               {
                 "id": "identity_token_file",
@@ -5991,8 +5997,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Record the signature in the Rekor transparency log",
-                "config_key": "sigstore.<name>.rekor_upload"
+                "help": "Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]",
+                "config_key": "sigstore.{name}.rekor_upload"
               },
               {
                 "id": "no_rekor_upload",
@@ -6022,8 +6028,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Skip the Rekor entry",
-                "config_key": "sigstore.<name>.rekor_upload"
+                "help": "Skip the Rekor entry [config: sigstore.{name}.rekor_upload]",
+                "config_key": "sigstore.{name}.rekor_upload"
               },
               {
                 "id": "tags",
@@ -6090,7 +6096,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "IDENTIFIER",
+                "value_name": "PACKAGE",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -6136,7 +6142,7 @@
                   "check"
                 ],
                 "version": 1,
-                "summary": "Report where a package's rolling tags disagree with its versions",
+                "summary": "Check where a package's rolling tags disagree with its versions",
                 "hidden": false,
                 "stability": "stable",
                 "external_subcommands": false,
@@ -6450,7 +6456,7 @@
                 "value": {
                   "type": "path"
                 },
-                "value_name": "DIRECTORY",
+                "value_name": "PATH",
                 "required": false,
                 "required_unless": [],
                 "num_args": {
@@ -6869,7 +6875,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Carry the signatures, SBOMs and attestations anchored to each manifest, plus the cosign `.sig`, `.att` and `.sbom` sidecar tags (default). A sidecar tag the target holds under a different manifest is reported, never overwritten, and the exit is 65. A target without the OCI 1.1 Referrers API exits 82"
+                "help": "Carry the signatures, SBOMs and attestations anchored to each manifest (default)"
               },
               {
                 "id": "no_referrers",
@@ -7122,7 +7128,7 @@
                 "value": {
                   "type": "path"
                 },
-                "value_name": "OUTPUT",
+                "value_name": "PATH",
                 "required": false,
                 "required_unless": [],
                 "num_args": {
@@ -7387,7 +7393,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Treat PATH as an archive (tar, gzip, xz, zstd, bzip2 or zip, read from the file name) and bundle what it extracts to"
+                "help": "Treat PATH as an archive (tar family or zip) and bundle its contents"
               },
               {
                 "id": "strip_components",
@@ -7635,7 +7641,7 @@
                     "value": {
                       "type": "identifier"
                     },
-                    "value_name": "IDENTIFIER",
+                    "value_name": "PACKAGE",
                     "required": true,
                     "required_unless": [],
                     "num_args": {
@@ -7667,7 +7673,7 @@
                   "pull"
                 ],
                 "version": 1,
-                "summary": "Show description metadata (title, description, keywords) for one or more packages",
+                "summary": "Fetch description metadata (title, description, keywords) for one or more packages",
                 "hidden": false,
                 "stability": "stable",
                 "external_subcommands": false,
@@ -7738,7 +7744,7 @@
                     "value": {
                       "type": "identifier"
                     },
-                    "value_name": "PACKAGE",
+                    "value_name": "PACKAGES",
                     "required": true,
                     "required_unless": [],
                     "num_args": {
@@ -7947,7 +7953,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "PACKAGE",
+                "value_name": "PACKAGES",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -8203,7 +8209,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Control when a package's content downloads: now, or on first use"
+                "help": "Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]"
               },
               {
                 "id": "packages",
@@ -8211,7 +8217,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "PACKAGE",
+                "value_name": "PACKAGES",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -8570,7 +8576,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Leave them out; a trust policy then cannot verify the import offline"
+                "help": "Leave the signatures, SBOMs and attestations out; an offline import cannot verify them"
               },
               {
                 "id": "packages",
@@ -8578,7 +8584,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "PACKAGE",
+                "value_name": "PACKAGES",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -8682,7 +8688,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "PACKAGE",
+                "value_name": "PACKAGES",
                 "required": false,
                 "required_unless": [],
                 "num_args": {
@@ -8846,7 +8852,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "PACKAGE",
+                "value_name": "PACKAGES",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -9030,7 +9036,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Skip Sigstore signature verification. Equivalent env var: `OCX_NO_VERIFY`"
+                "help": "Skip Sigstore signature verification [env: OCX_NO_VERIFY]"
               },
               {
                 "id": "packages",
@@ -9295,7 +9301,7 @@
                 "value": {
                   "type": "string"
                 },
-                "value_name": "TAG",
+                "value_name": "TAGS",
                 "required": false,
                 "required_unless": [
                   "prerelease"
@@ -9445,7 +9451,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Skip Sigstore signature verification. Equivalent env var: `OCX_NO_VERIFY`"
+                "help": "Skip Sigstore signature verification [env: OCX_NO_VERIFY]"
               },
               {
                 "id": "packages",
@@ -9484,7 +9490,7 @@
               "push"
             ],
             "version": 3,
-            "summary": "Publish a package's layers and metadata to a registry",
+            "summary": "Push a package's layers and metadata to a registry",
             "hidden": false,
             "stability": "stable",
             "external_subcommands": false,
@@ -9624,7 +9630,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Append a UTC build-metadata segment to the published tag, which must be `X.Y.Z` (variant or pre-release allowed) with no build metadata yet"
+                "help": "Append a UTC build-metadata segment to the published tag"
               },
               {
                 "id": "metadata",
@@ -9680,7 +9686,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Record an OCI annotation on the platform manifests and the index. Repeatable"
+                "help": "Record an OCI annotation on the platform manifests and the published image index. Repeatable"
               },
               {
                 "id": "no_default_annotations",
@@ -9799,7 +9805,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Attest this CycloneDX SBOM against the pushed manifest, before any tag is written"
+                "help": "Attest this CycloneDX SBOM against the pushed manifest"
               },
               {
                 "id": "sign",
@@ -9827,7 +9833,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Sign each platform manifest this push writes, inline, before any tag is written"
+                "help": "Sign each platform manifest this push writes, inline"
               },
               {
                 "id": "fulcio_url",
@@ -9887,8 +9893,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Rekor transparency-log endpoint",
-                "config_key": "sigstore.<name>.rekor_url"
+                "help": "Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url]",
+                "config_key": "sigstore.{name}.rekor_url"
               },
               {
                 "id": "signature_format",
@@ -9986,14 +9992,16 @@
                   "signing_target"
                 ],
                 "conflicts": [],
-                "overrides": [],
+                "overrides": [
+                  "no_rekor_upload"
+                ],
                 "require_equals": false,
                 "allow_hyphen_values": false,
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Record the signature in the Rekor transparency log",
-                "config_key": "sigstore.<name>.rekor_upload"
+                "help": "Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]",
+                "config_key": "sigstore.{name}.rekor_upload"
               },
               {
                 "id": "no_rekor_upload",
@@ -10017,14 +10025,16 @@
                   "signing_target"
                 ],
                 "conflicts": [],
-                "overrides": [],
+                "overrides": [
+                  "rekor_upload"
+                ],
                 "require_equals": false,
                 "allow_hyphen_values": false,
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Skip the Rekor entry",
-                "config_key": "sigstore.<name>.rekor_upload"
+                "help": "Skip the Rekor entry [config: sigstore.{name}.rekor_upload]",
+                "config_key": "sigstore.{name}.rekor_upload"
               },
               {
                 "id": "platform",
@@ -10585,8 +10595,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Trust-root override: a Sigstore trusted-root JSON (or a directory holding trusted_root.json), named by a bare path or a file:// one. A file over 1 MiB or unreadable exits 74",
-                "config_key": "sigstore.<name>.trusted_root"
+                "help": "Trust-root override: a Sigstore trusted-root JSON (or a directory holding trusted_root.json), named by a bare path or a file:// one. A file over 1 MiB or unreadable exits 74 [env: OCX_SIGSTORE_TRUSTED_ROOT] [config: sigstore.{name}.trusted_root]",
+                "config_key": "sigstore.{name}.trusted_root"
               },
               {
                 "id": "rekor_url",
@@ -10613,8 +10623,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Rekor transparency-log endpoint",
-                "config_key": "sigstore.<name>.rekor_url"
+                "help": "Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url]",
+                "config_key": "sigstore.{name}.rekor_url"
               },
               {
                 "id": "no_cache",
@@ -10705,7 +10715,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "List documents without verifying anything; `--output` still writes the document, with one stderr warning naming the referrer digest"
+                "help": "List documents without verifying anything; `--output` still writes the document, with one stderr warning naming the referrer digest [env: OCX_NO_VERIFY]"
               },
               {
                 "id": "identifier",
@@ -10713,7 +10723,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "IDENTIFIER",
+                "value_name": "PACKAGE",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -10785,7 +10795,7 @@
               "select"
             ],
             "version": 1,
-            "summary": "Set the current version of one or more packages",
+            "summary": "Mark the current version of one or more packages",
             "hidden": false,
             "stability": "stable",
             "external_subcommands": false,
@@ -10830,7 +10840,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "PACKAGE",
+                "value_name": "PACKAGES",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -10861,7 +10871,7 @@
               "deselect"
             ],
             "version": 1,
-            "summary": "Remove the current-version symlink for one or more packages",
+            "summary": "Unmark the current version of one or more packages",
             "hidden": false,
             "stability": "stable",
             "external_subcommands": false,
@@ -10878,7 +10888,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "PACKAGE",
+                "value_name": "PACKAGES",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -11017,8 +11027,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Rekor transparency-log endpoint",
-                "config_key": "sigstore.<name>.rekor_url"
+                "help": "Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url]",
+                "config_key": "sigstore.{name}.rekor_url"
               },
               {
                 "id": "identity_token_file",
@@ -11240,8 +11250,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Record the signature in the Rekor transparency log",
-                "config_key": "sigstore.<name>.rekor_upload"
+                "help": "Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]",
+                "config_key": "sigstore.{name}.rekor_upload"
               },
               {
                 "id": "no_rekor_upload",
@@ -11271,8 +11281,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Skip the Rekor entry",
-                "config_key": "sigstore.<name>.rekor_upload"
+                "help": "Skip the Rekor entry [config: sigstore.{name}.rekor_upload]",
+                "config_key": "sigstore.{name}.rekor_upload"
               },
               {
                 "id": "tags",
@@ -11339,7 +11349,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "IDENTIFIER",
+                "value_name": "PACKAGE",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -11370,7 +11380,7 @@
               "test"
             ],
             "version": 1,
-            "summary": "Materialize a package locally (no registry round-trip) and run a command in its env",
+            "summary": "Test a package locally (no registry round-trip) by running a command in its env",
             "hidden": false,
             "stability": "stable",
             "external_subcommands": false,
@@ -11710,7 +11720,7 @@
                 "value": {
                   "type": "path"
                 },
-                "value_name": "PATH|-",
+                "value_name": "PATH",
                 "required": false,
                 "required_unless": [],
                 "num_args": {
@@ -11851,7 +11861,7 @@
                 "value": {
                   "type": "path"
                 },
-                "value_name": "DIR",
+                "value_name": "PATH",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -12050,7 +12060,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "PACKAGE",
+                "value_name": "PACKAGES",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -12268,8 +12278,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Rekor transparency-log endpoint",
-                "config_key": "sigstore.<name>.rekor_url"
+                "help": "Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url]",
+                "config_key": "sigstore.{name}.rekor_url"
               },
               {
                 "id": "attestation",
@@ -12409,8 +12419,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Trust-root override: a Sigstore trusted-root JSON (or a directory holding trusted_root.json), named by a bare path or a file:// one. A file over 1 MiB or unreadable exits 74",
-                "config_key": "sigstore.<name>.trusted_root"
+                "help": "Trust-root override: a Sigstore trusted-root JSON (or a directory holding trusted_root.json), named by a bare path or a file:// one. A file over 1 MiB or unreadable exits 74 [env: OCX_SIGSTORE_TRUSTED_ROOT] [config: sigstore.{name}.trusted_root]",
+                "config_key": "sigstore.{name}.trusted_root"
               },
               {
                 "id": "identifier",
@@ -12418,7 +12428,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "IDENTIFIER",
+                "value_name": "PACKAGE",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -12802,7 +12812,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Control when a package's content downloads: now, or on first use"
+                "help": "Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]"
               },
               {
                 "id": "dir",
@@ -12829,7 +12839,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Directory to write this invocation's execution record into",
+                "help": "Directory to write this invocation's execution record into [env: OCX_RECORDS_DIR] [config: records.dir]",
                 "config_key": "records.dir"
               },
               {
@@ -12857,7 +12867,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Filename template for the record, e.g. `{time}-{host}-{pid}.json`",
+                "help": "Filename template for the record, e.g. `{time}-{host}-{pid}.json` [env: OCX_RECORDS_NAME] [config: records.name]",
                 "config_key": "records.name"
               },
               {
@@ -13031,7 +13041,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "PACKAGE",
+                "value_name": "PACKAGES",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -13228,7 +13238,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Control when a package's content downloads: now, or on first use"
+                "help": "Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]"
               },
               {
                 "id": "packages",
@@ -13236,7 +13246,7 @@
                 "value": {
                   "type": "identifier"
                 },
-                "value_name": "PACKAGE",
+                "value_name": "PACKAGES",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -13302,7 +13312,7 @@
               "sync"
             ],
             "version": 1,
-            "summary": "Pin patch rule sets from the registry; refresh older descriptors",
+            "summary": "Sync patch rule sets from the registry; refresh older descriptors",
             "hidden": false,
             "stability": "stable",
             "external_subcommands": false,
@@ -13372,7 +13382,7 @@
                 "value": {
                   "type": "path"
                 },
-                "value_name": "DESCRIPTOR",
+                "value_name": "FILE",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -13479,7 +13489,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Patch registry to publish to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches)",
+                "help": "Patch registry to publish to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) [config: patches.registry]",
                 "config_key": "patches.registry"
               }
             ],
@@ -13492,7 +13502,7 @@
               "push"
             ],
             "version": 1,
-            "summary": "Publish a patch rule document to the patch registry",
+            "summary": "Push a patch rule document to the patch registry",
             "hidden": false,
             "stability": "stable",
             "external_subcommands": false,
@@ -13645,8 +13655,8 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Rekor transparency-log endpoint",
-                "config_key": "sigstore.<name>.rekor_url"
+                "help": "Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url]",
+                "config_key": "sigstore.{name}.rekor_url"
               },
               {
                 "id": "identity_token_file",
@@ -13844,14 +13854,16 @@
                   "sign"
                 ],
                 "conflicts": [],
-                "overrides": [],
+                "overrides": [
+                  "no_rekor_upload"
+                ],
                 "require_equals": false,
                 "allow_hyphen_values": false,
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Record the signature in the Rekor transparency log",
-                "config_key": "sigstore.<name>.rekor_upload"
+                "help": "Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]",
+                "config_key": "sigstore.{name}.rekor_upload"
               },
               {
                 "id": "no_rekor_upload",
@@ -13875,14 +13887,16 @@
                   "sign"
                 ],
                 "conflicts": [],
-                "overrides": [],
+                "overrides": [
+                  "rekor_upload"
+                ],
                 "require_equals": false,
                 "allow_hyphen_values": false,
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Skip the Rekor entry",
-                "config_key": "sigstore.<name>.rekor_upload"
+                "help": "Skip the Rekor entry [config: sigstore.{name}.rekor_upload]",
+                "config_key": "sigstore.{name}.rekor_upload"
               },
               {
                 "id": "rules",
@@ -13890,7 +13904,7 @@
                 "value": {
                   "type": "path"
                 },
-                "value_name": "RULES",
+                "value_name": "FILE",
                 "required": true,
                 "required_unless": [],
                 "num_args": {
@@ -14175,7 +14189,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Patch registry to compose against, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches)",
+                "help": "Patch registry to compose against, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches) [config: patches.registry]",
                 "config_key": "patches.registry"
               },
               {
@@ -14184,7 +14198,7 @@
                 "value": {
                   "type": "path"
                 },
-                "value_name": "SCRIPT",
+                "value_name": "PATH",
                 "required": false,
                 "required_unless": [],
                 "num_args": {
@@ -14499,7 +14513,7 @@
             "value": {
               "type": "string"
             },
-            "value_name": "GROUPS",
+            "value_name": "GROUP",
             "required": false,
             "required_unless": [],
             "num_args": {
@@ -14584,7 +14598,7 @@
             "last": false,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Control when a package's content downloads: now, or on first use"
+            "help": "Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]"
           },
           {
             "id": "consent",
@@ -14644,7 +14658,7 @@
             "last": false,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Run without consenting to this project's shell activation"
+            "help": "Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]"
           },
           {
             "id": "names",
@@ -14652,7 +14666,7 @@
             "value": {
               "type": "string"
             },
-            "value_name": "NAME",
+            "value_name": "NAMES",
             "required": false,
             "required_unless": [],
             "num_args": {
@@ -14702,7 +14716,7 @@
             "value": {
               "type": "string"
             },
-            "value_name": "BINDING",
+            "value_name": "BINDINGS",
             "required": true,
             "required_unless": [],
             "num_args": {
@@ -14730,7 +14744,7 @@
             "value": {
               "type": "string"
             },
-            "value_name": "NAME",
+            "value_name": "GROUP",
             "required": false,
             "required_unless": [],
             "num_args": {
@@ -14840,7 +14854,7 @@
             "value": {
               "type": "string"
             },
-            "value_name": "GROUPS",
+            "value_name": "GROUP",
             "required": false,
             "required_unless": [],
             "num_args": {
@@ -14985,7 +14999,7 @@
             "last": false,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Control when a package's content downloads: now, or on first use"
+            "help": "Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]"
           },
           {
             "id": "pinned",
@@ -15007,7 +15021,9 @@
             ],
             "requires": [],
             "conflicts": [],
-            "overrides": [],
+            "overrides": [
+              "no_pinned"
+            ],
             "require_equals": false,
             "allow_hyphen_values": false,
             "last": false,
@@ -15035,7 +15051,9 @@
             ],
             "requires": [],
             "conflicts": [],
-            "overrides": [],
+            "overrides": [
+              "pinned"
+            ],
             "require_equals": false,
             "allow_hyphen_values": false,
             "last": false,
@@ -15068,7 +15086,7 @@
             "last": false,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Directory to write this invocation's execution record into",
+            "help": "Directory to write this invocation's execution record into [env: OCX_RECORDS_DIR] [config: records.dir]",
             "config_key": "records.dir"
           },
           {
@@ -15096,7 +15114,7 @@
             "last": false,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Filename template for the record, e.g. `{time}-{host}-{pid}.json`",
+            "help": "Filename template for the record, e.g. `{time}-{host}-{pid}.json` [env: OCX_RECORDS_NAME] [config: records.name]",
             "config_key": "records.name"
           },
           {
@@ -15147,7 +15165,9 @@
             ],
             "requires": [],
             "conflicts": [],
-            "overrides": [],
+            "overrides": [
+              "no_consent"
+            ],
             "require_equals": false,
             "allow_hyphen_values": false,
             "last": false,
@@ -15175,13 +15195,15 @@
             ],
             "requires": [],
             "conflicts": [],
-            "overrides": [],
+            "overrides": [
+              "consent"
+            ],
             "require_equals": false,
             "allow_hyphen_values": false,
             "last": false,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Run without consenting to this project's shell activation"
+            "help": "Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]"
           },
           {
             "id": "names",
@@ -15236,7 +15258,7 @@
             "last": true,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Command to execute, with arguments. The command runs with the composed package env. `--` is mandatory and at least one argv token is required"
+            "help": "Command to execute, with arguments. The command runs with the composed package env. `--` is mandatory and one or more argv tokens are required"
           }
         ],
         "groups": [],
@@ -15321,7 +15343,7 @@
             "value": {
               "type": "string"
             },
-            "value_name": "GROUPS",
+            "value_name": "GROUP",
             "required": false,
             "required_unless": [],
             "num_args": {
@@ -15430,7 +15452,7 @@
             "last": false,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Leave them out; a trust policy then cannot verify the import offline"
+            "help": "Leave the signatures, SBOMs and attestations out; an offline import cannot verify them"
           }
         ],
         "groups": [],
@@ -15486,7 +15508,7 @@
             "value": {
               "type": "string"
             },
-            "value_name": "GROUPS",
+            "value_name": "GROUP",
             "required": false,
             "required_unless": [],
             "num_args": {
@@ -15563,7 +15585,7 @@
             "value": {
               "type": "string"
             },
-            "value_name": "GROUPS",
+            "value_name": "GROUP",
             "required": false,
             "required_unless": [],
             "num_args": {
@@ -15791,7 +15813,7 @@
             "last": false,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Run without consenting to this project's shell activation"
+            "help": "Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]"
           },
           {
             "id": "with",
@@ -15846,7 +15868,7 @@
                 "value": {
                   "type": "path"
                 },
-                "value_name": "PATH",
+                "value_name": "DIRECTORY",
                 "required": false,
                 "required_unless": [],
                 "num_args": {
@@ -16070,7 +16092,7 @@
                 "value": {
                   "type": "path"
                 },
-                "value_name": "PATH",
+                "value_name": "DIRECTORY",
                 "required": false,
                 "required_unless": [],
                 "num_args": {
@@ -16277,7 +16299,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Force shell-completion injection on, regardless of session interactivity",
+                "help": "Force shell-completion injection on, regardless of session interactivity [config: shell.completions]",
                 "config_key": "shell.completions"
               },
               {
@@ -16308,7 +16330,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Force shell-completion injection off",
+                "help": "Force shell-completion injection off [env: OCX_NO_COMPLETION] [config: shell.completions]",
                 "config_key": "shell.completions"
               },
               {
@@ -16339,7 +16361,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Force the per-prompt hook on, regardless of session interactivity",
+                "help": "Force the per-prompt hook on, regardless of session interactivity [config: shell.hook]",
                 "config_key": "shell.hook"
               },
               {
@@ -16370,7 +16392,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Force the per-prompt hook off",
+                "help": "Force the per-prompt hook off [env: OCX_NO_HOOK] [config: shell.hook]",
                 "config_key": "shell.hook"
               },
               {
@@ -16498,7 +16520,7 @@
               "setup"
             ],
             "version": 2,
-            "summary": "Create or refresh OCX shell integration",
+            "summary": "Set up OCX shell integration (create or refresh it)",
             "hidden": false,
             "stability": "stable",
             "external_subcommands": false,
@@ -16537,7 +16559,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Turn the per-prompt shell hook on: writes `[shell] hook = true`",
+                "help": "Turn the per-prompt shell hook on: writes `[shell] hook = true` [config: shell.hook]",
                 "config_key": "shell.hook"
               },
               {
@@ -16568,7 +16590,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Turn the per-prompt shell hook off: writes `[shell] hook = false`",
+                "help": "Turn the per-prompt shell hook off: writes `[shell] hook = false` [env: OCX_NO_HOOK] [config: shell.hook]",
                 "config_key": "shell.hook"
               },
               {
@@ -16599,7 +16621,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Turn shell completions on: writes `[shell] completions = true`",
+                "help": "Turn shell completions on: writes `[shell] completions = true` [config: shell.completions]",
                 "config_key": "shell.completions"
               },
               {
@@ -16630,7 +16652,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Turn shell completions off: writes `[shell] completions = false`",
+                "help": "Turn shell completions off: writes `[shell] completions = false` [env: OCX_NO_COMPLETION] [config: shell.completions]",
                 "config_key": "shell.completions"
               },
               {
@@ -16672,7 +16694,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Record how a toolchain reaches PATH: writes `activate` to `$OCX_HOME/ocx.toml`"
+                "help": "Record how a toolchain reaches PATH: writes `activate` to `$OCX_HOME/ocx.toml` [env: OCX_TOOLCHAIN_ACTIVATE]"
               },
               {
                 "id": "version",
@@ -16727,7 +16749,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Write the env files but touch neither a shell profile nor the session PATH",
+                "help": "Write the env files but touch neither a shell profile nor the session PATH [env: OCX_NO_MODIFY_PATH] [config: shell.modify_path]",
                 "config_key": "shell.modify_path"
               },
               {
@@ -16758,7 +16780,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Target an explicit profile file. Repeatable",
+                "help": "Target an explicit profile file. Repeatable [config: shell.profiles]",
                 "config_key": "shell.profiles"
               },
               {
@@ -16789,7 +16811,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Write no profile blocks at all",
+                "help": "Write no profile blocks at all [config: shell.profiles]",
                 "config_key": "shell.profiles"
               },
               {
@@ -16873,7 +16895,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Adopt the corporate managed-config tier; an empty value (`--managed-config \"\"`) clears the seed and deletes the snapshot",
+                "help": "Adopt the corporate managed-config tier; an empty value (`--managed-config \"\"`) clears the seed and deletes the snapshot [env: OCX_MANAGED_CONFIG] [config: managed.source]",
                 "config_key": "managed.source"
               },
               {
@@ -17047,7 +17069,7 @@
             "value": {
               "type": "string"
             },
-            "value_name": "GROUPS",
+            "value_name": "GROUP",
             "required": false,
             "required_unless": [],
             "num_args": {

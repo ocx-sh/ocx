@@ -142,7 +142,15 @@ task release:tag
 
 The gate runs before any file is touched, so a refused release leaves the tree as it was. `.claude/tests/test_hooks.py::TestReleasePrepareGuard` holds the order and each hook's body against the rendered `task --dry release:prepare`; a renamed hook, a verify hook that runs the suite and a gate without its provenance step or with a pre-bump readiness call each turn it red.
 
-After the tag exists, `task contract:rotate TAG=vX.Y.Z` rotates the contract baseline and clears the ledger.
+### Contract baseline at a release
+
+Five steps, in this order. Releases are workflow dispatches, never "the owner tags".
+
+1. `task release:prepare`, judged against the previous release's baseline with the ledger intact.
+2. The owner dispatches `release.yml` for the tag (v0.7.0 for the first baseline).
+3. `task contract:rotate TAG=v0.7.0` as its own commit (`chore(contract): rotate the baseline to v0.7.0`). This is an owner act. A rotation commit is the only commit that may touch `baseline/`; the pull request check (`scripts/contract_rotation_check.py`) enforces it.
+4. Review `crates/ocx_schema/contract/KNOWN-MISSES.md` in the same pull request.
+5. Dispatch `verify-deep.yml`; it runs the deep cases of `test/lint/test_contract_baseline.py`.
 
 ### Recovery: publish green, a later job red
 

@@ -57,7 +57,7 @@ cases = 476
 [[target]]
 label = "//crates/ocx_cli:help_surface"
 crate = "ocx_cli"
-cases = 4
+cases = 16
 
 [[target]]
 label = "//crates/ocx_cli:macos_self_contained"
@@ -77,12 +77,12 @@ cases = 12
 [[target]]
 label = "//crates/ocx_cli:ocx_cli_seam_test"
 crate = "ocx_cli"
-cases = 48
+cases = 57
 
 [[target]]
 label = "//crates/ocx_cli:ocx_cli_test"
 crate = "ocx_cli"
-cases = 1602
+cases = 2114
 skipped = 8
 
 [[target]]
@@ -171,7 +171,7 @@ cases = 1
 [[target]]
 label = "//crates/ocx_package:ocx_package_test"
 crate = "ocx_package"
-cases = 1037
+cases = 1117
 
 [[target]]
 label = "//crates/ocx_package:tag_verdicts"
@@ -191,6 +191,11 @@ skipped = 4
 ignored = 1
 
 [[target]]
+label = "//crates/ocx_project:candidate_fetch"
+crate = "ocx_project"
+cases = 5
+
+[[target]]
 label = "//crates/ocx_project:ocx_project_isolated"
 crate = "ocx_project"
 cases = 1
@@ -198,7 +203,7 @@ cases = 1
 [[target]]
 label = "//crates/ocx_project:ocx_project_test"
 crate = "ocx_project"
-cases = 487
+cases = 543
 skipped = 1
 ignored = 2
 
@@ -215,17 +220,17 @@ cases = 3
 [[target]]
 label = "//crates/ocx_schema:cli_fields"
 crate = "ocx_schema"
-cases = 2
+cases = 15
 
 [[target]]
 label = "//crates/ocx_schema:docs_generator"
 crate = "ocx_schema"
-cases = 28
+cases = 29
 
 [[target]]
 label = "//crates/ocx_schema:golden_schemas"
 crate = "ocx_schema"
-cases = 14
+cases = 15
 
 [[target]]
 label = "//crates/ocx_schema:index_wire"
@@ -235,12 +240,12 @@ cases = 1
 [[target]]
 label = "//crates/ocx_schema:ocx_schema_test"
 crate = "ocx_schema"
-cases = 89
+cases = 96
 
 [[target]]
 label = "//crates/ocx_schema:schema_outputs"
 crate = "ocx_schema"
-cases = 17
+cases = 21
 
 [[target]]
 label = "//crates/ocx_script:ocx_script_isolated"
@@ -271,7 +276,7 @@ cases = 28
 [[target]]
 label = "//crates/ocx_sdkgen:ocx_sdkgen_test"
 crate = "ocx_sdkgen"
-cases = 66
+cases = 75
 
 [[target]]
 label = "//crates/ocx_sdkgen:spawn_conformance"
@@ -281,7 +286,7 @@ cases = 1
 [[target]]
 label = "//crates/ocx_sdkgen:sdk_rust"
 crate = "ocx_sdkgen"
-cases = 35
+cases = 37
 
 [[target]]
 label = "//crates/ocx_setup:ocx_setup_test"
@@ -312,7 +317,7 @@ cases = 0
 [[target]]
 label = "//crates/ocx_sign:ocx_sign_test"
 crate = "ocx_sign"
-cases = 594
+cases = 622
 
 [[target]]
 label = "//crates/ocx_sign:verify_public_api"
@@ -358,7 +363,7 @@ cases = 24
 [[target]]
 label = "//crates/ocx_trust:ocx_trust_test"
 crate = "ocx_trust"
-cases = 115
+cases = 129
 
 [[target]]
 label = "//crates/ocx_util:ocx_util_test"

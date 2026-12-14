@@ -46,7 +46,8 @@
         },
         "generated_at": {
           "description": "ISO-8601 UTC timestamp. Preserved verbatim when the resolved\ncontent (registry, repository, digest) of every tool is unchanged\nbetween two `ocx lock` runs; updated otherwise.",
-          "type": "string"
+          "type": "string",
+          "format": "date-time"
         }
       },
       "additionalProperties": false,
@@ -103,7 +104,7 @@
       ]
     },
     "PackageRef": {
-      "description": "OCI identifier in the format 'registry/repository[:tag][@digest]'.",
+      "description": "An identifier in the format 'registry/repository[:tag][@digest]'.",
       "type": "string"
     },
     "Digest": {

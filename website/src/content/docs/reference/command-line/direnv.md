@@ -15,7 +15,7 @@ ocx direnv [OPTIONS] [COMMAND]
 
 ## `ocx direnv export` {#direnv-export}
 
-Print stateless shell exports for the project toolchain (direnv entry point).
+Export the project toolchain as stateless shell exports (direnv entry point).
 
 Reads the nearest project `ocx.toml` (no home-tier fallback) and its `ocx.lock`, and resolves the selected bindings. It prints a fresh block of bash export lines on every invocation, leaving diffing and caching to direnv.
 
@@ -36,14 +36,14 @@ ocx direnv export [OPTIONS]
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--env` | `NAME\|KEY[:TYPE[:SEP]]=VALUE` | Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64 |
-| `--group`, `-g` | `GROUPS` | Restrict to the named group(s) |
-| `--lazy-mode` | `never\|always` | Control when a package's content downloads: now, or on first use |
+| `--group`, `-g` | `GROUP` | Restrict to the named group(s) |
+| `--lazy-mode` | `never\|always` | Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE] |
 | `--no-pull` |  | Skip materialization; resolve against local state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit |
 | `--pull` |  | Materialize resolved packages into the object store, installing on a local miss |
 
 ## `ocx direnv init` {#direnv-init}
 
-Write a `.envrc` wiring `ocx direnv export` into direnv.
+Create a `.envrc` wiring `ocx direnv export` into direnv.
 
 Writes the file in the current directory; run `direnv allow` afterwards to activate it. The generated `.envrc` watches `ocx.toml` and `ocx.lock`, so direnv re-runs the hook whenever either changes, and the hook itself is `eval "$(ocx direnv export)"`.
 

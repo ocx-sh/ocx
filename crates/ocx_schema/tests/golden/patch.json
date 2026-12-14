@@ -57,7 +57,7 @@
       ]
     },
     "PackageRef": {
-      "description": "OCI identifier in the format 'registry/repository[:tag][@digest]'.",
+      "description": "An identifier in the format 'registry/repository[:tag][@digest]'.",
       "type": "string"
     }
   },

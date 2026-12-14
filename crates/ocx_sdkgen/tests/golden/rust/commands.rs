@@ -20,29 +20,32 @@ use super::wire::{Argv, Hyphen, Presence, Secret};
 /// `--quiet`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GlobalOptions {
-    /// Path to the OCX configuration file
+    /// Path to the OCX configuration file \[env: OCX_CONFIG\]
     pub config: Option<PathBuf>,
-    /// Project directory, or the project file itself (project-tier toolchain config)
+    /// Project directory, or the project file itself (project-tier toolchain config) \[env:
+    /// OCX_PROJECT\]
     pub project: Option<PathBuf>,
     /// Select the global toolchain (`$OCX_HOME/ocx.toml`) as the project file in effect, instead of
     /// discovering a project by CWD walk
     pub global: bool,
     /// Route mutable lookups (tag list, catalog, tag->manifest) to the remote registry instead of
-    /// the local index
+    /// the local index \[env: OCX_REMOTE\]
     pub remote: bool,
-    /// Disable all network access
+    /// Disable all network access \[env: OCX_OFFLINE\]
     pub offline: bool,
-    /// Freeze tag resolution to the local index; never fetch an unknown tag
+    /// Freeze tag resolution to the local index; never fetch an unknown tag \[env: OCX_FROZEN\]
     pub frozen: bool,
-    /// Maximum number of root packages to pull concurrently
+    /// Limit how many root packages are pulled at once (default: unbounded) \[env: OCX_JOBS\]
     pub jobs: Option<i64>,
-    /// Overrides the local index home directory
+    /// Overrides the local index home directory \[env: OCX_INDEX\]
     pub index: Option<PathBuf>,
-    /// Directory searched, read-only, for blobs before a registry is contacted
+    /// Directory searched, read-only, for blobs before a registry is contacted \[env:
+    /// OCX_BLOB_DIR\] \[config: blobs.dirs\]
     pub blob_dir: Vec<PathBuf>,
-    /// Directory where blobs fetched from a registry are kept for later runs
+    /// Directory where blobs fetched from a registry are kept for later runs \[env:
+    /// OCX_BLOB_CACHE_DIR\] \[config: blobs.cache_dir\]
     pub blob_cache_dir: Option<PathBuf>,
-    /// The log level to use
+    /// The log level to use \[env: OCX_LOG_LEVEL\]
     pub log_level: Option<String>,
     /// When to use ANSI colors in output
     pub color: Option<String>,
@@ -143,7 +146,7 @@ pub struct ConfigPushArgs {
     pub sign: bool,
     /// Fulcio CA endpoint (the keyless certificate issuer)
     pub fulcio_url: Option<String>,
-    /// Rekor transparency-log endpoint
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
     pub rekor_url: Option<String>,
     /// Read the OIDC identity token from this file (highest precedence)
     pub identity_token_file: Option<PathBuf>,
@@ -156,9 +159,9 @@ pub struct ConfigPushArgs {
     pub signature_format: Option<String>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     pub key: Option<String>,
-    /// Record the signature in the Rekor transparency log
+    /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
     pub rekor_upload: bool,
-    /// Skip the Rekor entry
+    /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
     pub no_rekor_upload: bool,
     /// Platform entry written into the package index. Defaults to `any`
     pub platform: Option<String>,
@@ -202,6 +205,7 @@ impl ConfigPushArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ConfigSetupArgs {
     /// Adopt this managed-config source; an empty string clears the seed and deletes the snapshot
+    /// \[env: OCX_MANAGED_CONFIG\] \[config: managed.source\]
     pub managed_config: Option<String>,
     /// Report the intended actions without writing anything
     pub dry_run: bool,
@@ -242,8 +246,7 @@ pub struct ConfigUpdateArgs {
     pub version: Option<String>,
     /// Report the managed-config tier's status and write nothing
     pub check: bool,
-    /// Pause the background refresh for a duration (e.g. `4h`, `3d`; max `7d`); an update without
-    /// `--pause` clears it
+    /// Pause the background refresh for a duration (default: none)
     pub pause: Option<String>,
     /// Clear an active pause and refresh immediately
     pub resume: bool,
@@ -303,7 +306,7 @@ pub struct DirenvExportArgs {
     /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
     /// pull` or the first `ocx exec` / direnv hit
     pub no_pull: bool,
-    /// Control when a package's content downloads: now, or on first use
+    /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
     pub lazy_mode: Option<String>,
 }
 
@@ -358,7 +361,7 @@ pub struct EnvArgs {
     pub no_pull: bool,
     /// Add a package that `ocx.toml` does not pin to the composed environment
     pub with: Vec<String>,
-    /// Control when a package's content downloads: now, or on first use
+    /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
     pub lazy_mode: Option<String>,
     /// Compose digest paths instead of the toolchain links
     pub pinned: bool,
@@ -416,21 +419,23 @@ pub struct ExecArgs {
     /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
     /// a value exits 64
     pub env: Vec<String>,
-    /// Control when a package's content downloads: now, or on first use
+    /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
     pub lazy_mode: Option<String>,
     /// Compose digest paths instead of the toolchain links
     pub pinned: bool,
     /// Compose through the toolchain links instead of digest paths
     pub no_pinned: bool,
-    /// Directory to write this invocation's execution record into
+    /// Directory to write this invocation's execution record into \[env: OCX_RECORDS_DIR\]
+    /// \[config: records.dir\]
     pub dir: Option<PathBuf>,
-    /// Filename template for the record, e.g. `{time}-{host}-{pid}.json`
+    /// Filename template for the record, e.g. `{time}-{host}-{pid}.json` \[env: OCX_RECORDS_NAME\]
+    /// \[config: records.name\]
     pub name: Option<String>,
     /// Add a package that `ocx.toml` does not pin to the composed environment
     pub with: Vec<String>,
     /// Record a consent stamp (the default unless OCX_NO_CONSENT is set)
     pub consent: bool,
-    /// Run without consenting to this project's shell activation
+    /// Run without consenting to this project's shell activation \[env: OCX_NO_CONSENT\]
     pub no_consent: bool,
     /// Binding names to compose into the child env. Each name must resolve unambiguously inside the
     /// selected scope. Only the named tools are resolved to a host leaf, so an unrelated tool in
@@ -438,7 +443,7 @@ pub struct ExecArgs {
     /// binding in scope"; then every tool must resolve
     pub names: Vec<String>,
     /// Command to execute, with arguments. The command runs with the composed package env. `--` is
-    /// mandatory and at least one argv token is required
+    /// mandatory and one or more argv tokens are required
     pub argv: Vec<String>,
 }
 
@@ -476,7 +481,7 @@ pub struct ExportArgs {
     pub platforms: Vec<String>,
     /// Carry the signatures, SBOMs and attestations of each exported manifest (default)
     pub referrers: bool,
-    /// Leave them out; a trust policy then cannot verify the import offline
+    /// Leave the signatures, SBOMs and attestations out; an offline import cannot verify them
     pub no_referrers: bool,
 }
 
@@ -522,7 +527,7 @@ pub struct IndexCatalogArgs {
     pub registries: Vec<String>,
     /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
     pub verify: bool,
-    /// Skip the signed index catalog check for this run
+    /// Skip the signed index catalog check for this run \[env: OCX_NO_VERIFY\]
     pub no_verify: bool,
 }
 
@@ -548,7 +553,7 @@ pub struct IndexListArgs {
     pub packages: Vec<String>,
     /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
     pub verify: bool,
-    /// Skip the signed index catalog check for this run
+    /// Skip the signed index catalog check for this run \[env: OCX_NO_VERIFY\]
     pub no_verify: bool,
 }
 
@@ -582,11 +587,11 @@ impl IndexRegenerateArgs {
 pub struct IndexSignArgs {
     /// Registry the index serves, for example `ocx.sh`
     pub registry: String,
-    /// Time until the signed catalog expires (suffix s, m, h or d; at most 366d)
+    /// Time from now until the signed catalog stops being trusted
     pub expires_in: Option<String>,
     /// Fulcio CA endpoint (the keyless certificate issuer)
     pub fulcio_url: Option<String>,
-    /// Rekor transparency-log endpoint
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
     pub rekor_url: Option<String>,
     /// Read the OIDC identity token from this file (highest precedence)
     pub identity_token_file: Option<PathBuf>,
@@ -596,9 +601,9 @@ pub struct IndexSignArgs {
     pub no_tty: bool,
     /// Sign or verify with a key pair instead of keyless Sigstore
     pub key: Option<String>,
-    /// Record the signature in the Rekor transparency log
+    /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
     pub rekor_upload: bool,
-    /// Skip the Rekor entry
+    /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
     pub no_rekor_upload: bool,
     /// Index directory holding `c/index.json`
     pub index_dir: PathBuf,
@@ -636,7 +641,7 @@ pub struct IndexSyncArgs {
     pub dry_run: bool,
     /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
     pub verify: bool,
-    /// Skip the signed index catalog check for this run
+    /// Skip the signed index catalog check for this run \[env: OCX_NO_VERIFY\]
     pub no_verify: bool,
 }
 
@@ -657,7 +662,7 @@ pub struct IndexUpdateArgs {
     pub packages: Vec<String>,
     /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
     pub verify: bool,
-    /// Skip the signed index catalog check for this run
+    /// Skip the signed index catalog check for this run \[env: OCX_NO_VERIFY\]
     pub no_verify: bool,
 }
 
@@ -675,7 +680,7 @@ impl IndexUpdateArgs {
 pub struct InitArgs {
     /// Record a consent stamp (the default unless OCX_NO_CONSENT is set)
     pub consent: bool,
-    /// Run without consenting to this project's shell activation
+    /// Run without consenting to this project's shell activation \[env: OCX_NO_CONSENT\]
     pub no_consent: bool,
 }
 
@@ -739,7 +744,7 @@ impl LauncherExecArgs {
 /// The arguments of `ocx launcher shim`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LauncherShimArgs {
-    /// Show progress while a deferred package downloads on first use
+    /// Show progress while a deferred package downloads on first use \[env: OCX_LAZY_REPORT\]
     pub lazy_report: Option<String>,
     /// Pinned identifier of the deferred tool, baked into the shim
     pub identifier: String,
@@ -903,7 +908,8 @@ impl PackageAnnounceArgs {
 pub struct PackageAttestArgs {
     /// Narrow into one platform of an image index
     pub platform: Option<String>,
-    /// Predicate document to attach (JSON), at most 15 MiB; on Unix a symlink at PATH is refused
+    /// Predicate document to attach (JSON), no larger than 15 MiB; on Unix a symlink at PATH is
+    /// refused
     pub predicate: PathBuf,
     /// Predicate type: an alias (cyclonedx, spdx, spdxjson, slsaprovenance1, link, vuln, openvex,
     /// custom) or a full URI. `custom` wraps the predicate in cosign's Data/Timestamp envelope;
@@ -911,7 +917,7 @@ pub struct PackageAttestArgs {
     pub predicate_type: String,
     /// Fulcio CA endpoint (the keyless certificate issuer)
     pub fulcio_url: Option<String>,
-    /// Rekor transparency-log endpoint
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
     pub rekor_url: Option<String>,
     /// Read the OIDC identity token from this file (highest precedence)
     pub identity_token_file: Option<PathBuf>,
@@ -926,9 +932,9 @@ pub struct PackageAttestArgs {
     pub signature_format: Option<String>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     pub key: Option<String>,
-    /// Record the signature in the Rekor transparency log
+    /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
     pub rekor_upload: bool,
-    /// Skip the Rekor entry
+    /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
     pub no_rekor_upload: bool,
     /// Tags to sweep. Repeatable, and accepts a comma-separated list
     pub tags: Vec<String>,
@@ -1082,10 +1088,7 @@ pub struct PackageCopyArgs {
     pub keep_tag: bool,
     /// Skip the keep tag
     pub no_keep_tag: bool,
-    /// Carry the signatures, SBOMs and attestations anchored to each manifest, plus the cosign
-    /// `.sig`, `.att` and `.sbom` sidecar tags (default). A sidecar tag the target holds under a
-    /// different manifest is reported, never overwritten, and the exit is 65. A target without the
-    /// OCI 1.1 Referrers API exits 82
+    /// Carry the signatures, SBOMs and attestations anchored to each manifest (default)
     pub referrers: bool,
     /// Leave the signatures, SBOMs and attestations behind
     pub no_referrers: bool,
@@ -1145,8 +1148,7 @@ pub struct PackageCreateArgs {
     pub no_bin_scan: bool,
     /// Skip the libc check on the packaged binaries
     pub no_libc_lint: bool,
-    /// Treat PATH as an archive (tar, gzip, xz, zstd, bzip2 or zip, read from the file name) and
-    /// bundle what it extracts to
+    /// Treat PATH as an archive (tar family or zip) and bundle its contents
     pub extract: bool,
     /// Drop the leading N path components of every extracted entry
     pub strip_components: Option<i64>,
@@ -1309,7 +1311,7 @@ pub struct PackageEnvArgs {
     pub current: bool,
     /// Resolve the content path via a link written by `ocx package install --link <PATH>`
     pub link: Option<PathBuf>,
-    /// Control when a package's content downloads: now, or on first use
+    /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
     pub lazy_mode: Option<String>,
     /// Package identifiers to resolve the environment for
     pub packages: Vec<String>,
@@ -1386,11 +1388,13 @@ pub struct PackageExecArgs {
     pub current: bool,
     /// Resolve the content path via a link written by `ocx package install --link <PATH>`
     pub link: Option<PathBuf>,
-    /// Control when a package's content downloads: now, or on first use
+    /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
     pub lazy_mode: Option<String>,
-    /// Directory to write this invocation's execution record into
+    /// Directory to write this invocation's execution record into \[env: OCX_RECORDS_DIR\]
+    /// \[config: records.dir\]
     pub dir: Option<PathBuf>,
-    /// Filename template for the record, e.g. `{time}-{host}-{pid}.json`
+    /// Filename template for the record, e.g. `{time}-{host}-{pid}.json` \[env: OCX_RECORDS_NAME\]
+    /// \[config: records.name\]
     pub name: Option<String>,
     /// Package identifiers to layer environment from
     pub packages: Vec<String>,
@@ -1432,7 +1436,7 @@ pub struct PackageExportArgs {
     pub platforms: Vec<String>,
     /// Carry the signatures, SBOMs and attestations of each exported manifest (default)
     pub referrers: bool,
-    /// Leave them out; a trust policy then cannot verify the import offline
+    /// Leave the signatures, SBOMs and attestations out; an offline import cannot verify them
     pub no_referrers: bool,
     /// Packages to export, as `registry/repository:tag` or `registry/repository@sha256:<hex>`
     pub packages: Vec<String>,
@@ -1513,7 +1517,7 @@ pub struct PackageInstallArgs {
     pub platform: Option<String>,
     /// Verify the package's Sigstore signature before installing (default)
     pub verify: bool,
-    /// Skip Sigstore signature verification. Equivalent env var: `OCX_NO_VERIFY`
+    /// Skip Sigstore signature verification \[env: OCX_NO_VERIFY\]
     pub no_verify: bool,
     /// Package identifiers to install
     pub packages: Vec<String>,
@@ -1582,7 +1586,7 @@ pub struct PackagePullArgs {
     pub platform: Option<String>,
     /// Verify the package's Sigstore signature before installing (default)
     pub verify: bool,
-    /// Skip Sigstore signature verification. Equivalent env var: `OCX_NO_VERIFY`
+    /// Skip Sigstore signature verification \[env: OCX_NO_VERIFY\]
     pub no_verify: bool,
     /// Package identifiers to pull
     pub packages: Vec<String>,
@@ -1607,13 +1611,12 @@ pub struct PackagePushArgs {
     pub default: bool,
     /// Skip the keep tag
     pub no_keep_tag: bool,
-    /// Append a UTC build-metadata segment to the published tag, which must be `X.Y.Z` (variant or
-    /// pre-release allowed) with no build metadata yet
+    /// Append a UTC build-metadata segment to the published tag
     pub build_timestamp: Option<String>,
     /// Path to the package metadata JSON file. Defaults to a sibling of the first file layer (e.g.
     /// `pkg.tar.gz` -> `pkg-metadata.json`). Required when no file layers are provided
     pub metadata: Option<PathBuf>,
-    /// Record an OCI annotation on the platform manifests and the index. Repeatable
+    /// Record an OCI annotation on the platform manifests and the published image index. Repeatable
     pub annotation: Vec<String>,
     /// Skip the annotations a push writes on the platform manifest by default
     pub no_default_annotations: bool,
@@ -1622,22 +1625,22 @@ pub struct PackagePushArgs {
     /// After a successful push, append the pushed tag and any cascade tags to this file, one per
     /// line (creating it if absent), so `ocx package announce --tags-file` can pick them up
     pub tags_file: Option<PathBuf>,
-    /// Attest this CycloneDX SBOM against the pushed manifest, before any tag is written
+    /// Attest this CycloneDX SBOM against the pushed manifest
     pub sbom: Option<PathBuf>,
-    /// Sign each platform manifest this push writes, inline, before any tag is written
+    /// Sign each platform manifest this push writes, inline
     pub sign: bool,
     /// Fulcio CA endpoint (the keyless certificate issuer)
     pub fulcio_url: Option<String>,
-    /// Rekor transparency-log endpoint
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
     pub rekor_url: Option<String>,
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
     pub signature_format: Option<String>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     pub key: Option<String>,
-    /// Record the signature in the Rekor transparency log
+    /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
     pub rekor_upload: bool,
-    /// Skip the Rekor entry
+    /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
     pub no_rekor_upload: bool,
     /// Target platform (e.g. `linux/amd64`, or `any` for platform-agnostic content)
     pub platform: Option<String>,
@@ -1735,16 +1738,16 @@ pub struct PackageSbomArgs {
     pub key: Option<String>,
     /// Trust-root override: a Sigstore trusted-root JSON (or a directory holding
     /// trusted_root.json), named by a bare path or a file:// one. A file over 1 MiB or unreadable
-    /// exits 74
+    /// exits 74 \[env: OCX_SIGSTORE_TRUSTED_ROOT\] \[config: sigstore.{name}.trusted_root\]
     pub trusted_root: Option<PathBuf>,
-    /// Rekor transparency-log endpoint
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
     pub rekor_url: Option<String>,
     /// Bypass the referrers-capability cache for this invocation
     pub no_cache: bool,
     /// Require a verified signature; refuse unsigned attachments
     pub verify: bool,
     /// List documents without verifying anything; `--output` still writes the document, with one
-    /// stderr warning naming the referrer digest
+    /// stderr warning naming the referrer digest \[env: OCX_NO_VERIFY\]
     pub no_verify: bool,
     /// Package identifier to read (`registry/repo:tag\[@digest\]`)
     pub identifier: String,
@@ -1814,7 +1817,7 @@ pub struct PackageSignArgs {
     pub platform: Option<String>,
     /// Fulcio CA endpoint (the keyless certificate issuer)
     pub fulcio_url: Option<String>,
-    /// Rekor transparency-log endpoint
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
     pub rekor_url: Option<String>,
     /// Read the OIDC identity token from this file (highest precedence)
     pub identity_token_file: Option<PathBuf>,
@@ -1829,9 +1832,9 @@ pub struct PackageSignArgs {
     pub signature_format: Option<String>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     pub key: Option<String>,
-    /// Record the signature in the Rekor transparency log
+    /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
     pub rekor_upload: bool,
-    /// Skip the Rekor entry
+    /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
     pub no_rekor_upload: bool,
     /// Tags to sweep. Repeatable, and accepts a comma-separated list
     pub tags: Vec<String>,
@@ -2025,7 +2028,7 @@ pub struct PackageVerifyArgs {
     pub sigstore: Option<String>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     pub key: Option<String>,
-    /// Rekor transparency-log endpoint
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
     pub rekor_url: Option<String>,
     /// Verify a signed in-toto attestation instead of an artifact signature
     pub attestation: bool,
@@ -2037,7 +2040,7 @@ pub struct PackageVerifyArgs {
     pub no_cache: bool,
     /// Trust-root override: a Sigstore trusted-root JSON (or a directory holding
     /// trusted_root.json), named by a bare path or a file:// one. A file over 1 MiB or unreadable
-    /// exits 74
+    /// exits 74 \[env: OCX_SIGSTORE_TRUSTED_ROOT\] \[config: sigstore.{name}.trusted_root\]
     pub trusted_root: Option<PathBuf>,
     /// Package identifier to verify (`registry/repo:tag\[@digest\]`)
     pub identifier: String,
@@ -2092,7 +2095,7 @@ pub struct PackageWhichArgs {
     pub current: bool,
     /// Resolve the content path via a link written by `ocx package install --link <PATH>`
     pub link: Option<PathBuf>,
-    /// Control when a package's content downloads: now, or on first use
+    /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
     pub lazy_mode: Option<String>,
     /// Package identifiers to resolve
     pub packages: Vec<String>,
@@ -2123,6 +2126,7 @@ pub struct PatchPublishArgs {
     /// `--global` for the global descriptor
     pub base: Option<String>,
     /// Patch registry to publish to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches)
+    /// \[config: patches.registry\]
     pub registry: Option<String>,
 }
 
@@ -2147,7 +2151,7 @@ pub struct PatchPushArgs {
     pub sign: bool,
     /// Fulcio CA endpoint (the keyless certificate issuer)
     pub fulcio_url: Option<String>,
-    /// Rekor transparency-log endpoint
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
     pub rekor_url: Option<String>,
     /// Read the OIDC identity token from this file (highest precedence)
     pub identity_token_file: Option<PathBuf>,
@@ -2160,9 +2164,9 @@ pub struct PatchPushArgs {
     pub signature_format: Option<String>,
     /// Sign or verify with a key pair instead of keyless Sigstore
     pub key: Option<String>,
-    /// Record the signature in the Rekor transparency log
+    /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
     pub rekor_upload: bool,
-    /// Skip the Rekor entry
+    /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
     pub no_rekor_upload: bool,
     /// The authored rule document to publish
     pub rules: PathBuf,
@@ -2231,6 +2235,7 @@ pub struct PatchTestArgs {
     /// Base identifier to compose the descriptor onto
     pub base: String,
     /// Patch registry to compose against, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches)
+    /// \[config: patches.registry\]
     pub registry: Option<String>,
     /// Path to a Starlark test script to run in the composed environment. Mutually exclusive with a
     /// trailing command
@@ -2296,11 +2301,11 @@ pub struct PullArgs {
     pub groups: Vec<String>,
     /// Target platform to resolve packages against
     pub platform: Option<String>,
-    /// Control when a package's content downloads: now, or on first use
+    /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
     pub lazy_mode: Option<String>,
     /// Record a consent stamp (the default unless OCX_NO_CONSENT is set)
     pub consent: bool,
-    /// Run without consenting to this project's shell activation
+    /// Run without consenting to this project's shell activation \[env: OCX_NO_CONSENT\]
     pub no_consent: bool,
     /// Pull only these bindings, from within the selected groups
     pub names: Vec<String>,
@@ -2351,13 +2356,15 @@ pub struct SelfActivateArgs {
     /// Target shell for activation output (`sh` is `dash`, `pwsh` is `powershell`, `nu` is
     /// `nushell`)
     pub shell: Option<String>,
-    /// Force shell-completion injection on, regardless of session interactivity
+    /// Force shell-completion injection on, regardless of session interactivity \[config:
+    /// shell.completions\]
     pub completion: bool,
-    /// Force shell-completion injection off
+    /// Force shell-completion injection off \[env: OCX_NO_COMPLETION\] \[config:
+    /// shell.completions\]
     pub no_completion: bool,
-    /// Force the per-prompt hook on, regardless of session interactivity
+    /// Force the per-prompt hook on, regardless of session interactivity \[config: shell.hook\]
     pub hook: bool,
-    /// Force the per-prompt hook off
+    /// Force the per-prompt hook off \[env: OCX_NO_HOOK\] \[config: shell.hook\]
     pub no_hook: bool,
 }
 
@@ -2391,30 +2398,35 @@ impl SelfActivateArgs {
 /// The arguments of `ocx self setup`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SelfSetupArgs {
-    /// Turn the per-prompt shell hook on: writes `\[shell\] hook = true`
+    /// Turn the per-prompt shell hook on: writes `\[shell\] hook = true` \[config: shell.hook\]
     pub hook: bool,
-    /// Turn the per-prompt shell hook off: writes `\[shell\] hook = false`
+    /// Turn the per-prompt shell hook off: writes `\[shell\] hook = false` \[env: OCX_NO_HOOK\]
+    /// \[config: shell.hook\]
     pub no_hook: bool,
-    /// Turn shell completions on: writes `\[shell\] completions = true`
+    /// Turn shell completions on: writes `\[shell\] completions = true` \[config:
+    /// shell.completions\]
     pub completion: bool,
-    /// Turn shell completions off: writes `\[shell\] completions = false`
+    /// Turn shell completions off: writes `\[shell\] completions = false` \[env:
+    /// OCX_NO_COMPLETION\] \[config: shell.completions\]
     pub no_completion: bool,
-    /// Record how a toolchain reaches PATH: writes `activate` to `$OCX_HOME/ocx.toml`
+    /// Record how a toolchain reaches PATH: writes `activate` to `$OCX_HOME/ocx.toml` \[env:
+    /// OCX_TOOLCHAIN_ACTIVATE\]
     pub toolchain_activate: Option<String>,
     /// Version to install: tag, `sha256:<hex>`, or `tag@sha256:<hex>`
     pub version: Option<String>,
-    /// Write the env files but touch neither a shell profile nor the session PATH
+    /// Write the env files but touch neither a shell profile nor the session PATH \[env:
+    /// OCX_NO_MODIFY_PATH\] \[config: shell.modify_path\]
     pub no_modify_path: bool,
-    /// Target an explicit profile file. Repeatable
+    /// Target an explicit profile file. Repeatable \[config: shell.profiles\]
     pub profile: Vec<PathBuf>,
-    /// Write no profile blocks at all
+    /// Write no profile blocks at all \[config: shell.profiles\]
     pub no_profile: bool,
     /// Report the intended actions without writing anything
     pub dry_run: bool,
     /// Overwrite a managed block that carries user edits (the dirty state)
     pub force: bool,
     /// Adopt the corporate managed-config tier; an empty value (`--managed-config ""`) clears the
-    /// seed and deletes the snapshot
+    /// seed and deletes the snapshot \[env: OCX_MANAGED_CONFIG\] \[config: managed.source\]
     pub managed_config: Option<String>,
 }
 
@@ -2474,7 +2486,7 @@ pub struct ShellArgs {
     pub clean: bool,
     /// Record a consent stamp (the default unless OCX_NO_CONSENT is set)
     pub consent: bool,
-    /// Run without consenting to this project's shell activation
+    /// Run without consenting to this project's shell activation \[env: OCX_NO_CONSENT\]
     pub no_consent: bool,
     /// Add a package that `ocx.toml` does not pin to the composed environment
     pub with: Vec<String>,
@@ -2751,7 +2763,7 @@ impl Ocx {
         self.call("clean", "Clean", argv)
     }
 
-    /// Publish a config file as a `config.v2` document
+    /// Push a config file as a `config.v2` document
     ///
     /// Runs `ocx config push`.
     pub fn config_push(&self, args: &ConfigPushArgs) -> Result<PushReport, Error> {
@@ -2769,7 +2781,7 @@ impl Ocx {
         self.call("config setup", "ConfigSetupData", argv)
     }
 
-    /// Check a config file and preview the configuration it would produce
+    /// Test a config file and preview the configuration it would produce
     ///
     /// Runs `ocx config test`.
     pub fn config_test(&self, args: &ConfigTestArgs) -> Result<ConfigTestData, Error> {
@@ -2805,7 +2817,7 @@ impl Ocx {
         self.call("config why", "ConfigWhyReport", argv)
     }
 
-    /// Print stateless shell exports for the project toolchain (direnv entry point)
+    /// Export the project toolchain as stateless shell exports (direnv entry point)
     ///
     /// Runs `ocx direnv export`.
     pub fn direnv_export(&self, args: &DirenvExportArgs) -> Result<Raw, Error> {
@@ -2814,7 +2826,7 @@ impl Ocx {
         self.call_raw("direnv export", &[], argv)
     }
 
-    /// Write a `.envrc` wiring `ocx direnv export` into direnv
+    /// Create a `.envrc` wiring `ocx direnv export` into direnv
     ///
     /// Runs `ocx direnv init`.
     pub fn direnv_init(&self, args: &DirenvInitArgs) -> Result<(), Error> {
@@ -2932,7 +2944,7 @@ impl Ocx {
         self.call_outcome("inspect", "InspectReport", argv)
     }
 
-    /// Execute an installed package entrypoint from a generated launcher
+    /// Execute an installed package entry point from a generated launcher
     ///
     /// Runs `ocx launcher exec`.
     pub fn launcher_exec(&self, args: &LauncherExecArgs) -> Result<Raw, Error> {
@@ -2999,7 +3011,7 @@ impl Ocx {
         )
     }
 
-    /// Report where a package's rolling tags disagree with its versions
+    /// Check where a package's rolling tags disagree with its versions
     ///
     /// Runs `ocx package cascade check`.
     pub fn package_cascade_check(&self, args: &PackageCascadeCheckArgs) -> Result<Outcome<PackageCascadeCheck>, Error> {
@@ -3060,7 +3072,7 @@ impl Ocx {
         )
     }
 
-    /// Show description metadata (title, description, keywords) for one or more packages
+    /// Fetch description metadata (title, description, keywords) for one or more packages
     ///
     /// Runs `ocx package description pull`.
     pub fn package_description_pull(&self, args: &PackageDescriptionPullArgs) -> Result<PackageDescriptions, Error> {
@@ -3078,7 +3090,7 @@ impl Ocx {
         self.call_empty("package description push", argv)
     }
 
-    /// Remove the current-version symlink for one or more packages
+    /// Unmark the current version of one or more packages
     ///
     /// Runs `ocx package deselect`.
     pub fn package_deselect(&self, args: &PackageDeselectArgs) -> Result<Removed, Error> {
@@ -3160,7 +3172,7 @@ impl Ocx {
         self.call("package pull", "Paths", argv)
     }
 
-    /// Publish a package's layers and metadata to a registry
+    /// Push a package's layers and metadata to a registry
     ///
     /// Runs `ocx package push`.
     pub fn package_push(&self, args: &PackagePushArgs) -> Result<Outcome<PushReport>, Error> {
@@ -3187,7 +3199,7 @@ impl Ocx {
         self.call_raw("package sbom", &["SbomListingReport"], argv)
     }
 
-    /// Set the current version of one or more packages
+    /// Mark the current version of one or more packages
     ///
     /// Runs `ocx package select`.
     pub fn package_select(&self, args: &PackageSelectArgs) -> Result<Installs, Error> {
@@ -3209,7 +3221,7 @@ impl Ocx {
         )
     }
 
-    /// Materialize a package locally (no registry round-trip) and run a command in its env
+    /// Test a package locally (no registry round-trip) by running a command in its env
     ///
     /// Runs `ocx package test`.
     pub fn package_test(&self, args: &PackageTestArgs) -> Result<Raw, Error> {
@@ -3272,7 +3284,7 @@ impl Ocx {
         self.call("patch publish", "PatchPublishReport", argv)
     }
 
-    /// Publish a patch rule document to the patch registry
+    /// Push a patch rule document to the patch registry
     ///
     /// Runs `ocx patch push`.
     pub fn patch_push(&self, args: &PatchPushArgs) -> Result<PushReport, Error> {
@@ -3281,7 +3293,7 @@ impl Ocx {
         self.call("patch push", "PushReport", argv)
     }
 
-    /// Pin patch rule sets from the registry; refresh older descriptors
+    /// Sync patch rule sets from the registry; refresh older descriptors
     ///
     /// Runs `ocx patch sync`.
     pub fn patch_sync(&self, args: &PatchSyncArgs) -> Result<Outcome<PatchSyncReport>, Error> {
@@ -3338,7 +3350,7 @@ impl Ocx {
         self.call_raw("self activate", &[], argv)
     }
 
-    /// Create or refresh OCX shell integration
+    /// Set up OCX shell integration (create or refresh it)
     ///
     /// Runs `ocx self setup`.
     pub fn self_setup(&self, args: &SelfSetupArgs) -> Result<SelfSetupData, Error> {

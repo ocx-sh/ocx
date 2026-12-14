@@ -182,7 +182,7 @@ See [Patches](/docs/explanation/patches/).
 
 ### shim {#shim}
 
-The launcher of a deferred package (record kind `deferred`); its first run downloads the package, then starts the real binary.
+The launcher of a deferred package (a launch record whose `type` is `deferred`); its first run downloads the package, then starts the real binary.
 
 See [Deferred packages](/docs/explanation/deferred-packages/#deferred-tools-compose).
 

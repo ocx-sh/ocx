@@ -208,7 +208,7 @@ corrections block.
 - O12: R25 covers the GitHub Actions OIDC token endpoint: a host that does not resolve exits 75 with `endpoint_unresolvable`, and a refused address keeps its pre-check refusal. The TUF leg already exits 75 for a host that does not resolve, under its own slug `trust_root_fetch_failed`.
 - O13: An unparsable `RUST_LOG` keeps exit 78 (before this release a full-context command already failed on it, with the generic exit 1). `cli.json` labels the row `error` and the environment reference says when it is read.
 - O14: A log filter is refused when it is read: an explicit `--log-level` outranks the environment filter, so a bad `OCX_LOG_LEVEL` is then neither read nor refused.
-- O15: A `config_key` whose key has a user-chosen segment is spelled with the placeholder the config reference uses (`sigstore.<name>.rekor_upload`), the same form `cli.json` uses for a templated variable name. `--fulcio-url` gets no label: its host selects the `sigstore.<name>` table and overrides no key.
+- O15: `cli.json` spells a user-chosen segment of a `config_key` with braces, as it spells a templated variable name (`sigstore.{name}.rekor_upload`, `OCX_AUTH_{REGISTRY}_TYPE`); the website reference keeps `<name>` headings. Settled by O17 of phase 3 (2026-12-13). `--fulcio-url` gets no label: its host selects the `sigstore.{name}` table and overrides no key.
 
 ## Component Contracts
 

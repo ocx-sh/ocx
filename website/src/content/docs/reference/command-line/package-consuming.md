@@ -22,7 +22,7 @@ Only two things drop a package from the output, each logged at warn level. One i
 The other is an env-var modifier type this OCX does not recognize.
 
 ```text
-ocx package deps [OPTIONS] <PACKAGE>...
+ocx package deps [OPTIONS] <PACKAGES>...
 ```
 
 | Flag | Value | Description |
@@ -35,14 +35,14 @@ ocx package deps [OPTIONS] <PACKAGE>...
 
 ## `ocx package deselect` {#package-deselect}
 
-Remove the current-version symlink for one or more packages.
+Unmark the current version of one or more packages.
 
 The package is deselected but not uninstalled: its candidate symlink and object-store content stay. Removing the `current` symlink also makes the package's entry-point launchers unreachable through `current/launchers/`.
 
 Removing an already-absent link is not an error. Use `ocx package uninstall` to remove the installed files too.
 
 ```text
-ocx package deselect [OPTIONS] <PACKAGE>...
+ocx package deselect [OPTIONS] <PACKAGES>...
 ```
 
 ## `ocx package env` {#package-env}
@@ -58,7 +58,7 @@ Packages missing from the object store are installed, with their transitive depe
 `--candidate`, `--current` and `--link` resolve through an install symlink instead and never auto-install. `--self` selects the private surface (private and public entries) instead of the interface surface (public and interface entries); `integrations` is always empty under `--self`.
 
 ```text
-ocx package env [OPTIONS] <PACKAGE>...
+ocx package env [OPTIONS] <PACKAGES>...
 ```
 
 | Flag | Value | Description |
@@ -68,7 +68,7 @@ ocx package env [OPTIONS] <PACKAGE>...
 | `--current` |  | Resolve the content path via the current-selected symlink (`~/.ocx/symlinks/<registry>/<repo>/current`) |
 | `--env` | `NAME\|KEY[:TYPE[:SEP]]=VALUE` | Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64 |
 | `--export-file` | `PATH` | Write the GitLab export to this file instead of stdout |
-| `--lazy-mode` | `never\|always` | Control when a package's content downloads: now, or on first use |
+| `--lazy-mode` | `never\|always` | Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE] |
 | `--link` | `PATH` | Resolve the content path via a link written by `ocx package install --link <PATH>` |
 | `--platform`, `-p` | `PLATFORM` | Target platform to resolve packages against |
 | `--self` |  | Expose the package's full env, including private (self-only) entries. See `ocx exec --help` for full view semantics |
@@ -108,11 +108,11 @@ ocx package exec [OPTIONS] <PACKAGES>... -- <COMMAND>...
 | `--current` |  | Resolve the content path via the current-selected symlink (`~/.ocx/symlinks/<registry>/<repo>/current`) |
 | `--env` | `NAME\|KEY[:TYPE[:SEP]]=VALUE` | Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64 |
 | `--isolate` |  | Remove every value OCX applied to the calling environment before composing |
-| `--lazy-mode` | `never\|always` | Control when a package's content downloads: now, or on first use |
+| `--lazy-mode` | `never\|always` | Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE] |
 | `--link` | `PATH` | Resolve the content path via a link written by `ocx package install --link <PATH>` |
 | `--platform`, `-p` | `PLATFORM` | Target platform to resolve packages against |
-| `--records-dir` | `DIRECTORY` | Directory to write this invocation's execution record into |
-| `--records-name` | `TEMPLATE` | Filename template for the record, e.g. `{time}-{host}-{pid}.json` |
+| `--records-dir` | `DIRECTORY` | Directory to write this invocation's execution record into [env: OCX_RECORDS_DIR] [config: records.dir] |
+| `--records-name` | `TEMPLATE` | Filename template for the record, e.g. `{time}-{host}-{pid}.json` [env: OCX_RECORDS_NAME] [config: records.name] |
 | `--rm` |  | Remove the packages from the store once the command finishes |
 | `--self` |  | Expose the package's full env, including its private (self-only) entries. Off by default: only public + interface entries are loaded (the interface surface). Generated launchers use `ocx launcher exec` which enables self-view internally |
 
@@ -131,7 +131,7 @@ A conflict is a report row and a warning, not an error. A package that fails to 
 A directory without a valid marker, or one that disagrees with its own index, exits 65, as does a file that cannot be read as an archive, naming the file passed. A registry, package, tag, platform or blob the export lacks exits 79.
 
 ```text
-ocx package import [OPTIONS] <PATH> [PACKAGE]...
+ocx package import [OPTIONS] <PATH> [PACKAGES]...
 ```
 
 | Flag | Value | Description |
@@ -161,7 +161,7 @@ A conflict exits 65 with the report still printed in full. JSON is one envelope 
 A script testing whether `--closure` ran checks the `closure` key, not `resolution`, which follows the reference's shape.
 
 ```text
-ocx package inspect [OPTIONS] <PACKAGE>...
+ocx package inspect [OPTIONS] <PACKAGES>...
 ```
 
 | Flag | Value | Description |
@@ -190,7 +190,7 @@ ocx package install [OPTIONS] <PACKAGES>...
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--link` | `PATH` | Also link the installed package at PATH, which keeps it from `ocx clean`. PATH must be absent or an earlier `--link`, else exit 65; takes one package |
-| `--no-verify` |  | Skip Sigstore signature verification. Equivalent env var: `OCX_NO_VERIFY` |
+| `--no-verify` |  | Skip Sigstore signature verification [env: OCX_NO_VERIFY] |
 | `--platform`, `-p` | `PLATFORM` | Target platform to resolve packages against |
 | `--select`, `-s` |  | Also set the installed version as current (creates the current symlink) |
 | `--verify` |  | Verify the package's Sigstore signature before installing (default) |
@@ -256,7 +256,7 @@ A dry run exits 81 or 75 exactly as the real run would, while 80 and 82 surface 
 Details: <https://ocx.sh/docs/reference/command-line/package-consuming/#package-prune>
 
 ```text
-ocx package prune [OPTIONS] <PACKAGE> [TAG]...
+ocx package prune [OPTIONS] <PACKAGE> [TAGS]...
 ```
 
 | Flag | Value | Description |
@@ -286,7 +286,7 @@ ocx package pull [OPTIONS] <PACKAGES>...
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--no-verify` |  | Skip Sigstore signature verification. Equivalent env var: `OCX_NO_VERIFY` |
+| `--no-verify` |  | Skip Sigstore signature verification [env: OCX_NO_VERIFY] |
 | `--platform`, `-p` | `PLATFORM` | Target platform to resolve packages against |
 | `--verify` |  | Verify the package's Sigstore signature before installing (default) |
 
@@ -339,7 +339,7 @@ A `--summary` document that cannot be read gets `sbom_summary_failed`.
 Plain listings truncate `refused` to the first 20. JSON never truncates it.
 
 ```text
-ocx package sbom [OPTIONS] <IDENTIFIER>
+ocx package sbom [OPTIONS] <PACKAGE>
 ```
 
 | Flag | Value | Description |
@@ -350,27 +350,27 @@ ocx package sbom [OPTIONS] <IDENTIFIER>
 | `--key` | `REF` | Sign or verify with a key pair instead of keyless Sigstore |
 | `--no-cache` |  | Bypass the referrers-capability cache for this invocation |
 | `--no-dependencies` |  | Cover the named package alone |
-| `--no-verify` |  | List documents without verifying anything; `--output` still writes the document, with one stderr warning naming the referrer digest |
+| `--no-verify` |  | List documents without verifying anything; `--output` still writes the document, with one stderr warning naming the referrer digest [env: OCX_NO_VERIFY] |
 | `--output`, `-o` | `PATH` | Write the SBOM document to PATH ("-" for stdout). Several candidates of one type resolve to the newest; otherwise exit 65 (`multiple_attestations`), a terminal exits 64; under `--no-verify` a stderr warning names the referrer digest |
 | `--platform`, `-p` | `PLATFORM` | Platform of an image index to act on; defaults to the host platform |
-| `--rekor-url` | `URL` | Rekor transparency-log endpoint |
+| `--rekor-url` | `URL` | Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url] |
 | `--signature-format` | `FORMAT` | Signature wire format to accept: bundle or simplesigning |
 | `--sigstore` | `AUTHORITY` | Sigstore instance the signer used, named by the host of its Fulcio (`host[:port]`) |
-| `--sigstore-trusted-root` | `PATH` | Trust-root override: a Sigstore trusted-root JSON (or a directory holding trusted_root.json), named by a bare path or a file:// one. A file over 1 MiB or unreadable exits 74 |
+| `--sigstore-trusted-root` | `PATH` | Trust-root override: a Sigstore trusted-root JSON (or a directory holding trusted_root.json), named by a bare path or a file:// one. A file over 1 MiB or unreadable exits 74 [env: OCX_SIGSTORE_TRUSTED_ROOT] [config: sigstore.{name}.trusted_root] |
 | `--summary` |  | Parse each SBOM and report component counts (CycloneDX 1.5-1.7 only) |
 | `--type` | `TYPE` | Restrict to one predicate type (for example cyclonedx or spdx) |
 | `--verify` |  | Require a verified signature; refuse unsigned attachments |
 
 ## `ocx package select` {#package-select}
 
-Set the current version of one or more packages.
+Mark the current version of one or more packages.
 
 Resolves each package, checks that its content is already in the local object store, and points the package's `current` symlink at it. Nothing is downloaded.
 
 Entry-point name collisions surface when the packages are consumed (`ocx package env`, `ocx package exec`), not at select.
 
 ```text
-ocx package select [OPTIONS] <PACKAGE>...
+ocx package select [OPTIONS] <PACKAGES>...
 ```
 
 | Flag | Value | Description |
@@ -386,7 +386,7 @@ Removes the candidate symlink and its back-reference. Only the reference goes; `
 The `current` symlink stays unless `--deselect` is given.
 
 ```text
-ocx package uninstall [OPTIONS] <PACKAGE>...
+ocx package uninstall [OPTIONS] <PACKAGES>...
 ```
 
 | Flag | Value | Description |
@@ -440,7 +440,7 @@ A trusted-root file over 1 MiB, or present but unreadable at `$OCX_HOME/sigstore
 `--format json` reports `digest`, the signer identity and `signatures`, one row per signature found with its `discovery_method`, `signed_at` and `transparency_log_index`.
 
 ```text
-ocx package verify [OPTIONS] <IDENTIFIER>
+ocx package verify [OPTIONS] <PACKAGE>
 ```
 
 | Flag | Value | Description |
@@ -452,10 +452,10 @@ ocx package verify [OPTIONS] <IDENTIFIER>
 | `--key` | `REF` | Sign or verify with a key pair instead of keyless Sigstore |
 | `--no-cache` |  | Bypass the referrers-capability cache for this invocation |
 | `--platform`, `-p` | `PLATFORM` | Platform of an image index to act on; defaults to the host platform |
-| `--rekor-url` | `URL` | Rekor transparency-log endpoint |
+| `--rekor-url` | `URL` | Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url] |
 | `--signature-format` | `FORMAT` | Signature wire format to accept: bundle or simplesigning |
 | `--sigstore` | `AUTHORITY` | Sigstore instance the signer used, named by the host of its Fulcio (`host[:port]`) |
-| `--sigstore-trusted-root` | `PATH` | Trust-root override: a Sigstore trusted-root JSON (or a directory holding trusted_root.json), named by a bare path or a file:// one. A file over 1 MiB or unreadable exits 74 |
+| `--sigstore-trusted-root` | `PATH` | Trust-root override: a Sigstore trusted-root JSON (or a directory holding trusted_root.json), named by a bare path or a file:// one. A file over 1 MiB or unreadable exits 74 [env: OCX_SIGSTORE_TRUSTED_ROOT] [config: sigstore.{name}.trusted_root] |
 | `--type` | `TYPE` | Restrict to one predicate type (for example cyclonedx or spdx); requires `--attestation` |
 
 ## `ocx package which` {#which}
@@ -471,13 +471,13 @@ Nothing is downloaded, with or without `--lazy-mode`. Each entry names its kind:
 Install symlinks only ever resolve to `package`.
 
 ```text
-ocx package which [OPTIONS] <PACKAGE>...
+ocx package which [OPTIONS] <PACKAGES>...
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--candidate` |  | Resolve the content path via the installed candidate symlink (`~/.ocx/symlinks/<registry>/<repo>/candidates/<tag>`) |
 | `--current` |  | Resolve the content path via the current-selected symlink (`~/.ocx/symlinks/<registry>/<repo>/current`) |
-| `--lazy-mode` | `never\|always` | Control when a package's content downloads: now, or on first use |
+| `--lazy-mode` | `never\|always` | Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE] |
 | `--link` | `PATH` | Resolve the content path via a link written by `ocx package install --link <PATH>` |
 | `--platform`, `-p` | `PLATFORM` | Target platform to resolve packages against |

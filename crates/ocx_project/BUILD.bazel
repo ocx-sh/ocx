@@ -64,6 +64,22 @@ rust_test(
     deps = all_crate_deps(normal_dev = True),
 )
 
+rust_test(
+    name = "candidate_fetch",
+    srcs = ["tests/candidate_fetch.rs"],
+    aliases = aliases(),
+    crate_features = testing_features(),
+    edition = "2024",
+    rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_project"},
+    version = OCX_VERSION,
+    deps = all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ) + [
+        ":ocx_project",
+    ],
+)
+
 rust_doc_test(
     name = "ocx_project_doc_test",
     crate = ":ocx_project",

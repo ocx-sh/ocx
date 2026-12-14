@@ -7,22 +7,20 @@ Options before the command name apply to every command, and those marked below a
 
 ## `--blob-cache-dir` {#arg-blob-cache-dir}
 
-Directory where blobs fetched from a registry are kept for later runs.
+Directory where blobs fetched from a registry are kept for later runs [env: OCX_BLOB_CACHE_DIR] [config: blobs.cache_dir].
 
-Writable, unlike `--blob-dir`. Equivalent env var: `OCX_BLOB_CACHE_DIR`; the config key is `[blobs] cache_dir`.
-
-Without any of them, fetched blobs are not kept.
+Writable, unlike `--blob-dir`. Without a value from the flag, the variable or the config, fetched blobs are not kept.
 
 - Value: `PATH`
 - Environment: [`OCX_BLOB_CACHE_DIR`](../environment.md#ocx-blob-cache-dir)
 
 ## `--blob-dir` {#arg-blob-dir}
 
-Directory searched, read-only, for blobs before a registry is contacted.
+Directory searched, read-only, for blobs before a registry is contacted [env: OCX_BLOB_DIR] [config: blobs.dirs].
 
 Repeat the flag to search several directories; any flag given replaces `OCX_BLOB_DIR` and `[blobs] dirs` whole. Every blob is checked against its digest.
 
-The directory must exist, or the command exits 79. Equivalent env var: `OCX_BLOB_DIR`, a list separated like `PATH` (`:` on Unix, `;` on Windows).
+The directory must exist, or the command exits 79. The variable holds a list separated like `PATH` (`:` on Unix, `;` on Windows).
 
 More than 32 directories are refused (exit 78). A flag path that contains the separator is refused when a child OCX process is started, because the child would read it as a list (exit 78).
 
@@ -40,7 +38,7 @@ Default `auto`: color only on a terminal. An explicit `--color` outranks `NO_COL
 
 ## `--config` {#arg-config}
 
-Path to the OCX configuration file.
+Path to the OCX configuration file [env: OCX_CONFIG].
 
 Takes one path. The `OCX_CONFIG` environment variable takes a list of paths separated like `PATH` (`:` on Unix, `;` on Windows); this flag loads after every file in that list.
 
@@ -67,7 +65,7 @@ Each report's fields are in the reports schema, <https://ocx.sh/schemas/reports/
 
 ## `--frozen` {#arg-frozen}
 
-Freeze tag resolution to the local index; never fetch an unknown tag.
+Freeze tag resolution to the local index; never fetch an unknown tag [env: OCX_FROZEN].
 
 A tag in the local index resolves from cache. A digest-pinned reference (or a tag `ocx.lock` pins) still fetches its content.
 
@@ -75,7 +73,7 @@ An unpinned tag missing from the index errors. Populate the index first with `oc
 
 Scoped to packages: patch companions and managed configuration still resolve live. Unlike `--offline` and Cargo's `--frozen`, the network stays reachable for known content.
 
-Conflicts with `--remote`. Env var: `OCX_FROZEN`.
+Conflicts with `--remote`.
 
 - Environment: [`OCX_FROZEN`](../environment.md#ocx-frozen)
 - Also accepted after the command name
@@ -94,20 +92,20 @@ Before the subcommand `-g` means `--global`; after it, `-g` means `--group`. Not
 
 ## `--index` {#arg-index}
 
-Overrides the local index home directory.
+Overrides the local index home directory [env: OCX_INDEX].
 
 The local index is a collection of per-source subtrees, one per configured registry or index, each holding tag roots plus their manifest data. Resolution can work fully offline once it is populated.
 
 This flag redirects the whole collection, replacing the default at `$OCX_HOME/index`.
 
-Digest-addressed lookups still consult the local index even under `--remote`; only tag listings and tag->manifest lookups route to the remote registry there. Can also be set via the `OCX_INDEX` environment variable.
+Digest-addressed lookups still consult the local index even under `--remote`; only tag listings and tag->manifest lookups route to the remote registry there.
 
 - Value: `PATH`
 - Environment: [`OCX_INDEX`](../environment.md#ocx-index)
 
 ## `--jobs` {#arg-jobs}
 
-Maximum number of root packages to pull concurrently.
+Limit how many root packages are pulled at once (default: unbounded) [env: OCX_JOBS].
 
 `0` means "use all logical cores" (GNU Parallel convention). Omitting the flag falls back to the `OCX_JOBS` environment variable; when neither is set, pulls run unbounded.
 
@@ -128,11 +126,11 @@ Last one wins if combined with `--format`.
 
 ## `--log-level` {#arg-log-level}
 
-The log level to use.
+The log level to use [env: OCX_LOG_LEVEL].
 
 Default `info`. Logs go to stderr, never stdout.
 
-At `info` and below a line reads `error: message` or `warning: message`; `debug` and `trace` add a timestamp and level. Can also be set via the `OCX_LOG_LEVEL` environment variable.
+At `info` and below a line reads `error: message` or `warning: message`; `debug` and `trace` add a timestamp and level.
 
 - Short: `-l`
 - Value: `trace|debug|info|warn|error|off`
@@ -140,22 +138,20 @@ At `info` and below a line reads `error: message` or `warning: message`; `debug`
 
 ## `--offline` {#arg-offline}
 
-Disable all network access.
+Disable all network access [env: OCX_OFFLINE].
 
 Tag->digest resolution must be satisfied by the local index or a digest-pinned identifier; unpinned tags missing from the local index exit 81. Run `ocx index update` online first, or switch to a digest-pinned identifier.
 
 Useful for hermetic CI runs and air-gapped environments.
-
-Equivalent env var: `OCX_OFFLINE`.
 
 - Environment: [`OCX_OFFLINE`](../environment.md#ocx-offline)
 - Also accepted after the command name
 
 ## `--project` {#arg-project}
 
-Project directory, or the project file itself (project-tier toolchain config).
+Project directory, or the project file itself (project-tier toolchain config) [env: OCX_PROJECT].
 
-A directory resolves to the `ocx.toml` inside it, so `--project .` and `--project /path/to/repo` both work; a file may have any name (like Cargo `--manifest-path`). Equivalent env var: `OCX_PROJECT`; `OCX_NO_PROJECT=1` disables project discovery.
+A directory resolves to the `ocx.toml` inside it, so `--project .` and `--project /path/to/repo` both work; a file may have any name (like Cargo `--manifest-path`). `OCX_NO_PROJECT=1` disables project discovery.
 
 A path that does not exist exits 79, a directory with no `ocx.toml` exits 64, and an unreadable path exits 74.
 
@@ -164,9 +160,9 @@ A path that does not exist exits 79, a directory with no `ocx.toml` exits 64, an
 
 ## `--quiet` {#arg-quiet}
 
-Suppress the stdout report and progress bars (errors and warnings remain).
+Suppress the stdout report and progress bars (errors and warnings remain) [env: OCX_QUIET].
 
-When set, the CLI's structured report (table or JSON) is not printed and no transfer progress is rendered on stderr. Equivalent env var: `OCX_QUIET`.
+When set, the CLI's structured report (table or JSON) is not printed and no transfer progress is rendered on stderr.
 
 - Short: `-q`
 - Environment: [`OCX_QUIET`](../environment.md#ocx-quiet)
@@ -174,13 +170,11 @@ When set, the CLI's structured report (table or JSON) is not printed and no tran
 
 ## `--remote` {#arg-remote}
 
-Route mutable lookups (tag list, catalog, tag->manifest) to the remote registry instead of the local index.
+Route mutable lookups (tag list, catalog, tag->manifest) to the remote registry instead of the local index [env: OCX_REMOTE].
 
 Pure queries (`index list`, `index catalog`, `package description pull`) do **not** persist the result to the local index - use `ocx index update` to refresh the local index explicitly. Implies network access.
 
 Combined with `--offline` the result is "pinned-only mode": no source contact. Any tag-addressed resolution that cannot be satisfied locally errors instead of silently falling back.
-
-Equivalent env var: `OCX_REMOTE`.
 
 - Short: `-r`
 - Environment: [`OCX_REMOTE`](../environment.md#ocx-remote)

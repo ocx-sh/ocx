@@ -43,15 +43,15 @@ ocx self activate [OPTIONS]
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--completion` |  | Force shell-completion injection on, regardless of session interactivity |
-| `--hook` |  | Force the per-prompt hook on, regardless of session interactivity |
-| `--no-completion` |  | Force shell-completion injection off |
-| `--no-hook` |  | Force the per-prompt hook off |
+| `--completion` |  | Force shell-completion injection on, regardless of session interactivity [config: shell.completions] |
+| `--hook` |  | Force the per-prompt hook on, regardless of session interactivity [config: shell.hook] |
+| `--no-completion` |  | Force shell-completion injection off [env: OCX_NO_COMPLETION] [config: shell.completions] |
+| `--no-hook` |  | Force the per-prompt hook off [env: OCX_NO_HOOK] [config: shell.hook] |
 | `--shell` | `ash\|ksh\|dash (sh)\|bash\|elvish\|fish\|batch (cmd)\|powershell (pwsh)\|zsh\|nushell (nu)` | Target shell for activation output (`sh` is `dash`, `pwsh` is `powershell`, `nu` is `nushell`) |
 
 ## `ocx self setup` {#self-setup}
 
-Create or refresh OCX shell integration.
+Set up OCX shell integration (create or refresh it).
 
 Completes a bare-binary install. It installs the latest published OCX into the object store and writes the per-shell env files into `$OCX_HOME`.
 
@@ -131,17 +131,17 @@ ocx self setup [OPTIONS] [VERSION]
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--completion` |  | Turn shell completions on: writes `[shell] completions = true` |
+| `--completion` |  | Turn shell completions on: writes `[shell] completions = true` [config: shell.completions] |
 | `--dry-run` |  | Report the intended actions without writing anything |
 | `--force` |  | Overwrite a managed block that carries user edits (the dirty state) |
-| `--hook` |  | Turn the per-prompt shell hook on: writes `[shell] hook = true` |
-| `--managed-config` | `REF` | Adopt the corporate managed-config tier; an empty value (`--managed-config ""`) clears the seed and deletes the snapshot |
-| `--no-completion` |  | Turn shell completions off: writes `[shell] completions = false` |
-| `--no-hook` |  | Turn the per-prompt shell hook off: writes `[shell] hook = false` |
-| `--no-modify-path` |  | Write the env files but touch neither a shell profile nor the session PATH |
-| `--no-profile` |  | Write no profile blocks at all |
-| `--profile` | `PATH` | Target an explicit profile file. Repeatable |
-| `--toolchain-activate` | `env\|bin\|none` | Record how a toolchain reaches PATH: writes `activate` to `$OCX_HOME/ocx.toml` |
+| `--hook` |  | Turn the per-prompt shell hook on: writes `[shell] hook = true` [config: shell.hook] |
+| `--managed-config` | `REF` | Adopt the corporate managed-config tier; an empty value (`--managed-config ""`) clears the seed and deletes the snapshot [env: OCX_MANAGED_CONFIG] [config: managed.source] |
+| `--no-completion` |  | Turn shell completions off: writes `[shell] completions = false` [env: OCX_NO_COMPLETION] [config: shell.completions] |
+| `--no-hook` |  | Turn the per-prompt shell hook off: writes `[shell] hook = false` [env: OCX_NO_HOOK] [config: shell.hook] |
+| `--no-modify-path` |  | Write the env files but touch neither a shell profile nor the session PATH [env: OCX_NO_MODIFY_PATH] [config: shell.modify_path] |
+| `--no-profile` |  | Write no profile blocks at all [config: shell.profiles] |
+| `--profile` | `PATH` | Target an explicit profile file. Repeatable [config: shell.profiles] |
+| `--toolchain-activate` | `env\|bin\|none` | Record how a toolchain reaches PATH: writes `activate` to `$OCX_HOME/ocx.toml` [env: OCX_TOOLCHAIN_ACTIVATE] |
 
 ## `ocx self update` {#self-update}
 
