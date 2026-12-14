@@ -875,11 +875,8 @@ mod tests {
     /// produced by the ladder finding nothing, which only the ladder can show.
     #[test]
     fn a_malformed_ocx_toml_classifies_as_a_trust_policy_refusal_not_an_internal_error() {
-        let error = ocx_trust::policies_from_ocx_toml(
-            "[[trust.policy]]\nscope = \"ghcr.io/acme/*\n",
-            std::path::Path::new("/project"),
-        )
-        .expect_err("a document that is not valid TOML must be refused");
+        let error = ocx_trust::policies_from_ocx_toml("[[trust.policy]]\nscope = \"ghcr.io/acme/*\n")
+            .expect_err("a document that is not valid TOML must be refused");
         assert!(
             matches!(error, ocx_trust::TrustPolicyError::DocumentInvalid { .. }),
             "the refusal must be typed, not a bare toml::de::Error: {error:?}"

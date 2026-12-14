@@ -396,6 +396,10 @@ pub struct KeyMatcher {
     /// A key reference (`[scheme://]<rest>`), the same spelling `--key` takes on the command line.
     ///
     /// Mutually exclusive with `key_pem`, and refused in a managed-config payload.
+    ///
+    /// A file path follows the config path rule: a leading `~` is the home directory (`~user` and a host with no
+    /// home directory exit 78), a relative path resolves beside the file that declares it (`config.toml` or
+    /// `ocx.toml`), and an absolute one is used as written.
     // The managed-payload refusal is `ocx_package_manager`'s `validate_managed_config_payload`.
     #[serde(default)]
     pub key: Option<String>,
@@ -529,20 +533,6 @@ impl TrustPolicy {
                 .into_owned();
             Some((written, matcher.key.as_mut()?))
         })
-    }
-
-    /// Anchor each relative file-form signer `key` at `config_dir`, the declaring `ocx.toml`'s directory.
-    ///
-    /// For the project tier only; a `config.toml` key goes through the loader's path seam, which also expands `~`.
-    /// Only through `FileReference::anchored_at`: a rooted `/etc/ocx/acme.pub` joined to the directory would name a
-    /// file its author never wrote.
-    pub fn anchor_relative_keys(&mut self, config_dir: &std::path::Path) {
-        for (written, key) in self.key_files_mut() {
-            *key = ocx_util::fs::path::FileReference::bare(&written)
-                .anchored_at(config_dir)
-                .display()
-                .to_string();
-        }
     }
 }
 
@@ -944,27 +934,19 @@ pub fn resolve_tiered_any(
 /// Extract `[[trust.policy]]` from an `ocx.toml` leniently, ignoring every other section, even an invalid one; the
 /// full `ProjectConfig` parse would validate `[tools]` and deny unknown fields.
 ///
-/// `config_dir` anchors relative `file:` signer keys here, as a parameter, not a later call a caller could forget:
-/// which key admits a signature must not depend on the working directory.
+/// Signer keys come back as written: the caller resolves a file-form `key` against the `ocx.toml` that declared it.
 ///
 /// # Errors
 /// [`TrustPolicyError::DocumentInvalid`] when the document is not valid TOML,
 /// or when a `[[trust.policy]]` entry itself is malformed at the field level.
-pub fn policies_from_ocx_toml(
-    toml_str: &str,
-    config_dir: &std::path::Path,
-) -> Result<Vec<TrustPolicy>, TrustPolicyError> {
+pub fn policies_from_ocx_toml(toml_str: &str) -> Result<Vec<TrustPolicy>, TrustPolicyError> {
     #[derive(Deserialize)]
     struct ProjectTrustOnly {
         trust: Option<TrustConfig>,
     }
     let parsed: ProjectTrustOnly =
         toml::from_str(toml_str).map_err(|source| TrustPolicyError::DocumentInvalid { source })?;
-    let mut policies = parsed.trust.map(|trust| trust.policy).unwrap_or_default();
-    for policy in &mut policies {
-        policy.anchor_relative_keys(config_dir);
-    }
-    Ok(policies)
+    Ok(parsed.trust.map(|trust| trust.policy).unwrap_or_default())
 }
 
 /// A trust-policy configuration error.
@@ -1277,57 +1259,10 @@ signers = [{ kind = "keyless", identity = "b", oidc_issuer = "iss" }]
 scope = { include = ["ocx.sh/*"], exclude = ["ocx.sh/experimental"] }
 signers = [{ kind = "keyless", identity = "id", oidc_issuer = "iss" }]
 "#;
-        let policies = policies_from_ocx_toml(toml, std::path::Path::new("/project"))
-            .expect("the object form parses in an ocx.toml");
+        let policies = policies_from_ocx_toml(toml).expect("the object form parses in an ocx.toml");
         assert_eq!(policies.len(), 1);
         assert!(policies[0].matches_scope("ocx.sh/cmake"));
         assert!(!policies[0].matches_scope("ocx.sh/experimental"));
-    }
-
-    /// A relative `file:` key in a project `ocx.toml` anchors on the file that
-    /// declared it, never on the process working directory.
-    ///
-    /// The `config.toml` tiers get this from `ConfigLoader::anchor_relative_paths`;
-    /// the project tier is read by a different function, and until it took the
-    /// directory as a parameter the same reference named a different key
-    /// depending on where the operator ran `ocx package verify` from — which
-    /// public key admits a signature is not a `cd`-dependent question (CWE-426).
-    #[test]
-    fn a_relative_project_key_anchors_on_the_ocx_toml_dir_not_the_cwd() {
-        let toml = r#"
-[[trust.policy]]
-scope = "ocx.sh/*"
-signers = [
-  { kind = "key", key = "keys/release.pub" },
-  { kind = "key", key = "/etc/ocx/absolute.pub" },
-]
-"#;
-        let policies =
-            policies_from_ocx_toml(toml, std::path::Path::new("/srv/project")).expect("the signer array parses");
-        let keys: Vec<Option<&str>> = policies[0]
-            .signers
-            .iter()
-            .map(|signer| match signer {
-                SignerSpec::Key(matcher) => matcher.key.as_deref(),
-                other => panic!("expected two key signers, got {other:?}"),
-            })
-            .collect();
-        // As paths: `join` writes the platform separator, so on Windows the
-        // anchored value is `/srv/project\keys/release.pub`.
-        let anchored = std::path::Path::new("/srv/project").join("keys").join("release.pub");
-        assert_eq!(
-            keys[0].map(std::path::Path::new),
-            Some(anchored.as_path()),
-            "a relative key must be rewritten against the declaring file's directory"
-        );
-        // Still bytes, and deliberately: the claim is that this reference is
-        // returned exactly as written — which is a string question, not a path
-        // one.
-        assert_eq!(
-            keys[1],
-            Some("/etc/ocx/absolute.pub"),
-            "a rooted reference is already unambiguous and must be left untouched"
-        );
     }
 
     #[test]
@@ -1509,8 +1444,7 @@ signers = [{ kind = "keyless", identity = "ci@acme.example", oidc_issuer = "iss"
             let toml = format!(
                 "[[trust.policy]]\n{scope}\nsigners = [{{ kind = \"keyless\", identity = \"id\", oidc_issuer = \"iss\" }}]\n"
             );
-            let refusal = policies_from_ocx_toml(&toml, std::path::Path::new("/project"))
-                .expect_err("a table naming neither list must not parse");
+            let refusal = policies_from_ocx_toml(&toml).expect_err("a table naming neither list must not parse");
             let error = rendered_chain(&refusal);
             assert!(
                 error.contains("needs `include` or `exclude`"),
@@ -1521,8 +1455,7 @@ signers = [{ kind = "keyless", identity = "ci@acme.example", oidc_issuer = "iss"
         // The floor is "one recognized key", not "no unknown keys" — an unknown
         // key riding ALONGSIDE a real one still degrades to the known parts.
         let toml = "[[trust.policy]]\nscope = { include = [\"ghcr.io/acme/*\"], future_key = 1 }\nsigners = [{ kind = \"keyless\", identity = \"id\", oidc_issuer = \"iss\" }]\n";
-        let policies = policies_from_ocx_toml(toml, std::path::Path::new("/project"))
-            .expect("an unknown key beside a real one is tolerated");
+        let policies = policies_from_ocx_toml(toml).expect("an unknown key beside a real one is tolerated");
         assert_eq!(
             policies[0].scope,
             Some(ScopeSpec::Set {
@@ -1546,8 +1479,7 @@ signers = [{ kind = "keyless", identity = "ci@acme.example", oidc_issuer = "iss"
             let toml = format!(
                 "[[trust.policy]]\n{scope}\nsigners = [{{ kind = \"keyless\", identity = \"id\", oidc_issuer = \"iss\" }}]\n"
             );
-            let refusal = policies_from_ocx_toml(&toml, std::path::Path::new("/project"))
-                .expect_err("a malformed scope must not parse");
+            let refusal = policies_from_ocx_toml(&toml).expect_err("a malformed scope must not parse");
             let error = rendered_chain(&refusal);
             assert!(
                 !error.contains("untagged"),
@@ -1559,8 +1491,7 @@ signers = [{ kind = "keyless", identity = "ci@acme.example", oidc_issuer = "iss"
         // a bad `include` element type is serde's own typed message one level
         // down, which is already actionable, so it is asserted separately.
         let toml = "[[trust.policy]]\nscope = 42\nsigners = [{ kind = \"keyless\", identity = \"id\", oidc_issuer = \"iss\" }]\n";
-        let refusal = policies_from_ocx_toml(toml, std::path::Path::new("/project"))
-            .expect_err("an integer scope must not parse");
+        let refusal = policies_from_ocx_toml(toml).expect_err("an integer scope must not parse");
         let error = rendered_chain(&refusal);
         assert!(
             error.contains("scope pattern string") && error.contains("include"),
@@ -1581,8 +1512,7 @@ cmake = 12345
 scope = "ghcr.io/acme/*"
 signers = [{ kind = "keyless", identity = "id", oidc_issuer = "iss" }]
 "#;
-        let policies = policies_from_ocx_toml(toml, std::path::Path::new("/project"))
-            .expect("unrelated malformed section is ignored");
+        let policies = policies_from_ocx_toml(toml).expect("unrelated malformed section is ignored");
         assert_eq!(policies.len(), 1);
     }
 
@@ -1602,7 +1532,7 @@ signers = [{ kind = "keyless", identity = "id", oidc_issuer = "iss" }]
         let well_formed = "[[trust.policy]]\nscope = \"ghcr.io/acme/*\"\n\
                            signers = [{ kind = \"keyless\", identity = \"id\", oidc_issuer = \"iss\" }]\n";
         assert_eq!(
-            policies_from_ocx_toml(well_formed, Path::new("/project"))
+            policies_from_ocx_toml(well_formed)
                 .expect("the control document parses")
                 .len(),
             1,
@@ -1612,8 +1542,7 @@ signers = [{ kind = "keyless", identity = "id", oidc_issuer = "iss" }]
         // An unterminated string: broken at the document level, so no
         // field-level `[[trust.policy]]` check can reach it.
         let malformed = "[[trust.policy]]\nscope = \"ghcr.io/acme/*\n";
-        let error = policies_from_ocx_toml(malformed, Path::new("/project"))
-            .expect_err("a document that is not valid TOML must be refused");
+        let error = policies_from_ocx_toml(malformed).expect_err("a document that is not valid TOML must be refused");
         assert!(
             matches!(error, TrustPolicyError::DocumentInvalid { .. }),
             "the refusal must be typed, not a bare toml::de::Error: {error:?}"
@@ -2831,127 +2760,6 @@ signers = [
                 );
             }
         }
-    }
-
-    // ── Relative key anchoring ───────────────────────────────────────────────
-
-    /// The whole point of the relative form: `/etc/ocx/config.toml` naming
-    /// `acme.pub` means the file beside it, not a path relative to whatever
-    /// directory the process happens to be in. Ordinary resolution semantics —
-    /// **not** a containment check.
-    #[test]
-    fn anchor_relative_keys_resolves_against_the_declaring_config_dir() {
-        let mut policy = key_policy(
-            "ghcr.io/acme/*",
-            KeyMatcher {
-                key: Some("acme.pub".to_string()),
-                key_pem: None,
-                sigstore: None,
-            },
-        );
-        policy.anchor_relative_keys(Path::new("/etc/ocx"));
-        let SignerSpec::Key(matcher) = &policy.signers[0] else {
-            panic!("still a key signer");
-        };
-        // Compared as paths, not as bytes: `join` writes the platform separator
-        // between two segments spelled with `/`, so on Windows the answer is
-        // `/etc/ocx\acme.pub`. Which file the reference names is the invariant;
-        // which separator spells it is not.
-        let anchored = Path::new("/etc/ocx").join("acme.pub");
-        assert_eq!(matcher.key.as_deref().map(Path::new), Some(anchored.as_path()));
-    }
-
-    /// The removed `file:` spelling does not parse, so anchoring must leave it
-    /// exactly as written and let [`TrustPolicy::compile`] name it. Rewriting it
-    /// would hand the operator a diagnostic quoting a directory-joined string
-    /// they never typed, in place of the one that carries the fix.
-    #[test]
-    fn anchor_relative_keys_leaves_the_removed_file_colon_spelling_alone() {
-        let mut policy = key_policy(
-            "ghcr.io/acme/*",
-            KeyMatcher {
-                key: Some("file:acme.pub".to_string()),
-                key_pem: None,
-                sigstore: None,
-            },
-        );
-        policy.anchor_relative_keys(Path::new("/etc/ocx"));
-        let SignerSpec::Key(matcher) = &policy.signers[0] else {
-            panic!("still a key signer");
-        };
-        assert_eq!(matcher.key.as_deref(), Some("file:acme.pub"));
-        let error = policy.compile().expect_err("the removed spelling cannot compile");
-        assert!(
-            error.to_string().contains("acme.pub") || format!("{error:?}").contains("FileColonPrefix"),
-            "compile must be the one that names it; got {error:?}"
-        );
-    }
-
-    /// An absolute path already names one file; rewriting it would break it.
-    #[test]
-    fn anchor_relative_keys_leaves_an_absolute_path_alone() {
-        let absolute = Path::new("/srv/keys/acme.pub").display().to_string();
-        let mut policy = key_policy(
-            "ghcr.io/acme/*",
-            KeyMatcher {
-                key: Some(absolute.clone()),
-                key_pem: None,
-                sigstore: None,
-            },
-        );
-        policy.anchor_relative_keys(Path::new("/etc/ocx"));
-        let SignerSpec::Key(matcher) = &policy.signers[0] else {
-            panic!("still a key signer");
-        };
-        assert_eq!(matcher.key.as_deref(), Some(absolute.as_str()));
-    }
-
-    /// A KMS reference is not a path and must survive anchoring untouched —
-    /// otherwise the refusal that names its scheme would be reporting a
-    /// directory-joined string the operator never wrote.
-    #[test]
-    fn anchor_relative_keys_leaves_a_non_file_scheme_untouched() {
-        let mut policy = key_policy(
-            "ghcr.io/acme/*",
-            KeyMatcher {
-                key: Some("awskms://alias/acme-release".to_string()),
-                key_pem: None,
-                sigstore: None,
-            },
-        );
-        policy.anchor_relative_keys(Path::new("/etc/ocx"));
-        let SignerSpec::Key(matcher) = &policy.signers[0] else {
-            panic!("still a key signer");
-        };
-        assert_eq!(matcher.key.as_deref(), Some("awskms://alias/acme-release"));
-    }
-
-    /// The inline form carries its own material, so there is no path to anchor
-    /// — and anchoring must not mistake PEM text for one. This is the shape a
-    /// managed payload arrives in, which is the shape that must survive a
-    /// mechanism written for the *other* spelling.
-    #[test]
-    fn anchor_relative_keys_leaves_an_inline_key_alone() {
-        let mut policy = key_policy(
-            "ghcr.io/acme/*",
-            KeyMatcher {
-                key: None,
-                key_pem: Some(SPKI_PEM.to_string()),
-                sigstore: None,
-            },
-        );
-        let before = policy.signers.clone();
-        policy.anchor_relative_keys(Path::new("/etc/ocx"));
-        assert_eq!(policy.signers, before, "an inline key names no path to anchor");
-    }
-
-    /// Anchoring must not invent a key for a keyless signer.
-    #[test]
-    fn anchor_relative_keys_leaves_a_keyless_signer_alone() {
-        let mut keyless = policy("ghcr.io/acme/*", Some("release@acme.example"), None, "iss");
-        let before = keyless.signers.clone();
-        keyless.anchor_relative_keys(Path::new("/etc/ocx"));
-        assert_eq!(keyless.signers, before);
     }
 
     fn keyless_with_claims(claims: &[(&str, &str)], identity: Option<&str>) -> [SignerSpec; 1] {

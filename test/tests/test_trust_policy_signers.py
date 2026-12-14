@@ -360,3 +360,118 @@ def test_a_key_only_policy_refuses_a_keyless_signature(
         "which is how we know the reference is genuinely read from disk; got "
         f"{unreadable.returncode}\nstderr: {unreadable.stderr.strip()}"
     )
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# A key reference in a project `ocx.toml` follows the config path rule
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+def _project_verify(
+    ocx: OcxRunner,
+    stack: SigstoreStack,
+    pkg: PackageInfo,
+    project_toml: Path,
+    *,
+    home: Path,
+    cwd: Path | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Policy-mode verify under a project `ocx.toml`, with a home directory of its own."""
+    return subprocess.run(
+        [
+            str(ocx.binary),
+            "--format", "json",
+            "package", "verify",
+            "--platform", current_platform(),
+            "--rekor-url", stack.rekor_url,
+            "--sigstore-trusted-root", str(stack.trust_root),
+            pkg.short,
+        ],
+        capture_output=True,
+        text=True,
+        env={**ocx.env, "OCX_PROJECT": str(project_toml), "HOME": str(home), "USERPROFILE": str(home)},
+        cwd=cwd,
+        check=False,
+    )
+
+
+def _mixed_policy(ocx: OcxRunner, stack: SigstoreStack, pkg: PackageInfo, key: str) -> str:
+    """A key signer beside the keyless one that admits the signature: the key file is read, not decisive."""
+    scope = f"{ocx.registry}/{pkg.repo}"
+    return (
+        f'[[trust.policy]]\nscope = "{scope}"\nsigners = [\n'
+        f"  {{ kind = \"key\", key = {json.dumps(key)} }},\n"
+        f'  {{ kind = "keyless", identity = "{stack.identity}", oidc_issuer = "{stack.issuer}" }},\n'
+        "]\n"
+    )
+
+
+def test_a_project_key_reference_naming_another_user_is_refused_by_key_name(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    sigstore_stack: SigstoreStack,
+    identity_token: Path,
+    tmp_path: Path,
+) -> None:
+    """`~nobody/...` never expands: exit 78 `config_path_unexpandable`, and the stderr names the key."""
+    pkg = published_package
+    _sign(ocx, sigstore_stack, identity_token, pkg)
+    home = tmp_path / "home"
+    home.mkdir()
+    project_toml = tmp_path / "ocx.toml"
+    project_toml.write_text(_mixed_policy(ocx, sigstore_stack, pkg, "~nobody/acme.pub"))
+
+    verify = _project_verify(ocx, sigstore_stack, pkg, project_toml, home=home)
+
+    assert verify.returncode == 78, f"got {verify.returncode}\nstderr: {verify.stderr.strip()}"
+    assert json.loads(verify.stdout)["error"]["detail"] == "config_path_unexpandable", verify.stdout
+    assert "trust.policy.signers.key" in verify.stderr, verify.stderr
+    assert str(project_toml) in verify.stderr, verify.stderr
+
+
+def test_a_project_key_reference_with_a_leading_tilde_names_the_home_directory(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    sigstore_stack: SigstoreStack,
+    identity_token: Path,
+    tmp_path: Path,
+) -> None:
+    """`~/acme.pub` is read from the home directory, not from `<project>/~/acme.pub`."""
+    pkg = published_package
+    _sign(ocx, sigstore_stack, identity_token, pkg)
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "acme.pub").write_text(GOLDEN_PUBLIC_KEY_PEM)
+    project = tmp_path / "project"
+    project.mkdir()
+    project_toml = project / "ocx.toml"
+    project_toml.write_text(_mixed_policy(ocx, sigstore_stack, pkg, "~/acme.pub"))
+
+    verify = _project_verify(ocx, sigstore_stack, pkg, project_toml, home=home)
+
+    assert verify.returncode == 0, f"got {verify.returncode}\nstderr: {verify.stderr.strip()}"
+
+
+def test_a_project_key_reference_resolves_beside_the_ocx_toml(
+    ocx: OcxRunner,
+    published_package: PackageInfo,
+    sigstore_stack: SigstoreStack,
+    identity_token: Path,
+    tmp_path: Path,
+) -> None:
+    """A relative key is read beside the `ocx.toml`, whichever directory verify runs from."""
+    pkg = published_package
+    _sign(ocx, sigstore_stack, identity_token, pkg)
+    home = tmp_path / "home"
+    home.mkdir()
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "acme.pub").write_text(GOLDEN_PUBLIC_KEY_PEM)
+    project_toml = project / "ocx.toml"
+    project_toml.write_text(_mixed_policy(ocx, sigstore_stack, pkg, "acme.pub"))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+
+    verify = _project_verify(ocx, sigstore_stack, pkg, project_toml, home=home, cwd=elsewhere)
+
+    assert verify.returncode == 0, f"got {verify.returncode}\nstderr: {verify.stderr.strip()}"

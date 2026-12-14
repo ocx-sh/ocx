@@ -82,7 +82,7 @@ cases = 57
 [[target]]
 label = "//crates/ocx_cli:ocx_cli_test"
 crate = "ocx_cli"
-cases = 2114
+cases = 2121
 skipped = 8
 
 [[target]]
@@ -93,7 +93,7 @@ cases = 17
 [[target]]
 label = "//crates/ocx_config:ocx_config_test"
 crate = "ocx_config"
-cases = 1112
+cases = 1114
 ignored = 1
 
 [[target]]
@@ -369,12 +369,12 @@ cases = 27
 [[target]]
 label = "//crates/ocx_trust:ocx_trust_test"
 crate = "ocx_trust"
-cases = 129
+cases = 122
 
 [[target]]
 label = "//crates/ocx_util:ocx_util_test"
 crate = "ocx_util"
-cases = 350
+cases = 349
 
 # ---------------------------------------------------------------------------
 # The suite-level exclusion set: what `cargo nextest list` reports and no

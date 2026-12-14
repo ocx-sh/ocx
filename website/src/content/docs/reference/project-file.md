@@ -359,6 +359,10 @@ A key reference (`[scheme://]<rest>`), the same spelling `--key` takes on the co
 
 Mutually exclusive with `key_pem`, and refused in a managed-config payload.
 
+A file path follows the config path rule: a leading `~` is the home directory (`~user` and a host with no
+home directory exit 78), a relative path resolves beside the file that declares it (`config.toml` or
+`ocx.toml`), and an absolute one is used as written.
+
 - Type: `string`
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
 
