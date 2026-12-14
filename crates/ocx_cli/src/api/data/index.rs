@@ -51,7 +51,7 @@ impl RegenerateEntry {
     }
 }
 
-/// What `ocx index regenerate <REGISTRY>...` changed, per registry, in argument order.
+/// What `ocx index regenerate <REGISTRIES>...` changed, per registry, in argument order.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct RegenerateReport {
     /// One entry per registry, in argument order.

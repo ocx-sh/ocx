@@ -41,7 +41,7 @@ pub struct Add {
     /// A bare identifier without a tag defaults to `:latest`, and the written `ocx.toml` entry
     /// is always explicit (`node = "ocx.sh/nodejs/node:latest"`). `NAME` must be non-empty and
     /// contain only `[A-Za-z0-9._-]`; an invalid name exits 64.
-    #[arg(required = true, num_args = 1.., value_name = "[NAME=]IDENTIFIER")]
+    #[arg(required = true, num_args = 1.., value_name = "[NAME=]PACKAGES")]
     pub identifiers: Vec<String>,
 }
 

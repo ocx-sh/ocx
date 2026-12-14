@@ -67,9 +67,9 @@ ocx package announce [OPTIONS] <PACKAGE>
 | `--forge` | `github\|gitlab` | Which forge hosts the index repository |
 | `--fork` | `REPOSITORY` | Open (or update) the request from this fork, as `[HOST/]NAMESPACE/PROJECT` |
 | `--index-repo` | `REPOSITORY` | Index repository the request targets, as `[HOST/]NAMESPACE/PROJECT` |
-| `--output`, `-o` | `DIRECTORY` | Write the rendered index entry under this directory instead of opening a request. Works without a credential |
+| `--output`, `-o` | `PATH` | Write the rendered index entry under this directory instead of opening a request. Works without a credential |
 | `--refresh` |  | Re-observe every committed tag; remove ephemeral rows whose tag is gone, and report durable ones |
-| `--tags` | `TAGS` | Replace the curated tag set with this comma-separated list. A currently-committed tag that is not named here is dropped. So is a reserved tag named here: an `__ocx` tag (the keep tag included) or a legacy `sha256.<hex>` one is not a version, so the run still succeeds and reports the drops |
+| `--tags` | `TAG` | Replace the curated tag set with this comma-separated list. A currently-committed tag that is not named here is dropped. So is a reserved tag named here: an `__ocx` tag (the keep tag included) or a legacy `sha256.<hex>` one is not a version, so the run still succeeds and reports the drops |
 | `--tags-file` | `PATH` | Add, update or remove the tags listed in this file: a listed tag the registry no longer has is removed from the index. Rows the file does not list are left as they are |
 | `--tags-from-registry` |  | Add every version tag (and `latest`) the registry holds; remove ephemeral rows whose tag is gone, and report durable ones |
 | `--transport` | `api\|git` | How the request is written |
@@ -102,7 +102,7 @@ The `--tags` sweep behaves exactly as for `sign`, with one attestation per disti
 `--format json` reports `identifier`, `digest`, `predicate_type` and `signed`, plus the `referrer_digest`, `payload_digest` or `sidecar_digest` that was written.
 
 ```text
-ocx package attest [OPTIONS] --predicate <PATH> --type <TYPE> <IDENTIFIER>
+ocx package attest [OPTIONS] --predicate <PATH> --type <TYPE> <PACKAGE>
 ```
 
 | Flag | Value | Description |
@@ -112,12 +112,12 @@ ocx package attest [OPTIONS] --predicate <PATH> --type <TYPE> <IDENTIFIER>
 | `--identity-token-stdin` |  | Read the OIDC identity token from stdin (second precedence) |
 | `--key` | `REF` | Sign or verify with a key pair instead of keyless Sigstore |
 | `--no-cache` |  | Bypass the referrers-capability cache for this invocation |
-| `--no-rekor-upload` |  | Skip the Rekor entry |
+| `--no-rekor-upload` |  | Skip the Rekor entry [config: sigstore.{name}.rekor_upload] |
 | `--no-tty` |  | Suppress the interactive browser OAuth fallback (CI / headless) |
 | `--platform`, `-p` | `PLATFORM` | Narrow into one platform of an image index |
-| `--predicate` | `PATH` | Predicate document to attach (JSON), at most 15 MiB; on Unix a symlink at PATH is refused |
-| `--rekor-upload` |  | Record the signature in the Rekor transparency log |
-| `--rekor-url` | `URL` | Rekor transparency-log endpoint |
+| `--predicate` | `PATH` | Predicate document to attach (JSON), no larger than 15 MiB; on Unix a symlink at PATH is refused |
+| `--rekor-upload` |  | Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload] |
+| `--rekor-url` | `URL` | Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url] |
 | `--signature-format` | `bundle\|simplesigning\|both` | Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64) |
 | `--tags` | `TAG` | Tags to sweep. Repeatable, and accepts a comma-separated list |
 | `--tags-file` | `PATH` | Read tags from a file, one per line or comma-separated |
@@ -135,7 +135,7 @@ ocx package cascade [OPTIONS] <COMMAND>
 
 ## `ocx package cascade check` {#package-cascade-check}
 
-Report where a package's rolling tags disagree with its versions.
+Check where a package's rolling tags disagree with its versions.
 
 Reads every version tag the registry holds for each package and folds them into the rolling-tag state the cascade rules imply. It reports each difference.
 
@@ -267,7 +267,7 @@ ocx package claim [OPTIONS] --repository <REPOSITORY> <PACKAGE>
 | `--forge` | `github\|gitlab` | Which forge hosts the index repository |
 | `--fork` | `REPOSITORY` | Open (or update) the request from this fork, as `[HOST/]NAMESPACE/PROJECT` |
 | `--index-repo` | `REPOSITORY` | Index repository the request targets, as `[HOST/]NAMESPACE/PROJECT` |
-| `--output`, `-o` | `DIRECTORY` | Write the rendered index entry under this directory instead of opening a request. Works without a credential |
+| `--output`, `-o` | `PATH` | Write the rendered index entry under this directory instead of opening a request. Works without a credential |
 | `--owner` | `OWNER` | An owner of the package, as `LOGIN` or `LOGIN:ID`. Repeat for several, in the order they should be recorded |
 | `--repository` | `REPOSITORY` | The physical OCI repository the package's bytes live in, as `oci://HOST/PATH` |
 | `--transport` | `api\|git` | How the request is written |
@@ -317,7 +317,7 @@ ocx package copy [OPTIONS] <SOURCE>
 | `--no-keep-tag` |  | Skip the keep tag |
 | `--no-referrers` |  | Leave the signatures, SBOMs and attestations behind |
 | `--platform`, `-p` | `PLATFORM` | Platform to copy. Repeatable |
-| `--referrers` |  | Carry the signatures, SBOMs and attestations anchored to each manifest, plus the cosign `.sig`, `.att` and `.sbom` sidecar tags (default). A sidecar tag the target holds under a different manifest is reported, never overwritten, and the exit is 65. A target without the OCI 1.1 Referrers API exits 82 |
+| `--referrers` |  | Carry the signatures, SBOMs and attestations anchored to each manifest (default) |
 | `--to` | `REGISTRY` | Rewrite only the registry host, keeping the repository path and tag. Conflicts with `--identifier` |
 | `--with-description` |  | Also copy the repository description (`__ocx.desc`): README and logo |
 
@@ -375,13 +375,13 @@ ocx package create [OPTIONS] <PATH>
 | --- | --- | --- |
 | `--bin-scan` |  | Scan the content tree for executables the package puts on `PATH`, verifying a declared `binaries` claim or filling an absent one |
 | `--compression-level` | `fast\|best\|default` | Compression level to use for the package bundle |
-| `--extract` |  | Treat PATH as an archive (tar, gzip, xz, zstd, bzip2 or zip, read from the file name) and bundle what it extracts to |
+| `--extract` |  | Treat PATH as an archive (tar family or zip) and bundle its contents |
 | `--force`, `-f` |  | Force overwrite of output file if it already exists |
 | `--identifier`, `-i` | `IDENTIFIER` | Identifier the bundle will be published under (e.g. `repo:2.0.0`) |
 | `--metadata`, `-m` | `METADATA` | Path to a `metadata.json` file to validate, resolve, and write alongside the output bundle |
 | `--no-bin-scan` |  | Skip the executable scan; the `binaries` field passes through unchanged, whether declared or absent |
 | `--no-libc-lint` |  | Skip the libc check on the packaged binaries |
-| `--output`, `-o` | `OUTPUT` | Output file or directory, if a directory is provided the filename will be inferred |
+| `--output`, `-o` | `PATH` | Output file or directory, if a directory is provided the filename will be inferred |
 | `--platform`, `-p` | `PLATFORM` | Platform of the package content (e.g. `linux/amd64`, or `any` for platform-agnostic content) |
 | `--strip-components` | `N` | Drop the leading N path components of every extracted entry |
 | `--threads`, `-j` | `THREADS` | Number of compression threads (0 = auto-detect, 1 = single-threaded) |
@@ -398,7 +398,7 @@ ocx package description [OPTIONS] <COMMAND>
 
 ## `ocx package description pull` {#package-description-pull}
 
-Show description metadata (title, description, keywords) for one or more packages.
+Fetch description metadata (title, description, keywords) for one or more packages.
 
 Reads each description from the `__ocx.desc` tag in the registry. JSON output carries a `items` array, one row per package in request order, even for a single package.
 
@@ -411,7 +411,7 @@ The rows stay in the order the identifiers were given.
 `--save-readme` / `--save-logo` write a fixed filename and so require exactly one package.
 
 ```text
-ocx package description pull [OPTIONS] <PACKAGE>...
+ocx package description pull [OPTIONS] <PACKAGES>...
 ```
 
 | Flag | Value | Description |
@@ -432,7 +432,7 @@ At least one metadata option, or `--from`, is required. `--from` cannot be combi
 The identifier names the repository; a tag on it is ignored.
 
 ```text
-ocx package description push [OPTIONS] <IDENTIFIER>
+ocx package description push [OPTIONS] <PACKAGE>
 ```
 
 | Flag | Value | Description |
@@ -463,20 +463,20 @@ A write failure exits 74.
 Move the directory or file to the other machine and run `ocx package import` there.
 
 ```text
-ocx package export [OPTIONS] --output <PATH> <PACKAGE>...
+ocx package export [OPTIONS] --output <PATH> <PACKAGES>...
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--archive` |  | Write one archive file instead of a directory |
-| `--no-referrers` |  | Leave them out; a trust policy then cannot verify the import offline |
+| `--no-referrers` |  | Leave the signatures, SBOMs and attestations out; an offline import cannot verify them |
 | `--output`, `-o` | `PATH` | Where to write the export: a directory, or the archive file with --archive; created when absent |
 | `--platform`, `-p` | `PLATFORM` | Export only this platform; repeat for several. Defaults to every platform the package publishes |
 | `--referrers` |  | Carry the signatures, SBOMs and attestations of each exported manifest (default) |
 
 ## `ocx package push` {#package-push}
 
-Publish a package's layers and metadata to a registry.
+Push a package's layers and metadata to a registry.
 
 Uploads zero or more layers as OCI blobs, in the order given. It records them in one image manifest for the single platform this invocation publishes.
 
@@ -510,8 +510,8 @@ ocx package push [OPTIONS] [LAYERS]...
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--annotation` | `KEY=VALUE` | Record an OCI annotation on the platform manifests and the index. Repeatable |
-| `--build-timestamp` | `datetime\|date\|none` | Append a UTC build-metadata segment to the published tag, which must be `X.Y.Z` (variant or pre-release allowed) with no build metadata yet |
+| `--annotation` | `KEY=VALUE` | Record an OCI annotation on the platform manifests and the published image index. Repeatable |
+| `--build-timestamp` | `datetime\|date\|none` | Append a UTC build-metadata segment to the published tag |
 | `--cascade` |  | Will cascade rolling releases, ie. pushing 1.2.3 will also update 1.2, 1, etc |
 | `--ci-annotations` | `github (github-actions)\|gitlab (gitlab-ci)` | Stamp OCI annotations from the CI environment |
 | `--default` |  | Let the pushed tag's variant also own the un-prefixed version track |
@@ -523,12 +523,12 @@ ocx package push [OPTIONS] [LAYERS]...
 | `--metadata`, `-m` | `METADATA` | Path to the package metadata JSON file. Defaults to a sibling of the first file layer (e.g. `pkg.tar.gz` -> `pkg-metadata.json`). Required when no file layers are provided |
 | `--no-default-annotations` |  | Skip the annotations a push writes on the platform manifest by default |
 | `--no-keep-tag` |  | Skip the keep tag |
-| `--no-rekor-upload` |  | Skip the Rekor entry |
+| `--no-rekor-upload` |  | Skip the Rekor entry [config: sigstore.{name}.rekor_upload] |
 | `--platform`, `-p` | `PLATFORM` | Target platform (e.g. `linux/amd64`, or `any` for platform-agnostic content) |
-| `--rekor-upload` |  | Record the signature in the Rekor transparency log |
-| `--rekor-url` | `URL` | Rekor transparency-log endpoint |
-| `--sbom` | `PATH` | Attest this CycloneDX SBOM against the pushed manifest, before any tag is written |
-| `--sign` |  | Sign each platform manifest this push writes, inline, before any tag is written |
+| `--rekor-upload` |  | Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload] |
+| `--rekor-url` | `URL` | Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url] |
+| `--sbom` | `PATH` | Attest this CycloneDX SBOM against the pushed manifest |
+| `--sign` |  | Sign each platform manifest this push writes, inline |
 | `--signature-format` | `bundle\|simplesigning\|both` | Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64) |
 | `--tags-file` | `PATH` | After a successful push, append the pushed tag and any cascade tags to this file, one per line (creating it if absent), so `ocx package announce --tags-file` can pick them up |
 
@@ -563,7 +563,7 @@ The OIDC identity token comes from the first available of `--identity-token-file
 `--format json` reports `identifier`, `digest`, `signer` and `transparency_log_index`, with one `legs` row per signature format written.
 
 ```text
-ocx package sign [OPTIONS] <IDENTIFIER>
+ocx package sign [OPTIONS] <PACKAGE>
 ```
 
 | Flag | Value | Description |
@@ -573,18 +573,18 @@ ocx package sign [OPTIONS] <IDENTIFIER>
 | `--identity-token-stdin` |  | Read the OIDC identity token from stdin (second precedence) |
 | `--key` | `REF` | Sign or verify with a key pair instead of keyless Sigstore |
 | `--no-cache` |  | Bypass the referrers-capability cache for this invocation |
-| `--no-rekor-upload` |  | Skip the Rekor entry |
+| `--no-rekor-upload` |  | Skip the Rekor entry [config: sigstore.{name}.rekor_upload] |
 | `--no-tty` |  | Suppress the interactive browser OAuth fallback (CI / headless) |
 | `--platform`, `-p` | `PLATFORM` | Narrow into one platform of an image index |
-| `--rekor-upload` |  | Record the signature in the Rekor transparency log |
-| `--rekor-url` | `URL` | Rekor transparency-log endpoint |
+| `--rekor-upload` |  | Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload] |
+| `--rekor-url` | `URL` | Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url] |
 | `--signature-format` | `bundle\|simplesigning\|both` | Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64) |
 | `--tags` | `TAG` | Tags to sweep. Repeatable, and accepts a comma-separated list |
 | `--tags-file` | `PATH` | Read tags from a file, one per line or comma-separated |
 
 ## `ocx package test` {#package-test}
 
-Materialize a package locally (no registry round-trip) and run a command in its env.
+Test a package locally (no registry round-trip) by running a command in its env.
 
 Mirrors the argument shape of `ocx package push`: the identifier as `-i/--identifier`, then layers, then `--platform` and `--metadata`. The package is built into a temp directory, dependencies are installed, and the environment is composed as for `ocx exec`.
 
@@ -620,7 +620,7 @@ ocx package test [OPTIONS] --identifier <IDENTIFIER> [LAYERS]... [-- <COMMAND>..
 | `--metadata`, `-m` | `METADATA` | Path to the package metadata JSON file. Defaults to a sibling of the first file layer (e.g. `pkg.tar.gz` -> `pkg-metadata.json`). Required when no file layers are provided |
 | `--output`, `-o` | `OUTPUT` | Materialize into DIR instead of an auto-managed temp dir. DIR must not exist (created by OCX) or be empty. Implies keep - the dir is never deleted by OCX. Must reside on the same filesystem as `$OCX_HOME/layers/` - hardlink assembly does not fall back to copy |
 | `--platform`, `-p` | `PLATFORM` | Target platform (e.g. `linux/amd64`). An explicit value is used as given. Omit it to take the platform the build receipt beside the bundle recorded; a usage error (exit 64) when neither names one. Parity with `package push` |
-| `--script` | `PATH\|-` | Path to a Starlark test script. Mutually exclusive with the trailing command. When given, the materialized package env is interpreted by the embedded engine instead of exec'ing a command |
+| `--script` | `PATH` | Path to a Starlark test script. Mutually exclusive with the trailing command. When given, the materialized package env is interpreted by the embedded engine instead of exec'ing a command |
 | `--self` |  | Compose the package's private env surface (default: interface surface). Same semantics as `ocx exec --self` / `ocx env --self` |
 
 ## `ocx package vendor` {#package-vendor}
@@ -636,7 +636,7 @@ A package is `registry/repository:tag` or `registry/repository@sha256:<hex>`.
 DIR must be absent or empty, else the command exits 64 and writes nothing. A missing `-o` or PACKAGE exits 64.
 
 ```text
-ocx package vendor [OPTIONS] --output <DIR> <PACKAGE>...
+ocx package vendor [OPTIONS] --output <PATH> <PACKAGES>...
 ```
 
 | Flag | Value | Description |
@@ -644,6 +644,6 @@ ocx package vendor [OPTIONS] --output <DIR> <PACKAGE>...
 | `--hardlink-mode` | `keep\|copy\|skip` | Mode for hard links; overrides `--link-mode` |
 | `--link-mode` | `keep\|copy\|skip` | How links are written: keep, copy or skip. Default: keep |
 | `--manifest-only` |  | Write `manifest.json` only: no package content and no launcher |
-| `--output`, `-o` | `DIR` | Directory to write; absent or empty |
+| `--output`, `-o` | `PATH` | Directory to write; absent or empty |
 | `--platform`, `-p` | `PLATFORM` | Target platform to resolve packages against |
 | `--symlink-mode` | `keep\|copy\|skip` | Mode for symbolic links; overrides `--link-mode` |

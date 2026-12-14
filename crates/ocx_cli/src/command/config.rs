@@ -110,9 +110,9 @@ pub enum ConfigGroup {
         Details: <https://ocx.sh/docs/reference/command-line/config/#config-why>")]
     Why(super::config_why::ConfigWhyArgs),
 
-    /// Check a config file and preview the configuration it would produce.
+    /// Test a config file and preview the configuration it would produce.
     #[command(long_about = "\
-        Check a config file and preview the configuration it would produce.\n\n\
+        Test a config file and preview the configuration it would produce.\n\n\
         Runs the same checks `ocx config push` runs before publishing (parses as an OCX \
         config, carries no `[managed]` section, at most 64 KiB). It reports the configuration \
         this machine would resolve once the payload is adopted: default registry, registries, \
@@ -135,9 +135,9 @@ pub enum ConfigGroup {
         appear only when their tier is configured.")]
     Test(super::config_test::ConfigTestArgs),
 
-    /// Publish a config file as a `config.v2` document.
+    /// Push a config file as a `config.v2` document.
     #[command(long_about = "\
-        Publish a config file as a `config.v2` document.\n\n\
+        Push a config file as a `config.v2` document.\n\n\
         Validates the payload (must parse as an OCX config, must not contain a `[managed]` \
         section, at most 64 KiB), resolves the chain of documents it extends and refuses a \
         version conflict. The document is pushed as an OCI artifact with no layers. Fleets adopt it \

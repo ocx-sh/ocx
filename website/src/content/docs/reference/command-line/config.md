@@ -13,7 +13,7 @@ ocx config [OPTIONS] <COMMAND>
 
 ## `ocx config push` {#config-push}
 
-Publish a config file as a `config.v2` document.
+Push a config file as a `config.v2` document.
 
 Validates the payload (must parse as an OCX config, must not contain a `[managed]` section, at most 64 KiB), resolves the chain of documents it extends and refuses a version conflict. The document is pushed as an OCI artifact with no layers.
 
@@ -30,7 +30,7 @@ A pipeline that pushes to a tag the legacy form owns fails with exit 81 and name
 `--deny-notices` fails the push when it would print a notice about the chain, such as a base that names a successor. `--sign` signs the document; the modifiers need it.
 
 ```text
-ocx config push [OPTIONS] --identifier <IDENTIFIER> <CONFIG>
+ocx config push [OPTIONS] --identifier <IDENTIFIER> <FILE>
 ```
 
 | Flag | Value | Description |
@@ -43,11 +43,11 @@ ocx config push [OPTIONS] --identifier <IDENTIFIER> <CONFIG>
 | `--identity-token-stdin` |  | Read the OIDC identity token from stdin (second precedence) |
 | `--key` | `REF` | Sign or verify with a key pair instead of keyless Sigstore |
 | `--legacy-package` |  | Publish the older package form instead of a `config.v2` document |
-| `--no-rekor-upload` |  | Skip the Rekor entry |
+| `--no-rekor-upload` |  | Skip the Rekor entry [config: sigstore.{name}.rekor_upload] |
 | `--no-tty` |  | Suppress the interactive browser OAuth fallback (CI / headless) |
 | `--platform`, `-p` | `PLATFORM` | Platform entry written into the package index. Defaults to `any` |
-| `--rekor-upload` |  | Record the signature in the Rekor transparency log |
-| `--rekor-url` | `URL` | Rekor transparency-log endpoint |
+| `--rekor-upload` |  | Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload] |
+| `--rekor-url` | `URL` | Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url] |
 | `--sign` |  | Sign the pushed document before any tag is written |
 | `--signature-format` | `bundle\|simplesigning\|both` | Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one; `attest` with no signing identity refuses it (exit 64) |
 
@@ -77,11 +77,11 @@ ocx config setup [OPTIONS]
 | --- | --- | --- |
 | `--dry-run` |  | Report the intended actions without writing anything |
 | `--force` |  | Overwrite a `[managed]` fence that carries user edits (the dirty state) |
-| `--managed-config` | `REF` | Adopt this managed-config source; an empty string clears the seed and deletes the snapshot |
+| `--managed-config` | `REF` | Adopt this managed-config source; an empty string clears the seed and deletes the snapshot [env: OCX_MANAGED_CONFIG] [config: managed.source] |
 
 ## `ocx config test` {#config-test}
 
-Check a config file and preview the configuration it would produce.
+Test a config file and preview the configuration it would produce.
 
 Runs the same checks `ocx config push` runs before publishing (parses as an OCX config, carries no `[managed]` section, at most 64 KiB). It reports the configuration this machine would resolve once the payload is adopted: default registry, registries, mirrors and the `[patches]` tier.
 
@@ -104,7 +104,7 @@ That means an unparseable URL, or plain HTTP for a host the payload does not dec
 `--format json` always carries `candidate`, `valid`, `registries`, `mirrors`, `plain_http` and `unknown_keys`, each `[]` when empty. `default_registry`, `patches` and `managed` appear only when their tier is configured.
 
 ```text
-ocx config test [OPTIONS] <CONFIG>
+ocx config test [OPTIONS] <FILE>
 ```
 
 | Flag | Value | Description |
@@ -140,7 +140,7 @@ ocx config update [OPTIONS] [VERSION]
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--check` |  | Report the managed-config tier's status and write nothing |
-| `--pause` | `DURATION` | Pause the background refresh for a duration (e.g. `4h`, `3d`; max `7d`); an update without `--pause` clears it |
+| `--pause` | `DURATION` | Pause the background refresh for a duration (default: none) |
 | `--resume` |  | Clear an active pause and refresh immediately |
 
 ## `ocx config upgrade` {#config-upgrade}
@@ -185,5 +185,5 @@ Reads host state only; nothing is fetched or written. With no managed tier it re
 Details: <https://ocx.sh/docs/reference/command-line/config/#config-why>
 
 ```text
-ocx config why [OPTIONS] [KEY]
+ocx config why [OPTIONS] [CONFIG-KEY]
 ```

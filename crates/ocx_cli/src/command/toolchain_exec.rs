@@ -77,8 +77,8 @@ pub struct ToolchainExec {
     pub names: Vec<String>,
 
     /// Command to execute, with arguments. The command runs with the
-    /// composed package env. `--` is mandatory and at least one argv
-    /// token is required.
+    /// composed package env. `--` is mandatory and one or more argv
+    /// tokens are required.
     // `allow_hyphen_values`: flag-prefixed argv like `--format json` reaches the child unchanged.
     // `required` + `num_args = 1..`: an empty argv is a usage error, not a panic on `split_first`.
     #[arg(allow_hyphen_values = true, last = true, num_args = 1.., required = true)]

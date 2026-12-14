@@ -44,7 +44,7 @@ pub enum Index {
         records every tag.\n\n\
         Only the packages you name are touched: every other package keeps the version it \
         already resolves to. The local copy is the set of snapshots you asked for, never a \
-        mirror of a floating remote. `ocx index sync <REGISTRY>` is the same work over a \
+        mirror of a floating remote. `ocx index sync <REGISTRIES>...` is the same work over a \
         registry's whole catalog, and is equally explicit.\n\n\
         A merge never deletes a durable pin. It does drop an ephemeral local row the source's \
         root no longer lists.\n\n\
@@ -76,7 +76,7 @@ pub enum Index {
         `ocx index regenerate` is the only command that removes a durable entry or a catalog entry. It removes only a catalog entry \
         whose root document is already gone. It cannot retract a package, for which the answer \
         is a fresh index home.\n\n\
-        Every `<REGISTRY>` is enumerated before any is refused, so one unreachable source does \
+        Every registry named is enumerated before any is refused, so one unreachable source does \
         not cost the others their snapshot. The command still fails afterwards, reporting each \
         failure. A source that answers but serves no catalog document at all is a failure too, \
         never an empty set. A catalog listing zero packages is the only clean way to snapshot \
@@ -116,7 +116,7 @@ pub enum Index {
         for.\n\n\
         It also clears a stale `c/index.json.etag` beside it if one is present, which matters \
         if your served tree tracks that file in version control.\n\n\
-        Each `<REGISTRY>` must be a published index source (one configured with \
+        Each registry named must be a published index source (one configured with \
         `[registries.\"<ns>\"] index`). A derived, plain-OCI namespace has no catalog document \
         by grammar (its catalog is the package enumeration itself) and is refused with exit \
         78.\n\n\

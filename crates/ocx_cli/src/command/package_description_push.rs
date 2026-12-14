@@ -56,6 +56,7 @@ pub struct PackageDescriptionPush {
     keywords: Option<String>,
 
     /// The package repository. Tag is ignored; always pushes to __ocx.desc.
+    #[arg(value_name = "PACKAGE")]
     identifier: options::Identifier,
 }
 

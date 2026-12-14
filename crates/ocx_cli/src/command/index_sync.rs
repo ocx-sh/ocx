@@ -15,7 +15,7 @@ use crate::options;
 #[derive(Parser)]
 pub struct IndexSync {
     /// Registries whose catalog names the packages to refresh.
-    #[clap(required = true, num_args = 1.., value_name = "REGISTRY")]
+    #[clap(required = true, num_args = 1.., value_name = "REGISTRIES")]
     registries: Vec<String>,
 
     /// Print the packages this would refresh and refresh none; nothing is written, not even `config.json`, and no `[patches]` sync runs

@@ -32,7 +32,7 @@ pub struct IndexList {
     variants: bool,
 
     /// Package identifiers to list the available versions for.
-    #[arg(required = true, num_args = 1.., value_name = "PACKAGE")]
+    #[arg(required = true, num_args = 1.., value_name = "PACKAGES")]
     packages: Vec<options::Identifier>,
 
     #[clap(flatten)]

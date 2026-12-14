@@ -23,7 +23,7 @@ pub struct Uninstall {
     purge: options::Purge,
 
     /// Package identifiers to uninstall.
-    #[arg(required = true, num_args = 1.., value_name = "PACKAGE")]
+    #[arg(required = true, num_args = 1.., value_name = "PACKAGES")]
     packages: Vec<options::Identifier>,
 }
 

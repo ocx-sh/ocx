@@ -3,7 +3,7 @@
 
 use std::process::ExitCode;
 
-use clap::{CommandFactory, Parser};
+use clap::Parser;
 use ocx_shell::shell;
 
 use crate::app::ContextOptions;
@@ -48,7 +48,7 @@ impl ShellCompletion {
             log::debug!("completions are disabled for this session; emitting no script");
             return Ok(ExitCode::SUCCESS);
         }
-        let mut cmd = crate::app::Cli::command();
+        let mut cmd = crate::app::command();
         let cmd_name = cmd.get_name().to_string();
         let shell = match self.shell {
             Some(shell) => shell.try_into().map_err(|_| {

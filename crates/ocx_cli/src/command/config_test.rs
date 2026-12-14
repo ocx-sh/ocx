@@ -18,6 +18,7 @@ pub struct ConfigTestArgs {
     legacy_package: bool,
 
     /// The config file to check.
+    #[arg(value_name = "FILE")]
     config: std::path::PathBuf,
 }
 

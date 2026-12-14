@@ -24,7 +24,7 @@ pub struct PackageImport {
 
     /// Packages to import; without any, every package the export lists. A named package may move a tag the
     /// local index pins differently.
-    #[arg(value_name = "PACKAGE")]
+    #[arg(value_name = "PACKAGES")]
     packages: Vec<options::Identifier>,
 }
 

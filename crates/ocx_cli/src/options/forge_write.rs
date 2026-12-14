@@ -64,7 +64,7 @@ pub struct ForgeWriteOptions {
     /// a request. Works without a credential.
     //
     // The `--fork` conflict lives on both fields: the flattening command has no field to hang it on.
-    #[clap(long = "output", short = 'o', value_name = "DIRECTORY", conflicts_with = "fork")]
+    #[clap(long = "output", short = 'o', value_name = "PATH", conflicts_with = "fork")]
     output: Option<PathBuf>,
 }
 

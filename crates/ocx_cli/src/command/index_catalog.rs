@@ -24,7 +24,7 @@ pub struct IndexCatalog {
     with_tags: bool,
 
     /// Registries to list repositories from (defaults to OCX_DEFAULT_REGISTRY).
-    #[arg(value_name = "REGISTRY")]
+    #[arg(value_name = "REGISTRIES")]
     registries: Vec<String>,
 
     #[clap(flatten)]

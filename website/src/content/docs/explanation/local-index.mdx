@@ -171,7 +171,7 @@ The sweep runs silently, at `debug!` level only, with no stdout or stderr line. 
 
 A local copy is not a full copy of it. It is the set of pins you asked for.
 
-Naming a package directly is one way to ask. [`ocx index sync <REGISTRY>`][cmd-index-sync] is the other. It reads the own catalog of that source **at that instant** to choose the set. It then does exactly the same per-package work as if each package were named bare.
+Naming a package directly is one way to ask. [`ocx index sync <REGISTRIES>...`][cmd-index-sync] is the other. It reads the own catalog of that source **at that instant** to choose the set. It then does exactly the same per-package work as if each package were named bare.
 
 Nothing else moves a pin: not a resolve, not a listing and not an update of a different package. There is no spelling of "sync everything, kept in sync". `index sync` is a single explicit read, not a standing subscription. Repeated runs never remove a durable pin.
 

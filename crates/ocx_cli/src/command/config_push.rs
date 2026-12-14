@@ -56,6 +56,7 @@ pub struct ConfigPushArgs {
     platform: Option<ocx_oci::Platform>,
 
     /// The config file to publish (its content is staged as `config.toml`).
+    #[arg(value_name = "FILE")]
     config: std::path::PathBuf,
 }
 

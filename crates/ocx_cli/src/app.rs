@@ -29,6 +29,8 @@ pub use context_options::ContextOptions;
 mod env_flags;
 pub use env_flags::ENV_FLAGS;
 
+mod help_tags;
+
 mod index_check;
 
 mod managed_config_check;
@@ -66,6 +68,20 @@ pub struct Cli {
 
     #[command(subcommand)]
     pub command: Option<command::Command>,
+}
+
+/// The command tree every site that parses or prints help builds: the derive tree, its flag help tagged.
+/// A site that only reads command names may use the bare derive tree.
+pub fn command() -> clap::Command {
+    help_tags::apply(Cli::command(), &public_variable_names(), config_keys::CONFIG_KEYS)
+}
+
+/// The variables a flag's help may name: only the public ones.
+fn public_variable_names() -> Vec<&'static str> {
+    ocx_env::all()
+        .filter(|variable| variable.visibility == ocx_env::Visibility::Public)
+        .map(|variable| variable.name)
+        .collect()
 }
 
 pub struct App {}
@@ -115,7 +131,7 @@ impl App {
         }
         // Through `parse`, so a clap failure exits 64 (`EX_USAGE`) rather than clap's 2.
         let matches = match parse(
-            Cli::command().color(color_mode.into()).styles(styles.clone()),
+            command().color(color_mode.into()).styles(styles.clone()),
             &argv,
             color_config.stderr,
         ) {
@@ -180,7 +196,7 @@ impl App {
                 return plugin_dispatch::dispatch(argv, &cli.context).await.map_err(fail);
             }
             None => {
-                Cli::command().color(color_mode.into()).styles(styles).print_help()?;
+                command().color(color_mode.into()).styles(styles).print_help()?;
                 return Ok(ExitCode::SUCCESS);
             }
             _ => {}
@@ -338,7 +354,7 @@ fn note_format_order(format: &mut crate::options::Format, argv: &[std::ffi::OsSt
 fn print_usage_document(argv: &[std::ffi::OsString]) {
     use clap::error::ErrorKind;
 
-    let Err(error) = Cli::command().try_get_matches_from(argv) else {
+    let Err(error) = command().try_get_matches_from(argv) else {
         return;
     };
     if matches!(error.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) {
@@ -369,7 +385,7 @@ fn usage_message_for_bare_group(path: &str) -> String {
 
 /// The subcommand words of `argv` clap recognised before refusing it; `""` when none were.
 fn usage_command_path(argv: &[std::ffi::OsString]) -> String {
-    let root = Cli::command();
+    let root = command();
     let mut current = &root;
     let mut words = Vec::new();
     for token in argv.iter().skip(1) {
@@ -700,6 +716,20 @@ mod tests {
         assert_eq!(seen, ENV_EVALUATION_PATHS.len(), "every listed path names a real leaf");
     }
 
+    /// A flag help names a public variable only; `__OCX_ENV_STATE` (plumbing) and a foreign `HOME` never become a tag.
+    #[test]
+    fn a_flag_help_may_name_public_variables_only() {
+        let names = super::public_variable_names();
+        assert!(names.contains(&"OCX_REMOTE"), "a public variable is missing");
+        for variable in ocx_env::all().filter(|v| v.visibility != ocx_env::Visibility::Public) {
+            assert!(!names.contains(&variable.name), "{} is not public", variable.name);
+        }
+        assert!(
+            ocx_env::all().any(|v| v.visibility != ocx_env::Visibility::Public),
+            "no non-public variable is declared, so the check read nothing"
+        );
+    }
+
     #[test]
     fn env_evaluation_predicate_reads_the_parsed_command() {
         use clap::Parser as _;
@@ -863,8 +893,7 @@ mod tests {
     /// turns that latent landmine into a fast, deterministic unit-test failure.
     #[test]
     fn cli_definition_is_valid() {
-        use clap::CommandFactory as _;
-        super::Cli::command().debug_assert();
+        super::command().debug_assert();
     }
 
     // ── ASCII help guard (WinPS 5.1 mojibake hazard) ─────────────────────────
@@ -895,8 +924,6 @@ mod tests {
     /// identical, authoritative set of clap-facing strings — the traversal is
     /// the single definition of "what a user sees via `--help` / completions".
     fn collect_clap_help_texts() -> Vec<(String, String)> {
-        use clap::CommandFactory as _;
-
         fn walk(cmd: &clap::Command, path: &str, out: &mut Vec<(String, String)>) {
             let here = if path.is_empty() {
                 cmd.get_name().to_string()
@@ -937,7 +964,7 @@ mod tests {
         }
 
         let mut out = Vec::new();
-        walk(&super::Cli::command(), "", &mut out);
+        walk(&super::command(), "", &mut out);
         out
     }
 

@@ -55,7 +55,7 @@ pub struct Upgrade {
     /// `default` plus every declared `[group.*]`. Combine with binding names to
     /// upgrade only those bindings within the named groups. When omitted,
     /// scope is exactly the default group.
-    #[arg(short = 'g', long = "group", value_delimiter = ',')]
+    #[arg(short = 'g', long = "group", value_name = "GROUP", value_delimiter = ',')]
     pub groups: Vec<String>,
 
     /// Binding names to upgrade; leave every other binding as declared.

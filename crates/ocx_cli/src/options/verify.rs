@@ -43,7 +43,7 @@ pub struct CatalogVerify {
 
     /// Skip the signed index catalog check for this run
     ///
-    /// Equivalent env var: `OCX_NO_VERIFY`. The flag wins over the env var. The bypass prints one warning and
+    /// The flag wins over the variable. The bypass prints one warning and
     /// leaves the recorded expiry bound untouched.
     #[clap(long = "no-verify", overrides_with = "verify")]
     no_verify: bool,
@@ -76,7 +76,7 @@ pub struct SignatureVerify {
     #[clap(long = "verify", overrides_with = "no_verify")]
     verify: bool,
 
-    /// Skip Sigstore signature verification. Equivalent env var: `OCX_NO_VERIFY`.
+    /// Skip Sigstore signature verification.
     ///
     /// The flag wins over the env var, and the bypass prints one warning per
     /// invocation. It skips the signed index catalog check too. Commands

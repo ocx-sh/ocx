@@ -261,9 +261,9 @@ pub enum Package {
         Reports the package root of each package, the same directory `package which` and `package \
         exec` resolve to. Concurrent pulls of one digest are safe.")]
     Pull(super::package_pull::PackagePull),
-    /// Publish a package's layers and metadata to a registry.
+    /// Push a package's layers and metadata to a registry.
     #[command(long_about = "\
-        Publish a package's layers and metadata to a registry.\n\n\
+        Push a package's layers and metadata to a registry.\n\n\
         Uploads zero or more layers as OCI blobs, in the order given. It records them in one \
         image manifest for the single platform this invocation publishes. A zero-layer push \
         produces a config-only OCI artifact (a referrer-only or description-only manifest) and \
@@ -338,7 +338,7 @@ pub enum Package {
         `sbom_summary_failed`.\n\n\
         Plain listings truncate `refused` to the first 20. JSON never truncates it.")]
     Sbom(super::package_sbom::PackageSbom),
-    /// Set the current version of one or more packages.
+    /// Mark the current version of one or more packages.
     ///
     /// Resolves each package, checks that its content is already in the local object store, and
     /// points the package's `current` symlink at it. Nothing is downloaded.
@@ -346,7 +346,7 @@ pub enum Package {
     /// Entry-point name collisions surface when the packages are consumed (`ocx package env`, `ocx
     /// package exec`), not at select.
     Select(super::select::Select),
-    /// Remove the current-version symlink for one or more packages.
+    /// Unmark the current version of one or more packages.
     ///
     /// The package is deselected but not uninstalled: its candidate symlink and object-store
     /// content stay. Removing the `current` symlink also makes the package's entry-point launchers
@@ -387,9 +387,9 @@ pub enum Package {
         `--format json` reports `identifier`, `digest`, `signer` and \
         `transparency_log_index`, with one `legs` row per signature format written.")]
     Sign(super::package_sign::PackageSign),
-    /// Materialize a package locally (no registry round-trip) and run a command in its env.
+    /// Test a package locally (no registry round-trip) by running a command in its env.
     #[command(long_about = "\
-        Materialize a package locally (no registry round-trip) and run a command in its env.\n\n\
+        Test a package locally (no registry round-trip) by running a command in its env.\n\n\
         Mirrors the argument shape of `ocx package push`: the identifier as `-i/--identifier`, \
         then layers, then `--platform` and `--metadata`. The package is built into a temp \
         directory, dependencies are installed, and the environment is composed as for `ocx exec`. Either a trailing `-- CMD [ARGS...]` or `--script PATH` runs in it, and exactly one of the \

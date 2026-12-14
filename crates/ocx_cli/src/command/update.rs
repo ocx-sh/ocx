@@ -56,7 +56,7 @@ pub struct Update {
     /// to advance only those bindings within the named groups. When omitted,
     /// scope is exactly the default group; a group tool declared
     /// `{ from = "default" }` shares its source's pin and advances with it.
-    #[arg(short = 'g', long = "group", value_delimiter = ',')]
+    #[arg(short = 'g', long = "group", value_name = "GROUP", value_delimiter = ',')]
     pub groups: Vec<String>,
 
     /// Binding names to advance; freeze every other pin.
@@ -365,7 +365,7 @@ mod tests {
         );
     }
 
-    /// `ocx update <binding>...` parses positional binding names.
+    /// `ocx update [NAMES]...` parses positional binding names.
     #[test]
     fn parses_positional_names() {
         let update = parse(&["update", "cmake", "ninja"]);

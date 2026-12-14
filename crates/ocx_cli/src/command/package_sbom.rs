@@ -147,6 +147,7 @@ pub struct PackageSbom {
     verification: options::Verification,
 
     /// Package identifier to read (`registry/repo:tag[@digest]`).
+    #[arg(value_name = "PACKAGE")]
     identifier: options::Identifier,
 }
 

@@ -58,7 +58,7 @@ pub struct Env {
     lazy_mode: options::LazyMode,
 
     /// Package identifiers to resolve the environment for.
-    #[clap(required = true, num_args = 1.., value_name = "PACKAGE")]
+    #[clap(required = true, num_args = 1.., value_name = "PACKAGES")]
     packages: Vec<options::Identifier>,
 
     /// Target shell for eval-safe export lines. A bare `--shell` autodetects it from `$SHELL` or the parent process and exits 64 when undetectable.

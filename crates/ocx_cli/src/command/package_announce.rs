@@ -86,7 +86,7 @@ pub struct PackageAnnounce {
     /// and reports the drops.
     #[clap(
         long = "tags",
-        value_name = "TAGS",
+        value_name = "TAG",
         value_delimiter = ',',
         conflicts_with_all = TAG_SELECTION_SIBLINGS_OF_TAGS,
         required_unless_present_any = TAG_SELECTION_SIBLINGS_OF_TAGS,

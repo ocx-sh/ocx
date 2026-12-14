@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use std::process::ExitCode;
 
-use clap::{CommandFactory, Parser};
+use clap::Parser;
 use ocx_config::env::Env;
 use ocx_config::exec_state::{self, ExecState, HeaderView, Inherited, Selection, UnreadableReason};
 use ocx_config::loader::ConfigInputs;
@@ -1171,7 +1171,7 @@ fn completion_clap_shell(shell: Shell) -> Option<clap_complete::Shell> {
 /// Shares [`crate::command::shell_completion::render_completion_script`] with `ocx shell completion`.
 fn generate_completion_inline(shell: Shell) -> Option<String> {
     let clap_shell = completion_clap_shell(shell)?;
-    let mut cmd = crate::app::Cli::command();
+    let mut cmd = crate::app::command();
     let cmd_name = cmd.get_name().to_string();
     Some(crate::command::shell_completion::render_completion_script(
         &mut cmd, &cmd_name, clap_shell,

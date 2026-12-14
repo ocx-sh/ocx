@@ -15,7 +15,7 @@ use crate::command::index_common;
 #[derive(Parser)]
 pub struct IndexRegenerate {
     /// Registries whose local catalog is rebuilt from the package roots on disk.
-    #[clap(required = true, num_args = 1.., value_name = "REGISTRY")]
+    #[clap(required = true, num_args = 1.., value_name = "REGISTRIES")]
     registries: Vec<String>,
 }
 
@@ -55,7 +55,7 @@ impl IndexRegenerate {
     }
 }
 
-/// `<REGISTRY>` must name a published index source: a derived namespace has no `c/index.json` by grammar,
+/// Each registry must name a published index source: a derived namespace has no `c/index.json` by grammar,
 /// and minting one would make the subtree resolvable (`adr_index_indirection.md` § On-disk layout).
 /// [`is_published_namespace`], not an `index`-presence check, which admits a mirror-pinned default that
 /// resolves as plain-OCI. Every namespace sharing the slug must pass too, or a published name keys into a

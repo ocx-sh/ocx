@@ -20,7 +20,7 @@ use crate::{conventions, options};
 use ocx_package::launch::LaunchIdentities;
 use ocx_package::metadata::env::apply::reconcile_list_separators;
 
-/// Materialize a package locally and run a command in its env
+/// Test a package locally by running a command in its env
 ///
 /// Mirrors `ocx package push` inputs (identifier + `--platform` + `--metadata` +
 /// layers). The package is built into a temp directory, deps are installed, env is
@@ -102,7 +102,7 @@ pub struct PackageTest {
     /// The value `-` reads the script SOURCE from stdin (parsed with the
     /// filename label `<stdin>`). This is independent of the per-call
     /// `ocx.run(stdin=...)` kwarg, which feeds a *child* process's stdin.
-    #[clap(long, conflicts_with = "command", value_name = "PATH|-")]
+    #[clap(long, conflicts_with = "command", value_name = "PATH")]
     script: Option<PathBuf>,
 
     /// Write a JUnit XML report for the scripted run to PATH, truncating an existing file, even on a red run; needs `--script`, and an unwritable path exits 74.

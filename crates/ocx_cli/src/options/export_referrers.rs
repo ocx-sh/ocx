@@ -17,12 +17,12 @@ pub struct ExportReferrers {
     )]
     referrers: bool,
 
-    /// Leave them out; a trust policy then cannot verify the import offline
+    /// Leave the signatures, SBOMs and attestations out; an offline import cannot verify them
     #[arg(
         long = "no-referrers",
         overrides_with = "referrers",
         long_help = "\
-        Leave the signatures, SBOMs and attestations out.\n\n\
+        Leave the signatures, SBOMs and attestations out; an offline import cannot verify them.\n\n\
         A package a trust policy covers then fails to verify when it is imported, because the import has no \
         network to fetch them from."
     )]

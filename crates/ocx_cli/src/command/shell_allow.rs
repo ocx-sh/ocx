@@ -22,6 +22,7 @@ pub struct ShellAllow {
     /// makes, so this consents to exactly the project a prompt would activate.
     /// A `--project` or `--global` selector still takes precedence, as
     /// everywhere.
+    #[arg(value_name = "DIRECTORY")]
     path: Option<PathBuf>,
 }
 

@@ -42,7 +42,7 @@ pub async fn dispatch(argv: Vec<OsString>, opts: &ContextOptions) -> anyhow::Res
 
     // `disable_help_subcommand` routes bare `ocx help` here; print top-level help, never look up `ocx-help`.
     if argv.len() == 1 && name == "help" {
-        crate::app::Cli::command().print_help()?;
+        crate::app::command().print_help()?;
         // clap's print_help() omits trailing newline
         println!();
         return Ok(ExitCode::SUCCESS);
@@ -51,7 +51,7 @@ pub async fn dispatch(argv: Vec<OsString>, opts: &ContextOptions) -> anyhow::Res
     // `ocx help <built-in>` prints clap help, not an install hint for a missing `ocx-<built-in>`.
     let name_str = name.to_string_lossy();
     if argv.get(1).map(|a| a == "--help").unwrap_or(false)
-        && let Some(mut sub) = crate::app::Cli::command().find_subcommand(&*name_str).cloned()
+        && let Some(mut sub) = builtin_help(&name_str)
     {
         sub.print_help()?;
         // clap's print_help() omits trailing newline
@@ -81,6 +81,11 @@ pub async fn dispatch(argv: Vec<OsString>, opts: &ContextOptions) -> anyhow::Res
     let mut cmd = build_plugin_command(&binary, &argv, opts, pin.as_deref())?;
     let status = cmd.status().await?;
     Ok(propagate_exit_code(status))
+}
+
+/// The built-in command `name`, from the tagged tree `ocx help <name>` prints; `None` when no built-in has it.
+fn builtin_help(name: &str) -> Option<clap::Command> {
+    crate::app::command().find_subcommand(name).cloned()
 }
 
 /// The `OCX_BINARY_PIN` for the plugin's children, from the home this process resolves.
@@ -381,6 +386,16 @@ mod tests {
 
         let relative = std::env::join_paths([Path::new("rel"), Path::new(""), Path::new(".")]).unwrap();
         assert_eq!(absolute_search_path(&relative), None);
+    }
+
+    /// `ocx help` and `ocx help <command>` print the same tagged help as `--help`.
+    #[test]
+    fn help_prints_the_tagged_tree() {
+        let root = crate::app::command().render_help().to_string();
+        assert!(root.contains("[env: OCX_"), "{root}");
+        let exec = builtin_help("exec").expect("exec has help").render_help().to_string();
+        assert!(exec.contains("[env: OCX_RECORDS_DIR]"), "{exec}");
+        assert!(builtin_help("no-such-command").is_none());
     }
 
     /// `[help, X]` rewrites to `[X, --help]` so `ocx help foo` dispatches to

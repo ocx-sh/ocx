@@ -122,6 +122,7 @@ pub struct PatchPushArgs {
     /// The authored rule document to publish
     ///
     /// Scripts it names are read from plain file names beside it.
+    #[arg(value_name = "FILE")]
     rules: PathBuf,
 }
 

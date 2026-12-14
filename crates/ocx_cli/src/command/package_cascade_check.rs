@@ -9,10 +9,10 @@ use clap::Parser;
 
 use crate::options;
 
-/// Report where a package's rolling tags disagree with its versions.
+/// Check where a package's rolling tags disagree with its versions.
 #[derive(Parser)]
 #[command(long_about = "\
-    Report where a package's rolling tags disagree with its versions.\n\n\
+    Check where a package's rolling tags disagree with its versions.\n\n\
     Reads every version tag the registry holds for each package and folds them into the \
     rolling-tag state the cascade rules imply. It reports each difference. That covers a rolling tag \
     missing a platform, one pointing at outdated content, one that was never created, one made of a single build's entries that is not \

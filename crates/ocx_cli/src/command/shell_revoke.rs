@@ -21,6 +21,7 @@ pub struct ShellRevoke {
     ///
     /// Resolved by the same upward walk `ocx shell allow` uses, so the two
     /// commands always name the same project.
+    #[arg(value_name = "DIRECTORY")]
     path: Option<PathBuf>,
 }
 
