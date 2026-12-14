@@ -393,7 +393,7 @@
       "type": "object",
       "properties": {
         "key": {
-          "description": "A key reference (`[scheme://]<rest>`), the same spelling `--key` takes on the command line.\n\nMutually exclusive with `key_pem`, and refused in a managed-config payload.",
+          "description": "A key reference (`[scheme://]<rest>`), the same spelling `--key` takes on the command line.\n\nMutually exclusive with `key_pem`, and refused in a managed-config payload.\n\nA file path follows the config path rule: a leading `~` is the home directory (`~user` and a host with no\nhome directory exit 78), a relative path resolves beside the file that declares it (`config.toml` or\n`ocx.toml`), and an absolute one is used as written.",
           "type": "string"
         },
         "key_pem": {

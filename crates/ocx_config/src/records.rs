@@ -15,6 +15,7 @@ pub struct RecordsOptions {
     ///
     /// A leading `~` expands to the home directory, and a relative path resolves against the directory of the
     /// `config.toml` that declares it.
+    /// A `[managed]` payload expands `~` too but refuses a relative value, which has no declaring file.
     ///
     /// Overridden by the `--records-dir` flag and the `OCX_RECORDS_DIR` environment variable.
     #[schemars(with = "Option<ocx_util::config_path::ConfigPath>")]

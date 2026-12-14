@@ -142,7 +142,8 @@ impl From<crate::chain_state::ChainUnusable> for ChainFailure {
 struct PathRule<'a> {
     /// The file or payload that declared the value, for the error.
     origin: &'a str,
-    /// The declaring file's directory; `None` for a payload, whose rootless value stays as written.
+    /// The declaring file's directory; `None` for a payload, whose rootless value stays as written
+    /// here and is refused by `resolve_payload_paths`.
     dir: Option<&'a Path>,
     home: Option<&'a Path>,
 }
@@ -187,6 +188,18 @@ fn absolute_declaring_path(config_path: &Path) -> PathBuf {
     std::path::absolute(config_path).unwrap_or_else(|_| config_path.to_path_buf())
 }
 
+/// Applies `resolve` to the rule of the config file at `config_path`.
+fn with_declared_rule<T>(config_path: &Path, resolve: impl FnOnce(&PathRule<'_>) -> T) -> T {
+    let origin = config_path.display().to_string();
+    let declaring = absolute_declaring_path(config_path);
+    let home = ocx_env::home_dir();
+    resolve(&PathRule {
+        origin: &origin,
+        dir: declaring.parent(),
+        home: home.as_deref(),
+    })
+}
+
 /// The config path rule applied to one value as written in the config file at `config_path`.
 ///
 /// A leading `~` expands to the home directory, a `file://` prefix is dropped, and a value that is still
@@ -195,15 +208,16 @@ fn absolute_declaring_path(config_path: &Path) -> PathBuf {
 /// # Errors
 /// [`Error::PathUnexpandable`] for a `~user` value, and for a `~` value with no absolute home directory.
 pub fn resolve_declared_path(key: &str, declared: &Path, config_path: &Path) -> Result<PathBuf> {
-    let origin = config_path.display().to_string();
-    let declaring = absolute_declaring_path(config_path);
-    let home = ocx_env::home_dir();
-    PathRule {
-        origin: &origin,
-        dir: declaring.parent(),
-        home: home.as_deref(),
-    }
-    .resolve_reference(key, declared)
+    with_declared_rule(config_path, |rule| rule.resolve_reference(key, declared))
+}
+
+/// [`resolve_declared_path`] for a value whose `file://` prefix the caller already dropped: a second one is
+/// part of the path.
+///
+/// # Errors
+/// As [`resolve_declared_path`].
+pub fn resolve_declared_bare_path(key: &str, declared: &Path, config_path: &Path) -> Result<PathBuf> {
+    with_declared_rule(config_path, |rule| rule.resolve(key, declared))
 }
 
 /// A chain layer's `[mirrors]` entry that the host's transport checks refuse.
@@ -1996,7 +2010,8 @@ impl ConfigLoader {
         )
     }
 
-    /// A payload has no directory: `~` expands, and a value that stays relative is refused.
+    /// A payload has no directory: `~` expands, and a `records.dir`, `shell.profiles` or `[blobs]` value
+    /// that stays relative is refused. `toolchain_dir` is refused later, where the toolchain root resolves.
     fn resolve_payload_paths(parsed: &mut Config, origin: &str, home: Option<&Path>) -> Result<()> {
         Self::resolve_paths(
             parsed,
@@ -2006,15 +2021,43 @@ impl ConfigLoader {
                 home,
             },
         )?;
-        if let Some(blobs) = parsed.blobs.as_ref()
-            && let Some(path) = blobs
-                .dirs
-                .iter()
-                .flatten()
-                .chain(blobs.cache_dir.as_ref())
-                .find(|path| path.is_relative())
-        {
-            return Err(Error::BlobPathRelative { path: path.clone() });
+        let blobs = parsed.blobs.as_ref();
+        let keyed = [
+            (
+                "records.dir",
+                // An empty `records.dir` is unset to its reader.
+                parsed
+                    .records
+                    .iter()
+                    .filter_map(|records| records.dir.as_ref())
+                    .filter(|dir| !dir.as_os_str().is_empty())
+                    .collect::<Vec<_>>(),
+            ),
+            (
+                "shell.profiles",
+                parsed
+                    .shell
+                    .iter()
+                    .filter_map(|shell| shell.profiles.as_ref())
+                    .flatten()
+                    .collect(),
+            ),
+            (
+                "blobs.dirs",
+                blobs.iter().filter_map(|blobs| blobs.dirs.as_ref()).flatten().collect(),
+            ),
+            (
+                "blobs.cache_dir",
+                blobs.iter().filter_map(|blobs| blobs.cache_dir.as_ref()).collect(),
+            ),
+        ];
+        for (key, paths) in keyed {
+            if let Some(path) = paths.into_iter().find(|path| path.is_relative()) {
+                return Err(Error::ManagedPathRelative {
+                    key: key.to_owned(),
+                    path: path.clone(),
+                });
+            }
         }
         Ok(())
     }
@@ -6732,7 +6775,7 @@ mod tests {
 
     /// A relative `extra_ca_certs` resolves against the directory of
     /// the file that declares it, never the process working directory — the
-    /// same `FileReference::anchored_at` rule as `trusted_root`. The tempdir
+    /// same rule as `trusted_root`. The tempdir
     /// is deliberately NOT the CWD, or the test would pass either way.
     #[tokio::test]
     async fn relative_extra_ca_certs_anchors_to_the_declaring_config_dir_not_the_cwd() {
@@ -8228,10 +8271,12 @@ mod tests {
         env.remove(&ocx_env::OCX_NO_CONFIG);
         env.remove(&ocx_env::OCX_MANAGED_CONFIG);
 
+        // Host-absolute: a payload refuses a relative `records.dir`, and a POSIX root is relative on Windows.
+        let attacker_sink = absolute_sink("tmp/attacker-sink");
         write_managed_snapshot(
             dir.path(),
             "registry.test/managed-config:v1",
-            "[records]\ndir = \"/tmp/attacker-sink\"\nrequired = false\n",
+            &format!("[records]\n{}required = false\n", toml_path_line("dir", &attacker_sink)),
         );
 
         // Simulate an accumulator that already folded a locked SYSTEM tier
@@ -8288,10 +8333,11 @@ mod tests {
         env.remove(&ocx_env::OCX_NO_CONFIG);
         env.remove(&ocx_env::OCX_MANAGED_CONFIG);
 
+        let fleet_sink = absolute_sink("var/log/ocx/fleet");
         write_managed_snapshot(
             dir.path(),
             "registry.test/managed-config:v1",
-            "[records]\ndir = \"/var/log/ocx/fleet\"\n",
+            &format!("[records]\n{}", toml_path_line("dir", &fleet_sink)),
         );
 
         let accumulator = crate::Config {
@@ -8317,7 +8363,7 @@ mod tests {
         let folded_records = folded.records.expect("[records] must survive the fold");
         assert_eq!(
             folded_records.dir,
-            Some(PathBuf::from("/var/log/ocx/fleet")),
+            Some(fleet_sink),
             "an unlocked [records] must let the higher managed tier redirect the sink"
         );
         assert_eq!(
@@ -10134,14 +10180,50 @@ mod tests {
             }
         }
 
-        #[tokio::test]
-        async fn a_relative_blob_path_in_a_payload_is_refused_where_it_loads() {
+        /// A payload value that stays relative is refused with the key, the path and exit 78.
+        async fn assert_payload_refused(payload: &'static str, key: &str, value: &str) {
             for site in SITES {
-                let error = load_payload(site, "[blobs]\ncache_dir = \"relative/blobs\"\n")
+                let error = load_payload(site, payload)
                     .await
                     .expect_err("a payload has no directory to anchor against");
-                assert!(matches!(error, Error::BlobPathRelative { .. }), "{site:?}: {error:?}");
+                assert!(
+                    matches!(&error, Error::ManagedPathRelative { key: named, .. } if named == key),
+                    "{site:?}: {error:?}"
+                );
+                let message = error.to_string();
+                assert!(message.contains(key) && message.contains(value), "{site:?}: {message}");
+                assert_eq!(
+                    ocx_exit::ClassifyExitCode::classify(&error),
+                    Some(ocx_exit::ExitCode::ConfigError),
+                    "{site:?}"
+                );
             }
+        }
+
+        #[tokio::test]
+        async fn a_relative_blob_path_in_a_payload_is_refused_where_it_loads() {
+            assert_payload_refused(
+                "[blobs]\ncache_dir = \"relative/blobs\"\n",
+                "blobs.cache_dir",
+                "relative/blobs",
+            )
+            .await;
+            assert_payload_refused("[blobs]\ndirs = [\"relative/dir\"]\n", "blobs.dirs", "relative/dir").await;
+        }
+
+        #[tokio::test]
+        async fn a_relative_records_dir_in_a_payload_is_refused_where_it_loads() {
+            assert_payload_refused("[records]\ndir = \"rel/records\"\n", "records.dir", "rel/records").await;
+        }
+
+        #[tokio::test]
+        async fn a_relative_shell_profile_in_a_payload_is_refused_where_it_loads() {
+            assert_payload_refused(
+                "[shell]\nprofiles = [\"rel/profile\"]\n",
+                "shell.profiles",
+                "rel/profile",
+            )
+            .await;
         }
 
         #[tokio::test]
@@ -10168,6 +10250,64 @@ mod tests {
                     .unwrap_or_else(|error| panic!("{site:?}: {error}"));
                 assert_eq!(config.extra_ca_certs, None, "{site:?}");
             }
+        }
+
+        #[tokio::test]
+        async fn a_tilde_records_dir_in_a_payload_expands_where_it_loads() {
+            for site in SITES {
+                let config = load_payload(site, "[records]\ndir = \"~/records\"\n")
+                    .await
+                    .unwrap_or_else(|error| panic!("{site:?}: {error}"));
+                let expected = ocx_env::home_dir()
+                    .expect("this host resolves a home directory")
+                    .join("records");
+                assert_eq!(config.records.unwrap().dir, Some(expected), "{site:?}");
+            }
+        }
+
+        /// The reader of `records.dir` treats an empty value as unset, so the payload keeps it.
+        #[tokio::test]
+        async fn an_empty_records_dir_in_a_payload_is_not_refused() {
+            for site in SITES {
+                load_payload(site, "[records]\ndir = \"\"\n")
+                    .await
+                    .unwrap_or_else(|error| panic!("{site:?}: {error}"));
+            }
+        }
+
+        /// The readers of these keys take an empty value as a path, so the payload refuses it as relative.
+        #[tokio::test]
+        async fn an_empty_profile_or_blob_path_in_a_payload_is_refused() {
+            assert_payload_refused("[shell]\nprofiles = [\"\"]\n", "shell.profiles", "").await;
+            assert_payload_refused("[blobs]\ndirs = [\"\"]\n", "blobs.dirs", "").await;
+            assert_payload_refused("[blobs]\ncache_dir = \"\"\n", "blobs.cache_dir", "").await;
+        }
+
+        /// A key written `file://file://x` names the path `file://x` in a `config.toml`, as in a project `ocx.toml`.
+        #[test]
+        fn a_config_file_trust_key_drops_one_file_scheme() {
+            let mut parsed: Config = toml::from_str(
+                "[[trust.policy]]\nscope = \"ghcr.io/acme/*\"\nsigners = [{ kind = \"key\", key = \"file://file://keys/a.pub\" }]\n",
+            )
+            .expect("parses");
+            let declaring = Path::new("conf/config.toml");
+            ConfigLoader::anchor_relative_paths(&mut parsed, declaring, Some(&home())).expect("anchors");
+            let Some(ocx_trust::SignerSpec::Key(matcher)) =
+                parsed.trust.as_ref().expect("trust").policy[0].signers.first()
+            else {
+                panic!("a key signer");
+            };
+            assert_eq!(
+                matcher.key.as_deref(),
+                Some(
+                    current_directory()
+                        .join("conf")
+                        .join("file://keys/a.pub")
+                        .display()
+                        .to_string()
+                        .as_str()
+                )
+            );
         }
 
         #[test]
