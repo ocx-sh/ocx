@@ -39,7 +39,7 @@ pytestmark = pytest.mark.command(
 PACKAGE = "sh.ocx.package"
 COMMAND = "sh.ocx.command"
 EXIT_NOT_FOUND = 79
-EXIT_DATA = 65
+EXIT_PENDING_WORK = 88
 
 GITHUB_ENV = {"GITHUB_ACTIONS": "true", "GITHUB_RUN_ID": "11", "GITHUB_JOB": "build"}
 GITLAB_ENV = {
@@ -549,9 +549,9 @@ def test_non_zero_ok_result_records_exit_code_without_error_type(
         ocx, otlp_collector, "--project", str(project), "update", "--check", check=False
     )
 
-    assert proc.returncode == EXIT_DATA, proc.stderr
+    assert proc.returncode == EXIT_PENDING_WORK, proc.stderr
     record = command_record(export)
-    assert record["process.exit.code"] == EXIT_DATA
+    assert record["process.exit.code"] == EXIT_PENDING_WORK
     assert "error.type" not in record
 
 

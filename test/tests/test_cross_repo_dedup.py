@@ -86,9 +86,9 @@ def test_cross_repo_dedup_preserves_query_repository(
     ocx.json("package", "install", mirrors_short)
 
     # --- find should report the repository the user queried --------------
-    find_result = ocx.json("package", "which", mirrors_short)["paths"]
-    assert mirrors_short in find_result, (
-        f"find should key result by queried identifier, got keys {list(find_result)}"
+    find_result = ocx.json("package", "which", mirrors_short)["items"]
+    assert len(find_result) == 1 and mirrors_repo in find_result[0]["identifier"], (
+        f"find should report the queried repository, got rows {find_result}"
     )
 
     # --- deps --flat entry for the root should carry the queried repo ---

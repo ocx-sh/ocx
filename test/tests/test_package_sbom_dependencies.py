@@ -92,7 +92,7 @@ def sbom(ocx: OcxRunner, ref: str, *flags: str) -> subprocess.CompletedProcess[s
 
 
 def packages_of(entries: list[dict]) -> set[str]:
-    return {entry["package"] for entry in entries}
+    return {entry["identifier"] for entry in entries}
 
 
 def test_sbom_without_the_flag_lists_the_root_documents_only_and_names_the_package(
@@ -104,8 +104,8 @@ def test_sbom_without_the_flag_lists_the_root_documents_only_and_names_the_packa
 
     assert result.returncode == 0, result.stderr
     [entry] = json.loads(result.stdout)["attestations"]
-    assert closure.root.repo in entry["package"]
-    assert closure.dependency.repo not in entry["package"]
+    assert closure.root.repo in entry["identifier"]
+    assert closure.dependency.repo not in entry["identifier"]
 
 
 def test_dependencies_lists_every_closure_package_verified_on_its_own_signers(
@@ -202,10 +202,10 @@ def test_a_dependency_that_was_never_signed_is_one_refused_entry_not_an_abort(
 
     assert listed.returncode == 0, listed.stderr
     document = json.loads(listed.stdout)
-    assert document["summary"]["status"] == "partial_failure", document
+    assert document["status"] == "partial_failure", document
     [refused] = document["refused"]
-    assert unsigned.repo in refused["package"]
-    assert refused["reason_kind"] == "no_signatures_found"
+    assert unsigned.repo in refused["identifier"]
+    assert refused["detail"] == "no_signatures_found"
     assert any(root.repo in owner for owner in packages_of(document["attestations"]))
 
     only_root = sbom(ocx, unsigned.short)

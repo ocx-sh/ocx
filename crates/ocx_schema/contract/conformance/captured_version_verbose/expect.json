@@ -3,5 +3,8 @@
   "exit_code": 0,
   "decode": "ok",
   "outcome": "success",
-  "unknown": []
+  "unknown": [],
+  "fields": {
+    "/commit/committed_at": "1970-01-01T00:00:00Z"
+  }
 }

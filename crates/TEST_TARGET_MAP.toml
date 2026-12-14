@@ -91,6 +91,11 @@ crate = "ocx_config"
 cases = 657
 
 [[target]]
+label = "//crates/ocx_config:state_keys"
+crate = "ocx_config"
+cases = 4
+
+[[target]]
 label = "//crates/ocx_console:ocx_console_test"
 crate = "ocx_console"
 cases = 49

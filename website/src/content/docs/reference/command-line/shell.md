@@ -49,7 +49,7 @@ Exits 64 when no `ocx.toml` governs PATH, and when PATH names the OCX home: the 
 https://ocx.sh/docs/explanation/shell-integration/
 
 ```text
-ocx shell allow [PATH]
+ocx shell allow [OPTIONS] [PATH]
 ```
 
 ## `ocx shell completion` {#shell-completion}
@@ -88,7 +88,7 @@ Exits 64 when no `ocx.toml` governs PATH.
 https://ocx.sh/docs/explanation/shell-integration/
 
 ```text
-ocx shell revoke [PATH]
+ocx shell revoke [OPTIONS] [PATH]
 ```
 
 ## `ocx shell state` {#shell-state}

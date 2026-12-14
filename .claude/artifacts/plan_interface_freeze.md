@@ -98,7 +98,7 @@ These override the research files where they differ. The freeze ADR (P0.10) reco
 | # | Correction | Reason |
 |---|---|---|
 | 1 | Root versions: 7 roots with a v0.6.8 baseline of 2 go to 3 (`PushReport`, `SignatureReport`, `AttestationReport`, `VerificationReport`, `SbomListingReport`, both `SweepReport`). `SelfSetupData`, `ShellStateReport`, `VerboseShellState` stay at 2. Roots absent from the baseline stay at 1. | The gate checks equality with baseline + 1 (`crates/ocx_sdkgen/src/compat.rs:1238`). |
-| 2 | The errors document goes from v1 to v2 once, in the slug-rename package. | 21 released slugs are renamed. |
+| 2 | The errors document goes from v1 to v2 once. It is at v2 since phase 1 (the exit code move of `symlink_requires_tag`); the slug-rename package keeps v2. | A released slug changed its code; 21 released slugs are renamed. |
 | 3 | The shared identity type lives in `crates/ocx_oci`, not `ocx_cli`. | `ocx_package` report types need it. |
 | 4 | Root flags: 7 become global (`--format`, `--json`, `--offline`, `--remote`, `--frozen`, `--quiet`, `--color`). `--config`, `--log-level`, `--global` stay root-only. | clap copies a global flag's short letter: `-c` and `-l` were released as `--cascade` and `--compression-level`; `-g` is `--group`. |
 | 5 | `--json --format plain` keeps last-wins (alignment C8 dropped, recorded as a pin). | Recorded decision at `crates/ocx_console/src/options/format.rs:6`: a wrapper that injects `--json` must stay overridable. |
@@ -217,7 +217,7 @@ the behaviour the ADR states for it (discarded and rebuilt).
 
 | Id | Scope |
 |---|---|
-| S1 | 24 slug renames, errors document v2, R03 ledger rows replacing 8 stale `doc` rows, in one commit |
+| S1 | 24 slug renames, the errors document stays at v2 (bumped in phase 1), R03 ledger rows replacing 8 stale `doc` rows, in one commit |
 | X-TRIAGE | Issues [#569](https://github.com/ocx-sh/ocx/issues/569) and [#276](https://github.com/ocx-sh/ocx/issues/276): root cause, regression test first, one classification change each (`crates/ocx_cli/src/exit/`) |
 | STAB-HELP | `Leaf::stability()` rows (6 experimental, 2 internal), `(experimental)` help prefix with a test that keeps prefix and table equal, every help sentence that names a renamed key (`command.rs`, `command/{package,config,self_group,patch}.rs`) |
 | CLI-JSON | `cli.json` gains `value_name`, `aliases`, `stability`, `deprecated`, `removed`, `config_key`; test that a freed short letter is not rebound |

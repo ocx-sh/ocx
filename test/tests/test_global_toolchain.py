@@ -602,11 +602,10 @@ def test_clean_keeps_global_lock_pinned_package(
         f"package install --select must succeed to locate content dir; "
         f"rc={install_info.returncode}\nstderr:\n{install_info.stderr}"
     )
-    install_data = _json.loads(install_info.stdout)["packages"]
-    # `packages` is keyed by the package short name; each value has a "path" field.
+    install_data = _json.loads(install_info.stdout)["items"]
+    # `items` holds one row per requested package; each row has a "path" field.
     assert len(install_data) == 1, f"one identifier in, one entry out: {install_data}"
-    short_key = next(iter(install_data))
-    content_path = Path(install_data[short_key]["path"]).resolve()
+    content_path = Path(install_data[0]["path"]).resolve()
     assert content_path.is_dir(), (
         f"package content directory must exist after install; path={content_path}"
     )
@@ -877,9 +876,9 @@ def _install_select(ocx: OcxRunner, cwd: Path, fq: str) -> Path:
         f"package install --select must succeed; rc={result.returncode}\n"
         f"stderr:\n{result.stderr}"
     )
-    packages = json.loads(result.stdout)["packages"]
+    packages = json.loads(result.stdout)["items"]
     assert len(packages) == 1, f"one identifier in, one entry out: {packages}"
-    path = Path(next(iter(packages.values()))["path"]).resolve()
+    path = Path(packages[0]["path"]).resolve()
     assert path.is_dir(), f"installed package path must exist: {path}"
     return path
 

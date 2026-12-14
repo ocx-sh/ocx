@@ -3,7 +3,7 @@
   "ocx_home": "/home/conformance/.ocx",
   "ocx_home_present": true,
   "shell_integration_installed": false,
-  "toolchain_home": "/work/project/.ocx/toolchain",
+  "toolchain_tree": "/work/project/.ocx/toolchain",
   "toolchain_bin": "/work/project/.ocx/toolchain/active/bin",
   "activate": "env",
   "pinned": false,
@@ -12,25 +12,30 @@
   "env_state": {
     "status": "absent",
     "major": 2,
-    "session_claimed": false
+    "session_claimed": false,
+    "replay_counts": {
+      "env_count": 0,
+      "launch_identity_count": 0
+    }
   },
   "binary_pin": {
     "path": "/usr/local/bin/ocx",
-    "exists": true,
+    "present": true,
     "matches_running": true
   },
+  "fingerprint_current": "not_compared",
   "watch_set": [
     {
       "path": "/work/project/ocx.toml",
       "present": true,
       "size": 9007199254740991,
-      "modified_at": "2026-11-07T02:59:08Z"
+      "modified_at": "2026-12-12T19:19:22Z"
     },
     {
       "path": "/work/project/ocx.lock",
       "present": true,
       "size": 226,
-      "modified_at": "2026-11-07T02:59:08Z"
+      "modified_at": "2026-12-12T19:19:39Z"
     },
     {
       "path": "/home/conformance/.ocx/ocx.toml",
@@ -42,6 +47,10 @@
     },
     {
       "path": "/home/conformance/.ocx/state/managed-config/snapshot.json",
+      "present": false
+    },
+    {
+      "path": "/home/conformance/.ocx/state/patch-state.stamp",
       "present": false
     },
     {
@@ -61,20 +70,21 @@
       "present": false
     },
     {
-      "path": "/home/conformance/.ocx/state/projects/9d8d7431057cbbb8/consent.json",
+      "path": "/home/conformance/.ocx/state/projects/f7402b70dc87a620/consent.json",
       "present": true,
-      "size": 117,
-      "modified_at": "2026-11-07T02:59:08Z"
+      "size": 205,
+      "modified_at": "2026-12-12T19:19:39Z"
     }
   ],
   "project_dir": "/work/project",
-  "project_key": "9d8d7431057cbbb8",
+  "project_key": "f7402b70dc87a620",
   "project_stamped": true,
   "grant": "stamp",
-  "stamp_written_at": "2026-11-07T02:59:08Z",
+  "stamp_written_at": "2026-12-12T19:19:39Z",
   "priors": [],
   "hook": {
-    "rung": "auto"
+    "rung": "auto",
+    "enabled": "auto"
   },
   "yielded_to": [],
   "inert_reason": {

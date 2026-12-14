@@ -44,10 +44,10 @@ def _installed_marker_via_seam(ocx: OcxRunner, short: str, libc: str) -> str:
     """
     try:
         ocx.env["__OCX_TESTING_LIBC"] = libc
-        which = ocx.json("package", "which", short)["paths"]
+        which = ocx.json("package", "which", short)["items"]
     finally:
         ocx.env.pop("__OCX_TESTING_LIBC", None)
-    pkg_root = Path(which[short]["path"])
+    pkg_root = Path(which[0]["path"])
     hello = pkg_root / "content" / "bin" / "hello"
     return hello.read_text()
 
@@ -117,12 +117,12 @@ def test_install_selects_libc_glibc_on_glibc_host(
     # Install with glibc seam — must pick the glibc entry.
     ocx.env["__OCX_TESTING_LIBC"] = "glibc"
     try:
-        result = ocx.json("package", "install", short)["packages"]
+        result = ocx.json("package", "install", short)["items"]
     finally:
         ocx.env.pop("__OCX_TESTING_LIBC", None)
 
-    assert short in result, f"Install result missing key for {short}: {result}"
-    installed_path = Path(result[short]["path"])
+    assert len(result) >= 1, f"Install result missing key for {short}: {result}"
+    installed_path = Path(result[0]["path"])
     assert installed_path.exists(), f"Installed package path does not exist: {installed_path}"
 
     # Verify candidate symlink was created.
@@ -189,12 +189,12 @@ def test_install_selects_libc_musl_on_alpine_gcompat_host(
     # Install with musl seam — must pick the musl entry.
     ocx.env["__OCX_TESTING_LIBC"] = "musl"
     try:
-        result = ocx.json("package", "install", short)["packages"]
+        result = ocx.json("package", "install", short)["items"]
     finally:
         ocx.env.pop("__OCX_TESTING_LIBC", None)
 
-    assert short in result, f"Install result missing key for {short}: {result}"
-    installed_path = Path(result[short]["path"])
+    assert len(result) >= 1, f"Install result missing key for {short}: {result}"
+    installed_path = Path(result[0]["path"])
     assert installed_path.exists(), f"Installed package path does not exist: {installed_path}"
 
     # Candidate symlink must exist.
@@ -264,12 +264,12 @@ def test_install_falls_back_when_libc_undetectable(
     # Simulate undetectable libc host.
     ocx.env["__OCX_TESTING_LIBC"] = "none"
     try:
-        result = ocx.json("package", "install", short)["packages"]
+        result = ocx.json("package", "install", short)["items"]
     finally:
         ocx.env.pop("__OCX_TESTING_LIBC", None)
 
-    assert short in result, f"Install result missing key for {short}: {result}"
-    installed_path = Path(result[short]["path"])
+    assert len(result) >= 1, f"Install result missing key for {short}: {result}"
+    installed_path = Path(result[0]["path"])
     assert installed_path.exists(), f"Installed package path does not exist: {installed_path}"
 
     # Candidate symlink must exist.
@@ -617,8 +617,8 @@ def _package_root(ocx: OcxRunner, short: str, platform: str) -> Path:
     same entry that was installed — the real host probe would otherwise reject
     a non-host-libc entry.
     """
-    which = ocx.json("package", "which", "--platform", platform, short)["paths"]
-    return Path(which[short]["path"])
+    which = ocx.json("package", "which", "--platform", platform, short)["items"]
+    return Path(which[0]["path"])
 
 
 def _installed_marker(ocx: OcxRunner, short: str, platform: str) -> str:

@@ -10,7 +10,7 @@ direnv integration (init writes .envrc; export emits the env block).
 Bare `ocx direnv` is shorthand for `ocx direnv init`, the once-per-project setup that writes a `.envrc`. The generated `.envrc` evaluates `ocx direnv export` on every directory entry.
 
 ```text
-ocx direnv [COMMAND]
+ocx direnv [OPTIONS] [COMMAND]
 ```
 
 ## `ocx direnv export` {#direnv-export}

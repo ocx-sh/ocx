@@ -10,7 +10,7 @@ Inspect the package index and refresh the local copy.
 None of these subcommands writes to a forge: proposing a namespace or a new version into the shared index is `ocx package claim` and `ocx package announce`.
 
 ```text
-ocx index <COMMAND>
+ocx index [OPTIONS] <COMMAND>
 ```
 
 ## `ocx index catalog` {#index-catalog}
@@ -75,7 +75,7 @@ It enumerates neither symlinked root documents nor symlinked directories under `
 A symlinked directory takes everything beneath it in one step.
 
 ```text
-ocx index regenerate <REGISTRY>...
+ocx index regenerate [OPTIONS] <REGISTRY>...
 ```
 
 ## `ocx index sign` {#index-sign}
@@ -93,12 +93,12 @@ Nothing is written unless signing succeeds. Re-running replaces both files with 
 Details: <https://ocx.sh/docs/explanation/signing#index-signatures>
 
 ```text
-ocx index sign [OPTIONS] --registry <REGISTRY> <DIR>
+ocx index sign [OPTIONS] --registry <REGISTRY> <INDEX_DIR>
 ```
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--expires-in-days` | `DAYS` | Days until the signed catalog expires (0-366) |
+| `--expires-in` | `DURATION` | Time until the signed catalog expires (suffix s, m, h or d; at most 366d) |
 | `--fulcio-url` | `URL` | Fulcio CA endpoint (the keyless certificate issuer) |
 | `--identity-token-file` | `PATH` | Read the OIDC identity token from this file (highest precedence) |
 | `--identity-token-stdin` |  | Read the OIDC identity token from stdin (second precedence) |

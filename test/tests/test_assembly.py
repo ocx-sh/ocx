@@ -72,8 +72,8 @@ def _find_content_path(ocx: OcxRunner, short: str) -> Path:
     `ocx package which` reports the package root; this helper traverses into `content/`
     so call sites that exercise installed files keep their natural shape.
     """
-    result = ocx.json("package", "which", short)["paths"]
-    return Path(result[short]["path"]) / "content"
+    result = ocx.json("package", "which", short)["items"]
+    return Path(result[0]["path"]) / "content"
 
 
 def _build_fixed_pkg_dir(tmp_path: Path, subdir: str) -> Path:

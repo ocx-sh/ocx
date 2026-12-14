@@ -18,7 +18,7 @@ _SKIPPED = [
     "app::context::tests::try_init_refuses_a_removed_env_spelling_with_exit_78",
     "app::context::tests::try_init_warns_nothing_for_a_valid_boolean",
     "app::context::tests::try_init_warns_once_for_an_in_window_env_spelling",
-    "app::context::tests::try_init_warns_once_naming_an_invalid_boolean_and_never_its_value",
+    "app::context::tests::try_init_warns_once_naming_an_invalid_foreign_boolean_and_never_its_value",
     "command::self_group::activate::global_activate_tests::d3_bin_mode_gates_the_prompt_and_leaves_the_explicit_request_alone",
     "command::toolchain_env::tests::global_env_no_pinned_outranks_a_pinning_global_file",
     "command::toolchain_env::tests::global_env_pinned_selects_the_digest_lane",
@@ -166,6 +166,7 @@ rust_test(
         ["src/**"],
         allow_empty = True,
     ) + [
+        "//crates/ocx_schema:golden",
         "//test:tests/test_index.py",
     ],
     rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_cli"},

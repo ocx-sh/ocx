@@ -214,7 +214,7 @@ def test_ocx_verifies_a_cosign_bundle_keyless_over_the_referrers_api(
     The strongest cell in the group: cosign's referrer, cosign's Fulcio leaf and
     cosign's Rekor entry, read out of a live registry by the shipped binary and
     checked against the identity and issuer the local stack mints. `signed_at`
-    and `rekor_log_index` are both reported here — the bundle carries the log
+    and `transparency_log_index` are both reported here — the bundle carries the log
     entry, so ocx has a proved signing instant, which is exactly what the two
     sidecar cells below turn out not to have.
     """
@@ -237,7 +237,7 @@ def test_ocx_verifies_a_cosign_bundle_keyless_over_the_referrers_api(
     # them for every signature would red this cell rather than quietly making the
     # disclosure cells look correct.
     assert entry.get("signed_at"), f"a bundle carries its log entry, so ocx has a proved instant: {entry!r}"
-    assert isinstance(entry.get("rekor_log_index"), int), (
+    assert isinstance(entry.get("transparency_log_index"), int), (
         f"a bundle carries its log entry, so ocx has a log index to report: {entry!r}"
     )
 
@@ -425,7 +425,7 @@ def _assert_the_keyless_sidecar_parity(
        never 79, which would mean ocx never found the sidecar and the agreement
        would be an accident.
     4. `ocx package verify --allow-unlogged-signature` **accepts**, and the row
-       it accepts carries neither `signed_at` nor `rekor_log_index`. This is
+       it accepts carries neither `signed_at` nor `transparency_log_index`. This is
        (1)'s mirror: it proves (3) is a deliberate refusal about the missing
        entry rather than an artifact neither tool can read, and it proves the
        opt-out is reachable. The two absences are the flag's contract — it buys
@@ -467,7 +467,7 @@ def _assert_the_keyless_sidecar_parity(
     assert "signed_at" not in lifted, (
         f"the opt-out accepts a signature nothing timestamps; it must not report an instant: {lifted!r}"
     )
-    assert "rekor_log_index" not in lifted, (
+    assert "transparency_log_index" not in lifted, (
         f"the opt-out accepts a signature no log holds; it must not report a log position: {lifted!r}"
     )
 
@@ -490,7 +490,7 @@ def test_ocx_refuses_a_cosign_keyless_sidecar_exactly_as_cosign_does(
     inability to read the artifact.
 
     It was `divergence`-marked and green for the opposite reason: ocx exited 0,
-    reporting neither `signed_at` nor `rekor_log_index`, its acceptance resting
+    reporting neither `signed_at` nor `transparency_log_index`, its acceptance resting
     on no signing-time evidence at all. See :data:`KEYLESS_SIDECAR_NO_TLOG`.
 
     **What this cell proves and what it does not.** The artifact is signed here
@@ -598,7 +598,7 @@ def test_ocx_verifies_a_cosign_sidecar_key_on_a_referrers_registry(
     assert "signed_at" not in entry, (
         f"a key-mode sidecar carries no transparency material, so no signing instant is proved: {entry!r}"
     )
-    assert "rekor_log_index" not in entry, (
+    assert "transparency_log_index" not in entry, (
         f"a key-mode sidecar carries no transparency material, so there is no log index to report: {entry!r}"
     )
 
@@ -640,7 +640,7 @@ def test_ocx_verifies_a_cosign_sidecar_key_on_a_legacy_registry(
     assert "signed_at" not in entry, (
         f"a key-mode sidecar carries no transparency material, so no signing instant is proved: {entry!r}"
     )
-    assert "rekor_log_index" not in entry, (
+    assert "transparency_log_index" not in entry, (
         f"a key-mode sidecar carries no transparency material, so there is no log index to report: {entry!r}"
     )
 

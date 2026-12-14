@@ -79,7 +79,7 @@ def variant(ocx, name: str, args: list[str], cwd: Path) -> Variant:
 
 
 def launcher_variant(ocx, name: str, pkg) -> Variant:
-    root = ocx.json("package", "which", pkg.short)["paths"][pkg.short]["path"]
+    root = ocx.json("package", "which", pkg.short)["items"][0]["path"]
     return variant(ocx, name, ["launcher", "exec", root, "--", "hello"], ocx.ocx_home)
 
 

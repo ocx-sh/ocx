@@ -132,7 +132,7 @@ def install_entrypoint_package(
         bins=[name],
     )
     ocx.plain("package", "install", "--select", pkg.short)
-    root = Path(ocx.json("package", "which", pkg.short)["paths"][pkg.short]["path"])
+    root = Path(ocx.json("package", "which", pkg.short)["items"][0]["path"])
     launcher = only_generation(root / "launchers") / (
         name + ".exe" if sys.platform == "win32" else name
     )

@@ -176,9 +176,9 @@ OBS-12 lives in a vendored rule file, which is **not edited**. Every `Cargo.toml
 | `1`, `y`, `yes`, `on`, `true` (ASCII case-insensitive) | on |
 | `0`, `n`, `no`, `off`, `false` | explicit off |
 | `log` | preview, environment only: prints the payload on stderr and opens no socket (Amendment 2026-12-05, O3) |
-| anything else, non-UTF-8 included | explicit off, plus one warning per run naming the variable, never the value |
+| anything else, non-UTF-8 included | exits 78 before any command runs, naming the variable, never the value (Amendment 2026-12-12) |
 
-A typo never arms export and never defers to a file that could arm it (Grimoire parity). `OnInvalid::Error` is not used: the switch never fails a command.
+A typo never arms export and never defers to a file that could arm it (Grimoire parity). Amendment 2026-12-12: the variable declares `OnInvalid::Error`, so `check_declared` refuses an invalid value with exit 78 before any command runs; the gate itself reads an unmatched value as off and no longer warns. This reverses the earlier rule that the switch never fails a command.
 
 ### D-3 The secret header variable: `OCX_TELEMETRY_HEADERS`
 
@@ -233,7 +233,7 @@ Evaluated in this order; the first matching row decides.
 |---|---|---|
 | 1 | Command in the never-send set (D-12), or the in-process test seam | nothing evaluated, nothing built |
 | 2 | Opt-out: `DO_NOT_TRACK` set to any trimmed non-empty value that is not a false spelling (O2), `OTEL_SDK_DISABLED` truthy, `OTEL_LOGS_EXPORTER` = `none` (ASCII case-insensitive), or offline (`--offline`, `OCX_OFFLINE`, received narrowing, credential-helper mode — `Context::is_offline()`) | off; beats every file and every lock |
-| 3 | `OCX_TELEMETRY` explicit off (falsy or unrecognized) | off; beats every file and every lock |
+| 3 | `OCX_TELEMETRY` explicit off (falsy) | off; beats every file and every lock |
 | 4 | merged `[telemetry]` unusable | off, one warning (D-11) |
 | 5 | system-locked `[telemetry] enabled = false` | off |
 | 5a | `OCX_TELEMETRY=log` | armed, stderr sink: the preview prints on stderr, no destination is read (O3) |
@@ -261,7 +261,7 @@ Under rank 9 ocx reads no `OTEL_EXPORTER_OTLP_*` variable. Under ranks 10–11 n
 | Input | When unusable | Effect |
 |---|---|---|
 | `[telemetry]` in any contributing layer | a known key with a wrong type or value | off for the run; one warning `telemetry is off: [telemetry] in <origin> has an invalid <key> value; fix or remove it` (`<origin>` a path or `managed config <source>`) — even with `OCX_TELEMETRY=1`, because the broken layer may have named the destination |
-| `OCX_TELEMETRY` | not a recognised value | explicit off, one warning `telemetry is off: OCX_TELEMETRY is not a recognised value; set it to true, false or log, or unset it` (D-2) |
+| `OCX_TELEMETRY` | not a recognised value | exit 78 naming the variable, never the value (D-2, Amendment 2026-12-12) |
 | `OCX_TELEMETRY_HEADERS` | bad grammar or a refused name | off, one warning naming the variable |
 | selected OTEL endpoint | not `http`/`https`, no host, userinfo | nothing sent, one warning naming the variable |
 | selected OTEL headers | bad grammar or a refused name | nothing sent, one warning naming the variable |

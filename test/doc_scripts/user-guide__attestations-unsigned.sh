@@ -32,10 +32,10 @@ ocx package sbom -p linux/amd64 --no-verify "$PKG_ACME_MYTOOL"
 # Verification — outside the displayed region, drift-gated on every run.
 # Re-listing is read-only and mints nothing, so it is safe evidence.
 list_report=$(ocx --format json package sbom -p linux/amd64 --no-verify "$PKG_ACME_MYTOOL")
-echo "$list_report" | grep -q '"status": *"success"'
+echo "$list_report" | grep -q '"status": *"succeeded"'
 echo "$list_report" | grep -q '"verification": *"unverified"'
-echo "$list_report" | grep -q '"verified": *0'
-echo "$list_report" | grep -q '"unverified": *2'
+echo "$list_report" | grep -q '"verified_count": *0'
+echo "$list_report" | grep -q '"unverified_count": *2'
 echo "$list_report" | grep -q '"predicate_type": *"https://spdx.dev/Document"'
 echo "$list_report" | grep -q '"predicate_type": *"https://cyclonedx.org/bom"'
 
@@ -46,6 +46,6 @@ echo "$list_report" | grep -q '"predicate_type": *"https://cyclonedx.org/bom"'
 # refusal beside a match is reported, not raised.
 demanded_report=$(ocx --format json package sbom -p linux/amd64 --rekor-url "$REKOR" "$PKG_ACME_MYTOOL")
 echo "$demanded_report" | grep -q '"verification": *"verified"'
-echo "$demanded_report" | grep -q '"verified": *1'
-echo "$demanded_report" | grep -q '"unverified": *0'
-echo "$demanded_report" | grep -q '"reason_kind": *"unsigned_rejected_by_policy"'
+echo "$demanded_report" | grep -q '"verified_count": *1'
+echo "$demanded_report" | grep -q '"unverified_count": *0'
+echo "$demanded_report" | grep -q '"detail": *"unsigned_rejected_by_policy"'

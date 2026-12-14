@@ -147,3 +147,17 @@ document = "reports"
 pointer = "/$defs/WatchMember/properties/size"
 reason = "`size` on `WatchMember` keeps its spelling: the byte-size ruling of the naming rule lists that row by name."
 adr = ".claude/artifacts/adr_interface_freeze.md#naming-rule"
+
+[[exemption]]
+rule = "L11"
+document = "reports"
+pointer = "/$defs/Dependency/properties/identifier"
+reason = "`identifier` on a dependency is a published package-metadata key and keeps its name."
+adr = ".claude/artifacts/adr_interface_freeze.md#decided-to-stay"
+
+[[exemption]]
+rule = "L11"
+document = "vendor-manifest"
+pointer = "/$defs/Dependency/properties/identifier"
+reason = "`identifier` on a dependency is a published package-metadata key and keeps its name."
+adr = ".claude/artifacts/adr_interface_freeze.md#decided-to-stay"

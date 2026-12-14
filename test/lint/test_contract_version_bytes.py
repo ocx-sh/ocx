@@ -6,9 +6,8 @@ Compares the tree's goldens with the newest release tag's: report roots (version
 `schema_version` const) and `cli.json` command nodes (version = `version`). Changed ->
 tag's version + 1, unchanged -> tag's, added -> 1, removed -> unchecked. Inert once the
 compat gate is live (`baseline/` present and `ocx_sdkgen`'s differ in the tree).
-`errors` is exempt from the byte rule by owner decision: it stays at v1 and edits the
-unpublished v1 document in place until `task contract:rotate` cuts a baseline. Only the
-`schema_version` const vs `$id` major agreement is checked.
+`errors` is exempt from the byte rule: a byte change is never compared with the tag's version.
+The test checks only that the document's `schema_version` const agrees with its `$id` major.
 """
 
 from __future__ import annotations

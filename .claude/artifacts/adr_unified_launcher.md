@@ -75,7 +75,7 @@ Research artifacts: `.agents/research/research_launcher-atomic-publish-and-runfi
 | 5 | Toolchain render | New uniquely named directory per new content, then `active` switched; Unix by `rename` of a staged link; Windows by in-place junction retarget, gated on CI job `junction-proof`; if that proof is red, remove-then-rename ships as the stated exception. The render deletes nothing; `ocx clean` retires (§ 6.4, § 12) |
 | 6 | Trampoline detection | Also true for a file whose sibling `NAME.launch` peeks as `toolchain`; the `.exec` and line-two-marker signals stay; a launcher depth guard is added (§ 11) |
 | 7 | Refresh points | First use in `compose_roots` and `prepare_lazy`; every render point compares the desired fingerprint with the stamp; new setup phase 1.6 renders the global home (§ 8) |
-| 8 | Garbage collection | `ocx clean` alone retires superseded generations and render directories, reported as kind `launchers`; staging is a locked `temp/` scratch (§ 12) |
+| 8 | Garbage collection | `ocx clean` alone retires superseded generations and render directories, reported as kind `launcher`; staging is a locked `temp/` scratch (§ 12) |
 | 9 | Platform details | Every home launcher is a byte copy of the embedded host blob (M12 K); `ShimBinStore` has no new writer; no Unix script on Windows; macOS signature proven in CI (§ 13) |
 | 10 | Runfiles manifest | A fourth root stage, kind `direct` only: `<P>.runfiles/MANIFEST`, `<P>.runfiles_manifest`, then `$RUNFILES_MANIFEST_FILE` only when it lists `P` (R-U5); the root comes from the line whose key ends `/<self>.launch` (§ 5) |
 | 11 | Existing packages and installs | No metadata or OCI change; old launcher directories stay and keep calling the frozen command lines (§ 10) |
@@ -714,7 +714,7 @@ Only `ocx clean` retires a superseded generation or render directory; first use 
 | Directory | `ocx clean` |
 |---|---|
 | `packages/…/launchers/<G>`, G = this ocx's generation | kept; removed with its package |
-| `packages/…/launchers/<G'>`, any other G' | retired, reported as a new `CleanKind::Launchers` (`crates/ocx_cli/src/api/data/clean.rs:17-28`; an added value of an open enum, IC-15, which the compat gate reads as additive) |
+| `packages/…/launchers/<G'>`, any other G' | retired, reported as a new `CleanKind::Launcher` (`crates/ocx_cli/src/api/data/clean.rs:17-28`; an added value of an open enum, IC-15, which the compat gate reads as additive) |
 | `deferred/<G>/…` | walked by `fs.deferred(&G).list_all()` (marker `l/`), rooted in lock pins; unrooted → `Object` |
 | `deferred/<G'>` | the whole subtree retired, `Launchers` |
 | `shims/…` (older ocx) | unchanged: rooted in lock pins, collected when unrooted |
@@ -860,7 +860,7 @@ Every row is shown red once and green once. "Claim" marks a Windows or macOS sta
 | V-L38 | A Windows home holds no extensionless script; `NAME` starts from cmd, PowerShell and Git Bash | a script written beside (today) → listing fails | `.exe` and `.launch` only; three starts | `test_windows_shim.py`, `deep-repo.yml › acceptance-native (windows-latest)` (claim) |
 | V-L39 | `is_ocx_trampoline`: true for a native trampoline, an old `.exec` pair, an old marker script and a `schema_version: 2` trampoline record; false for `package` and `deferred`; a FIFO at the record path does not hang | the peek replaced by `decode` → the schema-2 case false | all cases | `ocx_config` unit on Linux and `basic-repo.yml › unit-native (windows-latest)` |
 | V-L40 | Two project homes on one `PATH` do not loop | detection disabled (test seam) → loop, timeout | 65 | `test_trampoline_exec.py` |
-| V-L41 | `ocx clean` retires a non-current `launchers/<G'>` and `deferred/<G'>` as `launchers`; `--dry-run` only reports; the compat gate accepts the added `launchers` value and reds on its removal | `G` constant (test seam) → nothing retired; value removed from the schema → gate red | as stated | `test_clean.py`; compat gate in `verify-basic.yml › lint` |
+| V-L41 | `ocx clean` retires a non-current `launchers/<G'>` and `deferred/<G'>` as `launcher`; `--dry-run` only reports; the compat gate accepts the added `launcher` value and reds on its removal | `G` constant (test seam) → nothing retired; value removed from the schema → gate red | as stated | `test_clean.py`; compat gate in `verify-basic.yml › lint` |
 | V-L42 | The hand-off renders the global home: after `ocx self update` to a build with a new blob, `active` names a new directory | phase 1.6 removed → the old directory stays | new directory | `test_self_update.py`, `basic-repo.yml › acceptance` |
 | V-L43 | Manifest parse: escaped lines, an empty target, a literal backslash, `\` and `/` targets, a line over 64 KiB, a NUL line, a 65 MiB file, a candidate set over 16 MiB of records, duplicate roots deduplicated before the cap | split at the last space (test seam) → the escaped case fails; dedupe removed → 4096 duplicates exhaust the cap | each case as specified | `ocx_shim` unit with `LookupFs` |
 | V-L44 | An inherited `RUNFILES_MANIFEST_FILE` that does not list `P` is ignored; one that lists `P` is used; a FIFO at a manifest path does not hang | the "lists P" rule removed → another tree's root is used | own root | `ocx_shim` unit |
@@ -887,7 +887,7 @@ Every row is shown red once and green once. "Claim" marks a Windows or macOS sta
 - **Latency.** Warm composition adds one completeness check per package with entry points and per deferred tool. A home launcher start adds one kernel image-path query and one record read; a `direct` start on the tree path adds nothing; the manifest stage reads a stream until the first accepted line. Trampoline detection adds one bounded read before an exec.
 - **Security.** No rung starts a program found by searching the launcher's directory or the working directory; batch programs are refused; home kinds bind the record to the loaded image; an inherited `RUNFILES_MANIFEST_FILE` is used only when it lists the started path, and the byte binding stays; records and manifests are bounded, regular-file only; `active` validity is exact; every launcher is an independent copy. Windows SmartScreen and ASR rules on new unsigned user-directory `.exe` files are a claim with no CI check.
 - **Cost.** A copy per launcher (≤ 640 KiB each, about 25 MiB for a 50-tool render directory, two kept per home); one launcher set per generation until `ocx clean`.
-- **Operability.** `ocx clean` reports retirements as `launchers`; every launcher refusal names the path it tried; a read-only or foreign-owned home either composes its older `entrypoints/` with one warning or fails naming the path (77 or 74).
+- **Operability.** `ocx clean` reports retirements as `launcher`; every launcher refusal names the path it tried; a read-only or foreign-owned home either composes its older `entrypoints/` with one warning or fails naming the path (77 or 74).
 
 ## 19. Consequences
 

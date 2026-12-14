@@ -57,7 +57,7 @@ The file layers on top of the discovered system, user and `$OCX_HOME` files and 
 
 Output format for stdout reports: `plain` (default) or `json`.
 
-Applies to every command; there is no per-command `--format`. The `--shell[=NAME]` output of `env` / `package env` is unaffected.
+Applies to every command, before or after the subcommand. The `--shell[=NAME]` output of `env` / `package env` is unaffected.
 
 Each report's fields are in the reports schema, <https://ocx.sh/schemas/reports/v1.json>.
 

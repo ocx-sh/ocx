@@ -240,8 +240,8 @@ def test_direct_launcher_exec_rejects_conflicting_list_separators(
     )
     ocx.plain("package", "install", pkg.short)
 
-    which = ocx.json("package", "which", pkg.short)["paths"]
-    pkg_root = which[pkg.short]["path"]
+    which = ocx.json("package", "which", pkg.short)["items"]
+    pkg_root = which[0]["path"]
     result = ocx.run("launcher", "exec", str(pkg_root), "--", "hello", format=None, check=False)
 
     assert result.returncode == EXIT_DATA_ERR, (

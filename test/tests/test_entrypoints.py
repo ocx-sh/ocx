@@ -1100,7 +1100,7 @@ def test_self_env_token_in_baked_args_is_refused_at_runtime(
     )
     ocx.plain("package", "install", "--select", pkg.short)
 
-    package_root = Path(ocx.json("package", "which", pkg.short)["paths"][pkg.short]["path"])
+    package_root = Path(ocx.json("package", "which", pkg.short)["items"][0]["path"])
     metadata_path = package_root / "metadata.json"
     metadata = json.loads(metadata_path.read_text())
     metadata["entrypoints"] = {"hello": {"args": ["${self.env.TOOL_HOME}"]}}
@@ -1143,7 +1143,7 @@ def _launcher_dir(ocx: OcxRunner, pkg: PackageInfo) -> Path:
 
 
 def _package_dir(ocx: OcxRunner, pkg: PackageInfo) -> Path:
-    return Path(ocx.json("package", "which", pkg.short)["paths"][pkg.short]["path"])
+    return Path(ocx.json("package", "which", pkg.short)["items"][0]["path"])
 
 
 def _tree_hash(root: Path) -> str:

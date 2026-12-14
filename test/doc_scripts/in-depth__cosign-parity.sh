@@ -45,4 +45,4 @@ echo "$cosign_report" | grep -q "Existence of the claims in the transparency log
 # rather than a second reading of ocx's own work.
 ocx_report=$(ocx --format json package verify -p linux/amd64 --rekor-url "$REKOR" "$PKG_ACME_COSIGN_SIGNED")
 echo "$ocx_report" | grep -q '"certificate_identity": *"ocx-test@example.com"'
-echo "$ocx_report" | grep -q '"rekor_log_index"'
+echo "$ocx_report" | grep -q '"transparency_log_index"'
