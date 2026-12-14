@@ -1333,6 +1333,10 @@
               {
                 "type": "report",
                 "root": "ConfigUpdateData"
+              },
+              {
+                "type": "report_then_fail",
+                "root": "ConfigUpdateData"
               }
             ],
             "args": [
@@ -1470,6 +1474,10 @@
             "output": [
               {
                 "type": "report",
+                "root": "ConfigUpgradeReport"
+              },
+              {
+                "type": "report_then_fail",
                 "root": "ConfigUpgradeReport"
               }
             ],
@@ -3382,6 +3390,9 @@
           {
             "type": "report",
             "root": "LockReport"
+          },
+          {
+            "type": "empty"
           }
         ],
         "args": [
@@ -15910,6 +15921,14 @@
               },
               {
                 "type": "report",
+                "root": "UpdateCheckData"
+              },
+              {
+                "type": "report_then_fail",
+                "root": "SelfUpdateData"
+              },
+              {
+                "type": "report_then_fail",
                 "root": "UpdateCheckData"
               }
             ],

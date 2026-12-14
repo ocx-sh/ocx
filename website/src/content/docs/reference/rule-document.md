@@ -80,7 +80,6 @@ The field the condition reads: `package:identifier`, `package:digest`, `annotati
 Required for every kind except `always` and `script`.
 
 - Type: `string`
-- Default: unset
 - See: [Patch packages for your infrastructure](../guides/patch-packages.mdx)
 
 ## `rule.when.script` {#rule-document-rule-when-script}
@@ -90,7 +89,6 @@ The file name of the script beside the authored document, which `ocx patch push`
 A plain file name: no separator, no `:`, no `..`, not a symlink. The published form keeps it as a display name.
 
 - Type: `string`
-- Default: unset
 - See: [Patch packages for your infrastructure](../guides/patch-packages.mdx)
 
 ## `rule.when.script_source` {#rule-document-rule-when-script-source}
@@ -100,7 +98,6 @@ The script text, as the published form stores it.
 `ocx patch push` inlines the script file's bytes unchanged, so line endings are published as authored and are not normalised.
 
 - Type: `string`
-- Default: unset
 - See: [Patch packages for your infrastructure](../guides/patch-packages.mdx)
 
 ## `rule.when.values` {#rule-document-rule-when-values}

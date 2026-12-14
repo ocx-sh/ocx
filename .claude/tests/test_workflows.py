@@ -3035,6 +3035,27 @@ def test_basic_repo_scripts_tests_job_cannot_be_skipped() -> None:
     assert "if" not in job, f"{BASIC_REPO.name}: job `scripts-tests` has `if: {job.get('if')}`"
 
 
+def test_the_rotation_check_runs_on_every_pull_request() -> None:
+    """Only a rotation commit may edit the contract baseline; the step cannot be skipped or tolerated."""
+    steps = [
+        step
+        for step in _repo_job(BASIC_REPO, "conventional-commits")["steps"]
+        if "contract_rotation_check.py" in str(step.get("run", ""))
+    ]
+    assert len(steps) == 1, f"{BASIC_REPO.name}: `conventional-commits` has {len(steps)} rotation-check steps, expected 1"
+    step = steps[0]
+    assert "if" not in step and "continue-on-error" not in step, (
+        f"{BASIC_REPO.name}: the rotation-check step is skippable or tolerated: {step}"
+    )
+    assert "${{" not in step["run"], f"{BASIC_REPO.name}: the rotation-check `run` holds an expression: {step['run']!r}"
+    assert '"$BASE_SHA" "$HEAD_SHA"' in step["run"], (
+        f"{BASIC_REPO.name}: the rotation-check `run` does not pass both SHAs: {step['run']!r}"
+    )
+    assert set(step.get("env", {})) == {"BASE_SHA", "HEAD_SHA"}, (
+        f"{BASIC_REPO.name}: the rotation-check step env is {step.get('env')!r}, expected BASE_SHA and HEAD_SHA"
+    )
+
+
 def test_deep_repo_has_the_jobs_the_deep_tier_needs() -> None:
     jobs = set(_repo_jobs(DEEP_REPO))
     assert DEEP_REPO_JOBS <= jobs, (

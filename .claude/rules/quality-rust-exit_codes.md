@@ -54,6 +54,7 @@ pub enum ExitCode {
     AuthError = 80,       // missing or rejected credentials: supply or refresh them
     PolicyBlocked = 81,   // a local policy or safeguard refused: loosen it or force past it
     Unsupported = 82,     // valid request the service or build lacks; never retry (gRPC UNIMPLEMENTED)
+    PendingWork = 88,     // a --check found work pending: a verdict, not an error; no slug, never in an error document
 }
 ```
 
@@ -67,6 +68,7 @@ A code is a promise about what the caller does next, so a script can `case $?` w
 - **Feature identity goes in a detail field**: a stable slug in the machine-readable error document (the RFC 9457 `type`, the gRPC error details). A new feature adds a slug under an existing code, not a number.
 - **A new code needs a next action no existing code has.** Ask what the caller does differently; "this failure is new" is not an answer. A code with fewer than three distinct slugs under it is a feature code in disguise.
 - **A retired number is never reused.** Record it in a `RETIRED` list and test that no variant takes it. Reuse silently changes the meaning for every script keyed on it; if one unavoidable reuse happens, name it once, before the contract is frozen.
+- **88 is a verdict, not an error.** `PendingWork` means a `--check` found work to do; it has no `error.kind` and no detail slug, and the three-slug rule exempts it and `Success` only. Never return it for an error.
 - **Retry is one code.** Exactly one code means "the same command may succeed later"; no feature-specific transient code beside it.
 
 Prior art: [gRPC status codes](https://grpc.io/docs/guides/status-codes/) (few codes chosen by caller action, specifics in error details), [sysexits.h](https://man7.org/linux/man-pages/man3/sysexits.h.3head.html) (generic codes, none tied to a feature), [RFC 9457](https://datatracker.ietf.org/doc/html/rfc9457) (coarse status plus a fine `type`).
@@ -182,6 +184,7 @@ case $? in
     80) echo "auth failed; supply or refresh credentials" ;;
     81) echo "policy blocked; loosen the flag or force past the safeguard" ;;
     82) echo "capability unsupported; use another service or build; never retry" ;;
+    88) echo "work pending; rerun without --check to apply it" ;;
     *)  echo "unknown failure ($?)"; exit 1 ;;
 esac
 ```

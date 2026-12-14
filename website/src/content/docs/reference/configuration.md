@@ -59,7 +59,6 @@ Overridden by the `OCX_EXTRA_CA_CERTS` environment variable, which outranks ever
 `config.toml` tier unless the pair is declared in the system tier.
 
 - Type: `string`
-- Default: unset
 - See: [Proxy and corporate CA](../integration/proxy-and-ca.mdx)
 
 ## `extra_ca_certs_pem` {#keys-extra-ca-certs-pem}
@@ -69,7 +68,6 @@ The extra CA certificate bundle inlined verbatim (PEM text).
 This is the form a fleet receives; `ocx config push` inlines a path-form `extra_ca_certs` here.
 
 - Type: `string`
-- Default: unset
 - See: [Proxy and corporate CA](../integration/proxy-and-ca.mdx)
 
 ## `facts.<name>` {#keys-facts}
@@ -329,7 +327,6 @@ Replaces the built-in list for the registry. Entries are kept raw here and compi
 checked, so a malformed entry fails at that point.
 
 - Type: `array`
-- Default: unset
 
 ## `registries.<name>.index_signature` {#keys-registries-index-signature}
 
@@ -532,7 +529,6 @@ overrides the built-in public instance field by field.
 Fulcio base URL. Its authority must equal the table key; absent, it defaults to `https://<key>`.
 
 - Type: `string`
-- Default: unset
 - See: [Self-hosted Sigstore](../guides/self-hosted-sigstore.mdx)
 
 ## `sigstore.<name>.rekor_upload` {#keys-sigstore-rekor-upload}
@@ -541,7 +537,6 @@ Whether a key-mode signature is uploaded to the transparency log when neither `-
 `--no-rekor-upload` is given. Keyless signing always uploads and ignores this field.
 
 - Type: `boolean`
-- Default: unset
 - See: [Self-hosted Sigstore](../guides/self-hosted-sigstore.mdx)
 
 ## `sigstore.<name>.rekor_url` {#keys-sigstore-rekor-url}
@@ -549,7 +544,6 @@ Whether a key-mode signature is uploaded to the transparency log when neither `-
 Rekor base URL, needed only to sign with a Rekor upload.
 
 - Type: `string`
-- Default: unset
 - See: [Self-hosted Sigstore](../guides/self-hosted-sigstore.mdx)
 
 ## `sigstore.<name>.trusted_root` {#keys-sigstore-trusted-root}
@@ -560,7 +554,6 @@ A relative path resolves against the directory of the `config.toml` that declare
 Mutually exclusive with `trusted_root_json`.
 
 - Type: `string`
-- Default: unset
 - See: [Self-hosted Sigstore](../guides/self-hosted-sigstore.mdx)
 
 ## `sigstore.<name>.trusted_root_json` {#keys-sigstore-trusted-root-json}
@@ -569,7 +562,6 @@ The trusted-root document inlined verbatim; the form a fleet receives from `ocx 
 Mutually exclusive with `trusted_root`.
 
 - Type: `string`
-- Default: unset
 - See: [Self-hosted Sigstore](../guides/self-hosted-sigstore.mdx)
 
 ## `telemetry` {#keys-telemetry}
@@ -679,7 +671,6 @@ provenance predicate during attestation verify.
 Ignored in signature mode, without an error.
 
 - Type: `string`
-- Default: unset
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
 
 ## `trust.policy.scope` {#keys-trust-policy-scope}
@@ -694,7 +685,6 @@ scope = { include = ["ghcr.io/acme/*"], exclude = ["ghcr.io/acme/experimental/*"
 ```
 
 - Type: `string or table`
-- Default: unset
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
 
 ## `trust.policy.scope.exclude` {#keys-trust-policy-scope-exclude}
@@ -751,7 +741,6 @@ Exact expected certificate SAN (byte-equal).
 Mutually exclusive with `identity_regexp`.
 
 - Type: `string`
-- Default: unset
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
 
 ## `trust.policy.signers.identity_regexp` {#keys-trust-policy-signers-identity-regexp}
@@ -761,7 +750,6 @@ Regex the certificate SAN must match in full (anchored `\A…\z`).
 Mutually exclusive with `identity`.
 
 - Type: `string`
-- Default: unset
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
 
 ## `trust.policy.signers.key` {#keys-trust-policy-signers-key}
@@ -771,7 +759,6 @@ A key reference (`[scheme://]<rest>`), the same spelling `--key` takes on the co
 Mutually exclusive with `key_pem`, and refused in a managed-config payload.
 
 - Type: `string`
-- Default: unset
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
 
 ## `trust.policy.signers.key_pem` {#keys-trust-policy-signers-key-pem}
@@ -781,7 +768,6 @@ Verbatim SPKI PEM.
 Mutually exclusive with `key`.
 
 - Type: `string`
-- Default: unset
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
 
 ## `trust.policy.signers.kind` {#keys-trust-policy-signers-kind}
@@ -800,7 +786,6 @@ Selects the variant of this entry; the other fields depend on the value.
 Exact expected OIDC issuer URL (byte-equal).
 
 - Type: `string`
-- Default: unset
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
 
 ## `trust.policy.signers.sigstore` {#keys-trust-policy-signers-sigstore}

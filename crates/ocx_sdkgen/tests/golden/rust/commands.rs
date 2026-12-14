@@ -2787,19 +2787,19 @@ impl Ocx {
     /// Refresh the managed-config snapshot from the registry
     ///
     /// Runs `ocx config update`.
-    pub fn config_update(&self, args: &ConfigUpdateArgs) -> Result<ConfigUpdateData, Error> {
+    pub fn config_update(&self, args: &ConfigUpdateArgs) -> Result<Outcome<ConfigUpdateData>, Error> {
         let mut argv = self.argv(&["config", "update"]);
         args.push(&mut argv);
-        self.call("config update", "ConfigUpdateData", argv)
+        self.call_outcome("config update", "ConfigUpdateData", argv)
     }
 
     /// Move this host to the successor its configuration names
     ///
     /// Runs `ocx config upgrade`.
-    pub fn config_upgrade(&self, args: &ConfigUpgradeArgs) -> Result<ConfigUpgradeReport, Error> {
+    pub fn config_upgrade(&self, args: &ConfigUpgradeArgs) -> Result<Outcome<ConfigUpgradeReport>, Error> {
         let mut argv = self.argv(&["config", "upgrade"]);
         args.push(&mut argv);
-        self.call("config upgrade", "ConfigUpgradeReport", argv)
+        self.call_outcome("config upgrade", "ConfigUpgradeReport", argv)
     }
 
     /// Explain where the configuration comes from and which layer decided each key
@@ -2958,10 +2958,10 @@ impl Ocx {
     /// Resolve package tags to digests and write ocx.lock
     ///
     /// Runs `ocx lock`.
-    pub fn lock(&self, args: &LockArgs) -> Result<LockReport, Error> {
+    pub fn lock(&self, args: &LockArgs) -> Result<Raw, Error> {
         let mut argv = self.argv(&["lock"]);
         args.push(&mut argv);
-        self.call("lock", "LockReport", argv)
+        self.call_raw("lock", &["LockReport"], argv)
     }
 
     /// Authenticate to a registry and persist credentials

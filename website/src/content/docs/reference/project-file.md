@@ -270,7 +270,6 @@ provenance predicate during attestation verify.
 Ignored in signature mode, without an error.
 
 - Type: `string`
-- Default: unset
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
 
 ## `trust.policy.scope` {#project-trust-policy-scope}
@@ -285,7 +284,6 @@ scope = { include = ["ghcr.io/acme/*"], exclude = ["ghcr.io/acme/experimental/*"
 ```
 
 - Type: `string or table`
-- Default: unset
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
 
 ## `trust.policy.scope.exclude` {#project-trust-policy-scope-exclude}
@@ -342,7 +340,6 @@ Exact expected certificate SAN (byte-equal).
 Mutually exclusive with `identity_regexp`.
 
 - Type: `string`
-- Default: unset
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
 
 ## `trust.policy.signers.identity_regexp` {#project-trust-policy-signers-identity-regexp}
@@ -352,7 +349,6 @@ Regex the certificate SAN must match in full (anchored `\A…\z`).
 Mutually exclusive with `identity`.
 
 - Type: `string`
-- Default: unset
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
 
 ## `trust.policy.signers.key` {#project-trust-policy-signers-key}
@@ -362,7 +358,6 @@ A key reference (`[scheme://]<rest>`), the same spelling `--key` takes on the co
 Mutually exclusive with `key_pem`, and refused in a managed-config payload.
 
 - Type: `string`
-- Default: unset
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
 
 ## `trust.policy.signers.key_pem` {#project-trust-policy-signers-key-pem}
@@ -372,7 +367,6 @@ Verbatim SPKI PEM.
 Mutually exclusive with `key`.
 
 - Type: `string`
-- Default: unset
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
 
 ## `trust.policy.signers.kind` {#project-trust-policy-signers-kind}
@@ -391,7 +385,6 @@ Selects the variant of this entry; the other fields depend on the value.
 Exact expected OIDC issuer URL (byte-equal).
 
 - Type: `string`
-- Default: unset
 - See: [Trust signers with a policy](../guides/pin-signer-identity.mdx)
 
 ## `trust.policy.signers.sigstore` {#project-trust-policy-signers-sigstore}
