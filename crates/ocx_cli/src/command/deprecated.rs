@@ -5,7 +5,9 @@
 //!
 //! A flag spelling is a hidden argument whose id [`RenamedFlag::arg_id`] derives, read back by
 //! [`renamed_flags_used`]. A clap alias could never warn: `ArgMatches` reports only the canonical
-//! name. The table is empty until a rename opens a window; every row's notice names [`REMOVAL`].
+//! name. The table holds the spellings of the open window; every row's notice names [`REMOVAL`].
+
+use std::ffi::OsString;
 
 use clap::ArgMatches;
 use clap::parser::ValueSource;
@@ -75,7 +77,6 @@ impl RenamedFlag {
 }
 
 /// One flag row; the hidden argument's id is built from the old spelling here and nowhere else.
-#[cfg(test)]
 macro_rules! renamed_flag {
     ($path:ident, $old_kind:ident($old:literal) => $new_kind:ident($new:literal)) => {
         RenamedFlag {
@@ -87,17 +88,40 @@ macro_rules! renamed_flag {
     };
 }
 
-/// Every flag spelling the open window renames; empty while no window is open.
-pub static FLAGS: &[RenamedFlag] = &[];
+/// `ocx login --verify`, now `--probe`.
+pub const LOGIN_VERIFY: RenamedFlag = renamed_flag!(Login, Long("verify") => Long("probe"));
+
+/// `ocx login --no-verify`, now `--no-probe`.
+pub const LOGIN_NO_VERIFY: RenamedFlag = renamed_flag!(Login, Long("no-verify") => Long("no-probe"));
+
+/// Every flag spelling the open window renames.
+pub static FLAGS: &[RenamedFlag] = &[LOGIN_VERIFY, LOGIN_NO_VERIFY];
 
 /// The flag rows of [`FLAGS`] the command line spelled the old way, in table order.
 #[must_use]
-pub fn renamed_flags_used(matches: &ArgMatches) -> Vec<RenamedFlag> {
-    renamed_flags_in(FLAGS, matches)
+pub fn renamed_flags_used(matches: &ArgMatches, argv: &[OsString]) -> Vec<RenamedFlag> {
+    renamed_flags_in(FLAGS, matches, argv)
+}
+
+/// Whether `argv` types `spelling` before any `--`. clap erases an argument a later flag overrides, so the
+/// matches alone miss `--no-verify --probe`. A short spelling inside a cluster counts; shortcut: a short
+/// letter that is also another flag's value would over-report, and no short row exists yet.
+fn typed(spelling: Spelling, argv: &[OsString]) -> bool {
+    argv.iter()
+        .skip(1)
+        .map(|token| token.to_string_lossy())
+        .take_while(|token| token != "--")
+        .any(|token| match spelling {
+            Spelling::Long(name) => token.strip_prefix("--").is_some_and(|rest| {
+                rest.strip_prefix(name)
+                    .is_some_and(|tail| tail.is_empty() || tail.starts_with('='))
+            }),
+            Spelling::Short(letter) => token.starts_with('-') && !token.starts_with("--") && token.contains(letter),
+        })
 }
 
 /// The rows of `rows` the command line spelled the old way, in table order.
-fn renamed_flags_in(rows: &[RenamedFlag], matches: &ArgMatches) -> Vec<RenamedFlag> {
+fn renamed_flags_in(rows: &[RenamedFlag], matches: &ArgMatches, argv: &[OsString]) -> Vec<RenamedFlag> {
     let mut path = Vec::new();
     let mut leaf = matches;
     while let Some((name, sub)) = leaf.subcommand() {
@@ -110,20 +134,20 @@ fn renamed_flags_in(rows: &[RenamedFlag], matches: &ArgMatches) -> Vec<RenamedFl
             let id = row.arg_id();
             // `try_contains_id` first: `value_source` panics on an id the command lacks.
             row.path.path() == path.as_slice()
-                && leaf.try_contains_id(id).is_ok()
-                && leaf.value_source(id) == Some(ValueSource::CommandLine)
+                && (typed(row.old, argv)
+                    || leaf.try_contains_id(id).is_ok() && leaf.value_source(id) == Some(ValueSource::CommandLine))
         })
         .collect()
 }
 
 /// Warn on stderr once for each renamed flag the command line spelled the old way. Direct stderr:
 /// `ui().warn` is a log line off a terminal, and this notice must always reach the operator.
-pub fn warn_used(matches: &ArgMatches) {
-    warn_in(FLAGS, matches, &mut std::io::stderr().lock());
+pub fn warn_used(matches: &ArgMatches, argv: &[OsString]) {
+    warn_in(FLAGS, matches, argv, &mut std::io::stderr().lock());
 }
 
-fn warn_in(rows: &[RenamedFlag], matches: &ArgMatches, out: &mut impl std::io::Write) {
-    for row in renamed_flags_in(rows, matches) {
+fn warn_in(rows: &[RenamedFlag], matches: &ArgMatches, argv: &[OsString], out: &mut impl std::io::Write) {
+    for row in renamed_flags_in(rows, matches, argv) {
         // A closed stderr must not fail the command the warning rides on.
         let _ = writeln!(out, "{}", row.notice());
     }
@@ -132,6 +156,11 @@ fn warn_in(rows: &[RenamedFlag], matches: &ArgMatches, out: &mut impl std::io::W
 #[cfg(test)]
 mod tests {
     use clap::{Arg, ArgAction, Command, CommandFactory as _};
+
+    /// `argv` as the OS strings the parser hands over.
+    fn os(argv: &[&str]) -> Vec<std::ffi::OsString> {
+        argv.iter().map(std::ffi::OsString::from).collect()
+    }
 
     use super::{Leaf, REMOVAL, RenamedFlag, Spelling, renamed_flags_in, renamed_flags_used, warn_in};
 
@@ -148,12 +177,66 @@ mod tests {
     }
 
     #[test]
-    fn renamed_flags_used_reads_the_empty_table_for_ocx_about() {
+    fn renamed_flags_used_reports_nothing_for_ocx_about() {
         let matches = crate::app::Cli::command()
             .try_get_matches_from(["ocx", "about"])
             .expect("`ocx about` parses");
-        assert!(super::FLAGS.is_empty());
-        assert!(renamed_flags_used(&matches).is_empty());
+        assert!(renamed_flags_used(&matches, &os(&["ocx", "about"])).is_empty());
+    }
+
+    #[test]
+    fn login_rows_are_in_the_table() {
+        let ids: Vec<_> = super::FLAGS.iter().map(RenamedFlag::arg_id).collect();
+        assert_eq!(ids, ["deprecated_verify", "deprecated_no-verify"]);
+        assert_eq!(
+            super::FLAGS[0].notice(),
+            "warning: --verify is deprecated and will be removed in 1.0.0; use --probe"
+        );
+        assert_eq!(
+            super::FLAGS[1].notice(),
+            "warning: --no-verify is deprecated and will be removed in 1.0.0; use --no-probe"
+        );
+    }
+
+    /// Whether the real `login` command probes after `flags`, and which table rows the line used.
+    fn login_probe(flags: &[&str]) -> (bool, Vec<&'static str>) {
+        use clap::FromArgMatches as _;
+        let mut argv = vec!["ocx", "login"];
+        argv.extend_from_slice(flags);
+        argv.push("ghcr.io");
+        let matches = crate::app::Cli::command().try_get_matches_from(&argv).expect("parses");
+        let used = renamed_flags_used(&matches, &os(&argv))
+            .iter()
+            .map(RenamedFlag::arg_id)
+            .collect();
+        let cli = crate::app::Cli::from_arg_matches(&matches).expect("builds");
+        let Some(crate::command::Command::Login(login)) = cli.command else {
+            panic!("not login");
+        };
+        (login.probes(), used)
+    }
+
+    #[test]
+    fn login_old_and_new_spellings_resolve_last_wins() {
+        assert!(!login_probe(&["--verify", "--no-probe"]).0);
+        assert!(login_probe(&["--no-probe", "--verify"]).0);
+        assert!(login_probe(&["--no-verify", "--probe"]).0);
+        assert!(!login_probe(&["--probe", "--no-verify"]).0);
+        assert!(!login_probe(&["--no-verify"]).0);
+        assert_eq!(login_probe(&["--no-verify"]).1, ["deprecated_no-verify"]);
+        assert_eq!(login_probe(&["--verify"]).1, ["deprecated_verify"]);
+        assert!(login_probe(&["--no-probe"]).1.is_empty());
+    }
+
+    /// clap drops an overridden argument from the matches, so the typed old spelling must still be reported.
+    #[test]
+    fn an_old_spelling_overridden_by_a_later_flag_is_still_reported() {
+        assert_eq!(login_probe(&["--no-verify", "--probe"]).1, ["deprecated_no-verify"]);
+        assert_eq!(login_probe(&["--verify", "--no-probe"]).1, ["deprecated_verify"]);
+        assert_eq!(
+            login_probe(&["--no-verify", "--verify"]).1,
+            ["deprecated_verify", "deprecated_no-verify"]
+        );
     }
 
     /// A table row plus a command whose `login` and `lock` leaves both carry that row's hidden argument.
@@ -190,7 +273,7 @@ mod tests {
     fn used_nested(argv: &[&str]) -> Vec<&'static str> {
         let (rows, command) = nested_row_and_command();
         let matches = command.try_get_matches_from(argv).expect("test argv parses");
-        renamed_flags_in(&rows, &matches)
+        renamed_flags_in(&rows, &matches, &os(argv))
             .iter()
             .map(RenamedFlag::arg_id)
             .collect()
@@ -208,7 +291,7 @@ mod tests {
     fn used(argv: &[&str]) -> Vec<&'static str> {
         let (rows, command) = row_and_command();
         let matches = command.try_get_matches_from(argv).expect("test argv parses");
-        renamed_flags_in(&rows, &matches)
+        renamed_flags_in(&rows, &matches, &os(argv))
             .iter()
             .map(RenamedFlag::arg_id)
             .collect()
@@ -234,7 +317,7 @@ mod tests {
         let row = renamed_flag!(Clean, Long("no-verify") => Long("no-probe"));
         let (_, command) = row_and_command();
         let matches = command.try_get_matches_from(["ocx", "clean"]).expect("parses");
-        assert!(renamed_flags_in(&[row], &matches).is_empty());
+        assert!(renamed_flags_in(&[row], &matches, &os(&["ocx", "clean"])).is_empty());
     }
 
     #[test]
@@ -245,7 +328,7 @@ mod tests {
             .try_get_matches_from(["ocx", "login", "--no-verify"])
             .expect("parses");
         let mut out = Vec::new();
-        warn_in(&rows, &typed, &mut out);
+        warn_in(&rows, &typed, &os(&["ocx", "login", "--no-verify"]), &mut out);
         assert_eq!(
             String::from_utf8(out).expect("notice is UTF-8"),
             format!("{}\n", rows[0].notice())
@@ -253,7 +336,7 @@ mod tests {
 
         let untyped = command.try_get_matches_from(["ocx", "login"]).expect("parses");
         let mut out = Vec::new();
-        warn_in(&rows, &untyped, &mut out);
+        warn_in(&rows, &untyped, &os(&["ocx", "login"]), &mut out);
         assert!(out.is_empty());
     }
 }

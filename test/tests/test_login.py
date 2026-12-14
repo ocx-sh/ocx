@@ -63,10 +63,10 @@ def _run_login(
     if extra_env:
         env.update(extra_env)
     # These tests isolate credential-storage behavior; they use fake credentials
-    # against registries with no auth backend. --no-verify skips the registry
+    # against registries with no auth backend. --no-probe skips the registry
     # round-trip so the store logic is exercised without network/auth. Verify
     # wiring itself is covered by the Rust unit tests in command/login.rs.
-    cmd = [str(ocx.binary), "login", "--no-verify", *args]
+    cmd = [str(ocx.binary), "login", "--no-probe", *args]
     return subprocess.run(
         cmd,
         capture_output=True,
@@ -187,7 +187,7 @@ def test_login_interactive_tty_stores_credential(
     env["PATH"] = f"{helper_dir}:{env.get('PATH', '')}"
 
     child = pexpect.spawn(
-        str(ocx.binary), ["login", "--no-verify", "ghcr.io"], env=env, timeout=15, encoding="utf-8"
+        str(ocx.binary), ["login", "--no-probe", "ghcr.io"], env=env, timeout=15, encoding="utf-8"
     )
     child.expect("Username: ")
     child.sendline("ocx-bot")
@@ -413,7 +413,7 @@ def test_login_removed_insecure_flag_rejected(ocx: OcxRunner, tmp_path: Path) ->
     reason=(
         "v1 uses NoopPing; Ping-then-Put unit-tested via MockPing in "
         "auth/login.rs::login_returns_login_rejected_when_ping_fails_and_store_put_not_called. "
-        "Acceptance gate deferred to --verify opt-in (v2)."
+        "Acceptance gate deferred to --probe opt-in (v2)."
     )
 )
 def test_login_rejects_credentials_with_loginrejected(
@@ -454,7 +454,7 @@ def test_login_rejects_credentials_with_loginrejected(
 def test_login_against_plain_http_registry_is_tempfail_not_rejected_credentials(
     ocx: OcxRunner, tmp_path: Path, registry: str
 ) -> None:
-    """The default ``--verify`` path (no ``--no-verify``) pings the registry
+    """The default ``--probe`` path (no ``--no-probe``) pings the registry
     with the real ``OciClientPing`` before it will store anything. Against a
     registry that only speaks plain HTTP, with its host deliberately NOT in
     ``OCX_INSECURE_REGISTRIES`` (the ``ocx`` fixture licenses it by default,
@@ -580,7 +580,7 @@ def test_login_json_format_emits_minimal_payload(
         "--format",
         "json",
         "login",
-        "--no-verify",
+        "--no-probe",
         "-u",
         "u",
         "--password-stdin",
@@ -1017,7 +1017,7 @@ def test_login_stores_under_the_reported_host(
         "--format",
         "json",
         "login",
-        "--no-verify",
+        "--no-probe",
         "-u",
         "u",
         "--password-stdin",

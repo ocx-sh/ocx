@@ -10,8 +10,8 @@ release a form that does not exist.  The spellings are read from the published
 * a renamed **environment variable**, out of the ``retired`` rows whose ``status``
   is ``window``, stale wherever a whole token names it outside a declaring file.
 
-No spelling is in flight, so every table here is empty and the sweep has nothing to
-find.  It re-arms by itself when ``cli.json`` publishes a row.
+One window is open (``login --verify`` and ``login --no-verify``, removed in 1.0.0); its one
+dedicated test may keep the old spellings.  A row ``cli.json`` publishes arms the sweep itself.
 
 The file list comes from git (:func:`_scan_files`), so ``.gitignore`` maintains the
 set and no future cache directory can re-enter scope by nobody having thought of it.
@@ -66,11 +66,14 @@ SOLE_ALLOWED_HIT: dict[str, Path] = {
     # Keyed by spelling, because each deprecated form needs its own positive
     # control: one exemption vouching for a different spelling's sweep would
     # make that sweep's green indistinguishable from a check that never ran.
+    "login --verify": PROJECT_ROOT / "test" / "tests" / "test_login_deprecated_probe.py",
+    "login --no-verify": PROJECT_ROOT / "test" / "tests" / "test_login_deprecated_probe.py",
 }
 """Spelling -> the one dedicated test that retains it (C-062).
 
-Empty: no spelling is in a deprecation window, so no behavioural test invokes one.
-A new window row whose old spelling must survive in one dedicated test gets its entry here.
+One entry per flag spelling in the open login window: the dedicated behavioural test
+invokes each one.  A new window row whose old spelling must survive in one dedicated test
+gets its entry here.
 
 **A rename with no dedicated behavioural test gets no entry.** Adding an entry
 here is how a future behavioural test declares itself; adding one without such a
@@ -591,13 +594,30 @@ def test_no_deprecated_spelling_survives_outside_its_own_deprecation_test() -> N
     )
 
     for spelling, allowed in SOLE_ALLOWED_HIT.items():
-        if f"{_COMMAND} {spelling}" not in renamed:
+        if spelling not in renamed:
             continue  # no longer a row: nothing retains it, nothing to control
         assert any(hit.spelling == spelling and hit.path == allowed for hit in hits), (
             f"{allowed.relative_to(PROJECT_ROOT)} no longer invokes the deprecated `{spelling}` "
             "spelling, so this check can no longer tell a complete sweep from a check that never "
             "ran. Restore the deprecation test, or retire the exemption together with the spelling."
         )
+
+
+def test_the_login_probe_spellings_are_found_as_authored_text() -> None:
+    """Both login window spellings are seen in each rendering, and ``--no-probe`` is not.
+
+    The published rows only exist once ``cli.json`` carries ``deprecated``, so this is
+    the control the sweep has until then.  Samples are assembled from parts: written
+    out, this module would be its own first hit.
+    """
+    for flag in ("--verify", "--no-verify"):
+        old = f"login {flag}"
+        assert rename_hits_in_text(f"ocx login {flag} -u x\n", old, argv_applies=False)
+        assert rename_hits_in_text(f'    ocx.plain("login", "-u", "{flag}")\n', old, argv_applies=True)
+        assert rename_hits_in_text(f"ocx login --no-probe {flag[2:]}\n", old, argv_applies=False) == []
+    new = "login --no-verify"
+    assert rename_hits_in_text("ocx login --no-probe -u x\n", new, argv_applies=False) == []
+    assert rename_hits_in_text('    ocx.plain("login", "--no-probe")\n', new, argv_applies=True) == []
 
 
 def test_a_continuation_split_invocation_is_visible_to_the_sweep() -> None:
