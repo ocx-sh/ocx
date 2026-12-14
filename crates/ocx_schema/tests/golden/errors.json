@@ -621,6 +621,11 @@
           "exit_code": 78
         },
         {
+          "value": "config_path_unexpandable",
+          "description": "A config path key starts with a '~' that cannot expand; write the path out in full",
+          "exit_code": 78
+        },
+        {
           "value": "config_push_notice_denied",
           "description": "The config carries a notice and --deny-notices is set; remove the notice or the flag",
           "exit_code": 81

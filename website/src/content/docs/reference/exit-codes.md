@@ -500,6 +500,7 @@ Configuration is invalid or incomplete.
 | `config_list_too_long` | A path list holds more entries than the limit |
 | `config_parse` | A config file does not parse |
 | `config_path_contains_separator` | A config path contains the OCX_CONFIG list separator |
+| `config_path_unexpandable` | A config path key starts with a '~' that cannot expand; write the path out in full |
 | `credential_helper_not_on_path` | The configured credential helper is not on PATH |
 | `credential_helper_unsafe_path` | The credential helper resolves to an unsafe path |
 | `envrc_exists` | An .envrc already exists and --force was not given |

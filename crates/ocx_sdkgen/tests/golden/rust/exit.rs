@@ -115,6 +115,7 @@ impl ErrorDetail {
             Self::ConfigListTooLong => Some(ExitCode::ConfigError),
             Self::ConfigParse => Some(ExitCode::ConfigError),
             Self::ConfigPathContainsSeparator => Some(ExitCode::ConfigError),
+            Self::ConfigPathUnexpandable => Some(ExitCode::ConfigError),
             Self::ConfigPushNoticeDenied => Some(ExitCode::PolicyBlocked),
             Self::ConfigPushPlatformRequiresLegacyPackage => Some(ExitCode::UsageError),
             Self::ConfigRequiresNewerOcx => Some(ExitCode::Unsupported),

@@ -3596,6 +3596,8 @@ pub enum ErrorDetail {
     ConfigParse,
     /// A config path contains the OCX_CONFIG list separator
     ConfigPathContainsSeparator,
+    /// A config path key starts with a '~' that cannot expand; write the path out in full
+    ConfigPathUnexpandable,
     /// The config carries a notice and --deny-notices is set; remove the notice or the flag
     ConfigPushNoticeDenied,
     /// A platform was given for a config document; drop it or push with --legacy-package
@@ -4711,6 +4713,7 @@ impl ErrorDetail {
             Self::ConfigListTooLong => "config_list_too_long",
             Self::ConfigParse => "config_parse",
             Self::ConfigPathContainsSeparator => "config_path_contains_separator",
+            Self::ConfigPathUnexpandable => "config_path_unexpandable",
             Self::ConfigPushNoticeDenied => "config_push_notice_denied",
             Self::ConfigPushPlatformRequiresLegacyPackage => "config_push_platform_requires_legacy_package",
             Self::ConfigRequiresNewerOcx => "config_requires_newer_ocx",
@@ -5303,6 +5306,7 @@ impl ErrorDetail {
             "config_list_too_long" => Self::ConfigListTooLong,
             "config_parse" => Self::ConfigParse,
             "config_path_contains_separator" => Self::ConfigPathContainsSeparator,
+            "config_path_unexpandable" => Self::ConfigPathUnexpandable,
             "config_push_notice_denied" => Self::ConfigPushNoticeDenied,
             "config_push_platform_requires_legacy_package" => Self::ConfigPushPlatformRequiresLegacyPackage,
             "config_requires_newer_ocx" => Self::ConfigRequiresNewerOcx,

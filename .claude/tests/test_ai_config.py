@@ -558,6 +558,13 @@ class TestAgentsMd:
             f"AGENTS.md is {len(agents_md_lines)} lines (budget: 200)"
         )
 
+    def test_stability_tiers_state_the_freeze(self, agents_md_text: str) -> None:
+        """The stability tiers state the frozen release line, not the pre-1.0 break policy."""
+        for stale in ("Even interfaces break pre-1.0", "One window per release pair"):
+            assert stale not in agents_md_text, f"AGENTS.md still says {stale!r}"
+        for needed in ("stability.md", "tombstone", "1.0.0"):
+            assert needed in agents_md_text, f"AGENTS.md does not mention {needed!r}"
+
     def test_principle_count_matches_headings(self, agents_md_text: str) -> None:
         """The stated number of principles must match the actual count.
 
@@ -1090,6 +1097,52 @@ class TestContractReleaseRule:
     def test_adr_does_not_claim_input_breaks_gated(self) -> None:
         adr = (CLAUDE_DIR / "artifacts" / "adr_ocx_interface_contract.md").read_text(encoding="utf-8")
         assert "not yet gated" in adr
+
+
+class TestInterfaceContractRule:
+    """The interface rule is an overlay on the freeze decision record: it carries
+    the naming rule and the pin table, and every anchor it cites resolves."""
+
+    RULE = CLAUDE_DIR / "rules" / "subsystem-interface-contract.md"
+    ADR = CLAUDE_DIR / "artifacts" / "adr_interface_freeze.md"
+
+    @staticmethod
+    def _slug(heading: str) -> str:
+        # GitHub's slug: lowercase, drop punctuation except hyphen and underscore, spaces to hyphens.
+        return re.sub(r"[^a-z0-9_ -]", "", heading.lower()).replace(" ", "-")
+
+    def test_naming_rule_and_pins_are_in_the_rule(self) -> None:
+        rule = self.RULE.read_text(encoding="utf-8")
+        adr = self.ADR.read_text(encoding="utf-8")
+
+        assert re.search(r"^## Naming rule$", rule, re.M), "the rule has no Naming rule section"
+        ids = [f"R{n}" for n in range(1, 13)] + [f"K{n}" for n in range(1, 18)] + [f"P{n}" for n in range(1, 10)] + ["C8"]
+        missing = [i for i in ids if not re.search(rf"^\| {i} \|", rule, re.M)]
+        assert not missing, f"no table row for: {missing}"
+
+        # The rows of pins 11 to 17 copy the status the record carries.
+        for n in range(11, 18):
+            section = adr.split(f"### Pin K{n}\n", 1)[1].split("\n### ", 1)[0]
+            status = re.search(r"^- Status: (.+?)\.?$", section, re.M)
+            assert status, f"the record has no status line for K{n}"
+            row = next(line for line in rule.splitlines() if line.startswith(f"| K{n} |"))
+            assert status.group(1) in row, f"K{n} row does not carry the status {status.group(1)!r}"
+
+    def test_cited_adr_anchors_resolve(self) -> None:
+        rule = self.RULE.read_text(encoding="utf-8")
+        adr = self.ADR.read_text(encoding="utf-8")
+        slugs = {self._slug(m.group(1)) for m in re.finditer(r"^#{1,6} (.+)$", adr, re.M)}
+        cited = re.findall(r"adr_interface_freeze\.md#([a-z0-9_-]+)", rule)
+        # Floor the reader: the 17 K pins, the 9 P pins and the config path pin alone make 27.
+        assert len(cited) >= 27, f"only {len(cited)} anchors read"
+        dead = sorted({a for a in cited if a not in slugs})
+        assert not dead, f"anchors with no heading in the freeze record: {dead}"
+
+    def test_ic_ids_are_all_kept_and_no_dead_waivers(self) -> None:
+        rule = self.RULE.read_text(encoding="utf-8")
+        rows = re.findall(r"^\| (IC-\d\d) \|", rule, re.M)
+        assert rows == [f"IC-{n:02d}" for n in range(1, 23)], f"IC rows changed: {rows}"
+        assert "waivers/" not in rule, "no waivers directory exists"
 
 
 # ---------------------------------------------------------------------------
