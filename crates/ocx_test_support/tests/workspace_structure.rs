@@ -2772,6 +2772,13 @@ const UNARMED_AT_THE_BOUNDARY: &[(&str, &str, &str)] = &[
          CLI is the armed `ocx_lib::Error`, never this type",
     ),
     (
+        "ocx_oci/src/package_identity.rs",
+        "S::Error",
+        "The serializer's own associated type, as in `catalog_verifier.rs`: `serialize_fields` writes \
+         the identity keys into a struct a hand-written `Serialize` is building, and that impl returns \
+         the same `S::Error` to its serializer, so no nameable type reaches the CLI",
+    ),
+    (
         "ocx_oci/src/referrer/manifest.rs",
         "serde_json::Error",
         "WP-24: `ReferrerManifest::to_canonical_json` raises the serializer's error verbatim \

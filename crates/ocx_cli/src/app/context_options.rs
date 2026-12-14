@@ -174,6 +174,7 @@ impl ContextOptions {
     ///
     /// [`ocx_env::InvalidEnv`] when a variable declared to refuse an unparsable value holds one.
     pub fn apply_env(&mut self) -> Result<(), ocx_env::InvalidEnv> {
+        ocx_env::check_declared()?;
         // An ambient `OCX_*` folded in below must never read back as a flag the user typed, so the
         // first capture stands: a second call would see the first call's fold.
         let typed = *self.typed.get_or_insert(TypedSwitches {

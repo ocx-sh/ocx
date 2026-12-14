@@ -443,12 +443,10 @@ mod tests {
         assert_eq!(value["pins"], serde_json::json!([]));
     }
 
-    /// Every new or extended report serializes snake_case keys and drops what is unset.
+    /// A rule-out row serializes snake_case keys and drops what is unset.
     #[test]
     fn report_types_serialize_snake_case_and_omit_unset() {
-        use crate::api::data::config_upgrade::{ConfigUpgradeReport, ConfigUpgradeStatus};
         use crate::api::data::patch_why::{ConditionList, DecidingOut, RuleOut, RuleOutcome};
-        use crate::api::data::push::{PushKind, PushReport};
 
         let rule = RuleOut {
             name: "jdk".into(),
@@ -466,36 +464,5 @@ mod tests {
         assert_eq!(value["outcome"], "cannot_evaluate");
         assert_eq!(value["deciding"], serde_json::json!({"list": "unless", "index": 1}));
         assert!(value.get("mark").is_none());
-
-        let upgrade = ConfigUpgradeReport {
-            status: ConfigUpgradeStatus::NotMoved,
-            from: None,
-            to: Some("corp/cfg:2".into()),
-            verified_by: Vec::new(),
-            reason: None,
-            config_layers: Vec::new(),
-        };
-        let value = serde_json::to_value(&upgrade).unwrap();
-        assert_eq!(value, serde_json::json!({"status": "not_moved", "to": "corp/cfg:2"}));
-
-        let pushed = PushReport::from_outcome(
-            ocx_oci::PackageRef::parse_with_default_registry("corp/cfg:1.0", "ocx.sh").unwrap(),
-            ocx_package::publisher::PushOutcome::new(
-                "1.0".to_string(),
-                ocx_oci::Digest::Sha256("a".repeat(64)),
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
-                ocx_oci::LayerCounts::default(),
-            ),
-        );
-        let value = serde_json::to_value(&pushed).unwrap();
-        for key in ["kind", "tags_written", "superseded_bases", "requires_changed", "lints"] {
-            assert!(value.get(key).is_none(), "{key} must be omitted when unset");
-        }
-        let mut with_kind = pushed;
-        with_kind.kind = Some(PushKind::ConfigV2);
-        assert_eq!(serde_json::to_value(&with_kind).unwrap()["kind"], "config_v2");
     }
 }

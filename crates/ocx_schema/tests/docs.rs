@@ -21,7 +21,7 @@ const MIN_COMMAND_FLAGS: usize = 280;
 const MIN_GLOBAL_FLAGS: usize = 12;
 const MIN_PUBLIC_ENV_VARS: usize = 50;
 const MIN_CONFIG_KEYS: usize = 50;
-const EXIT_CODE_COUNT: usize = 13;
+const EXIT_CODE_COUNT: usize = 14;
 
 fn model() -> &'static DocsModel {
     static MODEL: OnceLock<DocsModel> = OnceLock::new();
@@ -134,6 +134,43 @@ fn the_fixed_pages_exist() {
     ] {
         page(&pages, fixed);
     }
+}
+
+/// The header names exactly the live OCX codes: a retired number inside a range would read as a live code.
+#[test]
+fn exit_codes_header_names_the_live_ocx_codes_and_no_retired_one() {
+    let pages = render(model());
+    let body = &page(&pages, "reference/exit-codes.md").body;
+    let sentence = body
+        .lines()
+        .flat_map(|line| line.split(". "))
+        .find(|part| part.contains("specific to OCX"))
+        .expect("the header says which codes are specific to OCX");
+    let list = sentence
+        .trim_start_matches(|c: char| !c.is_ascii_digit())
+        .split(" are specific")
+        .next()
+        .expect("a code list precedes the verb");
+    let mut named: Vec<u8> = Vec::new();
+    for item in list.replace(" and ", ", ").split(", ") {
+        match item.split_once(" to ") {
+            Some((first, last)) => {
+                named.extend(first.parse::<u8>().expect("range start")..=last.parse::<u8>().expect("range end"))
+            }
+            None => named.push(item.trim().parse().expect("a single code")),
+        }
+    }
+    let mut live: Vec<u8> = ExitCode::ALL
+        .iter()
+        .map(|code| *code as u8)
+        .filter(|code| *code > 78)
+        .collect();
+    live.sort_unstable();
+    assert!(
+        live.contains(&88) && live.contains(&79),
+        "fixture: live OCX codes {live:?}"
+    );
+    assert_eq!(named, live, "header names {named:?} in `{sentence}`");
 }
 
 #[test]
@@ -593,4 +630,17 @@ fn rule_document_reference_lists_every_field() {
             "rule-document page lacks a heading for `{key}`"
         );
     }
+}
+
+#[test]
+fn pending_work_has_no_kind_and_no_slugs() {
+    let entry = model()
+        .exit_codes
+        .iter()
+        .find(|e| e.code == 88)
+        .expect("exit code 88 is in the model");
+    assert_eq!(entry.name, "PendingWork");
+    assert!(entry.kind.is_empty(), "kind: {:?}", entry.kind);
+    assert!(entry.slugs.is_empty());
+    assert_eq!(entry.summary, ExitCode::PendingWork.summary());
 }

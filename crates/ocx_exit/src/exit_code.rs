@@ -76,6 +76,8 @@ exit_codes! {
     /// has its operator enable it. Which capability is the `error.detail` slug's job
     /// (`adr_exit_code_taxonomy.md`).
     Unsupported = 82 => Unsupported, "The operation as requested is not supported or not enabled by this registry, forge or build; retrying will not help";
+    /// A --check found work pending; never an error, never in an error document.
+    PendingWork = 88 => Internal, "A --check found work pending; run the command without --check to apply it";
 }
 
 /// Exit numbers no [`ExitCode`] may ever take again: once a consumer keyed on a value, reusing it
@@ -191,6 +193,12 @@ mod tests {
         }
     }
 
+    #[test]
+    fn exit_code_pending_work_is_88() {
+        // OCX-specific; a `--check` found work pending. First number past the retired 83-87 block.
+        assert_eq!(ExitCode::PendingWork as u8, 88);
+    }
+
     /// Wildcard-free: a new variant is an `E0004` here until its value is pinned.
     fn pinned_value(code: ExitCode) -> u8 {
         match code {
@@ -207,6 +215,7 @@ mod tests {
             ExitCode::AuthError => 80,
             ExitCode::PolicyBlocked => 81,
             ExitCode::Unsupported => 82,
+            ExitCode::PendingWork => 88,
         }
     }
 
@@ -218,7 +227,7 @@ mod tests {
         let listed: Vec<u8> = ExitCode::ALL.iter().map(|code| pinned_value(*code)).collect();
         assert_eq!(
             listed,
-            [0, 1, 64, 65, 69, 74, 75, 77, 78, 79, 80, 81, 82],
+            [0, 1, 64, 65, 69, 74, 75, 77, 78, 79, 80, 81, 82, 88],
             "ExitCode::ALL must list every variant exactly once, in declaration order"
         );
         for code in ExitCode::ALL {

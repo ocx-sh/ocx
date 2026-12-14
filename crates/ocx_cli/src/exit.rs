@@ -294,7 +294,7 @@ pub(crate) mod tests {
     /// A code a consumer can branch on names at least three causes, or it is a one-cause code in disguise.
     ///
     /// The registry is not deduplicated (a slug shared by several enums appears once per enum), so slugs are
-    /// counted as a set per code. Reds on: any `ExitCode` but `Success` with fewer than three distinct slugs,
+    /// counted as a set per code. Reds on: any `ExitCode` but `Success` and `PendingWork` with fewer than three distinct slugs,
     /// and one with none.
     #[test]
     fn every_exit_code_carries_at_least_three_distinct_detail_slugs() {
@@ -309,13 +309,26 @@ pub(crate) mod tests {
         }
         let thin: Vec<String> = ExitCode::ALL
             .iter()
-            .filter(|code| **code != ExitCode::Success)
+            .filter(|code| !matches!(code, ExitCode::Success | ExitCode::PendingWork))
             .filter_map(|code| {
                 let count = slugs.get(&(*code as u8)).map_or(0, BTreeSet::len);
                 (count < 3).then(|| format!("{code:?} ({}): {count} distinct slugs", *code as u8))
             })
             .collect();
         assert!(thin.is_empty(), "codes under three distinct slugs: {thin:?}");
+    }
+
+    /// `PendingWork` is a verdict, not an error: no detail slug may exit 88.
+    ///
+    /// Reds on: any registry row filed under `ExitCode::PendingWork`.
+    #[test]
+    fn no_detail_row_exits_pending_work() {
+        let registry = super::detail_registry();
+        assert!(!registry.is_empty(), "the registry reads empty, so nothing was checked");
+        assert!(
+            registry.iter().all(|row| row.exit_code != ExitCode::PendingWork),
+            "a detail row exits 88"
+        );
     }
 
     /// No registry row files a slug under a number `ocx_exit::RETIRED` withdrew.

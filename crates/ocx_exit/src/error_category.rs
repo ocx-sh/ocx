@@ -251,6 +251,7 @@ mod tests {
             (ExitCode::AuthError, ErrorCategory::AuthError),
             (ExitCode::PolicyBlocked, ErrorCategory::PermissionDenied),
             (ExitCode::Unsupported, ErrorCategory::Unsupported),
+            (ExitCode::PendingWork, ErrorCategory::Internal),
         ];
         // What this count pins, exactly: a row deleted from the table above.
         // It cannot force a row for a *new* `ExitCode` variant -- `cases` is an
@@ -258,7 +259,7 @@ mod tests {
         // the wildcard-free match's job, not this assertion's.
         assert_eq!(
             cases.len(),
-            13,
+            14,
             "a row was removed from the table above; restore it rather than lowering this count"
         );
         for (code, expected) in cases {
