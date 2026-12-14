@@ -429,6 +429,7 @@ const ADR_TRANSITION_ROWS: &[(&str, &[&str])] = &[
             "ocx",
             "ocx_oci",
             "ocx_config",
+            "ocx_index",
             "ocx_package",
             "ocx_project",
             "ocx_package_manager",

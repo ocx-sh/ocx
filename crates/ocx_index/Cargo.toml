@@ -39,6 +39,8 @@ chrono.workspace = true
 futures.workspace = true
 log.workspace = true
 reqwest.workspace = true
+# The wire types describe themselves for the `index` golden of `ocx_schema`.
+schemars.workspace = true
 serde.workspace = true
 # `preserve_order`: the canonical index-root serializer (`wire_writer.rs`) emits
 # object keys in the order the bot wrote them, and a re-ordering map would break

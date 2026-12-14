@@ -2,7 +2,7 @@
 
 An editor resolves ``https://ocx.sh/schemas/<kind>/vN.json``; a genrule out, the
 website taskfile list or the website index test that spells another path serves a
-404 there.  The goldens are the authority; ``cli`` and ``cli-schema`` are not served.
+404 there.  The goldens are the authority; ``cli``, ``cli-schema`` and ``index`` are not served.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ PATH_RE = re.compile(r"\b[a-z][a-z-]*/v\d+\.json\b")
 def _id_path_by_kind() -> dict[str, str]:
     paths = {}
     for golden in GOLDEN.glob("*.json"):
-        if golden.stem in ("cli", "cli-schema"):
+        if golden.stem in ("cli", "cli-schema", "index"):
             continue
         schema_id = json.loads(golden.read_text(encoding="utf-8"))["$id"]
         prefix = "https://ocx.sh/schemas/"

@@ -113,7 +113,7 @@ ocx = [
     "ocx_env",
 ]
 # Build-only schema generator (ADR map + C-067).
-ocx_schema = ["ocx", "ocx_oci", "ocx_config", "ocx_package", "ocx_project", "ocx_package_manager", "ocx_exit", "ocx_env"]
+ocx_schema = ["ocx", "ocx_oci", "ocx_config", "ocx_index", "ocx_package", "ocx_project", "ocx_package_manager", "ocx_exit", "ocx_env"]
 # The Windows launcher shim: the apply semantics only.
 ocx_shim = ["ocx_launch"]
 # The published-document contract lint: reads the documents as JSON, links nothing.

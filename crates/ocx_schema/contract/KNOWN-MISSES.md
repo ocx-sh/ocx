@@ -3,7 +3,9 @@
 What neither the compat gate nor the schema lint models. A change in one of these
 areas passes both lanes; a reviewer has to catch it.
 
-- **Index wire.** The index format is not a golden document. Neither lane reads it.
+- **Index wire.** The index wire is a golden (`index.json`) the tag baselines, but no
+  gate reads it. A break of its keys, a changed meaning under an unchanged key, or the
+  dispatch object (a raw OCI image index, not modelled) goes unguarded.
 - **OCI manifests and annotations.** Manifest shape and annotation keys are
   published wire formats with no golden.
 - **State files under `OCX_HOME`.** Not an interface and not classed in

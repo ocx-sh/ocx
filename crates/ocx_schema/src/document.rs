@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! The authored shape of the two version-2 documents, for their published JSON schemas.
+//! The authored shape of the two version-2 documents, for their published JSON schemas, and the index wire wrapper.
 //!
 //! The readers keep lenient in-memory types (`ocx_config::document`, `ocx_package_manager::patch::rule_set`) that
 //! turn unreadable input into marks instead of errors, so those types cannot describe the wire form. These types
@@ -178,4 +178,19 @@ pub enum ConditionValues {
     One(String),
     /// Any of these values.
     Many(Vec<String>),
+}
+
+/// The index wire: `config.json`, the `c/index.json` catalog and a `p/<ns>/<pkg>.json` root.
+///
+/// One wrapper so `$defs` carries every wire type of `ocx_index`. It is a schema root only and never a document on
+/// the wire. The dispatch object (`p/<pkg>/o/<algo>/<hex>.json`) is a raw OCI image index and is not modelled.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(title = "OCX index wire")]
+pub struct IndexWire {
+    /// The index format's `config.json`.
+    pub config: ocx_index::IndexFormatConfig,
+    /// The signed catalog document `c/index.json`.
+    pub catalog: ocx_index::CatalogDocument,
+    /// One package root document.
+    pub root: ocx_index::IndexRoot,
 }

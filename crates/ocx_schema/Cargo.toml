@@ -10,6 +10,8 @@ ocx.workspace = true
 # The config structs the generated schemas describe left `ocx_lib` with the
 # tier that owns them.
 ocx_config.workspace = true
+# The index wire types the `index` golden describes.
+ocx_index.workspace = true
 # The project/lock schemas moved with the tier at WP-33.
 ocx_project.workspace = true
 ocx_package_manager.workspace = true

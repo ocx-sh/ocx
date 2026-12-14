@@ -49,7 +49,7 @@ pub(crate) fn gate_format_version(version: u64) -> super::error::Result<()> {
 
 /// `config.json` (● `{"format_version": 1}`); an absent document reads as [`Self::assumed_v1`].
 // Field order is wire: `ocx-sh/index`'s `render.py` emits the same order, so reordering or adding a field breaks it.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct IndexFormatConfig {
     pub format_version: u64,
     /// Slash-separated segment count a package name must have within the
@@ -70,7 +70,7 @@ impl IndexFormatConfig {
 
 /// `p/<ns>/<pkg>.json` root document (●): machine lane `tags`, the rest human-governed.
 // No `deny_unknown_fields`: many client versions read one root, so a newer field must not fail older ones.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 pub struct IndexRoot {
     /// Physical `oci://host/path` location content is fetched from; transport-only, never a storage key.
     pub repository: String,
@@ -97,7 +97,7 @@ fn present_value<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Op
 }
 
 /// A single tag pointer in a root's machine lane (●).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 pub struct RootTag {
     /// Digest of the OCI image index this tag resolved to; a malformed value
     /// fails the whole [`IndexRoot`], unlike [`CatalogIndex`].
@@ -128,7 +128,7 @@ fn lenient_flag<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<boo
 /// Per-tag yank marker wire object (●); callers act on presence alone, the fields
 /// only surface to the user.
 // Both fields default, or a root serving only one fails the whole parse and the package becomes unresolvable.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct YankMarker {
     #[serde(default)]
     pub reason: String,
@@ -142,7 +142,7 @@ pub struct YankMarker {
 pub type CatalogIndex = BTreeMap<String, String>;
 
 /// `c/index.json` catalog document (● `{"format_version": 1, "packages": {…}}`).
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
 pub struct CatalogDocument {
     // No `serde(default)`: it would admit an unversioned body as version 1.
     pub format_version: u64,
@@ -155,6 +155,8 @@ pub struct CatalogDocument {
         skip_serializing_if = "Option::is_none",
         with = "expires_rfc3339"
     )]
+    // schemars has no chrono impl here and does not follow `serde(with)`; the wire form is an RFC 3339 string.
+    #[schemars(with = "Option<String>")]
     pub expires: Option<chrono::DateTime<chrono::Utc>>,
 }
 
@@ -208,8 +210,8 @@ impl CatalogDocument {
 /// the exact JSON `test/src/static_index.py` emits (`write_package()`,
 /// `index_bytes()`, `write_catalog()` — see that module's docstring for the
 /// served-tree layout these bytes populate). Parse-only checks:
-/// [`IndexRoot`] derives `Deserialize` only (the store keeps raw bytes
-/// verbatim — there is nothing to re-serialize and compare byte-for-byte here).
+/// [`IndexRoot`] derives `Deserialize` and `JsonSchema`, never `Serialize` (the
+/// store keeps raw bytes verbatim — there is nothing to re-serialize and compare byte-for-byte here).
 #[cfg(test)]
 mod tests {
     use super::*;

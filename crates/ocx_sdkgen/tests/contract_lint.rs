@@ -72,7 +72,7 @@ fn waiver_area(path: &Path) -> String {
 
 /// Every `waivers/<area>.toml` with its rows; git drops an emptied `waivers/`, so absent reads as none.
 fn waiver_files() -> Vec<(String, Vec<Entry>)> {
-    let waiver_dir = workspace_root().join("crates/ocx_schema/contract/waivers");
+    let waiver_dir = workspace_root().join("crates/ocx_schema/contract").join("waivers");
     let listing = match std::fs::read_dir(&waiver_dir) {
         Ok(listing) => listing.collect::<Vec<_>>(),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -176,6 +176,14 @@ fn waivers_never_exceed_their_seeded_ceiling() {
             "{area}: {} waiver rows exceed the seeded ceiling {ceiling}; fix the finding instead of waiving it: {rows:?}",
             rows.len()
         );
+    }
+}
+
+/// A waiver file with no row is dead weight: the family file is created when a row is needed.
+#[test]
+fn a_waiver_file_holds_at_least_one_row() {
+    for (area, rows) in waiver_files() {
+        assert!(!rows.is_empty(), "waivers/{area}.toml holds no row; delete the file");
     }
 }
 
