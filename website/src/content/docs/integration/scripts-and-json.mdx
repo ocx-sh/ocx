@@ -56,7 +56,7 @@ fi
 
 ## Read the error document \{#scripts-error-document\}
 
-A command that fails without a report writes one error document instead. It holds `schema_version`, `command`, `exit_code` and an `error` object. `command` holds the command's words, such as `package sign`. It is empty when the command line names none, as in `ocx --json --bogus`.
+A command that fails without a report writes one error document instead. It holds `schema_version`, `command`, `exit_code` and an `error` object. The `error` object holds `kind`, `detail`, `message`, `retryable` and `context`. `command` holds the command's words, such as `package sign`. It is empty when the command line names none, as in `ocx --json --bogus`.
 
 The error document also covers failures before the command runs:
 
@@ -79,7 +79,7 @@ Of the [exit codes][reference-exit-codes], a retrying wrapper cares most about f
 | `81` | PolicyBlocked | A local policy or safeguard refused the run, such as `--frozen`, `--offline` or a trust policy |
 | `82` | Unsupported | The registry, forge or build lacks the capability |
 
-Retry `75` with a backoff and fail fast on the rest.
+Retry `75` with a backoff and fail fast on the rest. A wrapper that reads the error document may branch on `error.retryable` instead: it is `true` exactly for exit `75` and `false` for every other failure.
 
 ## Check versions before you run \{#scripts-versions\}
 

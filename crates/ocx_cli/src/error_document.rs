@@ -5,13 +5,14 @@
 //!
 //! ```json
 //! {
-//!   "schema_version": 1,
+//!   "schema_version": 2,
 //!   "command": "package sign",
 //!   "exit_code": 80,
 //!   "error": {
 //!     "kind": "auth_error",
 //!     "detail": "oidc_token_rejected",
 //!     "message": "Fulcio rejected OIDC token: issuer not in trust root",
+//!     "retryable": false,
 //!     "context": { "identifier": "ocx.sh/cmake:3.28" }
 //!   }
 //! }
@@ -23,11 +24,10 @@ use serde::Serialize;
 
 /// Version of the error document's shape; bump only on a rename, removal or re-nesting.
 ///
-/// New keys, new [`ErrorCategory`] variants and renames of a slug no release emitted do not bump.
-/// The document stays at 1 until the contract baseline exists: the five `error.kind` values
-/// removed and the new meaning of exit 82 (`adr_exit_code_taxonomy.md`) are announced through
-/// the commit subject, not a bump.
-pub const ERRORS_SCHEMA_VERSION: u32 = 1;
+/// New keys (`error.retryable` included) and new [`ErrorCategory`] variants do not bump. The
+/// document is at 2 for this release: the exit code move of `symlink_requires_tag` took the
+/// bump, and the slug renames of the same release keep it.
+pub const ERRORS_SCHEMA_VERSION: u32 = 2;
 
 /// The document a failed invocation prints on stdout under `--format json`.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -54,6 +54,8 @@ pub struct ErrorBody {
     pub detail: Option<&'static str>,
     /// Full user-facing message.
     pub message: String,
+    /// Whether the same command may succeed if run again unchanged.
+    pub retryable: bool,
     /// The packages the failure is about; always emitted, possibly empty.
     pub context: ErrorContext,
 }
@@ -93,10 +95,16 @@ pub fn render_error_document(command: &str, err: &anyhow::Error) -> anyhow::Resu
             kind: exit_code.category(),
             detail,
             message: format!("{err:#}"),
+            retryable: retryable(exit_code.category(), detail),
             context: collect_context(err_ref),
         },
     };
     Ok(serde_json::to_string_pretty(&document)?)
+}
+
+/// Only the transient kind (exit 75) is worth running again unchanged; reads the kind, never the exit code.
+fn retryable(kind: ErrorCategory, _detail: Option<&str>) -> bool {
+    kind == ErrorCategory::TempFail
 }
 
 /// Collect `context` from the first sign, verify or copy error in the chain.
@@ -135,8 +143,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn schema_version_is_one() {
-        assert_eq!(ERRORS_SCHEMA_VERSION, 1);
+    fn schema_version_is_two() {
+        assert_eq!(ERRORS_SCHEMA_VERSION, 2);
     }
 
     #[test]
@@ -149,6 +157,7 @@ mod tests {
                 kind: ErrorCategory::AuthError,
                 detail: Some("oidc_token_rejected"),
                 message: "Fulcio rejected OIDC token: issuer not in trust root".into(),
+                retryable: false,
                 context: ErrorContext {
                     identifier: Some(PackageRef::parse("ocx.sh/cmake:3.28").unwrap()),
                     ..ErrorContext::default()
@@ -157,9 +166,10 @@ mod tests {
         };
         let actual = serde_json::to_string(&document).unwrap();
         let expected = concat!(
-            r#"{"schema_version":1,"command":"package sign","exit_code":80,"#,
+            r#"{"schema_version":2,"command":"package sign","exit_code":80,"#,
             r#""error":{"kind":"auth_error","detail":"oidc_token_rejected","#,
             r#""message":"Fulcio rejected OIDC token: issuer not in trust root","#,
+            r#""retryable":false,"#,
             r#""context":{"identifier":"ocx.sh/cmake:3.28"}}}"#,
         );
         assert_eq!(actual, expected);
@@ -216,6 +226,7 @@ mod tests {
                 kind: ErrorCategory::NotFound,
                 detail: None,
                 message: "no signatures found for package".into(),
+                retryable: false,
                 context: ErrorContext::default(),
             },
         };
@@ -234,7 +245,7 @@ mod tests {
         let err = anyhow::anyhow!("synthetic error for document probe");
         let json = render_error_document("package sign", &err).expect("render ok");
         let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid json");
-        assert_eq!(parsed["schema_version"], 1);
+        assert_eq!(parsed["schema_version"], 2);
         assert_eq!(parsed["command"], "package sign");
         assert_eq!(parsed["exit_code"], 1);
         assert_eq!(parsed["error"]["kind"], "internal");
@@ -257,17 +268,40 @@ mod tests {
         let rendered = render_error_document("", &err).expect("render ok");
         let expected = concat!(
             "{\n",
-            "  \"schema_version\": 1,\n",
+            "  \"schema_version\": 2,\n",
             "  \"command\": \"\",\n",
             "  \"exit_code\": 1,\n",
             "  \"error\": {\n",
             "    \"kind\": \"internal\",\n",
             "    \"message\": \"boom\",\n",
+            "    \"retryable\": false,\n",
             "    \"context\": {}\n",
             "  }\n",
             "}",
         );
         assert_eq!(rendered, expected);
+    }
+
+    #[test]
+    fn a_transient_failure_is_retryable_and_every_other_kind_is_not() {
+        let id = ocx_oci::PackageRef::parse("registry.example/pkg:1.0").unwrap();
+        let transient =
+            ocx_sign::sign::SignError::new(id.clone(), ocx_sign::sign::SignErrorKind::TransparencyLogUnavailable);
+        let json = render_error_document("package sign", &anyhow::Error::from(transient)).expect("render ok");
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+        assert_eq!(parsed["exit_code"], 75, "{json}");
+        assert_eq!(parsed["error"]["retryable"], true, "{json}");
+
+        let missing = ocx_sign::verify::VerifyError::new(id, ocx_sign::verify::VerifyErrorKind::NoSignaturesFound);
+        let json = render_error_document("verify", &anyhow::Error::from(missing)).expect("render ok");
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+        assert_eq!(parsed["error"]["retryable"], false, "{json}");
+    }
+
+    #[test]
+    fn retryable_reads_the_kind_only() {
+        assert!(retryable(ErrorCategory::TempFail, None));
+        assert!(!retryable(ErrorCategory::NotFound, Some("x")));
     }
 
     #[test]

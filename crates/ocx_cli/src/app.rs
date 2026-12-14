@@ -56,7 +56,7 @@ pub use version::version;
 pub mod build_info;
 
 #[derive(Parser)]
-#[command(name = "ocx", about, long_about = None)]
+#[command(name = "ocx", about, long_about = None, version = crate::app::version())]
 #[command(about = "A simple package manager for pre-built binaries.", long_about = None)]
 // Off so `ocx help <name>` reaches `External` as `ocx-<name> --help`; clap's own would reject it first.
 #[command(disable_help_subcommand = true)]
@@ -101,7 +101,17 @@ impl App {
         let styles = ocx_console::clap_styles(color_config.stdout);
         // Ahead of the parse and the plugin dispatch: a removed spelling would otherwise reach clap or `External`.
         if let Some(tombstone) = command::removed::find(&argv) {
-            return Err(CliRefusal::RemovedSpelling(tombstone.help()).into());
+            eprint!("{}", tombstone.refusal_text());
+            if json_requested(&argv) {
+                let refusal = CliRefusal::RemovedSpelling(format!(
+                    "{} was removed in {}; {}",
+                    tombstone.old(),
+                    tombstone.release,
+                    tombstone.help()
+                ));
+                print_error_document(&usage_command_path(&argv), &anyhow::Error::new(refusal));
+            }
+            return Ok(ocx_exit::ExitCode::UsageError.into());
         }
         // Through `parse`, so a clap failure exits 64 (`EX_USAGE`) rather than clap's 2.
         let matches = match parse(
@@ -118,7 +128,17 @@ impl App {
             }
         };
         let mut cli = Cli::from_arg_matches(&matches)?;
-        command::deprecated::warn_used(&matches);
+        command::deprecated::warn_used(&matches, &argv);
+        // clap reconciles these per command level only; the argument order settles them across levels.
+        note_format_order(&mut cli.context.format, &argv);
+        if let Err(refusal) = cli.context.refuse_frozen_with_remote() {
+            eprintln!("error: {refusal}");
+            if json_requested(&argv) {
+                let err = anyhow::Error::new(CliRefusal::InvalidCommandLine(refusal.to_string()));
+                print_error_document(&usage_command_path(&argv), &err);
+            }
+            return Ok(ocx_exit::ExitCode::UsageError.into());
+        }
         let format = cli.context.format.mode();
         let command_name = cli.command.as_ref().map(canonical_command_name).unwrap_or_default();
         let fail = |err: anyhow::Error| report_failure(format, &command_name, err);
@@ -305,6 +325,15 @@ fn json_requested(argv: &[std::ffi::OsString]) -> bool {
     json
 }
 
+/// Tells `format` which of `--format`/`--json` came last in `argv`, the same scan the error document uses.
+fn note_format_order(format: &mut crate::options::Format, argv: &[std::ffi::OsString]) {
+    if json_requested(argv) {
+        format.note_json_last();
+    } else {
+        format.note_format_last();
+    }
+}
+
 /// Print clap's refusal of `argv` as one error document (exit 64, kind `usage_error`).
 fn print_usage_document(argv: &[std::ffi::OsString]) {
     use clap::error::ErrorKind;
@@ -312,18 +341,30 @@ fn print_usage_document(argv: &[std::ffi::OsString]) {
     let Err(error) = Cli::command().try_get_matches_from(argv) else {
         return;
     };
-    if matches!(
-        error.kind(),
-        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
-    ) {
+    if matches!(error.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) {
         return;
     }
-    // `StyledStr`'s `Display` never emits colour, so no escape code reaches the document.
-    let rendered = error.render().to_string();
-    let first_line = rendered.lines().next().unwrap_or_default();
-    let message = first_line.strip_prefix("error: ").unwrap_or(first_line);
-    let err = anyhow::Error::new(CliRefusal::InvalidCommandLine(message.to_owned()));
-    print_error_document(&usage_command_path(argv), &err);
+    let path = usage_command_path(argv);
+    let message = if error.kind() == ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand {
+        usage_message_for_bare_group(&path)
+    } else {
+        // `StyledStr`'s `Display` never emits colour, so no escape code reaches the document.
+        let rendered = error.render().to_string();
+        let first_line = rendered.lines().next().unwrap_or_default();
+        first_line.strip_prefix("error: ").unwrap_or(first_line).to_owned()
+    };
+    let err = anyhow::Error::new(CliRefusal::InvalidCommandLine(message));
+    print_error_document(&path, &err);
+}
+
+/// The refusal message for a command group named without its subcommand.
+fn usage_message_for_bare_group(path: &str) -> String {
+    let command = if path.is_empty() {
+        "ocx".to_owned()
+    } else {
+        format!("ocx {path}")
+    };
+    format!("`{command}` requires a subcommand; list them with `{command} --help`")
 }
 
 /// The subcommand words of `argv` clap recognised before refusing it; `""` when none were.
@@ -1390,6 +1431,44 @@ mod tests {
         assert!(!json(&["exec", "--", "tool", "--json"]));
         assert!(!json(&["exec", "--", "tool", "--format", "json"]));
         assert!(!json(&["package", "install", "x:1"]));
+    }
+
+    #[test]
+    fn the_argument_order_resolves_format_and_json_across_positions() {
+        let mode = |words: &[&str]| {
+            let argv = argv(words);
+            let matches = <super::Cli as clap::CommandFactory>::command()
+                .try_get_matches_from(&argv)
+                .expect("parse");
+            let mut cli = <super::Cli as clap::FromArgMatches>::from_arg_matches(&matches).expect("cli");
+            super::note_format_order(&mut cli.context.format, &argv);
+            cli.context.format.mode()
+        };
+        assert_eq!(
+            mode(&["--format", "plain", "about", "--json"]),
+            crate::options::FormatMode::Json
+        );
+        assert_eq!(
+            mode(&["--json", "about", "--format", "plain"]),
+            crate::options::FormatMode::Plain
+        );
+        assert_eq!(
+            mode(&["--format", "json", "about", "--format", "plain"]),
+            crate::options::FormatMode::Plain
+        );
+        assert_eq!(mode(&["about"]), crate::options::FormatMode::Plain);
+    }
+
+    #[test]
+    fn a_bare_group_message_names_the_group() {
+        assert_eq!(
+            super::usage_message_for_bare_group("package cascade"),
+            "`ocx package cascade` requires a subcommand; list them with `ocx package cascade --help`"
+        );
+        assert_eq!(
+            super::usage_message_for_bare_group(""),
+            "`ocx` requires a subcommand; list them with `ocx --help`"
+        );
     }
 
     #[test]

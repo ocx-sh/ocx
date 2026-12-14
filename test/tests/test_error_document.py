@@ -81,7 +81,7 @@ def test_a_usage_error_prints_one_error_document(
 
     assert result.returncode == 64, result.stderr
     document = _document(result)
-    assert document["schema_version"] == 1
+    assert document["schema_version"] == 2
     assert document["command"] == "package install"
     assert document["error"]["kind"] == "usage_error"
     assert document["error"]["detail"] == "invalid_command_line"
@@ -89,6 +89,14 @@ def test_a_usage_error_prints_one_error_document(
     assert "--not-a-real-flag" in result.stderr, (
         "clap's own diagnostic still reaches stderr"
     )
+
+
+def test_error_document_carries_retryable(ocx: OcxRunner) -> None:
+    result = _run(ocx, ["--json", "package", "install", "--not-a-real-flag", "cmake:3.28"])
+
+    assert result.returncode == 64, result.stderr
+    document = _document(result)
+    assert document["error"]["retryable"] is False
 
 
 def test_a_usage_error_at_the_root_prints_one_error_document(ocx: OcxRunner) -> None:

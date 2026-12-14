@@ -1,11 +1,12 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "command": "launcher exec",
   "exit_code": 64,
   "error": {
     "kind": "usage_error",
     "detail": "invalid_command_line",
     "message": "the following required arguments were not provided:",
+    "retryable": false,
     "context": {}
   }
 }

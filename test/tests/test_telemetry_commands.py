@@ -69,8 +69,8 @@ def world(ocx: OcxRunner, unique_repo: str, tmp_path: Path) -> World:
     return World(pkg, project, candidate)
 
 
-# Each row maps the fixture to an argv and the one exit code the command must end with;
-# `--version` is not a flag of this CLI (`ocx version` is the command), so it ends as a usage error.
+# Each row maps the fixture to an argv and the one exit code the command must end with.
+# `--version` is a flag, exits 0 and sends nothing.
 COMMANDS: list[tuple[str, Callable[[World], list[str]], int]] = [
     ("exec", lambda w: ["exec", "--", "hello"], 0),
     ("package-exec", lambda w: ["package", "exec", w.pkg.short, "--", "hello"], 0),
@@ -83,7 +83,7 @@ COMMANDS: list[tuple[str, Callable[[World], list[str]], int]] = [
     ("direnv-export", lambda w: ["direnv", "export"], 0),
     ("help", lambda w: ["--help"], 0),
     ("package-help", lambda w: ["package", "--help"], 0),
-    ("version-flag", lambda w: ["--version"], EXIT_USAGE),
+    ("version-flag", lambda w: ["--version"], 0),
     ("version", lambda w: ["version"], 0),
     ("usage-error", lambda w: ["package", "install", "--no-such-flag"], EXIT_USAGE),
     ("self-activate", lambda w: ["self", "activate", "--shell=bash"], 0),

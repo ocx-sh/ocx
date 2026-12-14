@@ -1,10 +1,12 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "command": "package receipt",
   "exit_code": 79,
   "error": {
     "kind": "not_found",
+    "detail": "build_receipt_not_found",
     "message": "no build receipt at x-receipt.json; `ocx package create` writes one beside the bundle",
+    "retryable": false,
     "context": {}
   }
 }

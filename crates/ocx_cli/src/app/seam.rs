@@ -229,8 +229,8 @@ pub(super) fn admit(command: Option<&crate::command::Command>) -> anyhow::Result
 }
 
 /// `clap_parse::parse` without the process exit: help and version render into
-/// the capture and return clap's own code (0, or 2 for help shown in place of
-/// a missing subcommand); every other failure is 64, as in production.
+/// the capture and return clap's own code (0); every other failure, a bare
+/// group included, is 64, as in production.
 pub(super) fn parse(cmd: clap::Command, argv: &[OsString]) -> Result<clap::ArgMatches, ExitCode> {
     use clap_builder::error::ErrorKind;
 
@@ -242,9 +242,7 @@ pub(super) fn parse(cmd: clap::Command, argv: &[OsString]) -> Result<clap::ArgMa
         };
         capture::write(stream, crate::clap_parse::render_usage_error(&error, false).as_bytes());
         match error.kind() {
-            ErrorKind::DisplayHelp
-            | ErrorKind::DisplayVersion
-            | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
+            ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
                 u8::try_from(error.exit_code()).map_or(ExitCode::FAILURE, ExitCode::from)
             }
             _ => ocx_exit::ExitCode::UsageError.into(),
@@ -333,6 +331,66 @@ mod tests {
     fn json(text: &str) -> serde_json::Value {
         serde_json::from_str(text)
             .unwrap_or_else(|error| panic!("stdout must be one JSON document ({error}): {text:?}"))
+    }
+
+    /// `--version` and `-V` print `ocx <version>` and exit 0, nothing on stderr.
+    ///
+    /// Red state: `Cli` without a version, so clap refuses the unknown argument and the seam returns 64.
+    #[tokio::test]
+    async fn seam_version_flag_prints_the_version_and_exits_0() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let home = root.path().join("ocx-home");
+        let env = environment(&[("OCX_HOME", &home)], root.path());
+        for flag in ["--version", "-V"] {
+            let run = drive(&[flag], &env).await;
+            assert_eq!(run.code, ExitCode::SUCCESS, "{flag}: {}", run.err);
+            assert_eq!(run.out, format!("ocx {}\n", crate::app::version()), "{flag}");
+            assert!(run.err.is_empty(), "{flag}: {}", run.err);
+        }
+    }
+
+    const BARE_GROUPS: [&[&str]; 8] = [
+        &["config"],
+        &["index"],
+        &["launcher"],
+        &["package"],
+        &["package", "cascade"],
+        &["package", "description"],
+        &["patch"],
+        &["self"],
+    ];
+
+    /// A bare command group prints its help on stderr and exits 64.
+    ///
+    /// Red state: the bare kind returning clap's own code (2).
+    #[tokio::test]
+    async fn seam_a_bare_group_exits_64_with_help_on_stderr() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let home = root.path().join("ocx-home");
+        let env = environment(&[("OCX_HOME", &home)], root.path());
+        for words in BARE_GROUPS {
+            let run = drive(words, &env).await;
+            assert_eq!(run.code, ExitCode::from(64), "{words:?}: {}", run.err);
+            assert!(run.out.is_empty(), "{words:?}: {}", run.out);
+            assert!(run.err.contains("Usage: ocx"), "{words:?}: {}", run.err);
+        }
+    }
+
+    /// Under `--format json` a bare group prints one usage error document.
+    ///
+    /// Red state: `print_usage_document` skipping the bare kind (empty stdout).
+    #[tokio::test]
+    async fn seam_a_bare_group_under_json_prints_one_usage_error_document() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let home = root.path().join("ocx-home");
+        let env = environment(&[("OCX_HOME", &home)], root.path());
+        let run = drive(&["--format", "json", "package"], &env).await;
+        assert_eq!(run.code, ExitCode::from(64), "{}", run.err);
+        let document = json(&run.out);
+        assert_eq!(document["error"]["kind"], "usage_error", "{document}");
+        assert_eq!(document["error"]["detail"], "invalid_command_line", "{document}");
+        let message = document["error"]["message"].as_str().expect("message");
+        assert!(message.contains("requires a subcommand"), "{message}");
     }
 
     // ── Invariant 1: no ambient environment reads ───────────────────────────
@@ -425,7 +483,7 @@ mod tests {
         assert_eq!(outcome.code, ExitCode::SUCCESS, "stderr: {}", outcome.err);
         let report = json(&outcome.out);
         assert_eq!(
-            report["registry_default"], "user-tier.example",
+            report["default_registry"], "user-tier.example",
             "user tier from the fake HOME"
         );
         assert!(
@@ -702,19 +760,19 @@ mod tests {
 
     /// Context init refuses an invalid hardening switch before any command work.
     ///
-    /// Red state: drop the `check_hardening_env` call from `Context::try_init`.
+    /// Red state: drop the `check_declared` call from `ContextOptions::apply_env`.
     #[tokio::test]
-    async fn seam_an_invalid_hardening_value_exits_78_naming_the_key_and_never_the_value() {
+    async fn seam_an_invalid_strict_value_exits_78_naming_the_key_and_never_the_value() {
         let root = tempfile::tempdir().expect("tempdir");
-        let hardening: Vec<&str> = ocx_env::all()
+        let strict: Vec<&str> = ocx_env::all()
             .filter(|var| var.on_invalid == ocx_env::OnInvalid::Error)
             .map(|var| var.name)
             .collect();
         assert!(
-            hardening.contains(&"OCX_OFFLINE"),
-            "the switch no later read guards: {hardening:?}"
+            strict.contains(&"OCX_OFFLINE"),
+            "the switch no later read guards: {strict:?}"
         );
-        for key in hardening {
+        for key in strict {
             let mut env = environment(&[("OCX_HOME", &root.path().join("ocx-home"))], root.path());
             env.vars.insert(key.into(), "s3cr3t-value".into());
             let outcome = drive(&["status"], &env).await;

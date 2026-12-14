@@ -76,13 +76,14 @@ A command that fails without writing a report prints one error document on stdou
 
 ```json title="error document"
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "command": "package sign",
   "exit_code": 80,
   "error": {
     "kind": "auth_error",
     "detail": "oidc_token_rejected",
     "message": "Fulcio rejected OIDC token: issuer not in trust root",
+    "retryable": false,
     "context": { "identifier": "ghcr.io/acme/mytool:1.0.0" }
   }
 }
@@ -96,6 +97,7 @@ A command that fails without writing a report prints one error document on stdou
 | `error.kind` | string | The coarse category, such as `not_found`, `auth_error` or `usage_error` |
 | `error.detail` | string | A stable slug naming the specific cause. Omitted when the failure has no slug |
 | `error.message` | string | Human-readable text. Not stable: never match on it |
+| `error.retryable` | boolean | Always present. True exactly when `error.kind` is `temp_fail`, so the same command may succeed if run again unchanged |
 | `error.context` | object | The packages the failure is about, as `identifier`, `source` or `target`. Always present, and empty when the failure names no package |
 
 - A `detail` slug is stable once a release emits it, and a command's reference entry lists the slugs that command produces.
@@ -140,7 +142,7 @@ See the [command reference][cmd-reference] for flags, arguments and output modes
 
 <!-- schemas -->
 [schema-reports]: https://ocx.sh/schemas/reports/v1.json
-[schema-errors]: https://ocx.sh/schemas/errors/v1.json
+[schema-errors]: https://ocx.sh/schemas/errors/v2.json
 [schema-config]: https://ocx.sh/schemas/config/v1.json
 [schema-config-v2]: https://ocx.sh/schemas/config/v2.json
 [schema-project]: https://ocx.sh/schemas/project/v1.json

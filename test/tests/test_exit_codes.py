@@ -38,6 +38,8 @@ Deferred codes (no reliable acceptance-test trigger available):
 """
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 import sys
 from collections.abc import Callable
@@ -76,31 +78,43 @@ class TestExitCodes:
         )
 
     @pytest.mark.parametrize(
-        ("old_spelling", "argv"),
+        ("old_spelling", "argv", "replacement"),
         [
-            ("run", ["run", "--", "true"]),
-            ("describe", ["package", "describe", "acme/widget"]),
-            ("info", ["package", "info", "acme/widget"]),
-            ("-c", ["config", "push", "-c", "-i", "r.example/c:1", "config.toml"]),
-            ("-c", ["package", "copy", "-c", "--to", "r.example", "r.example/a:1"]),
-            ("-c", ["package", "push", "-c", "-i", "r.example/a:1", "a.tar.xz"]),
-            ("-l", ["package", "create", "-l", "fast", "dir"]),
-            ("--tags", ["index", "catalog", "--tags"]),
-            ("--description", ["package", "copy", "--description", "--to", "r.example", "r.example/a:1"]),
-            ("--out", ["package", "announce", "--tags", "1", "--out", "d", "acme/widget"]),
-            ("--out", ["package", "claim", "--repository", "https://example.com/r", "--out", "d", "acme/widget"]),
-            ("--package", ["package", "announce", "--tags", "1", "--package", "acme/widget"]),
+            ("'run'", ["run", "--", "true"], "use 'exec'"),
+            ("'package describe'", ["package", "describe", "acme/widget"], "use 'package description push'"),
+            ("'package info'", ["package", "info", "acme/widget"], "use 'package description pull'"),
+            ("-c", ["config", "push", "-c", "-i", "r.example/c:1", "config.toml"], "use --cascade"),
+            ("-c", ["package", "copy", "-c", "--to", "r.example", "r.example/a:1"], "use --cascade"),
+            ("-c", ["package", "push", "-c", "-i", "r.example/a:1", "a.tar.xz"], "use --cascade"),
+            ("-l", ["package", "create", "-l", "fast", "dir"], "use --compression-level"),
+            ("--tags", ["index", "catalog", "--tags"], "use --with-tags"),
+            (
+                "--description",
+                ["package", "copy", "--description", "--to", "r.example", "r.example/a:1"],
+                "use --with-description",
+            ),
+            ("--out", ["package", "announce", "--tags", "1", "--out", "d", "acme/widget"], "use --output"),
+            (
+                "--out",
+                ["package", "claim", "--repository", "https://example.com/r", "--out", "d", "acme/widget"],
+                "use --output",
+            ),
+            (
+                "--package",
+                ["package", "announce", "--tags", "1", "--package", "acme/widget"],
+                "use the <PACKAGE> positional",
+            ),
         ],
         ids=lambda value: " ".join(value) if isinstance(value, list) else value,
     )
-    def test_exit_code_64_for_a_spelling_the_0_7_release_removed(
-        self, ocx: OcxRunner, old_spelling: str, argv: list[str]
+    def test_a_removed_spelling_is_refused_with_its_replacement(
+        self, ocx: OcxRunner, old_spelling: str, argv: list[str], replacement: str
     ) -> None:
-        """Each command and flag spelling deprecated in 0.6 is an ordinary usage error.
+        """A spelling the 0.7 release removed is refused with the spelling that replaces it.
 
-        The clap error names the spelling (`'run'`, `'-c'`, ...) and no
-        deprecation notice is printed: a still-wired hidden spelling would warn,
-        or fail later for a reason of its own, instead of being refused at parse.
+        Still exit 64, but not clap's ordinary refusal: the first stderr line
+        names the spelling and the release, the last line names the
+        replacement, and nothing else (no tip, no install hint) is printed.
         """
         result = ocx.run(*argv, format=None, check=False)
         assert result.returncode == 64, (
@@ -108,10 +122,34 @@ class TestExitCodes:
             f"got {result.returncode}\nstderr: {result.stderr.strip()}"
         )
         assert result.stdout == "", f"a usage error writes nothing to stdout, got: {result.stdout!r}"
-        assert f"'{old_spelling}'" in result.stderr, (
-            f"stderr must be the clap refusal of {old_spelling!r}, got: {result.stderr.strip()}"
-        )
-        assert "removed in" not in result.stderr, "a removed spelling prints no deprecation notice"
+        lines = result.stderr.splitlines()
+        assert lines[0] == f"error: {old_spelling} was removed in 0.7.0", result.stderr
+        assert lines[-1] == f"help: {replacement}", result.stderr
+        assert "tip:" not in result.stderr and "install" not in result.stderr, result.stderr
+
+    def test_a_removed_spelling_under_json_prints_the_error_document(self, ocx: OcxRunner) -> None:
+        """Under `--format json` the refusal also prints one error document on stdout."""
+        result = ocx.run("--format", "json", "run", "x", format=None, check=False)
+        assert result.returncode == 64, result.stderr
+        document = json.loads(result.stdout)
+        assert document["error"]["detail"] == "removed_spelling", result.stdout
+        assert document["error"]["message"] == "'run' was removed in 0.7.0; use 'exec'", result.stdout
+        lines = result.stderr.splitlines()
+        assert lines[0] == "error: 'run' was removed in 0.7.0", result.stderr
+        assert lines[-1] == "help: use 'exec'", result.stderr
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="bash plugin scripts require POSIX shell")
+    def test_a_removed_command_never_reaches_the_plugin_on_path(self, ocx: OcxRunner, tmp_path: Path) -> None:
+        """`ocx run x` is refused before plugin lookup: an `ocx-run` on PATH is not started."""
+        marker = tmp_path / "plugin-ran"
+        plugin = tmp_path / "ocx-run"
+        plugin.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+        plugin.chmod(0o755)
+        path = f"{tmp_path}{os.pathsep}{ocx.env.get('PATH', os.environ.get('PATH', ''))}"
+        result = ocx.run("run", "x", format=None, check=False, env_overlay={"PATH": path})
+        assert result.returncode == 64, result.stderr
+        assert result.stderr.splitlines()[0] == "error: 'run' was removed in 0.7.0", result.stderr
+        assert not marker.exists(), "the removed command started the ocx-run plugin"
 
     @pytest.mark.xfail(
         strict=True,
