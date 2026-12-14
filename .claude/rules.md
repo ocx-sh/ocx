@@ -23,12 +23,12 @@ Any `.claude/rules/` change reflects here in same commit:
 | Designing a new feature | [arch-principles.md](./rules/arch-principles.md), [workflow-feature.md](./rules/workflow-feature.md), `subsystem-{target}.md`, skill `hex-architect` |
 | Fixing a bug | [workflow-bugfix.md](./rules/workflow-bugfix.md) — Reproduce → RCA → Regression Test → Fix → Verify; skills `rca`, `fix` |
 | Refactoring code | [workflow-refactor.md](./rules/workflow-refactor.md) — Safety Net → Scope → Transform → Verify → Repeat |
-| Website / docs work | [quality-typescript.md](./rules/quality-typescript.md), [quality-vite.md](./rules/quality-vite.md), [subsystem-website.md](./rules/subsystem-website.md), [docs-style.md](./rules/docs-style.md), [docs-quality.md](./rules/docs-quality.md), skill `docs` |
+| Website / docs work | [quality-typescript.md](./rules/quality-typescript.md), [quality-vite.md](./rules/quality-vite.md), [subsystem-website.md](./rules/subsystem-website.md), [docs-style.md](./rules/docs-style.md), [docs-quality.md](./rules/docs-quality.md), [ux-quality.md](./rules/ux-quality.md) (rendered pages: accessibility, states, text, actions), skills `docs`, `ux-review` |
 | Security-sensitive change | [quality-security.md](./rules/quality-security.md), [subsystem-ci.md](./rules/subsystem-ci.md), skill `security-auditor` |
-| CLI command changes | [subsystem-cli.md](./rules/subsystem-cli.md), [subsystem-cli-api.md](./rules/subsystem-cli-api.md), [subsystem-cli-commands.md](./rules/subsystem-cli-commands.md) |
+| CLI command changes | [subsystem-cli.md](./rules/subsystem-cli.md), [subsystem-cli-api.md](./rules/subsystem-cli-api.md), [subsystem-cli-commands.md](./rules/subsystem-cli-commands.md), skill `cli-arguments` (flags, operands, verbs, env and config binding, deprecation windows) |
 | Shell activation / per-prompt env reconciliation, consent stamps | [subsystem-cli.md](./rules/subsystem-cli.md) (`ocx shell state`), [subsystem-file-structure.md](./rules/subsystem-file-structure.md) (`state/projects/<key>/` layout), `arch-principles.md` (ADR index + State glossary) |
-| Changing a machine-facing surface (`--format json` report, error document, exit code or slug, `OCX_*` env variable, flag grammar, `cli.json`) | [subsystem-interface-contract.md](./rules/subsystem-interface-contract.md) — style guide IC-01…IC-22, counterpart table, semantic-break checklist; [subsystem-cli-api.md](./rules/subsystem-cli-api.md), [subsystem-metadata-schema.md](./rules/subsystem-metadata-schema.md) |
-| CLI help / `--help` text wording | [quality-cli-help.md](./rules/quality-cli-help.md), [subsystem-cli.md](./rules/subsystem-cli.md), [quality-rust.md](./rules/quality-rust.md) (two-register) |
+| Changing a machine-facing surface (`--format json` report, error document, exit code or slug, `OCX_*` env variable, flag grammar, `cli.json`) | [subsystem-interface-contract.md](./rules/subsystem-interface-contract.md) — style guide IC-01…IC-22, counterpart table, semantic-break checklist; [subsystem-cli-api.md](./rules/subsystem-cli-api.md), [subsystem-metadata-schema.md](./rules/subsystem-metadata-schema.md); skills `cli-arguments` (argument surface), `json-documents` (document shape, naming, versioning, schemas), `ux-agent-interfaces` (machine output, error envelope), `cli-json-review` (audit) |
+| CLI help / `--help` text wording | [quality-cli-help.md](./rules/quality-cli-help.md), [subsystem-cli.md](./rules/subsystem-cli.md), [quality-rust.md](./rules/quality-rust.md) (two-register), skill `ux-cli` (help layout, `--version`, error wording, destructive-command flags) |
 | Adding a CLI verb (smoke marker + `SUITE_FLOOR` obligation) | [subsystem-cli-commands.md](./rules/subsystem-cli-commands.md) § Command Summary, [subsystem-tests.md](./rules/subsystem-tests.md) § Smoke Tier and Guards |
 | Shell or PowerShell scripts, installers (`install.sh`, `install.ps1`), a shell emitter or rc editor, a failing script or CI `run:` step | [shell-quality.md](./rules/shell-quality.md), [powershell-quality.md](./rules/powershell-quality.md), [quality-bash.md](./rules/quality-bash.md), skills `installer-script`, `shell-integration`, `shell-port`, `shell-diagnose` |
 | Writing tests | [subsystem-tests.md](./rules/subsystem-tests.md), [quality-python.md](./rules/quality-python.md), [quality-rust.md](./rules/quality-rust.md), skill `qa-engineer` |
@@ -68,7 +68,7 @@ Any `.claude/rules/` change reflects here in same commit:
 | TypeScript (website) | [quality-typescript.md](./rules/quality-typescript.md) | [quality-vite.md](./rules/quality-vite.md), [subsystem-website.md](./rules/subsystem-website.md), [typescript-quality.md](./rules/typescript-quality.md) (shareable), [typescript-packaging.md](./rules/typescript-packaging.md) (shareable) |
 | Bash (tasks, hooks) | [quality-bash.md](./rules/quality-bash.md) | [shell-quality.md](./rules/shell-quality.md) (vendored; every shell dialect, CI `run:` steps, Taskfile items) |
 | PowerShell | [powershell-quality.md](./rules/powershell-quality.md) | [shell-quality.md](./rules/shell-quality.md) (vendored) |
-| Astro / Starlight | [quality-vite.md](./rules/quality-vite.md) | [subsystem-website.md](./rules/subsystem-website.md), [docs-style.md](./rules/docs-style.md) |
+| Astro / Starlight | [quality-vite.md](./rules/quality-vite.md) | [subsystem-website.md](./rules/subsystem-website.md), [docs-style.md](./rules/docs-style.md), [ux-quality.md](./rules/ux-quality.md) (shareable) |
 
 ## By subsystem
 
@@ -116,6 +116,7 @@ Mirrors `AGENTS.md` subsystem table. Catalog = single source of truth; `AGENTS.m
 | `**/*.ts`, `**/*.tsx`, `**/tsconfig*.json` | [quality-typescript.md](./rules/quality-typescript.md), [typescript-quality.md](./rules/typescript-quality.md) |
 | `**/package.json`, `**/eslint.config.*`, `**/biome.json(c)` | [typescript-packaging.md](./rules/typescript-packaging.md) |
 | `**/vite.config.*`, `**/astro.config.*` | [quality-vite.md](./rules/quality-vite.md) |
+| `**/*.astro`, `**/*.tsx`, `**/*.jsx`, `**/*.vue`, `**/*.svelte`, `**/*.html`, `**/*.css`, `**/*.scss` | [ux-quality.md](./rules/ux-quality.md) |
 | `**/*.sh`, `**/*.bash` | [quality-bash.md](./rules/quality-bash.md), [shell-quality.md](./rules/shell-quality.md) (which also loads on workflow, action and taskfile YAML) — the one git hook this repository writes lives at `scripts/pre-push.sh` and is *copied* under the name git insists on, so the source keeps its suffix and stays linted |
 | `**/*.ps1`, `**/*.psm1` | [powershell-quality.md](./rules/powershell-quality.md) |
 | Files named for telemetry (`**/*telemetry*`, `**/*otel*`, `**/*otlp*`, `**/observability*`, `**/analytics/**`), CI workflow and action YAML, `.gitlab-ci.yml`, `**/.bazelrc`, Collector configs | [telemetry-quality.md](./rules/telemetry-quality.md) |
@@ -162,6 +163,8 @@ Exempt from overlap detection (intended broad coupling):
 | `bazel-quality.md` + `telemetry-quality.md` | `**/.bazelrc` |
 | `shell-quality.md` + `telemetry-quality.md` | `**/.github/workflows/*.yml`, `**/.github/workflows/*.yaml`, `**/action.yml`, `**/action.yaml`, `**/.gitlab-ci.yml` |
 | `code-docs.md` + `typescript-quality.md` | `**/*.ts`, `**/*.tsx`, `**/*.mts`, `**/*.cts` |
+| `code-docs.md` + `ux-quality.md` | `**/*.tsx`, `**/*.jsx`, `**/*.vue`, `**/*.svelte`, `**/*.astro` |
+| `typescript-quality.md` + `ux-quality.md` | `**/*.tsx` |
 
 ## Skills by task topic
 
@@ -199,4 +202,10 @@ Exempt from overlap detection (intended broad coupling):
 | A shell script, CI step or PowerShell installer that is already failing | `shell-diagnose` |
 | Reviewing, adding or correlating usage telemetry and CI trace identity | `telemetry-review`, `telemetry-instrument`, `telemetry-correlate` |
 | Querying exported telemetry, dashboards and alerts as code | `telemetry-analyze` |
+| Adding, renaming or removing a flag, subcommand, operand, environment variable or config key | `cli-arguments` |
+| Designing or changing a JSON document, its versioning or its JSON Schema | `json-documents` |
+| Auditing a CLI's arguments and JSON output, or a release for breaking changes | `cli-json-review` |
+| Help text, `--version`, error wording, destructive-command flags | `ux-cli` |
+| `--format json` output for scripts and agents, error envelopes, MCP tools | `ux-agent-interfaces` |
+| Reviewing accessibility and UX of a page, docs site or CLI | `ux-review` |
 | Suggest next slash command from current state | `next` |

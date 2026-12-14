@@ -122,6 +122,7 @@ Depth files and checks scripts ship in the `typescript-quality-reference` skill 
 | Adding an outbound call, a timer, an `await`, an async callback, or a fan-out over an array | [typescript-quality-reference/async.md](../skills/typescript-quality-reference/async.md) |
 | Throwing, catching, rethrowing, or turning an untrusted payload into a typed value | [typescript-quality-reference/errors.md](../skills/typescript-quality-reference/errors.md) |
 | Ending a process, choosing an exit status, parsing argv, or writing to stdout | [typescript-quality-reference/cli-contract.md](../skills/typescript-quality-reference/cli-contract.md) |
+| Adding or renaming a flag, subcommand, environment variable or config key, or designing or changing a JSON document or schema | `cli-arguments` (skill) for the argument surface; `json-documents` (skill) for the document or schema |
 | Spawning a child process, setting an interval, opening a handle, or writing `using` | [typescript-quality-reference/resources.md](../skills/typescript-quality-reference/resources.md) |
 | Editing an import specifier, a `module`/`moduleResolution` field, or a package's `"type"` | [typescript-quality-reference/modules.md](../skills/typescript-quality-reference/modules.md) |
 | Passing outside data to a shell, a path, an object key, a regex, or an HTML sink; touching a credential or an install script | [typescript-quality-reference/security.md](../skills/typescript-quality-reference/security.md) |

@@ -1,0 +1,721 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "surface.json",
+  "description": "The argument surface of one command-line tool, normalised from its parser model or from a help walk. Every argument check reads this document. Absence rules: a field named in extractor.lost_fields appears in no object; a field named in extractor.recovered_fields and absent from an object means false or empty; a field in neither list was not looked at, and every rule that needs it reports that it did not run.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "tool",
+    "extractor",
+    "root"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Shape version of this document. A reader refuses any other value."
+    },
+    "tool": {
+      "type": "string",
+      "description": "Name of the tool as its users type it, for example git. Matches a [[tool]] name in vocabulary.toml for a family tool.",
+      "minLength": 1
+    },
+    "tool_version": {
+      "type": "string",
+      "description": "Release of the tool that was read, for example 2.47.1. Absent when the tool does not report one.",
+      "minLength": 1
+    },
+    "provenance": {
+      "$ref": "#/$defs/provenance",
+      "description": "Route of the top-level fields a caller supplies; today only tool_version, with route caller."
+    },
+    "extractor": {
+      "$ref": "#/$defs/extractor",
+      "description": "Route and fidelity of the extraction."
+    },
+    "root": {
+      "$ref": "#/$defs/command",
+      "description": "The root command node; its path is empty."
+    },
+    "env_vars": {
+      "type": "array",
+      "description": "Environment variables the tool reads, with the flag or config key each one backs.",
+      "items": {
+        "$ref": "#/$defs/env_var"
+      }
+    },
+    "exit_codes": {
+      "type": "array",
+      "description": "The tool's published exit-code registry.",
+      "items": {
+        "$ref": "#/$defs/exit_code"
+      }
+    },
+    "retirements": {
+      "type": "array",
+      "description": "Deprecated, removed and internal spellings: the machine-readable deprecation registry (ARGS-EVO-07).",
+      "items": {
+        "$ref": "#/$defs/retirement"
+      }
+    }
+  },
+  "$defs": {
+    "field_name": {
+      "description": "A field of an arg, command or top-level object that a route can supply. Used by provenance, recovered_fields and lost_fields.",
+      "enum": [
+        "long",
+        "short",
+        "aliases",
+        "value_name",
+        "value_type",
+        "value_optional",
+        "repeatable",
+        "delimiter",
+        "arity",
+        "required",
+        "default_values",
+        "choices",
+        "env",
+        "config_key",
+        "hidden",
+        "global",
+        "deprecated",
+        "stability",
+        "negates",
+        "overrides",
+        "requirements",
+        "conflicts",
+        "equals_required",
+        "hyphen_values_allowed",
+        "passthrough",
+        "position",
+        "help",
+        "summary",
+        "output_mode",
+        "env_vars",
+        "exit_codes",
+        "retirements",
+        "tool_version"
+      ]
+    },
+    "route": {
+      "description": "How a field value was obtained. native: the parser model. help: a documented help marker. completion: a shell completion script. capture: an in-process capture of the parser. prose: mined from help sentences. heuristic: a help pattern that is not a documented marker. registry: mapped through vocabulary.toml. caller: given on the command line of the extractor, such as --tool-version.",
+      "enum": [
+        "native",
+        "help",
+        "completion",
+        "capture",
+        "prose",
+        "heuristic",
+        "registry",
+        "caller"
+      ]
+    },
+    "provenance": {
+      "type": "object",
+      "description": "Route per field present in the owning object (FAM-GATE-25). Every key of the owning object except id, path, args, commands, help_probe and provenance appears here.",
+      "propertyNames": {
+        "$ref": "#/$defs/field_name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/route"
+      }
+    },
+    "value_type": {
+      "description": "Value type of one argument element; a list is this type plus repeatable. bool is a switch that takes no value.",
+      "enum": [
+        "bool",
+        "count",
+        "int",
+        "float",
+        "string",
+        "path",
+        "glob",
+        "regex",
+        "url",
+        "key_value",
+        "duration",
+        "instant",
+        "enum",
+        "identifier",
+        "platform"
+      ]
+    },
+    "stability": {
+      "description": "stable, or experimental: excluded from breaking-change gates and marked in help (ARGS-EVO-15).",
+      "enum": [
+        "stable",
+        "experimental"
+      ]
+    },
+    "alias": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "description": "A second spelling of a command or flag.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The alias as typed, with dashes for a flag.",
+          "minLength": 1
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "True when help does not list the alias."
+        }
+      }
+    },
+    "extractor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "framework",
+        "recovered_fields",
+        "lost_fields"
+      ],
+      "description": "What produced the dump and how faithful it is; the fidelity line is printed from this object (FAM-GATE-02).",
+      "properties": {
+        "kind": {
+          "description": "The extraction route. help and help_completion read help text; every other kind reads the parser model.",
+          "enum": [
+            "clap",
+            "help",
+            "help_completion",
+            "argparse_ast",
+            "argparse_runtime",
+            "click_info",
+            "commander_capture",
+            "cobra"
+          ]
+        },
+        "framework": {
+          "type": "string",
+          "description": "Parser framework or help layout profile, for example clap, argparse or cobra; unknown when not detected.",
+          "minLength": 1
+        },
+        "framework_version": {
+          "type": "string",
+          "description": "Framework version when the route can read it, for example 4.5.20.",
+          "minLength": 1
+        },
+        "help_flag": {
+          "type": "string",
+          "description": "Help flag used by a help walk, normally --help.",
+          "pattern": "^--?[A-Za-z][A-Za-z0-9-]*$"
+        },
+        "node_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Command nodes in the dump."
+        },
+        "invocation_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Processes started to build the dump."
+        },
+        "capped": {
+          "type": "boolean",
+          "description": "True when the walk stopped at its node cap; the dump is then incomplete."
+        },
+        "recovered_fields": {
+          "type": "array",
+          "description": "Fields this route can supply. Absent from an object means false or empty.",
+          "items": {
+            "$ref": "#/$defs/field_name"
+          },
+          "uniqueItems": true
+        },
+        "lost_fields": {
+          "type": "array",
+          "description": "Fields this route cannot supply. They appear in no object.",
+          "items": {
+            "$ref": "#/$defs/field_name"
+          },
+          "uniqueItems": true
+        },
+        "suspect": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Counts of rows the walk dropped or read with low confidence (FAM-GATE-26, 29).",
+          "properties": {
+            "dropped_rows": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Dropped candidate option rows per false-parse class.",
+              "properties": {
+                "f1_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "F1: possible-value bullets read as rows."
+                },
+                "f2_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "F2: prose bullets at column 0."
+                },
+                "f3_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "F3: a description line that starts with a flag."
+                }
+              }
+            },
+            "prose_default_count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Defaults read from prose rather than a marker."
+            },
+            "heuristic_choice_count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Choice lists read by a heuristic pattern."
+            }
+          }
+        },
+        "crosscheck": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "description": "Second source merged with the help walk (FAM-GATE-27).",
+          "properties": {
+            "kind": {
+              "description": "none, or fish_completion when a fish completion script was merged.",
+              "enum": [
+                "none",
+                "fish_completion"
+              ]
+            },
+            "completion_only_count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Items found only in the completion script; recorded as hidden."
+            },
+            "help_only_count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Items found only in help."
+            },
+            "completion_gap_count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Nodes the completion script lists with no option lines."
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "help",
+              "help_completion"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "help_flag",
+          "node_count",
+          "invocation_count"
+        ]
+      }
+    },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "args",
+        "commands"
+      ],
+      "description": "One command node. The root has an empty path.",
+      "properties": {
+        "path": {
+          "type": "array",
+          "description": "Command words from the root, for example [\"package\", \"push\"].",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "aliases": {
+          "type": "array",
+          "description": "Other names of this command.",
+          "items": {
+            "$ref": "#/$defs/alias"
+          }
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "True when the parent's help does not list this command."
+        },
+        "deprecated": {
+          "type": "boolean",
+          "description": "True when the command is in a deprecation window."
+        },
+        "summary": {
+          "type": "string",
+          "description": "First line of the command's help summary."
+        },
+        "stability": {
+          "$ref": "#/$defs/stability",
+          "description": "Stability tier; absent means stable when recovered."
+        },
+        "output_mode": {
+          "description": "What stdout carries (JDOC-SHAPE-04).",
+          "enum": [
+            "report",
+            "report_then_fail",
+            "empty",
+            "passthrough",
+            "stream"
+          ]
+        },
+        "help_probe": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "exit_code",
+            "stream"
+          ],
+          "description": "Exit code and stream of the help invocation on a help walk (FAM-GATE-28).",
+          "properties": {
+            "exit_code": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255,
+              "description": "Exit code of the help invocation; never read as success or failure."
+            },
+            "stream": {
+              "description": "Stream that carried the help text.",
+              "enum": [
+                "stdout",
+                "stderr"
+              ]
+            }
+          }
+        },
+        "args": {
+          "type": "array",
+          "description": "Flags and operands declared on this command, globals included where the parser repeats them.",
+          "items": {
+            "$ref": "#/$defs/arg"
+          }
+        },
+        "commands": {
+          "type": "array",
+          "description": "Child commands.",
+          "items": {
+            "$ref": "#/$defs/command"
+          }
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance",
+          "description": "Route per field of this object."
+        }
+      }
+    },
+    "arg": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "description": "One flag or operand. An arg with neither long nor short is an operand.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Parser identifier: the clap id, argparse dest or cobra name. Unique within the command.",
+          "minLength": 1
+        },
+        "long": {
+          "type": "string",
+          "description": "Long spelling with its dashes, for example --output.",
+          "pattern": "^--[^\\s=]+$"
+        },
+        "short": {
+          "type": "string",
+          "description": "Short spelling with its dash, for example -o.",
+          "pattern": "^-[^-\\s]$"
+        },
+        "aliases": {
+          "type": "array",
+          "description": "Other spellings of this flag.",
+          "items": {
+            "$ref": "#/$defs/alias"
+          }
+        },
+        "value_name": {
+          "type": "string",
+          "description": "Value placeholder shown in help, for example PATH. Absent on a switch.",
+          "minLength": 1
+        },
+        "value_type": {
+          "$ref": "#/$defs/value_type",
+          "description": "Type of one value; registry-mapped on a help walk (FAM-GATE-31)."
+        },
+        "value_optional": {
+          "type": "boolean",
+          "description": "True when the value may be omitted, as in --color[=WHEN]."
+        },
+        "repeatable": {
+          "type": "boolean",
+          "description": "True when the flag or operand may occur more than once."
+        },
+        "delimiter": {
+          "type": "string",
+          "description": "Character that splits one value into several, for example a comma.",
+          "minLength": 1,
+          "maxLength": 1
+        },
+        "arity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "min"
+          ],
+          "description": "Values consumed per occurrence. max absent means unbounded.",
+          "properties": {
+            "min": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Fewest values."
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "Most values."
+            }
+          }
+        },
+        "required": {
+          "type": "boolean",
+          "description": "True when the parser refuses a run without this arg."
+        },
+        "default_values": {
+          "type": "array",
+          "description": "Default value or values, as printed.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "choices": {
+          "type": "array",
+          "description": "Accepted values when the parser declares a closed set.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "type": "string",
+          "description": "Environment variable that backs this flag.",
+          "minLength": 1
+        },
+        "config_key": {
+          "type": "string",
+          "description": "Config file key path that backs this flag, dotted, for example term.color.",
+          "minLength": 1
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "True when help does not list the arg."
+        },
+        "global": {
+          "type": "boolean",
+          "description": "True when the flag is declared once and accepted on every subcommand."
+        },
+        "deprecated": {
+          "type": "boolean",
+          "description": "True when the arg is in a deprecation window."
+        },
+        "stability": {
+          "$ref": "#/$defs/stability",
+          "description": "Stability tier; absent means stable when recovered."
+        },
+        "negates": {
+          "type": "string",
+          "description": "id of the positive switch this --no-X switch negates.",
+          "minLength": 1
+        },
+        "overrides": {
+          "type": "array",
+          "description": "ids of args this one overrides when both occur; the later occurrence wins.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "requirements": {
+          "type": "array",
+          "description": "ids of args that must occur with this one.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "conflicts": {
+          "type": "array",
+          "description": "ids of args that must not occur with this one.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "equals_required": {
+          "type": "boolean",
+          "description": "True when a value must be attached with =."
+        },
+        "hyphen_values_allowed": {
+          "type": "boolean",
+          "description": "True when a value may start with a hyphen."
+        },
+        "passthrough": {
+          "type": "boolean",
+          "description": "True for an operand that collects everything after --."
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Zero-based index among the command's operands."
+        },
+        "help": {
+          "type": "string",
+          "description": "Full help text of the arg."
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance",
+          "description": "Route per field of this object."
+        }
+      }
+    },
+    "env_var": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "source"
+      ],
+      "description": "One environment variable the tool reads.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Variable name.",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "flag": {
+          "type": "string",
+          "description": "Long flag the variable backs, when it backs one.",
+          "pattern": "^--[^\\s=]+$"
+        },
+        "key": {
+          "type": "string",
+          "description": "Config key path the variable backs, when it backs one.",
+          "minLength": 1
+        },
+        "source": {
+          "description": "native: declared in the parser model. prose: mined from help text.",
+          "enum": [
+            "native",
+            "prose"
+          ]
+        }
+      }
+    },
+    "exit_code": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "name"
+      ],
+      "description": "One entry of the exit-code registry.",
+      "properties": {
+        "code": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "description": "Process exit code."
+        },
+        "name": {
+          "type": "string",
+          "description": "snake_case name, for example usage.",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z][a-z0-9]*)*$"
+        }
+      }
+    },
+    "retirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "old",
+        "status"
+      ],
+      "description": "One deprecated, removed or internal spelling (ARGS-EVO-07, 20).",
+      "properties": {
+        "old": {
+          "type": "string",
+          "description": "The retired spelling as a command path, optionally followed by a flag: package push --package.",
+          "minLength": 1
+        },
+        "new": {
+          "type": "string",
+          "description": "The replacement spelling in the same form, when one exists.",
+          "minLength": 1
+        },
+        "status": {
+          "description": "window: still accepted with a warning. removed: refused. internal: hidden and never public.",
+          "enum": [
+            "window",
+            "removed",
+            "internal"
+          ]
+        },
+        "since": {
+          "type": "string",
+          "description": "Release that opened the window or removed the spelling.",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "removal": {
+          "type": "string",
+          "description": "Release that will remove a spelling in its window.",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the spelling was retired.",
+          "minLength": 1
+        }
+      },
+      "if": {
+        "properties": {
+          "status": {
+            "const": "window"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "since",
+          "removal"
+        ]
+      }
+    }
+  }
+}

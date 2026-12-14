@@ -71,7 +71,9 @@ tasks:
     # has to contain a dead anchor to be worth anything, so linting it asserts
     # the opposite of what it exists to prove. 21 of the tree's errors, 0
     # anywhere else. Same reasoning as `shell:shellcheck`'s exclusion of the
-    # shebang-less snippets next door. The vendored hex-loop skill links a
+    # shebang-less snippets next door. `skills/ux-quality-reference/checks/fixtures`
+    # is excluded for the same reason: 23 errors, all in fixture pages.
+    # The vendored hex-loop skill links a
     # `goal.md` template that hex-init 0.5.0 (latest) never ships — an upstream
     # arcana gap, excluded by URL until the bundle fixes it. The four excludes
     # after it are the same kind: the published hex bundle links `../DESIGN.md`
@@ -91,6 +93,7 @@ tasks:
         --exclude-path tests/.venv
         --exclude-path worktrees
         --exclude-path skills/docs-quality-reference/checks/fixtures
+        --exclude-path skills/ux-quality-reference/checks/fixtures
         --exclude 'hex-init/assets/templates/goal\.md'
         --exclude 'skills/DESIGN\.md$'
         --exclude 'hex-execute/overlays\.md#review-axis$'

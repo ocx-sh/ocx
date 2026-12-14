@@ -1,0 +1,699 @@
+# vocabulary.toml: the family registry, schema version 1 (FAM-VOC-01).
+#
+# One file at the root of the repository that owns the tool family. Every check
+# script reads it with --vocabulary PATH. Copy this template, then edit it: the
+# rows below are the catalog's portable defaults. A row marked "pinned" is a house default.
+# Override it once, in this file, with a TOML comment on that line naming the decision file
+# (docs/decisions/...). A pinned rule with no value here takes a [[pin]] row in exemptions.toml.
+#
+# What this file is for:
+#   - pinned declarations only: names, letters, types, policies (FAM-VOC, JDOC-NAME-02);
+#   - never exemptions (exemptions.toml, FAM-GATE-05) and never acknowledged
+#     breaks (ledger.toml, FAM-GATE-16).
+#
+# The scripts refuse an unknown key, a missing required key, a forbidden regex that
+# does not compile, and an [exit.usage] class that differs from the per-runtime
+# codes. Those refusals exit 2, never 1.
+#
+# Value types, one vocabulary for [[flag]].type and surface.json value_type:
+#   bool      a switch that takes no value
+#   count     a repeatable switch counted (-vvv)
+#   int, string, path, glob, regex, url, key_value, duration, instant, enum,
+#   identifier, platform
+#   reserved  registry only: the name has no family meaning (FAM-VOC-24)
+# A list flag is the element type plus repeatable = true.
+
+schema_version = 1
+family = "example-family"     # free text; names the family in messages
+key_order = "declaration"     # pinned. declaration | sorted (JDOC-SHAPE-18); a [[tool]] row may override
+
+# Top-level lists. TOML binds a bare key to the table above it, so these stay here.
+noun_leaves = ["status", "version", "about", "context", "schema", "env", "deps", "receipt", "which", "completion", "tui", "mcp"]   # ARGS-CMD-09 skips them
+plural_ok = []                # group names that may end in s (ARGS-CMD-10)
+orphans_allow = ["--no-input", "--no-config", "--no-project"]   # --no-X with no --X (ARGS-VAL-04)
+foreign_env = ["NO_COLOR", "CLICOLOR", "CLICOLOR_FORCE", "CI", "TERM", "HOME", "PAGER", "OTEL_*"]   # SEAM-01: env names that need no prefix
+
+# ---------------------------------------------------------------------------
+# Tools. A tool not listed here is foreign: its hits print as info, never as a
+# finding (the foreign-tool scope rule). Without any --vocabulary, every tool counts as family.
+# ---------------------------------------------------------------------------
+
+[[tool]]
+name = "mytool"               # equals surface.json "tool"
+runtime = "rust"              # rust | go | node | swift | python
+owned = true                  # true: your repository builds this tool. With no parser-model exporter yet, the help walk draws one FAM-GATE-01 SHOULD finding, the honest record; false only for a tool you do not build (its hits are notes)
+env_prefix = "MYTOOL"         # SEAM-01: env vars are MYTOOL_<NAME>
+local_verbs = []              # leaf verbs outside [verbs] this tool may use (ARGS-CMD-06)
+report_then_fail = []         # command paths that print a report and exit non-zero (JDOC-SHAPE-29)
+# key_order = "sorted"        # overrides the family key_order for this tool
+# presence = "null"           # overrides [json.presence] policy for this tool
+
+# ---------------------------------------------------------------------------
+# Exit codes. The language rule sets own the numbers; this table records them.
+# ---------------------------------------------------------------------------
+
+[exit.usage]                  # FAM-VOC-10: 2 and 64 are one usage class
+rust = 64
+go = 64
+node = 64
+swift = 64
+python = 2                    # argparse keeps 2 (PY-CLI-05)
+class = [2, 64]               # must equal the set of the codes above
+
+# ---------------------------------------------------------------------------
+# Standard flags (FAM-VOC-02, 03, 05, 06, 07, 09, 12, 22, 23, 24, 26; SEAM-20, 21, 22, 24).
+# name: long flag, ^--[a-z][a-z0-9]*(-[a-z0-9]+)*$. type: see the header.
+# short: one letter, no dash; it needs a [[short]] row. scope: root | global | command.
+# forbid: literal long names that must never mean this (FAM-VOC-03).
+# owner: the rule that owns the flag's behaviour, cited, never restated.
+# ---------------------------------------------------------------------------
+
+[[flag]]
+name = "--help"
+type = "bool"
+short = "h"
+meaning = "print help and exit 0"
+scope = "global"
+forbid = ["--usage"]
+owner = "UX-CLI-02"
+
+[[flag]]
+name = "--version"
+type = "bool"
+short = "V"
+meaning = "print NAME SEMVER and exit 0; root only"
+scope = "root"
+owner = "UX-CLI-08"
+
+[[flag]]
+name = "--verbose"
+type = "count"
+short = "v"
+meaning = "more detail, same output shape"
+scope = "global"
+
+[[flag]]
+name = "--debug"
+type = "bool"
+meaning = "diagnostic trace output; distinct from --verbose and --log-level"
+scope = "global"
+
+[[flag]]
+name = "--quiet"
+type = "bool"
+short = "q"
+meaning = "less output; errors still print"
+scope = "global"
+forbid = ["--silent"]
+
+[[flag]]
+name = "--log-level"
+type = "enum"
+meaning = "diagnostic threshold"
+scope = "global"
+value_name = "LEVEL"
+forbid = ["--loglevel", "--log"]
+
+[[flag]]
+name = "--format"
+type = "enum"
+meaning = "output format; the one global output selector"
+scope = "global"
+value_name = "FORMAT"
+values = ["plain", "json"]     # pinned. never "text" (SEAM-21)
+owner = "SEAM-20"
+
+[[flag]]
+name = "--json"
+type = "bool"
+meaning = "exact alias of --format json"
+scope = "global"
+owner = "SEAM-20"
+
+[[flag]]
+name = "--fields"
+type = "string"
+meaning = "bounded field selection; names listed in help"
+scope = "command"
+value_name = "FIELD"
+forbid = ["--query", "--jq", "--template", "--jsonpath", "--go-template"]
+owner = "SEAM-24"
+
+[[flag]]
+name = "--output"
+type = "path"
+short = "o"
+meaning = "destination of the primary result; - is stdout; never a format"
+scope = "command"
+value_name = "PATH"
+forbid = ["--out", "--out-dir", "--outdir"]
+owner = "SEAM-22"
+
+[[flag]]
+name = "--force"
+type = "bool"
+meaning = "override a protective refusal; no short letter"
+scope = "command"
+owner = "UX-ACT-17"
+
+[[flag]]
+name = "--yes"
+type = "bool"
+short = "y"
+meaning = "answer a prompt"
+scope = "command"
+forbid = ["--assume-yes"]
+owner = "UX-ACT-17"
+
+[[flag]]
+name = "--no-input"
+type = "bool"
+meaning = "never prompt; exit with the usage code when an answer is needed"
+scope = "command"
+forbid = ["--non-interactive"]
+
+[[flag]]
+name = "--dry-run"
+type = "bool"
+short = "n"
+meaning = "preview, write nothing; refuse as the real run would"
+scope = "command"
+forbid = ["--what-if", "--noop", "--simulate"]
+owner = "UX-ACT-13"
+
+[[flag]]
+name = "--dry-run-mode"
+type = "enum"
+meaning = "client or server dry run; only for a tool that mirrors a Kubernetes API"
+scope = "command"
+values = ["client", "server"]
+
+[[flag]]
+name = "--check"
+type = "bool"
+meaning = "read-only verify; pending work exits per ARGS-CMD-15"
+scope = "command"
+forbid = ["--verify-only"]
+owner = "ARGS-CMD-15"
+
+[[flag]]
+name = "--update"
+type = "bool"
+meaning = "rewrite the baseline or golden file"
+scope = "command"
+
+[[flag]]
+name = "--baseline"
+type = "path"
+meaning = "golden file read by --check and written by --update"
+scope = "command"
+value_name = "PATH"
+
+[[flag]]
+name = "--offline"
+type = "bool"
+meaning = "no network; independent of --locked"
+scope = "global"
+forbid = ["--no-network"]
+
+[[flag]]
+name = "--locked"
+type = "bool"
+meaning = "the lock must not change: fail, write nothing, keep the network"
+scope = "global"
+forbid = ["--immutable"]
+
+[[flag]]
+name = "--frozen"
+type = "bool"
+meaning = "--locked plus --offline"
+scope = "global"
+
+[[flag]]
+name = "--config"
+type = "path"
+short = "c"
+meaning = "the tool's own configuration file, never a project file"
+scope = "global"
+value_name = "PATH"
+
+[[flag]]
+name = "--project"
+type = "path"
+meaning = "the project file or directory"
+scope = "global"
+value_name = "PATH"
+forbid = ["--manifest-path"]
+
+[[flag]]
+name = "--directory"
+type = "path"
+short = "C"
+meaning = "run as if started in DIR"
+scope = "global"
+value_name = "DIR"
+forbid = ["--cwd", "--chdir", "--working-dir"]
+
+[[flag]]
+name = "--global"
+type = "bool"
+short = "g"
+meaning = "global scope instead of the project"
+scope = "global"
+forbid = ["--system"]
+
+[[flag]]
+name = "--jobs"
+type = "int"
+short = "j"
+meaning = "parallel workers; 0 means all logical cores"
+scope = "global"
+value_name = "N"
+forbid = ["--threads", "--concurrency", "--parallel", "--workers"]
+
+[[flag]]
+name = "--timeout"
+type = "duration"
+meaning = "per-operation limit, <DURATION> grammar of ARGS-VAL-18"
+scope = "command"
+value_name = "DURATION"
+forbid = ["--timeout-ms"]
+
+[[flag]]
+name = "--root"
+type = "path"
+meaning = "root of the tree to act on; default ."
+scope = "command"
+value_name = "PATH"
+forbid = ["--repo-root", "--dir", "--base-dir"]
+
+[[flag]]
+name = "--work-dir"
+type = "path"
+meaning = "scratch working directory"
+scope = "command"
+value_name = "PATH"
+forbid = ["--workdir", "--tmp-dir"]
+
+[[flag]]
+name = "--limit"
+type = "int"
+meaning = "maximum items returned; no short letter"
+scope = "command"
+value_name = "N"
+
+[[flag]]
+name = "--include"
+type = "glob"
+repeatable = true
+meaning = "select paths by glob"
+scope = "command"
+value_name = "GLOB"
+
+[[flag]]
+name = "--exclude"
+type = "glob"
+repeatable = true
+meaning = "drop paths by glob"
+scope = "command"
+value_name = "GLOB"
+
+[[flag]]
+name = "--username"
+type = "string"
+short = "u"
+meaning = "login name for a remote service"
+scope = "command"
+value_name = "USERNAME"
+
+[[flag]]
+name = "--repo"
+type = "string"
+meaning = "forge repository slug OWNER/REPO, never a path"
+scope = "command"
+value_name = "OWNER/REPO"
+
+[[flag]]
+name = "--profile"
+type = "reserved"
+meaning = "no family meaning; a tool that ships it states its meaning in its own row"
+scope = "command"
+
+# Flags of check scripts (FAM-GATE-23, FAM-VOC-11).
+
+[[flag]]
+name = "--must-only"
+type = "bool"
+meaning = "report SHOULD findings but fail only on MUST"
+scope = "command"
+
+[[flag]]
+name = "--strict"
+type = "bool"
+meaning = "promote advisory findings to blocking"
+scope = "command"
+
+[[flag]]
+name = "--self-test"
+type = "bool"
+meaning = "run the script over its bundled fixtures"
+scope = "command"
+forbid = ["--selftest", "--test"]
+
+[[flag]]
+name = "--today"
+type = "string"
+meaning = "clock override YYYY-MM-DD for date checks"
+scope = "command"
+value_name = "YYYY-MM-DD"
+forbid = ["--now", "--date"]
+
+# Domain rows. Uncomment the ones whose concept the family has.
+#
+# [[flag]]
+# name = "--registry"
+# type = "string"
+# meaning = "package registry host, HOST only"
+# scope = "global"
+# value_name = "HOST"
+#
+# [[flag]]
+# name = "--repository"
+# type = "string"
+# meaning = "registry repository HOST/PATH"
+# scope = "command"
+# value_name = "HOST/PATH"
+#
+# [[flag]]
+# name = "--identifier"
+# type = "identifier"
+# meaning = "package reference"
+# scope = "command"
+# value_name = "IDENTIFIER"
+# forbid = ["--id", "--ref", "--package"]
+#
+# [[flag]]
+# name = "--platform"
+# type = "platform"
+# meaning = "target platform os/arch[/variant]"
+# scope = "command"
+# value_name = "PLATFORM"
+#
+# [[flag]]
+# name = "--tag"
+# type = "string"
+# meaning = "registry tag applied on publish or build, never a build profile"
+# scope = "command"
+# value_name = "TAG"
+#
+# [[flag]]
+# name = "--pr-number"
+# type = "int"
+# meaning = "pull-request number"
+# scope = "command"
+# value_name = "N"
+# forbid = ["--pr"]
+
+# ---------------------------------------------------------------------------
+# Short letters (FAM-VOC-04b, 05, 06, 25). policy: bound | bound-weak | reserved | local.
+# bound and bound-weak need long; local needs long and tool. Every bound or
+# bound-weak letter outside the core set h V v q j needs a non-empty why (FAM-VOC-25).
+# A letter with no row is free for a local row after the FAM-VOC-25 letter census.
+# ---------------------------------------------------------------------------
+
+[[short]]
+letter = "h"
+policy = "bound"
+long = "--help"
+
+[[short]]
+letter = "V"
+policy = "bound"
+long = "--version"
+
+[[short]]
+letter = "v"
+policy = "bound"
+long = "--verbose"
+
+[[short]]
+letter = "q"
+policy = "bound"
+long = "--quiet"
+
+[[short]]
+letter = "j"
+policy = "bound"
+long = "--jobs"
+
+[[short]]
+letter = "o"
+policy = "bound"
+long = "--output"
+why = "output destination in cc and curl; a format in kubectl, helm and az, so -o is destination-only here (SEAM-22)"
+
+[[short]]
+letter = "g"
+policy = "bound"
+long = "--global"
+why = "global scope in npm and yarn"
+
+[[short]]
+letter = "y"
+policy = "bound"
+long = "--yes"
+why = "assume yes in apt-get and dnf"
+
+[[short]]
+letter = "u"
+policy = "bound"
+long = "--username"
+why = "user name in curl and docker login"
+
+[[short]]
+letter = "n"
+policy = "bound"
+long = "--dry-run"
+why = "dry run in git, make and rsync; no-cache in uv and ruff; namespace in kubectl and helm"
+
+[[short]]
+letter = "C"
+policy = "bound"
+long = "--directory"
+why = "change directory in git, make and tar"
+
+[[short]]
+letter = "c"
+policy = "bound-weak"
+long = "--config"
+why = "a constraint file in pip and uv, key=value in git, a context in docker; a new tool prefers leaving it unbound"
+
+[[short]]
+letter = "f"
+policy = "reserved"
+why = "force in rm and cp, file in tar and docker: never bound"
+
+[[short]]
+letter = "i"
+policy = "reserved"
+why = "interactive in rm and cp, in-place in sed"
+
+[[short]]
+letter = "l"
+policy = "reserved"
+why = "long listing in ls, a count in grep and wc"
+
+[[short]]
+letter = "W"
+policy = "reserved"
+why = "POSIX reserves -W for vendor options"
+
+[[short]]
+letter = "?"
+policy = "reserved"
+why = "help on some platforms; a shell glob character"
+
+# ---------------------------------------------------------------------------
+# Terms (FAM-VOC-03 keys, 15, 19). canonical: allowed key spellings (* is a suffix
+# wildcard). forbidden: anchored regexes over JSON keys.
+# ---------------------------------------------------------------------------
+
+[[term]]
+concept = "digest"
+canonical = ["digest", "*_digest"]
+forbidden = ['^pinned$', '^sha256$', '_hash$', '_checksum$']
+type_ref = "Digest"
+
+# [[term]]
+# concept = "identifier"
+# canonical = ["identifier", "*_identifier"]
+# flag = "--identifier"
+# forbidden = ['^package$', '^pkg$', '^ref$', '^reference$']   # FAM-VOC-14
+# type_ref = "Identifier"
+
+[kind]                        # FAM-VOC-16: the one managed taxonomy that may use the key "kind"
+values = []                   # e.g. ["skill", "rule"]; empty means no taxonomy
+
+[error_kinds]                 # JDOC-SHAPE-26: closed, append-only; kind = UX-AGENT-09 class (pinned map)
+usage_error = "invalid_input"
+invalid_input = "invalid_input"
+not_found = "not_found"
+unauthorized = "unauthorized"
+conflict = "conflict"
+rate_limited = "rate_limited"
+timeout = "timeout"
+unavailable = "unavailable"
+policy = "policy"
+internal = "internal"
+
+# ---------------------------------------------------------------------------
+# Command shape (ARGS-CMD-06 to 13). Verb rows: effect, inverse, gloss (words that
+# may open a help summary besides the verb), forbidden (never a leaf name for this
+# effect). A leaf that is itself a registry verb is never a forbidden-synonym finding.
+# ---------------------------------------------------------------------------
+
+[verbs]
+add = { effect = "declare an entry in the project manifest", inverse = "remove", gloss = ["declare"], forbidden = ["append", "insert", "require"] }
+remove = { effect = "undeclare an entry in the project manifest", inverse = "add", gloss = ["undeclare", "delete"], forbidden = ["rm", "erase", "drop"] }
+install = { effect = "materialize into the host or client", inverse = "uninstall", gloss = ["materialize"], forbidden = ["deploy"] }
+uninstall = { effect = "delete the files and the install record", inverse = "install", gloss = ["remove", "delete"], forbidden = ["purge", "destroy"] }
+list = { effect = "enumerate a collection", gloss = ["enumerate", "show"], forbidden = ["ls", "enumerate", "catalog"] }
+show = { effect = "read one entity record or its content", gloss = ["print", "display", "read"], forbidden = ["info", "display", "view", "print"] }
+get = { effect = "read one scalar key in a keyed store", gloss = ["print", "read"], forbidden = ["read"] }
+set = { effect = "write one scalar key in a keyed store", inverse = "unset", gloss = ["write"], forbidden = ["write", "assign", "configure"] }
+unset = { effect = "delete one scalar key in a keyed store", inverse = "set", gloss = ["remove", "clear"] }
+inspect = { effect = "report metadata or resolution of a reference without mutating", gloss = ["report", "describe"], forbidden = ["describe", "examine", "probe"] }
+search = { effect = "find entries by a query", gloss = ["find", "query"], forbidden = ["find", "query", "lookup"] }
+init = { effect = "scaffold project files in the current directory", gloss = ["create", "scaffold", "initialize"], forbidden = ["new", "scaffold", "bootstrap"] }
+setup = { effect = "adopt or refresh host-level integration, idempotent", gloss = ["set", "configure", "adopt"], forbidden = ["configure", "integrate"] }
+build = { effect = "produce a local artifact from local source, no network", gloss = ["compile", "assemble", "produce", "pack", "create"], forbidden = ["make", "pack", "generate"] }
+create = { effect = "make a record in a stateful system", inverse = "delete", gloss = ["make", "register"], forbidden = ["new", "allocate"] }
+delete = { effect = "destroy a record in a stateful system", inverse = "create", gloss = ["destroy", "remove"] }
+push = { effect = "upload bytes to a remote store", inverse = "pull", gloss = ["upload", "send"], forbidden = ["upload", "put"] }
+pull = { effect = "download into the local store without activating", inverse = "push", gloss = ["download", "fetch"], forbidden = ["fetch", "download"] }
+publish = { effect = "make a set discoverable: push plus index or announce", gloss = ["release", "announce"], forbidden = ["release", "deploy"] }
+export = { effect = "write a portable offline bundle", inverse = "import", gloss = ["write", "bundle"], forbidden = ["dump", "backup"] }
+import = { effect = "read a portable offline bundle", inverse = "export", gloss = ["load", "read"], forbidden = ["load", "restore"] }
+vendor = { effect = "write a relocatable self-contained tree", gloss = ["write", "copy"], forbidden = ["bundle", "freeze"] }
+exec = { effect = "run an external command in the composed environment", gloss = ["run", "execute"], forbidden = ["run", "invoke", "launch"] }
+lock = { effect = "resolve and write pins", gloss = ["resolve", "pin", "write"], forbidden = ["freeze", "pin", "resolve"] }
+update = { effect = "refresh within the declared constraints (ARGS-CMD-08)", gloss = ["refresh", "re-resolve"], forbidden = ["refresh", "renew"] }
+upgrade = { effect = "move the declared constraints (ARGS-CMD-08)", gloss = ["move", "bump"], forbidden = ["bump"] }
+sync = { effect = "converge local state to the declaration (ARGS-CMD-08)", gloss = ["converge", "refresh", "mirror"], forbidden = ["reconcile", "mirror"] }
+check = { effect = "report drift against expected state, never write", gloss = ["verify", "compare"], forbidden = ["diff", "audit"] }
+validate = { effect = "static schema check", gloss = ["check"], forbidden = ["lint", "parse"] }
+verify = { effect = "cryptographic or attestation check", inverse = "sign", gloss = ["check"], forbidden = ["confirm"] }
+test = { effect = "run a candidate locally", gloss = ["run", "try"], forbidden = ["try", "preview"] }
+sign = { effect = "add a signature", inverse = "verify", gloss = ["stamp"], forbidden = ["stamp", "notarize"] }
+attest = { effect = "add an attestation", gloss = ["sign", "record"] }
+login = { effect = "store registry credentials", inverse = "logout", gloss = ["log", "store", "authenticate"], forbidden = ["auth", "signin"] }
+logout = { effect = "remove registry credentials", inverse = "login", gloss = ["log", "remove"] }
+allow = { effect = "grant consent", inverse = "revoke", gloss = ["grant", "trust"], forbidden = ["trust", "approve"] }
+revoke = { effect = "withdraw consent", inverse = "allow", gloss = ["withdraw"], forbidden = ["deny"] }
+select = { effect = "mark one entry current", inverse = "deselect", gloss = ["mark", "use"], forbidden = ["use", "default", "switch"] }
+deselect = { effect = "unmark the current entry", inverse = "select", gloss = ["unmark", "clear"] }
+copy = { effect = "duplicate to another registry or location", gloss = ["duplicate"], forbidden = ["cp", "clone", "promote"] }
+clean = { effect = "garbage-collect unreferenced local data", gloss = ["remove", "collect"], forbidden = ["gc", "purge", "tidy"] }
+prune = { effect = "delete entries matching a staleness predicate; needs --dry-run", gloss = ["delete", "remove"], forbidden = ["trim", "expire"] }
+why = { effect = "explain which declaration or rule caused a state, read-only", gloss = ["explain", "show", "trace"], forbidden = ["explain", "trace"] }
+
+[aliases]                     # ARGS-CMD-13: the only allowed convenience aliases, alias = verb
+rm = "remove"
+ls = "list"
+
+[limits]                      # ARGS-CMD-10, 11
+depth = 3
+top_level = 30
+
+# [[operand_pair]]            # ARGS-CMD-01: a command allowed two operand kinds
+# tool = "mytool"
+# command = "copy"
+# operands = ["SOURCE", "DESTINATION"]
+# category = "intrinsic_pair"   # intrinsic_pair | program_inputs | subject_placement | revision_pathspec
+# [[operand_pair]]
+# tool = "mytool"
+# command = "config set"
+# operands = ["KEY", "VALUE"]
+# category = "intrinsic_pair"
+
+# [[concept]]                 # ARGS-CMD-02: role-keyed synonyms, key = <role>.<concept>
+# key = "subject.package"     # role: subject | dest | ctx
+# names = ["packages", "package", "identifier"]
+
+# ---------------------------------------------------------------------------
+# Flag, env and config seam (SEAM-01, SEAM-02). The orphan and foreign-env lists are at the top.
+# ---------------------------------------------------------------------------
+
+# [[env_exception]]           # SEAM-01: a derivation that deviates, with its reason
+# tool = "mytool"
+# env = "MYTOOL_SIGNING_KEY"
+# flag = "--key"
+# reason = "the variable names the secret, the flag the file"
+
+# ---------------------------------------------------------------------------
+# JSON documents (JDOC-NAME-02, JDOC-SHAPE-05). Pointer patterns are RFC 6901
+# pointers in which a segment * matches any one key or index.
+# ---------------------------------------------------------------------------
+
+[json]
+key_case = "snake"            # pinned. ^[a-z][a-z0-9]*(_[a-z][a-z0-9]*)*$ (JDOC-NAME-01)
+enum_case = "snake"           # pinned
+discriminator = "type"        # pinned (JDOC-NAME-06)
+timestamp_digits = 0          # pinned. fractional-second digits of every instant (JDOC-NAME-12)
+enums_open = []              # pointers of output enums that are open tool-wide, e.g. "/properties/status" (JDOC-EVO-16)
+map_paths = []                # objects whose keys are data, e.g. "/platforms" (JDOC-NAME-01, FAM-GATE-10)
+float_paths = []              # where a fractional number is allowed (JDOC-NAME-21)
+portable_paths = []           # path values declared portable (JDOC-NAME-25)
+unitless_keys = ["exit_code", "line", "column", "total", "schema_version", "position"]   # numbers exempt from the unit suffix (JDOC-NAME-16)
+mirrors = []                  # borrowed whole documents, e.g. [{ match = "*.sarif", spec = "SARIF 2.1.0" }]
+
+[json.presence]               # JDOC-SHAPE-05, 06
+policy = "omit"               # pinned. omit | null
+opaque_paths = []             # ledgered opaque leaves that may hold null under omit
+
+# ===========================================================================
+# Companion files. They are separate files, never tables in this one: this file
+# declares the family, the two below record deviations from it. The scripts
+# refuse an unknown key, a missing key and an empty reason in either (exit 2).
+# ===========================================================================
+#
+# --- exemptions.toml (--exemptions PATH, FAM-GATE-05) -----------------------
+# schema_version = 1
+#
+# [[exemption]]                 # silences one finding at one place
+# rule = "FAM-VOC-06"           # never ARGS-VAL-14, ARGS-EVO-05, JDOC-NAME-17, 20, 27,
+#                               # FAM-GATE-05 or FAM-GATE-16: those are MUST NOT
+# tool = "mytool"
+# pointer = "package delete --force"   # surface: "<command path>[ <flag>]";
+#                               # document: the RFC 6901 pointer of the finding
+# reason = "-f stays until 2.0; removal is in the 2.0 plan"
+# decision = "docs/decisions/force-short.md"   # must exist, relative to this file
+# expires_on = "2027-06-30"     # optional; a past date is exit 2
+#
+# [[pin]]                       # a tool-wide override of a pinned default
+# rule = "JDOC-NAME-01"
+# tool = "mytool"
+# scope = "all"                 # "all", or a command path prefix such as "package"
+# decision = "docs/decisions/camel-case-keys.md"
+# reason = "keys mirror an upstream API"   # optional
+#
+# An entry that matches no finding of a rule that ran, for a tool in the run,
+# is stale: a FAM-GATE-05 MUST finding. More than 3 exemptions for one
+# (rule, tool) with no [[pin]] is FAM-GATE-06.
+#
+# --- ledger.toml (--ledger PATH, FAM-GATE-16) -------------------------------
+# schema_version = 1
+#
+# [[break]]                     # acknowledges one change in one diff
+# document = "surface:mytool"   # surface diff: "surface:<tool>"; schema diff: the
+#                               # contract.toml document name, e.g. "install_report"
+# subjects = ["package push"]   # commands or roots the change reaches, or ["*"]
+# rule = "G04"                  # the change code (G01-G13, R01-R03, B01-B12, IN-01-IN-07,
+#                               # U01-U07, C01), "doc" for a help or description edit,
+#                               # or "semantic" for a meaning change at one pointer
+# pointer = "/root/commands/0/commands/0/args/0"   # RFC 6901, into the baseline for a
+#                               # removal or change, into the current file for an addition
+# reason = "the package operand is now required; announced in 1.9 release notes"
+#
+# A row that matches no change in this run is stale: a FAM-GATE-16 MUST finding.
+# Delete the rows of a release when its baseline is rotated.

@@ -13,6 +13,8 @@ rust-essentials = "ghcr.io/ocx-sh/lore/rust-essentials:latest"
 shell-essentials = "ghcr.io/ocx-sh/lore/shell-essentials:latest"
 typescript-essentials = "ghcr.io/ocx-sh/lore/typescript-essentials:latest"
 telemetry-essentials = "ghcr.io/ocx-sh/lore/telemetry-essentials:latest"
+ux-essentials = "ghcr.io/ocx-sh/lore/ux-essentials:latest"
+cli-essentials = "ghcr.io/ocx-sh/lore/cli-essentials:latest"
 
 [skills]
 
