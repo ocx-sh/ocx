@@ -9,7 +9,7 @@
 //! flags travel in `__OCX_ENV_STATE`, not as public `OCX_*` variables, so a plugin's own `ocx`
 //! child honours them. `ocx exec` and `ocx package exec` run with a composed env of their own.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -59,11 +59,21 @@ pub async fn dispatch(argv: Vec<OsString>, opts: &ContextOptions) -> anyhow::Res
         return Ok(ExitCode::SUCCESS);
     }
 
+    // A separator makes `which` resolve the name against the working directory and skip `PATH` entirely.
+    if let Some(refusal) = unusable_name_message(&name_str) {
+        return Err(UsageError::new(refusal).into());
+    }
+
     let bin_name = format!("ocx-{name_str}");
-    let binary = tokio::task::spawn_blocking(move || which::which(bin_name))
-        .await?
-        .ok()
-        .ok_or_else(|| UsageError::new(unknown_subcommand_hint(&name_str)))?;
+    // A relative or empty `PATH` entry would run a planted `ocx-<name>` from the working directory
+    // (ARGS-CMD-23), so only absolute entries are searched; no absolute entry means not found.
+    let binary = tokio::task::spawn_blocking(move || {
+        let search = absolute_search_path(&ocx_env::PATH.get_raw()?)?;
+        let cwd = std::env::current_dir().unwrap_or_default();
+        which::which_in(bin_name, Some(search), cwd).ok()
+    })
+    .await?
+    .ok_or_else(|| UsageError::new(unknown_subcommand_message(&name_str)))?;
 
     // Plugin dispatch runs before `Context`, so the pin is resolved here: once, off the async threads.
     let pin = tokio::task::spawn_blocking(plugin_binary_pin).await?;
@@ -83,6 +93,53 @@ fn plugin_binary_pin() -> Option<std::path::PathBuf> {
         .inspect_err(|e| log::warn!("could not resolve current exe: {e}"))
         .ok();
     ocx_package_manager::launcher::binary_pin_value(&file_structure, running.as_deref())
+}
+
+/// `path` reduced to its absolute entries, re-joined; `None` when none is left.
+fn absolute_search_path(path: &OsStr) -> Option<OsString> {
+    let kept: Vec<_> = std::env::split_paths(path).filter(|p| p.is_absolute()).collect();
+    if kept.is_empty() {
+        return None;
+    }
+    std::env::join_paths(kept).ok()
+}
+
+/// The visible built-in nearest to `name` (OSA distance 2 at most, first declared wins a tie).
+fn nearest_builtin(name: &str) -> Option<String> {
+    let command = crate::app::Cli::command();
+    command
+        .get_subcommands()
+        .filter(|c| !c.is_hide_set())
+        .map(|c| (strsim::osa_distance(name, c.get_name()), c.get_name()))
+        .filter(|(distance, _)| *distance <= 2)
+        .min_by_key(|(distance, _)| *distance)
+        .map(|(_, builtin)| builtin.to_owned())
+}
+
+/// Why `name` cannot be a plugin name at all, when it cannot; the install hint would name a plugin that cannot exist.
+fn unusable_name_message(name: &str) -> Option<String> {
+    if name.is_empty() {
+        Some("subcommand name must not be empty".to_owned())
+    } else if name == "." || name == ".." {
+        Some(format!("subcommand name '{name}' names a directory, not a plugin"))
+    } else if name.contains(std::path::is_separator) {
+        Some(format!("subcommand name '{name}' must not contain a path separator"))
+    } else {
+        None
+    }
+}
+
+/// The not-found message: the nearest built-in, when one is close, ahead of the plugin install hint.
+fn unknown_subcommand_message(name: &str) -> String {
+    let hint = unknown_subcommand_hint(name);
+    let Some(builtin) = nearest_builtin(name) else {
+        return hint;
+    };
+    let prefix = format!("unknown subcommand '{name}';");
+    match hint.strip_prefix(&prefix) {
+        Some(rest) => format!("{prefix} did you mean '{builtin}'?{rest}"),
+        None => hint,
+    }
 }
 
 /// The hint shown when `ocx <name>` matches no built-in and no `ocx-<name>` binary is on PATH.
@@ -255,6 +312,75 @@ mod tests {
         let hint = unknown_subcommand_hint("mirror");
         assert!(hint.contains("ocx.sh/ocx/mirror"), "hint = {hint}");
         assert!(!hint.contains("ocx-sh"), "must not use github-org slug: {hint}");
+    }
+
+    /// A name that cannot be a plugin gets its own sentence, not the install hint.
+    #[test]
+    fn unusable_name_message_names_the_defect() {
+        assert_eq!(
+            unusable_name_message(""),
+            Some("subcommand name must not be empty".to_owned())
+        );
+        assert_eq!(
+            unusable_name_message(".."),
+            Some("subcommand name '..' names a directory, not a plugin".to_owned())
+        );
+        assert_eq!(
+            unusable_name_message("foo/bar"),
+            Some("subcommand name 'foo/bar' must not contain a path separator".to_owned())
+        );
+        assert_eq!(unusable_name_message("foo"), None);
+    }
+
+    /// A near built-in is suggested; far names, and hidden subcommands, are not.
+    #[test]
+    fn nearest_builtin_suggests_close_visible_names_only() {
+        assert_eq!(nearest_builtin("pul").as_deref(), Some("pull"));
+        assert_eq!(nearest_builtin("exce").as_deref(), Some("exec"));
+        assert_eq!(nearest_builtin("zzzzzzzz"), None);
+        // osa distance 3 from `pull`.
+        assert_eq!(nearest_builtin("pxxyll"), None);
+        let hidden: Vec<String> = crate::app::Cli::command()
+            .get_subcommands()
+            .filter(|c| c.is_hide_set())
+            .map(|c| c.get_name().to_owned())
+            .collect();
+        for name in hidden {
+            assert_ne!(nearest_builtin(&name).as_deref(), Some(name.as_str()));
+        }
+    }
+
+    /// The suggestion precedes the install hint.
+    #[test]
+    fn unknown_subcommand_message_puts_suggestion_before_hint() {
+        let message = unknown_subcommand_message("pul");
+        let suggestion = message.find("did you mean 'pull'?").expect("suggestion");
+        assert!(
+            suggestion < message.find("ocx --global add").expect("hint"),
+            "{message}"
+        );
+        assert!(!unknown_subcommand_message("zzzzzzzz").contains("did you mean"));
+    }
+
+    /// Relative and empty `PATH` entries are dropped; an all-relative input yields `None`.
+    #[test]
+    fn absolute_search_path_drops_relative_and_empty_segments() {
+        let a = std::env::temp_dir().join("a");
+        let b = std::env::temp_dir().join("b");
+        let input = std::env::join_paths([
+            Path::new("rel"),
+            Path::new(""),
+            a.as_path(),
+            Path::new("."),
+            b.as_path(),
+        ])
+        .unwrap();
+        let got = absolute_search_path(&input).expect("absolute entries remain");
+        let entries: Vec<_> = std::env::split_paths(&got).collect();
+        assert_eq!(entries, vec![a, b]);
+
+        let relative = std::env::join_paths([Path::new("rel"), Path::new(""), Path::new(".")]).unwrap();
+        assert_eq!(absolute_search_path(&relative), None);
     }
 
     /// `[help, X]` rewrites to `[X, --help]` so `ocx help foo` dispatches to

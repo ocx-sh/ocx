@@ -129,6 +129,7 @@ serde_repr.workspace = true
 console.workspace = true
 dunce.workspace = true
 thiserror.workspace = true
+strsim.workspace = true
 which.workspace = true
 secrecy.workspace = true
 async-trait.workspace = true

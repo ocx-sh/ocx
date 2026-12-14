@@ -4,7 +4,7 @@
 
 Contract source: ``.claude/artifacts/adr_cli_plugin_pattern.md`` (decisions 1–7).
 
-Implementation is complete — all 10 tests pass against the production binary.
+Implementation is complete — the tests pass against the production binary.
 """
 from __future__ import annotations
 
@@ -125,6 +125,8 @@ def _run_ocx(
     *args: str,
     extra_path_dir: Path | None = None,
     extra_env: dict[str, str] | None = None,
+    cwd: Path | None = None,
+    path_override: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run the ocx binary directly (no --format wrapper) and return the result.
 
@@ -134,6 +136,8 @@ def _run_ocx(
     env = dict(ocx.env)
     if extra_path_dir is not None:
         env["PATH"] = str(extra_path_dir) + os.pathsep + env.get("PATH", "")
+    if path_override is not None:
+        env["PATH"] = path_override
     if extra_env:
         env.update(extra_env)
     return subprocess.run(
@@ -141,6 +145,7 @@ def _run_ocx(
         capture_output=True,
         text=True,
         env=env,
+        cwd=cwd,
         check=False,
         timeout=30,
     )
@@ -256,7 +261,7 @@ def test_plugin_not_found(ocx: OcxRunner) -> None:
     and the install hint mentioning ``ocx --global add``.
 
     ADR decision 3 (plugin-not-found exits EX_USAGE=64 with install hint).
-    No plugin dir on PATH — ``which::which`` will find nothing.
+    No plugin dir on PATH — the absolute-entry lookup will find nothing.
     """
     result = _run_ocx(ocx, "nonexistent-plugin-xyz-12345")
     assert result.returncode == EX_USAGE, (
@@ -283,6 +288,80 @@ def test_plugin_not_found(ocx: OcxRunner) -> None:
     assert "official ocx plugin" in combined_output.lower(), (
         f"expected official-plugin framing in hint; got {combined_output!r}"
     )
+
+
+def test_unknown_subcommand_suggests_nearest_builtin(ocx: OcxRunner) -> None:
+    """A near built-in is named before the plugin install hint; a far name gets no suggestion."""
+    result = _run_ocx(ocx, "pul")
+    assert result.returncode == EX_USAGE
+    combined = result.stdout + result.stderr
+    suggestion = combined.find("did you mean 'pull'?")
+    assert suggestion != -1, f"no suggestion in {combined!r}"
+    assert suggestion < combined.find("ocx --global add"), f"suggestion after the hint: {combined!r}"
+
+    far = _run_ocx(ocx, "nonexistent-plugin-xyz-12345")
+    assert "did you mean" not in far.stdout + far.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="bash plugin scripts require POSIX shell")
+@pytest.mark.parametrize("prefix", [".", ""], ids=["dot-entry", "empty-entry"])
+def test_relative_path_entry_does_not_reach_a_plugin(
+    ocx: OcxRunner, tmp_path: Path, prefix: str
+) -> None:
+    """A relative or empty ``PATH`` entry never runs a planted ``ocx-<name>`` from the cwd.
+
+    Plugin lookup considers absolute ``PATH`` entries only: exit 64, the marker
+    file is absent, and the hint is the unknown-subcommand one.
+    """
+    marker = tmp_path / "ran"
+    plugin = tmp_path / "ocx-zed"
+    plugin.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+    plugin.chmod(plugin.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
+    result = _run_ocx(
+        ocx,
+        "zed",
+        cwd=tmp_path,
+        path_override=prefix + os.pathsep + ocx.env.get("PATH", ""),
+    )
+    assert result.returncode == EX_USAGE, (
+        f"expected exit 64; got {result.returncode}\nstderr: {result.stderr!r}"
+    )
+    assert not marker.exists(), "the relative PATH entry ran the planted plugin"
+    assert "unknown subcommand" in result.stdout + result.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="bash plugin scripts require POSIX shell")
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("foo/bar", "subcommand name 'foo/bar' must not contain a path separator"),
+        ("./evil", "subcommand name './evil' must not contain a path separator"),
+        # Not a separator on POSIX, so an ordinary unknown name.
+        ("foo\\bar", "unknown subcommand 'foo\\bar'"),
+        (".", "subcommand name '.' names a directory, not a plugin"),
+        ("..", "subcommand name '..' names a directory, not a plugin"),
+        ("", "subcommand name must not be empty"),
+    ],
+)
+def test_subcommand_name_with_a_path_separator_never_runs_a_plugin(
+    ocx: OcxRunner, tmp_path: Path, name: str, message: str
+) -> None:
+    """A name with a path separator resolves against the cwd, so it is an unknown subcommand."""
+    marker = tmp_path / "ran"
+    script = f"#!/bin/sh\ntouch '{marker}'\n"
+    (tmp_path / "ocx-foo").mkdir()
+    for planted in (tmp_path / "ocx-foo" / "bar", tmp_path / "ocx-./evil", tmp_path / "ocx-evil"):
+        planted.parent.mkdir(parents=True, exist_ok=True)
+        planted.write_text(script)
+        planted.chmod(planted.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
+    result = _run_ocx(ocx, name, cwd=tmp_path)
+    assert result.returncode == EX_USAGE, (
+        f"expected exit 64; got {result.returncode}\nstderr: {result.stderr!r}"
+    )
+    assert not marker.exists(), "a name with a path separator ran a planted plugin"
+    assert message in result.stdout + result.stderr
+    if not message.startswith("unknown subcommand"):
+        assert "ocx --global add" not in result.stdout + result.stderr, "a refused name gets no install hint"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="bash plugin scripts require POSIX shell")

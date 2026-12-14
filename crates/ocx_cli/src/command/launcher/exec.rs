@@ -3,7 +3,7 @@
 
 //! Hidden `ocx launcher exec` subcommand — stable entry-point from generated launchers.
 //!
-//! Generated launchers call `ocx launcher exec '<pkg-root>' -- "$(basename "$0")" "$@"`. The two
+//! Generated launchers call `ocx launcher exec '<package-root>' -- "$(basename "$0")" "$@"`. The two
 //! subcommand names and that positional shape are the whole launcher ABI: installed launchers bake it.
 
 use std::collections::BTreeSet;
@@ -33,7 +33,7 @@ use ocx_util::prelude::SerdeExt;
 pub struct LauncherExec {
     /// Absolute path to the installed package root (the directory containing
     /// `metadata.json`). Baked into the launcher at install time.
-    pkg_root: PathBuf,
+    package_root: PathBuf,
 
     /// The launcher's own filename (argv0 passed after `--`), used to
     /// identify which entrypoint to dispatch.
@@ -53,7 +53,8 @@ impl LauncherExec {
         ];
         let manager = context.manager();
 
-        let (validated, exemption) = validate_launcher_pkg_root(&self.pkg_root, &packages_root, &scratch_roots).await?;
+        let (validated, exemption) =
+            validate_launcher_pkg_root(&self.package_root, &packages_root, &scratch_roots).await?;
         // Folded before any work, so a malformed name template fails first as a config error; skipping
         // it on the exempt path would let a caller-supplied `$OCX_HOME/temp/…` pkg-root bypass a
         // `required = true` policy.
@@ -425,6 +426,19 @@ async fn validate_launcher_pkg_root(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::CommandFactory as _;
+
+    #[test]
+    fn launcher_exec_positional_is_named_package_root() {
+        let command = LauncherExec::command();
+        let ids: Vec<_> = command
+            .get_arguments()
+            .filter(|a| a.is_positional())
+            .map(|a| a.get_id().as_str().to_owned())
+            .collect();
+        assert!(ids.iter().any(|id| id == "package_root"), "positionals: {ids:?}");
+        assert!(!ids.iter().any(|id| id == "pkg_root"), "positionals: {ids:?}");
+    }
 
     /// Helper: create a directory tree `base/subdir/` with a `metadata.json`
     /// inside `subdir/` and return `(base, subdir)`.

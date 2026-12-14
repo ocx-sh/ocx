@@ -410,18 +410,13 @@ mod tests {
     ///
     /// The predicate is not a restatement of the number: `clap_parse::parse`
     /// routes every clap failure to `ExitCode::UsageError` (64) *except* the
-    /// three display kinds, which it hands to clap's renderer and exit 0. So
+    /// two display kinds, which it hands to clap's renderer and exit 0. So
     /// "kind is outside that set" is exactly the condition that produces 64,
     /// checked here rather than asserted as a literal.
     fn assert_exits_64(error: &clap::Error, what: &str) {
         use clap::error::ErrorKind;
         assert!(
-            !matches!(
-                error.kind(),
-                ErrorKind::DisplayHelp
-                    | ErrorKind::DisplayVersion
-                    | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
-            ),
+            !matches!(error.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion),
             "{what}: a display kind ({:?}) prints and exits 0; this invocation must map to EX_USAGE 64",
             error.kind()
         );

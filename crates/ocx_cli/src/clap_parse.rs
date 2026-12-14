@@ -12,17 +12,13 @@ use ocx_exit::ExitCode;
 
 /// Parse `argv` (program name first). Help and version print and exit the process; any other
 /// clap error prints to stderr and returns `Err(ExitCode::UsageError)`, which the caller must not
-/// log again — clap's message is the complete diagnostic.
+/// log again — clap's message is the complete diagnostic. A bare command group prints its help on
+/// stderr and exits 64 the same way.
 pub fn parse(cmd: Command, argv: &[std::ffi::OsString], color: bool) -> Result<ArgMatches, ExitCode> {
     match cmd.try_get_matches_from(argv) {
         Ok(matches) => Ok(matches),
         Err(err) => {
-            if matches!(
-                err.kind(),
-                ClapErrorKind::DisplayHelp
-                    | ClapErrorKind::DisplayVersion
-                    | ClapErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
-            ) {
+            if matches!(err.kind(), ClapErrorKind::DisplayHelp | ClapErrorKind::DisplayVersion) {
                 err.exit();
             }
             eprint!("{}", render_usage_error(&err, color));
