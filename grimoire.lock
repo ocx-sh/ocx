@@ -3,9 +3,9 @@ agent = []
 [metadata]
 lock_version = 1
 declaration_hash_version = 1
-declaration_hash = "sha256:acffb0b1e587e70d9ff0db95091d878243b99cd68b6b1524414c8563c674897f"
-generated_by = "grim 0.17.0"
-generated_at = "2026-12-05T00:15:44Z"
+declaration_hash = "sha256:556ab8a81bb8ee76bff231f583d1da944988c6599eb5426cb2bf8e0c721c018d"
+generated_by = "grim 0.17.2"
+generated_at = "2026-12-11T19:54:08Z"
 
 [[skill]]
 name = "bazel-adopt"
@@ -22,6 +22,44 @@ bundle_tag = "latest"
 [[skill]]
 name = "bazel-quality-reference"
 pinned = "ghcr.io/ocx-sh/lore/bazel-quality-reference:0@sha256:a81a26ebf40382b4055f2a6f345f1f670303eab95e17d83e8960da52e68949ec"
+
+[[skill]]
+name = "cli-arguments"
+pinned = "ghcr.io/ocx-sh/lore/cli-arguments:latest@sha256:4d23befee0e41c011579f9edaad83cc4269ce75b8c39f6b4f244118841a7bfb4"
+
+[[skill.bundles]]
+repo = "ghcr.io/ocx-sh/lore/cli-essentials"
+tag = "latest"
+
+[[skill.bundles]]
+repo = "ghcr.io/ocx-sh/lore/ux-essentials"
+tag = "latest"
+
+[[skill.requires]]
+kind = "skill"
+name = "cli-json-reference"
+id = "./cli-json-reference:0"
+
+[[skill]]
+name = "cli-json-reference"
+pinned = "ghcr.io/ocx-sh/lore/cli-json-reference:0@sha256:d81704fce27a696ddc95f2ee974d4ae2a42b7be83927cfb5c695ac891fa441df"
+
+[[skill]]
+name = "cli-json-review"
+pinned = "ghcr.io/ocx-sh/lore/cli-json-review:latest@sha256:dace7d10e8fb9ad5b0477216ba98404dad95e33e457aeca1dc72c6ba21623258"
+
+[[skill.bundles]]
+repo = "ghcr.io/ocx-sh/lore/cli-essentials"
+tag = "latest"
+
+[[skill.bundles]]
+repo = "ghcr.io/ocx-sh/lore/ux-essentials"
+tag = "latest"
+
+[[skill.requires]]
+kind = "skill"
+name = "cli-json-reference"
+id = "./cli-json-reference:0"
 
 [[skill]]
 name = "code-docs-cleanup"
@@ -140,6 +178,23 @@ bundle = "ghcr.io/ocx-sh/lore/shell-essentials"
 bundle_tag = "latest"
 
 [[skill]]
+name = "json-documents"
+pinned = "ghcr.io/ocx-sh/lore/json-documents:latest@sha256:2c65dc37bafd294b4bfcfee4437b8afb091c703bc2ee72a181bd7be68986aefb"
+
+[[skill.bundles]]
+repo = "ghcr.io/ocx-sh/lore/cli-essentials"
+tag = "latest"
+
+[[skill.bundles]]
+repo = "ghcr.io/ocx-sh/lore/ux-essentials"
+tag = "latest"
+
+[[skill.requires]]
+kind = "skill"
+name = "cli-json-reference"
+id = "./cli-json-reference:0"
+
+[[skill]]
 name = "nox-review"
 pinned = "ghcr.io/michael-herwig/arcana/nox-review:latest@sha256:a74d455996a2b0f1f8fa3e753ff8000fdeab0138ac55db91ab8a6e7751026668"
 bundle = "ghcr.io/michael-herwig/arcana/nox"
@@ -252,6 +307,65 @@ id = "./telemetry-quality-reference:0"
 [[skill]]
 name = "typescript-quality-reference"
 pinned = "ghcr.io/ocx-sh/lore/typescript-quality-reference:0@sha256:0e50a254808aabdb2a50b57f524c280fef73e17b75384eef6df974907c4749f2"
+
+[[skill]]
+name = "ux-agent-interfaces"
+pinned = "ghcr.io/ocx-sh/lore/ux-agent-interfaces:latest@sha256:50678b0eab044aef1da52de87d257625f1cf51cc0fb5eb6d79834947198b773c"
+
+[[skill.bundles]]
+repo = "ghcr.io/ocx-sh/lore/cli-essentials"
+tag = "latest"
+
+[[skill.bundles]]
+repo = "ghcr.io/ocx-sh/lore/ux-essentials"
+tag = "latest"
+
+[[skill.requires]]
+kind = "skill"
+name = "ux-quality-reference"
+id = "./ux-quality-reference:0"
+
+[[skill]]
+name = "ux-cli"
+pinned = "ghcr.io/ocx-sh/lore/ux-cli:latest@sha256:9875dcb7638c4c3fc3c98f3af1cf36db46948ef9ad70f9ce3a9d49b0a215296e"
+
+[[skill.bundles]]
+repo = "ghcr.io/ocx-sh/lore/cli-essentials"
+tag = "latest"
+
+[[skill.bundles]]
+repo = "ghcr.io/ocx-sh/lore/ux-essentials"
+tag = "latest"
+
+[[skill.requires]]
+kind = "skill"
+name = "ux-quality-reference"
+id = "./ux-quality-reference:0"
+
+[[skill]]
+name = "ux-quality-reference"
+pinned = "ghcr.io/ocx-sh/lore/ux-quality-reference:0@sha256:cff4945f2eeb906aa06d17928bba677c888a5a5058162732deef0f5b77d53899"
+
+[[skill]]
+name = "ux-review"
+pinned = "ghcr.io/ocx-sh/lore/ux-review:latest@sha256:a9176d6af66a148b4d71918e4aa001f59335207db3633f6b0b738e51a652544b"
+bundle = "ghcr.io/ocx-sh/lore/ux-essentials"
+bundle_tag = "latest"
+
+[[skill.requires]]
+kind = "skill"
+name = "ux-agent-interfaces"
+id = "./ux-agent-interfaces:0"
+
+[[skill.requires]]
+kind = "skill"
+name = "ux-cli"
+id = "./ux-cli:0"
+
+[[skill.requires]]
+kind = "skill"
+name = "ux-quality-reference"
+id = "./ux-quality-reference:0"
 
 [[rule]]
 name = "bazel-quality"
@@ -411,7 +525,7 @@ bundle_tag = "latest"
 
 [[rule]]
 name = "typescript-quality"
-pinned = "ghcr.io/ocx-sh/lore/typescript-quality:latest@sha256:a610f17d64ddf8d097223916b3e8c0ad13bfd4accc4d2780cfd1b93cf1e2955d"
+pinned = "ghcr.io/ocx-sh/lore/typescript-quality:latest@sha256:a39b200310c2f5b51c74c4677f5bede9ac69f9275cf8dc407c6d5e27304c73fe"
 bundle = "ghcr.io/ocx-sh/lore/typescript-essentials"
 bundle_tag = "latest"
 
@@ -419,6 +533,17 @@ bundle_tag = "latest"
 kind = "skill"
 name = "typescript-quality-reference"
 id = "./typescript-quality-reference:0"
+
+[[rule]]
+name = "ux-quality"
+pinned = "ghcr.io/ocx-sh/lore/ux-quality:latest@sha256:d3c00fd07a793605d84ee3470c0f74a243bf9b756b87d43ceb1ab8e490b67635"
+bundle = "ghcr.io/ocx-sh/lore/ux-essentials"
+bundle_tag = "latest"
+
+[[rule.requires]]
+kind = "skill"
+name = "ux-quality-reference"
+id = "./ux-quality-reference:0"
 
 [[bundle]]
 name = "bazel-essentials"
@@ -440,6 +565,37 @@ id = "ghcr.io/ocx-sh/lore/bazel-diagnose:latest"
 kind = "rule"
 name = "bazel-quality"
 id = "ghcr.io/ocx-sh/lore/bazel-quality:latest"
+
+[[bundle]]
+name = "cli-essentials"
+repo = "ghcr.io/ocx-sh/lore/cli-essentials"
+tag = "latest"
+pinned = "ghcr.io/ocx-sh/lore/cli-essentials@sha256:22340d401d4c8170211850cf96480844696aab3d4d30050773146aa1d38c85b2"
+
+[[bundle.member]]
+kind = "skill"
+name = "cli-arguments"
+id = "ghcr.io/ocx-sh/lore/cli-arguments:latest"
+
+[[bundle.member]]
+kind = "skill"
+name = "cli-json-review"
+id = "ghcr.io/ocx-sh/lore/cli-json-review:latest"
+
+[[bundle.member]]
+kind = "skill"
+name = "json-documents"
+id = "ghcr.io/ocx-sh/lore/json-documents:latest"
+
+[[bundle.member]]
+kind = "skill"
+name = "ux-agent-interfaces"
+id = "ghcr.io/ocx-sh/lore/ux-agent-interfaces:latest"
+
+[[bundle.member]]
+kind = "skill"
+name = "ux-cli"
+id = "ghcr.io/ocx-sh/lore/ux-cli:latest"
 
 [[bundle]]
 name = "code-docs-essentials"
@@ -714,3 +870,44 @@ id = "ghcr.io/ocx-sh/lore/typescript-packaging:latest"
 kind = "rule"
 name = "typescript-quality"
 id = "ghcr.io/ocx-sh/lore/typescript-quality:latest"
+
+[[bundle]]
+name = "ux-essentials"
+repo = "ghcr.io/ocx-sh/lore/ux-essentials"
+tag = "latest"
+pinned = "ghcr.io/ocx-sh/lore/ux-essentials@sha256:21b71d074f6563e1e8ed62a5b4a1ff6973f4aa30c856135d0105e23f75ea186a"
+
+[[bundle.member]]
+kind = "skill"
+name = "cli-arguments"
+id = "ghcr.io/ocx-sh/lore/cli-arguments:latest"
+
+[[bundle.member]]
+kind = "skill"
+name = "cli-json-review"
+id = "ghcr.io/ocx-sh/lore/cli-json-review:latest"
+
+[[bundle.member]]
+kind = "skill"
+name = "json-documents"
+id = "ghcr.io/ocx-sh/lore/json-documents:latest"
+
+[[bundle.member]]
+kind = "skill"
+name = "ux-agent-interfaces"
+id = "ghcr.io/ocx-sh/lore/ux-agent-interfaces:latest"
+
+[[bundle.member]]
+kind = "skill"
+name = "ux-cli"
+id = "ghcr.io/ocx-sh/lore/ux-cli:latest"
+
+[[bundle.member]]
+kind = "skill"
+name = "ux-review"
+id = "ghcr.io/ocx-sh/lore/ux-review:latest"
+
+[[bundle.member]]
+kind = "rule"
+name = "ux-quality"
+id = "ghcr.io/ocx-sh/lore/ux-quality:latest"
