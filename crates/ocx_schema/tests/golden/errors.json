@@ -431,11 +431,6 @@
           "exit_code": 79
         },
         {
-          "value": "blob_path_relative",
-          "description": "A [blobs] path is relative where only an absolute one is accepted",
-          "exit_code": 78
-        },
-        {
           "value": "bot_identity",
           "description": "The acting identity is a bot account",
           "exit_code": 64
@@ -1674,6 +1669,11 @@
           "value": "managed_config_update_failed",
           "description": "Syncing the managed-config snapshot failed with an unclassified cause",
           "exit_code": 1
+        },
+        {
+          "value": "managed_path_relative",
+          "description": "A path key of a managed config is relative where only an absolute one is accepted",
+          "exit_code": 78
         },
         {
           "value": "manifest_not_found",

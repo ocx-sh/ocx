@@ -493,7 +493,6 @@ Configuration is invalid or incomplete.
 | `binding_from_invalid` | A group binding's from reference is malformed or has no target |
 | `binding_value_invalid` | A binding's value is not a valid identifier |
 | `binding_value_missing_registry` | A binding's identifier names no registry |
-| `blob_path_relative` | A [blobs] path is relative where only an absolute one is accepted |
 | `ci_missing_env` | A CI environment variable the export needs is not set |
 | `config_edit_too_large` | The config file being edited exceeds the allowed size |
 | `config_file_too_large` | A config file exceeds the allowed size |
@@ -527,6 +526,7 @@ Configuration is invalid or incomplete.
 | `managed_config_key_by_path` | The payload declares a trust-policy key signer by path instead of inline |
 | `managed_config_payload_invalid_toml` | The managed-config payload is not a valid config file |
 | `managed_config_payload_too_large` | The managed-config payload exceeds the allowed size |
+| `managed_path_relative` | A path key of a managed config is relative where only an absolute one is accepted |
 | `mirror_config_invalid` | A registry mirror setting is invalid |
 | `no_credential_store` | No credential helper or store is available to save credentials in |
 | `no_host_platform_manifest` | ocx.lock pins no platform this host can run |

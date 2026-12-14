@@ -3519,8 +3519,6 @@ pub enum ErrorDetail {
     BlobDirNotFound,
     /// The registry has no such blob
     BlobNotFound,
-    /// A \[blobs\] path is relative where only an absolute one is accepted
-    BlobPathRelative,
     /// The acting identity is a bot account
     BotIdentity,
     /// No build receipt exists beside the bundle
@@ -4024,6 +4022,8 @@ pub enum ErrorDetail {
     ManagedConfigUnexpectedManifest,
     /// Syncing the managed-config snapshot failed with an unclassified cause
     ManagedConfigUpdateFailed,
+    /// A path key of a managed config is relative where only an absolute one is accepted
+    ManagedPathRelative,
     /// The registry has no such manifest
     ManifestNotFound,
     /// The forge did not confirm the merge request in time
@@ -4675,7 +4675,6 @@ impl ErrorDetail {
             Self::BlobDirIo => "blob_dir_io",
             Self::BlobDirNotFound => "blob_dir_not_found",
             Self::BlobNotFound => "blob_not_found",
-            Self::BlobPathRelative => "blob_path_relative",
             Self::BotIdentity => "bot_identity",
             Self::BuildReceiptNotFound => "build_receipt_not_found",
             Self::BuilderMismatch => "builder_mismatch",
@@ -4924,6 +4923,7 @@ impl ErrorDetail {
             Self::ManagedConfigStageFailed => "managed_config_stage_failed",
             Self::ManagedConfigUnexpectedManifest => "managed_config_unexpected_manifest",
             Self::ManagedConfigUpdateFailed => "managed_config_update_failed",
+            Self::ManagedPathRelative => "managed_path_relative",
             Self::ManifestNotFound => "manifest_not_found",
             Self::MergeRequestUnconfirmed => "merge_request_unconfirmed",
             Self::MetadataAmbiguous => "metadata_ambiguous",
@@ -5268,7 +5268,6 @@ impl ErrorDetail {
             "blob_dir_io" => Self::BlobDirIo,
             "blob_dir_not_found" => Self::BlobDirNotFound,
             "blob_not_found" => Self::BlobNotFound,
-            "blob_path_relative" => Self::BlobPathRelative,
             "bot_identity" => Self::BotIdentity,
             "build_receipt_not_found" => Self::BuildReceiptNotFound,
             "builder_mismatch" => Self::BuilderMismatch,
@@ -5517,6 +5516,7 @@ impl ErrorDetail {
             "managed_config_stage_failed" => Self::ManagedConfigStageFailed,
             "managed_config_unexpected_manifest" => Self::ManagedConfigUnexpectedManifest,
             "managed_config_update_failed" => Self::ManagedConfigUpdateFailed,
+            "managed_path_relative" => Self::ManagedPathRelative,
             "manifest_not_found" => Self::ManifestNotFound,
             "merge_request_unconfirmed" => Self::MergeRequestUnconfirmed,
             "metadata_ambiguous" => Self::MetadataAmbiguous,
