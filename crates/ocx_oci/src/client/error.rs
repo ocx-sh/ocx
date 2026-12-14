@@ -16,6 +16,17 @@ pub enum ClientError {
         summary = "The registry rejected the request's authentication"
     )]
     Authentication(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// A proxy answered the CONNECT tunnel with 407 for want of credentials.
+    ///
+    /// Kept apart from [`ClientError::Authentication`], which blames the registry's credentials: the proxy's are
+    /// wrong, and a rerun repeats the refusal.
+    #[error("a proxy refused the tunnel for want of credentials")]
+    #[exit(
+        AuthError,
+        slug = "registry_proxy_auth_failed",
+        summary = "A proxy refused the registry request's tunnel for want of credentials"
+    )]
+    ProxyAuthRefused(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// Digest mismatch between expected and actual content hash, for manifests and verified blobs.
     #[error("digest mismatch: expected '{expected}', got '{actual}'")]
     #[exit(
@@ -181,8 +192,8 @@ pub enum ClientError {
         summary = "The registry answered with a redirect the transport did not follow"
     )]
     UnfollowedRedirect(#[source] Box<dyn std::error::Error + Send + Sync>),
-    /// A failure that may not repeat: connect or timeout, or a status [`crate::transport_policy::is_transient_status`]
-    /// accepts.
+    /// A failure that may not repeat: a connect or timeout, a connection that died after it was established, or a
+    /// status [`crate::transport_policy::is_transient_status`] accepts.
     ///
     /// Kept apart from [`ClientError::Registry`], which answers the same way on a rerun.
     #[error("transient registry failure: {0}")]

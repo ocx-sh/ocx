@@ -2004,18 +2004,7 @@ pub async fn fetch_rekor_public_key_pem(rekor_url: &Url) -> Result<String, Verif
         .get(endpoint)
         .send()
         .await
-        .map_err(|e| {
-            if ocx_oci::transport_policy::is_transient_transport_error(&e) {
-                VerifyErrorKind::TransparencyLogUnavailable
-            } else {
-                // The cause carries the remedy (a refused redirect says to point the URL at the final host).
-                tracing::warn!(
-                    "Rekor public-key request failed and a rerun will not change that: {}",
-                    ocx_oci::endpoint::describe_send_failure(e)
-                );
-                VerifyErrorKind::TransparencyLogKeyUnavailable
-            }
-        })?;
+        .map_err(rekor_key_send_failure)?;
     let status = response.status();
     if !status.is_success() {
         return Err(if ocx_oci::transport_policy::is_transient_status(status.as_u16()) {
@@ -2099,6 +2088,23 @@ async fn pull_referrer_manifest_capped(
     {
         ocx_oci::client::CappedManifest::Body(bytes, _) => Ok(bytes),
         ocx_oci::client::CappedManifest::OverCap { .. } => Err(VerifyErrorKind::BundleParseFailed),
+    }
+}
+
+/// The kind a failed Rekor public-key request answers with: a refused tunnel is an authentication failure, a
+/// transient fault a retry, anything else a key the log will not serve on a rerun.
+fn rekor_key_send_failure(e: reqwest::Error) -> VerifyErrorKind {
+    if ocx_oci::transport_policy::is_proxy_auth_refusal(&e) {
+        VerifyErrorKind::ProxyAuthRefused
+    } else if ocx_oci::transport_policy::is_transient_transport_error(&e) {
+        VerifyErrorKind::TransparencyLogUnavailable
+    } else {
+        // The cause carries the remedy (a refused redirect says to point the URL at the final host).
+        tracing::warn!(
+            "Rekor public-key request failed and a rerun will not change that: {}",
+            ocx_oci::endpoint::describe_send_failure(e)
+        );
+        VerifyErrorKind::TransparencyLogKeyUnavailable
     }
 }
 
@@ -2580,6 +2586,15 @@ mod tests {
     //! does not isolate. The end-to-end matching/tamper/mismatch behaviour is
     //! validated there against real Fulcio-minted certs and the fake stack.
     use super::*;
+
+    #[tokio::test]
+    async fn a_proxy_407_on_the_rekor_public_key_request_is_an_authentication_failure() {
+        let error = crate::sign::error::refused_by_a_407_proxy().await;
+        assert!(matches!(
+            super::rekor_key_send_failure(error),
+            VerifyErrorKind::ProxyAuthRefused
+        ));
+    }
 
     /// The ordering key is the same bytes-in, seconds-out reading for a signed and an unsigned referrer.
     #[test]

@@ -632,9 +632,9 @@ pub(super) mod tests {
         assert_eq!(error.classify(), Some(ExitCode::Unavailable));
     }
 
-    /// A peer that accepts and drops: the retry ladder retries it, the exit code calls it terminal.
+    /// A peer that accepts and drops: the connection died after it was established, so a rerun may succeed.
     #[tokio::test]
-    async fn hangup_after_connect_transport_failure_maps_to_unavailable() {
+    async fn hangup_after_connect_transport_failure_maps_to_temp_fail() {
         let addr = ocx_test_support::net::serve_hangup().await;
         let source = reqwest::Client::builder()
             .no_proxy()
@@ -645,14 +645,34 @@ pub(super) mod tests {
             .await
             .expect_err("a dropped connection fails");
         assert!(
-            ocx_oci::transport_policy::is_retryable_transport_error(&source),
-            "precondition: the ladder retries a hang-up, got {source:?}"
+            !source.is_connect(),
+            "precondition: the connection was established, got {source:?}"
         );
         let error = ForgeError::Transport {
             url: "https://api.github.com/user".to_string(),
             source,
         };
-        assert_eq!(error.classify(), Some(ExitCode::Unavailable));
+        assert_eq!(error.classify(), Some(ExitCode::TempFail));
+    }
+
+    /// A proxy that refuses the tunnel with 407 has wrong credentials: a rerun repeats it.
+    #[tokio::test]
+    async fn a_proxy_407_transport_failure_maps_to_auth_error() {
+        let proxy = ocx_test_support::net::serve_canned(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").await;
+        let source = reqwest::Client::builder()
+            .proxy(reqwest::Proxy::all(format!("http://{proxy}")).expect("proxy url"))
+            .build()
+            .expect("a client with a proxy builds")
+            .get("https://api.github.com/user")
+            .send()
+            .await
+            .expect_err("the proxy refuses the tunnel");
+        let error = ForgeError::Transport {
+            url: "https://api.github.com/user".to_string(),
+            source,
+        };
+        assert_eq!(error.classify(), Some(ExitCode::AuthError));
+        crate::exit::tests::assert_detail(&error, "forge_proxy_auth_failed");
     }
 
     #[tokio::test]

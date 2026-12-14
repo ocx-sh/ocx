@@ -57,7 +57,7 @@ cases = 476
 [[target]]
 label = "//crates/ocx_cli:help_surface"
 crate = "ocx_cli"
-cases = 3
+cases = 4
 
 [[target]]
 label = "//crates/ocx_cli:macos_self_contained"
@@ -82,7 +82,7 @@ cases = 48
 [[target]]
 label = "//crates/ocx_cli:ocx_cli_test"
 crate = "ocx_cli"
-cases = 1593
+cases = 1602
 skipped = 8
 
 [[target]]
@@ -159,7 +159,7 @@ cases = 2
 [[target]]
 label = "//crates/ocx_oci:ocx_oci_test"
 crate = "ocx_oci"
-cases = 903
+cases = 908
 skipped = 2
 ignored = 5
 
@@ -186,7 +186,7 @@ cases = 4
 [[target]]
 label = "//crates/ocx_package_manager:ocx_package_manager_test"
 crate = "ocx_package_manager"
-cases = 1600
+cases = 1603
 skipped = 4
 ignored = 1
 
@@ -198,7 +198,7 @@ cases = 1
 [[target]]
 label = "//crates/ocx_project:ocx_project_test"
 crate = "ocx_project"
-cases = 485
+cases = 487
 skipped = 1
 ignored = 2
 
@@ -213,19 +213,29 @@ crate = "ocx_schema"
 cases = 3
 
 [[target]]
+label = "//crates/ocx_schema:cli_fields"
+crate = "ocx_schema"
+cases = 2
+
+[[target]]
 label = "//crates/ocx_schema:docs_generator"
 crate = "ocx_schema"
-cases = 18
+cases = 28
 
 [[target]]
 label = "//crates/ocx_schema:golden_schemas"
 crate = "ocx_schema"
-cases = 10
+cases = 14
+
+[[target]]
+label = "//crates/ocx_schema:index_wire"
+crate = "ocx_schema"
+cases = 1
 
 [[target]]
 label = "//crates/ocx_schema:ocx_schema_test"
 crate = "ocx_schema"
-cases = 61
+cases = 89
 
 [[target]]
 label = "//crates/ocx_schema:schema_outputs"
@@ -246,7 +256,7 @@ skipped = 1
 [[target]]
 label = "//crates/ocx_sdkgen:compat_gate"
 crate = "ocx_sdkgen"
-cases = 25
+cases = 32
 
 [[target]]
 label = "//crates/ocx_sdkgen:conformance"
@@ -256,12 +266,12 @@ cases = 1
 [[target]]
 label = "//crates/ocx_sdkgen:contract_lint"
 crate = "ocx_sdkgen"
-cases = 24
+cases = 28
 
 [[target]]
 label = "//crates/ocx_sdkgen:ocx_sdkgen_test"
 crate = "ocx_sdkgen"
-cases = 48
+cases = 66
 
 [[target]]
 label = "//crates/ocx_sdkgen:spawn_conformance"
@@ -302,7 +312,7 @@ cases = 0
 [[target]]
 label = "//crates/ocx_sign:ocx_sign_test"
 crate = "ocx_sign"
-cases = 587
+cases = 594
 
 [[target]]
 label = "//crates/ocx_sign:verify_public_api"
@@ -312,7 +322,7 @@ cases = 1
 [[target]]
 label = "//crates/ocx_store:ocx_store_test"
 crate = "ocx_store"
-cases = 354
+cases = 356
 
 [[target]]
 label = "//crates/ocx_telemetry:ocx_telemetry_test"

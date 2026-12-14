@@ -28,19 +28,39 @@ pub fn honours_retry_after(status: u16) -> bool {
 }
 
 /// Whether a `reqwest` transport failure is worth another attempt: all but a
-/// builder error or a refused certificate, which answer the same every time.
+/// builder error, a refused certificate or a proxy's 407, which answer the same every time.
 ///
 /// Narrowing to `is_connect() || is_timeout()` makes an h2 `RST_STREAM` terminal
 /// and fails a whole 512-wide sync (`h2_wire_tests`).
 pub fn is_retryable_transport_error(error: &reqwest::Error) -> bool {
-    !error.is_builder() && !is_tls_certificate_refusal(error)
+    !error.is_builder() && !is_tls_certificate_refusal(error) && !is_proxy_auth_refusal(error)
 }
 
-/// Whether a `reqwest` failure exits 75 rather than 69: a refused or timed-out connect, never a refused certificate.
+/// Whether a `reqwest` failure exits 75 rather than 69: a refused or timed-out connect, or a connection that died
+/// after it was established (a reset, a hang-up, a broken request); never a refused certificate.
 ///
-/// Narrower than [`is_retryable_transport_error`], as [`is_transient_status`] is than [`is_retryable_status`].
+/// Narrower than [`is_retryable_transport_error`], as [`is_transient_status`] is than [`is_retryable_status`]: a
+/// builder error, a refused redirect and a proxy's 407 answer the same on a rerun.
 pub fn is_transient_transport_error(error: &reqwest::Error) -> bool {
-    (error.is_connect() || error.is_timeout()) && !is_tls_certificate_refusal(error)
+    (error.is_connect() || error.is_timeout() || error.is_request())
+        && !is_tls_certificate_refusal(error)
+        && !is_proxy_auth_refusal(error)
+}
+
+/// Whether a proxy refused the CONNECT tunnel with `407 Proxy Authentication Required`.
+///
+/// The credentials are wrong, so a rerun fails the same way. Matched on each link's `Display`: hyper-util's tunnel
+/// error type is private. The text is the one hyper-util 0.1.21 writes (`ProxyAuthRequired` in its `tunnel.rs`);
+/// `the_proxy_407_text_is_the_one_hyper_util_0_1_21_writes` goes red when a bump changes it.
+pub fn is_proxy_auth_refusal(error: &reqwest::Error) -> bool {
+    let mut source = std::error::Error::source(error);
+    while let Some(link) = source {
+        if link.to_string().contains("proxy authorization required") {
+            return true;
+        }
+        source = link.source();
+    }
+    false
 }
 
 /// Whether a failed request died on the TLS verifier refusing the peer's certificate.
@@ -413,11 +433,55 @@ mod tests {
         }
     }
 
-    /// Exits 75 only for a refused or timed-out connect; every other failure,
-    /// including a wire error the ladder still retries, exits 69.
+    /// A loopback proxy that answers the CONNECT with 407, and a request through it.
+    async fn refused_by_a_407_proxy() -> reqwest::Error {
+        let proxy = ocx_test_support::net::serve_canned(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").await;
+        reqwest::Client::builder()
+            .proxy(reqwest::Proxy::all(format!("http://{proxy}")).expect("proxy url"))
+            .build()
+            .expect("a client with a proxy builds")
+            .get("https://registry.invalid/")
+            .send()
+            .await
+            .expect_err("the proxy refuses the tunnel")
+    }
+
     #[tokio::test]
-    async fn only_a_refused_or_timed_out_connect_is_a_transient_transport_error() {
-        use ocx_test_support::net::serve_hangup;
+    async fn a_proxy_407_is_neither_transient_nor_retryable_by_exit() {
+        let error = refused_by_a_407_proxy().await;
+        assert!(
+            is_proxy_auth_refusal(&error),
+            "a 407 on the tunnel is an authentication refusal: {error:?}"
+        );
+        assert!(!is_transient_transport_error(&error), "a rerun meets the same 407");
+        assert!(
+            !is_retryable_transport_error(&error),
+            "the ladder re-sends the proxy's credentials for a refusal a rerun repeats"
+        );
+    }
+
+    /// The match text is what hyper-util 0.1.21 writes for `ProxyAuthRequired` (`Cargo.lock`, its `tunnel.rs`).
+    #[tokio::test]
+    async fn the_proxy_407_text_is_the_one_hyper_util_0_1_21_writes() {
+        let error = refused_by_a_407_proxy().await;
+        let mut chain = Vec::new();
+        let mut source = std::error::Error::source(&error);
+        while let Some(link) = source {
+            chain.push(link.to_string());
+            source = link.source();
+        }
+        assert!(
+            chain.iter().any(|link| link.contains("proxy authorization required")),
+            "hyper-util 0.1.21 wrote 'proxy authorization required' for a 407 tunnel; a bump changed it, update \
+             is_proxy_auth_refusal. Chain: {chain:?}"
+        );
+    }
+
+    /// Exits 75 for a refused or timed-out connect and for a connection that died after it was established;
+    /// a builder error and a refused certificate exit 69.
+    #[tokio::test]
+    async fn a_connection_that_died_is_a_transient_transport_error_and_a_refused_certificate_is_not() {
+        use ocx_test_support::net::{serve_hangup, serve_reset};
         use ocx_test_support::pki::{TestPki, serve_https};
 
         let client = reqwest::Client::builder()
@@ -433,6 +497,7 @@ mod tests {
         let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a silent listener");
         let silent_addr = silent.local_addr().expect("local addr");
         let hangup_addr = serve_hangup().await;
+        let (reset_addr, _seen) = serve_reset().await;
         let pki = TestPki::mint();
         let tls_addr = serve_https(&pki).await;
 
@@ -458,7 +523,12 @@ mod tests {
             (
                 "hang-up after connect",
                 fail(client.get(format!("http://{hangup_addr}/"))).await,
-                false,
+                true,
+            ),
+            (
+                "reset after connect",
+                fail(client.get(format!("http://{reset_addr}/"))).await,
+                true,
             ),
             ("builder", fail(client.get("http://[not-a-url")).await, false),
             (
@@ -473,10 +543,10 @@ mod tests {
         assert!(cases[1].1.is_timeout(), "precondition: {:?}", cases[1].1);
         assert!(
             is_retryable_transport_error(&cases[2].1),
-            "precondition: the ladder retries a hang-up, the exit code does not"
+            "precondition: the ladder retries a hang-up too"
         );
         assert!(
-            cases[4].1.is_connect(),
+            cases[5].1.is_connect(),
             "precondition: a refused certificate is a connect error"
         );
     }

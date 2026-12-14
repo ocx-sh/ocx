@@ -104,8 +104,7 @@ impl FulcioClient {
             .json(&body)
             .send()
             .await
-            // Transport failures are a retryable outage, never `Internal`.
-            .map_err(|_| SignErrorKind::FulcioUnavailable)?;
+            .map_err(|e| send_failure(&e))?;
 
         let status = response.status();
         if !status.is_success() {
@@ -199,9 +198,24 @@ fn pem_to_der(pem_str: &str) -> Result<Vec<u8>, SignErrorKind> {
     Ok(parsed.into_contents())
 }
 
+/// A refused tunnel is an authentication failure; any other transport failure is a retryable outage, never `Internal`.
+fn send_failure(e: &reqwest::Error) -> SignErrorKind {
+    if ocx_oci::transport_policy::is_proxy_auth_refusal(e) {
+        SignErrorKind::ProxyAuthRefused
+    } else {
+        SignErrorKind::FulcioUnavailable
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{MAX_FULCIO_DETAIL, SignErrorKind, classify_rejection, detail_snippet};
+
+    #[tokio::test]
+    async fn a_proxy_407_on_the_fulcio_request_is_an_authentication_failure() {
+        let error = crate::sign::error::refused_by_a_407_proxy().await;
+        assert!(matches!(super::send_failure(&error), SignErrorKind::ProxyAuthRefused));
+    }
 
     /// Fulcio answers a bad OIDC token with 400, never 401/403, so the status
     /// line alone would classify an auth failure as a config error: exit 78

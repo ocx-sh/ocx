@@ -2,7 +2,7 @@ activation_failed	Failure	Shell activation failed with an unclassified cause
 agnostic_platform_libc_claim	DataError	A libc-agnostic platform ships a binary that needs a libc
 ambiguous_extra_ca_certs	ConfigError	Both extra_ca_certs and extra_ca_certs_pem are declared
 ambiguous_extra_ca_certs	ConfigError	Both extra_ca_certs and extra_ca_certs_pem are declared
-ambiguous_host_leaf	DataError	ocx.lock pins several platforms this host could run, none preferred
+ambiguous_host_platform_manifest	DataError	ocx.lock pins several platforms this host could run, none preferred
 ambiguous_trust_root	ConfigError	The payload declares both trusted_root and trusted_root_json
 ambiguous_trust_root	ConfigError	The payload declares both trusted_root and trusted_root_json
 announce_failed	Failure	Announcing failed with an unclassified cause
@@ -30,11 +30,11 @@ bin_scan_unsupported_host	DataError	This host cannot scan for the target platfor
 binding_already_exists	UsageError	A binding with this name already exists
 binding_ambiguous	UsageError	A binding exists in several groups and no group was named
 binding_from_invalid	ConfigError	A group binding's from reference is malformed or has no target
-binding_not_declared	NotFound	The named binding is not declared in ocx.toml
 binding_not_found	NotFound	The named binding does not exist in ocx.toml
 binding_not_selected	UsageError	The named binding is declared in no selected group
 binding_value_invalid	ConfigError	A binding's value is not a valid identifier
 binding_value_missing_registry	ConfigError	A binding's identifier names no registry
+blob_dir_io	IoError	Reading or writing a blob directory failed
 blob_dir_not_found	NotFound	A --blob-dir path does not exist or is not a directory
 blob_not_found	NotFound	The registry has no such blob
 blob_not_found	NotFound	The registry has no such blob
@@ -48,8 +48,8 @@ catalog_document_absent	Unavailable	The index source serves no catalog document
 cert_chain_invalid	DataError	The certificate chain does not verify against the trust root
 certificate_validity_window	DataError	The log entry time falls outside the certificate validity window
 ci_export_write	IoError	Writing the CI export stream failed
-ci_file_write	IoError	Writing a CI export file failed
 ci_missing_env	ConfigError	A CI environment variable the export needs is not set
+ci_output_file_write	IoError	Writing a CI output file failed
 client_internal	Failure	A registry operation failed with an unclassified cause
 client_io	IoError	Reading or writing a local file during a registry operation failed
 client_serialization	DataError	A registry document could not be serialized or parsed
@@ -99,7 +99,7 @@ dependency_no_compatible_platform	DataError	A dependency is published for no pla
 dependency_not_found	NotFound	A dependency is not in the selected index
 dependency_pin_resolution_failed	Failure	Resolving a dependency pin failed with an unclassified cause
 dependency_pin_verification_failed	Failure	Verifying a dependency pin failed with an unclassified cause
-dependency_pinned_to_index	DataError	A dependency is pinned to an image index rather than a platform manifest
+dependency_pinned_to_image_index	DataError	A dependency is pinned to an image index rather than a platform manifest
 dependency_routing_failed	Failure	Routing a dependency through the index failed with an unclassified cause
 dependency_setup_failed	Failure	Setting up a dependency failed with an unclassified cause
 desc_disappeared	DataError	The package description vanished between two reads
@@ -109,7 +109,6 @@ destination_not_empty	UsageError	The destination directory is not empty
 destination_through_symlink	UsageError	A destination path resolves through a symlink
 digest_mismatch	DataError	Downloaded content does not hash to its expected digest; retry the download, or check the registry content
 digest_mismatch	DataError	Downloaded content does not hash to its expected digest; retry the download, or check the registry content
-digest_missing	DataError	The identifier carries no digest after resolution
 direct_digest_pin_in_any_target	DataError	An `any` package pins a dependency by a platform-specific digest
 dispatch_object_digest_mismatch	DataError	A stored dispatch object does not hash to its claimed digest
 docker_credential_retrieval	AuthError	Reading Docker credentials failed
@@ -126,8 +125,8 @@ duplicate_platform_key	DataError	ocx.lock lists the same platform twice for one 
 empty_group_filter	UsageError	A group filter names an empty group
 empty_group_filter	UsageError	A group filter names an empty group
 empty_push_set	DataError	A push names no target platform
-endpoint_unresolvable	Unavailable	An endpoint host does not resolve
-entrypoint_collision	DataError	Two packages declare the same entry point name
+endpoint_unresolvable	TempFail	An endpoint host does not resolve
+entry_point_collision	DataError	Two packages declare the same entry point name
 envrc_exists	ConfigError	An .envrc already exists and --force was not given
 export_dir_invalid	DataError	An export directory or archive is not valid
 export_dir_invalid	DataError	An export directory or archive is not valid
@@ -159,6 +158,7 @@ forge_failed	Failure	A forge operation failed with an unclassified cause
 forge_kind_unknown	UsageError	The forge kind of a self-hosted host is unknown; name it explicitly
 forge_missing_field	Failure	A forge response lacks a required field
 forge_non_fast_forward	TempFail	The push was not a fast-forward; another writer moved the branch
+forge_proxy_auth_failed	AuthError	A proxy refused the forge request's tunnel for want of credentials
 forge_publisher_not_allowlisted	PermissionDenied	The publishing project is not on the index project's job-token allowlist
 forge_push_access_denied	AuthError	The credential may not push to the repository
 forge_push_refused	PermissionDenied	The forge refused the push
@@ -190,6 +190,7 @@ group_holds_direct_binding	ConfigError	A group table holds a binding outside its
 host_resolution_failed	TempFail	A registry host could not be resolved
 identity_mismatch	PermissionDenied	The certificate identity does not match the required signer
 identity_token_file_permissive	PermissionDenied	The identity token file is readable by group or other
+image_index_named_by_digest	UsageError	The source names an image index by digest, which cannot merge into the target
 index_catalog_expired	PolicyBlocked	The index catalog's validity window has ended
 index_catalog_rollback	DataError	The index catalog is older than one already verified
 index_catalog_through_mirror	ConfigError	The signed index catalog cannot be checked through a registry mirror, so index_signature enforce has nothing to check
@@ -197,19 +198,14 @@ index_dispatch_digest_mismatch	DataError	A dispatch object does not hash to the 
 index_http_failed	Unavailable	An index request failed
 index_http_transient	TempFail	An index request failed in a way a retry may clear
 index_manifest_not_found	NotFound	The registry has no manifest for a tag the index update walked
-index_named_by_digest	UsageError	The source names an image index by digest, which cannot merge into the target
 index_package_not_in_catalog	NotFound	The signed catalog lists no entry for the package
 index_path_invalid	Failure	A local index path is invalid
+index_proxy_auth_failed	AuthError	A proxy refused the index request's tunnel for want of credentials
 index_publisher_mismatch	PermissionDenied	The index catalog is not signed by a signer that index_publishers lists
 index_publishers_invalid	ConfigError	An index_publishers entry is malformed
 index_publishers_missing	ConfigError	Index signature enforcement is on with no publishers to check against
 index_publishers_unrecognized	Unsupported	No index publisher entry is of a kind this build understands
 index_resolution_blocked	PolicyBlocked	A local policy refused resolving through the index
-index_root_digest_mismatch	DataError	A package root differs from the digest its signed catalog lists
-index_root_missing_field	Failure	The committed root document lacks a required field
-index_root_not_found	NotFound	A package the signed catalog lists is not served
-index_root_not_object	Failure	The committed root document is not a JSON object
-index_root_parse	Failure	The committed root document is not valid JSON
 index_serialization	DataError	An index document could not be serialized
 index_signature_invalid	DataError	The index catalog's signature does not verify
 index_signature_not_found	NotFound	The index serves no signature for its catalog
@@ -217,7 +213,7 @@ index_singleflight_failed	Failure	A shared index operation failed with an unclas
 index_source_failed	Failure	An index source failed with an unclassified cause
 index_source_not_published	ConfigError	The registry is not a published index source, so it has no catalog to regenerate
 index_trust_root_unavailable	Failure	The index catalog signature could not be checked: no trust root
-integration_namespace_invalid	DataError	An integration key is invalid
+integration_key_invalid	DataError	An integration key is invalid
 integration_too_large	DataError	An integrations payload exceeds its size limit
 integrations_too_large	DataError	A package's integrations exceed the per-package size limit
 internal	Failure	A failure no classifier recognises
@@ -251,7 +247,6 @@ invalid_repo_coordinate	UsageError	A repository coordinate is not a valid owner/
 invalid_tag	UsageError	A tag is malformed, or not one the operation may act on
 invalid_tag	UsageError	A tag is malformed, or not one the operation may act on
 invalid_toolchain_name_charset	ConfigError	A group or binding name carries a character toolchain paths refuse
-invalid_trust_policy	ConfigError	The payload declares an unusable trust-policy entry
 invalid_version_spec	UsageError	The version argument is not a tag, a digest, or a tag pinned to a digest
 issuer_mismatch	PermissionDenied	The certificate OIDC issuer does not match the required issuer
 json_serialization	DataError	JSON could not be serialized or deserialized
@@ -284,7 +279,6 @@ lock_repository_not_bare	ConfigError	ocx.lock records a repository carrying a ta
 lock_stale	DataError	ocx.lock does not match ocx.toml
 lock_stale	DataError	ocx.lock does not match ocx.toml
 login_rejected	AuthError	The registry rejected the supplied credentials
-lookup_io	IoError	Reading or writing a blob directory failed
 malformed_catalog_key	DataError	An index source served a malformed catalog key
 malformed_fork_full_name	Failure	A fork's full name is malformed
 malformed_index_document	DataError	An index document is not valid JSON of the expected shape
@@ -321,7 +315,6 @@ metadata_required	UsageError	No package metadata file was given or found
 mirror_config_invalid	ConfigError	A registry mirror setting is invalid
 missing_base_ref	Failure	The index base branch does not exist
 missing_base_ref	Failure	The index base branch does not exist
-missing_digest	DataError	An identifier the store needs pinned carries no digest
 missing_head_root	Failure	A concurrent claim's or announce's head carries no root document
 missing_head_root	Failure	A concurrent claim's or announce's head carries no root document
 missing_list_separator	DataError	A list-valued package env entry omits its separator
@@ -332,7 +325,7 @@ nested_namespace_unsupported	UsageError	The forge does not support nested namesp
 no_acting_identity	UsageError	No owner could be determined to write into the claim
 no_credential_store	ConfigError	No credential helper or store is available to save credentials in
 no_curated_tags	UsageError	No tag is left to announce once reserved tags are dropped
-no_host_leaf	ConfigError	ocx.lock pins no platform this host can run
+no_host_platform_manifest	ConfigError	ocx.lock pins no platform this host can run
 no_identity_provided	UsageError	No signer identity was given by flags or a matching trust policy
 no_indexable_tag	NotFound	The repository carries no tag the index can record
 no_matching_platform	UsageError	The source index offers no requested platform
@@ -366,8 +359,8 @@ package_internal	Failure	A package operation failed with an unclassified cause
 package_key_invalid	ConfigError	A package key is not a valid identifier
 package_key_missing_registry	ConfigError	A package key names no registry
 package_manager_internal_file	IoError	Reading or writing an internal package file failed
-package_manager_serialization	DataError	A package document could not be serialized
 package_not_found	NotFound	The package does not exist
+package_serialization	DataError	A package document could not be serialized
 package_serialization	DataError	A package document could not be serialized
 package_task_failed	Failure	A per-package operation failed with an unclassified cause
 patch_blob_write_failed	IoError	Persisting a patch descriptor blob failed
@@ -401,6 +394,8 @@ permission_denied	PermissionDenied	The operating system refused access to a file
 pin_digest_mismatch	DataError	The registry resolved the pinned tag to a different digest
 pin_digest_mismatch	DataError	The registry resolved the pinned tag to a different digest
 pinned_identifier_missing_digest	DataError	An identifier that must be pinned carries no digest
+pinned_identifier_missing_digest	DataError	An identifier that must be pinned carries no digest
+pinned_identifier_missing_digest	DataError	An identifier that must be pinned carries no digest
 plain_http_index_not_allowed	ConfigError	An index URL uses plain HTTP for a host not allowed to
 platform_ambiguous	UsageError	The source is a single-platform manifest and more than one platform was named
 platform_required	UsageError	The source is a single-platform manifest and no platform was named
@@ -408,6 +403,7 @@ predicate_not_json	DataError	The predicate file is not JSON
 predicate_too_large	DataError	The predicate or statement exceeds its size limit
 predicate_type_mismatch	DataError	The signed predicate type is not the requested one
 project_already_exists	UsageError	ocx.toml already exists at the target path
+project_dir_not_absolute	DataError	The project directory baked into a launcher is not an absolute path
 project_env_invalid_key	ConfigError	ocx.toml sets an invalid environment variable name
 project_env_invalid_separator	ConfigError	An ocx.toml environment entry has an unusable list separator
 project_env_invalid_value	ConfigError	An ocx.toml environment entry has a value of the wrong shape
@@ -458,6 +454,8 @@ referrers_unsupported	Unsupported	The registry supports neither the OCI Referrer
 registry_auth_failed	AuthError	The registry rejected the request's authentication
 registry_auth_failed	AuthError	The registry rejected the request's authentication
 registry_delete_unsupported	Unsupported	The registry API cannot delete tags; on ghcr.io, `ocx package prune --forge github` deletes them
+registry_proxy_auth_failed	AuthError	A proxy refused the registry request's tunnel for want of credentials
+registry_proxy_auth_failed	AuthError	A proxy refused the registry request's tunnel for want of credentials
 registry_transient	TempFail	A registry operation failed in a way a retry may clear
 registry_unavailable	Unavailable	A registry operation failed in a way a retry does not clear
 registry_unreachable	Unavailable	The registry could not be reached
@@ -476,6 +474,11 @@ reserved_env_key	DataError	A package env entry sets a reserved OCX key
 reserved_group_name	ConfigError	ocx.toml declares a reserved group name
 resolve_timeout	TempFail	Resolving a binding timed out
 retired_env	ConfigError	A retired OCX environment variable is set
+root_document_digest_mismatch	DataError	A root document differs from the digest its signed catalog lists
+root_document_missing_field	Failure	The committed root document lacks a required field
+root_document_not_found	NotFound	A package the signed catalog lists is not served
+root_document_not_object	Failure	The committed root document is not a JSON object
+root_document_parse	Failure	The committed root document is not valid JSON
 root_name_mismatch	DataError	The committed root document names a different package
 root_name_mismatch	DataError	The committed root document names a different package
 root_references_unwritten_object	DataError	The announce would commit a root that references an object it does not carry
@@ -510,6 +513,8 @@ sidecar_requires_signature	UsageError	A sidecar signature format was requested w
 signature_invalid	DataError	The signature does not verify over the subject digest
 sigstore_authority_invalid	ConfigError	A Sigstore authority is not a valid host and port
 sigstore_authority_invalid	ConfigError	A Sigstore authority is not a valid host and port
+sigstore_proxy_auth_failed	AuthError	A proxy refused the tunnel to the Sigstore, OIDC or TUF endpoint and a rerun will not change that
+sigstore_proxy_auth_failed	AuthError	A proxy refused the tunnel to the Sigstore, OIDC or TUF endpoint and a rerun will not change that
 sigstore_rekor_url_missing	ConfigError	A Sigstore table has no rekor_url to upload a signature to
 sigstore_table_key_mismatch	ConfigError	A Sigstore table's fulcio_url names another authority than its key
 sigstore_table_key_mismatch	ConfigError	A Sigstore table's fulcio_url names another authority than its key
@@ -532,8 +537,8 @@ symlink_walk_io	IoError	Inspecting a destination path component failed
 system_config_invalid	ConfigError	The system-wide config file is unusable
 tag_not_an_image_index	DataError	A tag to announce does not point at an image index
 tag_not_found	NotFound	The registry has no such tag
-target_not_an_index	NotFound	A platform was requested but the reference names a single manifest
-target_not_an_index	NotFound	A platform was requested but the reference names a single manifest
+target_not_an_image_index	NotFound	A platform was requested but the reference names a single manifest
+target_not_an_image_index	NotFound	A platform was requested but the reference names a single manifest
 target_not_found	NotFound	The reference resolves to no manifest for the requested platform
 target_not_found	NotFound	The reference resolves to no manifest for the requested platform
 task_panicked	Failure	A package task panicked
@@ -550,11 +555,10 @@ template_unknown_modifier	DataError	An interpolation token carries an unknown mo
 template_unknown_token	DataError	An interpolation token is not recognised
 template_value_too_large	DataError	An interpolated value exceeds its size budget
 terminal_output_refused	UsageError	Unsanitized document bytes were bound for a terminal; redirect to a file or a pipe
-tlog_binding_mismatch	DataError	The transparency log entry does not match the received envelope
 too_many_attestations	DataError	The target has more attestation referrers than the candidate limit
 toolchain_dir_group_or_world_writable	ConfigError	The toolchain_dir directory is writable by other users
 toolchain_dir_inaccessible	ConfigError	The toolchain_dir setting names a path that cannot be inspected
-toolchain_dir_inside_global_home	ConfigError	The toolchain_dir setting resolves inside $OCX_HOME/toolchain
+toolchain_dir_inside_global_toolchain_tree	ConfigError	The toolchain_dir setting resolves inside $OCX_HOME/toolchain
 toolchain_dir_is_containment_anchor	ConfigError	The toolchain_dir setting names the home directory or OCX_HOME itself
 toolchain_dir_no_containment_anchor	ConfigError	No home directory or OCX_HOME exists to contain toolchain_dir
 toolchain_dir_not_a_directory	ConfigError	The toolchain_dir setting names something other than a directory
@@ -564,7 +568,6 @@ toolchain_dir_parent_component	ConfigError	The toolchain_dir setting contains a 
 toolchain_dir_relative	ConfigError	The toolchain_dir setting is a relative path
 toolchain_dir_system_prefix	ConfigError	The toolchain_dir setting resolves to a system location
 toolchain_dir_unexpandable	ConfigError	The toolchain_dir setting starts with a '~' that cannot be expanded
-toolchain_home_not_absolute	DataError	The toolchain root baked into a launcher is not an absolute path
 toolchain_name_control_character	ConfigError	A toolchain group or entry name contains a control character
 toolchain_name_empty	ConfigError	A toolchain group or entry name is empty
 toolchain_name_path_prefix	ConfigError	A toolchain group or entry name carries a path prefix
@@ -572,12 +575,14 @@ toolchain_name_relative	ConfigError	A toolchain group or entry name is a relativ
 toolchain_name_separator	ConfigError	A toolchain group or entry name contains a path separator
 toolchain_name_trailing_dot_or_space	ConfigError	A toolchain group or entry name ends with a dot or a space
 transparency_body_mismatch	DataError	The transparency log entry belongs to another subject
+transparency_log_binding_mismatch	DataError	The transparency log entry does not match the received envelope
 transparency_log_key_unavailable	Unavailable	The transparency log answered its public-key request with a client error
 transparency_log_response_invalid	DataError	The transparency log answered with a public-key body that is oversize or not text
 transparency_log_unavailable	TempFail	The transparency log is unavailable
 transparency_log_unavailable	TempFail	The transparency log is unavailable
 transparency_log_unreachable	Unavailable	The transparency log cannot be reached and a rerun will not change that
 traversal_limit_exceeded	DataError	Copying a manifest graph exceeded a traversal limit
+trust_policy_invalid	ConfigError	A trust policy entry is malformed
 trust_policy_invalid	ConfigError	A trust policy entry is malformed
 trust_root_fetch_failed	TempFail	The Sigstore trust root could not be fetched
 trust_root_load	ConfigError	Trust material failed to load
@@ -600,7 +605,7 @@ unknown_group	UsageError	A group filter names a group ocx.toml does not declare
 unknown_group	UsageError	A group filter names a group ocx.toml does not declare
 unknown_group_section	ConfigError	A group table holds an unknown key
 unparseable_elf	DataError	A file carries an ELF header but cannot be parsed
-unrecognized_interpreter	DataError	A binary names a dynamic loader no libc family claims
+unrecognized_dynamic_loader	DataError	A binary names a dynamic loader no libc family claims
 unresolved_tag	NotFound	A tag to announce does not exist in the registry
 unsafe_destination	DataError	The registry named a destination the transport refuses
 unsigned_rejected_by_policy	PermissionDenied	An unsigned document was refused because a signature is required
@@ -613,7 +618,7 @@ unsupported_key_backend	Unsupported	A key reference names a recognised key backe
 unsupported_lock_version	ConfigError	ocx.lock has a version this build does not understand
 unsupported_logo_format	DataError	The logo file has an unsupported format
 unsupported_media_type	DataError	A manifest carries an unsupported media type
-unsupported_tlog_entry_kind	DataError	The transparency log entry kind is not accepted
+unsupported_transparency_log_entry_kind	DataError	The transparency log entry kind is not accepted
 unyank_tag_not_curated	Failure	A tag to unyank is not a curated tag
 update_section_in_project	ConfigError	ocx.toml declares an [update] section, which only config.toml may hold
 usage	UsageError	The command was invoked with arguments it cannot act on

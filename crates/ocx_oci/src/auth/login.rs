@@ -264,6 +264,32 @@ mod tests {
         );
     }
 
+    /// A proxy that answers the probe's tunnel with 407 never judged the credential: a probe failure, not a
+    /// rejection that blames the registry password.
+    #[tokio::test]
+    async fn a_proxy_407_during_the_probe_is_a_probe_failure_not_a_rejected_credential() {
+        let proxy = ocx_test_support::net::serve_canned(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").await;
+        let wire = reqwest::Client::builder()
+            .proxy(reqwest::Proxy::all(format!("http://{proxy}")).expect("proxy url"))
+            .build()
+            .expect("client")
+            .get("https://registry.invalid/v2/")
+            .send()
+            .await
+            .expect_err("the proxy refuses the tunnel");
+
+        let error = probe_error("registry.invalid", wire.into());
+
+        assert!(
+            matches!(
+                error,
+                AuthError::ProbeFailed { ref source, .. }
+                    if matches!(**source, crate::client::error::ClientError::ProxyAuthRefused(_))
+            ),
+            "got {error:?}",
+        );
+    }
+
     // ─── `OciClientPing`'s protocol choice ───
 
     fn ping_allowing(hosts: &[&str]) -> OciClientPing {

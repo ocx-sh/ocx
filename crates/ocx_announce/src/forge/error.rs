@@ -4,7 +4,7 @@
 //! Error taxonomy for the forge REST client.
 
 use ocx_exit::{Pick, Row};
-use ocx_oci::transport_policy::{is_transient_status, is_transient_transport_error};
+use ocx_oci::transport_policy::{is_proxy_auth_refusal, is_transient_status, is_transient_transport_error};
 
 use super::{CapabilityName, ForgeKind, Redacted, WriteTransport};
 
@@ -93,6 +93,7 @@ pub enum ForgeError {
     #[error("forge request to {url} failed")]
     #[exit(with = transport_row,
         rows(
+            (AuthError, slug = "forge_proxy_auth_failed", summary = "A proxy refused the forge request's tunnel for want of credentials"),
             (TempFail, slug = "forge_transport_transient", summary = "Reaching the forge failed in a way a retry may clear"),
             (Unavailable, slug = "forge_transport_failed", summary = "The forge could not be reached"),
         ))]
@@ -413,9 +414,11 @@ fn capability_row(error: &ForgeError, [not_allowlisted, unavailable]: [Row; 2]) 
     }
 }
 
-/// A connect or timeout fault a retry may clear exits 75, any other transport fault 69.
-fn transport_row(error: &ForgeError, [transient, failed]: [Row; 2]) -> Pick<'_> {
+/// A proxy's 407 exits 80, a connect, timeout or dropped-connection fault a retry may clear 75, any other transport
+/// fault 69.
+fn transport_row(error: &ForgeError, [proxy_auth, transient, failed]: [Row; 3]) -> Pick<'_> {
     match error {
+        ForgeError::Transport { source, .. } if is_proxy_auth_refusal(source) => Pick::row(proxy_auth),
         ForgeError::Transport { source, .. } if is_transient_transport_error(source) => Pick::row(transient),
         _ => Pick::row(failed),
     }
