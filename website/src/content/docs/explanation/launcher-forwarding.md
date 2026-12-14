@@ -13,7 +13,7 @@ OCX writes a launcher for each of a package's declared [entry points][entry-poin
 The launcher is the same native program on Linux, macOS and Windows. Its record `pipx.launch` is one JSON line:
 
 ```json title="pipx.launch"
-{"kind":"package","schema_version":1,"package_root":"/home/alice/.ocx/packages/ocx.sh/sha256/ab/c123…"}
+{"type":"package","schema_version":1,"package_root":"/home/alice/.ocx/packages/ocx.sh/sha256/ab/c123…"}
 ```
 
 The launcher `pipx` (`pipx.exe` on Windows) derives its entry-point name from its own file name and reads `pipx.launch` for the package root. It then starts `ocx launcher exec "<pkg-root>" -- "pipx" <args…>`. On Windows it spawns through `CreateProcessW`, never `cmd.exe`.

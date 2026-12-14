@@ -229,22 +229,22 @@ def test_vendored_record_has_the_package_table_shape(
         _record(_launcher(out, manifest, "tool")).read_text(encoding="utf-8")
     )
 
-    assert document["kind"] == "direct"
+    assert document["type"] == "direct"
     assert "vendor_id" not in document
     assert "program" not in document
     assert set(document["platform"]) >= {"architecture", "os"}
     assert document["entrypoints"] == []
-    assert document["unset"] == [
+    assert document["unset_keys"] == [
         "__OCX_ENV_PWD",
         "__OCX_ENV_STATE",
         "__OCX_ENV_STOOD_DOWN",
     ]
     (row,) = document["packages"]
-    assert {"identifier", "content_dir", "dependencies"} <= set(row)
+    assert {"pinned_identifier", "content_dir", "dependencies"} <= set(row)
     assert not os.path.isabs(row["content_dir"])
     assert document["env"], "the package's declared variables are recorded"
     assert all({"key", "kind", "package", "value"} <= set(e) for e in document["env"])
-    assert all(e["package"] == row["identifier"] for e in document["env"])
+    assert all(e["package"] == row["pinned_identifier"] for e in document["env"])
     values = [e["value"] for e in document["env"]]
     assert "${installPath}/bin" in values
     assert not any("@VENDOR_DIR@" in v for v in values)

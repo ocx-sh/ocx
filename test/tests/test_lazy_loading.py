@@ -673,9 +673,9 @@ def test_deferred_launcher_is_published_with_a_deferred_record(
     record = json.loads((launcher_dir / "hello.launch").read_text(encoding="utf-8"))
 
     assert record == {
-        "kind": "deferred",
+        "type": "deferred",
         "schema_version": 1,
-        "identifier": _pinned(ocx, project, pkg),
+        "pinned_identifier": _pinned(ocx, project, pkg),
     }
 
 
@@ -1703,7 +1703,7 @@ def _publish_deferred_tree_named(
     assert export.returncode == EXIT_SUCCESS, f"ocx env --shell=sh failed:\n{export.stderr}"
     launcher_dir = assert_shim_dir_exists(ocx, pkg.repo, "the compose deferred the tool")
     generation = ocx.ocx_home / "deferred" / launcher_dir.relative_to(ocx.ocx_home / "deferred").parts[0]
-    identifier = json.loads((launcher_dir / f"{name}.launch").read_text())["identifier"]
+    identifier = json.loads((launcher_dir / f"{name}.launch").read_text())["pinned_identifier"]
     return generation, launcher_dir, identifier
 
 

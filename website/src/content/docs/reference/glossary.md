@@ -68,7 +68,7 @@ See [ocx package: consuming](/docs/reference/command-line/package-consuming/#pac
 
 ### launcher {#launcher}
 
-A generated native executable that starts a program as the record `NAME.launch` beside it directs; the record's `kind` says which kind of program.
+A generated native executable that starts a program as the record `NAME.launch` beside it directs; the record's `type` says which kind of program.
 
 See [Launcher forwarding](/docs/explanation/launcher-forwarding/#launcher-embedding).
 

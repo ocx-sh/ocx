@@ -322,7 +322,7 @@ def test_generated_launcher_uses_ocx_binary_and_silences_presentation(
 
     text = installed.record.read_text(encoding="utf-8")
     assert json.loads(text) == {
-        "kind": "package",
+        "type": "package",
         "schema_version": 1,
         "package_root": str(installed.package_root),
     }

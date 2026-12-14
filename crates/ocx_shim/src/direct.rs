@@ -1883,7 +1883,7 @@ mod tests {
 
     fn sidecar_json(architecture: &str, self_path: &str) -> Vec<u8> {
         format!(
-            r#"{{"kind":"direct","schema_version":1,"platform":{{"architecture":"{architecture}","os":"linux"}},"self":"{self_path}","command":"cmake","args":[],"unset":[],"packages":[{{"identifier":"{PACKAGE}","content_dir":"{CONTENT_DIR}","dependencies":[]}}],"env":[],"entrypoints":[]}}"#
+            r#"{{"type":"direct","schema_version":1,"platform":{{"architecture":"{architecture}","os":"linux"}},"self":"{self_path}","command":"cmake","args":[],"unset_keys":[],"packages":[{{"pinned_identifier":"{PACKAGE}","content_dir":"{CONTENT_DIR}","dependencies":[]}}],"env":[],"entrypoints":[]}}"#
         )
         .into_bytes()
     }
@@ -2432,7 +2432,7 @@ mod tests {
         }
         .with_file(
             &format!("{image}.launch"),
-            br#"{"kind":"package","schema_version":1,"package_root":"/p"}"#,
+            br#"{"type":"package","schema_version":1,"package_root":"/p"}"#,
         );
         let found = found(lookup_unix(Some("cmake"), &unix(None), Some(""), &fs));
         assert_eq!(found.image, image);
@@ -2461,7 +2461,7 @@ mod tests {
         }
         .with_file(
             &format!("{image}.launch"),
-            br#"{"kind":"package","schema_version":1,"package_root":"/p"}"#,
+            br#"{"type":"package","schema_version":1,"package_root":"/p"}"#,
         );
         assert_eq!(found(lookup_unix(Some(image), &no_cwd, None, &home)).image, image);
         let started = format!("/vendor/{SELF_PATH}");
@@ -2500,7 +2500,7 @@ mod tests {
 
     #[test]
     fn a_record_that_does_not_decode_exits_78_naming_its_path() {
-        let unknown_field = br#"{"kind":"direct","schema_version":1,"platform":{"architecture":"amd64","os":"linux"},"self":"a","command":"a","args":[],"unset":[],"packages":[],"env":[],"entrypoints":[],"extra":1}"#;
+        let unknown_field = br#"{"type":"direct","schema_version":1,"platform":{"architecture":"amd64","os":"linux"},"self":"a","command":"a","args":[],"unset_keys":[],"packages":[],"env":[],"entrypoints":[],"extra":1}"#;
         let mut over_a_mebibyte = sidecar_json(ARCH_A, SELF_PATH);
         over_a_mebibyte.resize(MAX_RECORD_BYTES as usize + 1, b' ');
         let nul = sidecar_with(r#"["a\u0000b"]"#, "[]", "[]");
@@ -2523,14 +2523,14 @@ mod tests {
             Probed::Direct(_) => panic!("a home record located as direct"),
         };
 
-        let package = home(r#"{"kind":"package","schema_version":1,"package_root":"/o/packages/p"}"#.to_string());
+        let package = home(r#"{"type":"package","schema_version":1,"package_root":"/o/packages/p"}"#.to_string());
         assert!(
             matches!(&package, HomeLaunch::PackageRoot(root) if root == "/o/packages/p"),
             "{package:?}"
         );
 
         let deferred = home(format!(
-            r#"{{"kind":"deferred","schema_version":1,"identifier":"{pinned}"}}"#
+            r#"{{"type":"deferred","schema_version":1,"pinned_identifier":"{pinned}"}}"#
         ));
         assert!(
             matches!(&deferred, HomeLaunch::PinnedIdentifier(id) if id == pinned),
@@ -2538,7 +2538,7 @@ mod tests {
         );
 
         let project = home(
-            r#"{"kind":"toolchain","schema_version":1,"tier":"project","project_root":"/w/proj","ocx":"/o/ocx"}"#
+            r#"{"type":"toolchain","schema_version":1,"tier":"project","project_dir":"/w/proj","ocx_path":"/o/ocx"}"#
                 .to_string(),
         );
         assert!(
@@ -2546,7 +2546,7 @@ mod tests {
             "{project:?}"
         );
 
-        let global = home(r#"{"kind":"toolchain","schema_version":1,"tier":"global"}"#.to_string());
+        let global = home(r#"{"type":"toolchain","schema_version":1,"tier":"global"}"#.to_string());
         assert!(
             matches!(&global, HomeLaunch::ToolchainHome(ToolchainHome::Global, None)),
             "{global:?}"
@@ -2556,7 +2556,7 @@ mod tests {
     // ── home kinds read the record beside the loaded image ───────
 
     fn package_record(root: &str) -> Vec<u8> {
-        format!(r#"{{"kind":"package","schema_version":1,"package_root":"{root}"}}"#).into_bytes()
+        format!(r#"{{"type":"package","schema_version":1,"package_root":"{root}"}}"#).into_bytes()
     }
 
     fn found(probed: Result<Probed, ShimError>) -> HomeFound {
@@ -2875,7 +2875,7 @@ mod tests {
     fn sidecar_with(args: &str, unset: &str, env: &str) -> String {
         let env = env.replace(r#""key""#, &format!(r#""package":"{PACKAGE}","key""#));
         format!(
-            r#"{{"kind":"direct","schema_version":1,"platform":{{"architecture":"{ARCH_A}","os":"linux"}},"self":"p/e/cmake","command":"${{installPath}}/bin/cmake","args":{args},"unset":{unset},"packages":[{{"identifier":"{PACKAGE}","content_dir":"p/c","entrypoints_dir":"p/e","dependencies":[]}}],"env":{env},"entrypoints":[]}}"#
+            r#"{{"type":"direct","schema_version":1,"platform":{{"architecture":"{ARCH_A}","os":"linux"}},"self":"p/e/cmake","command":"${{installPath}}/bin/cmake","args":{args},"unset_keys":{unset},"packages":[{{"pinned_identifier":"{PACKAGE}","content_dir":"p/c","entrypoints_dir":"p/e","dependencies":[]}}],"env":{env},"entrypoints":[]}}"#
         )
     }
 
@@ -3016,7 +3016,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join(",");
         let json = format!(
-            r#"{{"kind":"direct","schema_version":1,"platform":{{"architecture":"{ARCH_A}","os":"linux"}},"self":"p/a/e/cmake","command":"${{installPath}}/bin/cmake","args":[],"unset":[],"packages":[{{"identifier":"{PACKAGE}","content_dir":"p/a","entrypoints_dir":"p/a/e","dependencies":[]}},{{"identifier":"{SECOND_PACKAGE}","content_dir":"p/b","dependencies":[]}}],"env":[{rows}],"entrypoints":[]}}"#
+            r#"{{"type":"direct","schema_version":1,"platform":{{"architecture":"{ARCH_A}","os":"linux"}},"self":"p/a/e/cmake","command":"${{installPath}}/bin/cmake","args":[],"unset_keys":[],"packages":[{{"pinned_identifier":"{PACKAGE}","content_dir":"p/a","entrypoints_dir":"p/a/e","dependencies":[]}},{{"pinned_identifier":"{SECOND_PACKAGE}","content_dir":"p/b","dependencies":[]}}],"env":[{rows}],"entrypoints":[]}}"#
         );
         plan_launch(&located(&json, "/v"), Vec::new(), Vec::new(), false)
             .unwrap()
@@ -3156,10 +3156,10 @@ mod tests {
     /// names it; a dependency key renders that dependency's content directory.
     #[test]
     fn packages_apply_in_order_with_their_entry_points_and_dependencies() {
-        let json = r#"{"kind":"direct","schema_version":1,"platform":{"architecture":"amd64","os":"linux"},"self":"l/a","command":"a","args":[],"unset":[],
+        let json = r#"{"type":"direct","schema_version":1,"platform":{"architecture":"amd64","os":"linux"},"self":"l/a","command":"a","args":[],"unset_keys":[],
             "packages":[
-              {"identifier":"A","content_dir":"p/a/c","entrypoints_dir":"p/a/e","dependencies":[{"identifier":"B","visibility":"public","name":"bee"}]},
-              {"identifier":"B","content_dir":"p/b/c","entrypoints_dir":"p/b/e","dependencies":[]}],
+              {"pinned_identifier":"A","content_dir":"p/a/c","entrypoints_dir":"p/a/e","dependencies":[{"pinned_identifier":"B","visibility":"public","name":"bee"}]},
+              {"pinned_identifier":"B","content_dir":"p/b/c","entrypoints_dir":"p/b/e","dependencies":[]}],
             "env":[
               {"key":"LIB","kind":"constant","package":"A","value":"${deps.bee.installPath}/lib"},
               {"key":"PATH","kind":"path","package":"B","value":"${installPath}/bin"}],
@@ -3182,10 +3182,10 @@ mod tests {
     /// The composer lists a dependency before its dependent, so the entry point's package is found by `self`.
     #[test]
     fn an_entry_points_arguments_render_against_its_own_package_listed_after_a_dependency() {
-        let json = r#"{"kind":"direct","schema_version":1,"platform":{"architecture":"amd64","os":"linux"},"self":"p/r/e/tool","command":"tool","args":["${installPath}/x"],"unset":[],
+        let json = r#"{"type":"direct","schema_version":1,"platform":{"architecture":"amd64","os":"linux"},"self":"p/r/e/tool","command":"tool","args":["${installPath}/x"],"unset_keys":[],
             "packages":[
-              {"identifier":"D","content_dir":"p/d/c","dependencies":[]},
-              {"identifier":"R","content_dir":"p/r/c","entrypoints_dir":"p/r/e","dependencies":[{"identifier":"D","visibility":"public","name":"dee"}]}],
+              {"pinned_identifier":"D","content_dir":"p/d/c","dependencies":[]},
+              {"pinned_identifier":"R","content_dir":"p/r/c","entrypoints_dir":"p/r/e","dependencies":[{"pinned_identifier":"D","visibility":"public","name":"dee"}]}],
             "env":[],
             "entrypoints":[{"name":"tool","package":"R"}]}"#;
         let launch = plan_launch(&located(json, "/v"), Vec::new(), Vec::new(), false).unwrap();
@@ -3200,7 +3200,7 @@ mod tests {
         let root = scratch_dir(label);
         std::fs::create_dir_all(root.join("c")).unwrap();
         let json = format!(
-            r#"{{"kind":"direct","schema_version":1,"platform":{{"architecture":"{ARCH_A}","os":"linux"}},"self":"{self_path}","command":"{command}","args":[],"unset":[],"packages":[{{"identifier":"{PACKAGE}","content_dir":"c","entrypoints_dir":"e","dependencies":[]}}],"env":[],"entrypoints":[]}}"#
+            r#"{{"type":"direct","schema_version":1,"platform":{{"architecture":"{ARCH_A}","os":"linux"}},"self":"{self_path}","command":"{command}","args":[],"unset_keys":[],"packages":[{{"pinned_identifier":"{PACKAGE}","content_dir":"c","entrypoints_dir":"e","dependencies":[]}}],"env":[],"entrypoints":[]}}"#
         );
         let located = located(&json, root.to_str().unwrap());
         (root, located)
@@ -3300,7 +3300,7 @@ mod tests {
         write_tool(&bin.join("tool"));
         std::fs::write(
             bin.join("tool.launch"),
-            br#"{"kind":"toolchain","schema_version":1,"tier":"global"}"#,
+            br#"{"type":"toolchain","schema_version":1,"tier":"global"}"#,
         )
         .unwrap();
         let error = resolve(&located, &os_pairs(&[("PATH", &bin)]), false).unwrap_err();
@@ -3323,7 +3323,7 @@ mod tests {
             write_tool(&root.join("l").join("tool"));
             std::fs::write(
                 root.join("l").join("tool.launch"),
-                br#"{"kind":"direct","schema_version":1}"#,
+                br#"{"type":"direct","schema_version":1}"#,
             )
             .unwrap();
         }
@@ -3369,7 +3369,7 @@ mod tests {
         write_tool(&entrypoints.join("tool"));
         std::fs::write(
             entrypoints.join("tool.launch"),
-            br#"{"kind":"direct","schema_version":1}"#,
+            br#"{"type":"direct","schema_version":1}"#,
         )
         .unwrap();
         let found = resolve(&located, &os_pairs(&[("PATH", &entrypoints)]), false).unwrap();
@@ -4391,7 +4391,7 @@ mod tests {
         let content_dir = "packages/ünï/世界/😀";
         let entrypoints_dir = "packages/ünï/世界/e";
         let json = format!(
-            r#"{{"kind":"direct","schema_version":1,"platform":{{"architecture":"{ARCH_A}","os":"linux"}},"self":"{entrypoints_dir}/tööl","command":"${{installPath}}/bin/tööl","args":[],"unset":[],"packages":[{{"identifier":"{PACKAGE}","content_dir":"{content_dir}","entrypoints_dir":"{entrypoints_dir}","dependencies":[]}}],"env":[],"entrypoints":[]}}"#
+            r#"{{"type":"direct","schema_version":1,"platform":{{"architecture":"{ARCH_A}","os":"linux"}},"self":"{entrypoints_dir}/tööl","command":"${{installPath}}/bin/tööl","args":[],"unset_keys":[],"packages":[{{"pinned_identifier":"{PACKAGE}","content_dir":"{content_dir}","entrypoints_dir":"{entrypoints_dir}","dependencies":[]}}],"env":[],"entrypoints":[]}}"#
         );
         for windows in [false, true] {
             let LaunchRecord::Direct(sidecar) = LaunchRecord::decode(json.as_bytes(), windows).unwrap() else {

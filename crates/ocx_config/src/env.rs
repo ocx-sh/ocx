@@ -1876,7 +1876,7 @@ mod tests {
         }
         let tool = write_record(&dir, "tool", "");
         ocx_test_support::fs::make_executable(&tool);
-        write_record(&dir, "tool.launch", r#"{"kind":"toolchain","schema_version":1}"#);
+        write_record(&dir, "tool.launch", r#"{"type":"toolchain","schema_version":1}"#);
 
         let mut env = Env::clean();
         env.set("PATH", &dir);
@@ -1895,11 +1895,11 @@ mod tests {
     fn a_sibling_toolchain_record_is_a_trampoline() {
         let dir = tempfile::tempdir().unwrap();
         let path = write_record(dir.path(), "cmake", "MZ");
-        write_record(dir.path(), "cmake.launch", r#"{"kind":"toolchain","schema_version":1}"#);
+        write_record(dir.path(), "cmake.launch", r#"{"type":"toolchain","schema_version":1}"#);
         assert!(is_ocx_trampoline(&path));
     }
 
-    /// A later schema with keys this build does not know is still recognised: only `kind` is read.
+    /// A later schema with keys this build does not know is still recognised: only `type` is read.
     #[test]
     fn a_schema_two_toolchain_record_is_a_trampoline() {
         let dir = tempfile::tempdir().unwrap();
@@ -1907,7 +1907,7 @@ mod tests {
         write_record(
             dir.path(),
             "cmake.launch",
-            r#"{"kind":"toolchain","schema_version":2,"future":{"a":[1,2]},"other":"x"}"#,
+            r#"{"type":"toolchain","schema_version":2,"future":{"a":[1,2]},"other":"x"}"#,
         );
         assert!(is_ocx_trampoline(&path));
     }
@@ -1921,7 +1921,7 @@ mod tests {
             write_record(
                 dir.path(),
                 "cmake.launch",
-                &format!(r#"{{"kind":"{kind}","schema_version":1}}"#),
+                &format!(r#"{{"type":"{kind}","schema_version":1}}"#),
             );
             assert!(!is_ocx_trampoline(&path), "kind {kind}");
         }
@@ -1931,7 +1931,7 @@ mod tests {
     #[test]
     fn a_launch_path_is_peeked_directly() {
         let dir = tempfile::tempdir().unwrap();
-        let record = write_record(dir.path(), "cmake.launch", r#"{"kind":"toolchain","schema_version":1}"#);
+        let record = write_record(dir.path(), "cmake.launch", r#"{"type":"toolchain","schema_version":1}"#);
         assert!(is_ocx_trampoline(&record));
     }
 
@@ -1953,7 +1953,7 @@ mod tests {
     fn a_windows_exe_with_a_toolchain_record_is_a_trampoline() {
         let dir = tempfile::tempdir().unwrap();
         let exe = write_record(dir.path(), "cmake.exe", "MZ");
-        write_record(dir.path(), "cmake.launch", r#"{"kind":"toolchain","schema_version":1}"#);
+        write_record(dir.path(), "cmake.launch", r#"{"type":"toolchain","schema_version":1}"#);
         assert!(is_ocx_trampoline(&exe));
     }
 

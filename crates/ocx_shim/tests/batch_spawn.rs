@@ -29,7 +29,7 @@ fn direct_record(self_path: &str, relative: &str) -> String {
     let (entrypoints_dir, _) = self_path.rsplit_once('/').unwrap();
     let (content_dir, file) = relative.rsplit_once('/').unwrap();
     format!(
-        r#"{{"kind":"direct","schema_version":1,"platform":{{"architecture":"amd64","os":"windows"}},"self":"{self_path}","command":"${{installPath}}\\{file}","args":[],"unset":[],"packages":[{{"identifier":"{PACKAGE}","content_dir":"{content_dir}","entrypoints_dir":"{entrypoints_dir}","dependencies":[]}}],"env":[],"entrypoints":[]}}"#
+        r#"{{"type":"direct","schema_version":1,"platform":{{"architecture":"amd64","os":"windows"}},"self":"{self_path}","command":"${{installPath}}\\{file}","args":[],"unset_keys":[],"packages":[{{"pinned_identifier":"{PACKAGE}","content_dir":"{content_dir}","entrypoints_dir":"{entrypoints_dir}","dependencies":[]}}],"env":[],"entrypoints":[]}}"#
     )
 }
 
@@ -182,7 +182,7 @@ impl LongPath {
     /// Writes the `package` record a classic launcher in `bin` reads, naming the base directory as its root.
     fn write_package_record(&self, bin: &Path) {
         let package_root = self.base.display().to_string().replace('\\', "\\\\");
-        let record = format!(r#"{{"kind":"package","schema_version":1,"package_root":"{package_root}"}}"#);
+        let record = format!(r#"{{"type":"package","schema_version":1,"package_root":"{package_root}"}}"#);
         std::fs::write(bin.join("tool.launch"), record).unwrap();
     }
 

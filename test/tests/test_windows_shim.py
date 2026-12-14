@@ -124,7 +124,7 @@ def _install_shim_entrypoint(
     ep_dir.mkdir(parents=True, exist_ok=True)
     exe_path = ep_dir / f"{name}.exe"
     exe_path.write_bytes(shim_bin.read_bytes())
-    record = {"kind": "package", "schema_version": 1, "package_root": str(pkg_root)}
+    record = {"type": "package", "schema_version": 1, "package_root": str(pkg_root)}
     (ep_dir / f"{name}.launch").write_bytes((json.dumps(record) + "\n").encode())
     return exe_path
 

@@ -160,8 +160,8 @@ def bin_entries(home: Path) -> list[str]:
 def assert_toolchain_launcher(launcher: Path, project_root: Path) -> dict:
     """`launcher` is a native launcher with a project `toolchain` record for `project_root`; return the record."""
     record = json.loads(record_path(launcher).read_text(encoding="utf-8"))
-    assert record["kind"] == "toolchain" and record["tier"] == "project", record
-    assert record["project_root"] == str(project_root), record
+    assert record["type"] == "toolchain" and record["tier"] == "project", record
+    assert record["project_dir"] == str(project_root), record
     if sys.platform != "win32":
         assert launcher.read_bytes()[:2] != b"#!", (
             f"{launcher} must be a native launcher, not a script"
@@ -1107,8 +1107,8 @@ def test_vl07_a_global_toolchain_launcher_builds_the_global_argv(
     assert call["argv"] == ["--global", "exec", "--", f"gtramp{label}", "--version"]
     assert call["depth"] == "1"
     record = json.loads(record_path(launcher).read_text(encoding="utf-8"))
-    assert (record["kind"], record["tier"]) == ("toolchain", "global"), record
-    assert "project_root" not in record, record
+    assert (record["type"], record["tier"]) == ("toolchain", "global"), record
+    assert "project_dir" not in record, record
 
 
 @unix_only
@@ -1124,7 +1124,7 @@ def test_vl07_a_toolchain_launcher_without_a_pin_starts_the_record_ocx_not_the_p
     record = json.loads(
         record_path(project.default_trampoline).read_text(encoding="utf-8")
     )
-    assert record.get("ocx") == str(ocx.binary), (
+    assert record.get("ocx_path") == str(ocx.binary), (
         f"the render must record the ocx that wrote it; got {record}"
     )
     decoy_log = tmp_path / "decoy.log"
@@ -1201,14 +1201,14 @@ def _install_trampoline_slot(bin_dir: Path, stem: str, selector: str, baked_ocx:
     bin_dir.mkdir(parents=True, exist_ok=True)
     exe = bin_dir / f"{stem}.exe"
     exe.write_bytes(_committed_blob().read_bytes())
-    record: dict[str, object] = {"kind": "toolchain", "schema_version": 1}
+    record: dict[str, object] = {"type": "toolchain", "schema_version": 1}
     if selector == "global":
         record["tier"] = "global"
     else:
         record["tier"] = "project"
-        record["project_root"] = selector
+        record["project_dir"] = selector
     if baked_ocx is not None:
-        record["ocx"] = str(baked_ocx)
+        record["ocx_path"] = str(baked_ocx)
     (bin_dir / f"{stem}.launch").write_bytes((json.dumps(record) + "\n").encode())
     return exe
 
@@ -1224,7 +1224,7 @@ def _install_deferred_slot(bin_dir: Path, stem: str, identifier: str) -> Path:
     bin_dir.mkdir(parents=True, exist_ok=True)
     exe = bin_dir / f"{stem}.exe"
     exe.write_bytes(_committed_blob().read_bytes())
-    record = {"kind": "deferred", "schema_version": 1, "identifier": identifier}
+    record = {"type": "deferred", "schema_version": 1, "pinned_identifier": identifier}
     (bin_dir / f"{stem}.launch").write_bytes((json.dumps(record) + "\n").encode())
     return exe
 

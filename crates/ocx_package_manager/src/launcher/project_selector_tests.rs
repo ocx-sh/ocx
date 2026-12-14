@@ -5,7 +5,7 @@
 //! project it names.
 //!
 //! These two cases are end-to-end across a seam: [`toolchain_record`](super::toolchain_record)
-//! bakes a `project_root` and `ConfigLoader::project_path` resolves it,
+//! bakes a `project_dir` and `ConfigLoader::project_path` resolves it,
 //! and each half is self-consistently green on its own — the record has
 //! byte-exact goldens, the resolver has its own directory cases. The defect
 //! the directory-selector fix addressed lived only in the join, so the test has to render the real
@@ -21,7 +21,7 @@ fn write_file(path: &std::path::Path, content: &str) {
     std::fs::write(path, content).expect("write test fixture");
 }
 
-/// The `project_root` out of a rendered toolchain record, read from its encoded bytes.
+/// The `project_dir` out of a rendered toolchain record, read from its encoded bytes.
 ///
 /// Parsed out of the emitted record rather than re-derived, so this reads the
 /// **shipped** selector and not a second spelling of it.
@@ -35,9 +35,9 @@ fn baked_project_selector(project_root: &std::path::Path) -> String {
     )
     .expect("an ordinary absolute root carries no launcher-unsafe character");
     let value: serde_json::Value = serde_json::from_slice(&record.encode()).expect("the record is JSON");
-    value["project_root"]
+    value["project_dir"]
         .as_str()
-        .expect("a project record bakes `project_root`")
+        .expect("a project record bakes `project_dir`")
         .to_owned()
 }
 

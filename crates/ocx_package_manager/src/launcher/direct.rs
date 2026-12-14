@@ -103,14 +103,14 @@ mod tests {
 
     fn sidecar(name: &str) -> DirectRecord {
         serde_json::from_value(serde_json::json!({
-            "kind": "direct",
+            "type": "direct",
             "schema_version": 1,
             "platform": {"architecture": "amd64", "os": "linux"},
             "self": name,
             "command": "tool",
             "args": [],
-            "unset": [],
-            "packages": [{"identifier": PACKAGE, "content_dir": "p/1f2e3d4c5b6a7988/c", "dependencies": []}],
+            "unset_keys": [],
+            "packages": [{"pinned_identifier": PACKAGE, "content_dir": "p/1f2e3d4c5b6a7988/c", "dependencies": []}],
             "env": [],
             "entrypoints": [],
         }))

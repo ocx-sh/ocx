@@ -827,7 +827,7 @@ _EGRESS_CONTROL_PACKAGE = "ocx.sh/latency-egress-control"
 #: which is the right way round for a control.
 REENTRY_WORK_FLOOR_MS = 4.0
 
-#: The `kind` of a toolchain trampoline's `NAME.launch` record
+#: The `type` of a toolchain trampoline's `NAME.launch` record
 #: (`crates/ocx_launch/src/launch.rs` — `LaunchKind::Toolchain`), mirrored so
 #: :func:`count_trampolines` can tell a trampoline from any other file that
 #: happens to sit in a `bin/`: the record beside the launcher binary says whose it is.
@@ -2994,7 +2994,7 @@ def count_trampolines(bin_dir: Path) -> int:
             document = json.loads(body)
         except ValueError:
             continue
-        if isinstance(document, dict) and document.get("kind") == TRAMPOLINE_KIND:
+        if isinstance(document, dict) and document.get("type") == TRAMPOLINE_KIND:
             count += 1
     return count
 

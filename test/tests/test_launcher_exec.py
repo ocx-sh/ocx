@@ -356,7 +356,7 @@ def test_package_launcher_record_is_a_package_record_for_the_installed_root(
     record = json.loads(installed.record.read_text(encoding="utf-8"))
 
     assert record == {
-        "kind": "package",
+        "type": "package",
         "schema_version": 1,
         "package_root": str(installed.package_root),
     }
@@ -499,7 +499,7 @@ def test_the_path_walk_skips_the_launchers_own_directory_and_other_launchers(
     other.mkdir()
     decoy(other / "ocx")  # another launcher: has a sibling ocx.launch
     (other / "ocx.launch").write_text(
-        '{"kind":"package","schema_version":1,"package_root":"/x"}\n'
+        '{"type":"package","schema_version":1,"package_root":"/x"}\n'
     )
     cwd = tmp_path / "cwd"
     cwd.mkdir()
