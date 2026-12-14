@@ -583,6 +583,10 @@ tasks:
         sh: printf '%s/lib/rustlib/src/rust' "$(rustc --print sysroot)"
       RUSTC_COMMIT_HASH:
         sh: "rustc -vV | awk '/^commit-hash: /{print $2}'"
+      # Dependency sources live under the cargo home, so their panic locations
+      # would put the builder's home directory into every shipped launcher.
+      CARGO_HOME_DIR:
+        sh: printf '%s' "${CARGO_HOME:-$HOME/.cargo}"
     # Hermetic: Zig bundles its own clang/lld/libc, so the output depends only
     # on pinned rustc (rust-toolchain.toml) + pinned zig + source — no floating
     # Microsoft SDK manifest (the old cargo-xwin treadmill). NOT byte-
@@ -605,7 +609,7 @@ tasks:
     # rejects the MSVC-style flag outright, and rejects `-Wl,--no-insert-
     # timestamp` too, so the COFF TimeDateStamp is simply not zeroed.
     cmd: >-
-      RUSTFLAGS="-D warnings --remap-path-prefix={{.RUST_SRC_DIR}}=/rustc/{{.RUSTC_COMMIT_HASH}}"
+      RUSTFLAGS="-D warnings --remap-path-prefix={{.RUST_SRC_DIR}}=/rustc/{{.RUSTC_COMMIT_HASH}} --remap-path-prefix={{.CARGO_HOME_DIR}}=/cargo"
       cargo zigbuild -p ocx_shim --profile shim --locked --target {{.TARGET}}
 
   shim:inputs:check:
