@@ -4,7 +4,8 @@
 # goldens with the previous release's copy under contract/baseline/, committed
 # because a Bazel sandbox has no git to `git show` a tag with. Rotating it is an
 # owner act, run once a release tag exists; test/lint/test_contract_baseline.py
-# reds "rotation pending" until it has run.
+# reds "rotation pending" until it has run. `lint` runs the vendored naming and
+# shape lints over the goldens as a shrink-only ratchet (scripts/contract_lane.py).
 
 version: '3'
 
@@ -14,6 +15,13 @@ vars:
   GOLDEN: crates/ocx_schema/tests/golden
 
 tasks:
+  lint:
+    desc: 'Script lint lane: the vendored naming and shape lints over the contract goldens, against the known-findings ratchet'
+    dir: '{{.ROOT_DIR}}'
+    # No `sources:` cache, for the reason `test:lint` has none: a cached green hides a golden edited since.
+    cmds:
+      - python3 -B -I scripts/contract_lane.py lint
+
   rotate:
     desc: 'Rotate the contract baseline to a release tag (task contract:rotate TAG=vX.Y.Z), after the tag exists'
     dir: '{{.ROOT_DIR}}'
