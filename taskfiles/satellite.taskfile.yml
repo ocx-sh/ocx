@@ -8,8 +8,7 @@ version: '3'
 # crate reds here instead of at the satellite's next pointer bump, and refuse
 # a satellite that links the operations tier (the satellite linking rule).
 # `contract` is the runtime arm: the mirror's acceptance suite against the ocx
-# this tree builds. `task verify` runs neither; verify-deep.yml runs both,
-# each `continue-on-error: true` until the mirror side lands.
+# this tree builds. `task verify` runs neither; verify-deep.yml runs both and both block.
 
 vars:
   # The task argument, else the environment, else the sibling checkout the four
@@ -37,7 +36,7 @@ vars:
   # Outside the worktree, so it survives the run for `contract:floor`.
   CONTRACT_REPORT: '{{.SCRATCH}}/contract-sites.xml'
   # One acceptance test per mirror site that spawns ocx and parses its output.
-  CONTRACT_SITE_FLOOR: 6
+  CONTRACT_SITE_FLOOR: 10
 
 tasks:
   verify:
@@ -78,7 +77,7 @@ tasks:
       - task: .worktree:remove
 
   contract:
-    desc: Run ocx-mirror's acceptance suite against the ocx this tree builds and floor on 6 passed ocx_contract_site tests
+    desc: Run ocx-mirror's acceptance suite against the ocx this tree builds and floor on 10 passed ocx_contract_site tests
     summary: |
       1. the mirror worktree and overlay of `satellite:verify`
       2. `cargo build --workspace --features ocx_mirror/__testing` there, and
@@ -89,7 +88,7 @@ tasks:
          with a JUnit report, then everything else
       4. `contract:floor` on that report (scripts/satellite_contract.py,
          also the pytest plugin recording each test's site id): red on any
-         failed, errored or skipped testcase, on fewer than 6 distinct site
+         failed, errored or skipped testcase, on fewer than 10 distinct site
          ids among the passed ones, and on a missing report
       4b. the SDK arm (`.contract:sdk`, C-034): skipped with its reason
          printed until the mirror depends on `ocx-sdk` (X5, a change in the
@@ -112,7 +111,7 @@ tasks:
       - task: .worktree:remove
 
   contract:floor:
-    desc: Floor a contract-site JUnit report (REPORT, default the last `satellite:contract` run's; FLOOR, default 6 distinct sites)
+    desc: Floor a contract-site JUnit report (REPORT, default the last `satellite:contract` run's; FLOOR, default 10 distinct sites)
     vars:
       REPORT: '{{.REPORT | default .CONTRACT_REPORT}}'
       FLOOR: '{{.FLOOR | default .CONTRACT_SITE_FLOOR}}'

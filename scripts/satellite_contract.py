@@ -3,7 +3,7 @@
 # Copyright 2026 The OCX Authors
 """Contract-site floor for `task satellite:contract`, and the pytest plugin feeding it.
 
-    python3 scripts/satellite_contract.py --report <junit.xml> [--floor 6]
+    python3 scripts/satellite_contract.py --report <junit.xml> [--floor 10]
     PYTHONPATH=scripts pytest -p satellite_contract -m ocx_contract_site --junitxml=<junit.xml>
 
 As a plugin it records each `ocx_contract_site("<site>")` test's site id as a
@@ -22,7 +22,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 MARKER = "ocx_contract_site"
-FLOOR = 6
+FLOOR = 10
 NOT_PASSED = ("failure", "error", "skipped")
 
 

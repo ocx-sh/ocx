@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 import satellite_contract as contract
+import yaml
 
 SCRIPTS = Path(contract.__file__).resolve().parent
 
@@ -30,29 +31,29 @@ def _floor(tmp_path: Path, *cases: str) -> int:
     return contract.check(report)
 
 
-def _six() -> list[str]:
-    return [_case(f"p{n}", f"site-{n}") for n in range(6)]
+def _floor_sites() -> list[str]:
+    return [_case(f"p{n}", f"site-{n}") for n in range(contract.FLOOR)]
 
 
-def test_green_on_six_distinct_sites(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert _floor(tmp_path, *_six()) == 0
-    assert "6 distinct ocx_contract_site sites passed across 6 testcases" in capsys.readouterr().out
+def test_green_on_the_floor_of_distinct_sites(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _floor(tmp_path, *_floor_sites()) == 0
+    assert "10 distinct ocx_contract_site sites passed across 10 testcases" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("outcome", ["failure", "error", "skipped"])
 def test_red_on_any_case_not_passed(tmp_path: Path, capsys: pytest.CaptureFixture[str], outcome: str) -> None:
-    assert _floor(tmp_path, *_six(), _case("extra", "site-6", outcome)) == 1
+    assert _floor(tmp_path, *_floor_sites(), _case("extra", "site-extra", outcome)) == 1
     assert "failed, errored or skipped: t::extra" in capsys.readouterr().err
 
 
-def test_red_on_six_cases_under_one_site(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert _floor(tmp_path, *[_case(f"p{n}", "site-0") for n in range(6)]) == 1
-    assert "below the floor of 6 distinct" in capsys.readouterr().err
+def test_red_on_floor_cases_under_one_site(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _floor(tmp_path, *[_case(f"p{n}", "site-0") for n in range(contract.FLOOR)]) == 1
+    assert "below the floor of 10 distinct" in capsys.readouterr().err
 
 
 def test_a_case_without_a_site_counts_for_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert _floor(tmp_path, *_six()[:5], _case("bare", None)) == 1
-    assert "below the floor of 6 distinct" in capsys.readouterr().err
+    assert _floor(tmp_path, *_floor_sites()[:-1], _case("bare", None)) == 1
+    assert "below the floor of 10 distinct" in capsys.readouterr().err
 
 
 def test_red_on_an_empty_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -80,13 +81,33 @@ def _plugin_run(tmp_path: Path, body: str) -> Path:
 def test_the_plugin_records_each_site_through_xdist(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     body = (
         '@pytest.mark.parametrize("n", [pytest.param(n, marks=pytest.mark.ocx_contract_site(f"site-{n}"))'
-        " for n in range(6)])\ndef test_site(n):\n    pass\n\ndef test_unmarked():\n    pass\n"
+        " for n in range(10)])\ndef test_site(n):\n    pass\n\ndef test_unmarked():\n    pass\n"
     )
     assert contract.check(_plugin_run(tmp_path, body)) == 0
-    assert "6 distinct ocx_contract_site sites passed across 6 testcases" in capsys.readouterr().out
+    assert "10 distinct ocx_contract_site sites passed across 10 testcases" in capsys.readouterr().out
 
 
 def test_six_parametrized_cases_under_one_site_red(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     body = '@pytest.mark.ocx_contract_site("one")\n@pytest.mark.parametrize("n", range(6))\ndef test_site(n):\n    pass\n'
     assert contract.check(_plugin_run(tmp_path, body)) == 1
     assert "1 distinct ocx_contract_site sites passed across 6 testcases" in capsys.readouterr().out
+
+
+def test_the_taskfile_floor_is_ten(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    taskfile = yaml.safe_load((SCRIPTS.parent / "taskfiles" / "satellite.taskfile.yml").read_text())
+    floor = taskfile["vars"]["CONTRACT_SITE_FLOOR"]
+    assert floor == 10
+    assert contract.FLOOR == floor
+    task = taskfile["tasks"]["contract:floor"]
+    assert ".CONTRACT_SITE_FLOOR" in task["vars"]["FLOOR"]
+    assert any("--floor '{{.FLOOR}}'" in cmd for cmd in task["cmds"])
+    nine = [_case(f"p{n}", f"site-{n}") for n in range(9)]
+    assert _floor_of(tmp_path, nine, floor) == 1
+    assert "below the floor of 10" in capsys.readouterr().err
+    assert _floor_of(tmp_path, [*nine, _case("p9", "site-9")], floor) == 0
+
+
+def _floor_of(tmp_path: Path, cases: list[str], floor: int) -> int:
+    report = tmp_path / f"{len(cases)}.xml"
+    report.write_text(f'<testsuites><testsuite name="pytest">{"".join(cases)}</testsuite></testsuites>')
+    return contract.check(report, floor)
