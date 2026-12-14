@@ -38,7 +38,6 @@ blob_dir_io	IoError	Reading or writing a blob directory failed
 blob_dir_not_found	NotFound	A --blob-dir path does not exist or is not a directory
 blob_not_found	NotFound	The registry has no such blob
 blob_not_found	NotFound	The registry has no such blob
-blob_path_relative	ConfigError	A [blobs] path is relative where only an absolute one is accepted
 bot_identity	UsageError	The acting identity is a bot account
 build_receipt_not_found	NotFound	No build receipt exists beside the bundle
 builder_mismatch	DataError	The provenance builder does not match the pinned builder
@@ -307,6 +306,7 @@ managed_config_source_not_found	NotFound	The registry has no managed-config pack
 managed_config_stage_failed	IoError	Staging the managed-config payload for publishing failed
 managed_config_unexpected_manifest	DataError	The managed-config package has an unexpected manifest shape
 managed_config_update_failed	Failure	Syncing the managed-config snapshot failed with an unclassified cause
+managed_path_relative	ConfigError	A path key of a managed config is relative where only an absolute one is accepted
 manifest_not_found	NotFound	The registry has no such manifest
 merge_request_unconfirmed	TempFail	The forge did not confirm the merge request in time
 metadata_ambiguous	UsageError	More than one candidate package metadata file was found

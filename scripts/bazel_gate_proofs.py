@@ -250,10 +250,10 @@ rule targets to 87. The tag guard printed `143 rule targets read` against a
 floor of 101 and passed: 42 of headroom is a floor that has stopped
 discriminating, which is the state this constant exists to close."""
 
-ACCEPTANCE_MODULE_TARGETS = 246
+ACCEPTANCE_MODULE_TARGETS = 247
 """One `sh_test` per `test/tests/test_*.py` (C-024) — `bazel query
-'kind(sh_test, //test:all)'` answers 246 and `ls test/tests/test_*.py` answers
-246 (244 before the two interface-freeze phase 4 modules `test_json_cases.py` and `test_config_paths.py`; 237 before the seven interface-freeze modules `test_cli_parse_edges.py`, `test_root_flag_position.py`, `test_login_deprecated_probe.py`, `test_env_strict.py`, `test_patch_reports.py`, `test_deps_identity.py` and `test_index_list.py`; 236 before `test_telemetry_docs.py`; 227 before the nine config.v2 and patch.v2 modules; 223 before the four vendor modules; 222 before `test_index_signature_posture.py`; 218 before `test_index_signature.py`, `test_index_sign.py`, `test_sigstore_instances.py` and `test_package_sbom_dependencies.py`; 217 before `test_secret_reference.py`; 211 before the six export and import modules; 210 before `test_registry_guard.py`; 209 before `test_exec_registers_project.py`; 208 before `test_telemetry_collector.py`; 199 before the nine telemetry modules (`test_otlp_fixture.py`, `test_telemetry_*.py`, `test_config_list.py`); 198 before `test_user_file_publish.py`; 197 before `test_sign_idempotent.py`; 195 before `test_push_sign_order.py` and `test_self_candidate_switch.py`; 193 before `test_publisher_trust.py` and `test_publisher_trust_previous.py`; 192 before `test_pinned_project_vanished.py`; 187 before the five `test_hardening_*.py` modules; 179 before `test_shell_open.py`; 178 before `test_credential_helper_reentry.py`; 177 before `test_upgrade.py`; 176 before `test_toolchain_drift_notice.py`; 175 before `test_update_config.py`; 174 before `test_install_link.py`; 173 until `test_env_contract.py` was added; 172 until `test_error_document.py` was added; 181 until eight source-only sweep modules moved to the lint tier,
+'kind(sh_test, //test:all)'` answers 247 and `ls test/tests/test_*.py` answers
+247 (246 before `test_config_managed_paths.py`; 244 before the two interface-freeze phase 4 modules `test_json_cases.py` and `test_config_paths.py`; 237 before the seven interface-freeze modules `test_cli_parse_edges.py`, `test_root_flag_position.py`, `test_login_deprecated_probe.py`, `test_env_strict.py`, `test_patch_reports.py`, `test_deps_identity.py` and `test_index_list.py`; 236 before `test_telemetry_docs.py`; 227 before the nine config.v2 and patch.v2 modules; 223 before the four vendor modules; 222 before `test_index_signature_posture.py`; 218 before `test_index_signature.py`, `test_index_sign.py`, `test_sigstore_instances.py` and `test_package_sbom_dependencies.py`; 217 before `test_secret_reference.py`; 211 before the six export and import modules; 210 before `test_registry_guard.py`; 209 before `test_exec_registers_project.py`; 208 before `test_telemetry_collector.py`; 199 before the nine telemetry modules (`test_otlp_fixture.py`, `test_telemetry_*.py`, `test_config_list.py`); 198 before `test_user_file_publish.py`; 197 before `test_sign_idempotent.py`; 195 before `test_push_sign_order.py` and `test_self_candidate_switch.py`; 193 before `test_publisher_trust.py` and `test_publisher_trust_previous.py`; 192 before `test_pinned_project_vanished.py`; 187 before the five `test_hardening_*.py` modules; 179 before `test_shell_open.py`; 178 before `test_credential_helper_reentry.py`; 177 before `test_upgrade.py`; 176 before `test_toolchain_drift_notice.py`; 175 before `test_update_config.py`; 174 before `test_install_link.py`; 173 until `test_env_contract.py` was added; 172 until `test_error_document.py` was added; 181 until eight source-only sweep modules moved to the lint tier,
 plan_test_speed_tiers.md C-009; 173 until `test_schema_generation.py` was
 ported into `crates/ocx_schema/tests/schema_outputs.rs`, C-020; 172 until
 `test_pull_progress.py`, whose only assertions were on log message text, was
@@ -270,7 +270,7 @@ per-module groups that left `:suite_inputs` (`:bench_inputs`,
 `:vendored_specs`). No `sh_test`, but `kind(rule, ...)` counts them, so the
 floor has to."""
 
-ACCEPTANCE_RULE_TARGETS = ACCEPTANCE_MODULE_TARGETS + ACCEPTANCE_SUPPORT_TARGETS  # 255
+ACCEPTANCE_RULE_TARGETS = ACCEPTANCE_MODULE_TARGETS + ACCEPTANCE_SUPPORT_TARGETS  # 256
 
 GRAPH_TAIL_TARGETS = 8
 """What `//...` holds that no earlier stage's universe names: `//:all` (4 —
@@ -1681,16 +1681,16 @@ def prove_counts() -> int:
         f"stage-3's floor is {STAGE_FLOORS['stage-3'].minimum}, the union universe has 201",
     )
     expect(
-        ACCEPTANCE_MODULE_TARGETS == 246,
-        f"acceptance modules is {ACCEPTANCE_MODULE_TARGETS}, test/tests/ holds 246",
+        ACCEPTANCE_MODULE_TARGETS == 247,
+        f"acceptance modules is {ACCEPTANCE_MODULE_TARGETS}, test/tests/ holds 247",
     )
     expect(
-        ACCEPTANCE_RULE_TARGETS == 255,
-        f"acceptance rule targets is {ACCEPTANCE_RULE_TARGETS}, //test:all holds 255",
+        ACCEPTANCE_RULE_TARGETS == 256,
+        f"acceptance rule targets is {ACCEPTANCE_RULE_TARGETS}, //test:all holds 256",
     )
     expect(
-        STAGE_FLOORS["stage-4"].minimum == 464,
-        f"stage-4's floor is {STAGE_FLOORS['stage-4'].minimum}, `//...` has 464",
+        STAGE_FLOORS["stage-4"].minimum == 465,
+        f"stage-4's floor is {STAGE_FLOORS['stage-4'].minimum}, `//...` has 465",
     )
     expect(
         STAGE_FLOORS["stage-4"].minimum
@@ -1700,7 +1700,7 @@ def prove_counts() -> int:
     )
     print(
         "counts  OK : 26 = 26 + 0, 108 = 24 + 1 + 55 + 4 + 24, 114 = 108 + 6, 45 = 40 + 5, 42 = 39 + 3, "
-        "201 = 114 + 45 + 42, 255 = 246 + 9, 464 = 201 + 255 + 8 — internal consistency only; "
+        "201 = 114 + 45 + 42, 256 = 247 + 9, 465 = 201 + 256 + 8 — internal consistency only; "
         "WP-15/WP-16 must assert these against WP-12's generated table, which is the reality "
         "check"
     )

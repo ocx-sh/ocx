@@ -12,7 +12,7 @@
 - **Plan:** plan_interface_freeze_p4
 - **Parent plan:** plan_interface_freeze (resume after Step: finalized)
 - **Active phase:** 4 - Coverage, recapture, the config path rule, rules
-- **Step:** /hex-plan → approved after one decomposition review and two fix passes; /hex-execute next
+- **Step:** /hex-execute → executed in six pipelines, reviewed in two calls over five rounds and approved; pushed to the draft pull request
 - **Last update:** 2026-12-14 (planned from the phase 3 head; six pipelines, 22 steps; no step has run)
 
 ---

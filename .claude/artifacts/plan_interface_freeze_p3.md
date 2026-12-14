@@ -12,7 +12,7 @@
 - **Plan:** plan_interface_freeze_p3
 - **Parent plan:** plan_interface_freeze (resume after Step: finalized)
 - **Active phase:** 3 - Gates on the final surface, glossary tie, document sweeps
-- **Step:** /hex-plan → approved (owner rulings R29 to R31 applied); /hex-execute next
+- **Step:** /hex-execute → executed, reviewed in one call over three rounds and approved; pushed to the draft pull request
 - **Last update:** 2026-12-13 (planned from the phase 2 head; six pipelines, 32 steps; no step has run)
 
 ---

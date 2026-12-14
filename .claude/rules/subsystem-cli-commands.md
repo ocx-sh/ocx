@@ -161,7 +161,7 @@ See `subsystem-cli.md` § Cross-Cutting: `--global` Toolchain Tier (root flag, p
 | Command | Purpose | Key Flags |
 |---------|---------|-----------|
 | `patch freeze` | Write `patches.snapshot.json` pinning companion + descriptor digests beside `ocx.lock` (or `$OCX_HOME/ocx.lock` under `--global`) | — |
-| `patch sync [OPTIONS]` | Re-fetch every patch descriptor for all installed packages, install newly-referenced companions; `companions_installed` counts distinct companions, a shared one is installed once | `-p/--platform` |
+| `patch sync [OPTIONS]` | Re-fetch every patch descriptor for all installed packages, install newly-referenced companions; `installed_companion_count` counts distinct companions, a shared one is installed once | `-p/--platform` |
 | `patch publish --descriptor <FILE> [--global \| <BASE-ID>]` | Push a patch descriptor to the configured (or `--registry`) `[patches]` registry | `--descriptor`, `--global`, `--registry` |
 | `patch test (--descriptor <FILE> \| --rules <FILE>) [OPTIONS] <BASE-ID> [-- CMD]` | Compose a descriptor onto a base locally without publishing (maintainer preview); `--self` previews the private surface a launcher sees | `--descriptor` or `--rules` (one required), `--fact NAME=VALUE`, `--companion-archive`, `-p/--platform`, `--self`, `--script`, `--registry`, `--env` |
 | `patch push -i <ID> [--cascade] [sign flags] <FILE>` | Publish a `patch.v2` rule document as a rolling-tag rule set (`PushReport` plus `lints[]`); refuses any `__ocx.*` tag | `-i`, `--cascade`, sign flags |

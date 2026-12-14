@@ -99,6 +99,8 @@ Only the alternatives the owner was offered and declined.
 | 29 | Integer bounds: every integer node the schema lint flags gets an upper bound from one generator pass; a bound equal to the type's own limit is no change to the gate; the two hand-built nodes (exit code, bundle metadata version) get 255 | 2026-12-13 |
 | 30 | Help text: every lint finding whose fix is help text is fixed in 0.7.0 (value names, summary wording, the `[env: ...]` and `[config: ...]` tags in flag help); the shrink-only findings file never holds one, and the 0.7.x list no longer names the env tags | 2026-12-13 |
 | 31 | Unknown keys in a `[trust]` table of `ocx.toml`: a warning on stderr; the reader stays tolerant and the published schema stays open | 2026-12-13 |
+| 38 | A managed config refuses a relative path in every path key: a relative `[records] dir` or `[shell] profiles` entry, in a payload or a chain layer, exits 78 and names the key. A path is absolute or starts with `~`. Ruled by the owner; breaking against 0.6.8, where such a value stayed as written | 2026-12-14 |
+| 39 | A project trust key expands a leading `~` to the home directory, as in a `config.toml`. `~user`, or a host with no absolute home directory, fails and names the key; a relative reference keeps resolving beside the `ocx.toml`. Ruled by the owner; breaking against 0.6.8, where `~/k.pub` resolved to `<dir>/~/k.pub` | 2026-12-14 |
 
 ### Consequences
 
@@ -354,6 +356,40 @@ The one alias in 0.7.0 is `login --verify`. A freed short letter is not rebound 
 - **Persisted documents.** `schema_diff.py` compares each persisted golden at v0.6.8 with the head. Every difference is an addition or a listed post-pass effect.
 - **Rotation.** Only a rotation commit touches `baseline/`. The first commit after the tag is `task contract:rotate TAG=v0.7.0`. Rotate-all baselines every golden, persisted documents and the index wire included.
 
+### Decisions that follow rulings 38 and 39
+
+Both follow from the rulings and rule nothing new.
+
+| Subject | Decision |
+|---|---|
+| Managed path error | One error variant that names the key replaces the blob-only one: the variant and slug `managed_path_relative` replace `blob_path_relative`, which is new in 0.7.0 and was never released. A relative `toolchain_dir` in a payload keeps its own later refusal and slug. `ocx config push` gets no new check. |
+| Project trust key | The project trust key is resolved by the command-line caller through the public config path rule, because the trust crate may not depend on the config crate. The failure for `~user` and for a missing home exits 78 with the slug `config_path_unexpandable`, and its message names the `ocx.toml` and the key. The `[env]` `path` values of `ocx.toml` are not changed. |
+
+### Persisted documents against v0.6.8
+
+Method: `schema_diff.py` ran over the six goldens at the `v0.6.8` tag against the head goldens, with the direction of each kind from `crates/ocx_schema/contract/contract.toml`. 229 findings on the six documents, no crash (the run prints 230: one more says the staging directory holds no `KNOWN-MISSES.md`, which is not a difference). The table below accounts for all 229. The removed properties of every kind are held by a second check, `test/lint/test_persisted_vs_tag.py`, which walks every `properties` map of both goldens beside the differ.
+
+| Kind | Direction | Findings by class |
+|---|---|---|
+| `config` | input, tolerant, fleet-written | 132: 31 B11, 11 IN-03, 28 IN-04 arm removed, 3 IN-04 enum added, 1 IN-05, 10 IN-06: null strip. 32 IN-07, of which the additions are the new top-level `blobs`, `facts`, `sigstore`, `telemetry` and `PatchConfig.sources`, `RegistryConfig.index_expiry`, `index_publishers`, `index_signature`, `KeylessMatcher.sigstore`. Path keys moved to the shared `ConfigPath` reference. 16 D01 rewordings. |
+| `project` | input, strict | 63: 7 B11, 7 IN-03, 16 IN-04 arm removed, 6 IN-04 enum added, 7 IN-06: null strip. 19 D01. One removal: IN-02 on `TrustConfig.sigstore` (below). |
+| `project-lock` | both, OCX rewrites it | 6: 2 U03 (`generated_at` gained `format: date-time`, `declaration_hash_version` lost `format: uint8`), 1 B11 null strip on `LockedTool.declared`, 3 D01. No key removed or renamed. |
+| `metadata` | input, tolerant | 20: 1 U05 addition (the `default` modifier arm), 3 IN-05 (two bounds on the single-arm `BundleMetadataVersion`, one on `EntrypointName.pattern`, see the artifacts below), 1 U03 on `strip_components`, 15 D01. |
+| `patch` | input, tolerant | 1: one D01. The `$comment` addition is not a finding. No schema change. |
+| `execution-record` | output | 7: 2 U03 on `pid` (`maximum 4294967295` replaces `format: uint32`), 5 D01. |
+
+**Rule: every difference is an addition or a post-pass effect** (null strip, unsigned bounds, the `ConfigPath` reference, description wording), with one exception. No read-path break of package metadata exists: the `default` modifier is an addition and old packages still parse.
+
+**The exception: `[trust.sigstore]` is retired.** A 0.6.8 `config.toml` that sets it is refused: exit 78, slug `trust_sigstore_retired`. The commit that makes the refusal carries the break in its subject; `adr_publisher_trust_distribution.md` decided it. `ocx.toml` still loads: `TrustConfig` has no `deny_unknown_fields` and the 0.6.8 reader already ignored the table for projects, so the schema lost a property the reader never read (established from the serde types, not by a parse).
+
+**Differ artifacts** (three findings that are not differences): IN-05 on `EntrypointName.pattern` (in `metadata`; same pattern and `maxLength 64` in both goldens, same reader check), IN-05 on `ShellConfig.consent` (in `config`; the closed shape is the same in both; the `$ref` flattening shows it), and IN-07 on names that exist at the tag (`consent`, `profiles`, `dir`, `required`, `source`; the removed `anyOf [X, null]` wrappers). **The removal the differ misses:** `TrustConfig.sigstore` and `SigstoreTrust` are gone from `config.json` too, but the old `trust` property was `anyOf [$ref, null]`, and a removal in a tolerant document is rated safe, so only `project.json` reports it. The property walk names both documents: its recorded set is the `TrustConfig.sigstore` pointer and the five `SigstoreTrust` property pointers of `config.json` and `project.json`, and a deleted property of `config.json` or `project.json` turns it red.
+
+**`index` is not comparable.** It has no golden at the tag; the v0.6.8 index wire is held by R11 only.
+
+**Unreviewed `~` semantics.** Path-valued keys now say that a leading `~` expands. `toolchain_dir` expanded it at the tag; whether 0.6.8 expanded `~` for `extra_ca_certs` and `records.dir` is not established, and the differ cannot see it. Rulings 38 and 39 fix the rule for `records.dir`, `shell.profiles` and the project trust key from 0.7.0.
+
+**Deferral line.** The input direction of the differ exists, with codes `IN-01` to `IN-07`; see the deferral below.
+
 ### Supersedes and amends
 
 | Source | Section or row | Line | What changes |
@@ -376,7 +412,7 @@ Made: `AGENTS.md` § Stability tiers (release line, deprecation wording; RO.2); 
 
 ### Deferred to 0.7.x
 
-- The input-direction differ for persisted documents (codes B09, B10). Required before the 0.7.1 tag.
+- The input-direction differ for persisted documents exists (codes `IN-01` to `IN-07`); nothing of it is deferred.
 - Differ codes for a stability demotion and an early tombstone removal.
 - Rust identifier renames behind the wire-only renames (an optional `chore:`).
 - A feature-flag system for experimental features (follow-up issue), `OCX_DEPRECATIONS`, an error `hint` field.
@@ -604,3 +640,7 @@ A pin keeps a deviation from the installed rule sets. The lint lane cites its an
 | 2026-12-14 | Owner rulings | K12 to K17 ruled (R33, R34, R36); K11 replaced by one config path rule (R37); no command, flag or operand changes in 0.7.0 |
 | 2026-12-14 | Integration | The `AGENTS.md` section and the IC-04, IC-08 and IC-15 amendments are made (RO.2 and RO.1); the two amendment notes say so |
 | 2026-12-14 | Integration | Pin K7 also covers FAM-VOC-15 on the two lock hash keys of the `status` sample; two exemption rows in the lane cite it |
+| 2026-12-14 | Owner rulings | Ruling 38: a managed config refuses a relative path in every path key, exit 78 naming the key; breaking against 0.6.8 |
+| 2026-12-14 | Owner rulings | Ruling 39: a project trust key expands a leading `~`, `~user` and a missing home fail naming the key; breaking against 0.6.8 |
+| 2026-12-14 | Integration | The variant and slug `managed_path_relative` replace the unreleased `blob_path_relative` |
+| 2026-12-14 | Integration | The project trust key is resolved by the CLI caller through the public config path rule; slug `config_path_unexpandable` |
