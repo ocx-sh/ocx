@@ -7,6 +7,7 @@
 use ocx_announce::announce::{AnnounceOutcome, BranchStateKind};
 use ocx_announce::forge::{ForgeCredentials, ForgeKind, RefUpdate, WriteTransport};
 use ocx_console::{Cell, Column};
+use ocx_oci::PackageRef;
 use ocx_util::wire_words;
 use serde::Serialize;
 
@@ -78,8 +79,12 @@ impl From<RefUpdate> for BranchRefUpdate {
 // The forge keys are JSON-only: the plain table is at its five-column budget, and scripts read its shape.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct AnnounceReport {
-    /// The announced `<namespace>/<package>` identifier.
-    pub package: String,
+    /// The announced package, registry-qualified; never pinned.
+    pub identifier: PackageRef,
+    /// The registry-less `<namespace>/<package>` the plain table prints.
+    #[serde(skip)]
+    #[schemars(skip)]
+    plain_package: String,
     /// `unchanged` when the rebuilt root was byte-identical to the committed
     /// one and the base already carries every object it references, so
     /// nothing was committed; `updated` otherwise. An unchanged
@@ -92,7 +97,7 @@ pub struct AnnounceReport {
     /// root's `desc` object was rebuilt and its readme (and logo) written as
     /// new content-addressed objects; `unchanged` when the description sits
     /// where the committed root already recorded it, or there is none.
-    pub desc_status: WriteStatus,
+    pub description_status: WriteStatus,
     /// The resolved forge kind, after `--forge`.
     pub forge: Forge,
     /// The selected write transport.
@@ -179,6 +184,7 @@ impl AnnounceReport {
     #[must_use]
     pub fn from_outcome(
         outcome: AnnounceOutcome,
+        package: PackageRef,
         forge: ForgeKind,
         transport: WriteTransport,
         credentials: &ForgeCredentials,
@@ -186,9 +192,10 @@ impl AnnounceReport {
         let mut carried = outcome.carried;
         carried.sort_unstable();
         Self {
-            package: outcome.package,
+            identifier: package.without_digest(),
+            plain_package: outcome.package,
             status: outcome.status.into(),
-            desc_status: outcome.desc_status.into(),
+            description_status: outcome.desc_status.into(),
             forge: forge.into(),
             transport: transport.into(),
             credential_kind: credential_kind(credentials),
@@ -225,7 +232,7 @@ impl AnnounceReport {
         (
             vec!["Package", "Status", "Pull Request", "Fork", "Written Paths"],
             vec![
-                self.package.clone(),
+                self.plain_package.clone(),
                 self.status.as_str().to_string(),
                 // A dash, never an empty cell.
                 self.pull_request_url.clone().unwrap_or_else(|| "-".to_string()),
@@ -242,7 +249,7 @@ impl AnnounceReport {
 }
 
 impl Printable for AnnounceReport {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "AnnounceReport";
 
     fn print_plain(&self, data: &ocx_console::DataInterface) {
@@ -279,11 +286,15 @@ mod tests {
         )
     }
 
+    fn package() -> ocx_oci::PackageRef {
+        ocx_oci::PackageRef::new_registry("acme/widget", "ocx.sh")
+    }
+
     /// `AnnounceReport::from_outcome` with that boundary, so each test names
     /// only the outcome it is about.
     fn report(outcome: AnnounceOutcome) -> AnnounceReport {
         let (forge, transport, credentials) = boundary();
-        AnnounceReport::from_outcome(outcome, forge, transport, &credentials)
+        AnnounceReport::from_outcome(outcome, package(), forge, transport, &credentials)
     }
 
     /// The same credential over a **chosen** forge and transport.
@@ -293,7 +304,7 @@ mod tests {
     /// [`report`] asserts absence against a field that is absent in every state —
     /// green in a world where the mapping does not exist (DX-68).
     fn report_over(outcome: AnnounceOutcome, forge: ForgeKind, transport: WriteTransport) -> AnnounceReport {
-        AnnounceReport::from_outcome(outcome, forge, transport, &boundary().2)
+        AnnounceReport::from_outcome(outcome, package(), forge, transport, &boundary().2)
     }
 
     /// An `--output` run: paths written, no request, and an **empty** branch —
@@ -372,7 +383,10 @@ mod tests {
     fn json_shape_carries_every_key_and_the_updated_status() {
         let report = report(outcome_updated());
         let value = serde_json::to_value(&report).unwrap();
-        assert_eq!(value.get("package").and_then(|v| v.as_str()), Some("acme/widget"));
+        assert_eq!(
+            value.get("identifier").and_then(|v| v.as_str()),
+            Some("ocx.sh/acme/widget")
+        );
         assert_eq!(value.get("status").and_then(|v| v.as_str()), Some("updated"));
         assert_eq!(
             value.get("pull_request_url").and_then(|v| v.as_str()),
@@ -382,7 +396,7 @@ mod tests {
         assert_eq!(value.get("fork").and_then(|v| v.as_str()), Some("forkuser/index"));
         assert_eq!(value.get("written_paths").and_then(|v| v.as_array()), Some(&vec![]));
         assert_eq!(
-            value.get("desc_status").and_then(|v| v.as_str()),
+            value.get("description_status").and_then(|v| v.as_str()),
             Some("unchanged"),
             "the description status is reported on every run, not only when it moved"
         );
@@ -575,7 +589,10 @@ mod tests {
         };
         let report = report(outcome);
         let value = serde_json::to_value(&report).unwrap();
-        assert_eq!(value.get("desc_status").and_then(|v| v.as_str()), Some("updated"));
+        assert_eq!(
+            value.get("description_status").and_then(|v| v.as_str()),
+            Some("updated")
+        );
     }
 
     #[test]
@@ -622,9 +639,9 @@ mod tests {
         assert_eq!(
             keys,
             vec![
-                "package",
+                "identifier",
                 "status",
-                "desc_status",
+                "description_status",
                 "forge",
                 "transport",
                 "credential_kind",

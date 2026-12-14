@@ -54,7 +54,7 @@ const TAG_SELECTION_SIBLINGS_OF_TAGS: [&str; 3] = ["tags_file", "tags_from_regis
     `--tags-file` that lists no tag, which exits 0 before writing anything.\n\n\
     Every run also observes the description published by `ocx package description push`. When its \
     artifact has moved, the entry's description block (title, summary, keywords, \
-    content-addressed README and logo) is rebuilt and `desc_status` reads `updated`. A \
+    content-addressed README and logo) is rebuilt and `description_status` reads `updated`. A \
     description the index records but the registry no longer serves stops the run.\n\n\
     A package with no committed entry exits 79: the first-time claim is `ocx package claim`.\n\n\
     `--tags-from-registry` keeps the version tags and `latest` the registry holds and silently \
@@ -241,6 +241,7 @@ impl PackageAnnounce {
 
         context.api().report(&AnnounceReport::from_outcome(
             outcome,
+            package,
             kind,
             self.forge.transport,
             &credentials,

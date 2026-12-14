@@ -322,7 +322,7 @@ def test_push_repush_is_idempotent(ocx: OcxRunner, unique_repo: str, tmp_path: P
 
     first = ocx.json("package", "push", "-i", app_fq, str(bundle))
     second = ocx.json("package", "push", "-i", app_fq, str(bundle))
-    assert first["manifest_digest"] == second["manifest_digest"]
+    assert first["digest"] == second["digest"]
 
 
 def test_push_concrete_platform_flag_round_trip(ocx: OcxRunner, unique_repo: str, tmp_path: Path):

@@ -2,7 +2,7 @@
 # Copyright 2026 The OCX Authors
 """Acceptance tests for `ocx index sign <DIR> --registry <REGISTRY>`.
 
-The command reads `<DIR>/c/index.json`, sets its `expires`, and writes the catalog
+The command reads `<DIR>/c/index.json`, sets its `expires_at`, and writes the catalog
 back beside a DSSE bundle `c/index.json.sigstore.json`. Signing happens before any
 write, so a failed sign leaves both files as they were.
 """
@@ -56,26 +56,26 @@ def parse_time(value: str) -> datetime:
 
 def assert_catalog_unchanged_but_for_expires(site: Path, original: dict) -> dict:
     signed = json.loads((site / CATALOG).read_text())
-    expires = signed.pop("expires")
-    assert signed == original, "every member other than `expires` is kept"
-    return {"expires": expires}
+    expires = signed.pop("expires_at")
+    assert signed == original, "every member other than `expires_at` is kept"
+    return {"expires_at": expires}
 
 
 def test_key_signing_writes_the_signature_and_sets_expires_thirty_days_out(
     ocx: OcxRunner, site: Path, key: Key
 ) -> None:
     original = json.loads((site / CATALOG).read_text())
-    assert "expires" not in original
+    assert "expires_at" not in original
 
     result = sign_index(ocx, site, key=key)
 
     report = json.loads(result.stdout)
     assert REPORT_ROOT_KEYS <= report.keys()
-    assert "tlog_index" not in report, (
+    assert "transparency_log_index" not in report, (
         "a key signature uploaded to no log reports no tlog index"
     )
     assert (site / SIGNATURE).is_file()
-    written = assert_catalog_unchanged_but_for_expires(site, original)["expires"]
+    written = assert_catalog_unchanged_but_for_expires(site, original)["expires_at"]
     assert abs(
         parse_time(written) - (datetime.now(UTC) + timedelta(days=30))
     ) < timedelta(minutes=5)
@@ -97,7 +97,7 @@ def test_keyless_signing_against_the_local_stack_reports_the_signer_and_the_log_
 
     report = json.loads(result.stdout)
     assert REPORT_ROOT_KEYS <= report.keys()
-    assert isinstance(report["tlog_index"], int), (
+    assert isinstance(report["transparency_log_index"], int), (
         "keyless signing records the statement in Rekor"
     )
     assert report["signer"] == "keyless-fulcio"
@@ -105,13 +105,28 @@ def test_keyless_signing_against_the_local_stack_reports_the_signer_and_the_log_
     assert (site / SIGNATURE).is_file()
 
 
-def test_expires_in_days_zero_writes_an_expiry_of_now(
+def test_expires_in_zero_days_writes_an_expiry_of_now(
     ocx: OcxRunner, site: Path, key: Key
 ) -> None:
-    sign_index(ocx, site, key=key, expires_in_days=0)
+    sign_index(ocx, site, key=key, expires_in="0d")
 
-    expires = parse_time(json.loads((site / CATALOG).read_text())["expires"])
+    expires = parse_time(json.loads((site / CATALOG).read_text())["expires_at"])
     assert abs(expires - datetime.now(UTC)) < timedelta(minutes=5)
+
+
+def test_resigning_a_catalog_with_the_old_expires_member_keeps_only_expires_at(
+    ocx: OcxRunner, site: Path, key: Key
+) -> None:
+    """0.7 development builds wrote `expires`; a re-sign must not carry both keys."""
+    document = json.loads((site / CATALOG).read_text())
+    document["expires"] = "2020-01-01T00:00:00Z"
+    (site / CATALOG).write_text(json.dumps(document))
+
+    sign_index(ocx, site, key=key)
+
+    signed = json.loads((site / CATALOG).read_text())
+    assert "expires" not in signed
+    assert "expires_at" in signed
 
 
 def test_signing_again_replaces_the_expiry_and_keeps_the_rest(
@@ -122,7 +137,7 @@ def test_signing_again_replaces_the_expiry_and_keeps_the_rest(
     sign_index(ocx, site, key=key, expires_in_days=90)
 
     expires = parse_time(
-        assert_catalog_unchanged_but_for_expires(site, original)["expires"]
+        assert_catalog_unchanged_but_for_expires(site, original)["expires_at"]
     )
     assert abs(expires - (datetime.now(UTC) + timedelta(days=90))) < timedelta(
         minutes=5
@@ -200,7 +215,16 @@ def test_the_registry_flag_is_required(ocx: OcxRunner, site: Path, key: Key) -> 
 def test_an_expiry_beyond_the_maximum_is_a_usage_error(
     ocx: OcxRunner, site: Path, key: Key
 ) -> None:
-    result = sign_index(ocx, site, key=key, expires_in_days=367, check=False)
+    result = sign_index(ocx, site, key=key, expires_in="367d", check=False)
+
+    assert result.returncode == 64, result.stdout + result.stderr
+    assert not (site / SIGNATURE).exists()
+
+
+def test_expires_in_without_a_suffix_is_a_usage_error(
+    ocx: OcxRunner, site: Path, key: Key
+) -> None:
+    result = sign_index(ocx, site, key=key, expires_in="30", check=False)
 
     assert result.returncode == 64, result.stdout + result.stderr
     assert not (site / SIGNATURE).exists()
@@ -271,7 +295,7 @@ def test_the_plain_output_names_the_catalog_the_signature_and_the_expiry(
     )
     assert rows[1][1].strip() == str(site / CATALOG)
     assert rows[2][1].strip() == str(site / SIGNATURE)
-    expires = json.loads((site / CATALOG).read_text())["expires"]
+    expires = json.loads((site / CATALOG).read_text())["expires_at"]
     assert rows[3][1].strip() == expires
 
 

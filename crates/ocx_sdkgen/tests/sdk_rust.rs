@@ -48,7 +48,7 @@ fn binary_json(commands: &[(&str, u32)], reports: &[(&str, u32)], errors: u32) -
         entries.iter().copied().collect()
     }
     json!({
-        "schema_version": 1,
+        "schema_version": 2,
         "version": "0.6.4",
         "contract": { "commands": table(commands), "reports": table(reports), "errors": errors },
     })
@@ -664,16 +664,17 @@ mod fake_child {
 
     fn signature_report(failed_leg: bool) -> Value {
         let leg = |format: &str, error: Option<&str>| match error {
-            Some(error) => json!({ "format": format, "error": error }),
-            None => json!({ "format": format, "manifest_digest": format!("sha256:{}", "a".repeat(64)) }),
+            Some(error) => json!({ "signature_format": format, "message": error }),
+            None => json!({ "signature_format": format, "manifest_digest": format!("sha256:{}", "a".repeat(64)) }),
         };
         json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "identifier": "ocx.sh/cmake:3",
+            "pinned_identifier": format!("ocx.sh/cmake:3@sha256:{}", "b".repeat(64)),
+            "digest": format!("sha256:{}", "b".repeat(64)),
             "key_backend": "keyless",
             "legs": [leg("bundle", None), leg("simplesigning", failed_leg.then_some("registry refused"))],
             "signer": "keyless-fulcio",
-            "subject_digest": format!("sha256:{}", "b".repeat(64)),
         })
     }
 
@@ -710,9 +711,9 @@ mod fake_child {
     #[test]
     fn a_mixed_sweep_is_a_failed_outcome_and_its_unknown_status_is_not_success() {
         let sweep = json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "items": [
-                { "tag": "1", "status": "completed", "report": signature_report(false) },
+                { "tag": "1", "status": "succeeded", "report": signature_report(false) },
                 { "tag": "2", "status": "failed", "kind": "io_error", "message": "boom" },
                 { "tag": "3", "status": "quarantined" },
             ],
@@ -729,7 +730,7 @@ mod fake_child {
         assert_eq!(
             statuses,
             [
-                SweptStatus::Completed,
+                SweptStatus::Succeeded,
                 SweptStatus::Failed,
                 SweptStatus::Unknown("quarantined".to_owned())
             ]
@@ -748,7 +749,7 @@ mod fake_child {
             "schema_version": contract::ERRORS,
             "command": "package sign",
             "exit_code": 79,
-            "error": { "kind": "not_found", "message": "gone", "context": {} },
+            "error": { "kind": "not_found", "message": "gone", "retryable": false, "context": {} },
         });
         let failed = sign(client(&directory).0, &document, 79);
         assert!(matches!(failed, Err(Error::Ocx(_))), "{failed:?}");
@@ -761,7 +762,7 @@ mod fake_child {
             "schema_version": contract::ERRORS,
             "command": "pull",
             "exit_code": 1,
-            "error": { "kind": "internal", "message": "boom", "context": {} },
+            "error": { "kind": "internal", "message": "boom", "retryable": false, "context": {} },
         });
         let pull = |stdout: &str| {
             client(&directory)
@@ -781,7 +782,7 @@ mod fake_child {
             "schema_version": contract::ERRORS,
             "command": command,
             "exit_code": 79,
-            "error": { "kind": "not_found", "message": "gone", "context": {} },
+            "error": { "kind": "not_found", "message": "gone", "retryable": false, "context": {} },
         })
         .to_string()
     }

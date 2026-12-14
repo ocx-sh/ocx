@@ -149,7 +149,12 @@ pub struct CatalogDocument {
     #[serde(default)]
     pub packages: CatalogIndex,
     /// When the signer stops vouching for this catalog; absent on an unsigned catalog.
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "expires_rfc3339")]
+    #[serde(
+        default,
+        rename = "expires_at",
+        skip_serializing_if = "Option::is_none",
+        with = "expires_rfc3339"
+    )]
     pub expires: Option<chrono::DateTime<chrono::Utc>>,
 }
 
@@ -223,7 +228,7 @@ mod tests {
     #[test]
     fn expires_accepts_and_refuses_the_same_rfc3339_forms_as_the_sign_crate() {
         let read = |text: &str| {
-            serde_json::from_str::<CatalogDocument>(&format!(r#"{{"format_version":1,"expires":"{text}"}}"#))
+            serde_json::from_str::<CatalogDocument>(&format!(r#"{{"format_version":1,"expires_at":"{text}"}}"#))
         };
         let accepted = read("2026-06-01T02:00:00+02:00").expect("an offset form parses");
         assert_eq!(accepted.expires, "2026-06-01T00:00:00Z".parse().ok());

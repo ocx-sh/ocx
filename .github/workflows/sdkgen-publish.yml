@@ -165,7 +165,7 @@ jobs:
               "$out/ocx-sdkgen.tar.xz" > "$out/push.json"
             # Each push merges into the tag's index and rewrites its digest, so
             # only the last one is final.
-            index_digest="$(jq -r '.manifest_digest' "$out/push.json")"
+            index_digest="$(jq -r '.digest' "$out/push.json")"
             rm -rf "$out"
           done
           if [[ ! "$index_digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-use std::collections::HashMap;
-
 use ocx_console::Cell;
 use serde::Serialize;
 
@@ -15,7 +13,7 @@ use crate::api::data::sanitize_for_terminal;
 /// (Package | Platform) with `--platforms`, or (Package | Variant) with `--variants`.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct Tags {
-    /// One entry per package, sorted by package.
+    /// One entry per requested package, in request order; a repeated argument gives a repeated entry.
     pub items: Vec<TagsEntry>,
     #[serde(skip)]
     header: &'static str,
@@ -24,8 +22,9 @@ pub struct Tags {
 /// One package's listing; exactly one of `tags`, `platforms` and `variants` is present, chosen by the flag.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct TagsEntry {
-    /// The package as given.
-    pub package: String,
+    /// The package as the caller addressed it, registry applied, with the pin when the caller named a digest.
+    #[serde(flatten)]
+    pub identity: ocx_oci::PackageIdentity,
     /// Its tags, sorted; present without `--platforms` and `--variants`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tags: Option<Vec<String>>,
@@ -35,12 +34,16 @@ pub struct TagsEntry {
     /// Its variant names, sorted, `""` naming the default variant; present under `--variants`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variants: Option<Vec<String>>,
+    /// The package as the caller spelled it; the plain table prints this.
+    #[serde(skip)]
+    plain_package: String,
 }
 
 impl TagsEntry {
-    fn new(package: String) -> Self {
+    fn new(plain_package: String, identifier: &ocx_oci::PackageRef) -> Self {
         Self {
-            package,
+            plain_package,
+            identity: ocx_oci::PackageIdentity::from_request(identifier),
             tags: None,
             platforms: None,
             variants: None,
@@ -58,34 +61,37 @@ impl TagsEntry {
 }
 
 impl Tags {
-    pub fn from_tags(packages: HashMap<String, impl IntoIterator<Item = String>>) -> Self {
-        Self::sorted(packages, "Tag", |entry, values| entry.tags = Some(sorted(values)))
+    pub fn from_tags(packages: Vec<(String, ocx_oci::PackageRef, impl IntoIterator<Item = String>)>) -> Self {
+        Self::collect(packages, "Tag", |entry, values| entry.tags = Some(sorted(values)))
     }
 
-    pub fn from_platforms(packages: HashMap<String, Vec<ocx_oci::Platform>>) -> Self {
-        Self::sorted(packages, "Platform", |entry, mut values| {
+    pub fn from_platforms(packages: Vec<(String, ocx_oci::PackageRef, Vec<ocx_oci::Platform>)>) -> Self {
+        Self::collect(packages, "Platform", |entry, mut values| {
             values.sort_by_cached_key(ToString::to_string);
             entry.platforms = Some(values);
         })
     }
 
-    pub fn from_variants(packages: HashMap<String, Vec<String>>) -> Self {
-        Self::sorted(packages, "Variant", |entry, values| {
+    pub fn from_variants(packages: Vec<(String, ocx_oci::PackageRef, Vec<String>)>) -> Self {
+        Self::collect(packages, "Variant", |entry, values| {
             entry.variants = Some(sorted(values))
         })
     }
 
-    /// Sorts packages so table and JSON output do not follow hash order.
-    fn sorted<V>(packages: HashMap<String, V>, header: &'static str, fill: impl Fn(&mut TagsEntry, V)) -> Self {
-        let mut items: Vec<TagsEntry> = packages
+    /// Keeps request order: the report is positional, one row per argument.
+    fn collect<V>(
+        packages: Vec<(String, ocx_oci::PackageRef, V)>,
+        header: &'static str,
+        fill: impl Fn(&mut TagsEntry, V),
+    ) -> Self {
+        let items: Vec<TagsEntry> = packages
             .into_iter()
-            .map(|(package, values)| {
-                let mut entry = TagsEntry::new(package);
+            .map(|(plain_package, identifier, values)| {
+                let mut entry = TagsEntry::new(plain_package, &identifier);
                 fill(&mut entry, values);
                 entry
             })
             .collect();
-        items.sort_by(|a, b| a.package.cmp(&b.package));
         Self { items, header }
     }
 
@@ -98,7 +104,7 @@ impl Tags {
         let mut rows: [Vec<String>; 2] = [Vec::new(), Vec::new()];
         for entry in &self.items {
             for value in entry.values() {
-                rows[0].push(sanitize_for_terminal(&entry.package));
+                rows[0].push(sanitize_for_terminal(&entry.plain_package));
                 // Sanitize before `theme.tag`, never after, or its own ANSI is stripped instead of the attack.
                 rows[1].push(theme.tag(sanitize_for_terminal(&value)));
             }
@@ -115,7 +121,7 @@ fn sorted(values: impl IntoIterator<Item = String>) -> Vec<String> {
 }
 
 impl Printable for Tags {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "Tags";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
@@ -132,13 +138,14 @@ impl Printable for Tags {
 mod tests {
     use super::*;
 
-    /// Build a package map from `(key, [values])` pairs, owning every string.
-    fn package_map(pairs: &[(&str, &[&str])]) -> HashMap<String, Vec<String>> {
+    /// Build a package list from `(repository, [values])` pairs, owning every string.
+    fn package_map(pairs: &[(&str, &[&str])]) -> Vec<(String, ocx_oci::PackageRef, Vec<String>)> {
         pairs
             .iter()
             .map(|(key, values)| {
                 (
                     (*key).to_string(),
+                    ocx_oci::PackageRef::new_registry(*key, "ocx.sh"),
                     values.iter().map(|value| (*value).to_string()).collect(),
                 )
             })
@@ -149,168 +156,104 @@ mod tests {
     fn values_of(tags: &Tags, package: &str) -> Vec<String> {
         tags.items
             .iter()
-            .find(|entry| entry.package == package)
+            .find(|entry| entry.identity.identifier().to_string() == format!("ocx.sh/{package}"))
             .map(TagsEntry::values)
             .expect("the package is listed")
     }
 
     /// [`package_map`] with every value parsed as a platform.
-    fn platform_map(pairs: &[(&str, &[&str])]) -> HashMap<String, Vec<ocx_oci::Platform>> {
+    fn platform_map(pairs: &[(&str, &[&str])]) -> Vec<(String, ocx_oci::PackageRef, Vec<ocx_oci::Platform>)> {
         package_map(pairs)
             .into_iter()
-            .map(|(key, values)| {
+            .map(|(raw, key, values)| {
                 let platforms = values
                     .iter()
                     .map(|value| value.parse().expect("a valid platform"))
                     .collect();
-                (key, platforms)
+                (raw, key, platforms)
             })
             .collect()
     }
 
-    /// Assert the quoted keys appear in ascending byte order in the raw JSON.
-    ///
-    /// Scans the raw string rather than re-parsing: `serde_json::Value` stores
-    /// objects in a `BTreeMap` and would re-sort keys, hiding a `HashMap`-order
-    /// regression.
-    fn assert_keys_ascending(json: &str, keys: &[&str]) {
-        let positions: Vec<usize> = keys
+    /// The identifiers of the rows, in the order the report lists them.
+    fn row_order(tags: &Tags) -> Vec<String> {
+        let value = serde_json::to_value(tags).expect("serializes");
+        value["items"]
+            .as_array()
+            .expect("items is an array")
             .iter()
-            .map(|key| {
-                json.find(&format!("\"{key}\""))
-                    .unwrap_or_else(|| panic!("key {key:?} missing from output:\n{json}"))
-            })
-            .collect();
-        let mut sorted = positions.clone();
-        sorted.sort_unstable();
-        assert_eq!(positions, sorted, "keys not in ascending order:\n{json}");
+            .map(|row| row["identifier"].as_str().expect("a row names its package").to_owned())
+            .collect()
     }
 
     #[test]
-    fn from_tags_emits_sorted_keys_and_sorted_inner_lists() {
-        // Intentionally unsorted keys + inner lists. Fourteen keys make a
-        // HashMap-order match with sorted order vanishingly unlikely, so this
-        // test fails on the former HashMap representation.
-        let packages = package_map(&[
+    fn a_platforms_row_for_a_digest_request_is_digest_free_and_pinned() {
+        let digest = ocx_oci::Digest::Sha256("a".repeat(64));
+        let request = ocx_oci::PackageRef::new_registry("cmake", "ocx.sh").clone_with_digest(digest.clone());
+        let tags = Tags::from_platforms(vec![(
+            "cmake".to_string(),
+            request.clone(),
+            vec!["linux/amd64".parse().unwrap()],
+        )]);
+        let row = serde_json::to_value(&tags).unwrap()["items"][0].clone();
+        assert_eq!(row["identifier"], "ocx.sh/cmake");
+        assert_eq!(row["pinned_identifier"], request.to_string());
+        assert_eq!(row["digest"], digest.to_string());
+        assert_eq!(values_of(&tags, "cmake"), ["linux/amd64"]);
+    }
+
+    #[test]
+    fn from_tags_keeps_request_order_and_sorts_inner_lists() {
+        // Out of alphabetical order, with `alpha` repeated: the report is one row per argument.
+        let tags = Tags::from_tags(package_map(&[
             ("mike", &["3.2", "1.0", "2.1"]),
             ("alpha", &["9.0", "1.1"]),
             ("zeta", &["0.2", "0.10", "0.1"]),
-            ("november", &["2.0"]),
-            ("bravo", &["1.0"]),
-            ("yankee", &["4.0"]),
-            ("charlie", &["1.0"]),
-            ("xray", &["5.0"]),
-            ("delta", &["1.0"]),
-            ("whiskey", &["6.0"]),
-            ("echo", &["1.0"]),
-            ("victor", &["7.0"]),
-            ("foxtrot", &["1.0"]),
-            ("uniform", &["8.0"]),
-        ]);
+            ("alpha", &["9.0", "1.1"]),
+        ]));
 
-        let tags = Tags::from_tags(packages);
-        let json = serde_json::to_string_pretty(&tags).expect("serializes");
-
-        assert_keys_ascending(
-            &json,
-            &[
-                "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "mike", "november", "uniform", "victor",
-                "whiskey", "xray", "yankee", "zeta",
-            ],
-        );
-
-        // Lexical (byte) sort, not semver: "0.10" < "0.2" because '1' < '2' at the
-        // third byte. Intentional — the contract is determinism, not version order.
         assert_eq!(
-            values_of(&tags, "zeta"),
-            ["0.1", "0.10", "0.2"],
-            "inner list must be sorted"
+            row_order(&tags),
+            ["ocx.sh/mike", "ocx.sh/alpha", "ocx.sh/zeta", "ocx.sh/alpha"]
         );
+        // Lexical (byte) sort, not semver: "0.10" < "0.2".
+        assert_eq!(values_of(&tags, "zeta"), ["0.1", "0.10", "0.2"]);
+        assert_eq!(values_of(&tags, "mike"), ["1.0", "2.1", "3.2"]);
         assert_eq!(
-            values_of(&tags, "mike"),
-            ["1.0", "2.1", "3.2"],
-            "inner list must be sorted"
-        );
-        assert_eq!(
-            serde_json::to_value(&tags).expect("serializes")["items"][0],
-            serde_json::json!({"package": "alpha", "tags": ["1.1", "9.0"]}),
+            serde_json::to_value(&tags).expect("serializes")["items"][1],
+            serde_json::json!({"identifier": "ocx.sh/alpha", "tags": ["1.1", "9.0"]}),
             "a tag listing carries `tags` only"
         );
     }
 
     #[test]
-    fn from_variants_emits_sorted_keys_with_empty_default_first() {
-        let packages = package_map(&[
+    fn from_variants_keeps_request_order_with_empty_default_first() {
+        let tags = Tags::from_variants(package_map(&[
+            ("zeta", &[""]),
             ("mike", &["musl", "", "gnu"]),
             ("alpha", &["static"]),
-            ("zeta", &[""]),
-            ("november", &["x"]),
-            ("bravo", &["y"]),
-            ("yankee", &["z"]),
-            ("charlie", &["a"]),
-            ("xray", &["b"]),
-            ("delta", &["c"]),
-            ("whiskey", &["d"]),
-            ("echo", &["e"]),
-            ("victor", &["f"]),
-            ("foxtrot", &["g"]),
-            ("uniform", &["h"]),
-        ]);
-
-        let tags = Tags::from_variants(packages);
-        let json = serde_json::to_string_pretty(&tags).expect("serializes");
-
-        assert_keys_ascending(
-            &json,
-            &[
-                "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "mike", "november", "uniform", "victor",
-                "whiskey", "xray", "yankee", "zeta",
-            ],
-        );
-
+        ]));
+        assert_eq!(row_order(&tags), ["ocx.sh/zeta", "ocx.sh/mike", "ocx.sh/alpha"]);
         // Lexical sort keeps the empty default variant first.
         assert_eq!(values_of(&tags, "mike"), ["", "gnu", "musl"]);
     }
 
     #[test]
-    fn from_platforms_emits_sorted_keys_and_sorted_inner_lists() {
-        // Platforms are typed, so their ordering is checked apart from the string lists.
-        let packages = platform_map(&[
+    fn from_platforms_keeps_request_order_and_sorts_inner_lists() {
+        let tags = Tags::from_platforms(platform_map(&[
+            ("zeta", &["linux/amd64"]),
             ("mike", &["windows/amd64", "linux/amd64", "darwin/arm64"]),
             ("alpha", &["linux/arm64"]),
-            ("zeta", &["linux/amd64"]),
-            ("november", &["darwin/amd64"]),
-            ("bravo", &["linux/amd64"]),
-            ("yankee", &["linux/arm64"]),
-            ("charlie", &["linux/amd64"]),
-            ("xray", &["darwin/amd64"]),
-            ("delta", &["linux/amd64"]),
-            ("whiskey", &["linux/arm64"]),
-            ("echo", &["linux/amd64"]),
-            ("victor", &["darwin/amd64"]),
-            ("foxtrot", &["linux/amd64"]),
-            ("uniform", &["linux/arm64"]),
-        ]);
-
-        let tags = Tags::from_platforms(packages);
-        let json = serde_json::to_string_pretty(&tags).expect("serializes");
-
-        assert_keys_ascending(
-            &json,
-            &[
-                "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "mike", "november", "uniform", "victor",
-                "whiskey", "xray", "yankee", "zeta",
-            ],
-        );
-
+        ]));
+        assert_eq!(row_order(&tags), ["ocx.sh/zeta", "ocx.sh/mike", "ocx.sh/alpha"]);
         assert_eq!(
             values_of(&tags, "mike"),
             ["darwin/arm64", "linux/amd64", "windows/amd64"],
             "inner list must be sorted"
         );
         assert_eq!(
-            serde_json::to_value(&tags).expect("serializes")["items"][0],
-            serde_json::json!({"package": "alpha", "platforms": [{"architecture": "arm64", "os": "linux"}]}),
+            serde_json::to_value(&tags).expect("serializes")["items"][2],
+            serde_json::json!({"identifier": "ocx.sh/alpha", "platforms": [{"architecture": "arm64", "os": "linux"}]}),
             "a platform is the OCI platform object, not its flag spelling"
         );
     }
@@ -351,6 +294,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_package_entry_is_keyed_identifier() {
+        let package = ocx_oci::PackageRef::new_registry("alpha", "ocx.sh");
+        let value = serde_json::to_value(Tags::from_tags(vec![(
+            "alpha".to_string(),
+            package,
+            vec!["1.0".to_string()],
+        )]))
+        .expect("serializes");
+        assert_eq!(value["items"][0]["identifier"], "ocx.sh/alpha");
+        assert!(
+            value["items"][0].get("package").is_none(),
+            "the old key is gone: {value}"
+        );
     }
 
     #[test]

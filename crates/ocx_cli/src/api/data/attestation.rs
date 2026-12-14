@@ -8,10 +8,9 @@ use serde::Serialize;
 use crate::api::Printable;
 use crate::api::data::sanitize_for_terminal;
 
-// `bundle_digest`/`referrer_digest` keep their shipped names, so a run without `--signature-format` sees the same keys.
 /// Summary of a successful keyless attestation.
 ///
-/// Digests are always full in JSON. `bundle_digest` and `referrer_digest`
+/// Digests are always full in JSON. `payload_digest` and `referrer_digest`
 /// describe the OCI 1.1 referrer and are absent under `--signature-format
 /// simplesigning`, which publishes only the `sha256-<hex>.att` sidecar that
 /// `sidecar_digest` names. `predicate_type` is the **resolved** URI, not the
@@ -19,21 +18,20 @@ use crate::api::data::sanitize_for_terminal;
 /// annotated and hashed, and echoing it keeps that resolution visible.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct AttestationReport {
-    /// The package that was attested, resolved against the default registry.
-    pub identifier: ocx_oci::PackageRef,
+    /// The package that was attested, resolved against the default registry: `identifier` without a
+    /// digest, `pinned_identifier` and `digest` naming the subject manifest the Statement names.
+    #[serde(flatten)]
+    pub identity: ocx_oci::PinnedIdentity,
     /// The `--platform` the run narrowed into; absent when none was given and
     /// the run attested whatever the identifier resolved to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub platform: Option<ocx_oci::Platform>,
-    /// Digest of the subject manifest the Statement names.
-    pub subject_digest: ocx_oci::Digest,
     /// The resolved `predicateType` URI written into the Statement.
     pub predicate_type: String,
     /// Digest of the referrer's layer content: the Sigstore bundle blob on a
-    /// signed attach, the SBOM document itself on an unsigned one. The JSON key
-    /// keeps its shipped name.
+    /// signed attach, the SBOM document itself on an unsigned one.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub bundle_digest: Option<ocx_oci::Digest>,
+    pub payload_digest: Option<ocx_oci::Digest>,
     /// Digest of the published OCI referrer manifest wrapping the payload.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub referrer_digest: Option<ocx_oci::Digest>,
@@ -76,11 +74,10 @@ impl AttestationReport {
         result: ocx_sign::attest::pipeline::AttestResult,
     ) -> Self {
         Self {
-            identifier,
+            identity: ocx_oci::PinnedIdentity::new(identifier, result.subject_digest),
             platform: platform.cloned(),
-            subject_digest: result.subject_digest,
             predicate_type: result.predicate_type,
-            bundle_digest: result.referrer.as_ref().map(|leg| leg.payload_digest.clone()),
+            payload_digest: result.referrer.as_ref().map(|leg| leg.payload_digest.clone()),
             referrer_digest: result.referrer.map(|leg| leg.manifest_digest),
             sidecar_digest: result.sidecar.map(|leg| leg.manifest_digest),
             signed: result.signed,
@@ -96,14 +93,17 @@ impl AttestationReport {
     /// `predicate_type` is still attacker-controlled, and a field added later is covered.
     fn plain_fields(&self) -> Vec<(&'static str, String)> {
         let mut fields = vec![
-            ("Identifier", sanitize_for_terminal(&self.identifier.to_string())),
+            (
+                "Identifier",
+                sanitize_for_terminal(&self.identity.identifier().to_string()),
+            ),
             (
                 "Platform",
                 sanitize_for_terminal(&ocx_oci::Platform::display_or_any(self.platform.as_ref())),
             ),
             (
                 "Subject digest",
-                sanitize_for_terminal(&self.subject_digest.to_string()),
+                sanitize_for_terminal(&self.identity.digest().to_string()),
             ),
             ("Predicate type", sanitize_for_terminal(&self.predicate_type)),
             // Stated outright: an operator notices a row saying "unsigned", not two missing rows.
@@ -116,7 +116,7 @@ impl AttestationReport {
             ),
         ];
         for (label, digest) in [
-            ("Payload digest", self.bundle_digest.as_ref()),
+            ("Payload digest", self.payload_digest.as_ref()),
             ("Referrer digest", self.referrer_digest.as_ref()),
             ("Sidecar digest", self.sidecar_digest.as_ref()),
         ] {
@@ -150,7 +150,7 @@ impl crate::api::data::sweep::SweptReport for AttestationReport {
 }
 
 impl Printable for AttestationReport {
-    const SCHEMA_VERSION: u32 = 2;
+    const SCHEMA_VERSION: u32 = 3;
     const ROOT: &'static str = "AttestationReport";
 
     fn print_plain(&self, data: &ocx_console::DataInterface) {
@@ -192,6 +192,16 @@ mod tests {
                 certificate_oidc_issuer: Some("https://accounts.google.com".into()),
             },
         )
+    }
+
+    #[test]
+    fn the_identifier_never_carries_a_digest_and_the_pin_names_the_attested_subject() {
+        let document = serde_json::to_value(sample()).expect("serialize");
+        let identifier = document["identifier"].as_str().expect("identifier");
+        assert_eq!(identifier, "registry.example/pkg:1.0");
+        assert!(document.get("subject_digest").is_none());
+        assert_eq!(document["digest"], digest('a').to_string());
+        assert_eq!(document["pinned_identifier"], format!("{identifier}@{}", digest('a')));
     }
 
     /// The unsigned twin: same attach, no identity behind it.
@@ -336,8 +346,10 @@ mod tests {
         );
         // Exact equality, not `starts_with`: a shortened 12-hex form also
         // starts with "sha256:", so only equality pins that JSON never shortens.
-        assert_eq!(data["subject_digest"], format!("sha256:{}", "a".repeat(64)));
-        assert_eq!(data["bundle_digest"], format!("sha256:{}", "b".repeat(64)));
+        assert!(data.get("subject_digest").is_none());
+        assert_eq!(data["digest"], format!("sha256:{}", "a".repeat(64)));
+        assert_eq!(data["payload_digest"], format!("sha256:{}", "b".repeat(64)));
+        assert!(data.get("bundle_digest").is_none(), "{data}");
         assert_eq!(data["referrer_digest"], format!("sha256:{}", "c".repeat(64)));
     }
 

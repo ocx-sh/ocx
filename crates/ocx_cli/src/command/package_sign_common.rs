@@ -916,22 +916,33 @@ async fn open_predicate(path: &Path) -> anyhow::Result<tokio::fs::File> {
     }
 }
 
-/// The slug the JSON error envelope would give `err`: `error.detail`, else `error.kind`.
+/// The `error.kind` category and `error.detail` slug the JSON error envelope would give `err`.
 ///
 /// Lifted from the rendered envelope, never re-derived, or a report and the envelope spell one
 /// failure two ways.
-pub(super) fn error_slug(command: &str, err: &anyhow::Error) -> String {
-    crate::error_document::render_error_document(command, err)
+pub(super) fn error_kind_detail(command: &str, err: &anyhow::Error) -> (String, Option<String>) {
+    let document = crate::error_document::render_error_document(command, err)
         .ok()
-        .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
-        .as_ref()
-        .and_then(|value| {
-            value["error"]["detail"]
-                .as_str()
-                .or_else(|| value["error"]["kind"].as_str())
-        })
-        .unwrap_or("failure")
-        .to_owned()
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok());
+    let field = |key: &str| {
+        document
+            .as_ref()
+            .and_then(|value| value["error"][key].as_str())
+            .map(str::to_owned)
+    };
+    (field("kind").unwrap_or_else(fallback_category), field("detail"))
+}
+
+/// The `error.kind` for a failure whose category cannot be derived: the catch-all, never an unregistered word.
+fn fallback_category() -> String {
+    category_name(ocx_exit::ErrorCategory::Internal)
+}
+
+fn category_name(category: ocx_exit::ErrorCategory) -> String {
+    serde_json::to_value(category)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .expect("an error category serializes to a string")
 }
 
 /// The `error.detail` slug of a failed leg: its run returned `Ok`, so no envelope exists to lift it from.
@@ -941,6 +952,11 @@ pub(super) fn error_slug(command: &str, err: &anyhow::Error) -> String {
 /// whole-run failure does.
 pub(super) fn leg_slug(kind: &ocx_sign::sign::SignErrorKind) -> String {
     crate::exit::detail_slug(ocx_exit::ClassifyErrorKind::kind_detail(kind)).to_owned()
+}
+
+/// The `error.kind` category of a failed leg: the category its exit code maps to, as the envelope spells it.
+pub(super) fn leg_category(kind: &ocx_sign::sign::SignErrorKind) -> String {
+    category_name(leg_exit_code(kind).category())
 }
 
 /// A `--tags` sweep's exit code: `Success` with no failure, the shared code when every failure
@@ -1858,6 +1874,26 @@ mod sweep_exit_code_tests {
             "503".into(),
         )));
         assert_eq!(super::leg_slug(&transient), "registry_transient");
+    }
+
+    /// The category and slug come from the real error-to-envelope derivation: a classified
+    /// error gives its own pair, the fallback is the registered catch-all.
+    #[test]
+    fn kind_and_detail_come_from_the_envelope_derivation() {
+        use ocx_package_manager::error::PackageErrorKind;
+        use ocx_sign::sign::SignErrorKind;
+        let identifier = ocx_oci::PackageRef::new_registry("pkg", "ocx.sh");
+        let not_found = anyhow::Error::new(ocx_package_manager::error::Error::package(
+            identifier,
+            PackageErrorKind::NotFound,
+        ));
+        assert_eq!(
+            super::error_kind_detail("package sign", &not_found),
+            ("not_found".to_owned(), Some("package_not_found".to_owned()))
+        );
+
+        assert_eq!(super::fallback_category(), "internal");
+        assert_eq!(super::leg_category(&SignErrorKind::ReferrersUnsupported), "unsupported");
     }
 }
 

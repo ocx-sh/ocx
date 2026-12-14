@@ -49,7 +49,7 @@ pub struct SignatureEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signed_at: Option<ocx_util::time::Timestamp>,
     /// Rekor log index, the dedup key when present.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "transparency_log_index", skip_serializing_if = "Option::is_none")]
     pub rekor_log_index: Option<u64>,
 }
 
@@ -59,8 +59,10 @@ pub struct SignatureEntry {
 /// are always full in JSON; plain output shortens `referrer_digest` to 12 hex.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct VerificationReport {
-    /// Digest of the subject manifest whose signature was verified.
-    pub subject_digest: ocx_oci::Digest,
+    /// The package that was verified: `identifier` without a digest, `pinned_identifier` and `digest`
+    /// naming the subject manifest whose signature was verified.
+    #[serde(flatten)]
+    pub identity: ocx_oci::PinnedIdentity,
     /// What carried the verified signature — **not always a manifest**.
     ///
     /// The OCI referrer manifest's digest for a Sigstore bundle; the **layer**
@@ -89,9 +91,14 @@ pub struct VerificationReport {
 
 impl VerificationReport {
     /// Report the `passing` signature, first in `signatures` and repeated by the flat fields, then `others`.
-    pub fn new(subject_digest: ocx_oci::Digest, passing: SignatureEntry, others: Vec<SignatureEntry>) -> Self {
+    pub fn new(
+        identifier: ocx_oci::PackageRef,
+        subject_digest: ocx_oci::Digest,
+        passing: SignatureEntry,
+        others: Vec<SignatureEntry>,
+    ) -> Self {
         let mut report = Self {
-            subject_digest,
+            identity: ocx_oci::PinnedIdentity::new(identifier, subject_digest),
             referrer_digest: passing.referrer_digest.clone(),
             certificate_identity: passing.certificate_identity.clone(),
             certificate_oidc_issuer: passing.certificate_oidc_issuer.clone(),
@@ -104,7 +111,7 @@ impl VerificationReport {
 }
 
 impl VerificationReport {
-    /// The (label, value) rows `print_plain` renders; only `subject_digest` stays a full digest.
+    /// The (label, value) rows `print_plain` renders; only the subject `digest` stays a full digest.
     ///
     /// Split out because `Printer` has no injectable writer, so tests pin the rows here.
     /// Every value is sanitized: the certificate fields are registry-served attacker input (CWE-150).
@@ -112,7 +119,7 @@ impl VerificationReport {
         [
             (
                 "Subject digest",
-                sanitize_for_terminal(&self.subject_digest.to_string()),
+                sanitize_for_terminal(&self.identity.digest().to_string()),
             ),
             (
                 "Referrer digest",
@@ -135,7 +142,7 @@ impl VerificationReport {
 }
 
 impl Printable for VerificationReport {
-    const SCHEMA_VERSION: u32 = 2;
+    const SCHEMA_VERSION: u32 = 3;
     const ROOT: &'static str = "VerificationReport";
 
     fn print_plain(&self, data: &ocx_console::DataInterface) {
@@ -152,6 +159,10 @@ mod tests {
         serde_json::from_value(serde_json::Value::from(instant)).expect("an RFC 3339 instant")
     }
 
+    fn package() -> ocx_oci::PackageRef {
+        ocx_oci::PackageRef::parse_with_default_registry("ocx.sh/tool:1", "ocx.sh").expect("a valid identifier")
+    }
+
     fn sample_signature() -> SignatureEntry {
         SignatureEntry {
             signature_format: SignatureFormat::Bundle,
@@ -166,7 +177,12 @@ mod tests {
     }
 
     fn sample_report() -> VerificationReport {
-        VerificationReport::new(ocx_oci::Digest::Sha256("a".repeat(64)), sample_signature(), Vec::new())
+        VerificationReport::new(
+            package(),
+            ocx_oci::Digest::Sha256("a".repeat(64)),
+            sample_signature(),
+            Vec::new(),
+        )
     }
 
     #[test]
@@ -183,11 +199,28 @@ mod tests {
         // required to pin that JSON never shortens (see
         // `print_plain_shortens_referrer_digest_but_not_subject` for the
         // plain-mode counterpart).
-        assert_eq!(document["subject_digest"], format!("sha256:{}", "a".repeat(64)));
+        assert!(document.get("subject_digest").is_none());
+        assert_eq!(document["digest"], format!("sha256:{}", "a".repeat(64)));
         assert_eq!(document["referrer_digest"], format!("sha256:{}", "b".repeat(64)));
         assert_eq!(document["certificate_identity"], "test-signer@example.com");
         assert_eq!(document["certificate_oidc_issuer"], "https://fake-oidc.test");
         assert_eq!(document["signed_at"], "2026-04-19T12:00:00Z");
+    }
+
+    #[test]
+    fn the_report_names_the_verified_package_by_the_shared_identity() {
+        let document = serde_json::to_value(VerificationReport::new(
+            package().clone_with_digest(ocx_oci::Digest::Sha256("f".repeat(64))),
+            ocx_oci::Digest::Sha256("a".repeat(64)),
+            sample_signature(),
+            Vec::new(),
+        ))
+        .expect("serialize");
+        assert_eq!(document["identifier"], "ocx.sh/tool:1");
+        assert_eq!(
+            document["pinned_identifier"],
+            format!("ocx.sh/tool:1@sha256:{}", "a".repeat(64))
+        );
     }
 
     /// `signatures` is always present and leads with the passing signature
@@ -199,6 +232,7 @@ mod tests {
             ..sample_signature()
         };
         let document = serde_json::to_value(VerificationReport::new(
+            package(),
             ocx_oci::Digest::Sha256("a".repeat(64)),
             sample_signature(),
             vec![other],
@@ -226,6 +260,7 @@ mod tests {
             ..sample_signature()
         };
         let document = serde_json::to_value(VerificationReport::new(
+            package(),
             ocx_oci::Digest::Sha256("a".repeat(64)),
             key_mode,
             Vec::new(),
@@ -247,7 +282,7 @@ mod tests {
         assert_eq!(value["referrer_digest"], format!("sha256:{}", "b".repeat(64)));
         assert_eq!(value["certificate_identity"], "test-signer@example.com");
         assert_eq!(value["signed_at"], "2026-04-19T12:00:00Z");
-        assert_eq!(value["rekor_log_index"], 42);
+        assert_eq!(value["transparency_log_index"], 42);
 
         // Key mode carries no certificate and, without a Rekor upload, no
         // transparency record: those keys are absent rather than null, so a
@@ -267,7 +302,7 @@ mod tests {
             "certificate_identity",
             "certificate_oidc_issuer",
             "signed_at",
-            "rekor_log_index",
+            "transparency_log_index",
         ] {
             assert!(!object.contains_key(absent), "{absent} must be absent, not null");
         }
@@ -308,7 +343,7 @@ mod tests {
         assert_eq!(populated.signatures.len(), 3);
     }
 
-    /// `print_plain` shortens `referrer_digest` to 12 hex (only `subject_digest`
+    /// `print_plain` shortens `referrer_digest` to 12 hex (only the subject `digest`
     /// earns a full `sha256:<64hex>` row) — smoke-checks the table renders
     /// without panic.
     #[test]
@@ -319,7 +354,7 @@ mod tests {
     }
 
     /// Pins the plain-mode digest-shortening contract on the actual
-    /// `(label, value)` pairs `print_plain` renders: `subject_digest` stays
+    /// `(label, value)` pairs `print_plain` renders: the subject `digest` stays
     /// full (it is the answer) and `referrer_digest` shortens to 12 hex.
     #[test]
     fn print_plain_shortens_referrer_digest_but_not_subject() {
@@ -372,7 +407,7 @@ mod tests {
             certificate_oidc_issuer: Some(hostile.to_string()),
             ..sample_signature()
         };
-        let report = VerificationReport::new(ocx_oci::Digest::Sha256("a".repeat(64)), passing, Vec::new());
+        let report = VerificationReport::new(package(), ocx_oci::Digest::Sha256("a".repeat(64)), passing, Vec::new());
         report.plain_fields().into_iter().map(|(_, value)| value).collect()
     }
 
@@ -498,7 +533,7 @@ mod tests {
             certificate_identity: Some(hostile.to_string()),
             ..sample_signature()
         };
-        let report = VerificationReport::new(ocx_oci::Digest::Sha256("a".repeat(64)), passing, Vec::new());
+        let report = VerificationReport::new(package(), ocx_oci::Digest::Sha256("a".repeat(64)), passing, Vec::new());
         let json = serde_json::to_string(&report).expect("render ok");
         let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid json");
         assert_eq!(

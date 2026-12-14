@@ -56,13 +56,16 @@ pub enum LayerPushOutcome {
 pub struct LayerCounts {
     /// Layers a cross-repository blob mount placed in the target repository
     /// without any upload.
+    #[serde(rename = "mounted_count")]
     pub mounted: usize,
     /// Layers uploaded rather than mounted or verified.
     ///
     /// A layer the registry already held may still count here, so this does
     /// not strictly mean "bytes crossed the wire".
+    #[serde(rename = "uploaded_count")]
     pub uploaded: usize,
     /// Layers referenced by digest and confirmed already present in the registry.
+    #[serde(rename = "verified_count")]
     pub verified: usize,
 }
 
@@ -2121,6 +2124,20 @@ where
 mod tests {
     use super::test_transport::{StubTransport, StubTransportData};
     use super::*;
+
+    #[test]
+    fn layer_counts_serialize_with_count_suffix() {
+        let value = serde_json::to_value(LayerCounts {
+            mounted: 2,
+            uploaded: 1,
+            verified: 3,
+        })
+        .unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({"mounted_count": 2, "uploaded_count": 1, "verified_count": 3})
+        );
+    }
     use crate::media_type::{MEDIA_TYPE_OCI_EMPTY_CONFIG, MEDIA_TYPE_PACKAGE_METADATA_V1};
 
     use std::sync::Mutex;

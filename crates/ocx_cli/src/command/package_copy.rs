@@ -95,7 +95,7 @@ pub struct PackageCopy {
 
     /// Report what would be copied and write nothing. The cascade and keep-tag moves are not computed, so those report fields stay empty
     ///
-    /// The preview covers only the per-platform disposition: the rolling-tag
+    /// The preview covers only the per-platform status: the rolling-tag
     /// moves of `--cascade` and the keep-tag writes are never computed, so those
     /// report fields stay empty regardless of what a real run would write.
     #[clap(long = "dry-run")]
@@ -191,7 +191,7 @@ impl PackageCopy {
         let description = if !self.with_description {
             None
         } else if self.dry_run {
-            Some(DescriptionOutcome::SkippedDryRun)
+            Some(DescriptionOutcome::WouldCopy)
         } else {
             let temp = tempfile::tempdir_in(&scratch_root)?;
             match publisher

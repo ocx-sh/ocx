@@ -372,7 +372,7 @@ def test_enforce_through_a_registry_mirror_does_not_refuse_offline(
         "--offline", "index", "list", f"ocx.sh/{unique_repo}/pkg", check=False
     )
 
-    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert_refused(result, 79, "package_not_found")
     assert "index_catalog_through_mirror" not in result.stdout
 
 

@@ -154,12 +154,8 @@ impl PackageSign {
                 SweptOutcome::Failed(error) => {
                     let error = sign_error_into_anyhow(*error);
                     failures.push(crate::exit::classify_library_error(error.as_ref()));
-                    SweptTagReport::failed(
-                        entry.tag,
-                        None,
-                        package_sign_common::error_slug("package sign", &error),
-                        format!("{error:#}"),
-                    )
+                    let (kind, detail) = package_sign_common::error_kind_detail("package sign", &error);
+                    SweptTagReport::failed(entry.tag, None, kind, detail, format!("{error:#}"))
                 }
                 SweptOutcome::Done(report) => {
                     let result = report.result;
@@ -167,15 +163,16 @@ impl PackageSign {
                     let leg = result.first_failure().map(|kind| {
                         (
                             package_sign_common::leg_exit_code(kind),
+                            package_sign_common::leg_category(kind),
                             package_sign_common::leg_slug(kind),
                             kind.to_string(),
                         )
                     });
                     let signature = swept_signature_report(identifier, &entry.tag, result);
                     match leg {
-                        Some((code, slug, message)) => {
+                        Some((code, category, slug, message)) => {
                             failures.push(code);
-                            SweptTagReport::failed(entry.tag, Some(signature), slug, message)
+                            SweptTagReport::failed(entry.tag, Some(signature), category, Some(slug), message)
                         }
                         None => SweptTagReport::completed(entry.tag, signature),
                     }
@@ -259,7 +256,7 @@ mod tests {
     /// `--tags 1.0.0,2.0.0 repo:9.9.9` resolves the sweep off `repo`, and the
     /// positional's own tag is never signed. Reporting it as the row's
     /// `identifier` puts a reference the run never touched next to a `tag`
-    /// field that says otherwise. `subject_digest` was already correct, so
+    /// field that says otherwise. the `digest` key was already correct, so
     /// nothing else in the row contradicts the wrong identifier — which is why
     /// this needs its own assertion.
     #[test]
@@ -287,7 +284,7 @@ mod tests {
         let report = swept_signature_report(&positional, "1.0.0", result);
 
         assert_eq!(
-            report.identifier.to_string(),
+            report.identity.identifier().to_string(),
             "registry.example/pkg:1.0.0",
             "the row must name the swept tag, not the positional `9.9.9` the sweep never signed",
         );

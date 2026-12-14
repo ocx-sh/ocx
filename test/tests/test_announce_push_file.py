@@ -157,5 +157,5 @@ def test_push_still_reports_when_the_tags_file_cannot_be_written(
     assert result.returncode != 0, "a tags file the caller asked for and did not get is a failure"
     report = json.loads(result.stdout)
     assert report["identifier"] == pkg.fq
-    assert report["manifest_digest"].startswith("sha256:")
+    assert report["digest"].startswith("sha256:")
     assert not unwritable.exists()

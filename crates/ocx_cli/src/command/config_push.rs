@@ -170,9 +170,8 @@ fn push_report(named: ocx_oci::PackageRef, outcome: ConfigPushOutcome) -> PushRe
             ..PushReport::from_outcome(named, pushed)
         },
         ConfigPushKind::Document { manifest_digest } => PushReport {
-            identifier: named,
+            identity: ocx_oci::PinnedIdentity::new(named, manifest_digest),
             status: PushStatus::Pushed,
-            manifest_digest,
             cascade_tags_written: outcome.tags_written.iter().skip(1).cloned().collect(),
             keep_tags_written: Vec::new(),
             layers: ocx_oci::LayerCounts::default(),

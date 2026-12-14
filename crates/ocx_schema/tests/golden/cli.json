@@ -106,7 +106,7 @@
           "min": 0,
           "max": 0
         },
-        "global": false,
+        "global": true,
         "hidden": false,
         "default": [
           "false"
@@ -136,7 +136,7 @@
           "min": 0,
           "max": 0
         },
-        "global": false,
+        "global": true,
         "hidden": false,
         "default": [
           "false"
@@ -164,7 +164,7 @@
           "min": 0,
           "max": 0
         },
-        "global": false,
+        "global": true,
         "hidden": false,
         "default": [
           "false"
@@ -204,7 +204,7 @@
           "min": 1,
           "max": 1
         },
-        "global": false,
+        "global": true,
         "hidden": false,
         "default": [],
         "requires": [],
@@ -231,7 +231,7 @@
           "min": 0,
           "max": 0
         },
-        "global": false,
+        "global": true,
         "hidden": false,
         "default": [
           "false"
@@ -261,7 +261,7 @@
           "min": 0,
           "max": 0
         },
-        "global": false,
+        "global": true,
         "hidden": false,
         "default": [
           "false"
@@ -461,7 +461,7 @@
           "min": 1,
           "max": 1
         },
-        "global": false,
+        "global": true,
         "hidden": false,
         "default": [
           "auto"
@@ -1397,7 +1397,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Report the managed-config tier's status without fetching or swapping"
+                "help": "Report the managed-config tier's status and write nothing"
               },
               {
                 "id": "pause",
@@ -2522,7 +2522,7 @@
               "index",
               "list"
             ],
-            "version": 1,
+            "version": 2,
             "summary": "List available versions of a package",
             "hidden": false,
             "external_subcommands": false,
@@ -3000,10 +3000,10 @@
                 "help": "Registry the index serves, for example `ocx.sh`"
               },
               {
-                "id": "expires_in_days",
-                "long": "expires-in-days",
+                "id": "expires_in",
+                "long": "expires-in",
                 "value": {
-                  "type": "integer"
+                  "type": "string"
                 },
                 "required": false,
                 "required_unless": [],
@@ -3014,7 +3014,7 @@
                 "global": false,
                 "hidden": false,
                 "default": [
-                  "30"
+                  "30d"
                 ],
                 "requires": [],
                 "conflicts": [],
@@ -3024,7 +3024,7 @@
                 "last": false,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
-                "help": "Days until the signed catalog expires (0-366)"
+                "help": "Time until the signed catalog expires (suffix s, m, h or d; at most 366d)"
               },
               {
                 "id": "fulcio_url",
@@ -3254,7 +3254,7 @@
                 "help": "Skip the Rekor entry"
               },
               {
-                "id": "dir",
+                "id": "index_dir",
                 "position": 1,
                 "value": {
                   "type": "path"
@@ -3382,7 +3382,7 @@
         "path": [
           "lock"
         ],
-        "version": 1,
+        "version": 2,
         "summary": "Resolve package tags to digests and write ocx.lock",
         "hidden": false,
         "external_subcommands": false,
@@ -3690,7 +3690,69 @@
             "help": "Reserved for v2 OIDC / browser-OAuth flows. Hidden in `--help`"
           },
           {
-            "id": "verify",
+            "id": "probe",
+            "long": "probe",
+            "value": {
+              "type": "switch"
+            },
+            "required": false,
+            "required_unless": [],
+            "num_args": {
+              "min": 0,
+              "max": 0
+            },
+            "global": false,
+            "hidden": false,
+            "default": [
+              "false"
+            ],
+            "requires": [],
+            "conflicts": [],
+            "overrides": [
+              "deprecated_no-verify",
+              "deprecated_verify",
+              "no_probe"
+            ],
+            "require_equals": false,
+            "allow_hyphen_values": false,
+            "last": false,
+            "trailing_var_arg": false,
+            "stdin_secret": false,
+            "help": "Probe the registry with the credentials before storing them (default)"
+          },
+          {
+            "id": "no_probe",
+            "long": "no-probe",
+            "value": {
+              "type": "switch"
+            },
+            "required": false,
+            "required_unless": [],
+            "num_args": {
+              "min": 0,
+              "max": 0
+            },
+            "global": false,
+            "hidden": false,
+            "default": [
+              "false"
+            ],
+            "requires": [],
+            "conflicts": [],
+            "overrides": [
+              "deprecated_no-verify",
+              "deprecated_verify",
+              "probe"
+            ],
+            "require_equals": false,
+            "allow_hyphen_values": false,
+            "last": false,
+            "trailing_var_arg": false,
+            "stdin_secret": false,
+            "help": "Store the credentials without probing the registry"
+          },
+          {
+            "id": "deprecated_verify",
             "long": "verify",
             "value": {
               "type": "switch"
@@ -3702,24 +3764,26 @@
               "max": 0
             },
             "global": false,
-            "hidden": false,
+            "hidden": true,
             "default": [
               "false"
             ],
             "requires": [],
             "conflicts": [],
             "overrides": [
-              "no_verify"
+              "deprecated_no-verify",
+              "no_probe",
+              "probe"
             ],
             "require_equals": false,
             "allow_hyphen_values": false,
             "last": false,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Verify the operation against the registry before committing it (default)"
+            "help": ""
           },
           {
-            "id": "no_verify",
+            "id": "deprecated_no-verify",
             "long": "no-verify",
             "value": {
               "type": "switch"
@@ -3731,21 +3795,23 @@
               "max": 0
             },
             "global": false,
-            "hidden": false,
+            "hidden": true,
             "default": [
               "false"
             ],
             "requires": [],
             "conflicts": [],
             "overrides": [
-              "verify"
+              "deprecated_verify",
+              "no_probe",
+              "probe"
             ],
             "require_equals": false,
             "allow_hyphen_values": false,
             "last": false,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Skip verification"
+            "help": ""
           },
           {
             "id": "registry",
@@ -3824,7 +3890,7 @@
         "path": [
           "update"
         ],
-        "version": 1,
+        "version": 2,
         "summary": "Re-resolve declared tags against the registry; the default group or a subset",
         "hidden": false,
         "external_subcommands": false,
@@ -3872,7 +3938,7 @@
             "last": false,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Verify the candidate lock would match the predecessor and exit; exits 65 when a pin would change"
+            "help": "Verify the candidate lock would match the predecessor and exit; exits 88 when a pin would change"
           },
           {
             "id": "verbose",
@@ -4104,7 +4170,7 @@
         "path": [
           "upgrade"
         ],
-        "version": 1,
+        "version": 2,
         "summary": "Move declared tags in ocx.toml to the newest published release",
         "hidden": false,
         "external_subcommands": false,
@@ -4639,7 +4705,7 @@
             ],
             "args": [
               {
-                "id": "pkg_root",
+                "id": "package_root",
                 "position": 1,
                 "value": {
                   "type": "path"
@@ -12130,7 +12196,7 @@
                 "overrides": [],
                 "require_equals": false,
                 "allow_hyphen_values": true,
-                "last": false,
+                "last": true,
                 "trailing_var_arg": false,
                 "stdin_secret": false,
                 "help": "Command to execute, with arguments. The command will be executed with the environment with the packages"
@@ -13052,7 +13118,7 @@
                 "help": "Skip the Rekor entry"
               },
               {
-                "id": "file",
+                "id": "rules",
                 "position": 1,
                 "value": {
                   "type": "path"
@@ -13622,7 +13688,7 @@
             "last": false,
             "trailing_var_arg": false,
             "stdin_secret": false,
-            "help": "Preview which locked packages are cached vs. would be fetched"
+            "help": "Preview which locked packages are unchanged vs. would be pulled"
           },
           {
             "id": "groups",
@@ -15910,7 +15976,7 @@
               "self",
               "update"
             ],
-            "version": 1,
+            "version": 2,
             "summary": "Update OCX itself to the latest released version. Without `--check`, downloads the newest release and activates it; with `--check`, reports the result without installing",
             "hidden": false,
             "external_subcommands": false,
@@ -16299,7 +16365,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_CONFIG",
@@ -16320,7 +16386,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_PROJECT",
@@ -16341,7 +16407,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_CEILING_PATH",
@@ -16424,7 +16490,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_PATCH_SNAPSHOT",
@@ -16464,7 +16530,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_MANAGED_CONFIG",
@@ -16484,7 +16550,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_RECORDS_DIR",
@@ -16527,7 +16593,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_LAZY_MODE",
@@ -16541,7 +16607,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_LAZY_REPORT",
@@ -16555,7 +16621,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_TOOLCHAIN_ACTIVATE",
@@ -16570,7 +16636,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_TOOLCHAIN_PINNED",
@@ -16580,7 +16646,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_TOOLCHAIN_DIR",
@@ -16630,7 +16696,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_NO_HOOK",
@@ -16640,7 +16706,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_LOG_LEVEL",
@@ -16672,7 +16738,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_JOBS",
@@ -16683,7 +16749,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_NO_UPDATE_CHECK",
@@ -16693,7 +16759,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_UPDATE_CHECK_INTERVAL",
@@ -16703,7 +16769,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_SELF_UPDATE",
@@ -16718,7 +16784,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_TOOLCHAIN_UPDATE",
@@ -16733,7 +16799,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_NO_CODESIGN",
@@ -16743,7 +16809,7 @@
       "secret": false,
       "accepts_reference": false,
       "propagation": "user_input",
-      "on_invalid": "default"
+      "on_invalid": "error"
     },
     {
       "name": "OCX_EXTRA_CA_CERTS",

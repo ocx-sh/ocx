@@ -7,6 +7,7 @@
 use ocx_announce::claim::{ClaimOutcome, ResolvedOwner};
 use ocx_announce::forge::{ForgeCredentials, ForgeKind, WriteTransport};
 use ocx_console::{Cell, Column};
+use ocx_oci::PackageRef;
 use serde::Serialize;
 
 use super::forge_report::{
@@ -51,10 +52,12 @@ impl OwnerEntry {
 // Closed vocabularies stay enums: a `String` would publish an open string where the schema is a closed set.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct ClaimReport {
-    /// The claimed `<namespace>/<package>` identifier, as given.
-    pub package: String,
-    /// The logical name written into the root.
-    pub name: String,
+    /// The claimed package, registry-qualified; never pinned.
+    pub identifier: PackageRef,
+    /// The registry-less `<namespace>/<package>` the plain table prints.
+    #[serde(skip)]
+    #[schemars(skip)]
+    plain_package: String,
     /// `unchanged` when the open claim branch already carries a
     /// byte-identical root; `updated` otherwise, which `--output` always is.
     pub status: WriteStatus,
@@ -128,6 +131,7 @@ impl ClaimReport {
     #[must_use]
     pub fn from_outcome(
         outcome: ClaimOutcome,
+        package: PackageRef,
         forge: ForgeKind,
         transport: WriteTransport,
         credentials: &ForgeCredentials,
@@ -135,8 +139,8 @@ impl ClaimReport {
         // Every row is projected: the report contract forbids filtering out `skipped` ones.
         let capability_checks = CapabilityCheckEntry::from_checks(outcome.push_access.checks());
         Self {
-            package: outcome.package,
-            name: outcome.name,
+            identifier: package.without_digest(),
+            plain_package: outcome.package,
             // The outcome's own status, never a literal of this layer's.
             status: outcome.status.into(),
             // Resolved once at the CLI boundary; a second resolution here could disagree.
@@ -166,7 +170,7 @@ impl ClaimReport {
         (
             vec!["Package", "Status", "Transport", "Branch", "Pull Request"],
             vec![
-                self.package.clone(),
+                self.plain_package.clone(),
                 // The word JSON writes, so the two never spell a value differently.
                 self.status.as_str().to_string(),
                 self.transport.as_str().to_string(),
@@ -179,7 +183,7 @@ impl ClaimReport {
 }
 
 impl Printable for ClaimReport {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "ClaimReport";
 
     fn print_plain(&self, data: &ocx_console::DataInterface) {
@@ -195,6 +199,8 @@ impl Printable for ClaimReport {
 mod tests {
     use ocx_announce::claim::{ClaimOutcome, ClaimStatus, OwnerIdentitySource, ResolvedOwner};
     use ocx_announce::forge::{ForgeCredentials, ForgeKind, ForgeToken, PullRequest, PushAccess, WriteTransport};
+
+    use ocx_oci::PackageRef;
 
     use super::ClaimReport;
     use crate::api::data::forge_report::{Forge, Transport, WriteStatus};
@@ -237,7 +243,13 @@ mod tests {
     }
 
     fn report(outcome: ClaimOutcome, forge: ForgeKind, transport: WriteTransport) -> ClaimReport {
-        ClaimReport::from_outcome(outcome, forge, transport, &credentials())
+        ClaimReport::from_outcome(
+            outcome,
+            PackageRef::new_registry("acme/widget", "ocx.sh"),
+            forge,
+            transport,
+            &credentials(),
+        )
     }
 
     /// C-060: the whole seventeen-key set, in contract order.
@@ -259,8 +271,7 @@ mod tests {
         assert_eq!(
             keys,
             vec![
-                "package",
-                "name",
+                "identifier",
                 "status",
                 "forge",
                 "transport",
@@ -310,8 +321,7 @@ mod tests {
         assert_eq!(
             api,
             serde_json::json!({
-                "package": "acme/widget",
-                "name": "acme/widget",
+                "identifier": "ocx.sh/acme/widget",
                 "status": "updated",
                 "forge": "github",
                 "transport": "api",
@@ -343,8 +353,7 @@ mod tests {
         assert_eq!(
             git,
             serde_json::json!({
-                "package": "acme/widget",
-                "name": "acme/widget",
+                "identifier": "ocx.sh/acme/widget",
                 "status": "updated",
                 "forge": "gitlab",
                 "transport": "git",

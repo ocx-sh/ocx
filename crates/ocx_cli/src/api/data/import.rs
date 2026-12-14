@@ -19,7 +19,7 @@ wire_words! {
         /// This run assembled the package in the home.
         Materialized = "materialized",
         /// The home held it already.
-        Present = "present",
+        Present = "unchanged",
     }
 }
 
@@ -39,9 +39,9 @@ pub struct ImportedTag {
     pub tag: String,
     /// The digest the export pins the tag to.
     pub digest: ocx_oci::Digest,
-    /// What the import did with the tag; `conflict` leaves the home's pin alone and exits 0.
+    /// What the import did with the tag; `skipped_conflict` leaves the home's pin alone and exits 0.
     pub status: TagStatus,
-    /// The digest the home pinned before (`replaced`) or still pins (`conflict`); absent otherwise.
+    /// The digest the home pinned before (`replaced`) or still pins (`skipped_conflict`); absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub home_digest: Option<ocx_oci::Digest>,
 }
@@ -60,12 +60,14 @@ pub struct ImportedPlatformRow {
 /// One package of an import.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct ImportedItem {
-    /// The package as listed; a root import reads the lock pin, `registry/repository@sha256:...`.
-    pub identifier: ocx_oci::PackageRef,
+    /// The package as listed, without a digest. A digest identifier or a root import's lock pin adds
+    /// `pinned_identifier` and `digest`; a tag request does not, since a tag names several images.
+    #[serde(flatten)]
+    pub identity: ocx_oci::PackageIdentity,
     /// The tags the export lists; absent for a digest identifier and a root import.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tags: Option<Vec<ImportedTag>>,
-    /// Platforms assembled for `added`, `unchanged` and `replaced` tags; a `conflict` tag adds none.
+    /// Platforms assembled for `added`, `unchanged` and `replaced` tags; a `skipped_conflict` tag adds none.
     pub manifests: Vec<ImportedPlatformRow>,
 }
 
@@ -85,7 +87,7 @@ impl ImportReport {
                 .items
                 .into_iter()
                 .map(|item| ImportedItem {
-                    identifier: item.identifier,
+                    identity: ocx_oci::PackageIdentity::from_request(&item.identifier),
                     tags: item.tags.map(|rows| {
                         rows.into_iter()
                             .map(|row| ImportedTag {
@@ -121,11 +123,16 @@ impl ImportReport {
         };
         for item in &self.items {
             for tag in item.tags.iter().flatten() {
-                push(&item.identifier.to_string(), &tag.tag, "", tag.status.as_str());
+                push(
+                    &item.identity.identifier().to_string(),
+                    &tag.tag,
+                    "",
+                    tag.status.as_str(),
+                );
             }
             for platform in &item.manifests {
                 push(
-                    &item.identifier.to_string(),
+                    &item.identity.identifier().to_string(),
                     "",
                     &platform.platform.to_string(),
                     platform.status.as_str(),
@@ -176,10 +183,31 @@ mod tests {
     }
 
     #[test]
+    fn a_lock_pin_splits_into_identifier_pinned_identifier_and_digest() {
+        let request: ocx_oci::PackageRef = format!("registry.test/team/tool@{}", digest())
+            .parse()
+            .expect("identifier");
+        let item = ImportedItem {
+            identity: ocx_oci::PackageIdentity::from_request(&request),
+            tags: None,
+            manifests: Vec::new(),
+        };
+        let json = serde_json::to_value(item).expect("serialize");
+        assert_eq!(json["identifier"], "registry.test/team/tool");
+        assert_eq!(json["digest"], digest().to_string());
+        assert_eq!(
+            json["pinned_identifier"],
+            format!("registry.test/team/tool@{}", digest())
+        );
+    }
+
+    #[test]
     fn plain_lists_tags_then_platforms() {
         let report = ImportReport {
             items: vec![ImportedItem {
-                identifier: "registry.test/team/tool".parse().expect("identifier"),
+                identity: ocx_oci::PackageIdentity::from_request(
+                    &"registry.test/team/tool".parse().expect("identifier"),
+                ),
                 tags: Some(vec![ImportedTag {
                     tag: "1.2".into(),
                     digest: digest(),
@@ -196,6 +224,10 @@ mod tests {
         let [_, tags, platforms, statuses] = report.plain_rows();
         assert_eq!(tags, ["1.2", ""]);
         assert_eq!(platforms, ["", "linux/amd64"]);
-        assert_eq!(statuses, ["conflict", "materialized"]);
+        assert_eq!(statuses, ["skipped_conflict", "materialized"]);
+        let json = serde_json::to_value(&report).expect("serialize");
+        assert_eq!(json["items"][0]["tags"][0]["status"], "skipped_conflict");
+        let present = serde_json::to_value(ImportPlatformWord::Present).expect("serialize");
+        assert_eq!(present, "unchanged");
     }
 }

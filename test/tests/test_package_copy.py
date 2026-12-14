@@ -59,11 +59,11 @@ def _copy(
     )
 
 
-def _dispositions(result: subprocess.CompletedProcess[str]) -> dict[str, str]:
+def _row_statuses(result: subprocess.CompletedProcess[str]) -> dict[str, str]:
     report = json.loads(result.stdout)
     return {
         "/".join(filter(None, (row["platform"]["os"], row["platform"]["architecture"], row["platform"].get("variant")))):
-        row["disposition"]
+        row["status"]
         for row in report["manifests"]
     }
 
@@ -221,7 +221,7 @@ def test_copy_merges_into_the_target_index_instead_of_replacing_it(
     manifest = fetch_manifest_from_registry(target_registry, package.repo, package.tag)
     assert index_platforms(manifest) == {host, other}
 
-    dispositions = _dispositions(result)
+    dispositions = _row_statuses(result)
     # `host` is fresh at the target (only `other` was pre-populated there), so
     # the disposition is unambiguously "added" — a tolerance band admitting
     # "replaced" too would pass just as well against a build that always
@@ -273,7 +273,7 @@ def test_a_second_copy_after_the_source_gains_a_platform_adds_only_the_new_one(
     package = make_package(ocx, unique_repo, "1.0.0", tmp_path, platform=host)
     first = _copy(ocx, target_registry, "--to", target_registry, package.short)
     assert first.returncode == 0, first.stderr
-    assert _dispositions(first) == {host: "added"}
+    assert _row_statuses(first) == {host: "added"}
 
     other_build = tmp_path / "other-build"
     other_build.mkdir()
@@ -281,7 +281,7 @@ def test_a_second_copy_after_the_source_gains_a_platform_adds_only_the_new_one(
 
     second = _copy(ocx, target_registry, "--to", target_registry, package.short)
     assert second.returncode == 0, second.stderr
-    assert _dispositions(second) == {host: "unchanged", other: "added"}
+    assert _row_statuses(second) == {host: "unchanged", other: "added"}
 
     manifest = fetch_manifest_from_registry(target_registry, package.repo, package.tag)
     assert index_platforms(manifest) == {host, other}
@@ -295,16 +295,16 @@ def test_a_repeated_copy_reports_unchanged(
     package = make_package(ocx, unique_repo, "1.0.0", tmp_path)
 
     first = _copy(ocx, target_registry, "--to", target_registry, package.short)
-    assert set(_dispositions(first).values()) == {"added"}
+    assert set(_row_statuses(first).values()) == {"added"}
     # Positive control: the first pass must actually have uploaded something,
     # or the second pass's `uploaded == 0` would pass just as well against a
     # copy that never uploads at all.
-    assert json.loads(first.stdout)["blobs"]["uploaded"] > 0
+    assert json.loads(first.stdout)["blob_counts"]["uploaded_count"] > 0
 
     second = _copy(ocx, target_registry, "--to", target_registry, package.short)
     assert second.returncode == 0, second.stderr
-    assert set(_dispositions(second).values()) == {"unchanged"}
-    assert json.loads(second.stdout)["blobs"]["uploaded"] == 0
+    assert set(_row_statuses(second).values()) == {"unchanged"}
+    assert json.loads(second.stdout)["blob_counts"]["uploaded_count"] == 0
 
 
 def test_cascade_is_computed_against_the_target_not_the_source(
@@ -367,8 +367,8 @@ def test_dry_run_reports_the_plan_and_writes_nothing(
     result = _copy(ocx, target_registry, "--to", target_registry, "--dry-run", package.short)
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
-    assert report["status"] == "planned"
-    assert set(_dispositions(result).values()) == {"added"}
+    assert report["status"] == "would_copy"
+    assert set(_row_statuses(result).values()) == {"added"}
     assert not _target_has_tag(target_registry, package.repo, package.tag), (
         "a dry run must leave the target untouched"
     )
@@ -477,7 +477,7 @@ def test_a_signature_survives_the_promotion(
 
     copied = _copy(ocx, target_registry, "--to", target_registry, package.short)
     assert copied.returncode == 0, copied.stderr
-    assert json.loads(copied.stdout)["referrers_copied"] >= 1
+    assert json.loads(copied.stdout)["copied_referrer_count"] >= 1
 
     verified = subprocess.run(
         [
@@ -712,7 +712,7 @@ def test_a_destination_sidecar_tag_holding_a_different_manifest_is_refused(
     assert fetch_manifest_raw(target_registry, unique_repo, sig_tag)[0] == occupier_bytes, (
         "the destination's own signature must survive untouched"
     )
-    assert report["sidecars_copied"] == 1, report
+    assert report["copied_sidecar_count"] == 1, report
     assert _target_has_tag(target_registry, unique_repo, att_tag), (
         "the non-conflicting sidecar still lands — the refusal is local to one tag"
     )
@@ -935,14 +935,14 @@ def test_the_description_travels_only_when_asked(
     assert plain.returncode == 0, plain.stderr
     assert not _target_has_tag(target_registry, package.repo, "__ocx.desc")
     # A flag that was not passed leaves the description outcome absent.
-    assert "description" not in json.loads(plain.stdout)
+    assert "description_status" not in json.loads(plain.stdout)
 
     with_description = _copy(
         ocx, target_registry, "--to", target_registry, "--with-description", package.short
     )
     assert with_description.returncode == 0, with_description.stderr
     assert _target_has_tag(target_registry, package.repo, "__ocx.desc")
-    assert json.loads(with_description.stdout)["description"] == "copied"
+    assert json.loads(with_description.stdout)["description_status"] == "copied"
 
 
 def test_describe_from_copies_the_description_alone(
@@ -1098,7 +1098,7 @@ def test_description_pull_reads_an_index_served_package_at_its_physical_registry
         logical,
         env_overlay={"OCX_INSECURE_REGISTRIES": f"{ocx.registry},{index_host}"},
     )
-    assert data["descriptions"][logical]["title"] == "Routed Tool"
+    assert data["items"][0]["title"] == "Routed Tool"
 
 
 def test_describe_from_reads_an_index_served_source_at_its_physical_registry(

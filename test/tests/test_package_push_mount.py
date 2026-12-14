@@ -74,8 +74,8 @@ def test_package_push_mount_cross_repository_reuse(
         "-i", f"{ocx.registry}/{app_a_repo}:1.0.0",
         f"{bundle}:from={source_repo}",
     )
-    assert report_a["layers"]["mounted"] == 1, f"expected a mount hit, got {report_a['layers']}"
-    assert report_a["layers"]["uploaded"] == 0, f"a mount hit must not also upload, got {report_a['layers']}"
+    assert report_a["layer_counts"]["mounted_count"] == 1, f"expected a mount hit, got {report_a['layer_counts']}"
+    assert report_a["layer_counts"]["uploaded_count"] == 0, f"a mount hit must not also upload, got {report_a['layer_counts']}"
 
     # (3) Push app-b the same way — cross-repo reuse works from a second,
     # independent target repository too (not just the original app-a mount).
@@ -84,13 +84,13 @@ def test_package_push_mount_cross_repository_reuse(
         "-i", f"{ocx.registry}/{app_b_repo}:1.0.0",
         f"{bundle}:from={source_repo}",
     )
-    assert report_b["layers"]["mounted"] == 1, f"expected a mount hit, got {report_b['layers']}"
-    assert report_b["layers"]["uploaded"] == 0, f"a mount hit must not also upload, got {report_b['layers']}"
+    assert report_b["layer_counts"]["mounted_count"] == 1, f"expected a mount hit, got {report_b['layer_counts']}"
+    assert report_b["layer_counts"]["uploaded_count"] == 0, f"a mount hit must not also upload, got {report_b['layer_counts']}"
 
     # (4) Install app-b and verify the mounted layer's content is intact.
     ocx.plain("index", "update", f"{app_b_repo}:1.0.0")
-    result = ocx.json("package", "install", f"{app_b_repo}:1.0.0")["packages"]
-    content = Path(result[f"{app_b_repo}:1.0.0"]["path"]) / "content"
+    result = ocx.json("package", "install", f"{app_b_repo}:1.0.0")["items"]
+    content = Path(result[0]["path"]) / "content"
 
     assert_dir_exists(content)
     notes = content / "share" / "NOTES.md"

@@ -14,7 +14,7 @@ use crate::api::data::sanitize_for_terminal;
 
 /// One registry's drift-repair outcome.
 ///
-/// `roots` is what the `p/` walk found, and it is reported even when the three
+/// `root_document_count` is what the `p/` walk found, and it is reported even when the three
 /// lists are empty: a `0` there says the walk found an empty tree, which is a
 /// different fact from "the catalog already matched".
 #[derive(Serialize, schemars::JsonSchema)]
@@ -23,7 +23,7 @@ pub struct RegenerateEntry {
     #[schemars(with = "ocx_oci::RegistryHost")]
     pub registry: String,
     /// The root documents the `p/` walk found.
-    pub roots: usize,
+    pub root_document_count: usize,
     /// Packages the catalog gained.
     pub added: Vec<String>,
     /// Packages whose catalog row was rewritten.
@@ -36,7 +36,7 @@ impl From<RegenerateOutcome> for RegenerateEntry {
     fn from(outcome: RegenerateOutcome) -> Self {
         Self {
             registry: outcome.source,
-            roots: outcome.roots,
+            root_document_count: outcome.roots,
             added: outcome.added,
             corrected: outcome.corrected,
             removed: outcome.removed,
@@ -81,7 +81,7 @@ impl RegenerateReport {
             .into_iter()
             .flat_map(|(change, names)| names.iter().map(move |name| (change, sanitize_for_terminal(name))))
             .collect();
-            // A clean registry still gets a row, or in a mixed run it and its `roots` vanish from the report.
+            // A clean registry still gets a row, or in a mixed run it and its `root_document_count` vanish from the report.
             if changes.is_empty() {
                 changes.push(("none", "-".to_string()));
             }
@@ -93,7 +93,11 @@ impl RegenerateReport {
                 } else {
                     String::new()
                 });
-                rows[1].push(if label { entry.roots.to_string() } else { String::new() });
+                rows[1].push(if label {
+                    entry.root_document_count.to_string()
+                } else {
+                    String::new()
+                });
                 rows[2].push(change.to_string());
                 rows[3].push(package);
             }
@@ -103,12 +107,12 @@ impl RegenerateReport {
 }
 
 impl Printable for RegenerateReport {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "RegenerateReport";
 
     fn print_plain(&self, printer: &DataInterface) {
         if self.all_clean() {
-            let roots: usize = self.items.iter().map(|entry| entry.roots).sum();
+            let roots: usize = self.items.iter().map(|entry| entry.root_document_count).sum();
             printer.print_hint(&format!(
                 "{roots} root document(s); every catalog already matched the tree, nothing written."
             ));
@@ -224,7 +228,7 @@ mod tests {
         // what `print_table` writes to the terminal.
         let report = RegenerateReport::new(vec![RegenerateEntry {
             registry: HOSTILE.to_string(),
-            roots: 1,
+            root_document_count: 1,
             added: vec![HOSTILE.to_string()],
             corrected: Vec::new(),
             removed: vec![HOSTILE.to_string()],
@@ -265,7 +269,7 @@ mod tests {
         // the raw bytes never reach a terminal through this path either.
         let report = RegenerateReport::new(vec![RegenerateEntry {
             registry: "ocx.sh".to_string(),
-            roots: 1,
+            root_document_count: 1,
             added: vec![HOSTILE.to_string()],
             corrected: Vec::new(),
             removed: Vec::new(),
@@ -289,14 +293,14 @@ mod tests {
         let report = RegenerateReport::new(vec![
             RegenerateEntry {
                 registry: "ocx.sh".to_string(),
-                roots: 3,
+                root_document_count: 3,
                 added: vec!["ns/added".to_string()],
                 corrected: vec!["ns/corrected".to_string()],
                 removed: vec!["ns/removed".to_string()],
             },
             RegenerateEntry {
                 registry: "corp.example".to_string(),
-                roots: 0,
+                root_document_count: 0,
                 added: Vec::new(),
                 corrected: Vec::new(),
                 removed: Vec::new(),
@@ -306,7 +310,8 @@ mod tests {
             serde_json::from_str(&serde_json::to_string(&report).expect("serializes")).expect("round-trips");
 
         assert_eq!(parsed["items"][0]["registry"], "ocx.sh");
-        assert_eq!(parsed["items"][0]["roots"], 3);
+        assert_eq!(parsed["items"][0]["root_document_count"], 3);
+        assert!(parsed["items"][0].get("roots").is_none(), "the old key is gone");
         assert_eq!(parsed["items"][0]["added"][0], "ns/added");
         assert_eq!(parsed["items"][0]["corrected"][0], "ns/corrected");
         assert_eq!(parsed["items"][0]["removed"][0], "ns/removed");
@@ -324,14 +329,14 @@ mod tests {
         let report = RegenerateReport::new(vec![
             RegenerateEntry {
                 registry: "dirty.example".to_string(),
-                roots: 2,
+                root_document_count: 2,
                 added: vec!["ns/a".to_string()],
                 corrected: Vec::new(),
                 removed: Vec::new(),
             },
             RegenerateEntry {
                 registry: "clean.example".to_string(),
-                roots: 99,
+                root_document_count: 99,
                 added: Vec::new(),
                 corrected: Vec::new(),
                 removed: Vec::new(),
@@ -357,7 +362,7 @@ mod tests {
         // round-2 reviewer inverted the selector with the suite still green.
         let clean = RegenerateReport::new(vec![RegenerateEntry {
             registry: "ocx.sh".to_string(),
-            roots: 42,
+            root_document_count: 42,
             added: Vec::new(),
             corrected: Vec::new(),
             removed: Vec::new(),
@@ -372,14 +377,14 @@ mod tests {
         let mixed = RegenerateReport::new(vec![
             RegenerateEntry {
                 registry: "dirty.example".to_string(),
-                roots: 2,
+                root_document_count: 2,
                 added: vec!["ns/a".to_string()],
                 corrected: Vec::new(),
                 removed: Vec::new(),
             },
             RegenerateEntry {
                 registry: "clean.example".to_string(),
-                roots: 99,
+                root_document_count: 99,
                 added: Vec::new(),
                 corrected: Vec::new(),
                 removed: Vec::new(),
@@ -425,7 +430,7 @@ mod tests {
         // would bury the package column the report exists for.
         let report = RegenerateReport::new(vec![RegenerateEntry {
             registry: "ocx.sh".to_string(),
-            roots: 7,
+            root_document_count: 7,
             added: vec!["ns/a".to_string(), "ns/b".to_string()],
             corrected: Vec::new(),
             removed: vec!["ns/c".to_string()],

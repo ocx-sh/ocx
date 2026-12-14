@@ -238,7 +238,7 @@ impl Leaf {
             Self::Import => (1, const { &[OutputMode::report::<data::import::ImportReport>()] }),
             Self::Shell => (1, &[Passthrough]),
             Self::IndexCatalog => (1, const { &[OutputMode::report::<data::catalog::Catalog>()] }),
-            Self::IndexList => (1, const { &[OutputMode::report::<data::tag::Tags>()] }),
+            Self::IndexList => (2, const { &[OutputMode::report::<data::tag::Tags>()] }),
             Self::IndexRegenerate => (1, const { &[OutputMode::report::<data::index::RegenerateReport>()] }),
             Self::IndexSign => (
                 1,
@@ -261,7 +261,7 @@ impl Leaf {
             ),
             Self::LauncherExec => (2, &[Passthrough]),
             Self::LauncherShim => (1, &[Passthrough]),
-            Self::Lock => (1, const { &[OutputMode::report::<data::lock::LockReport>(), Empty] }),
+            Self::Lock => (2, const { &[OutputMode::report::<data::lock::LockReport>(), Empty] }),
             Self::Login => (1, const { &[OutputMode::report::<data::login::LoginResult>()] }),
             Self::Logout => (1, const { &[OutputMode::report::<data::login::LogoutResult>()] }),
             Self::PackageAnnounce => (2, const { &[OutputMode::report::<data::announce::AnnounceReport>()] }),
@@ -441,7 +441,7 @@ impl Leaf {
             Self::SelfActivate => (1, &[ShellStream]),
             Self::SelfSetup => (2, const { &[OutputMode::report::<data::self_setup::SelfSetupData>()] }),
             Self::SelfUpdate => (
-                1,
+                2,
                 const {
                     &[
                         OutputMode::report::<data::self_update::SelfUpdateData>(),
@@ -465,7 +465,7 @@ impl Leaf {
             ),
             Self::Status => (1, const { &[OutputMode::report::<data::status::StatusReport>()] }),
             Self::Update => (
-                1,
+                2,
                 const {
                     &[
                         OutputMode::report::<data::update::UpdateReport>(),
@@ -476,7 +476,7 @@ impl Leaf {
                 },
             ),
             Self::Upgrade => (
-                1,
+                2,
                 const {
                     &[
                         OutputMode::report::<data::upgrade::UpgradeReport>(),

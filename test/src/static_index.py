@@ -187,7 +187,7 @@ def write_catalog(
     path.parent.mkdir(parents=True, exist_ok=True)
     document: dict[str, object] = {"format_version": format_version, "packages": entries}
     if expires is not None:
-        document["expires"] = expires
+        document["expires_at"] = expires
     path.write_text(json.dumps(document, sort_keys=True, separators=(",", ":")))
 
 

@@ -1023,7 +1023,7 @@ def push_managed_config(
         args.append("--cascade")
     args.append(str(payload))
     report = ocx.json(*args)
-    return report["manifest_digest"]
+    return report["digest"]
 
 
 def make_package_with_entrypoints(
@@ -1187,3 +1187,10 @@ def bash_executable() -> str | None:
     if found and "system32" not in found.lower():
         return found
     return None
+
+
+def assert_identity_triple(row: dict) -> None:
+    """A row that pins a package: `identifier` has no digest and the pin is exactly `identifier@digest`."""
+    assert "@" not in row["identifier"], row
+    assert row["digest"].startswith("sha256:"), row
+    assert row["pinned_identifier"] == f"{row['identifier']}@{row['digest']}", row

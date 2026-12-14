@@ -88,7 +88,7 @@ An index maintainer closes that gap by signing the catalog, `c/index.json`. The 
 
 ### What is signed \{#index-signatures-what\}
 
-[`ocx index sign <DIR>`][cmd-index-sign] writes two files. It sets `expires` in `c/index.json`, then signs those exact bytes into `c/index.json.sigstore.json`. The signature is a DSSE envelope in a Sigstore bundle, over an in-toto statement whose subject is `c/index.json`. The statement names the registry the index serves, so one identity that signs two indexes cannot have one catalog accepted for the other.
+[`ocx index sign <DIR>`][cmd-index-sign] writes two files. It sets `expires_at` in `c/index.json`, then signs those exact bytes into `c/index.json.sigstore.json`. The signature is a DSSE envelope in a Sigstore bundle, over an in-toto statement whose subject is `c/index.json`. The statement names the registry the index serves, so one identity that signs two indexes cannot have one catalog accepted for the other.
 
 The command writes both files by atomic rename. A symlink at either path is replaced by a regular file, not written through.
 
@@ -100,7 +100,7 @@ When a command reads a catalog or a package root from a remote index, OCX fetche
 
 - the signature is valid and its signer is on the signer list. A signature by anyone else exits 77 (`index_publisher_mismatch`): the catalog is not signed by a signer that `index_publishers` lists.
 - the catalog has not expired.
-- the catalog's `expires` is not lower than one already verified for that source.
+- the catalog's `expires_at` is not lower than one already verified for that source.
 - each root's sha256 digest equals the one the catalog lists for that package.
 
 Roots already committed to the local index are not checked again. A committed resolve makes no request.
@@ -127,9 +127,9 @@ The signer list is `index_publishers` when set, and it replaces the built-in lis
 
 ### Expiry \{#index-signatures-expiry\}
 
-`expires` sits inside the signed bytes. A signed catalog with no `expires` counts as expired, so a replayed catalog is never valid forever. A catalog whose `expires` is more than 400 days ahead is refused. The client also keeps the highest `expires` it has verified per source and refuses a lower one.
+`expires_at` sits inside the signed bytes. A signed catalog with no `expires_at` counts as expired, so a replayed catalog is never valid forever. A catalog whose `expires_at` is more than 400 days ahead is refused. The client also keeps the highest `expires_at` it has verified per source and refuses a lower one.
 
-Each failure maps to a slug: `index_catalog_expired` exits 81, `index_signature_invalid` and `index_catalog_rollback` exit 65. `index_expiry = "ignore"` lets an expired catalog pass, and it does not lift the 400-day bound. `ocx index sign` defaults to 30 days, and `--expires-in-days` accepts 0 to 366.
+Each failure maps to a slug: `index_catalog_expired` exits 81, `index_signature_invalid` and `index_catalog_rollback` exit 65. `index_expiry = "ignore"` lets an expired catalog pass, and it does not lift the 400-day bound. `ocx index sign` defaults to 30 days, and `--expires-in` takes a suffixed duration (`s`, `m`, `h` or `d`) of at most `366d`.
 
 ### The built-in `ocx.sh` signer \{#index-signatures-ocx-sh\}
 
@@ -149,9 +149,11 @@ Every other command honours only the variable. A skipped check prints one warnin
 
 ### The rollback record \{#index-signatures-record\}
 
-The client keeps the highest `expires` it has verified per index source in `$OCX_HOME/state/index_catalog/`. Each source has one file named by a sha256 key, holding `{"expires_high_water": "<RFC 3339 time>"}`. See [Storage][storage-state].
+The client keeps the highest `expires_at` it has verified per index source in `$OCX_HOME/state/index_catalog/`. Each source has one file named by a sha256 key, holding `{"highest_expires_at": "<RFC 3339 time>"}`. See [Storage][storage-state].
 
-Delete a source's file, or the directory, to reset it. Rollback protection then restarts from the next verified catalog. A catalog signed with a large `--expires-in-days` makes every later, shorter-lived catalog read as a rollback. Delete the file to recover.
+Delete a source's file, or the directory, to reset it. Rollback protection then restarts from the next verified catalog. A catalog signed with a long `--expires-in` makes every later, shorter-lived catalog read as a rollback. Delete the file to recover.
+
+A catalog signed by a 0.7 development build carries `expires` and reads as expired; run `ocx index sign` again. A high-water file a development build wrote is discarded, and rollback protection restarts once per source.
 
 ### Sign your own index \{#index-signatures-own\}
 

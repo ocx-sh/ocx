@@ -82,8 +82,8 @@ def test_config_push_produces_ordinary_package_manifest(
 
     report = ocx.json("config", "push", "-i", f"{unique_repo}:1.0.0", "--legacy-package", str(payload))
     assert report["status"] == "pushed"
-    assert report["manifest_digest"].startswith("sha256:")
-    assert report["cascade_tags_written"] == []
+    assert report["digest"].startswith("sha256:")
+    assert report["rolling_tags_written"] == []
 
     index = fetch_manifest_from_registry(registry, unique_repo, "1.0.0")
     assert index["mediaType"] == "application/vnd.oci.image.index.v1+json"
@@ -274,7 +274,7 @@ def test_config_push_cascade_writes_variant_tags_without_latest(
     report = ocx.json(
         "config", "push", "-i", f"{unique_repo}:user-1.4.2", "--cascade", str(payload)
     )
-    assert set(report["cascade_tags_written"]) == {"user-1.4", "user-1", "user"}
+    assert set(report["rolling_tags_written"]) == {"user-1.4", "user-1", "user"}
 
     tags = _list_tags(registry, unique_repo)
     assert {"user-1.4.2", "user-1.4", "user-1", "user"} <= tags
@@ -290,7 +290,7 @@ def test_config_push_cascade_rollforward_updates_variant_tags(
 
     ocx.json("config", "push", "-i", f"{unique_repo}:user-1.0.0", "--cascade", str(payload_a))
     report_b = ocx.json("config", "push", "-i", f"{unique_repo}:user-1.0.1", "--cascade", str(payload_b))
-    assert set(report_b["cascade_tags_written"]) == {"user-1.0", "user-1", "user"}
+    assert set(report_b["rolling_tags_written"]) == {"user-1.0", "user-1", "user"}
 
     floating = fetch_manifest_from_registry(registry, unique_repo, "user")
     pinned = fetch_manifest_from_registry(registry, unique_repo, "user-1.0.1")
@@ -311,7 +311,7 @@ def test_config_push_cascade_first_publish_writes_variant_tags(
     report = ocx.json(
         "config", "push", "-i", f"{unique_repo}:user-1.0.0", "--cascade", str(payload)
     )
-    assert set(report["cascade_tags_written"]) == {"user-1.0", "user-1", "user"}
+    assert set(report["rolling_tags_written"]) == {"user-1.0", "user-1", "user"}
     assert {"user-1.0.0", "user-1.0", "user-1", "user"} <= _list_tags(registry, unique_repo)
 
 
@@ -392,7 +392,7 @@ def test_torn_legacy_snapshot_is_reported_and_update_repairs_it(
     why = ocx.run("config", "why", env_overrides=env, check=False)
     assert "not usable" in why.stderr and "ocx config update" in why.stderr, why.stderr
     check = ocx.run("config", "update", "--check", env_overrides=env, check=False)
-    assert "already_current" not in check.stdout, check.stdout
+    assert "unchanged" not in check.stdout, check.stdout
 
     update = ocx.run("config", "update", env_overrides=env, check=False)
     assert update.returncode == 0, update.stderr

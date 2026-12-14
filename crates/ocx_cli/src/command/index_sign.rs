@@ -27,8 +27,24 @@ use crate::options::sign_endpoints::SignEndpointsOpt;
 const SUBJECT_NAME: &str = CATALOG_PATH;
 
 const EXPIRES_HELP: &str = "\
-Days from now until the signed catalog stops being trusted.\n\n\
-Accepts a whole number from `0` to `366`. `0` expires the catalog immediately.";
+Time from now until the signed catalog stops being trusted.\n\n\
+A whole number with a required suffix: `s`, `m`, `h` or `d`, for example `90m` or `30d`. \
+At most `366d`. `0d` expires the catalog immediately.";
+
+const MAX_EXPIRES_IN_SECONDS: u64 = 366 * 86_400;
+
+fn parse_expires_in(value: &str) -> Result<Duration, String> {
+    if !value.chars().last().is_some_and(|last| last.is_ascii_alphabetic()) {
+        return Err(format!("'{value}' needs a suffix: s, m, h or d, for example 30d"));
+    }
+    let parsed = ocx_config::refresh::parse_interval(value).map_err(|_| {
+        format!("'{value}' is not a duration: a whole number and a suffix s, m, h or d, for example 30d")
+    })?;
+    if parsed.as_secs() > MAX_EXPIRES_IN_SECONDS {
+        return Err(format!("'{value}' is more than the 366 day maximum"));
+    }
+    Ok(Duration::seconds(parsed.as_secs() as i64))
+}
 
 #[derive(Parser, Clone)]
 #[command(
@@ -36,8 +52,8 @@ Accepts a whole number from `0` to `366`. `0` expires the catalog immediately.";
     long_about = "\
 Write the signed catalog of a rendered index.
 
-Reads `<DIR>/c/index.json`, sets its `expires`, and rewrites it. The signature goes to \
-`<DIR>/c/index.json.sigstore.json`, a Sigstore bundle over the new catalog bytes that names the \
+Reads `<INDEX_DIR>/c/index.json`, sets its `expires_at`, and rewrites it. The signature goes to \
+`<INDEX_DIR>/c/index.json.sigstore.json`, a Sigstore bundle over the new catalog bytes that names the \
 registry the index serves. A client that checks index signatures fetches both files.
 
 The catalog is signed keylessly (an OIDC identity, Fulcio and Rekor) unless `--key` is given. \
@@ -55,14 +71,14 @@ pub struct IndexSign {
     registry: String,
 
     #[clap(
-        long = "expires-in-days",
-        value_name = "DAYS",
-        default_value_t = 30,
-        value_parser = clap::value_parser!(u16).range(0..=366),
-        help = "Days until the signed catalog expires (0-366)",
+        long = "expires-in",
+        value_name = "DURATION",
+        default_value = "30d",
+        value_parser = parse_expires_in,
+        help = "Time until the signed catalog expires (suffix s, m, h or d; at most 366d)",
         long_help = EXPIRES_HELP
     )]
-    expires_in_days: u16,
+    expires_in: Duration,
 
     #[clap(flatten)]
     endpoints: SignEndpointsOpt,
@@ -74,7 +90,8 @@ pub struct IndexSign {
     rekor_upload: RekorUploadOpt,
 
     /// Index directory holding `c/index.json`.
-    dir: PathBuf,
+    #[clap(value_name = "INDEX_DIR")]
+    index_dir: PathBuf,
 }
 
 impl IndexSign {
@@ -138,9 +155,9 @@ impl IndexSign {
         };
 
         let signed = sign_catalog_dir(
-            &self.dir,
+            &self.index_dir,
             &self.registry,
-            self.expires_in_days,
+            self.expires_in,
             Utc::now(),
             signer.as_ref(),
             &endpoints,
@@ -277,7 +294,7 @@ fn report_path(path: &Path) -> anyhow::Result<AbsolutePath> {
 async fn sign_catalog_dir(
     dir: &Path,
     registry: &str,
-    expires_in_days: u16,
+    expires_in: Duration,
     now: DateTime<Utc>,
     signer: &dyn Signer,
     endpoints: &SigningEndpoints<'_>,
@@ -307,9 +324,9 @@ async fn sign_catalog_dir(
         .map_err(|error| CatalogSignError::Other(error.into()))?;
     // Every member the schema does not model rides through the rewrite untouched.
     let mut extra = document.as_object().cloned().unwrap_or_default();
-    // `retain`, not `remove`: `Map::remove` swaps the last member into the gap and reorders the rest.
-    extra.retain(|name, _| !["format_version", "packages", "expires"].contains(&name.as_str()));
-    let expires = (now + Duration::days(i64::from(expires_in_days))).trunc_subsecs(0);
+    // `expires` is the key 0.7 development builds wrote; dropping it keeps a re-sign from carrying two.
+    extra.retain(|name, _| !["format_version", "packages", "expires_at", "expires"].contains(&name.as_str()));
+    let expires = (now + expires_in).trunc_subsecs(0);
     catalog.expires = Some(expires);
     let bytes = serialize_catalog_with_extra_members(&catalog, &extra);
     ensure_within_client_cap(&bytes, max_bytes)?;
@@ -518,12 +535,12 @@ mod tests {
         KeySigner::new(Arc::new(FixedKey), None)
     }
 
-    async fn sign(dir: &Path, days: u16, signer: &dyn Signer) -> Result<SignedCatalog, CatalogSignError> {
+    async fn sign(dir: &Path, days: i64, signer: &dyn Signer) -> Result<SignedCatalog, CatalogSignError> {
         let url = Url::parse("http://127.0.0.1:5555").expect("url");
         sign_catalog_dir(
             dir,
             "ocx.sh",
-            days,
+            Duration::days(days),
             now(),
             signer,
             &endpoints(&url),
@@ -553,7 +570,7 @@ mod tests {
 
         let written = std::fs::read(dir.path().join(CATALOG_PATH)).expect("catalog");
         let document: serde_json::Value = serde_json::from_slice(&written).expect("json");
-        assert_eq!(document["expires"], "2026-03-31T12:00:00Z");
+        assert_eq!(document["expires_at"], "2026-03-31T12:00:00Z");
         assert_eq!(
             document["packages"]["cmake"],
             serde_json::from_str::<serde_json::Value>(CATALOG).expect("json")["packages"]["cmake"]
@@ -692,16 +709,24 @@ mod tests {
             Some(clap::error::ErrorKind::MissingRequiredArgument)
         );
         let sign = parse(&["--registry", "ocx.sh", "dir"]).expect("parses");
-        assert_eq!(sign.expires_in_days, 30);
+        assert_eq!(sign.expires_in, Duration::days(30));
     }
 
     #[test]
-    fn the_days_are_capped_at_a_leap_year() {
-        assert!(parse(&["--registry", "r", "--expires-in-days", "366", "dir"]).is_ok());
-        assert!(parse(&["--registry", "r", "--expires-in-days", "0", "dir"]).is_ok());
+    fn expires_in_takes_a_suffixed_duration_up_to_366_days() {
+        assert!(parse(&["--registry", "r", "--expires-in", "366d", "dir"]).is_ok());
+        assert!(parse(&["--registry", "r", "--expires-in", "0d", "dir"]).is_ok());
+        assert!(parse(&["--registry", "r", "--expires-in", "90m", "dir"]).is_ok());
+        for refused in ["30", "367d", "8800h", "d", "5x"] {
+            assert_eq!(
+                parse(&["--registry", "r", "--expires-in", refused, "dir"]).err(),
+                Some(clap::error::ErrorKind::ValueValidation),
+                "{refused}"
+            );
+        }
         assert_eq!(
-            parse(&["--registry", "r", "--expires-in-days", "367", "dir"]).err(),
-            Some(clap::error::ErrorKind::ValueValidation)
+            parse(&["--registry", "r", "--expires-in-days", "30", "dir"]).err(),
+            Some(clap::error::ErrorKind::UnknownArgument)
         );
     }
 
@@ -754,13 +779,14 @@ mod tests {
             serde_json::from_slice(&std::fs::read(dir.path().join(CATALOG_PATH)).expect("catalog")).expect("json");
         assert_eq!(written["zeta"], 1);
         assert_eq!(written["nested"], serde_json::json!({"a": {"b": [1, 2]}}));
-        assert_eq!(written["expires"], "2026-03-31T12:00:00Z");
+        assert_eq!(written["expires_at"], "2026-03-31T12:00:00Z");
+        assert!(written.get("expires").is_none());
         let unknown: Vec<&str> = written
             .as_object()
             .expect("object")
             .keys()
             .map(String::as_str)
-            .filter(|name| !["format_version", "packages", "expires"].contains(name))
+            .filter(|name| !["format_version", "packages", "expires_at"].contains(name))
             .collect();
         assert_eq!(unknown, ["zeta", "nested", "alpha", "big"]);
     }
@@ -783,7 +809,7 @@ mod tests {
         let result = sign_catalog_dir(
             dir.path(),
             "ocx.sh",
-            30,
+            Duration::days(30),
             now(),
             &key_signer(),
             &endpoints(&url),

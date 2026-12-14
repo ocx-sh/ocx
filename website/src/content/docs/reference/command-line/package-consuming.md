@@ -42,7 +42,7 @@ The package is deselected but not uninstalled: its candidate symlink and object-
 Removing an already-absent link is not an error. Use `ocx package uninstall` to remove the installed files too.
 
 ```text
-ocx package deselect <PACKAGE>...
+ocx package deselect [OPTIONS] <PACKAGE>...
 ```
 
 ## `ocx package env` {#package-env}
@@ -98,7 +98,7 @@ Use it for one-off runs, not in a loop.
 - Alias: `x`
 
 ```text
-ocx package exec [OPTIONS] <PACKAGES>... <COMMAND>...
+ocx package exec [OPTIONS] <PACKAGES>... -- <COMMAND>...
 ```
 
 | Flag | Value | Description |
@@ -235,7 +235,7 @@ Tag deletion is optional in the OCI distribution spec. A registry that refuses i
 
 The read of the root commits nothing to the local index.
 
-Under `--format json` each tag row carries an `action`: `deleted`, `absent`, `would_delete`, `kept`, `refused` or `not_attempted`. A kept row's `reason` is `newest` or `rolling`.
+Under `--format json` each tag row carries a `status`: `deleted`, `unchanged`, `would_delete`, `kept`, `refused` or `not_attempted`. A kept row's `reason` is `newest` or `rolling`.
 
 A refused row's `reason` is `durable`, `not_in_index` or `shared_version`.
 
@@ -301,7 +301,7 @@ The receipt is resolved beside the bundle by the stem rule `push` uses (`hello-1
 Exits 79 when no receipt sits beside the bundle and 65 when the file exists but is not a receipt this OCX can read.
 
 ```text
-ocx package receipt <BUNDLE>
+ocx package receipt [OPTIONS] <BUNDLE>
 ```
 
 ## `ocx package sbom` {#package-sbom}
@@ -437,7 +437,7 @@ Trust material carrying only CA anchors cannot verify anything, since the Fulcio
 
 A trusted-root file over 1 MiB, or present but unreadable at `$OCX_HOME/sigstore/trusted-root.json`, exits 74 (`trust_root_unreadable`). An absent `$OCX_HOME/sigstore/trusted-root.json` is not an error: resolution continues down the ladder.
 
-`--format json` reports `subject_digest`, the signer identity and `signatures`, one row per signature found with its `discovery_method`, `signed_at` and `rekor_log_index`.
+`--format json` reports `digest`, the signer identity and `signatures`, one row per signature found with its `discovery_method`, `signed_at` and `rekor_log_index`.
 
 ```text
 ocx package verify [OPTIONS] <IDENTIFIER>

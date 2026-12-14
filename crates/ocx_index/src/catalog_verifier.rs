@@ -404,7 +404,7 @@ impl CatalogCheck {
 /// The per-source record `state/index_catalog/<source>.json` holds.
 #[derive(Serialize, Deserialize)]
 struct HighWater {
-    #[serde(with = "rfc3339_seconds")]
+    #[serde(rename = "highest_expires_at", with = "rfc3339_seconds")]
     expires_high_water: DateTime<Utc>,
 }
 
@@ -583,7 +583,7 @@ pub(crate) mod fixtures {
             .iter()
             .map(|(repository, bytes)| format!(r#""{repository}":"{}""#, ocx_oci::Algorithm::Sha256.hash(bytes)))
             .collect();
-        let expires = expires.map(|at| format!(r#","expires":"{at}""#)).unwrap_or_default();
+        let expires = expires.map(|at| format!(r#","expires_at":"{at}""#)).unwrap_or_default();
         format!(
             r#"{{"format_version":1,"packages":{{{}}}{expires}}}"#,
             packages.join(",")
@@ -1647,12 +1647,12 @@ mod tests {
     fn recorded(path: &std::path::Path) -> Option<String> {
         let bytes = std::fs::read(path).ok()?;
         let value: serde_json::Value = serde_json::from_slice(&bytes).expect("record is json");
-        value["expires_high_water"].as_str().map(str::to_string)
+        value["highest_expires_at"].as_str().map(str::to_string)
     }
 
     fn record(path: &std::path::Path, expires: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, format!(r#"{{"expires_high_water":"{expires}"}}"#)).unwrap();
+        std::fs::write(path, format!(r#"{{"highest_expires_at":"{expires}"}}"#)).unwrap();
     }
 
     fn with_mark(
@@ -1817,7 +1817,13 @@ mod tests {
         let wire = CountingTransport::default();
         let repository = serve_expiring(&wire, EARLIER);
         let oversized = vec![b' '; 70 * 1024];
-        let garbage: [&[u8]; 4] = [b"garbage", b"", br#"{"expires_high_water":7}"#, &oversized];
+        let garbage: [&[u8]; 5] = [
+            b"garbage",
+            b"",
+            br#"{"highest_expires_at":7}"#,
+            br#"{"expires_high_water":"2031-01-01T00:00:00Z"}"#,
+            &oversized,
+        ];
         for bytes in garbage {
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("index_catalog/source.json");

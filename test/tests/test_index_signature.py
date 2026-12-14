@@ -905,7 +905,7 @@ def test_the_previous_release_reads_a_signed_catalog_with_an_expiry(
         timeout=120,
     )
 
-    assert "expires" in (server.root / CATALOG).read_text(), (
+    assert "expires_at" in (server.root / CATALOG).read_text(), (
         "the fixture must carry the new member"
     )
     assert result.returncode == 0, (

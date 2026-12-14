@@ -14,7 +14,7 @@ Scope:
 * **ocx#487** — `--refresh` over a claimed but unreleased package (`"tags": {}`)
   used to exit 64 (`no curated tags given`) before the description was ever
   observed. It now completes, and a description-only refresh is reported through
-  the existing two status words: `status: updated` with `desc_status: updated`.
+  the existing two status words: `status: updated` with `description_status: updated`.
   The selections that *name* tags keep the refusal.
 * **ocx#477** — announce refuses a committed root whose `name` disagrees with
   the identifier on the command line, at exit 65, naming both values. An absent
@@ -109,7 +109,7 @@ def test_refresh_on_a_claimed_unreleased_package_completes_instead_of_exiting_64
     report = announce_json(ocx, fake_forge, *FORK_ARGS, "--refresh", package)
 
     assert report["status"] == "unchanged"
-    assert report["desc_status"] == "unchanged"
+    assert report["description_status"] == "unchanged"
     assert "pull_request_url" not in report, "nothing moved, so nothing is proposed"
 
 
@@ -121,7 +121,7 @@ def test_refresh_publishes_a_description_for_a_package_with_no_versions(
     it into the index.
 
     `AnnounceStatus` stays two-valued — no third outcome word was minted for
-    this. `desc_status` is what discriminates a description-only pass, and the
+    this. `description_status` is what discriminates a description-only pass, and the
     second run proves the first was not simply reporting `updated`
     unconditionally.
     """
@@ -136,12 +136,12 @@ def test_refresh_publishes_a_description_for_a_package_with_no_versions(
 
     first = announce_json(ocx, fake_forge, *FORK_ARGS, "--refresh", package)
     assert first["status"] == "updated"
-    assert first["desc_status"] == "updated", "the description moved from null to an object"
+    assert first["description_status"] == "updated", "the description moved from null to an object"
     assert first["pull_request_url"] is not None, "a description-only change is still a proposal"
 
     second = announce_json(ocx, fake_forge, *FORK_ARGS, "--refresh", package)
     assert second["status"] == "unchanged", "the description did not move again"
-    assert second["desc_status"] == "unchanged"
+    assert second["description_status"] == "unchanged"
 
 
 def test_an_empty_tags_file_changes_nothing_and_exits_0(

@@ -13,11 +13,11 @@ use crate::api::data::sanitize_for_terminal;
 
 wire_words! {
     /// What the sweep did to one tag; one vocabulary for both verbs.
-    // `completed`, never `signed`: `attest` can attach an unsigned statement, which `signed` would contradict.
+    // `succeeded`, never `signed`: `attest` can attach an unsigned statement, which `signed` would contradict.
     #[derive(Serialize, schemars::JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
     pub enum SweptStatus {
         /// The tag's index was acted on; `report` carries the outcome.
-        Completed = "completed",
+        Completed = "succeeded",
         /// The tag resolved to a bare manifest, so the sweep left it alone.
         ///
         /// Not a failure, and it does not make the run exit non-zero: `push`
@@ -54,12 +54,15 @@ pub struct SweptTagReport<R> {
     /// a `--signature-format both` tag where one leg landed and one did not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub report: Option<R>,
-    /// The error's slug, else its category: the `error.detail`, else the
-    /// `error.kind`, its error document would carry. Present exactly when
-    /// `status` is `failed`.
+    /// The error's category: the `error.kind` its error document would carry.
+    /// Present exactly when `status` is `failed`.
     // Lifted out of that document, the same rule `push --sbom`'s failed attestation follows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// The error's slug: the `error.detail` its error document would carry.
+    /// Present on a `failed` row whose error has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
     /// Human-readable cause, sanitized for the terminal (CWE-150). Present
     /// exactly when `status` is `failed` or `covered` — for a `covered` row it
     /// names the tag whose run wrote the referrer, not a failure.
@@ -75,6 +78,7 @@ impl<R> SweptTagReport<R> {
             status: SweptStatus::Completed,
             report: Some(report),
             kind: None,
+            detail: None,
             message: None,
         }
     }
@@ -86,6 +90,7 @@ impl<R> SweptTagReport<R> {
             status: SweptStatus::Covered,
             report: None,
             kind: None,
+            detail: None,
             message: Some(sanitize_for_terminal(&format!("same index as tag '{signed_as}'"))),
         }
     }
@@ -97,6 +102,7 @@ impl<R> SweptTagReport<R> {
             status: SweptStatus::Skipped,
             report: None,
             kind: None,
+            detail: None,
             message: None,
         }
     }
@@ -104,18 +110,19 @@ impl<R> SweptTagReport<R> {
     /// A tag that failed, described the way the error envelope would describe it.
     ///
     /// `report` is `Some` for a run that produced one and still failed (a `both` tag that lost a leg).
-    pub fn failed(tag: String, report: Option<R>, kind: String, message: String) -> Self {
+    pub fn failed(tag: String, report: Option<R>, kind: String, detail: Option<String>, message: String) -> Self {
         Self {
             tag,
             status: SweptStatus::Failed,
             report,
             kind: Some(kind),
+            detail,
             message: Some(sanitize_for_terminal(&message)),
         }
     }
 
     /// The plain table's third column for this row.
-    fn detail(&self) -> String {
+    fn plain_detail(&self) -> String {
         match (&self.status, &self.message) {
             (SweptStatus::Failed | SweptStatus::Covered, Some(message)) => message.clone(),
             (SweptStatus::Skipped, _) => "resolves to a single manifest; push already signed it".to_string(),
@@ -159,7 +166,7 @@ impl<R: SweptReport> Printable for SweepReport<R> {
         for entry in &self.items {
             rows[0].push(Cell::from(sanitize_for_terminal(&entry.tag)));
             rows[1].push(Cell::from(entry.status.as_str().to_string()));
-            rows[2].push(Cell::from(entry.detail()));
+            rows[2].push(Cell::from(entry.plain_detail()));
         }
         data.print_table(&["Tag".into(), "Status".into(), "Detail".into()], &rows);
     }
@@ -173,7 +180,7 @@ mod tests {
     /// aggregation rather than `SignatureReport`'s own contract.
     #[derive(Serialize)]
     struct Inner {
-        subject_digest: &'static str,
+        digest: &'static str,
     }
 
     fn render(report: &SweepReport<Inner>) -> serde_json::Value {
@@ -187,17 +194,16 @@ mod tests {
     fn a_completed_row_carries_the_per_reference_report_verbatim() {
         let report = SweepReport::new(vec![SweptTagReport::completed(
             "3.28".to_string(),
-            Inner {
-                subject_digest: "sha256:aa",
-            },
+            Inner { digest: "sha256:aa" },
         )]);
         let document = render(&report);
 
         let row = &document["items"][0];
         assert_eq!(row["tag"], "3.28");
-        assert_eq!(row["status"], "completed");
-        assert_eq!(row["report"]["subject_digest"], "sha256:aa");
-        assert!(row.get("kind").is_none(), "a completed row carries no failure slug");
+        assert_eq!(row["status"], "succeeded");
+        assert_eq!(row["report"]["digest"], "sha256:aa");
+        assert!(row.get("kind").is_none(), "a completed row carries no failure category");
+        assert!(row.get("detail").is_none(), "a completed row carries no failure slug");
         assert!(row.get("message").is_none(), "a completed row carries no message");
     }
 
@@ -232,34 +238,26 @@ mod tests {
     #[test]
     fn a_partially_failed_sweep_reports_every_row() {
         let report = SweepReport::new(vec![
-            SweptTagReport::completed(
-                "3.28".to_string(),
-                Inner {
-                    subject_digest: "sha256:aa",
-                },
-            ),
+            SweptTagReport::completed("3.28".to_string(), Inner { digest: "sha256:aa" }),
             SweptTagReport::failed(
                 "3.29".to_string(),
                 None,
                 "not_found".to_string(),
+                Some("tag_not_found".to_string()),
                 "no such tag".to_string(),
             ),
-            SweptTagReport::completed(
-                "latest".to_string(),
-                Inner {
-                    subject_digest: "sha256:bb",
-                },
-            ),
+            SweptTagReport::completed("latest".to_string(), Inner { digest: "sha256:bb" }),
         ]);
         let document = render(&report);
 
         let rows = document["items"].as_array().expect("an array of rows");
         assert_eq!(rows.len(), 3, "every swept tag is a row, failure included");
         assert_eq!(rows[1]["status"], "failed");
-        assert_eq!(rows[1]["kind"], "not_found");
+        assert_eq!(rows[1]["kind"], "not_found", "kind is the category");
+        assert_eq!(rows[1]["detail"], "tag_not_found", "detail is the slug");
         assert_eq!(rows[1]["message"], "no such tag");
         assert_eq!(
-            rows[2]["report"]["subject_digest"], "sha256:bb",
+            rows[2]["report"]["digest"], "sha256:bb",
             "the tag after the failure must still be reported",
         );
     }
@@ -271,15 +269,14 @@ mod tests {
     fn a_failed_row_may_still_carry_the_partial_report() {
         let report = SweepReport::new(vec![SweptTagReport::failed(
             "3.28".to_string(),
-            Some(Inner {
-                subject_digest: "sha256:aa",
-            }),
+            Some(Inner { digest: "sha256:aa" }),
             "internal".to_string(),
+            None,
             "one leg did not land".to_string(),
         )]);
         let row = render(&report)["items"][0].clone();
         assert_eq!(row["status"], "failed");
-        assert_eq!(row["report"]["subject_digest"], "sha256:aa");
+        assert_eq!(row["report"]["digest"], "sha256:aa");
     }
 
     /// A registry-sourced message reaches a terminal; control characters in it
@@ -290,6 +287,7 @@ mod tests {
             "3.28".to_string(),
             None,
             "internal".to_string(),
+            None,
             "before\u{1b}[31mafter".to_string(),
         )]);
         let row = render(&report)["items"][0].clone();
@@ -305,19 +303,20 @@ mod tests {
     #[test]
     fn the_plain_table_prints_one_row_per_tag_in_sweep_order() {
         let report: SweepReport<Inner> = SweepReport::new(vec![
-            SweptTagReport::completed("3.28".to_string(), Inner { subject_digest: "x" }),
+            SweptTagReport::completed("3.28".to_string(), Inner { digest: "x" }),
             SweptTagReport::skipped("9.9.9".to_string()),
             SweptTagReport::failed(
                 "3.29".to_string(),
                 None,
                 "not_found".to_string(),
+                Some("tag_not_found".to_string()),
                 "no such tag".to_string(),
             ),
         ]);
         let statuses: Vec<&str> = report.items.iter().map(|row| row.status.as_str()).collect();
-        assert_eq!(statuses, ["completed", "skipped", "failed"]);
+        assert_eq!(statuses, ["succeeded", "skipped", "failed"]);
 
-        let details: Vec<String> = report.items.iter().map(SweptTagReport::detail).collect();
+        let details: Vec<String> = report.items.iter().map(SweptTagReport::plain_detail).collect();
         assert_eq!(details[0], "", "a completed row's detail is the report, not the table");
         assert!(
             details[1].contains("push already signed it"),

@@ -56,14 +56,14 @@ def bundle_payload_digest(data: dict) -> str:
     could name only one of them.
     """
     for leg in data["legs"]:
-        if leg["format"] == "bundle":
+        if leg["signature_format"] == "bundle":
             return leg["payload_digest"]
     raise AssertionError(f"no bundle leg in the sign report: {data['legs']!r}")
 
 
 def leg(data: dict, wire_format: str) -> dict:
     """The one reported leg for `wire_format`."""
-    matches = [entry for entry in data["legs"] if entry["format"] == wire_format]
+    matches = [entry for entry in data["legs"] if entry["signature_format"] == wire_format]
     assert len(matches) == 1, f"expected exactly one {wire_format} leg, got {data['legs']!r}"
     return matches[0]
 
@@ -115,8 +115,9 @@ def test_sign_then_verify_happy_path(
     data = json.loads(sign_result.stdout)
     # The report is the document, led by its own version: no envelope wraps it.
     assert not {"command", "exit_code", "data"} & data.keys(), data
-    assert next(iter(data)) == "schema_version" and data["schema_version"] == 2, data
-    assert data["subject_digest"].startswith("sha256:")
+    assert next(iter(data)) == "schema_version" and data["schema_version"] == 3, data
+    assert "subject_digest" not in data, "digest is the one key for the signed manifest"
+    assert data["digest"].startswith("sha256:")
     assert bundle_payload_digest(data).startswith("sha256:")
     # The identity sign reports is the SAN of the certificate it just had
     # issued, not the token's `sub`. dex mints a `sub` that is an opaque
@@ -141,8 +142,8 @@ def test_sign_then_verify_happy_path(
     assert verify_result.returncode == 0, verify_result.stderr
     verify_envelope = json.loads(verify_result.stdout)
     assert not {"command", "exit_code", "data"} & verify_envelope.keys(), verify_envelope
-    assert verify_envelope["schema_version"] == 2, verify_envelope
-    assert verify_envelope["subject_digest"] == data["subject_digest"]
+    assert verify_envelope["schema_version"] == 3, verify_envelope
+    assert verify_envelope["digest"] == data["digest"]
     # Both commands read one certificate; they must name one identity.
     assert verify_envelope["certificate_identity"] == data["certificate_identity"]
     assert verify_envelope["certificate_oidc_issuer"] == data["certificate_oidc_issuer"]
@@ -552,14 +553,14 @@ def test_sign_lands_in_the_fallback_index_on_a_registry_without_the_referrers_ap
     )
     data = json.loads(result.stdout)
 
-    status, _ = list_referrers(legacy_registry, pkg.repo, data["subject_digest"])
+    status, _ = list_referrers(legacy_registry, pkg.repo, data["digest"])
     assert status == 404, (
         f"this fixture must have no Referrers API, else the sign above could "
         f"have been carried by one; got HTTP {status}"
     )
 
     served, _ = fetch_manifest_raw(
-        legacy_registry, pkg.repo, referrers_fallback_tag(data["subject_digest"])
+        legacy_registry, pkg.repo, referrers_fallback_tag(data["digest"])
     )
     index = json.loads(served)
     referrer_digest = leg(data, "bundle")["manifest_digest"]
@@ -613,15 +614,15 @@ def test_signature_format_both_writes_a_bundle_referrer_and_a_cosign_sidecar(
     )
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
-    assert [entry["format"] for entry in data["legs"]] == ["bundle", "simplesigning"]
+    assert [entry["signature_format"] for entry in data["legs"]] == ["bundle", "simplesigning"]
 
-    status, index = list_referrers(ocx.registry, pkg.repo, data["subject_digest"])
+    status, index = list_referrers(ocx.registry, pkg.repo, data["digest"])
     assert status == 200, f"zot must serve the Referrers API, got HTTP {status}"
     assert leg(data, "bundle")["manifest_digest"] in {
         item["digest"] for item in index["manifests"]
     }, "the bundle leg's referrer must be listed by the Referrers API"
 
-    algorithm, encoded = data["subject_digest"].split(":", 1)
+    algorithm, encoded = data["digest"].split(":", 1)
     served, _ = fetch_manifest_raw(ocx.registry, pkg.repo, f"{algorithm}-{encoded}.sig")
     sidecar = json.loads(served)
     claim_digest = leg(data, "simplesigning")["payload_digest"]
@@ -644,7 +645,7 @@ def test_signature_format_both_writes_a_bundle_referrer_and_a_cosign_sidecar(
     assert offline["Payload"]["logIndex"] >= 0
 
     claim = json.loads(get_blob(ocx.registry, pkg.repo, claim_digest))
-    assert claim["critical"]["image"]["docker-manifest-digest"] == data["subject_digest"], (
+    assert claim["critical"]["image"]["docker-manifest-digest"] == data["digest"], (
         "the claim must name the subject it was signed for — that binding is "
         "the whole content of a simplesigning payload"
     )
@@ -935,7 +936,7 @@ def test_sign_then_sign_again_is_idempotent(
             env=ocx.env, check=False,
         )
         assert result.returncode == 0, result.stderr
-        subject_digest = json.loads(result.stdout)["subject_digest"]
+        subject_digest = json.loads(result.stdout)["digest"]
 
     assert subject_digest is not None
     status, index = list_referrers(
@@ -1324,7 +1325,7 @@ def test_sign_without_platform_signs_the_index_the_tag_resolves_to(
     )
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
-    assert data["subject_digest"] == index_digest, (
+    assert data["digest"] == index_digest, (
         f"absent --platform must act on what the reference resolved to "
         f"({index_digest}), not narrow to the child ({platform_digest})"
     )
@@ -1355,7 +1356,7 @@ def test_sign_with_platform_narrows_into_the_index(
     )
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
-    assert data["subject_digest"] == platform_digest, (
+    assert data["digest"] == platform_digest, (
         f"--platform {current_platform()} must narrow to the child manifest"
     )
     assert data["platform"] == dict(zip(("os", "architecture"), current_platform().split("/"), strict=True))
@@ -1415,7 +1416,7 @@ def test_sign_without_platform_signs_a_reference_that_is_a_bare_manifest(
     )
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
-    assert data["subject_digest"] == platform_digest
+    assert data["digest"] == platform_digest
     assert _bundle_referrer_digests(ocx.registry, pkg.repo, platform_digest), (
         f"a signature must land as a referrer of {platform_digest}, not only be reported"
     )
@@ -1463,7 +1464,7 @@ def test_sign_without_platform_signs_an_index_referenced_by_digest_alone(
     )
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
-    assert data["subject_digest"] == index_digest
+    assert data["digest"] == index_digest
     assert _bundle_referrer_digests(ocx.registry, pkg.repo, index_digest), (
         f"a signature must land as a referrer of the index {index_digest}"
     )
@@ -1494,7 +1495,7 @@ def test_sign_with_platform_narrows_an_index_referenced_by_digest_alone(
     )
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
-    assert data["subject_digest"] == platform_digest
+    assert data["digest"] == platform_digest
     assert _bundle_referrer_digests(ocx.registry, pkg.repo, platform_digest)
     assert not _bundle_referrer_digests(ocx.registry, pkg.repo, index_digest), (
         "narrowing to the child must not file anything against the index"
@@ -1578,8 +1579,8 @@ def test_sign_tags_sweeps_every_named_index(
     rows = _sweep_rows(result)
     assert set(rows) == {first.tag, second.tag}
     for tag, index_digest in ((first.tag, first_index), (second.tag, second_index)):
-        assert rows[tag]["status"] == "completed", rows[tag]
-        assert rows[tag]["report"]["subject_digest"] == index_digest, (
+        assert rows[tag]["status"] == "succeeded", rows[tag]
+        assert rows[tag]["report"]["digest"] == index_digest, (
             f"{tag} must have been signed as the index it resolves to, not as "
             f"anything the other tag resolved to"
         )
@@ -1621,7 +1622,7 @@ def test_sign_tags_accepts_the_file_push_writes(
     assert result.returncode == 0, result.stderr
     rows = _sweep_rows(result)
     assert set(rows) == {first.tag, second.tag}
-    assert all(row["status"] == "completed" for row in rows.values()), rows
+    assert all(row["status"] == "succeeded" for row in rows.values()), rows
 
 
 def _bundle_referrer_digests(registry: str, repo: str, subject: str) -> list[str]:
@@ -1683,8 +1684,8 @@ def test_sign_tags_signs_one_referrer_per_index_not_per_tag(
 
     rows = sweep()
     assert set(rows) == set(aliases), "every tag the caller passed is reported"
-    assert rows[pkg.tag]["status"] == "completed", rows[pkg.tag]
-    assert rows[pkg.tag]["report"]["subject_digest"] == index_digest
+    assert rows[pkg.tag]["status"] == "succeeded", rows[pkg.tag]
+    assert rows[pkg.tag]["report"]["digest"] == index_digest
     for alias in aliases[1:]:
         assert rows[alias]["status"] == "covered", rows[alias]
         assert pkg.tag in rows[alias]["message"], (
@@ -1740,8 +1741,8 @@ def test_sign_tags_skips_a_bare_manifest_tag_without_failing_the_run(
     assert rows["9.9.9"]["status"] == "skipped", rows["9.9.9"]
     assert "report" not in rows["9.9.9"], "a skipped tag signed nothing"
     # The other half: the sweep did not simply skip everything.
-    assert rows[pkg.tag]["status"] == "completed"
-    assert rows[pkg.tag]["report"]["subject_digest"] == index_digest
+    assert rows[pkg.tag]["status"] == "succeeded"
+    assert rows[pkg.tag]["report"]["digest"] == index_digest
     assert "9.9.9" in result.stderr, (
         f"the skip must be warned about on stderr, naming the tag:\n{result.stderr}"
     )
@@ -1785,14 +1786,15 @@ def test_sign_tags_continues_past_a_failure_and_lists_every_one(
     )
     # The tags AFTER the first failure were attempted, which is the whole
     # contract: a sweep that aborted would carry neither of these.
-    assert rows[second.tag]["status"] == "completed", rows[second.tag]
-    assert rows[second.tag]["report"]["subject_digest"] == second_index
-    assert rows[first.tag]["report"]["subject_digest"] == first_index
+    assert rows[second.tag]["status"] == "succeeded", rows[second.tag]
+    assert rows[second.tag]["report"]["digest"] == second_index
+    assert rows[first.tag]["report"]["digest"] == first_index
 
     # EVERY failure is listed, not just the first one that stopped the run.
     for missing in ("no-such-tag-a", "no-such-tag-b"):
         assert rows[missing]["status"] == "failed", rows[missing]
-        assert rows[missing]["kind"], f"{missing} must name its failure kind"
+        assert rows[missing]["kind"] == "not_found", rows[missing]
+        assert rows[missing]["detail"], f"{missing} must name its failure slug"
         assert rows[missing]["message"], f"{missing} must carry a cause"
 
     # The registry agrees the later tag was really signed.
@@ -1813,7 +1815,7 @@ def test_sign_without_tags_keeps_the_single_reference_report(
     """No `--tags`: the document is the single-reference report, unchanged.
 
     The sweep must be reachable only by asking for it. Without the flags the
-    document carries `subject_digest` at its top — not an `items` array —
+    document carries `digest` at its top — not an `items` array —
     which is the contract every existing consumer parses.
     """
     pkg = published_package
@@ -1828,8 +1830,11 @@ def test_sign_without_tags_keeps_the_single_reference_report(
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
     assert "items" not in data, f"an unswept run must not emit a sweep document: {data}"
-    assert data["subject_digest"] == index_digest
+    assert data["digest"] == index_digest
     assert data["identifier"].endswith(pkg.short)
+    assert "@" not in data["identifier"], data
+    assert data["digest"] == index_digest
+    assert data["pinned_identifier"] == f"{data['identifier']}@{index_digest}"
     assert "platform" not in data
 
 

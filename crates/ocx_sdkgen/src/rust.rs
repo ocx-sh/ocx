@@ -33,10 +33,10 @@ const OWNED_GLOBALS: &[&str] = &["format", "json", "quiet"];
 const SUCCESS_STATUSES: &[(&str, &[&str])] = &[
     ("AttestationStatus", &["succeeded"]),
     ("CapabilityStatus", &["passed"]),
-    ("ListingStatus", &["success"]),
+    ("ListingStatus", &["succeeded"]),
     ("ScriptStatus", &["passed"]),
-    ("SlotStatus", &["ok"]),
-    ("SweptStatus", &["completed"]),
+    ("SlotStatus", &["unchanged"]),
+    ("SweptStatus", &["succeeded"]),
 ];
 
 /// Names a generated type must not take: they would shadow what the emitted code refers to unqualified.
@@ -777,7 +777,7 @@ fn use_statement(path: &str, names: &[&str]) -> String {
     let mut out = format!("use {path}::{{\n");
     let mut line = String::from("   ");
     for name in names {
-        if line.len() + 1 + name.len() + 1 >= LINE_WIDTH {
+        if line.len() + 1 + name.len() + 1 > LINE_WIDTH {
             out.push_str(&line);
             out.push('\n');
             line = String::from("   ");

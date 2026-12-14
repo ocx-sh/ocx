@@ -210,7 +210,7 @@ def test_announce_out_writes_the_whole_entry_even_when_nothing_changed(
     first_dir = tmp_path / "first"
     first = announce_json(ocx, fake_forge, "--tags", "1.0.0", "--output", str(first_dir), package)
     assert first["status"] == "updated"
-    assert first["desc_status"] == "updated", "the description moved from null to an object"
+    assert first["description_status"] == "updated", "the description moved from null to an object"
 
     root_obj = json.loads((first_dir / "p" / f"{package}.json").read_bytes())
     desc = root_obj["desc"]
@@ -227,7 +227,7 @@ def test_announce_out_writes_the_whole_entry_even_when_nothing_changed(
     second_dir = tmp_path / "second"
     second = announce_json(ocx, fake_forge, "--tags", "1.0.0", "--output", str(second_dir), package)
     assert second["status"] == "unchanged", "nothing moved, so the status must say so"
-    assert second["desc_status"] == "unchanged", "the description did not move either"
+    assert second["description_status"] == "unchanged", "the description did not move either"
     assert sorted(second["written_paths"]) == sorted(first["written_paths"]), (
         "an unchanged --output run must still write the whole entry, not an empty directory"
     )
@@ -1926,7 +1926,8 @@ def test_announce_accepts_the_positional_package(
     result = announce(ocx, fake_forge, "--tags", "1.0.0", "--output", str(tmp_path / "out"), package)
 
     assert result.returncode == 0, f"the positional form is the canonical one: {result.stderr}"
-    assert json.loads(result.stdout)["package"] == package
+    identifier = json.loads(result.stdout)["identifier"]
+    assert identifier.endswith(f"/{package}") and identifier != package, "registry-qualified"
     assert "positional" not in result.stderr, (
         f"the canonical spelling has nothing to warn about: {result.stderr}"
     )

@@ -431,8 +431,8 @@ def test_push_sign_writes_one_signature_per_platform_then_verify_per_platform(
             f"stdout: {result.stdout}\nstderr: {result.stderr}"
         )
         data = json.loads(result.stdout)
-        assert data["subject_digest"] == digest, (
-            f"verify --platform {platform} accepted {data['subject_digest']}, "
+        assert data["digest"] == digest, (
+            f"verify --platform {platform} accepted {data['digest']}, "
             f"not that platform's manifest {digest}"
         )
 
@@ -498,7 +498,7 @@ def test_push_sign_against_local_fulcio_and_rekor_signs_and_verifies(
         f"stdout: {result.stdout}\nstderr: {result.stderr}"
     )
     data = json.loads(result.stdout)
-    assert data["subject_digest"] == subject
+    assert data["digest"] == subject
     assert data["certificate_identity"] == sigstore_stack.identity, (
         "the certificate must come from the Fulcio the flag named"
     )
@@ -564,11 +564,11 @@ def test_sign_tags_file_over_an_index_then_verify_on_the_index_digest(
     assert set(rows) == {first.tag, second.tag}, rows
 
     for tag, index_digest in index_digests.items():
-        assert rows[tag]["status"] == "completed", rows[tag]
+        assert rows[tag]["status"] == "succeeded", rows[tag]
         assert rows[tag]["report"]["key_backend"] == expected_key_backend(mode), (
             f"{tag} was signed under a backend other than {mode}: {rows[tag]['report']!r}"
         )
-        assert rows[tag]["report"]["subject_digest"] == index_digest, (
+        assert rows[tag]["report"]["digest"] == index_digest, (
             f"{tag} must have been signed as the index it resolves to, not as "
             f"anything the other tag resolved to"
         )
@@ -589,7 +589,7 @@ def test_sign_tags_file_over_an_index_then_verify_on_the_index_digest(
             f"verify on {tag} failed ({verify.returncode})\n"
             f"stdout: {verify.stdout}\nstderr: {verify.stderr}"
         )
-        assert json.loads(verify.stdout)["subject_digest"] == index_digest, (
+        assert json.loads(verify.stdout)["digest"] == index_digest, (
             f"verify on {tag} accepted something other than the index"
         )
 
@@ -646,9 +646,9 @@ def test_sign_dash_p_narrows_to_that_platform(
     assert data["key_backend"] == expected_key_backend(mode), (
         f"signed under a backend other than {mode}: {data!r}"
     )
-    assert data["subject_digest"] == children[AMD64], (
-        f"-p {AMD64} signed {data['subject_digest']}, which is "
-        f"{'the index' if data['subject_digest'] == index_digest else 'the other child'}"
+    assert data["digest"] == children[AMD64], (
+        f"-p {AMD64} signed {data['digest']}, which is "
+        f"{'the index' if data['digest'] == index_digest else 'the other child'}"
     )
 
     assert_signed(

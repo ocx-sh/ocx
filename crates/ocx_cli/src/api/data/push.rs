@@ -23,20 +23,21 @@ pub enum PushStatus {
 /// Result of a successful `ocx package push`.
 ///
 /// `ocx-mirror pipeline push` keys its go/no-go off `status` and records
-/// `cascade_tags_written`. `platform_digests`, `annotations_written`,
-/// `aliases_written`, `signatures` and `attestation` are omitted when empty,
+/// `rolling_tags_written`. `platform_digests`, `annotations`,
+/// `default_tags_written`, `signatures` and `attestation` are omitted when empty,
 /// so an unsigned push that annotates nothing emits the first six keys alone.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct PushReport {
-    /// The pushed package, carrying the tag actually written — the
-    /// `--build-timestamp` suffix included — not the tag the caller passed.
-    pub identifier: ocx_oci::PackageRef,
+    /// The pushed package: `identifier` carries the tag actually written — the `--build-timestamp`
+    /// suffix included — not the tag the caller passed, and `digest` is the pushed multi-platform
+    /// image index, `pinned_identifier` the two together.
+    #[serde(flatten)]
+    pub identity: ocx_oci::PinnedIdentity,
     /// Outcome of the push.
     pub status: PushStatus,
-    /// Digest of the pushed multi-platform image index.
-    pub manifest_digest: ocx_oci::Digest,
     /// Rolling cascade tags written in addition to the primary version tag
     /// (e.g. `3.28`, `3`, `latest`). Empty for a non-cascade push.
+    #[serde(rename = "rolling_tags_written")]
     pub cascade_tags_written: Vec<String>,
     /// Digest-named `__ocx.keep.<algorithm>-<hex>` tags this push wrote, in
     /// push order, one
@@ -48,13 +49,14 @@ pub struct PushReport {
     /// Counts of layer-push outcomes (mounted/uploaded/verified), summed over
     /// every platform this push fanned out to. Layer blobs only — the config
     /// blob and manifest are not layers.
+    #[serde(rename = "layer_counts")]
     pub layers: LayerCounts,
     /// Platform manifest digests this push produced, keyed by the canonical
     /// platform string (`os/arch[/variant][+feature,…]`), sorted.
     ///
     /// The signing input for a later `push --sign`, fully populated even under
     /// `--no-keep-tag`. Two platforms sharing one manifest appear as two keys
-    /// with one value. Distinct from `manifest_digest`, the tag's image index,
+    /// with one value. Distinct from `digest`, the tag's image index,
     /// which every platform merge rewrites, so a signature cannot cover it.
     /// JSON only.
     // The plain table is at its five-column budget.
@@ -68,15 +70,15 @@ pub struct PushReport {
     /// What landed, not what was asked for: a `--ci-annotations` key whose
     /// variable was unset is absent here, which is how a pipeline finds out
     /// that its runner did not export what it assumed. JSON only.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub annotations_written: BTreeMap<String, String>,
+    #[serde(rename = "annotations", skip_serializing_if = "Vec::is_empty")]
+    pub annotations_written: Vec<AnnotationRow>,
     /// The un-prefixed track tags `--default` aliased onto this push, bare
     /// version first (`1.2.3`, then `1.2`, `1`, `latest` under `--cascade`).
     /// Empty (and omitted) without the flag, and for a push whose tag carries
     /// no variant. JSON only. Each alias is an index write onto manifests this
     /// push already uploaded, never a second upload.
-    // `cascade_tags_written`/`keep_tags_written` stay unconditional: `ocx-mirror pipeline push` parses them.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    // `rolling_tags_written`/`keep_tags_written` stay unconditional: `ocx-mirror pipeline push` parses them, and follows this rename.
+    #[serde(rename = "default_tags_written", skip_serializing_if = "Vec::is_empty")]
     pub aliases_written: Vec<String>,
     /// One row per platform manifest `--sign` signed inline, in push order.
     ///
@@ -106,7 +108,7 @@ pub struct PushReport {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub superseded_bases: Vec<SupersededBase>,
     /// The `requires` value this push changed relative to the tag it replaced. JSON only.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "requires_change", skip_serializing_if = "Option::is_none")]
     pub requires_changed: Option<RequiresChanged>,
     /// Authoring lints of a `patch push`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -114,6 +116,15 @@ pub struct PushReport {
     /// The signature a `--sign` document push wrote; absent without `--sign`. JSON only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signature: Option<SignatureReport>,
+}
+
+/// One OCI annotation a push wrote.
+#[derive(Serialize, schemars::JsonSchema, Debug, Clone, PartialEq, Eq)]
+pub struct AnnotationRow {
+    /// The annotation key.
+    pub key: String,
+    /// The annotation value.
+    pub value: String,
 }
 
 /// What a push published (an open set).
@@ -178,11 +189,14 @@ pub struct SignedPlatformReport {
     /// is a failure that still carries the leg that landed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub report: Option<SignatureReport>,
-    /// The error's slug, else its category: the `error.detail`, else the
-    /// `error.kind`, its error document would carry. Present exactly when
-    /// `status` is `failed`.
+    /// The error's category: the `error.kind` its error document would carry.
+    /// Present exactly when `status` is `failed`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// The error's slug: the `error.detail` its error document would carry.
+    /// Present on a `failed` row whose error has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
     /// Human-readable cause, sanitized for the terminal (CWE-150). Present
     /// exactly when `status` is `failed`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -197,17 +211,25 @@ impl SignedPlatformReport {
             status: SweptStatus::Completed,
             report: Some(report),
             kind: None,
+            detail: None,
             message: None,
         }
     }
 
     /// A platform whose signing failed, described as the error envelope would.
-    pub fn failed(platform: ocx_oci::Platform, report: Option<SignatureReport>, kind: String, message: String) -> Self {
+    pub fn failed(
+        platform: ocx_oci::Platform,
+        report: Option<SignatureReport>,
+        kind: String,
+        detail: Option<String>,
+        message: String,
+    ) -> Self {
         Self {
             platform,
             status: SweptStatus::Failed,
             report,
             kind: Some(kind),
+            detail,
             message: Some(crate::api::data::sanitize_for_terminal(&message)),
         }
     }
@@ -242,8 +264,7 @@ pub struct AttestationOutcome {
     /// Whether the referrer carries a signature. `false` means the SBOM was
     /// attached raw because the run had no signing identity available — the
     /// push still succeeded, and nothing vouches for the document.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub signed: Option<bool>,
+    pub signed: bool,
 }
 
 impl AttestationOutcome {
@@ -259,7 +280,7 @@ impl AttestationOutcome {
             referrer_digest,
             sidecar_digest,
             predicate_type: Some(predicate_type),
-            signed: Some(signed),
+            signed,
         }
     }
 }
@@ -269,9 +290,8 @@ impl PushReport {
     /// both `Vec<String>`, so swapped positionals would type-check and publish keep tags as cascade tags.
     pub fn from_outcome(identifier: ocx_oci::PackageRef, outcome: PushOutcome) -> Self {
         Self {
-            identifier,
+            identity: ocx_oci::PinnedIdentity::new(identifier, outcome.manifest_digest),
             status: PushStatus::Pushed,
-            manifest_digest: outcome.manifest_digest,
             cascade_tags_written: outcome.cascade_tags,
             keep_tags_written: outcome.keep_tags,
             layers: outcome.layer_counts,
@@ -280,7 +300,7 @@ impl PushReport {
                 .into_iter()
                 .map(|(platform, digest)| (platform.to_string(), digest.to_string()))
                 .collect(),
-            annotations_written: BTreeMap::new(),
+            annotations_written: Vec::new(),
             aliases_written: outcome.aliases_written,
             signatures: Vec::new(),
             attestation: None,
@@ -296,7 +316,10 @@ impl PushReport {
     /// Attaches the annotations the push wrote, which the push outcome does not carry back.
     #[must_use]
     pub fn with_annotations(mut self, annotations: BTreeMap<String, String>) -> Self {
-        self.annotations_written = annotations;
+        self.annotations_written = annotations
+            .into_iter()
+            .map(|(key, value)| AnnotationRow { key, value })
+            .collect();
         self
     }
 
@@ -316,7 +339,7 @@ impl PushReport {
 }
 
 impl Printable for PushReport {
-    const SCHEMA_VERSION: u32 = 2;
+    const SCHEMA_VERSION: u32 = 3;
     const ROOT: &'static str = "PushReport";
 
     /// One-row table; keep tags are a count, since each is 82 columns, and `status` is always `pushed`.
@@ -330,8 +353,8 @@ impl Printable for PushReport {
                 "Layers".into(),
             ],
             &[
-                vec![Cell::from(self.identifier.to_string())],
-                vec![Cell::from(self.manifest_digest.to_string())],
+                vec![Cell::from(self.identity.identifier().to_string())],
+                vec![Cell::from(self.identity.digest().to_string())],
                 vec![Cell::from(self.cascade_tags_written.join(","))],
                 vec![Cell::from(self.keep_tags_written.len().to_string())],
                 vec![Cell::from(format!(
@@ -414,8 +437,8 @@ mod tests {
     }
 
     /// Pins the JSON wire format consumed by `ocx-mirror pipeline push`: the
-    /// five keys (`identifier`, `status`, `manifest_digest`,
-    /// `cascade_tags_written`, `keep_tags_written`) and the constant
+    /// six keys (`identifier`, `pinned_identifier`, `digest`, `status`,
+    /// `rolling_tags_written`, `keep_tags_written`) and the constant
     /// `"pushed"` status. The mirror parser keys its go/no-go bookkeeping off
     /// these names.
     #[test]
@@ -436,11 +459,20 @@ mod tests {
         );
         assert_eq!(value.get("status").and_then(|v| v.as_str()), Some("pushed"));
         assert_eq!(
-            value.get("manifest_digest").and_then(|v| v.as_str()),
+            value.get("digest").and_then(|v| v.as_str()),
             Some(format!("sha256:{}", "c".repeat(64)).as_str())
         );
         assert_eq!(
-            value.get("cascade_tags_written").and_then(|v| v.as_array()),
+            value.get("pinned_identifier").and_then(|v| v.as_str()),
+            Some(format!("registry.example/tool:3.28.1@sha256:{}", "c".repeat(64)).as_str())
+        );
+        assert!(
+            value.get("manifest_digest").is_none(),
+            "the released key is the shared `digest`"
+        );
+        assert!(value.get("cascade_tags_written").is_none());
+        assert_eq!(
+            value.get("rolling_tags_written").and_then(|v| v.as_array()),
             Some(&vec!["3.28".into(), "3".into(), "latest".into()])
         );
         assert_eq!(
@@ -456,8 +488,9 @@ mod tests {
         let report = PushReport::from_outcome(pkg("tool:1.0.0"), outcome("d", Vec::new(), Vec::new()));
         let value = serde_json::to_value(&report).unwrap();
 
+        assert!(value.get("cascade_tags_written").is_none());
         assert_eq!(
-            value.get("cascade_tags_written").and_then(|v| v.as_array()),
+            value.get("rolling_tags_written").and_then(|v| v.as_array()),
             Some(&Vec::new())
         );
         assert_eq!(
@@ -466,7 +499,7 @@ mod tests {
         );
     }
 
-    /// `layers` serializes as an additive keyed object with the three
+    /// `layer_counts` serializes as an additive keyed object with the three
     /// mount/upload/verify counts.
     #[test]
     fn layers_json_shape() {
@@ -485,15 +518,16 @@ mod tests {
         );
         let value = serde_json::to_value(&report).unwrap();
 
-        let layers = value.get("layers").expect("layers key present");
-        assert_eq!(layers.get("mounted").and_then(|v| v.as_u64()), Some(2));
-        assert_eq!(layers.get("uploaded").and_then(|v| v.as_u64()), Some(1));
-        assert_eq!(layers.get("verified").and_then(|v| v.as_u64()), Some(3));
+        assert!(value.get("layers").is_none(), "old key must be gone: {value}");
+        let layers = value.get("layer_counts").expect("layer_counts key present");
+        assert_eq!(layers.get("mounted_count").and_then(|v| v.as_u64()), Some(2));
+        assert_eq!(layers.get("uploaded_count").and_then(|v| v.as_u64()), Some(1));
+        assert_eq!(layers.get("verified_count").and_then(|v| v.as_u64()), Some(3));
     }
 
     /// T-18. `platform_digests` carries the **platform manifest** digest for
     /// every pushed platform, keyed by the canonical platform string — never
-    /// the index digest, which `manifest_digest` already reports and which is
+    /// the index digest, which `digest` already reports and which is
     /// rewritten by the next platform merge.
     ///
     /// The fixture is deliberately multi-platform with three distinct digests:
@@ -517,10 +551,7 @@ mod tests {
             digests.get("linux/arm64/v8").and_then(|v| v.as_str()),
             Some(format!("sha256:{}", "2".repeat(64)).as_str())
         );
-        let index_digest = value
-            .get("manifest_digest")
-            .and_then(|v| v.as_str())
-            .expect("manifest_digest present");
+        let index_digest = value.get("digest").and_then(|v| v.as_str()).expect("digest present");
         for (platform, digest) in digests {
             assert_ne!(
                 digest.as_str(),
@@ -603,7 +634,7 @@ mod tests {
             ),
         );
         let value = serde_json::to_value(&pushed).unwrap();
-        for key in ["kind", "tags_written", "superseded_bases", "requires_changed", "lints"] {
+        for key in ["kind", "tags_written", "superseded_bases", "requires_change", "lints"] {
             assert!(value.get(key).is_none(), "{key} must be omitted when unset");
         }
         let mut with_kind = pushed;
@@ -620,14 +651,16 @@ mod attestation_tests {
 
     fn report() -> PushReport {
         PushReport {
-            identifier: crate::api::data::push::tests::pkg("registry.example/pkg:1.0"),
+            identity: ocx_oci::PinnedIdentity::new(
+                crate::api::data::push::tests::pkg("registry.example/pkg:1.0"),
+                ocx_oci::Digest::Sha256("a".repeat(64)),
+            ),
             status: super::PushStatus::Pushed,
-            manifest_digest: ocx_oci::Digest::Sha256("a".repeat(64)),
             cascade_tags_written: Vec::new(),
             keep_tags_written: Vec::new(),
             layers: ocx_oci::LayerCounts::default(),
             platform_digests: std::collections::BTreeMap::new(),
-            annotations_written: std::collections::BTreeMap::new(),
+            annotations_written: Vec::new(),
             aliases_written: Vec::new(),
             signatures: Vec::new(),
             attestation: None,
@@ -659,8 +692,8 @@ mod attestation_tests {
     fn a_push_that_annotates_nothing_omits_the_annotations_key() {
         let json = serde_json::to_value(report()).expect("serialize");
         assert!(
-            json.get("annotations_written").is_none(),
-            "annotations_written must be omitted, not an empty object: {json}"
+            json.get("annotations").is_none() && json.get("annotations_written").is_none(),
+            "annotations must be omitted, not an empty list: {json}"
         );
     }
 
@@ -670,8 +703,8 @@ mod attestation_tests {
     fn a_push_that_aliases_nothing_omits_the_aliases_key() {
         let json = serde_json::to_value(report()).expect("serialize");
         assert!(
-            json.get("aliases_written").is_none(),
-            "aliases_written must be omitted, not an empty array: {json}"
+            json.get("default_tags_written").is_none() && json.get("aliases_written").is_none(),
+            "default_tags_written must be omitted, not an empty array: {json}"
         );
     }
 
@@ -696,13 +729,13 @@ mod attestation_tests {
         .expect("serialize");
 
         assert_eq!(
-            json["aliases_written"].as_array(),
+            json["default_tags_written"].as_array(),
             Some(&vec!["1.2.3".into(), "1.2".into(), "1".into()])
         );
         // Two tag sets, kept apart: the variant's own rolling tags stay where
         // `ocx-mirror pipeline push` already reads them.
         assert_eq!(
-            json["cascade_tags_written"].as_array(),
+            json["rolling_tags_written"].as_array(),
             Some(&vec!["full-1.2".into(), "full-1".into()])
         );
     }
@@ -714,7 +747,11 @@ mod attestation_tests {
 
         let json = serde_json::to_value(report().with_annotations(written)).expect("serialize");
 
-        assert_eq!(json["annotations_written"]["org.opencontainers.image.version"], "1.2.3");
+        assert!(json.get("annotations_written").is_none());
+        assert_eq!(
+            json["annotations"],
+            serde_json::json!([{"key": "org.opencontainers.image.version", "value": "1.2.3"}])
+        );
     }
 
     #[test]
@@ -807,14 +844,16 @@ mod signature_row_tests {
 
     fn report() -> PushReport {
         PushReport {
-            identifier: crate::api::data::push::tests::pkg("registry.example/pkg:1.0"),
+            identity: ocx_oci::PinnedIdentity::new(
+                crate::api::data::push::tests::pkg("registry.example/pkg:1.0"),
+                ocx_oci::Digest::Sha256("a".repeat(64)),
+            ),
             status: super::PushStatus::Pushed,
-            manifest_digest: ocx_oci::Digest::Sha256("a".repeat(64)),
             cascade_tags_written: Vec::new(),
             keep_tags_written: Vec::new(),
             layers: ocx_oci::LayerCounts::default(),
             platform_digests: std::collections::BTreeMap::new(),
-            annotations_written: std::collections::BTreeMap::new(),
+            annotations_written: Vec::new(),
             aliases_written: Vec::new(),
             signatures: Vec::new(),
             attestation: None,
@@ -864,7 +903,7 @@ mod signature_row_tests {
             ..report()
         };
         let json = serde_json::to_value(signed).expect("serialize");
-        assert_eq!(json["signature"]["subject_digest"], digest("d").to_string());
+        assert_eq!(json["signature"]["digest"], digest("d").to_string());
     }
 
     /// A document push reports the signature it wrote; an unsigned one omits the key.
@@ -875,10 +914,7 @@ mod signature_row_tests {
         let mut signed = report();
         signed.signature = Some(signature(digest("d")));
         let json = serde_json::to_value(signed).expect("serialize");
-        assert_eq!(
-            json["signature"]["subject_digest"],
-            format!("sha256:{}", "d".repeat(64))
-        );
+        assert_eq!(json["signature"]["digest"], format!("sha256:{}", "d".repeat(64)));
     }
 
     /// The signed subject is the platform manifest's digest, never the index's
@@ -896,15 +932,15 @@ mod signature_row_tests {
             json["signatures"][0]["platform"],
             serde_json::json!({"architecture": "amd64", "os": "linux"})
         );
-        assert_eq!(json["signatures"][0]["status"], "completed");
+        assert_eq!(json["signatures"][0]["status"], "succeeded");
         assert_eq!(
-            json["signatures"][0]["report"]["subject_digest"],
+            json["signatures"][0]["report"]["digest"],
             format!("sha256:{}", "1".repeat(64)),
             "the subject must be the platform manifest, not the index digest {}",
-            json["manifest_digest"]
+            json["digest"]
         );
         assert_ne!(
-            json["signatures"][0]["report"]["subject_digest"], json["manifest_digest"],
+            json["signatures"][0]["report"]["digest"], json["digest"],
             "signing the index inline would leave a dead signature on every later merge"
         );
         assert!(
@@ -920,14 +956,16 @@ mod signature_row_tests {
         let push = report().with_signatures(vec![SignedPlatformReport::failed(
             linux("arm64"),
             None,
-            "referrers_unsupported".into(),
+            "unsupported".into(),
+            Some("referrers_unsupported".into()),
             "the registry serves no referrers API".into(),
         )]);
         let json = serde_json::to_value(push).expect("serialize");
 
         assert_eq!(json["status"], "pushed", "the push landed and is not undoable");
         assert_eq!(json["signatures"][0]["status"], "failed");
-        assert_eq!(json["signatures"][0]["kind"], "referrers_unsupported");
+        assert_eq!(json["signatures"][0]["kind"], "unsupported");
+        assert_eq!(json["signatures"][0]["detail"], "referrers_unsupported");
         assert_eq!(json["signatures"][0]["message"], "the registry serves no referrers API");
         assert!(
             json["signatures"][0].get("report").is_none(),
@@ -944,12 +982,13 @@ mod signature_row_tests {
             linux("amd64"),
             Some(signature(digest("1"))),
             "internal".into(),
+            None,
             "the simplesigning sidecar was refused".into(),
         )]);
         let json = serde_json::to_value(push).expect("serialize");
 
         assert_eq!(json["signatures"][0]["status"], "failed");
-        assert_eq!(json["signatures"][0]["report"]["legs"][0]["format"], "bundle");
+        assert_eq!(json["signatures"][0]["report"]["legs"][0]["signature_format"], "bundle");
     }
 
     /// Registry-sourced text reaches an error chain verbatim (CWE-150) and this
@@ -960,6 +999,7 @@ mod signature_row_tests {
             linux("amd64"),
             None,
             "internal".into(),
+            None,
             "boom\u{1b}[31m".into(),
         )]);
         let json = serde_json::to_value(push).expect("serialize");

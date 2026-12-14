@@ -166,7 +166,7 @@ def test_attest_publishes_a_bundle_referrer_carrying_three_annotations(
     data = json.loads(result.stdout)
     # The report is the document, led by its own version: no envelope wraps it.
     assert not {"command", "exit_code", "data"} & data.keys(), data
-    assert next(iter(data)) == "schema_version" and data["schema_version"] == 2, data
+    assert next(iter(data)) == "schema_version" and data["schema_version"] == 3, data
     assert data["predicate_type"] == CYCLONEDX_URI, (
         "the report must echo the RESOLVED predicateType URI, not the --type alias"
     )
@@ -175,7 +175,7 @@ def test_attest_publishes_a_bundle_referrer_carrying_three_annotations(
     )
     assert data["certificate_identity"] == sigstore_stack.identity
     assert data["certificate_oidc_issuer"] == sigstore_stack.issuer
-    for field in ("subject_digest", "bundle_digest", "referrer_digest"):
+    for field in ("digest", "payload_digest", "referrer_digest"):
         assert FULL_SHA256_DIGEST_RE.match(data[field]), (
             f"JSON must carry the full digest for {field}, got {data[field]!r}"
         )
@@ -186,7 +186,7 @@ def test_attest_publishes_a_bundle_referrer_carrying_three_annotations(
         ocx.registry, published_package.repo, published_package.tag,
         platform=current_platform(),
     )
-    assert data["subject_digest"] == platform_digest
+    assert data["digest"] == platform_digest
 
     manifest = reg.get_manifest(ocx.registry, published_package.repo, data["referrer_digest"])
     assert manifest["artifactType"] == SIGSTORE_BUNDLE_V03
@@ -233,7 +233,7 @@ def test_attest_without_platform_attests_an_index_referenced_by_digest_alone(
     )
     assert result.returncode == 0, f"stdout: {result.stdout}\nstderr: {result.stderr}"
     data = json.loads(result.stdout)
-    assert data["subject_digest"] == index_digest
+    assert data["digest"] == index_digest
 
     status, referrers = reg.list_referrers(ocx.registry, pkg.repo, index_digest)
     assert status == 200, status
@@ -505,6 +505,9 @@ def test_attest_with_no_signing_material_attaches_unsigned_and_lists_as_unverifi
     data = json.loads(result.stdout)
     assert data["predicate_type"] == CYCLONEDX_URI
     assert data["signed"] is False
+    assert "@" not in data["identifier"], data
+    assert "subject_digest" not in data, "digest is the one key for the attested manifest"
+    assert data["pinned_identifier"] == f"{data['identifier']}@{data['digest']}"
     assert "certificate_identity" not in data, "an unsigned attach has no certificate to name"
     assert "certificate_oidc_issuer" not in data
     assert FULL_SHA256_DIGEST_RE.match(data["referrer_digest"])
@@ -512,11 +515,14 @@ def test_attest_with_no_signing_material_attaches_unsigned_and_lists_as_unverifi
     listed = ocx.run("package", "sbom", *no_identity_args(sigstore_stack), published_package.short, check=False)
     assert listed.returncode == 0, f"sbom failed\nstdout: {listed.stdout}\nstderr: {listed.stderr}"
     listing = json.loads(listed.stdout)
-    assert listing["summary"]["unverified"] == 1
-    assert listing["summary"]["verified"] == 0
+    assert listing["candidate_counts"]["unverified_count"] == 1
+    assert listing["candidate_counts"]["verified_count"] == 0
     [entry] = listing["attestations"]
     assert entry["verified"] is False
     assert entry["predicate_type"] == CYCLONEDX_URI
+    assert "@" not in entry["identifier"], entry
+    assert "subject_digest" not in entry
+    assert entry["pinned_identifier"] == f"{entry['identifier']}@{entry['digest']}"
     assert "certificate_identity" not in entry
     assert "certificate_oidc_issuer" not in entry
     assert "signed_at" not in entry
@@ -561,7 +567,7 @@ def test_push_with_sbom_and_no_signing_material_reports_unsigned_and_reads_back_
     listed = ocx.run("package", "sbom", *no_identity_args(sigstore_stack), pkg.short, check=False)
     assert listed.returncode == 0, f"sbom failed\nstdout: {listed.stdout}\nstderr: {listed.stderr}"
     listing = json.loads(listed.stdout)
-    assert listing["summary"]["unverified"] == 1
+    assert listing["candidate_counts"]["unverified_count"] == 1
     [entry] = listing["attestations"]
     assert entry["verified"] is False
     assert entry["referrer_digest"] == attestation["referrer_digest"]
@@ -1026,14 +1032,14 @@ def test_attest_lands_in_the_fallback_index_on_a_registry_without_the_referrers_
     )
     data = json.loads(result.stdout)
 
-    status, _ = reg.list_referrers(legacy_registry, pkg.repo, data["subject_digest"])
+    status, _ = reg.list_referrers(legacy_registry, pkg.repo, data["digest"])
     assert status == 404, (
         f"this fixture must have no Referrers API, else the attest above could "
         f"have been carried by one; got HTTP {status}"
     )
 
     served, _ = reg.fetch_manifest_raw(
-        legacy_registry, pkg.repo, reg.referrers_fallback_tag(data["subject_digest"])
+        legacy_registry, pkg.repo, reg.referrers_fallback_tag(data["digest"])
     )
     index = json.loads(served)
     entry = next(
@@ -1115,7 +1121,7 @@ def test_attest_without_platform_attaches_to_the_index(
     )
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
-    assert data["subject_digest"] == index_digest, (
+    assert data["digest"] == index_digest, (
         f"absent --platform must act on the resolved index ({index_digest}), "
         f"not narrow to the child ({platform_digest})"
     )
@@ -1337,7 +1343,7 @@ def test_verify_reads_back_the_att_sidecar_attest_wrote(
     # instant. A reader that discards the annotation still reaches exit 0 here;
     # only these two fields tell the two apart.
     assert entry["signed_at"], f"a logged .att must report its integratedTime: {entry}"
-    assert entry["rekor_log_index"] > 0, f"a logged .att must report its log index: {entry}"
+    assert entry["transparency_log_index"] > 0, f"a logged .att must report its log index: {entry}"
 
 
 # ---------------------------------------------------------------------------
@@ -1386,8 +1392,8 @@ def test_attest_tags_sweeps_every_named_index(
     rows = _sweep_rows(result)
     assert set(rows) == {first.tag, second.tag}
     for tag, index_digest in ((first.tag, first_index), (second.tag, second_index)):
-        assert rows[tag]["status"] == "completed", rows[tag]
-        assert rows[tag]["report"]["subject_digest"] == index_digest
+        assert rows[tag]["status"] == "succeeded", rows[tag]
+        assert rows[tag]["report"]["digest"] == index_digest
 
     # The rows are a claim about the registry; check the registry agrees.
     for index_digest in (first_index, second_index):
@@ -1439,7 +1445,7 @@ def test_attest_tags_skips_a_bare_manifest_tag_without_failing_the_run(
     )
     rows = _sweep_rows(result)
     assert rows["9.9.9"]["status"] == "skipped", rows["9.9.9"]
-    assert rows[pkg.tag]["status"] == "completed", rows[pkg.tag]
+    assert rows[pkg.tag]["status"] == "succeeded", rows[pkg.tag]
     assert "9.9.9" in result.stderr, (
         f"the skip must be warned about on stderr, naming the tag:\n{result.stderr}"
     )
@@ -1476,10 +1482,10 @@ def test_attest_tags_continues_past_a_failure_and_lists_every_one(
 
     rows = _sweep_rows(result)
     assert set(rows) == {first.tag, "no-such-tag-a", second.tag, "no-such-tag-b"}
-    assert rows[second.tag]["status"] == "completed", (
+    assert rows[second.tag]["status"] == "succeeded", (
         "the tag after the first failure must still have been attempted"
     )
-    assert rows[second.tag]["report"]["subject_digest"] == second_index
+    assert rows[second.tag]["report"]["digest"] == second_index
     for missing in ("no-such-tag-a", "no-such-tag-b"):
         assert rows[missing]["status"] == "failed", rows[missing]
         assert rows[missing]["kind"], f"{missing} must name its failure kind"
@@ -1508,7 +1514,7 @@ def test_attest_without_tags_keeps_the_single_reference_report(
     assert result.returncode == 0, result.stderr
     data = json.loads(result.stdout)
     assert "items" not in data, f"an unswept run must not emit a sweep document: {data}"
-    assert data["subject_digest"] == index_digest
+    assert data["digest"] == index_digest
     assert "platform" not in data
 
 

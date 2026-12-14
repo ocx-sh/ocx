@@ -77,7 +77,7 @@ Content-addressed storage, a local index, persistent state, stable symlinks, and
         <Description slot="description">the host-capability record, <code>capabilities.json</code></Description>
       </Node>
       <Node name="index_catalog/" icon="🧾">
-        <Description slot="description">per-source highest signed-catalog <code>expires</code> verified on this host, the rollback high-water mark</Description>
+        <Description slot="description">per-source highest signed-catalog <code>expires_at</code> verified on this host, the rollback high-water mark</Description>
       </Node>
       <Node name="referrers/" icon="🔗">
         <Description slot="description">per-registry cache of whether the registry supports the referrers API</Description>
@@ -314,11 +314,11 @@ The two keys differ. One names the binary's native architecture and the other a 
 
 ### Index catalog record \{#index-catalog-record\}
 
-A signed index catalog carries an `expires` time. For each index source, OCX records the highest `expires` this host has verified. A later catalog with a lower `expires` is refused as a rollback.
+A signed index catalog carries an `expires_at` time. For each index source, OCX records the highest `expires_at` this host has verified. A later catalog with a lower `expires_at` is refused as a rollback.
 
-The record lives in `state/index_catalog/`. Each source has one file, named by the sha256 of the source namespace, holding `{"expires_high_water": "<RFC 3339 time>"}`.
+The record lives in `state/index_catalog/`. Each source has one file, named by the sha256 of the source namespace, holding `{"highest_expires_at": "<RFC 3339 time>"}`.
 
-Delete a source's file, or the directory, to reset it. Rollback protection then restarts from the next verified catalog. A catalog signed with a large `--expires-in-days` makes every later, shorter-lived catalog read as a rollback. Delete the file to recover. See [Index signatures][signing-index].
+Delete a source's file, or the directory, to reset it. Rollback protection then restarts from the next verified catalog. A catalog signed with a long `--expires-in` makes every later, shorter-lived catalog read as a rollback. Delete the file to recover. See [Index signatures][signing-index].
 
 ## Symlinks \{#symlinks\}
 
