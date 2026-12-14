@@ -181,20 +181,20 @@ def test_version_json_reports_placeholder_provenance(ocx: OcxRunner) -> None:
     reds here until this expected set names it. `Provenance` omits an
     unpopulated key, so this case cannot see one the test build leaves empty;
     the early return in `build.rs` is what keeps real git/CI values out.
-    `build.profile`, `build.target` and `build.rustc` stay real — they are
+    `build.profile`, `build.target_triple` and `build.rustc` stay real — they are
     toolchain-derived and do not vary per commit.
     """
     # The fixed provenance `crates/ocx_cli/build.rs` bakes into every
     # `--features ocx/__testing` build (ADR C-PROV, plan C-002/C-003).
     zero_sha = "0" * 40
-    epoch = "1970-01-01T00:00:00.000000000Z"
+    epoch = "1970-01-01T00:00:00Z"
     placeholder_commit = {
         "sha": zero_sha,
         "short": zero_sha[:8],
         "describe": "placeholder-g00000000",
         "branch": "placeholder",
         "dirty": True,
-        "timestamp": epoch,
+        "committed_at": epoch,
     }
     placeholder_ci = {
         "provider": "github-actions",
@@ -212,10 +212,10 @@ def test_version_json_reports_placeholder_provenance(ocx: OcxRunner) -> None:
     assert payload["channel"] == "test", f"channel: {payload['channel']!r}"
     assert payload["commit"] == placeholder_commit, f"commit: {payload['commit']!r}"
     assert payload["ci"] == placeholder_ci, f"ci: {payload['ci']!r}"
-    assert set(payload["build"]) == {"timestamp", "profile", "target", "rustc"}, (
+    assert set(payload["build"]) == {"built_at", "profile", "target_triple", "rustc"}, (
         f"build key set changed: {sorted(payload['build'])!r}"
     )
-    assert payload["build"]["timestamp"] == epoch, f"build: {payload['build']!r}"
+    assert payload["build"]["built_at"] == epoch, f"build: {payload['build']!r}"
 
 
 def _golden(name: str) -> dict:
@@ -257,6 +257,48 @@ def test_version_json_reports_the_contract_versions(ocx: OcxRunner) -> None:
     assert contract["errors"] == expected_errors
     assert contract["commands"] == expected_commands
     assert contract["reports"] == expected_reports
+
+
+def _assert_error_document(result: subprocess.CompletedProcess[str], exit_code: int, kind: str, detail: str) -> None:
+    """A self update that could not run fails with the code of its cause and one error document, never a report."""
+    assert result.returncode == exit_code, (
+        f"expected exit {exit_code}; rc={result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+    )
+    document = json.loads(result.stdout)
+    assert "status" not in document and "skipped_reason" not in document, f"a report, not an error: {document!r}"
+    assert document["command"] == "self update" and document["exit_code"] == exit_code, document
+    assert document["error"]["kind"] == kind, document
+    assert document["error"]["detail"] == detail, document
+
+
+@pytest.mark.parametrize("check_flag", [["--check"], []], ids=["check", "update"])
+def test_offline_self_update_fails_with_the_offline_refusal(ocx: OcxRunner, check_flag: list[str]) -> None:
+    """Offline blocks the registry probe by policy: exit 81 and an error document, not a status report."""
+    result = ocx.run("--offline", "self", "update", *check_flag, check=False)
+
+    _assert_error_document(result, 81, "permission_denied", "offline_mode")
+
+
+@pytest.mark.parametrize("check_flag", [["--check"], []], ids=["check", "update"])
+def test_self_update_without_a_repository_fails_not_found(
+    ocx: OcxRunner, tmp_path: Path, unique_repo: str, check_flag: list[str]
+) -> None:
+    """A registry that holds no such repository is exit 79 through the registry error, for a check and an update alike."""
+    result = _run_self_update_via_seam(ocx, unique_repo, home=tmp_path / "home", check=bool(check_flag))
+
+    _assert_error_document(result, 79, "not_found", "repository_not_found")
+
+
+@pytest.mark.parametrize("check_flag", [["--check"], []], ids=["check", "update"])
+def test_self_update_without_a_release_tag_fails_not_found(
+    ocx: OcxRunner, tmp_path: Path, unique_repo: str, check_flag: list[str]
+) -> None:
+    """A repository whose tags are no release version is exit 79 with its own detail."""
+    make_package(ocx, unique_repo, "nightly", tmp_path / "pkg", cascade=False)
+
+    result = _run_self_update_via_seam(ocx, unique_repo, home=tmp_path / "home", check=bool(check_flag))
+
+    _assert_error_document(result, 79, "not_found", "self_update_no_release")
 
 
 # ---------------------------------------------------------------------------
@@ -460,7 +502,7 @@ def _hand_off_receipt(receipt: Path) -> dict[str, str]:
 
 
 def _run_self_update_via_seam(
-    ocx: OcxRunner, repo: str, *extra_flags: str, home: Path
+    ocx: OcxRunner, repo: str, *extra_flags: str, home: Path, check: bool = False
 ) -> subprocess.CompletedProcess[str]:
     """Run ``ocx --format json [extra_flags] self update`` with the ``__OCX_TESTING_SELF_IMAGE`` seam.
 
@@ -475,7 +517,7 @@ def _run_self_update_via_seam(
     env["__OCX_TESTING_SELF_IMAGE"] = f"{ocx.registry}/{repo}"
     env["HOME"] = str(home)
     return subprocess.run(
-        [str(ocx.binary), "--format", "json", *extra_flags, "self", "update"],
+        [str(ocx.binary), "--format", "json", *extra_flags, "self", "update", *(["--check"] if check else [])],
         capture_output=True,
         text=True,
         env=env,

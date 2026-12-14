@@ -77,7 +77,7 @@ ocx patch test \
 
 The command runs in the composed environment of the matched companions, so `printenv` shows what the companion contributes. `printenv` itself comes from the host `PATH`, so the command warns about that once. It prints the same lints as `ocx patch push`.
 
-With `--format json`, the report lists each rule with its `outcome` and `reason`, and lists base packages that carry no version annotation under `unannotated[]`. Run it once with a host fact that should match and once with one that should not. The `--descriptor` flag and `--rules` are mutually exclusive, and one of them is required. The other flags of `ocx patch test` work as they do for descriptors.
+With `--format json`, the report lists each rule with its `status` and `message`, and lists base packages that carry no version annotation under `unannotated_bases[]`. Run it once with a host fact that should match and once with one that should not. The `--descriptor` flag and `--rules` are mutually exclusive, and one of them is required. The other flags of `ocx patch test` work as they do for descriptors.
 
 If the companion package is not yet published, build it and supply the local archive instead of pulling it from the registry. Build it with `ocx package create -m metadata.json -p any -o temurin-cacerts.tar.xz DIR`, using the `metadata.json` shown in [the publish step](#patches-maintainer-publish):
 
@@ -177,7 +177,7 @@ Tags are written only after signing succeeds. A host verifies the signature when
 
 A push writes a platform manifest anew: it holds the default plus the `--annotation` pairs of that push and nothing from an earlier push. The index merges instead: it keeps what earlier pushes gave it, and a key you pass replaces its value. A rule reads the platform manifest, so repeat every `--annotation` on each push.
 
-A tag that is no OCX version, such as `v1.2.3` or `nightly`, gets no version annotation, and the push says so on stderr. `ocx patch why` lists such packages as unannotated.
+A tag that is no OCX version, such as `v1.2.3` or `nightly`, gets no version annotation, and the push says so on stderr. `ocx patch why` lists such packages under `unannotated_bases[]`.
 
 Platform manifest digests change for new pushes. Re-pushing a version an earlier release published gives its platform manifest a new digest. Any re-push that changes the annotations or the content moves the tag to a new digest, and the push does not warn when the old digest was signed. Signatures and digest pins made before stay on the old digest. Re-sign, or pass `--no-default-annotations` to keep the old bytes.
 
@@ -200,7 +200,7 @@ This resolves every companion and rule set in use. It writes `patches.snapshot.j
 
 The format version depends on the world. A host with at least one pinned rule set writes version 3, which lists the rule sets in compose order. A descriptor host writes version 2. A rule-set host with no source writes version 2 with both maps empty.
 
-The plain report prints the companion and descriptor counts and the snapshot path. The `--format json` report adds `format_version` and `world`. A named source with no pin fails the freeze with exit 78 and writes nothing. Run `ocx patch sync` first.
+The plain report prints the companion and descriptor counts and the snapshot path. The `--format json` report adds `snapshot_version` and `world`. A named source with no pin fails the freeze with exit 78 and writes nothing. Run `ocx patch sync` first.
 
 The file is derived state, so do not edit it by hand. A version this `ocx` does not read is refused with exit [`65`][exit-codes], and the message says to re-run `ocx patch freeze`. A 0.6.x binary exits 65 on a version 3 file, so only new binaries should read one. Re-freezing is offline and takes no longer than the first run.
 
@@ -224,7 +224,7 @@ Each rule set in a version 3 snapshot must be admitted, meaning a pin of its rep
 
 A companion the snapshot omits stays out, even when this machine has a pin for it. A required one fails with exit `79`. `ocx patch sync` is refused with exit `78` because it advances pins. To return to rolling tags, unset the variable.
 
-Facts and rule outcomes are not part of the snapshot. Each host evaluates the pinned rules against its own facts. Under [`--offline`][arg-offline] nothing is fetched.
+Facts and rule results are not part of the snapshot. Each host evaluates the pinned rules against its own facts. Under [`--offline`][arg-offline] nothing is fetched.
 
 `ocx export` carries the snapshot's rule sets as blobs, with their signatures. It reads only an active snapshot. Without `OCX_PATCH_SNAPSHOT`, it exports no rule set or companion and prints a warning. `ocx import` admits each one under the receiving host's trust policy, so a rule set that policy refuses is not pinned.
 

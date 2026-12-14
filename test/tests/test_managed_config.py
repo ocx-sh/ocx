@@ -1011,7 +1011,7 @@ def test_config_update_check_probe_reports_status_and_json_via_root_format(
     check = _run(ocx, "config", "update", "--check")
     assert check.returncode == 0, f"--check must never swap or fail on a healthy tier: {check.stderr}"
     payload = json.loads(check.stdout)
-    assert payload.get("status") in ("already_current", "checked"), payload
+    assert payload.get("status") == "unchanged", payload
     assert payload.get("source") == ref, payload
     assert "digest" in payload, payload
 
@@ -1019,6 +1019,79 @@ def test_config_update_check_probe_reports_status_and_json_via_root_format(
     # concern, not a subcommand-level flag (criterion 29).
     plain = _run(ocx, "config", "update", "--check", format=None)
     assert plain.returncode == 0, f"plain-format --check must also succeed: {plain.stderr}"
+
+
+def _assert_check_error(result: subprocess.CompletedProcess[str], exit_code: int, kind: str, detail: str) -> None:
+    """A `--check` that could not be made fails like the plain run: one error document, nothing else."""
+    assert result.returncode == exit_code, result.stderr
+    document = json.loads(result.stdout)
+    assert "status" not in document, document
+    assert document["exit_code"] == exit_code, document
+    assert document["error"]["kind"] == kind, document
+    assert document["error"]["detail"] == detail, document
+
+
+def test_config_update_check_of_a_missing_source_fails_like_the_plain_update(
+    ocx: OcxRunner, unique_repo: str, registry: str
+) -> None:
+    env = {"OCX_MANAGED_CONFIG": f"{registry}/{unique_repo}:absent"}
+
+    plain = _run(ocx, "config", "update", env_overrides=env)
+    checked = _run(ocx, "config", "update", "--check", env_overrides=env)
+
+    _assert_check_error(plain, 79, "not_found", "document_not_found")
+    _assert_check_error(checked, 79, "not_found", "document_not_found")
+
+
+@pytest.mark.requires_testing_build
+def test_config_update_check_offline_fails_with_the_offline_refusal(
+    ocx: OcxRunner, unique_repo: str, registry: str, tmp_path: Path
+) -> None:
+    ref = f"{registry}/{unique_repo}:v1"
+    push_raw_config_package(registry, unique_repo, "v1", b'[registry]\ndefault = "offline.example"\n')
+    self_image = _publish_self_image(ocx, tmp_path, f"{unique_repo}_self")
+    assert _self_setup(ocx, ref, self_image).returncode == 0
+
+    checked = _run(ocx, "--offline", "config", "update", "--check")
+
+    _assert_check_error(checked, 81, "permission_denied", "offline_mode")
+
+
+@pytest.mark.requires_testing_build
+def test_config_update_offline_fails_with_the_offline_refusal(
+    ocx: OcxRunner, unique_repo: str, registry: str, tmp_path: Path
+) -> None:
+    ref = f"{registry}/{unique_repo}:v1"
+    push_raw_config_package(registry, unique_repo, "v1", b'[registry]\ndefault = "offline.example"\n')
+    self_image = _publish_self_image(ocx, tmp_path, f"{unique_repo}_self")
+    assert _self_setup(ocx, ref, self_image).returncode == 0
+
+    plain = _run(ocx, "--offline", "config", "update")
+
+    _assert_check_error(plain, 81, "permission_denied", "offline_mode")
+
+
+@pytest.mark.requires_testing_build
+def test_self_setup_managed_config_offline_fails_with_the_offline_refusal(
+    ocx: OcxRunner, unique_repo: str, registry: str, tmp_path: Path
+) -> None:
+    ref = f"{registry}/{unique_repo}:v1"
+    push_raw_config_package(registry, unique_repo, "v0", b'[registry]\ndefault = "first.example"\n')
+    push_raw_config_package(registry, unique_repo, "v1", b'[registry]\ndefault = "offline.example"\n')
+    self_image = _publish_self_image(ocx, tmp_path, f"{unique_repo}_self")
+    assert _self_setup(ocx, f"{registry}/{unique_repo}:v0", self_image).returncode == 0
+    offline = _run(
+        ocx,
+        "--offline",
+        "self",
+        "setup",
+        "--managed-config",
+        ref,
+        "--no-modify-path",
+        env_overrides={"__OCX_TESTING_SELF_IMAGE": self_image},
+    )
+
+    _assert_check_error(offline, 81, "permission_denied", "offline_mode")
 
 
 # ---------------------------------------------------------------------------
@@ -1196,7 +1269,7 @@ def test_env_only_bare_self_setup_adopts_tier(
     assert result.returncode == 0, f"bare setup under OCX_MANAGED_CONFIG must succeed: {result.stderr}"
 
     payload = json.loads(result.stdout)
-    assert payload["managed_config"]["status"] in ("adopted", "already_adopted"), payload
+    assert payload["managed_config"]["status"] in ("adopted", "unchanged"), payload
     assert (Path(ocx.env["OCX_HOME"]) / "state" / "managed-config" / "snapshot.json").exists(), (
         "OCX_MANAGED_CONFIG + bare `self setup` must fetch and persist a snapshot"
     )
@@ -1221,7 +1294,7 @@ def test_seeded_bare_self_setup_self_heals_deleted_snapshot(
     assert result.returncode == 0, f"bare re-run must self-heal from the seed: {result.stderr}"
 
     payload = json.loads(result.stdout)
-    assert payload["managed_config"]["status"] in ("adopted", "already_adopted"), payload
+    assert payload["managed_config"]["status"] in ("adopted", "unchanged"), payload
     assert (state_dir / "snapshot.json").exists(), (
         "the seed-driven bare re-run must re-persist the wiped snapshot"
     )
@@ -1331,6 +1404,7 @@ def test_config_update_pause_writes_and_bare_update_clears(
     paused = _run(ocx, "config", "update", "--pause", "4h", env_overrides=env)
     assert paused.returncode == 0, paused.stderr
     payload = json.loads(paused.stdout)
+    assert payload["status"] == "unchanged", payload
     assert payload.get("pause_ends_at"), payload
     assert _pause_file(ocx).exists()
 
@@ -1372,15 +1446,17 @@ def test_paused_setup_skips_refresh_and_keeps_pause(
     result = _self_setup(ocx, ref, self_image)
     assert result.returncode == 0, f"a paused re-run must still succeed: {result.stderr}"
     payload = json.loads(result.stdout)["managed_config"]
-    assert payload["status"] == "already_adopted", payload
+    assert payload["status"] == "unchanged", payload
     assert json.loads(snapshot_path.read_text())["fetched_at"] == fetched_at_before, (
         "a paused refresh must not re-fetch"
     )
     assert _pause_file(ocx).exists(), "setup must never clear the pause"
 
+    # The registry holds newer content than the paused snapshot: a `--check` that finds work exits 88.
     check = _run(ocx, "config", "update", "--check")
-    assert check.returncode == 0, check.stderr
+    assert check.returncode == 88, check.stderr
     check_payload = json.loads(check.stdout)
+    assert check_payload["status"] == "would_update", check_payload
     assert check_payload.get("pause_ends_at"), check_payload
 
 
@@ -1402,13 +1478,13 @@ def test_config_update_pause_with_version_pins_then_pauses(
     payload = json.loads(held.stdout)
     assert payload["digest"] == digest_old
     assert payload.get("pause_ends_at"), payload
-    assert payload.get("pinned") == "user-1.0.0", payload
+    assert payload.get("pinned_version") == "user-1.0.0", payload
     pause = json.loads(_pause_file(ocx).read_text())
     assert pause["pinned_version"] == "user-1.0.0"
 
     check = _run(ocx, "config", "update", "--check", env_overrides=env)
     check_payload = json.loads(check.stdout)
-    assert check_payload.get("pinned") == "user-1.0.0", check_payload
+    assert check_payload.get("pinned_version") == "user-1.0.0", check_payload
     assert check_payload.get("pause_ends_at"), check_payload
 
 

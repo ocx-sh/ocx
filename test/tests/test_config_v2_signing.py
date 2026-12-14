@@ -273,13 +273,13 @@ def layer_of(report: dict, docs: Docs, name: str) -> dict:
 
 
 def assert_verified(layer: dict) -> None:
-    assert layer.get("verified_by"), (
-        f"layer must carry verified_by (ADR 7.11.3): {layer}"
+    assert layer.get("signer_identities"), (
+        f"layer must carry signer_identities (ADR 7.11.3): {layer}"
     )
 
 
 def assert_unverified(layer: dict) -> None:
-    assert not layer.get("verified_by"), f"layer must not carry verified_by: {layer}"
+    assert not layer.get("signer_identities"), f"layer must not carry signer_identities: {layer}"
 
 
 def accepted_digest(ocx: OcxRunner, docs: Docs, name: str) -> str:
@@ -347,14 +347,14 @@ def test_signed_covered_config_layer_loads(
     layer = layer_of(why(ocx), docs, "org")
     assert_verified(layer)
     if signing.mode == "keyless":
-        assert signing.stack.identity in layer["verified_by"], (
+        assert signing.stack.identity in layer["signer_identities"], (
             "keyless verified_by names the certificate identity"
         )
     # `verified_by` is the recorded pass (ADR 7.11.5): it persists in the pointer.
     pointer = tomllib.loads(
         (chain_dir(ocx) / "current.toml").read_text(encoding="utf-8")
     )
-    assert pointer["config_layer"][0]["verified_by"]
+    assert pointer["config_layer"][0]["signer_identities"]
 
 
 def test_tampered_layer_retagged_without_signature_refused(
@@ -542,7 +542,7 @@ def test_delegated_policy_adds_to_host_local_policy(
     assert update(ocx).returncode == 0
     report = why(ocx)
     assert_verified(layer_of(report, kdocs, "root"))
-    assert len(layer_of(report, kdocs, "base")["verified_by"]) == 2, (
+    assert len(layer_of(report, kdocs, "base")["signer_identities"]) == 2, (
         "both applicable policies passed"
     )
 
@@ -723,7 +723,7 @@ def test_signatures_required_after_acceptance_stops_use_until_update_and_sync(
         policy(kdocs.scope("org"), key_signing.entry()),
     )
     report = why(ocx)
-    assert report.get("fallback") or report["source_kind"] != "chain", (
+    assert report.get("message") or report["source_kind"] != "chain", (
         "a layer accepted without a recorded pass is not used where signatures are required (ADR 7.11.5)"
     )
     assert_refused(update(ocx), 81, "document_signature_required")
@@ -731,7 +731,7 @@ def test_signatures_required_after_acceptance_stops_use_until_update_and_sync(
     kdocs.push("org", "", sign="a")  # same document, now signed
     assert update(ocx).returncode == 0
     restored = why(ocx)
-    assert not restored.get("fallback")
+    assert not restored.get("message")
     assert_verified(layer_of(restored, kdocs, "org"))
 
 
@@ -773,7 +773,7 @@ def _move_and_retag(ocx: OcxRunner, docs: Docs, key_signing: Signing) -> None:
     assert upgrade.returncode == 0, upgrade.stderr
     report = json.loads(upgrade.stdout)
     assert report["status"] == "moved"
-    assert report["verified_by"], "the move records who signed the accepted root"
+    assert report["signer_identities"], "the move records who signed the accepted root"
 
     docs.push("next", '[registry]\ndefault = "second.example"\n', sign="a")
     assert update(ocx).returncode == 0
@@ -799,13 +799,14 @@ def test_legacy_payload_policy_covers_successor(
     host(ocx, key_signing)
     seed(ocx, kdocs.ref("flat", "1"))
 
-    check = ocx.run("config", "upgrade", "--check")
-    assert json.loads(check.stdout)["verified_by"], (
+    check = ocx.run("config", "upgrade", "--check", check=False)
+    assert check.returncode == 88, check.stderr
+    assert json.loads(check.stdout)["signer_identities"], (
         "`--check` reports who signed the candidate root"
     )
     upgrade = ocx.run("config", "upgrade", check=False)
     assert upgrade.returncode == 0, upgrade.stderr
-    assert json.loads(upgrade.stdout)["verified_by"]
+    assert json.loads(upgrade.stdout)["signer_identities"]
 
 
 def test_legacy_payload_policy_refuses_unsigned_successor(
@@ -827,7 +828,7 @@ def test_legacy_payload_policy_refuses_unsigned_successor(
     assert upgrade.returncode == 0, upgrade.stderr
     report = json.loads(upgrade.stdout)
     assert report["status"] == "unreadable"
-    assert "needs a signature" in report["reason"]
+    assert "needs a signature" in report["message"]
     assert not (chain_dir(ocx) / "current.toml").exists(), (
         "a refused move leaves the host unmoved"
     )

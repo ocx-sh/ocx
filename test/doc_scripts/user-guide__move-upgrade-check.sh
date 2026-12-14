@@ -55,8 +55,8 @@ export OCX_MANAGED_CONFIG=registry.corp/ocx/config/ber:1
 ocx config update >/dev/null
 
 # region cast
-ocx config upgrade --check
+ocx config upgrade --check || [ $? -eq 88 ] # 88: a move is pending
 # endregion cast
 
-report=$(ocx --format json config upgrade --check)
-grep -q '"status": "offered"' <<<"$report"
+report=$(ocx --format json config upgrade --check || [ $? -eq 88 ])
+grep -q '"status": "would_move"' <<<"$report"

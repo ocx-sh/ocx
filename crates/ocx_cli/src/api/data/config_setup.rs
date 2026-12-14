@@ -25,7 +25,7 @@ impl ConfigSetupData {
 }
 
 impl Printable for ConfigSetupData {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "ConfigSetupData";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
@@ -84,7 +84,7 @@ mod tests {
     /// A failed refresh reports the RETAINED digest plus the cause, and never
     /// `already_adopted` — a refresh that did not run must not look healthy.
     #[test]
-    fn refresh_unavailable_serializes_reason() {
+    fn refresh_unavailable_serializes_message() {
         let hex = "c".repeat(64);
         let outcome = ManagedConfigSetupOutcome::RefreshUnavailable {
             digest: ocx_oci::Digest::Sha256(hex.clone()),
@@ -93,7 +93,7 @@ mod tests {
         let value = serde_json::to_value(ConfigSetupData::from_outcome(&outcome)).unwrap();
         assert_eq!(value["managed_config"]["status"], json!("refresh_unavailable"));
         assert_eq!(value["managed_config"]["digest"], json!(format!("sha256:{hex}")));
-        assert_eq!(value["managed_config"]["reason"], json!("registry unreachable"));
+        assert_eq!(value["managed_config"]["message"], json!("registry unreachable"));
         assert!(value["managed_config"].get("previous_digest").is_none());
     }
 

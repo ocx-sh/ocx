@@ -18,28 +18,21 @@ pub enum ConfigUpdateStatus {
     NotConfigured,
     /// The registry was probed and its digest matches the local snapshot —
     /// verified current. Reported only when the probe actually ran.
-    AlreadyCurrent,
+    Unchanged,
     /// A new snapshot was fetched and persisted (full-update path only).
     Updated,
-    /// A probe-only report (`--check`) that ran and detected drift — no swap
-    /// was attempted.
-    Checked,
-    /// A probe-only report (`--check`) whose registry probe could NOT run —
-    /// offline, no client, source absent, auth failure, or a registry error.
-    /// Distinct from `already_current` so operators can tell "verified
-    /// current" apart from "couldn't check" — the report degrades to
-    /// local-state only (source/digest/fetched-at, no live drift).
-    CheckUnavailable,
+    /// A probe-only report (`--check`) that found work the plain run would do — no swap
+    /// was attempted. A check that cannot be made is an error, never a status.
+    WouldUpdate,
 }
 
 impl std::fmt::Display for ConfigUpdateStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NotConfigured => f.write_str("not_configured"),
-            Self::AlreadyCurrent => f.write_str("already_current"),
+            Self::Unchanged => f.write_str("unchanged"),
             Self::Updated => f.write_str("updated"),
-            Self::Checked => f.write_str("checked"),
-            Self::CheckUnavailable => f.write_str("check_unavailable"),
+            Self::WouldUpdate => f.write_str("would_update"),
         }
     }
 }
@@ -62,15 +55,14 @@ pub struct ConfigUpdateData {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) fetched_at: Option<Timestamp>,
     /// The tier's refresh policy (`apply` / `notify` / `manual`).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "refresh", skip_serializing_if = "Option::is_none")]
     pub(crate) policy: Option<String>,
     /// Active kill switches (e.g. `OCX_NO_CONFIG_REFRESH`), by env-var name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) kill_switches: Vec<String>,
     /// Whether the registry's current digest differs from the local
-    /// snapshot; present only when reachable (`--check`, online).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) drift: Option<bool>,
+    /// snapshot; `false` unless a `--check` probe detected drift.
+    pub(crate) drift: bool,
     /// The tag the local snapshot was fetched under (snapshot v2 bookkeeping —
     /// shows which floating/pinned tag the tier tracks).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -81,7 +73,7 @@ pub struct ConfigUpdateData {
     pub(crate) pause_ends_at: Option<Timestamp>,
     /// The version spec pinned alongside an in-force pause
     /// (`--pause <d> <VERSION>`); absent when the pause carries no pin.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "pinned_version", skip_serializing_if = "Option::is_none")]
     pub(crate) pinned: Option<String>,
     /// The `config.v2` additions; flattened so the legacy keys above keep their place.
     #[serde(flatten)]
@@ -97,7 +89,7 @@ pub enum SuccessorStatus {
     /// A successor exists but policy or trust blocks it.
     Blocked,
     /// No successor is named.
-    None,
+    NoSuccessor,
     /// The successor could not be read.
     Unreadable,
 }
@@ -111,7 +103,7 @@ pub struct SuccessorOut {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// Why the successor is blocked or unreadable.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "message", skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
 
@@ -123,11 +115,8 @@ pub enum LayerDrift {
     Unchanged,
     /// The document's tag now resolves to a different digest.
     Moved,
-    /// The registry could not be reached for this document.
-    Unreachable,
-    /// The registry answered, and no longer serves this document.
-    NotFound,
     /// The document was not in the chain before this refresh.
+    #[serde(rename = "added")]
     New,
 }
 
@@ -145,9 +134,10 @@ pub struct UpdateLayerOut {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_version: Option<String>,
     /// What the refresh did to this document.
+    #[serde(rename = "status")]
     pub drift: LayerDrift,
     /// Why the document is blocked, when it is.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "message", skip_serializing_if = "Option::is_none")]
     pub blocked: Option<String>,
 }
 
@@ -156,7 +146,7 @@ pub struct UpdateLayerOut {
 #[serde(rename_all = "snake_case")]
 pub enum LegacyRefreshStatus {
     /// The legacy refresh completed.
-    Ok,
+    Refreshed,
     /// The legacy refresh failed; `reason` says why.
     Failed,
 }
@@ -167,7 +157,7 @@ pub struct LegacyRefreshOut {
     /// Whether the legacy refresh completed.
     pub status: LegacyRefreshStatus,
     /// Why the legacy refresh failed.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "message", skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
 
@@ -180,9 +170,8 @@ pub struct ConfigUpdateChain {
     /// One row per chain document after the refresh.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) config_layers: Vec<UpdateLayerOut>,
-    /// `--check` only: whether any document is blocked, so a script needs no walk of `config_layers`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) blocked: Option<bool>,
+    /// Whether any document is blocked (`false` outside `--check`), so a script needs no walk of `config_layers`.
+    pub(crate) blocked: bool,
     /// One row per rule source, the `ocx patch sync` shape.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) rule_sets: Vec<super::patch_sync::RuleSetOut>,
@@ -193,7 +182,7 @@ pub struct ConfigUpdateChain {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) last_refreshed_at: Option<Timestamp>,
     /// `--check` only: why the stored chain does not apply (a deleted document, a torn pointer); absent when it does.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "message", skip_serializing_if = "Option::is_none")]
     pub(crate) chain_unusable: Option<String>,
 }
 
@@ -212,7 +201,7 @@ pub fn successor_notice(offer: &ocx_package_manager::tasks::config_chain::Succes
 }
 
 impl Printable for ConfigUpdateData {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "ConfigUpdateData";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
@@ -228,7 +217,7 @@ impl Printable for ConfigUpdateData {
             rows.push(("Fetched at".into(), fetched_at.to_string()));
         }
         if let Some(policy) = &self.policy {
-            rows.push(("Policy".into(), sanitize_for_terminal(policy)));
+            rows.push(("Refresh".into(), sanitize_for_terminal(policy)));
         }
         for (index, kill_switch) in self.kill_switches.iter().enumerate() {
             let label = if index == 0 {
@@ -238,8 +227,11 @@ impl Printable for ConfigUpdateData {
             };
             rows.push((label, sanitize_for_terminal(kill_switch)));
         }
-        if let Some(drift) = self.drift {
-            rows.push(("Drift".into(), drift.to_string()));
+        if matches!(
+            self.status,
+            ConfigUpdateStatus::Unchanged | ConfigUpdateStatus::WouldUpdate
+        ) {
+            rows.push(("Drift".into(), self.drift.to_string()));
         }
         if let Some(tag) = &self.tag {
             rows.push(("Tag".into(), sanitize_for_terminal(tag)));
@@ -248,7 +240,7 @@ impl Printable for ConfigUpdateData {
             rows.push(("Paused until".into(), pause_ends_at.to_string()));
         }
         if let Some(pinned) = &self.pinned {
-            rows.push(("Pinned".into(), sanitize_for_terminal(pinned)));
+            rows.push(("Pinned version".into(), sanitize_for_terminal(pinned)));
         }
 
         printer.print_fields(rows);
@@ -293,6 +285,57 @@ mod tests {
         ] {
             assert_eq!(successor_notice(&silent), None, "{silent:?} prints nothing");
         }
+    }
+
+    #[test]
+    fn update_report_uses_the_frozen_keys() {
+        let report = ConfigUpdateData {
+            status: ConfigUpdateStatus::WouldUpdate,
+            source: None,
+            digest: None,
+            fetched_at: None,
+            policy: Some("apply".into()),
+            kill_switches: Vec::new(),
+            drift: false,
+            tag: None,
+            pause_ends_at: None,
+            pinned: Some("1.2".into()),
+            chain: ConfigUpdateChain {
+                config_layers: vec![UpdateLayerOut {
+                    reference: "corp/cfg:1".into(),
+                    manifest_digest: Digest::Sha256("a".repeat(64)),
+                    version: None,
+                    previous_version: None,
+                    drift: LayerDrift::New,
+                    blocked: Some("needs ocx 0.9".into()),
+                }],
+                chain_unusable: Some("a document is missing".into()),
+                legacy_refresh: Some(LegacyRefreshOut {
+                    status: LegacyRefreshStatus::Failed,
+                    reason: Some("offline".into()),
+                }),
+                successor: Some(SuccessorOut {
+                    status: SuccessorStatus::Blocked,
+                    source: None,
+                    reason: Some("gate".into()),
+                }),
+                ..Default::default()
+            },
+        };
+        let value = serde_json::to_value(&report).unwrap();
+        assert_eq!(value["drift"], false);
+        assert_eq!(value["blocked"], false);
+        assert_eq!(value["refresh"], "apply");
+        assert_eq!(value["pinned_version"], "1.2");
+        assert_eq!(value["message"], "a document is missing");
+        assert_eq!(value["config_layers"][0]["status"], "added");
+        assert_eq!(value["config_layers"][0]["message"], "needs ocx 0.9");
+        assert_eq!(value["legacy_refresh"]["message"], "offline");
+        assert_eq!(value["successor"]["message"], "gate");
+        for old in ["policy", "pinned", "chain_unusable", "reason"] {
+            assert!(value.get(old).is_none(), "{old} must be gone");
+        }
+        assert!(value["config_layers"][0].get("drift").is_none());
     }
 
     #[test]

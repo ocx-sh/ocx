@@ -50,6 +50,7 @@ pub struct PatchTestReport {
     pub rules: Vec<super::patch_why::RuleOut>,
     /// Base identities that carry no version annotation; JSON only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "unannotated_bases")]
     pub unannotated: Vec<String>,
 }
 

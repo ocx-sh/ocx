@@ -59,7 +59,8 @@ enum Decision {
 /// # Errors
 ///
 /// - Offline and not installed: exit 81.
-/// - Registry probe failure: exit 69.
+/// - Registry probe failure: the code of its cause (80 authentication, 75 transient, 69 unreachable).
+/// - Missing repository or release: exit 79; unreadable version: exit 65.
 /// - `tag@digest` mismatch: [`crate::error::Error::PinDigestMismatch`] (exit 65).
 /// - Install failure: the underlying [`ocx_package_manager::Error`].
 pub async fn ensure_self_installed(
@@ -272,8 +273,9 @@ fn decide(check: UpdateCheckResult, already_installed: bool) -> Decision {
     }
 }
 
-/// Maps a [`SkippedReason`] to a [`Decision`]: only `Offline` with `current` already
-/// resolving succeeds.
+/// Maps a [`SkippedReason`] to a [`Decision`]. Only `Offline` with `current` already resolving
+/// succeeds; every other reason fails with the error `ocx self update` fails with
+/// ([`SkippedReason::into_error`]), so the exit code names the cause.
 fn map_skipped(reason: SkippedReason, already_installed: bool) -> Decision {
     match reason {
         SkippedReason::Offline if already_installed => {
@@ -281,13 +283,11 @@ fn map_skipped(reason: SkippedReason, already_installed: bool) -> Decision {
             Decision::AlreadyPresent
         }
         SkippedReason::Offline => Decision::Fail(offline_blocked()),
-        SkippedReason::Bootstrap
-        | SkippedReason::Throttled
-        | SkippedReason::NotFound
-        | SkippedReason::UnparseableCurrent(_)
-        | SkippedReason::UnparseableLatest
-        | SkippedReason::NoReleaseTag => Decision::Fail(registry_unavailable(reason.to_string())),
-        SkippedReason::RegistryProbeFailed(detail) => Decision::Fail(registry_unavailable(detail)),
+        reason => match reason.into_error() {
+            Some(error) => Decision::Fail(error),
+            // The bootstrap passes a zero interval, so a throttle cannot reach here.
+            None => Decision::Fail(registry_unavailable(SkippedReason::Throttled.to_string())),
+        },
     }
 }
 
@@ -302,12 +302,7 @@ fn offline_blocked() -> PmError {
 
 /// Builds a bootstrap error that classifies to exit 69 (`Unavailable`).
 fn registry_unavailable(detail: impl Into<String>) -> PmError {
-    let identifier = ocx_oci::ocx_cli_identifier();
-    let client_error = ocx_oci::client::error::ClientError::Registry(detail.into().into());
-    PmError::InstallFailed(vec![PackageError::new(
-        identifier,
-        PackageErrorKind::Internal(ocx_package_manager::Error::OciClient(client_error)),
-    )])
+    ocx_oci::client::error::ClientError::Registry(detail.into().into()).into()
 }
 
 #[cfg(test)]
@@ -358,33 +353,83 @@ mod tests {
     /// offline cause, making the exit-81 arm dead).
     #[test]
     fn offline_and_not_present_classifies_offline_blocked() {
-        let Decision::Fail(_error) = decide(UpdateCheckResult::Skipped(SkippedReason::Offline), false) else {
-            panic!("expected Fail for offline + empty CAS");
+        use ocx_exit::ClassifyExitCode;
+        // The batch error answers through the CLI's chain walk (not reachable from this crate); its one
+        // entry carries the cause, which classifies on its own.
+        let Decision::Fail(PmError::InstallFailed(entries)) =
+            decide(UpdateCheckResult::Skipped(SkippedReason::Offline), false)
+        else {
+            panic!("expected an install failure for offline + empty CAS");
         };
+        assert_eq!(entries.len(), 1);
+        let PackageErrorKind::Internal(cause) = &entries[0].kind else {
+            panic!("expected an internal cause, got {:?}", entries[0].kind);
+        };
+        assert_eq!(cause.classify(), Some(ocx_exit::ExitCode::PolicyBlocked));
     }
 
-    /// Registry probe failure → exit 69 (`Unavailable`).
-    #[test]
-    fn registry_probe_failure_classifies_unavailable() {
-        let reason = SkippedReason::RegistryProbeFailed("connection refused".to_string());
-        let Decision::Fail(_error) = decide(UpdateCheckResult::Skipped(reason), false) else {
-            panic!("expected Fail for registry probe failure");
+    /// The exit code a failed bootstrap decision answers, from the error's own classification.
+    fn fail_code(decision: Decision) -> ocx_exit::ExitCode {
+        use ocx_exit::ClassifyExitCode;
+        let Decision::Fail(error) = decision else {
+            panic!("expected a failure, got {decision:?}");
         };
+        error.classify().expect("a bootstrap failure classifies")
     }
 
-    /// Other skip reasons (no release tag, not found, unparseable) all classify
-    /// to `Unavailable` — no published target was resolvable.
+    fn skipped_code(reason: SkippedReason) -> ocx_exit::ExitCode {
+        fail_code(decide(UpdateCheckResult::Skipped(reason), false))
+    }
+
+    fn probe_failure(source: ocx_oci::client::error::ClientError) -> SkippedReason {
+        SkippedReason::RegistryProbeFailed(Box::new(ocx_index::error::Error::OciClient(source)))
+    }
+
+    /// A registry that rejects the credentials fails the bootstrap with 80, not the blanket 69.
     #[test]
-    fn other_skips_classify_unavailable() {
-        for reason in [
-            SkippedReason::NoReleaseTag,
-            SkippedReason::NotFound,
-            SkippedReason::UnparseableLatest,
-            SkippedReason::UnparseableCurrent("dev-build".to_string()),
-        ] {
-            let Decision::Fail(_error) = decide(UpdateCheckResult::Skipped(reason), false) else {
-                panic!("expected Fail for non-offline skip");
-            };
-        }
+    fn registry_probe_auth_failure_is_auth_error() {
+        let denied = ocx_oci::client::error::ClientError::Authentication(Box::new(std::io::Error::other("denied")));
+        assert_eq!(skipped_code(probe_failure(denied)), ocx_exit::ExitCode::AuthError);
+    }
+
+    /// A transient registry failure fails the bootstrap with 75, the one retry code.
+    #[test]
+    fn registry_probe_transient_failure_is_temp_fail() {
+        let transient = ocx_oci::client::error::ClientError::RegistryTransient(Box::new(std::io::Error::other("503")));
+        assert_eq!(skipped_code(probe_failure(transient)), ocx_exit::ExitCode::TempFail);
+    }
+
+    /// An unreachable registry keeps 69: the one cause the old blanket code was right about.
+    #[test]
+    fn registry_probe_unreachable_is_unavailable() {
+        let down = ocx_oci::client::error::ClientError::Registry(Box::new(std::io::Error::other("connection refused")));
+        assert_eq!(skipped_code(probe_failure(down)), ocx_exit::ExitCode::Unavailable);
+    }
+
+    /// A registry with no repository, or a repository with no release, is "not found" (79).
+    #[test]
+    fn missing_repository_or_release_is_not_found() {
+        assert_eq!(skipped_code(SkippedReason::NotFound), ocx_exit::ExitCode::NotFound);
+        assert_eq!(skipped_code(SkippedReason::NoReleaseTag), ocx_exit::ExitCode::NotFound);
+    }
+
+    /// A tag or an installed version that is no version is bad data (65), never "unavailable".
+    #[test]
+    fn unparseable_version_is_data_error() {
+        assert_eq!(
+            skipped_code(SkippedReason::UnparseableLatest),
+            ocx_exit::ExitCode::DataError
+        );
+        assert_eq!(
+            skipped_code(SkippedReason::UnparseableCurrent("dev-build".to_string())),
+            ocx_exit::ExitCode::DataError
+        );
+        assert_eq!(skipped_code(SkippedReason::Bootstrap), ocx_exit::ExitCode::DataError);
+    }
+
+    /// A throttle cannot reach the bootstrap, which passes a zero interval; if it ever did, it stays 69.
+    #[test]
+    fn throttled_probe_stays_unavailable() {
+        assert_eq!(skipped_code(SkippedReason::Throttled), ocx_exit::ExitCode::Unavailable);
     }
 }

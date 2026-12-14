@@ -47,6 +47,16 @@ pub enum ManagedConfigRefreshOutcome {
     Paused,
 }
 
+/// The failure of a managed-config fetch or probe with no registry client.
+fn offline_fetch_error() -> ManagedConfigUpdateError {
+    ManagedConfigUpdateError::Fetch(ocx_config::managed_config::ManagedConfigFetchError::FetchFailed {
+        source: ocx_oci::client::error::ClientError::Registry(Box::new(std::io::Error::new(
+            std::io::ErrorKind::NotConnected,
+            "managed-config update requires network access (offline mode)",
+        ))),
+    })
+}
+
 impl PackageManager {
     /// The chain half of one tick: `apply` refreshes a chain that is not usable, `notify` only reports an offer.
     async fn tick_chain(&self, resolved: &ResolvedManagedConfig) -> ManagedConfigRefreshOutcome {
@@ -66,6 +76,14 @@ impl PackageManager {
                             .unwrap_or_else(|| ocx_oci::Algorithm::Sha256.hash([])),
                     },
                     Ok(_) => ManagedConfigRefreshOutcome::UpToDate,
+                    // An unreadable legacy root payload throttles like a root with no successor, or every command refetches it.
+                    Err(error @ crate::Error::ManagedConfigFetch(_)) => {
+                        log::debug!(
+                            "config chain refresh failed: {chain}",
+                            chain = ocx_util::error::render_chain(&error)
+                        );
+                        ManagedConfigRefreshOutcome::UpToDate
+                    }
                     Err(error) => {
                         log::debug!(
                             "config chain refresh failed: {chain}",
@@ -104,14 +122,7 @@ impl PackageManager {
         expected_digest: Option<&Digest>,
     ) -> Result<ManagedConfigUpdateResult, ManagedConfigUpdateError> {
         let Some(client) = self.managed_config_client.as_ref() else {
-            return Err(ManagedConfigUpdateError::Fetch(
-                ocx_config::managed_config::ManagedConfigFetchError::FetchFailed {
-                    source: ocx_oci::client::error::ClientError::Registry(Box::new(std::io::Error::new(
-                        std::io::ErrorKind::NotConnected,
-                        "managed-config update requires network access (offline mode)",
-                    ))),
-                },
-            ));
+            return Err(offline_fetch_error());
         };
 
         let Some(fetched) = ocx_config::managed_config::fetch_managed_config(client, &resolved.source).await? else {
@@ -168,20 +179,19 @@ impl PackageManager {
 
     /// Probes the managed-config manifest digest without downloading or persisting anything.
     ///
-    /// `None` when the registry is unreachable or the source is absent.
-    pub async fn probe_managed_config_digest(&self, resolved: &ResolvedManagedConfig) -> Option<Digest> {
-        let client = self.managed_config_client.as_ref()?;
-        match ocx_config::managed_config::probe_managed_config_digest(client, &resolved.source).await {
-            Ok(digest) => digest,
-            Err(error) => {
-                log::debug!(
-                    "managed-config digest probe for '{}' failed: {chain}",
-                    resolved.source,
-                    chain = ocx_util::error::render_chain(&error)
-                );
-                None
-            }
-        }
+    /// `Ok(None)` when the registry has no manifest at the source.
+    ///
+    /// # Errors
+    ///
+    /// What [`Self::update_managed_config`] fails with for a failed fetch: offline, or the probe's own error.
+    pub async fn probe_managed_config_digest(
+        &self,
+        resolved: &ResolvedManagedConfig,
+    ) -> Result<Option<Digest>, ManagedConfigUpdateError> {
+        let Some(client) = self.managed_config_client.as_ref() else {
+            return Err(offline_fetch_error());
+        };
+        Ok(ocx_config::managed_config::probe_managed_config_digest(client, &resolved.source).await?)
     }
 
     /// Throttled background-refresh probe; never fails the caller.

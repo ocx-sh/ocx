@@ -11,4 +11,4 @@ ocx patch test --rules rules.toml $PKG_NODEJS_NODE
 
 report=$(ocx --format json patch test --rules rules.toml $PKG_NODEJS_NODE 2>&1)
 grep -q '"corp-ca"' <<<"$report"
-grep -q '"outcome": "matched"' <<<"$report"
+grep -q '"status": "matched"' <<<"$report"

@@ -199,6 +199,25 @@ mod tests {
 
     use ocx_package_manager::error::PackageError;
 
+    /// A digest handed to a tag-only command is a usage mistake, not malformed data.
+    #[test]
+    fn symlink_requires_tag_is_a_usage_error_alone_and_in_a_batch() {
+        let entry = || {
+            PackageError::new(
+                ocx_oci::PackageRef::new_registry("a", "example.com"),
+                PackageErrorKind::SymlinkRequiresTag,
+            )
+        };
+        assert_eq!(
+            PackageErrorKind::SymlinkRequiresTag.classify(),
+            Some(ExitCode::UsageError)
+        );
+        assert_eq!(
+            PackageManagerError::UninstallFailed(vec![entry()]).classify(),
+            Some(ExitCode::UsageError)
+        );
+    }
+
     /// A batch classifies from its input-order-first entry, not from whichever
     /// task happened to finish first.
     #[test]
@@ -609,5 +628,93 @@ mod tests {
             detail,
         };
         rung(&error, "patch_rule_unsupported", ExitCode::Unsupported);
+    }
+    // ── `self update` / `self update --check`: every skip reason is an error by its cause ──
+
+    /// What a caller of `ocx self update` is told for `reason`: its exit code and detail slug.
+    fn self_update_verdict(reason: ocx_package_manager::SkippedReason) -> (ExitCode, &'static str) {
+        use ocx_exit::ClassifyErrorKind;
+        let error = reason.into_error().expect("a skip with a cause becomes an error");
+        let slug = crate::exit::detail_slug(error.kind_detail());
+        crate::exit::tests::assert_detail(&error, slug);
+        (crate::exit::classify_error(&error), slug)
+    }
+
+    #[test]
+    fn self_update_offline_is_the_offline_refusal_81() {
+        use ocx_package_manager::SkippedReason;
+        assert_eq!(
+            self_update_verdict(SkippedReason::Offline),
+            (ExitCode::PolicyBlocked, "offline_mode")
+        );
+    }
+
+    #[test]
+    fn self_update_registry_probe_failure_keeps_the_registry_classification() {
+        use ocx_package_manager::SkippedReason;
+        let probe = |source: ClientError| {
+            SkippedReason::RegistryProbeFailed(Box::new(ocx_index::error::Error::OciClient(source)))
+        };
+        let (auth, _) = self_update_verdict(probe(ClientError::Authentication(Box::new(std::io::Error::other(
+            "denied",
+        )))));
+        assert_eq!(auth, ExitCode::AuthError);
+        let (transient, _) = self_update_verdict(probe(ClientError::RegistryTransient(Box::new(
+            std::io::Error::other("503"),
+        ))));
+        assert_eq!(transient, ExitCode::TempFail);
+        let (down, _) = self_update_verdict(probe(ClientError::Registry(Box::new(std::io::Error::other("refused")))));
+        assert_eq!(down, ExitCode::Unavailable);
+    }
+
+    #[test]
+    fn self_update_missing_repository_is_not_found_79() {
+        use ocx_package_manager::SkippedReason;
+        assert_eq!(
+            self_update_verdict(SkippedReason::NotFound),
+            (ExitCode::NotFound, "repository_not_found")
+        );
+    }
+
+    #[test]
+    fn self_update_no_release_tag_is_not_found_79() {
+        use ocx_package_manager::SkippedReason;
+        assert_eq!(
+            self_update_verdict(SkippedReason::NoReleaseTag),
+            (ExitCode::NotFound, "self_update_no_release")
+        );
+    }
+
+    #[test]
+    fn self_update_unreadable_own_version_is_data_error_65() {
+        use ocx_package_manager::SkippedReason;
+        assert_eq!(
+            self_update_verdict(SkippedReason::Bootstrap),
+            (ExitCode::DataError, "self_version_unreadable")
+        );
+    }
+
+    #[test]
+    fn self_update_unparseable_own_version_is_data_error_65() {
+        use ocx_package_manager::SkippedReason;
+        assert_eq!(
+            self_update_verdict(SkippedReason::UnparseableCurrent("dev-build".to_owned())),
+            (ExitCode::DataError, "self_version_unparseable")
+        );
+    }
+
+    #[test]
+    fn self_update_unparseable_release_tag_is_data_error_65() {
+        use ocx_package_manager::SkippedReason;
+        assert_eq!(
+            self_update_verdict(SkippedReason::UnparseableLatest),
+            (ExitCode::DataError, "self_release_unparseable")
+        );
+    }
+
+    /// A throttle is no failure: it has no error, and a zero interval never produces one.
+    #[test]
+    fn self_update_throttled_has_no_error() {
+        assert!(ocx_package_manager::SkippedReason::Throttled.into_error().is_none());
     }
 }

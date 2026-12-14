@@ -16,21 +16,22 @@ fn default_throttle() -> Duration {
 
 use super::super::PackageManager;
 
-/// The reason an update check was skipped.
-#[derive(Debug, Clone)]
+/// The reason an update check could not answer.
+///
+/// The background notice and the `self setup` bootstrap swallow it; `ocx self update` turns it into an
+/// error through [`Self::into_error`].
+#[derive(Debug)]
 pub enum SkippedReason {
-    /// The subprocess version query failed: binary absent (true bootstrap),
-    /// non-zero exit, or unparseable JSON output. The check cannot compare
-    /// versions and is skipped; the install proceeds anyway, without a `from`
-    /// version.
+    /// The installed binary could not report its version: absent, non-zero exit or unparseable
+    /// JSON output. The check cannot compare versions; `self update` fails with
+    /// `self_version_unreadable`.
     Bootstrap,
     /// The operation was blocked by offline mode.
     Offline,
     /// The 24-hour throttle window has not elapsed since the last probe.
     Throttled,
-    /// The registry probe returned an error; the error context is carried
-    /// as the inner string.
-    RegistryProbeFailed(String),
+    /// The registry probe returned an error, kept whole so its classification survives.
+    RegistryProbeFailed(Box<ocx_index::error::Error>),
     /// The package was not found in the remote registry.
     NotFound,
     /// The currently installed version string could not be parsed as a
@@ -50,12 +51,37 @@ impl std::fmt::Display for SkippedReason {
             Self::Bootstrap => f.write_str("bootstrap mode — subprocess version query failed"),
             Self::Offline => f.write_str("offline mode"),
             Self::Throttled => f.write_str("throttled"),
-            Self::RegistryProbeFailed(detail) => write!(f, "registry probe failed: {detail}"),
+            Self::RegistryProbeFailed(error) => write!(f, "registry probe failed: {error}"),
             Self::NotFound => f.write_str("package not found in registry"),
             Self::UnparseableCurrent(version) => write!(f, "current version unparseable: {version}"),
             Self::UnparseableLatest => f.write_str("latest tag unparseable"),
             Self::NoReleaseTag => f.write_str("no release version available"),
         }
+    }
+}
+
+impl SkippedReason {
+    /// The error an explicit `ocx self update` fails with, classified by its cause; `None` for a throttle,
+    /// which is no failure and cannot occur under the zero interval an explicit update passes.
+    pub fn into_error(self) -> Option<crate::Error> {
+        Some(match self {
+            Self::Offline => crate::Error::OfflineMode,
+            Self::RegistryProbeFailed(error) => (*error).into(),
+            Self::NotFound => {
+                let id = ocx_oci::ocx_cli_identifier();
+                ocx_oci::client::error::ClientError::RepositoryNotFound(format!(
+                    "{}/{}",
+                    id.registry(),
+                    id.repository()
+                ))
+                .into()
+            }
+            Self::NoReleaseTag => crate::Error::SelfUpdateNoRelease,
+            Self::Bootstrap => crate::Error::SelfVersionUnreadable,
+            Self::UnparseableCurrent(version) => crate::Error::SelfVersionUnparseable { version },
+            Self::UnparseableLatest => crate::Error::SelfReleaseUnparseable,
+            Self::Throttled => return None,
+        })
     }
 }
 
@@ -212,7 +238,7 @@ impl PackageManager {
                 );
                 // Skipped, not propagated: the auto-check must never fail a user command.
                 return Ok(UpdateCheckResult::Skipped(SkippedReason::RegistryProbeFailed(
-                    err.to_string(),
+                    Box::new(err),
                 )));
             }
         };
@@ -1017,8 +1043,11 @@ mod tests {
         use super::SkippedReason;
 
         assert_eq!(
-            SkippedReason::RegistryProbeFailed("connection refused".into()).to_string(),
-            "registry probe failed: connection refused"
+            SkippedReason::RegistryProbeFailed(Box::new(ocx_index::error::Error::OciClient(
+                ocx_oci::client::error::ClientError::Registry(Box::new(std::io::Error::other("connection refused"))),
+            )))
+            .to_string(),
+            "registry probe failed: registry operation failed: connection refused"
         );
         assert_eq!(
             SkippedReason::UnparseableCurrent("weird-tag".into()).to_string(),

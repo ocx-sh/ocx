@@ -23,6 +23,7 @@ from typing import Any
 import pytest
 
 from src import chains, documents
+from src.registry import push_raw_config_package
 from src.runner import OcxRunner
 
 pytestmark = pytest.mark.command("config_upgrade")
@@ -195,7 +196,7 @@ def test_update_below_gate_prints_nothing_json_blocked(
 
     report = ocx.json("config", "update")
     assert report["successor"]["status"] == "blocked"
-    assert UNMET.lstrip(">=") in report["successor"]["reason"]  # "needs ocx >=99.0.0"
+    assert UNMET.lstrip(">=") in report["successor"]["message"]  # "needs ocx >=99.0.0"
 
 
 def test_update_skips_legacy_package_candidate(ocx: OcxRunner, line: Line) -> None:
@@ -240,13 +241,13 @@ def test_upgrade_check_never_persists(ocx: OcxRunner, line: Line) -> None:
     assert ocx.run("config", "update").returncode == 0
     before = _tree(ocx.ocx_home / "state")
 
-    check = ocx.run("config", "upgrade", "--check")
+    check = ocx.run("config", "upgrade", "--check", check=False)
     report = _payload(check)
 
-    assert check.returncode == 0, check.stderr
-    assert report["status"] == "offered"
+    assert check.returncode == 88, check.stderr
+    assert report["status"] == "would_move"
     assert report["to"] == successor
-    assert "verified_by" not in report, "an unsigned candidate has no signer to report"
+    assert "signer_identities" not in report, "an unsigned candidate has no signer to report"
     assert _tree(ocx.ocx_home / "state") == before, "--check must not write host state"
     assert not (_chain_dir(ocx) / "current.toml").exists()
 
@@ -261,10 +262,95 @@ def test_upgrade_check_unreachable_successor_is_unreadable_but_unreachable_root_
     unreadable = ocx.run("config", "upgrade", "--check")
     assert unreadable.returncode == 0, unreadable.stderr
     assert _payload(unreadable)["status"] == "unreadable"
+    # `unreadable` is a status only where the plain run prints it too, at exit 0.
+    plain = ocx.run("config", "upgrade")
+    assert plain.returncode == 0, plain.stderr
+    assert _payload(plain)["status"] == "unreadable"
 
     _seed_env(ocx, "localhost:1/down/root:1")
     unreachable_root = ocx.run("config", "upgrade", "--check", check=False)
     assert unreachable_root.returncode == 75, unreachable_root.stderr
+
+
+def test_upgrade_fails_with_the_cause_of_an_unreadable_legacy_root_payload(
+    ocx: OcxRunner, line: Line
+) -> None:
+    """A root whose payload cannot be read is no `unreadable` status: all three commands end with its cause."""
+    # The package carries no `config.toml`: the payload the root exists to deliver is absent.
+    push_raw_config_package(
+        ocx.registry, f"{line.repo}_noconfig", "1", b"", entry_name="other.txt"
+    )
+    _seed_env(ocx, f"{ocx.registry}/{line.repo}_noconfig:1")
+
+    results = {
+        "upgrade": ocx.run("config", "upgrade", check=False),
+        "upgrade --check": ocx.run("config", "upgrade", "--check", check=False),
+        "update": ocx.run("config", "update", check=False),
+    }
+    for name, result in results.items():
+        assert result.returncode == 65, f"{name}: {result.stderr}"
+        assert _detail(result) == "managed_config_missing_config_toml", name
+    assert (
+        _detail(results["upgrade"])
+        == _detail(results["upgrade --check"])
+        == _detail(results["update"])
+    )
+
+
+_UNUSABLE_POINTERS = {
+    "torn": b'schema_version = 1\nseed = "exa',
+    "newer_format": b"schema_version = 99\nsomething_new = [1, 2]\n# ocx-chain-end\n",
+}
+
+
+@pytest.mark.parametrize("damage", _UNUSABLE_POINTERS)
+def test_upgrade_check_agrees_with_upgrade_on_an_unusable_pointer(
+    ocx: OcxRunner, line: Line, damage: str
+) -> None:
+    """A pointer this binary cannot use reads as no pointer: the check offers the move the plain run makes."""
+    successor = line.v2("next", _default_registry("next.example"))
+    _seed_env(ocx, line.legacy("flat", [successor]))
+    _chain_dir(ocx).mkdir(parents=True)
+    (_chain_dir(ocx) / "current.toml").write_bytes(_UNUSABLE_POINTERS[damage])
+
+    check = ocx.run("config", "upgrade", "--check", check=False)
+    assert check.returncode == 88, check.stderr
+    assert _payload(check)["status"] == "would_move"
+    assert _payload(check)["to"] == successor
+
+    plain = ocx.run("config", "upgrade")
+    assert plain.returncode == 0, plain.stderr
+    assert _payload(plain)["status"] == "moved"
+    assert _payload(plain)["to"] == successor
+
+
+def test_upgrade_check_on_an_unusable_pointer_without_a_successor_is_quiet(
+    ocx: OcxRunner, line: Line
+) -> None:
+    _seed_env(ocx, line.legacy("flat", []))
+    _chain_dir(ocx).mkdir(parents=True)
+    (_chain_dir(ocx) / "current.toml").write_bytes(_UNUSABLE_POINTERS["torn"])
+
+    check = ocx.run("config", "upgrade", "--check")
+    assert check.returncode == 0, check.stderr
+    assert _payload(check)["status"] == "no_successor"
+    plain = ocx.run("config", "upgrade")
+    assert plain.returncode == 0, plain.stderr
+    assert _payload(plain)["status"] == "no_successor"
+
+
+def test_upgrade_check_on_an_unusable_pointer_fails_offline_like_upgrade(
+    ocx: OcxRunner, line: Line
+) -> None:
+    successor = line.v2("next", _default_registry("next.example"))
+    _seed_env(ocx, line.legacy("flat", [successor]))
+    _chain_dir(ocx).mkdir(parents=True)
+    (_chain_dir(ocx) / "current.toml").write_bytes(_UNUSABLE_POINTERS["torn"])
+
+    check = ocx.run("--offline", "config", "upgrade", "--check", check=False)
+    plain = ocx.run("--offline", "config", "upgrade", check=False)
+    assert check.returncode == plain.returncode == 81, (check.stderr, plain.stderr)
+    assert _detail(check) == _detail(plain)
 
 
 def test_upgrade_moves_without_rewriting_seed(ocx: OcxRunner, line: Line) -> None:
@@ -295,8 +381,8 @@ def test_upgrade_moves_without_rewriting_seed(ocx: OcxRunner, line: Line) -> Non
     )
 
     again = ocx.run("config", "upgrade")
-    assert _payload(again)["status"] == "none", (
-        "a moved host with nothing further reports none"
+    assert _payload(again)["status"] == "no_successor", (
+        "a moved host with nothing further reports no_successor"
     )
     assert again.returncode == 0
 
@@ -320,7 +406,7 @@ def test_upgrade_revert_returns_to_flat_line(ocx: OcxRunner, line: Line) -> None
     assert "flat.example" in effective and "next.example" not in effective
 
     again = ocx.run("config", "upgrade", "--revert")
-    assert _payload(again)["status"] == "not_moved"
+    assert _payload(again)["status"] == "unchanged"
     assert again.returncode == 0
 
 
@@ -369,7 +455,7 @@ def test_offer_and_move_agree_when_the_original_seed_no_longer_loads(
     check = ocx.run("config", "upgrade", "--check", check=False)
     move = ocx.run("config", "upgrade", check=False)
 
-    assert _payload(check)["status"] != "offered", (
+    assert _payload(check)["status"] != "would_move", (
         "the offer must not advertise a move the load refuses"
     )
     assert move.returncode == 0, move.stderr
@@ -428,9 +514,10 @@ def test_upgrade_only_blocked_candidates_exits_82(ocx: OcxRunner, line: Line) ->
     successor = line.v2("next", REQUIRES_UNMET)
     _seed_env(ocx, line.legacy("flat", [successor]))
 
-    check = ocx.run("config", "upgrade", "--check")
-    assert check.returncode == 0, check.stderr
+    check = ocx.run("config", "upgrade", "--check", check=False)
+    assert check.returncode == 82, check.stderr
     assert _payload(check)["status"] == "blocked"
+    assert "error" not in _payload(check), "the report is the one document"
 
     result = ocx.run("config", "upgrade", check=False)
     assert result.returncode == 82, result.stderr
@@ -444,16 +531,16 @@ def test_upgrade_with_no_successor_reports_none(ocx: OcxRunner, line: Line) -> N
     for args in (("upgrade",), ("upgrade", "--check")):
         result = ocx.run("config", *args)
         assert result.returncode == 0, result.stderr
-        assert _payload(result)["status"] == "none"
+        assert _payload(result)["status"] == "no_successor"
     revert = ocx.run("config", "upgrade", "--revert")
-    assert revert.returncode == 0 and _payload(revert)["status"] == "not_moved"
+    assert revert.returncode == 0 and _payload(revert)["status"] == "unchanged"
 
 
 def test_upgrade_without_managed_seed_reports_none(ocx: OcxRunner) -> None:
     for args, status in (
-        (("upgrade",), "none"),
-        (("upgrade", "--check"), "none"),
-        (("upgrade", "--revert"), "not_moved"),
+        (("upgrade",), "no_successor"),
+        (("upgrade", "--check"), "no_successor"),
+        (("upgrade", "--revert"), "unchanged"),
     ):
         result = ocx.run("config", *args)
         assert result.returncode == 0, result.stderr
@@ -517,7 +604,7 @@ def test_config_why_on_a_torn_required_chain_says_the_chain_is_unusable(
 
     report = ocx.json("config", "why")
     assert report["source_kind"] == "unusable", report
-    assert report.get("fallback"), "the report names why the chain does not apply"
+    assert report.get("message"), "the report names why the chain does not apply"
 
 
 def test_directly_seeded_optional_host_warns_and_runs_without_managed_tier(
@@ -564,7 +651,8 @@ def test_config_push_legacy_package_with_successor_and_policy_is_applied_by_a_pr
         None
     )  # 0.6.x: the unknown [[successor]] is ignored, the policy parses
     old.env["OCX_MANAGED_CONFIG"] = ref
-    applied = old.run("config", "update", check=False)
+    # The 0.6.x report is judged by its own schema, not by this tree's, so it stays plain.
+    applied = old.run("config", "update", check=False, format=None)
     assert applied.returncode == 0, applied.stderr
 
 
@@ -688,7 +776,7 @@ def test_config_push_notices_and_deny_notices_flag(ocx: OcxRunner, line: Line) -
         cascade=True,
     )
     assert drift.returncode == 0, drift.stderr
-    assert _payload(drift)["requires_changed"] == {"from": ">=0.7.0", "to": ">=0.8.0"}
+    assert _payload(drift)["requires_change"] == {"from": ">=0.7.0", "to": ">=0.8.0"}
 
 
 # ---------------------------------------------------------------------------

@@ -11,4 +11,4 @@ ocx config setup --managed-config registry.corp/ocx/config/workstation:1
 
 grep -q '\[managed\]' "$OCX_HOME/config.toml"
 report=$(ocx --format json config setup 2>&1)
-grep -q 'already_adopted' <<<"$report"
+grep -q 'unchanged' <<<"$report"

@@ -183,7 +183,7 @@ def error_of(result: subprocess.CompletedProcess[str]) -> dict:
 
 
 def freeze(ocx: OcxRunner) -> dict:
-    """`ocx --global patch freeze`; the report (with `path`, `format_version`, `world`)."""
+    """`ocx --global patch freeze`; the report (with `path`, `snapshot_version`, `world`)."""
     return ocx.json("--global", "patch", "freeze")
 
 
@@ -301,7 +301,7 @@ def test_previous_refuses_v3_snapshot_65(
     """A version 3 `OCX_PATCH_SNAPSHOT` is for new binaries only: a 0.6.x command exits 65, never a silent ignore."""
     base, _, _ = v2_world_with_one_rule_set(world)
     report = freeze(world.ocx)
-    assert report["format_version"] == 3, (
+    assert report["snapshot_version"] == 3, (
         "setup: a pinned rule set freezes as version 3"
     )
     assert json.loads(Path(report["path"]).read_text())["version"] == 3
@@ -371,7 +371,7 @@ def test_previous_reads_v2_snapshot_written_by_new_binary(
     world.publish_descriptor(base, companion)
     world.ocx.plain("package", "install", base.fq)
     report = freeze(world.ocx)
-    assert report["format_version"] == 2
+    assert report["snapshot_version"] == 2
     assert json.loads(Path(report["path"]).read_text())["version"] == 2
     previous = previous_ocx(None)
 
@@ -682,8 +682,8 @@ def test_previous_clean_deletes_v2_companion_new_binary_reports_missing(
 ) -> None:
     """A 0.6.x `clean` with no `[patches]` registry roots no companion. Offline the new binary fails 78 (the rule set's blob went too) and installs nothing; online it pulls the companion again."""
     base, companion, _ = v2_world_with_one_rule_set(world)
-    location = world.ocx.json("package", "which", companion.short)["paths"][
-        companion.short
+    location = world.ocx.json("package", "which", companion.short)["items"][
+        0
     ]["path"]
     companion_path = Path(location)
     assert companion_path.exists(), "setup: the rule's companion was installed"

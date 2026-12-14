@@ -8,7 +8,7 @@ title: "ocx config"
 Manage the corporate managed-configuration tier.
 
 ```text
-ocx config <COMMAND>
+ocx config [OPTIONS] <COMMAND>
 ```
 
 ## `ocx config push` {#config-push}
@@ -115,17 +115,19 @@ ocx config test [OPTIONS] <CONFIG>
 
 Refresh the managed-config snapshot from the registry.
 
-Syncs the configured source (or an explicit VERSION - tag, digest, or `tag@digest` - for pins and rollbacks), always bypassing the background-refresh throttle. `--pause <duration>` holds the background tick for up to 7 days; `--resume` clears the pause and syncs; `--check` reports status (drift, pause, pin) without fetching or swapping.
+Syncs the configured source (or an explicit VERSION - tag, digest, or `tag@digest` - for pins and rollbacks), always bypassing the background-refresh throttle. `--pause <duration>` holds the background tick for up to 7 days; `--resume` clears the pause and syncs; `--check` reports status (drift, pause, pin) and writes nothing.
 
 Without a VERSION, `--pause` freezes the on-disk state with no fetch; with one it syncs first and records the pause only once the sync persists. An update without `--pause` clears an active pause.
 
 The snapshot identity is the repository, not the tag, so a pinned snapshot still satisfies the `required` gate of a seed tracking a rolling tag. A pause affects only the background tick, never the `required` gate or an explicit update.
 
-`--check` never modifies the pause file, and probes only the registry's top-level manifest digest. Offline or on any probe failure it degrades to a local-state report (`check_unavailable`) rather than claiming the tier is current.
+`--check` never modifies the pause file or any other state. It probes the manifest digest of each stored layer and, for a layer that moved, reads the header of that layer and of its bases, enough for the verdict and the `requires` gate.
 
-Without `--check` the outcome is `not_configured` (no source resolved), `already_current` (digest matches), `updated` (new snapshot persisted) or `check_unavailable` (`--pause` without a VERSION fetched nothing).
+It does not repeat the body parse, signature verification, the mirror gate or the size bounds. It exits 0 when there is nothing to do and 88 when an update would do work (`would_update`).
 
-`--check` reports `checked` when the probe found drift. A status report also lists `kill_switches`, the active `OCX_NO_CONFIG_REFRESH` or `OCX_NO_CONFIG` names.
+It exits 82, with the report printed, when a moved document needs a newer OCX. A check that cannot be made fails like the update: exit 81 with `--offline`, 79 for a document the registry no longer serves, 65 for a document the registry serves malformed or with a digest that does not match, and 69, 75 or 80 for a registry failure.
+
+The `status` is `not_configured` (no source resolved), `unchanged` (the registry matches the local state, or `--pause` without a VERSION fetched nothing), `updated` (a new snapshot or chain was persisted) or, with `--check`, `would_update`. A status report also lists `kill_switches`, the active `OCX_NO_CONFIG_REFRESH` or `OCX_NO_CONFIG` names.
 
 Details: <https://ocx.sh/docs/reference/command-line/config/#config-update>
 
@@ -135,7 +137,7 @@ ocx config update [OPTIONS] [VERSION]
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--check` |  | Report the managed-config tier's status without fetching or swapping |
+| `--check` |  | Report the managed-config tier's status and write nothing |
 | `--pause` | `DURATION` | Pause the background refresh for a duration (e.g. `4h`, `3d`; max `7d`); an update without `--pause` clears it |
 | `--resume` |  | Clear an active pause and refresh immediately |
 
@@ -151,9 +153,11 @@ Accepting a successor hands it the seed's authority over the keys it sets.
 
 Rule-set pins stay.
 
-The `status` is `moved`, `offered`, `none`, `blocked`, `unreadable`, `reverted` or `not_moved`. Only `blocked` without `--check` fails, with exit 82, when every candidate needs a newer OCX.
+The `status` is `moved`, `would_move` (`--check`), `no_successor`, `blocked`, `unreadable`, `reverted` or `unchanged`. `blocked` means every candidate needs a newer OCX: the move fails with exit 82, and `--check` prints the report and exits 82.
 
-A successor that cannot be reached or read is `unreadable`, with exit 0. `--check` exits 75 when the root configuration, the seed itself, cannot be reached.
+A successor that cannot be reached or read is `unreadable`, with exit 0. `--check` exits 88 for `would_move`, 82 for `blocked` and 0 for the other statuses.
+
+When the root configuration, the seed itself, cannot be fetched or read, the move and `--check` both fail like `ocx config update`: exit 81 with `--offline`, 79 for a document the registry no longer serves, 65 for a document or payload that is malformed or fails its digest check, and 69, 75 or 80 for a registry failure.
 
 Details: <https://ocx.sh/docs/reference/command-line/config/#config-upgrade>
 
@@ -179,5 +183,5 @@ Reads host state only; nothing is fetched or written. With no managed tier it re
 Details: <https://ocx.sh/docs/reference/command-line/config/#config-why>
 
 ```text
-ocx config why [KEY]
+ocx config why [OPTIONS] [KEY]
 ```

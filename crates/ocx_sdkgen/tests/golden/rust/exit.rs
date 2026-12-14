@@ -497,6 +497,10 @@ impl ErrorDetail {
             Self::SecretReferenceUnreadable => Some(ExitCode::IoError),
             Self::SelectionAmbiguous => Some(ExitCode::DataError),
             Self::SelfForkRefused => Some(ExitCode::UsageError),
+            Self::SelfReleaseUnparseable => Some(ExitCode::DataError),
+            Self::SelfUpdateNoRelease => Some(ExitCode::NotFound),
+            Self::SelfVersionUnparseable => Some(ExitCode::DataError),
+            Self::SelfVersionUnreadable => Some(ExitCode::DataError),
             Self::SeparatorEdgedListValue => Some(ExitCode::DataError),
             Self::SessionPathNotAbsolute => Some(ExitCode::ConfigError),
             Self::SessionPathNotUtf8 => Some(ExitCode::ConfigError),
@@ -530,7 +534,7 @@ impl ErrorDetail {
             Self::SubjectDigestMismatch => Some(ExitCode::DataError),
             Self::SubjectDigestUnsupported => Some(ExitCode::DataError),
             Self::SymlinkNotFound => Some(ExitCode::NotFound),
-            Self::SymlinkRequiresTag => Some(ExitCode::DataError),
+            Self::SymlinkRequiresTag => Some(ExitCode::UsageError),
             Self::SymlinkWalkIo => Some(ExitCode::IoError),
             Self::SystemConfigInvalid => Some(ExitCode::ConfigError),
             Self::TagNotAnImageIndex => Some(ExitCode::DataError),
@@ -644,7 +648,7 @@ impl CapabilityStatus {
 impl ListingStatus {
     /// Whether the status is one the SDK vouches for as success. Any other, one it does not know included, is not.
     pub fn is_success(&self) -> bool {
-        matches!(self, Self::Success)
+        matches!(self, Self::Succeeded)
     }
 }
 
@@ -658,13 +662,13 @@ impl ScriptStatus {
 impl SlotStatus {
     /// Whether the status is one the SDK vouches for as success. Any other, one it does not know included, is not.
     pub fn is_success(&self) -> bool {
-        matches!(self, Self::Ok)
+        matches!(self, Self::Unchanged)
     }
 }
 
 impl SweptStatus {
     /// Whether the status is one the SDK vouches for as success. Any other, one it does not know included, is not.
     pub fn is_success(&self) -> bool {
-        matches!(self, Self::Completed)
+        matches!(self, Self::Succeeded)
     }
 }

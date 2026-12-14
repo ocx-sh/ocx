@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use ocx_config::Config;
 use ocx_config::chain::RepositoryKey;
 use ocx_config::chain_state::{
-    ChainLayerState, ChainPaths, ChainState, ChainStateError, StoredChain, prune_documents, read_chain, read_pointer,
-    remove_chain, write_document, write_pointer,
+    ChainLayerState, ChainPaths, ChainState, ChainStateError, StoredChain, prune_documents, read_chain, remove_chain,
+    write_document, write_pointer,
 };
 use ocx_config::document::{
     DocumentOrigin, GateRefusal, MAX_DOCUMENT_BYTES, MAX_SUCCESSORS, RequiresGate, parse_config_document, read_header,
@@ -437,19 +437,8 @@ impl PackageManager {
             return Ok(CheckOutcome::default());
         };
         let seed = host.seed.source.to_string();
-        // A damaged record hides whether the host moved: offering the successor again would be a guess.
-        let paths = self.chain_paths();
-        let pointer = tokio::task::spawn_blocking(move || read_pointer(&paths)).await;
-        if let Ok(Err(unusable)) = pointer {
-            return Ok(CheckOutcome {
-                successor: Some(SuccessorOffer::Unreadable {
-                    reason: format!(
-                        "the stored configuration chain is not usable ({unusable}); run 'ocx config update'"
-                    ),
-                }),
-                verified_by: Vec::new(),
-            });
-        }
+        // The pointer is read as `upgrade` reads it: a damaged or newer one counts as none, so the check and the move
+        // evaluate the same root.
         let state = read_pointer_lenient(&self.chain_paths(), &seed).await;
         let root = ChainRoot {
             reference: state
@@ -829,15 +818,8 @@ impl PackageManager {
                         }
                         .into());
                     }
-                    Err(error) => {
-                        return Ok(Evaluated {
-                            offer: SuccessorOffer::Unreadable {
-                                reason: ocx_util::error::render_chain(&error),
-                            },
-                            verified_by: Vec::new(),
-                            warnings: Vec::new(),
-                        });
-                    }
+                    // The root is read by the plain update too; an unreadable payload fails with its cause.
+                    Err(error) => return Err(error.into()),
                 }
             }
             Err(error) => return Err(error),
@@ -1402,6 +1384,7 @@ async fn declares_config_document(client: &ocx_oci::Client, reference: &str) -> 
 
 #[cfg(test)]
 mod tests {
+    use ocx_config::chain_state::read_pointer;
     use ocx_oci::client::test_transport::{StubTransport, StubTransportData};
     use ocx_oci::media_type::MEDIA_TYPE_OCI_IMAGE_MANIFEST;
     use ocx_oci::{Algorithm, Client, ImageManifest, Manifest};
@@ -2533,22 +2516,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn check_on_a_torn_pointer_reports_unreadable_with_the_update_remedy() {
-        let data = StubTransportData::new();
-        seed(&data, "example.com/root:1", &successor(&["example.com/next:2"]), None);
-        let (_dir, manager) = host_manager(&data, "example.com/root:1");
-        let paths = manager.chain_paths();
-        std::fs::create_dir_all(paths.root()).unwrap();
-        std::fs::write(paths.pointer(), "format = 1\nseed = \"exa").unwrap();
-        let check = manager.check_chain().await.unwrap();
-        assert!(
-            matches!(check.successor, Some(SuccessorOffer::Unreadable { ref reason }) if reason.contains("ocx config update")),
-            "{:?}",
-            check.successor
-        );
-    }
-
-    #[tokio::test]
     async fn successor_requires_unmet_reported_blocked() {
         let data = StubTransportData::new();
         seed(&data, "example.com/root:1", &successor(&["example.com/next:2"]), None);
@@ -2848,6 +2815,9 @@ mod tests {
         MovedNothingFurther,
         DirectUnmoved,
         DirectMoved,
+        TornPointerOfferable,
+        TornPointerNothingFurther,
+        NewerPointerOfferable,
     }
 
     async fn succ_host(row: SuccRow) -> (tempfile::TempDir, PackageManager) {
@@ -2885,12 +2855,30 @@ mod tests {
                 succ_legacy_seed(&data, "example.com/root:1", &next);
                 seed(&data, "example.com/next:2", "", Some("2.0.0"));
             }
-            SuccRow::DirectUnmoved | SuccRow::DirectMoved => {
+            SuccRow::DirectUnmoved
+            | SuccRow::DirectMoved
+            | SuccRow::TornPointerOfferable
+            | SuccRow::NewerPointerOfferable => {
                 seed(&data, "example.com/root:1", &next, None);
                 seed(&data, "example.com/next:2", "", Some("2.0.0"));
             }
+            SuccRow::TornPointerNothingFurther => {
+                seed(&data, "example.com/root:1", "", None);
+            }
         }
         let (dir, manager) = host_manager(&data, "example.com/root:1");
+        let damaged = match row {
+            SuccRow::TornPointerOfferable | SuccRow::TornPointerNothingFurther => {
+                Some("schema_version = 1\nseed = \"exa")
+            }
+            SuccRow::NewerPointerOfferable => Some("schema_version = 99\nsomething_new = [1, 2]\n# ocx-chain-end\n"),
+            _ => None,
+        };
+        if let Some(text) = damaged {
+            let paths = manager.chain_paths();
+            std::fs::create_dir_all(paths.root()).unwrap();
+            std::fs::write(paths.pointer(), text).unwrap();
+        }
         if matches!(
             row,
             SuccRow::MovedOfferable | SuccRow::MovedNothingFurther | SuccRow::DirectMoved
@@ -2949,6 +2937,21 @@ mod tests {
                 "not_moved",
             ),
             (SuccRow::DirectMoved, "none", "none", "reverted"),
+            // A pointer this binary cannot use is read as no pointer by both modes: the check offers what the move
+            // would move to, and is silent where the move changes nothing.
+            (
+                SuccRow::TornPointerOfferable,
+                "moved:example.com/next:2",
+                "offered:example.com/next:2",
+                "not_moved",
+            ),
+            (SuccRow::TornPointerNothingFurther, "none", "none", "not_moved"),
+            (
+                SuccRow::NewerPointerOfferable,
+                "moved:example.com/next:2",
+                "offered:example.com/next:2",
+                "not_moved",
+            ),
         ];
         for (row, upgrade, check, revert) in table {
             let (_dir, manager) = succ_host(row).await;
@@ -2971,6 +2974,97 @@ mod tests {
             let outcome = manager.upgrade(UpgradeMode::Revert, &NoRuleSourceSync).await.unwrap();
             assert_eq!(succ_upgrade_label(&outcome), revert, "{row:?} --revert");
         }
+    }
+
+    /// A legacy root whose payload cannot be fetched or read is not "no successor readable": `upgrade`, its check and
+    /// the refresh end with the cause the plain `config update` ends with.
+    #[tokio::test]
+    async fn a_legacy_root_whose_payload_cannot_be_read_fails_with_the_cause_in_every_mode() {
+        let next = successor(&["example.com/next:2"]);
+        let layer = ocx_config::managed_config::test_support::gzip_tar(&[("config.toml", next.as_bytes())]);
+        let layer_digest = Algorithm::Sha256.hash(&layer).to_string();
+        for cause in ["LayerDigestMismatch", "MissingConfigToml"] {
+            let data = StubTransportData::new();
+            succ_legacy_seed(&data, "example.com/root:1", &next);
+            seed(&data, "example.com/next:2", "", Some("2.0.0"));
+            match cause {
+                // The registry serves other bytes than the layer descriptor names.
+                "LayerDigestMismatch" => {
+                    data.write().blobs.insert(layer_digest.clone(), b"tampered".to_vec());
+                }
+                // The package carries no `config.toml`: the payload the root exists to deliver is absent.
+                _ => {
+                    ocx_config::managed_config::test_support::seed_package(
+                        &data,
+                        &identifier_of("example.com/root:1").unwrap(),
+                        ocx_config::managed_config::test_support::gzip_tar(&[("other.txt", &[][..])]),
+                        ("any", "any"),
+                        None,
+                        ocx_oci::media_type::MEDIA_TYPE_TAR_GZ,
+                    );
+                }
+            }
+            let (_dir, manager) = host_manager(&data, "example.com/root:1");
+
+            let plain = manager
+                .update_managed_config(&manager.chain_host().unwrap().seed, None)
+                .await
+                .expect_err("the plain update fails on this payload");
+            assert!(
+                format!("{plain:?}").contains(cause),
+                "{cause}: plain update ended with {plain:?}"
+            );
+
+            let upgrade = manager.upgrade(UpgradeMode::Move, &NoRuleSourceSync).await;
+            let check = manager.check_chain().await;
+            let refresh = manager
+                .refresh_chain(RefreshRequest::default(), &NoRuleSourceSync)
+                .await;
+            for (mode, outcome) in [
+                ("upgrade", upgrade.map(|_| ())),
+                ("check", check.map(|_| ())),
+                ("refresh", refresh.map(|_| ())),
+            ] {
+                let error = outcome.expect_err(&format!("{cause}: {mode} must fail, not report a status"));
+                assert!(
+                    format!("{error:?}").contains(cause),
+                    "{cause}: {mode} ended with {error:?}"
+                );
+            }
+        }
+    }
+
+    /// The background tick on a legacy root whose payload stays unreadable throttles like a root with no
+    /// successor: the marker is touched and the next tick sends no request, rather than re-fetching on every command.
+    #[tokio::test]
+    async fn the_tick_on_a_legacy_root_whose_payload_cannot_be_read_throttles() {
+        let next = successor(&["example.com/next:2"]);
+        let layer = ocx_config::managed_config::test_support::gzip_tar(&[("config.toml", next.as_bytes())]);
+        let data = StubTransportData::new();
+        succ_legacy_seed(&data, "example.com/root:1", &next);
+        seed(&data, "example.com/next:2", "", Some("2.0.0"));
+        data.write()
+            .blobs
+            .insert(Algorithm::Sha256.hash(&layer).to_string(), b"tampered".to_vec());
+        let (_dir, manager) = host_manager(&data, "example.com/root:1");
+        let resolved = ResolvedManagedConfig {
+            interval: Duration::from_secs(86_400),
+            ..manager.chain_host().unwrap().seed.clone()
+        };
+        let marker = manager.file_structure.state.managed_config().refresh_marker();
+        assert!(!marker.exists(), "setup: no marker before the first tick");
+
+        manager.check_managed_config_refresh(&resolved).await;
+
+        assert!(marker.exists(), "the tick must touch the throttle marker");
+        let calls = data.read().calls.len();
+        assert!(calls > 0, "setup: the first tick must have reached the registry");
+        manager.check_managed_config_refresh(&resolved).await;
+        assert_eq!(
+            data.read().calls.len(),
+            calls,
+            "a second tick inside the interval must send no request"
+        );
     }
 
     /// A directly seeded host's revert refreshes the seed's own chain: never a reseed, the move is forgotten.

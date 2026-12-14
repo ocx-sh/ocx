@@ -60,6 +60,42 @@ pub enum Error {
     )]
     OfflineMode,
 
+    /// `ocx self update` found a repository that lists no release version.
+    #[error("the registry lists no release version of OCX")]
+    #[exit(
+        NotFound,
+        slug = "self_update_no_release",
+        summary = "The registry lists no release version of OCX"
+    )]
+    SelfUpdateNoRelease,
+
+    /// The installed OCX could not report its own version, so there is nothing to compare.
+    #[error("the installed OCX could not report its own version")]
+    #[exit(
+        DataError,
+        slug = "self_version_unreadable",
+        summary = "The installed OCX could not report its own version"
+    )]
+    SelfVersionUnreadable,
+
+    /// The installed OCX reported a version string that is not a version.
+    #[error("the installed OCX reported '{version}', which is not a version")]
+    #[exit(
+        DataError,
+        slug = "self_version_unparseable",
+        summary = "The installed OCX reported a version that is not a version"
+    )]
+    SelfVersionUnparseable { version: String },
+
+    /// The newest release tag the registry lists is not a version.
+    #[error("the newest release tag of OCX is not a version")]
+    #[exit(
+        DataError,
+        slug = "self_release_unparseable",
+        summary = "The newest release tag of OCX is not a version"
+    )]
+    SelfReleaseUnparseable,
+
     /// An export names a registry, package, tag, platform or blob the directory does not hold.
     #[error("{what} is not in the export at '{}'", dir.display())]
     #[exit(
@@ -301,6 +337,9 @@ pub enum Error {
     #[error(transparent)]
     #[exit(delegate = 0)]
     Document(#[from] crate::tasks::config_chain::DocumentError),
+    #[error(transparent)]
+    #[exit(delegate = 0)]
+    ManagedConfigFetch(#[from] ocx_config::managed_config::ManagedConfigFetchError),
     /// The config graph names a version conflict, a cycle or exceeds a cap.
     #[error(transparent)]
     #[exit(delegate = 0)]
@@ -458,9 +497,9 @@ pub enum PackageErrorKind {
     )]
     SelectionAmbiguous(Vec<ocx_oci::PackageRef>),
     /// A symlink-based path was requested but the identifier carries a digest.
-    #[error("symlink resolution requires a tag, not a digest")]
+    #[error("a digest cannot name an install link; use a tag (repo:tag) instead")]
     #[exit(
-        DataError,
+        UsageError,
         slug = "symlink_requires_tag",
         summary = "Symlink resolution needs a tag, not a digest"
     )]

@@ -1,4 +1,6 @@
 {
-  "schema_version": 1,
-  "status": "not_configured"
+  "schema_version": 2,
+  "status": "not_configured",
+  "drift": false,
+  "blocked": false
 }

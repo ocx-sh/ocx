@@ -317,7 +317,7 @@ pub enum Command {
         `ocx update` does.\n\n\
         Without `-g` only the default group is considered; `-g ci` selects a group and `-g all` \
         every group. Binding names narrow the selection. `--check` \
-        writes nothing and exits 65 when a tag would move.\n\n\
+        writes nothing and exits 88 when a tag would move.\n\n\
         Needs an existing `ocx.lock` (exit 78), refuses a drifted `ocx.toml` (exit 65), \
         rejects an unknown group or name (exit 64), and is refused under `--frozen` or \
         `--offline` (exit 81).\n\n\

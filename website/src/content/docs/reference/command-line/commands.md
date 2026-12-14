@@ -24,7 +24,7 @@ The `Platform` row is the bare `os/arch` of the host.
 In a terminal the table renders beside an isometric logo; piped output without `--color always` falls back to plain key-value lines.
 
 ```text
-ocx about
+ocx about [OPTIONS]
 ```
 
 ## `ocx add` {#add}
@@ -335,10 +335,10 @@ ocx login [OPTIONS] [REGISTRY]
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--allow-insecure-store` |  | Allow plaintext fallback to `~/.docker/config.json` `auths` when no native helper is configured. Default: refuse, exit `ConfigError(78)` with install hint |
-| `--no-verify` |  | Skip verification |
+| `--no-probe` |  | Store the credentials without probing the registry |
 | `--password-stdin` |  | Read password/token from stdin. Required in non-interactive contexts |
+| `--probe` |  | Probe the registry with the credentials before storing them (default) |
 | `--username`, `-u` | `USERNAME` | Username for the registry. Prompted when omitted on a TTY |
-| `--verify` |  | Verify the operation against the registry before committing it (default) |
 
 ## `ocx logout` {#logout}
 
@@ -349,7 +349,7 @@ Exits 0 whether or not the registry was logged in, matching `docker logout`, `or
 The registry defaults to `OCX_DEFAULT_REGISTRY` when omitted.
 
 ```text
-ocx logout [REGISTRY]
+ocx logout [OPTIONS] [REGISTRY]
 ```
 
 ## `ocx pull` {#pull}
@@ -377,7 +377,7 @@ ocx pull [OPTIONS] [NAME]...
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--consent` |  | Record a consent stamp (the default unless OCX_NO_CONSENT is set) |
-| `--dry-run` |  | Preview which locked packages are cached vs. would be fetched |
+| `--dry-run` |  | Preview which locked packages are unchanged vs. would be pulled |
 | `--group`, `-g` | `GROUPS` | Restrict to the named group(s) |
 | `--lazy-mode` | `never\|always` | Control when a package's content downloads: now, or on first use |
 | `--no-consent` |  | Run without consenting to this project's shell activation |
@@ -471,7 +471,7 @@ ocx update [OPTIONS] [NAMES]...
 
 | Flag | Value | Description |
 | --- | --- | --- |
-| `--check` |  | Verify the candidate lock would match the predecessor and exit; exits 65 when a pin would change |
+| `--check` |  | Verify the candidate lock would match the predecessor and exit; exits 88 when a pin would change |
 | `--group`, `-g` | `GROUPS` | Advance every binding in the named group(s); freeze the rest |
 | `--no-pull` |  | Skip materialization; resolve against local state only. Materialization is deferred to `ocx pull` or the first `ocx exec` / direnv hit |
 | `--no-purge` |  | Leave unlinked packages on disk for `ocx clean`. The default |
@@ -492,7 +492,7 @@ The retagged bindings are then re-locked and the project toolchain re-rendered, 
 
 Without `-g` only the default group is considered; `-g ci` selects a group and `-g all` every group. Binding names narrow the selection.
 
-`--check` writes nothing and exits 65 when a tag would move.
+`--check` writes nothing and exits 88 when a tag would move.
 
 Needs an existing `ocx.lock` (exit 78), refuses a drifted `ocx.toml` (exit 65), rejects an unknown group or name (exit 64), and is refused under `--frozen` or `--offline` (exit 81).
 

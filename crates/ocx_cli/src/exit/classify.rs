@@ -932,6 +932,28 @@ mod tests {
         assert_eq!(classify(err), ExitCode::AuthError);
     }
 
+    /// `config update --check` probes each stored layer and propagates the probe's `ManagedConfigFetchError`
+    /// with `?` into an `anyhow::Error`; it must still classify by the registry cause (80, 69, 75), as the plain
+    /// update does, never as a flattened string.
+    #[test]
+    fn a_layer_probe_failure_reaches_the_classifier_with_its_own_cause() {
+        let probe = |source: ClientError| {
+            let error: anyhow::Error =
+                ocx_config::managed_config::ManagedConfigFetchError::FetchFailed { source }.into();
+            crate::exit::classify_error(error.as_ref())
+        };
+        let cause = |text: &str| Box::new(std::io::Error::other(text.to_owned()));
+        assert_eq!(
+            probe(ClientError::Authentication(cause("bad creds"))),
+            ExitCode::AuthError
+        );
+        assert_eq!(probe(ClientError::Registry(cause("503"))), ExitCode::Unavailable);
+        assert_eq!(
+            probe(ClientError::RegistryTransient(cause("timed out"))),
+            ExitCode::TempFail
+        );
+    }
+
     /// Error taxonomy: `ManagedConfigUpdateError::SourceNotFound` -> `NotFound`
     /// (79) — the resolved source has no manifest in the registry (a genuinely
     /// absent ref, not a network/auth fault). Amended post-Codex-gate

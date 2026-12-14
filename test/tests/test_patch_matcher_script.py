@@ -193,10 +193,10 @@ def test_patch_script_rule_applies_companion(rig: Rig) -> None:
 
     assert "CMP_A" in rig.env_keys(hit)
     assert "CMP_A" not in rig.env_keys(miss)
-    assert rule_named(rig.why(hit), "scripted")["outcome"] == "matched"
+    assert rule_named(rig.why(hit), "scripted")["status"] == "matched"
     no_entry = rule_named(rig.why(miss), "scripted")
-    assert no_entry["outcome"] == "not_matched"
-    assert no_entry["reason"], "the builtin's reason reaches `patch why`"
+    assert no_entry["status"] == "not_matched"
+    assert no_entry["message"], "the builtin's reason reaches `patch why`"
 
 
 def test_script_and_declared_rule_agree_end_to_end(rig: Rig) -> None:
@@ -223,12 +223,12 @@ def test_script_and_declared_rule_agree_end_to_end(rig: Rig) -> None:
     for base in bases:
         declared = rule_named(rig.why(base), "declared")
         scripted = rule_named(rig.why(base), "scripted")
-        assert scripted["outcome"] == declared["outcome"], base.short
-        if declared["outcome"] == "matched":
+        assert scripted["status"] == declared["status"], base.short
+        if declared["status"] == "matched":
             # A declarative rule that holds says so generically; the script's own `yes` reason is shown.
-            assert "is admitted by" in scripted["reason"], base.short
+            assert "is admitted by" in scripted["message"], base.short
         else:
-            assert scripted["reason"] == declared["reason"], (
+            assert scripted["message"] == declared["message"], (
                 "match_version calls the declarative matcher: same reason"
             )
         keys = rig.env_keys(base)
@@ -374,7 +374,7 @@ def test_script_budget_exhaustion_is_cannot_evaluate_under_required(rig: Rig) ->
     assert "CMP_A" not in {e["key"] for e in json.loads(result.stdout)["items"]}
     assert "scripted" in result.stderr, "one warning naming the rule"
     entry = rule_named(rig.why(base), "scripted")
-    assert (entry["outcome"], entry["mark"]) == ("cannot_evaluate", "script_budget")
+    assert (entry["status"], entry["detail"]) == ("cannot_evaluate", "script_budget")
 
 
 @pytest.mark.parametrize(("source", "mark"), FAILING_SCRIPTS)
@@ -388,7 +388,7 @@ def test_required_script_failure_skips_rule_and_shows_mark(
 
     assert "CMP_A" not in rig.env_keys(base)
     entry = rule_named(rig.why(base), "scripted")
-    assert (entry["outcome"], entry["mark"]) == ("cannot_evaluate", mark)
+    assert (entry["status"], entry["detail"]) == ("cannot_evaluate", mark)
 
 
 @pytest.mark.parametrize(("source", "mark"), FAILING_SCRIPTS[:2])
@@ -404,7 +404,7 @@ def test_optional_script_failure_skips_silently_and_shows_mark(
 
     assert "scripted" not in result.stderr
     assert "CMP_A" not in {e["key"] for e in json.loads(result.stdout)["items"]}
-    assert rule_named(rig.why(base), "scripted")["mark"] == mark
+    assert rule_named(rig.why(base), "scripted")["detail"] == mark
 
 
 def test_sync_never_runs_a_script(rig: Rig) -> None:
@@ -433,10 +433,10 @@ def test_script_reason_is_escaped_in_patch_why(rig: Rig) -> None:
     entry = rule_named(rig.why(base), "scripted")
     text = ocx_text(rig, base)
 
-    assert entry["outcome"] == "not_matched"
-    assert "red" in entry["reason"]
+    assert entry["status"] == "not_matched"
+    assert "red" in entry["message"]
     for raw in ("\x1b", "\x07", "\x00"):
-        assert raw not in entry["reason"], "control bytes are escaped in the JSON field"
+        assert raw not in entry["message"], "control bytes are escaped in the JSON field"
         assert raw not in text, "and in the human rendering"
 
 
@@ -454,8 +454,8 @@ def test_script_reason_is_capped_at_256_bytes(rig: Rig) -> None:
 
     entry = rule_named(rig.why(base), "scripted")
 
-    assert entry["outcome"] == "not_matched"
-    assert 0 < len(entry["reason"].encode()) <= 256
+    assert entry["status"] == "not_matched"
+    assert 0 < len(entry["message"].encode()) <= 256
 
 
 # ---------------------------------------------------------------------------
@@ -503,7 +503,7 @@ def test_patch_test_matched_script_reports_its_own_reason(rig: Rig) -> None:
 
     report = rig.ocx.json("patch", "test", "--rules", str(file), base.fq)
 
-    assert "jdk seventeen line" in rule_named_in(report, "scripted")["reason"]
+    assert "jdk seventeen line" in rule_named_in(report, "scripted")["message"]
 
 
 def rule_named_in(report: dict, name: str) -> dict:

@@ -199,8 +199,8 @@ def with_snapshot(path: Path) -> dict[str, str]:
 def orphan_content(rig: Rig) -> Path:
     """An installed-then-uninstalled package: only a working `ocx clean` removes its content."""
     pkg = rig.base(install=False)
-    installed = rig.ocx.json("package", "install", pkg.short)["packages"]
-    content = Path(installed[pkg.short]["path"]).resolve()
+    installed = rig.ocx.json("package", "install", pkg.short)["items"]
+    content = Path(installed[0]["path"]).resolve()
     rig.ocx.plain("package", "uninstall", pkg.short)
     assert content.exists(), "setup: uninstall must leave the content for clean"
     return content
@@ -677,7 +677,7 @@ def test_sync_counts_distinct_companions(rig: Rig) -> None:
 
     report = rig.ocx.json("patch", "sync")
 
-    assert report["companions_installed"] == 1, report
+    assert report["installed_companion_count"] == 1, report
 
 
 def test_compose_admits_unpinned_source_when_online(rig: Rig) -> None:
@@ -728,7 +728,7 @@ def test_freeze_v1_world_writes_version_2(rig: Rig, ocx: OcxRunner) -> None:
 
     report, snapshot = freeze(ocx)
 
-    assert report["format_version"] == 2
+    assert report["snapshot_version"] == 2
     assert report["world"] == "v1"
     assert snapshot["version"] == 2, "every 0.6.x reads version 2"
     assert {"companions", "descriptors"} <= snapshot.keys()
@@ -744,7 +744,7 @@ def test_freeze_v2_world_without_sources_writes_version_2(
 
     report, snapshot = freeze(ocx)
 
-    assert report["format_version"] == 2
+    assert report["snapshot_version"] == 2
     assert snapshot == {"version": 2, "companions": {}, "descriptors": {}}, (
         "both keys written, both empty: 0.6.x requires both"
     )
@@ -762,7 +762,7 @@ def test_freeze_v2_world_with_sources_writes_version_3_ordered_list(rig: Rig) ->
 
     report, snapshot = freeze(rig.ocx)
 
-    assert report["format_version"] == 3
+    assert report["snapshot_version"] == 3
     assert report["world"] == "v2"
     assert snapshot["version"] == 3
     assert "descriptors" not in snapshot
@@ -819,7 +819,7 @@ def test_freeze_under_an_active_snapshot_records_the_host_not_the_snapshot(
     for active in (snapshot_path, stale):
         report, again = freeze(rig.ocx, env_overlay=with_snapshot(active))
         assert again == first, f"freeze under {active.name} must re-read the host"
-        assert report["format_version"] == 3
+        assert report["snapshot_version"] == 3
         assert report["world"] == "v2"
 
 

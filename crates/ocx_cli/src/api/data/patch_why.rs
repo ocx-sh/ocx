@@ -15,6 +15,7 @@ use crate::api::data::sanitize_for_terminal;
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct PatchWhyEntry {
     /// The env var name.
+    #[serde(rename = "key")]
     pub variable: String,
     /// The descriptor rule `match` glob that admitted the companion.
     pub rule: String,
@@ -72,12 +73,13 @@ pub struct DecidingOut {
     /// The condition list that decided.
     pub list: ConditionList,
     /// Zero-based position of the deciding condition in its list.
+    #[serde(rename = "position")]
     pub index: usize,
 }
 
 /// One rule and how it applied to a base.
 ///
-/// `outcome` and `mark` are the stable machine contract; `reason` is free text for people and
+/// `status` and `detail` are the stable machine contract; `message` is free text for people and
 /// carries no promise.
 #[derive(Serialize, schemars::JsonSchema, Debug, Clone, PartialEq, Eq)]
 pub struct RuleOut {
@@ -86,14 +88,18 @@ pub struct RuleOut {
     /// The rule's declared `mode` (an open set).
     pub mode: String,
     /// How the rule applied to the base.
+    #[serde(rename = "status")]
     pub outcome: RuleOutcome,
     /// The condition that decided the rule; absent when none did.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "deciding_condition")]
     pub deciding: Option<DecidingOut>,
     /// The stable reason a rule could not be evaluated (an open set).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "detail")]
     pub mark: Option<String>,
     /// Free text for people; carries no promise.
+    #[serde(rename = "message")]
     pub reason: String,
     /// Companion packages the rule adds.
     pub packages: Vec<String>,
@@ -160,6 +166,7 @@ pub struct IgnoredOut {
     /// The ignored patch key.
     pub key: String,
     /// The tier that set the ignored key.
+    #[serde(rename = "tier")]
     pub from: String,
 }
 
@@ -175,6 +182,7 @@ pub struct RuleSetWhyOut {
     pub version: Option<String>,
     /// Signers that verified the rule set; absent when unverified.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "signer_identities")]
     pub verified_by: Vec<String>,
     /// The rules the set contributed.
     pub rules: Vec<RuleOut>,
@@ -200,15 +208,18 @@ pub struct PatchWhyReport {
     decided_by: Option<String>,
     /// Statements of the other world this host ignores; JSON only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "ignored_statements")]
     ignored: Vec<IgnoredOut>,
     /// Why the configuration fell back to an earlier tier; JSON only.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "message")]
     fallback: Option<String>,
     /// Every rule set consulted, with its rules; JSON only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     rule_sets: Vec<RuleSetWhyOut>,
     /// Base identities that carry no version annotation; JSON only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "unannotated_bases")]
     unannotated: Vec<String>,
 }
 
@@ -274,7 +285,7 @@ impl PatchWhyReport {
 }
 
 impl Printable for PatchWhyReport {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "PatchWhyReport";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
@@ -394,8 +405,8 @@ mod tests {
             "JSON must be an items list, got {json}"
         );
         assert!(
-            json.contains(r#""variable":"JAVA_TRUST""#),
-            "names the variable: {json}"
+            json.contains(r#""key":"JAVA_TRUST""#) && !json.contains("variable"),
+            "names the variable under `key`: {json}"
         );
         assert!(
             json.contains(r#""rule":"ocx.sh/java:*""#),
@@ -519,15 +530,16 @@ mod tests {
         RuleOut::from_evaluation("r", ocx_package_manager::patch::rule_set::Mode::Required, &[], &outcome)
     }
 
-    /// `outcome` and `mark` are the machine contract, so their spelling is pinned here.
+    /// `status` and `detail` are the machine contract, so their spelling is pinned here.
     #[test]
-    fn why_report_rule_out_outcome_and_mark_stable() {
+    fn why_report_rule_out_status_and_detail_stable() {
         use ocx_package_manager::patch::evaluate::{MatcherRef, RuleOutcome as Evaluated, Side};
         use ocx_script::matching::Unevaluable;
 
         let matched = serde_json::to_value(evaluated(Evaluated::Matched { reason: None })).unwrap();
-        assert_eq!(matched["outcome"], "matched");
-        assert!(matched.get("mark").is_none() && matched.get("deciding").is_none());
+        assert_eq!(matched["status"], "matched");
+        assert!(matched.get("outcome").is_none());
+        assert!(matched.get("detail").is_none() && matched.get("deciding_condition").is_none());
 
         let excluded = serde_json::to_value(evaluated(Evaluated::Excluded {
             deciding: MatcherRef {
@@ -537,8 +549,11 @@ mod tests {
             reason: "fact site is lab".to_owned(),
         }))
         .unwrap();
-        assert_eq!(excluded["outcome"], "excluded");
-        assert_eq!(excluded["deciding"], serde_json::json!({"list": "unless", "index": 2}));
+        assert_eq!(excluded["status"], "excluded");
+        assert_eq!(
+            excluded["deciding_condition"],
+            serde_json::json!({"list": "unless", "position": 2})
+        );
 
         let cannot = serde_json::to_value(evaluated(Evaluated::CannotEvaluate {
             matcher: MatcherRef {
@@ -549,10 +564,10 @@ mod tests {
             reason: "kind fuzzy".to_owned(),
         }))
         .unwrap();
-        assert_eq!(cannot["outcome"], "cannot_evaluate");
-        assert_eq!(cannot["mark"], "unknown_kind");
+        assert_eq!(cannot["status"], "cannot_evaluate");
+        assert_eq!(cannot["detail"], "unknown_kind");
         assert_eq!(cannot["mode"], "required");
-        assert_eq!(cannot["reason"], "kind fuzzy");
+        assert_eq!(cannot["message"], "kind fuzzy");
     }
 
     /// The descriptor world keeps its items and gains only the world view; no `rule_sets` key appears.
@@ -575,8 +590,8 @@ mod tests {
         assert_eq!(json["world"], "v1");
         assert_eq!(json["decided_by"], "user");
         assert_eq!(
-            json["ignored"][0],
-            serde_json::json!({"key": "patches.sources", "from": "system"})
+            json["ignored_statements"][0],
+            serde_json::json!({"key": "patches.sources", "tier": "system"})
         );
         assert!(json.get("rule_sets").is_none());
     }

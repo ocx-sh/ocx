@@ -22,5 +22,5 @@ unless = [
 TOML
 
 report=$(ocx --format json patch test --rules rules.toml --fact site=ber "$PKG_ASTRAL_SH_UV")
-grep -q '"outcome": "not_matched"' <<<"$report"
+grep -q '"status": "not_matched"' <<<"$report"
 ocx patch push -i "$REGISTRY/d$$r$RANDOM/rules:1.0.0" rules.toml >/dev/null

@@ -73,9 +73,9 @@ Some changes are not safe: a key that needs a feature that only some releases ha
 
 \<\<\< @/_scripts/user-guide/config-v2-requires.sh\{toml title="org.toml"\}
 
-Every document of a chain must pass its `requires`. A host whose OCX does not meet it keeps its current configuration. The refresh exits 82 `config_requires_newer_ocx` and `ocx config update --check` marks the config layer with a `blocked` field that holds the reason. A host that the new binary reaches later converges then. No host is handed a document it cannot read correctly.
+Every document of a chain must pass its `requires`. A host whose OCX does not meet it keeps its current configuration. The refresh exits 82 `config_requires_newer_ocx` and `ocx config update --check` marks the config layer with a `message` field that holds the reason. In that case the check prints its report and exits 82. Exit 88 means the move can be applied. The check does not see a block that is reachable only through a layer that no longer exists, or past the walk bound of 32 documents. A host that the new binary reaches later converges then. No host is handed a document it cannot read correctly.
 
-When a push changes `requires`, the push prints a `requires_changed` notice. It says that hosts whose OCX does not meet the new requirement keep their current configuration. For a base, it says the same for every host whose chain includes it.
+When a push changes `requires`, the push prints a `requires_change` notice. It says that hosts whose OCX does not meet the new requirement keep their current configuration. For a base, it says the same for every host whose chain includes it.
 
 A key whose meaning changed needs a different tag family. Publish it as a new line and move hosts as they upgrade.
 

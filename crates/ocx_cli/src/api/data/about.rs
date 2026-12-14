@@ -17,6 +17,7 @@ pub struct About {
     pub version: String,
     /// The default registry a bare identifier resolves against.
     #[schemars(with = "ocx_oci::RegistryHost")]
+    #[serde(rename = "default_registry")]
     pub registry: String,
     /// The host platform as ocx matches it, `os.features` included.
     pub platforms: Vec<ocx_oci::Platform>,
@@ -32,6 +33,7 @@ pub struct About {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shell: Option<String>,
     /// The ocx home directory.
+    #[serde(rename = "ocx_home")]
     pub home: AbsolutePath,
     #[serde(flatten)]
     pub provenance: Provenance,
@@ -71,7 +73,7 @@ impl About {
 }
 
 impl Printable for About {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "About";
 
     fn print_plain(&self, _printer: &ocx_console::DataInterface) {
@@ -200,7 +202,7 @@ mod tests {
                 short: "abcdef12".to_owned(),
                 describe: "v1.0.0".to_owned(),
                 dirty: false,
-                timestamp: None,
+                committed_at: None,
                 branch: None,
             }),
             build: None,
@@ -219,13 +221,29 @@ mod tests {
                 short: "abcdef12".to_owned(),
                 describe: "v1.0.0-dirty".to_owned(),
                 dirty: true,
-                timestamp: None,
+                committed_at: None,
                 branch: None,
             }),
             build: None,
             ci: None,
         });
         assert_eq!(about.commit_summary(), Some("abcdef12 (dirty)".to_owned()));
+    }
+
+    /// The registry and home keys carry their final names.
+    #[test]
+    fn about_json_uses_default_registry_and_ocx_home() {
+        let about = make_about_with_provenance(Provenance {
+            channel: None,
+            commit: None,
+            build: None,
+            ci: None,
+        });
+        let value = serde_json::to_value(&about).unwrap();
+        assert!(value.get("registry").is_none());
+        assert!(value.get("home").is_none());
+        assert_eq!(value["default_registry"], "registry.example.com");
+        assert!(value.get("ocx_home").is_some());
     }
 
     /// `About::print_plain` does not panic; it is a smoke test only because

@@ -28,5 +28,5 @@ when = [
 ]
 TOML
 report=$(ocx --format json patch test --rules rules.toml --fact site=ber "$PKG_ASTRAL_SH_UV")
-grep -q '"outcome": "not_matched"' <<<"$report"
+grep -q '"status": "not_matched"' <<<"$report"
 grep -q 'JDK older than 21' <<<"$report"

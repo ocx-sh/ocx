@@ -15,9 +15,9 @@ pub enum ConfigUpgradeStatus {
     /// The host moved to the successor.
     Moved,
     /// `--check`: a successor is offered.
-    Offered,
+    WouldMove,
     /// No successor is named.
-    None,
+    NoSuccessor,
     /// Only candidates the running ocx cannot satisfy exist.
     Blocked,
     /// A named successor could not be read.
@@ -25,19 +25,19 @@ pub enum ConfigUpgradeStatus {
     /// `--revert` forgot the recorded move.
     Reverted,
     /// `--revert` found no recorded move.
-    NotMoved,
+    Unchanged,
 }
 
 impl std::fmt::Display for ConfigUpgradeStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Moved => "moved",
-            Self::Offered => "offered",
-            Self::None => "none",
+            Self::WouldMove => "would_move",
+            Self::NoSuccessor => "no_successor",
             Self::Blocked => "blocked",
             Self::Unreadable => "unreadable",
             Self::Reverted => "reverted",
-            Self::NotMoved => "not_moved",
+            Self::Unchanged => "unchanged",
         })
     }
 }
@@ -45,7 +45,7 @@ impl std::fmt::Display for ConfigUpgradeStatus {
 /// `ocx config upgrade [--check] [--revert]`.
 ///
 /// Plain format: a key/value table; rows with no payload are suppressed. JSON format omits unset
-/// optionals; `verified_by` is absent when nobody signed the candidate.
+/// optionals; `signer_identities` is absent when nobody signed the candidate.
 #[derive(Serialize, schemars::JsonSchema, Debug, Clone, PartialEq, Eq)]
 pub struct ConfigUpgradeReport {
     /// What the run found or did.
@@ -57,10 +57,10 @@ pub struct ConfigUpgradeReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
     /// Signers that verified the successor root.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(rename = "signer_identities", skip_serializing_if = "Vec::is_empty")]
     pub verified_by: Vec<String>,
     /// Why the status is `blocked` or `unreadable`.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "message", skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     /// The chain after the move.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -74,14 +74,14 @@ impl Printable for ConfigUpgradeReport {
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
         let mut fields: Vec<Cell> = vec!["Status".into()];
         let mut values: Vec<Cell> = vec![Cell::from(self.status.to_string())];
-        for (label, value) in [("From", &self.from), ("To", &self.to), ("Reason", &self.reason)] {
+        for (label, value) in [("From", &self.from), ("To", &self.to), ("Message", &self.reason)] {
             if let Some(value) = value {
                 fields.push(label.into());
                 values.push(Cell::from(sanitize_for_terminal(value)));
             }
         }
         if !self.verified_by.is_empty() {
-            fields.push("Verified by".into());
+            fields.push("Signer identities".into());
             values.push(Cell::from(sanitize_for_terminal(&self.verified_by.join(", "))));
         }
         printer.print_table(&["Field".into(), "Value".into()], &[fields, values]);
@@ -95,7 +95,7 @@ mod tests {
     #[test]
     fn a_bare_status_serializes_alone() {
         let report = ConfigUpgradeReport {
-            status: ConfigUpgradeStatus::NotMoved,
+            status: ConfigUpgradeStatus::Unchanged,
             from: None,
             to: None,
             verified_by: Vec::new(),
@@ -104,14 +104,14 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_value(&report).unwrap(),
-            serde_json::json!({"status": "not_moved"})
+            serde_json::json!({"status": "unchanged"})
         );
     }
 
     #[test]
     fn a_status_with_a_successor_serializes_status_and_to() {
         let upgrade = ConfigUpgradeReport {
-            status: ConfigUpgradeStatus::NotMoved,
+            status: ConfigUpgradeStatus::Unchanged,
             from: None,
             to: Some("corp/cfg:2".into()),
             verified_by: Vec::new(),
@@ -119,6 +119,6 @@ mod tests {
             config_layers: Vec::new(),
         };
         let value = serde_json::to_value(&upgrade).unwrap();
-        assert_eq!(value, serde_json::json!({"status": "not_moved", "to": "corp/cfg:2"}));
+        assert_eq!(value, serde_json::json!({"status": "unchanged", "to": "corp/cfg:2"}));
     }
 }

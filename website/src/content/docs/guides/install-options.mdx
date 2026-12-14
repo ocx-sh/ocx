@@ -240,9 +240,9 @@ echo "ocx self setup 0.9.2@$digest"
 
 </ShellSession>
 
-That digest round-trips. The next `ocx self setup 0.9.2@<digest>` call succeeds immediately (`already_present`) if the same version is already installed. Otherwise it downloads and verifies the exact content. When the requested version is already installed, `ocx self setup` is a no-op and exits 0. It rewrites the env files and managed blocks only when their content has drifted.
+That digest round-trips. The next `ocx self setup 0.9.2@<digest>` call succeeds immediately (`unchanged`) if the same version is already installed. Otherwise it downloads and verifies the exact content. When the requested version is already installed, `ocx self setup` is a no-op and exits 0. It rewrites the env files and managed blocks only when their content has drifted.
 
-`jq .status` returns the overall run outcome. The bootstrap outcome sits under `bootstrap.status` and is `already_present`, `pulled` or `would_pull`.
+`jq .status` returns the overall run outcome. The bootstrap outcome sits under `bootstrap.status` and is `unchanged`, `pulled` or `would_pull`.
 
 Under `--frozen`, a tag-only pin resolves from the local index, and exits 81 if the tag is absent. Run `ocx index update <package>` without `--frozen` first, because an index update is refused under `--frozen` too. A digest-only pin works when the blobs are already cached. Both suit hermetic CI where the index is pre-populated.
 

@@ -102,6 +102,16 @@ def error_of(result) -> dict:
     return json.loads(result.stdout)["error"]
 
 
+def assert_check_error(result, exit_code: int, kind: str, detail: str) -> None:
+    """A `--check` that could not be made fails like the plain run: one error document, nothing else."""
+    assert result.returncode == exit_code, result.stderr
+    document = json.loads(result.stdout)
+    assert "status" not in document, document
+    assert document["exit_code"] == exit_code, document
+    assert document["error"]["kind"] == kind, document
+    assert document["error"]["detail"] == detail, document
+
+
 def seed(ocx: OcxRunner, reference: str) -> None:
     chains.seed_managed(ocx, reference)
 
@@ -115,8 +125,11 @@ def update(
     return ocx.run("config", "update", *args, check=check, env_overrides=env_overrides)
 
 
-def update_json(ocx: OcxRunner, *args: str) -> dict:
-    return json.loads(update(ocx, *args).stdout)
+def update_json(ocx: OcxRunner, *args: str, exit_code: int) -> dict:
+    # A `--check` that finds work exits 88 and still prints the report; every caller names its code.
+    result = update(ocx, *args, check=False)
+    assert result.returncode == exit_code, result.stderr
+    return json.loads(result.stdout)
 
 
 def why(ocx: OcxRunner, *args: str) -> dict:
@@ -276,7 +289,7 @@ def test_zero_layer_and_empty_descriptor_documents_both_read(
     report = why(ocx)
     assert report["source_kind"] == "chain"
     assert (
-        fact_of(report, "site")["from"]
+        fact_of(report, "site")["set_by"]
         == layer_of(report, ocx, lines.repo("org"))["reference"]
     )
 
@@ -304,15 +317,15 @@ def test_config_v2_transitive_three_levels_resolves_on_host(
         lines.repo("leaf"),
     ], "bases load first"
     assert (
-        fact_of(report, "region")["from"]
+        fact_of(report, "region")["set_by"]
         == layer_of(report, ocx, lines.repo("org"))["reference"]
     )
     assert (
-        fact_of(report, "site")["from"]
+        fact_of(report, "site")["set_by"]
         == layer_of(report, ocx, lines.repo("unit"))["reference"]
     )
     assert (
-        fact_of(report, "team")["from"]
+        fact_of(report, "team")["set_by"]
         == layer_of(report, ocx, lines.repo("leaf"))["reference"]
     )
 
@@ -335,7 +348,7 @@ def test_config_v2_diamond_same_version_loads_once(
     ]
     shared = [
         d
-        for d in report["deduplicated"]
+        for d in report["deduplicated_repositories"]
         if repo_key(d["repository"]).endswith(lines.repo("base"))
     ]
     assert len(shared) == 1 and len(shared[0]["paths"]) == 2, (
@@ -505,7 +518,7 @@ def test_config_why_pins_and_deduplicated_name_the_bare_repository(
     bare = f"{ocx.registry}/{lines.repo('d')}"
     assert [p["repository"] for p in report["pins"]] == [bare]
     assert report["pins"][0]["replaced_digest"] == old
-    assert all("@" not in d["repository"] for d in report["deduplicated"])
+    assert all("@" not in d["repository"] for d in report["deduplicated_repositories"])
 
 
 def test_config_v2_override_reaches_three_levels_below(
@@ -586,10 +599,10 @@ def test_config_v2_rolling_tag_moves_and_host_follows(
     ] == lines.digest("leaf", "1.0.0")
 
     lines.push("leaf", "1.1.0", facts(site="muc"), cascade=True)
-    moved = update_json(ocx)
+    moved = update_json(ocx, exit_code=0)
 
     layer = layer_of(moved, ocx, lines.repo("leaf"))
-    assert layer["drift"] == "moved"
+    assert layer["status"] == "moved"
     assert layer["version"] == "1.1.0" and layer["previous_version"] == "1.0.0"
     assert layer["manifest_digest"] == lines.digest("leaf", "1.1.0")
     assert fact_of(why(ocx), "site")["value"].strip('"') == "muc"
@@ -604,10 +617,10 @@ def test_config_v2_base_tag_moves_without_leaf_push(
     update(ocx)
 
     lines.push("org", "1.1.0", facts(site="muc"), cascade=True)
-    moved = update_json(ocx)
+    moved = update_json(ocx, exit_code=0)
 
-    assert layer_of(moved, ocx, lines.repo("org"))["drift"] == "moved"
-    assert layer_of(moved, ocx, lines.repo("leaf"))["drift"] == "unchanged", (
+    assert layer_of(moved, ocx, lines.repo("org"))["status"] == "moved"
+    assert layer_of(moved, ocx, lines.repo("leaf"))["status"] == "unchanged", (
         "the leaf was never pushed again"
     )
     report = why(ocx)
@@ -689,16 +702,16 @@ def test_config_v2_minor_rolling_tag_stages_base_change(
     update(ocx)
 
     lines.push("org", "1.2.1", facts(site="ber2"), cascade=True)
-    patch = update_json(ocx)
+    patch = update_json(ocx, exit_code=0)
     assert layer_of(patch, ocx, lines.repo("org"))["version"] == "1.2.1", (
         "a patch release moves the minor tag"
     )
 
     lines.push("org", "1.3.0", facts(site="muc"), cascade=True)
-    staged = update_json(ocx)
+    staged = update_json(ocx, exit_code=0)
 
     layer = layer_of(staged, ocx, lines.repo("org"))
-    assert layer["version"] == "1.2.1" and layer["drift"] == "unchanged", (
+    assert layer["version"] == "1.2.1" and layer["status"] == "unchanged", (
         "the next minor is staged, not followed"
     )
     lines.push(
@@ -765,7 +778,7 @@ def test_config_v2_unreachable_base_exits_75_and_keeps_chain(
     )
 
 
-def test_update_check_tells_a_deleted_base_from_an_unreachable_registry(
+def test_update_check_fails_like_the_plain_run_for_a_deleted_base(
     lines: Lines, ocx: OcxRunner
 ) -> None:
     lines.push("org", "1.0.0", facts(site="ber"), cascade=True)
@@ -774,11 +787,55 @@ def test_update_check_tells_a_deleted_base_from_an_unreachable_registry(
     update(ocx)
     delete_manifest(ocx.registry, lines.repo("org"), lines.digest("org", "1"))
 
-    report = update_json(ocx, "--check")
-
-    org = next(l for l in report["config_layers"] if l["reference"].endswith("org:1"))
-    assert org["drift"] == "not_found", report
+    assert_check_error(update(ocx, "--check", check=False), 79, "not_found", "document_not_found")
     assert update(ocx, check=False).returncode == 79
+
+
+def test_update_check_offline_fails_with_the_offline_refusal(
+    lines: Lines, ocx: OcxRunner
+) -> None:
+    lines.push("org", "1.0.0", facts(site="ber"))
+    seed(ocx, lines.ref("org", "1.0.0"))
+    update(ocx)
+
+    result = ocx.run("--offline", "config", "update", "--check", check=False)
+
+    assert_check_error(result, 81, "permission_denied", "offline_mode")
+
+
+def test_update_offline_fails_with_the_offline_refusal(
+    lines: Lines, ocx: OcxRunner
+) -> None:
+    lines.push("org", "1.0.0", facts(site="ber"))
+    seed(ocx, lines.ref("org", "1.0.0"))
+    update(ocx)
+
+    result = ocx.run("--offline", "config", "update", check=False)
+
+    assert_check_error(result, 81, "permission_denied", "offline_mode")
+
+
+def test_update_check_exits_82_for_a_blocked_layer_beside_an_applicable_one(
+    lines: Lines, ocx: OcxRunner
+) -> None:
+    lines.push("orga", "1", facts(site="ber"))
+    lines.push("orgb", "1", facts(zone="eu"))
+    lines.push("leaf", "1", extends(lines.ref("orga", "1"), lines.ref("orgb", "1")))
+    seed(ocx, lines.ref("leaf", "1"))
+    update(ocx)
+    # One base moves to a document this ocx can apply; the other moves to one it refuses.
+    lines.raw("orga", "1", facts(site="muc"), version="1")
+    lines.raw("orgb", "1", 'requires = { ocx = ">=99.0.0" }\n' + facts(zone="us"), version="1")
+
+    result = update(ocx, "--check", check=False)
+
+    assert result.returncode == 82, result.stderr
+    report = json.loads(result.stdout)
+    assert "error" not in report, "the report is the one document"
+    layers = {name: next(l for l in report["config_layers"] if l["reference"].endswith(f"{name}:1")) for name in ("orga", "orgb")}
+    assert layers["orga"]["status"] == "moved" and not layers["orga"].get("message"), layers
+    assert "99.0.0" in layers["orgb"]["message"], layers
+    assert report["blocked"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -817,11 +874,11 @@ def test_config_why_names_layers_origins_and_shadowed_values(
         repo_key(leaf_ref)
     )
     key = next(k for k in report["keys"] if k["key"] == "registry.default")
-    assert "leaf.example" in key["value"] and key["from"] == leaf_ref
-    assert [(s["from"], "org.example" in s["value"]) for s in key["shadowed"]] == [
+    assert "leaf.example" in key["value"] and key["set_by"] == leaf_ref
+    assert [(s["set_by"], "org.example" in s["value"]) for s in key["shadowed_values"]] == [
         (org_ref, True)
     ]
-    assert fact_of(whole, "site")["from"] == leaf_ref
+    assert fact_of(whole, "site")["set_by"] == leaf_ref
 
 
 def test_config_why_host_local_fact_wins_over_chain_fact(
@@ -835,7 +892,7 @@ def test_config_why_host_local_fact_wins_over_chain_fact(
     fact = fact_of(why(ocx), "site")
 
     assert "local" in fact["value"]
-    assert repo_key(fact["from"]) != f"{ocx.registry}/{lines.repo('org')}", (
+    assert repo_key(fact["set_by"]) != f"{ocx.registry}/{lines.repo('org')}", (
         "a host-local tier names the origin"
     )
 
@@ -852,8 +909,112 @@ def test_config_why_fact_overridden_in_a_leaf_lists_the_shadowed_value(
 
     assert "muc" in fact["value"]
     assert [
-        ("ber" in s["value"], lines.repo("org") in s["from"]) for s in fact["shadowed"]
+        ("ber" in s["value"], lines.repo("org") in s["set_by"]) for s in fact["shadowed_values"]
     ] == [(True, True)]
+
+
+_CREDENTIAL_URL = "https://user:tok3n@mirror.example/p?sig=abc123#frag9"
+
+
+def test_config_why_never_prints_url_credentials_in_lists_or_facts(
+    lines: Lines, ocx: OcxRunner
+) -> None:
+    """Userinfo, query and fragment of a URL leave every dump: list value, fact, shadowed fact."""
+    lines.push(
+        "org", "1.0.0", facts(endpoint=_CREDENTIAL_URL) + f'[custom]\nurls = ["{_CREDENTIAL_URL}"]\n'
+    )
+    lines.push("leaf", "1.0.0", extends(lines.ref("org")) + facts(endpoint=_CREDENTIAL_URL))
+    seed(ocx, lines.ref("leaf"))
+    update(ocx)
+
+    plain = ocx.run("config", "why").stdout
+    as_json = ocx.run("config", "why", "--format", "json").stdout
+    for output in (plain, as_json):
+        for secret in ("tok3n", "abc123", "frag9"):
+            assert secret not in output, f"{secret} leaked:\n{output}"
+        assert "mirror.example/p" in output, "the host and path stay in the dump"
+    assert fact_of(json.loads(as_json), "endpoint")["shadowed_values"], "the shadowed fact must be listed"
+
+
+def test_config_why_never_prints_a_url_credential_glued_to_punctuation(
+    lines: Lines, ocx: OcxRunner
+) -> None:
+    """A URL inside prose, touching a bracket or a comma, loses its credentials too."""
+    lines.push("org", "1.0.0", facts(endpoint=f"see ({_CREDENTIAL_URL}), then retry"))
+    seed(ocx, lines.ref("org"))
+    update(ocx)
+
+    output = ocx.run("config", "why", "--format", "json").stdout
+
+    for secret in ("tok3n", "abc123", "frag9"):
+        assert secret not in output, f"{secret} leaked:\n{output}"
+    assert "mirror.example/p" in output, "the host and path stay in the dump"
+
+
+def test_config_why_never_prints_a_credential_behind_whitespace_inside_a_url(
+    lines: Lines, ocx: OcxRunner
+) -> None:
+    """A space inside the query still parses as one URL, so its api key leaves the dump."""
+    lines.push("org", "1.0.0", facts(endpoint="https://mirror.example/v1/logs?a=b c&api_key=SECRET8"))
+    seed(ocx, lines.ref("org"))
+    update(ocx)
+
+    plain = ocx.run("config", "why").stdout
+    as_json = ocx.run("config", "why", "--format", "json").stdout
+
+    for output in (plain, as_json):
+        assert "SECRET8" not in output, f"the api key leaked:\n{output}"
+        assert "mirror.example/v1/logs" in output, f"the host and path stay:\n{output}"
+
+
+def test_config_why_never_prints_a_url_nested_in_a_query_value(
+    lines: Lines, ocx: OcxRunner
+) -> None:
+    """Nothing from a query leaves the dump, a URL inside it included."""
+    nested = "https://collector/v1?forward=https://hooks.example/services/SECRETPATH"
+    lines.push("org", "1.0.0", facts(endpoint=nested))
+    seed(ocx, lines.ref("org"))
+    update(ocx)
+
+    plain = ocx.run("config", "why").stdout
+    as_json = ocx.run("config", "why", "--format", "json").stdout
+
+    for output in (plain, as_json):
+        assert "SECRETPATH" not in output, f"the nested path leaked:\n{output}"
+        assert "hooks.example" not in output, f"the nested host leaked:\n{output}"
+        assert "collector/v1" in output, f"the host and path stay:\n{output}"
+
+
+def test_config_why_never_prints_the_api_key_of_an_ipv6_telemetry_endpoint(
+    ocx: OcxRunner, tmp_path: Path
+) -> None:
+    """A bracketed host is legal in a URL; the query that carries the key still leaves the dump."""
+    config = tmp_path / "telemetry.toml"
+    config.write_text('[telemetry]\nendpoint = "https://[fd00::1]:4318/v1/logs?api_key=SECRET7"\n')
+    env = {"OCX_CONFIG": str(config)}
+
+    plain = ocx.run("config", "why", env_overrides=env).stdout
+    as_json = ocx.run("config", "why", "--format", "json", env_overrides=env).stdout
+
+    for output in (plain, as_json):
+        assert "SECRET7" not in output, f"the api key leaked:\n{output}"
+        assert "[fd00::1]:4318/v1/logs" in output, f"the endpoint host and path stay:\n{output}"
+
+
+def test_config_why_never_prints_the_value_of_a_fact_named_like_a_secret(
+    ocx: OcxRunner, tmp_path: Path
+) -> None:
+    """A fact name that says token, password or secret masks its value the way a key does."""
+    config = tmp_path / "facts.toml"
+    config.write_text('[facts]\napi_token = "hunter2"\nsite = "lab"\n')
+    env = {"OCX_CONFIG": str(config)}
+
+    plain = ocx.run("config", "why", env_overrides=env).stdout
+    as_json = ocx.run("config", "why", "--format", "json", env_overrides=env).stdout
+
+    for output in (plain, as_json):
+        assert "hunter2" not in output, f"the fact value leaked:\n{output}"
+        assert "api_token" in output and "lab" in output, f"the other facts stay:\n{output}"
 
 
 def test_config_why_lists_patch_sources_and_keeps_an_unsigned_base_policy(
@@ -873,7 +1034,7 @@ def test_config_why_lists_patch_sources_and_keeps_an_unsigned_base_policy(
     report = why(ocx)
 
     org_ref = layer_of(report, ocx, lines.repo("org"))["reference"]
-    assert [(p["reference"], p["from"]) for p in report["patch_sources"]] == [
+    assert [(p["source"], p["set_by"]) for p in report["patch_sources"]] == [
         (source, org_ref)
     ]
     assert report["dropped_policies"] == [], (
@@ -966,10 +1127,10 @@ def test_update_check_marks_a_moved_layer_that_needs_a_newer_ocx_blocked(
         version="1.0.0",
     )
 
-    layer = update_json(ocx, "--check")["config_layers"][0]
+    layer = update_json(ocx, "--check", exit_code=82)["config_layers"][0]
 
-    assert layer["drift"] == "moved"
-    assert "99.0.0" in layer["blocked"]
+    assert layer["status"] == "moved"
+    assert "99.0.0" in layer["message"]
 
 
 # ---------------------------------------------------------------------------
@@ -1082,7 +1243,7 @@ def test_update_resume_keeps_the_pause_when_the_sync_is_blocked(
     resumed = update(ocx, "--resume", check=False)
 
     assert resumed.returncode == 82
-    assert "pause_ends_at" in json.dumps(update_json(ocx, "--check"))
+    assert "pause_ends_at" in json.dumps(update_json(ocx, "--check", exit_code=82))
 
 
 def test_update_check_keeps_the_layers_when_a_moved_chain_is_blocked(
@@ -1099,14 +1260,14 @@ def test_update_check_keeps_the_layers_when_a_moved_chain_is_blocked(
         version="1",
     )
 
-    report = update_json(ocx, "--check")
+    report = update_json(ocx, "--check", exit_code=82)
 
     assert report["drift"] is True
     assert report["blocked"] is True
     layer = next(
         l for l in report["config_layers"] if l["reference"].endswith("orgb:1")
     )
-    assert "99.0.0" in layer["blocked"]
+    assert "99.0.0" in layer["message"]
 
 
 def test_update_check_marks_a_blocked_base_the_moved_leaf_now_extends(
@@ -1123,12 +1284,29 @@ def test_update_check_marks_a_blocked_base_the_moved_leaf_now_extends(
     )
     lines.raw("leaf", "1", extends(lines.ref("newbase", "1")), version="1")
 
-    report = update_json(ocx, "--check")
+    report = update_json(ocx, "--check", exit_code=82)
 
     assert report["drift"] is True
-    assert any("99.0.0" in (l.get("blocked") or "") for l in report["config_layers"]), (
+    assert any("99.0.0" in (l.get("message") or "") for l in report["config_layers"]), (
         report
     )
+
+
+def test_update_check_fails_like_the_update_on_a_base_the_moved_leaf_now_extends_with_a_bad_header(
+    lines: Lines, ocx: OcxRunner
+) -> None:
+    lines.push("leaf", "1", facts(site="ber"))
+    seed(ocx, lines.ref("leaf", "1"))
+    update(ocx)
+    lines.raw("newbase", "1", 'extends = "not a list"\n', version="1")
+    lines.raw("leaf", "1", extends(lines.ref("newbase", "1")), version="1")
+
+    check = update(ocx, "--check", check=False)
+    plain = update(ocx, check=False)
+
+    assert plain.returncode == 65, plain.stderr
+    assert check.returncode == plain.returncode, check.stderr
+    assert error_of(check)["detail"] == error_of(plain)["detail"]
 
 
 # ---------------------------------------------------------------------------
@@ -1291,10 +1469,10 @@ def _assert_required_tier_reported_unusable(ocx: OcxRunner) -> None:
     assert json.loads(result.stdout)["source_kind"] == "unusable", result.stdout
 
     checked = update(ocx, "--check", check=False)
-    assert checked.returncode == 0, checked.stderr
+    assert checked.returncode == 88, checked.stderr
     report = json.loads(checked.stdout)
-    assert report["status"] == "check_unavailable", report
-    assert report["chain_unusable"], report
+    assert report["status"] == "would_update", report
+    assert report["message"], report
 
 
 @pytest.mark.parametrize("damage", ["deleted", "format_99"])
@@ -1308,9 +1486,42 @@ def test_config_why_and_check_say_so_when_a_required_chain_pointer_is_gone_or_un
     if damage == "deleted":
         pointer.unlink()
     else:
-        pointer.write_text(pointer.read_text().replace("format = 1", "format = 99"))
+        text = pointer.read_text()
+        damaged = text.replace("schema_version = 1", "schema_version = 99")
+        assert damaged != text, "the pointer must carry `schema_version = 1` for the damage to land"
+        pointer.write_text(damaged)
 
     _assert_required_tier_reported_unusable(ocx)
+
+
+def _damage_chain_pointer(ocx: OcxRunner, damage: str) -> None:
+    root = ocx.ocx_home / "state" / "config-chain"
+    pointer = root / "current.toml"
+    if damage == "deleted":
+        pointer.unlink()
+    elif damage == "format_99":
+        pointer.write_text(pointer.read_text().replace("schema_version = 1", "schema_version = 99"))
+    elif damage == "torn_pointer":
+        pointer.write_text(pointer.read_text()[:12])
+    else:
+        min((root / "documents").glob("*.toml")).unlink()
+
+
+@pytest.mark.parametrize("damage", ["deleted", "format_99", "torn_pointer", "missing_document"])
+def test_update_check_and_the_plain_update_agree_on_a_stored_chain_the_binary_cannot_use(
+    lines: Lines, ocx: OcxRunner, damage: str
+) -> None:
+    lines.push("org", "1.0.0", facts(region="eu"))
+    lines.push("leaf", "1.0.0", extends(lines.ref("org")) + facts(team="pay"))
+    seed(ocx, lines.ref("leaf"))
+    update(ocx)
+    _damage_chain_pointer(ocx, damage)
+
+    checked = update(ocx, "--check", check=False)
+    plain = update(ocx, check=False)
+
+    assert (checked.returncode, plain.returncode) == (88, 0), (checked.stderr, plain.stderr)
+    assert update(ocx, "--check", check=False).returncode == 0, "the plain update repaired the chain"
 
 
 def test_config_why_and_check_say_so_when_a_required_legacy_snapshot_is_deleted(
@@ -1324,6 +1535,21 @@ def test_config_why_and_check_say_so_when_a_required_legacy_snapshot_is_deleted(
     snapshot.unlink()
 
     _assert_required_tier_reported_unusable(ocx)
+
+
+def test_update_check_and_the_plain_update_agree_on_a_deleted_legacy_snapshot(
+    lines: Lines, ocx: OcxRunner
+) -> None:
+    chains.push_legacy_line(ocx, lines.ref("leaf", "1.0.0"), lines.dir)
+    seed(ocx, lines.ref("leaf"))
+    update(ocx)
+    (ocx.ocx_home / "state" / "managed-config" / "snapshot.json").unlink()
+
+    checked = update(ocx, "--check", check=False)
+    plain = update(ocx, check=False)
+
+    assert (checked.returncode, plain.returncode) == (88, 0), (checked.stderr, plain.stderr)
+    assert update(ocx, "--check", check=False).returncode == 0, "the plain update restored the snapshot"
 
 
 def test_config_update_check_reports_a_torn_chain_instead_of_calling_it_drift(
@@ -1341,9 +1567,9 @@ def test_config_update_check_reports_a_torn_chain_instead_of_calling_it_drift(
 
     result = update(ocx, "--check", check=False)
 
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 88, result.stderr
     report = json.loads(result.stdout)
-    assert report["status"] == "check_unavailable", report
-    assert "drift" not in report, report
-    assert "missing" in report["chain_unusable"], report
+    assert report["status"] == "would_update", report
+    assert report["drift"] is False, report
+    assert "missing" in report["message"], report
     assert "unusable" in result.stderr, result.stderr

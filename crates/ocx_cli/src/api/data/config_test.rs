@@ -43,7 +43,7 @@ pub struct ManagedView {
 /// Plain format: key/value table; rows with no payload are suppressed, and
 /// list-valued fields render one row per value.
 ///
-/// JSON format: the list fields are always present (`[]` when empty); `registry_default`,
+/// JSON format: the list fields are always present (`[]` when empty); `default_registry`,
 /// `patches` and `managed` are omitted when the tier is unconfigured.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct ConfigTestData {
@@ -54,7 +54,7 @@ pub struct ConfigTestData {
     /// the document rather than inferring it from the exit code.
     pub(crate) valid: bool,
     /// Effective `[registry] default`.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "default_registry", skip_serializing_if = "Option::is_none")]
     pub(crate) registry_default: Option<String>,
     /// Effective `[registries.<name>]` keys, sorted.
     pub(crate) registries: Vec<String>,
@@ -113,6 +113,7 @@ pub struct IgnoredKey {
     /// The ignored configuration key.
     pub key: String,
     /// Why the loader ignores the key.
+    #[serde(rename = "message")]
     pub reason: String,
 }
 
@@ -164,7 +165,7 @@ fn sorted_keys<V>(table: Option<&std::collections::HashMap<String, V>>) -> Vec<S
 }
 
 impl Printable for ConfigTestData {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "ConfigTestData";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {

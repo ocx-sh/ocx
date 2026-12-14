@@ -643,6 +643,10 @@ pub async fn apply_managed_config(
             None => ManagedConfigSetupOutcome::Adopted { digest },
         });
     }
+    // The legacy fetch has no client offline; refuse like every other offline command rather than as a registry failure.
+    if !manager.can_fetch_managed_config() {
+        return Err(error::Error::ManagedConfigSeed(ocx_package_manager::Error::OfflineMode));
+    }
     let result = match manager.update_managed_config(&resolved, None).await {
         Ok(result) => result,
         Err(error) => {

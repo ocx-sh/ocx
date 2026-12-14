@@ -39,16 +39,16 @@ use crate::options::{ModifyPath, Profiles};
 /// | bad VERSION syntax | 64 |
 /// | tag@digest mismatch (immutability assertion failed) | 65 |
 /// | registry unreachable | 69 |
+/// | registry transient failure (bootstrap probe) | 75 |
 /// | writing env files, a profile, the `[shell]` toggle, or the `activate` key failed | 74 |
-/// | invalid `--managed-config` seed or source | 78 |
-/// | `$OCX_HOME` cannot be encoded for this platform's session-PATH format | 78 |
+/// | invalid `--managed-config` seed or source, or `$OCX_HOME` not encodable as a session PATH | 78 |
 /// | package not found in registry | 79 |
 /// | authentication failed while fetching the managed-config snapshot | 80 |
-/// | bootstrap blocked (offline, not installed) | 81 |
-/// | a profile was dirty and skipped (no `--force`) | 81 |
+/// | bootstrap blocked (offline, not installed), or a profile dirty and skipped (no `--force`) | 81 |
 ///
-/// The registry codes (69 / 79 / 80) apply to the managed-config tier only
-/// when it is being adopted for the first time, or when the snapshot on disk
+/// The bootstrap probe fails by cause: 80 authentication, 75 transient, 69 unreachable, 79 missing
+/// repository or release, 65 unreadable version. For the managed-config tier the registry codes
+/// (69 / 79 / 80) apply only when it is adopted for the first time, or when the snapshot on disk
 /// is missing or belongs to another source. Once a matching snapshot exists,
 /// a failed refresh *fetch* keeps it and reports `refresh_unavailable` with
 /// exit 0; a failure writing the refreshed snapshot to disk still errors (74).
@@ -304,21 +304,13 @@ fn requested(on: bool, off: bool) -> Option<bool> {
     }
 }
 
-/// Read `OCX_NO_MODIFY_PATH` as a tri-state in `modify_path`'s positive sense; `None` when absent or unrecognised.
+/// Read `OCX_NO_MODIFY_PATH` as a tri-state in `modify_path`'s positive sense; `None` when unset or empty.
 ///
 /// Not [`ocx_env::EnvVar::bool_or`]: it folds both into a default, so a lower rung could never answer.
+/// `apply_env` already refused any set value that is not a boolean spelling.
 fn env_modify_path() -> Option<bool> {
-    let raw = ocx_env::OCX_NO_MODIFY_PATH.get_raw()?.into_string().ok()?;
-    match BooleanString::try_from(raw.as_str()) {
-        Ok(boolean) => Some(!bool::from(boolean)),
-        Err(error) => {
-            log::warn!(
-                "environment variable '{}' has invalid boolean value: {error}",
-                ocx_env::OCX_NO_MODIFY_PATH.name
-            );
-            None
-        }
-    }
+    let boolean = BooleanString::try_from(ocx_env::OCX_NO_MODIFY_PATH.get()?.as_str()).ok()?;
+    Some(!bool::from(boolean))
 }
 
 /// Resolve the `modify_path` ladder (flag, env, `[shell] modify_path`, default) and return its negation.

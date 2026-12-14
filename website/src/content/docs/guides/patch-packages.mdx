@@ -79,16 +79,16 @@ ocx --format json patch why java:21
 
 `patch why` pulls the base from the registry when it is not local, and says so with `not found locally, pulling`.
 
-Plain output lists each patched variable with the rule and companion behind it. The JSON report names the patch world in force (`world`) and the tier that decided it (`decided_by`). It lists statements of the other generation under `ignored[]`. For every rule set it lists each rule with a stable `outcome` and a free-text `reason`:
+Plain output lists each patched variable with the rule and companion behind it. The JSON report names the patch world in force (`world`) and the tier that decided it (`decided_by`). It lists statements of the other generation under `ignored_statements[]`. For every rule set it lists each rule with a stable `status` and a free-text `message`:
 
-| `outcome` | Meaning |
+| `status` | Meaning |
 |---|---|
 | `matched` | Every `when` matcher held and no `unless` matcher hit. The companions apply. |
-| `not_matched` | A `when` matcher said no. `deciding` names it. |
+| `not_matched` | A `when` matcher said no. `deciding_condition` names it (`list` and `position`). |
 | `excluded` | An `unless` matcher hit. |
-| `cannot_evaluate` | This `ocx` could not decide a matcher. `mark` names the cause, for example `unknown_kind` or `subject_incomplete`. |
+| `cannot_evaluate` | This `ocx` could not decide a matcher. `detail` names the cause, for example `unknown_kind` or `subject_incomplete`. |
 
-Base packages published before OCX wrote the version annotation appear under `unannotated[]`. Version matchers answer no for them, as [Match on versions](#patches-versions) explains.
+Base packages published before OCX wrote the version annotation appear under `unannotated_bases[]`. Version matchers answer no for them, as [Match on versions](#patches-versions) explains.
 
 Add `--self` to trace the private surface instead, the one the base's own launchers see. A companion's `private` variables appear there and not on the consumer surface.
 
@@ -117,7 +117,7 @@ ocx patch sync
 
 Sync attempts every source. A source that cannot be reached keeps its last pin. The exit code is that of the first failure in source order. It is `75` or `69` for an unreachable registry, `79` when the registry does not serve the reference, and `65` for an invalid rule set.
 
-When a source fails, `ocx patch sync` still writes the report to stdout. Each failed row carries a `reason` and the `detail` slug an error document would give, and no separate error document is printed. A failure outside the per-source step, such as a required companion that cannot be installed, prints an error document and no report. See the [machine interface](../reference/machine-interface.md).
+When a source fails, `ocx patch sync` still writes the report to stdout. Each failed row carries a `message` and the `detail` slug an error document would give, and no separate error document is printed. A failure outside the per-source step, such as a required companion that cannot be installed, prints an error document and no report. See the [machine interface](../reference/machine-interface.md).
 
 The `--format json` report lists each source under `rule_sets[]` with a `status` of `pinned`, `unchanged` or `failed`, and lists rules this `ocx` cannot evaluate under `unsupported_rules[]`. `ocx patch sync` refuses `--offline`.
 
@@ -243,7 +243,7 @@ Run `ocx patch sync` while you still have network access, so every rule set and 
 
 A host that names `[patches] registry` composes first-generation patch descriptors. These are JSON documents with a flat `match` glob and a `required` flag, published to a path computed from the `path` template. Its `[patches]` keys are `registry`, `path` and `required`, and `OCX_PATCHES` overrides them. The [`[patches]` reference][config-patches] lists the keys.
 
-Exactly one generation applies per invocation. The nearest tier that makes a patch statement decides, and a system-locked statement decides first. `ocx patch why` reports the winner and lists the ignored statements of the other generation under `ignored[]`. A configuration that names both `registry` and `sources` is a rule-set host.
+Exactly one generation applies per invocation. The nearest tier that makes a patch statement decides, and a system-locked statement decides first. `ocx patch why` reports the winner and lists the statements of the other generation it set aside under `ignored_statements[]`. A configuration that names both `registry` and `sources` is a rule-set host.
 
 The [move guide][move-to-v2] covers translating descriptors to rules, the mixed-version cases while a 0.6.x binary remains on a host, and the successor flow.
 

@@ -125,7 +125,7 @@ With `--format json`, the report holds a `successor` object. Its `status` reads 
 | `offered` | A candidate resolved, verified and passed `requires`. |
 | `blocked` | Every candidate needs a higher OCX version. `reason` says which version. |
 | `unreadable` | No candidate could be read, or the trust policy refused its signature. `ocx --format json config upgrade --check` gives the `reason`. |
-| `none` | The line names no successor. |
+| `no_successor` | The line names no successor. |
 
 A binary below the gate gets no notice. The JSON field is how fleet inventory finds hosts that need a higher OCX version.
 
@@ -135,12 +135,16 @@ A candidate that is a legacy package or an unknown kind is skipped. The offer do
 
 | Host state | `upgrade` | `upgrade --check` |
 |---|---|---|
-| No managed seed | `none`, 0 | `none`, 0 |
-| Legacy seed, a candidate is offerable | `moved`, 0 | `offered`, 0 |
-| Legacy seed, only blocked candidates | `blocked`, 82 `config_requires_newer_ocx` | `blocked`, 0 |
-| Legacy seed, nothing named or readable | `none` or `unreadable`, 0 | same, 0 |
-| Moved, the root names a newer successor | `moved` to the newer root, 0 | `offered`, 0 |
-| Moved, nothing further | `none`, 0 | `none`, 0 |
+| No managed seed | `no_successor`, 0 | `no_successor`, 0 |
+| Legacy seed, a candidate is offerable | `moved`, 0 | `would_move`, 88 |
+| Legacy seed, only blocked candidates | `blocked`, 82 `config_requires_newer_ocx` | `blocked`, 82 |
+| Legacy seed, no successor named | `no_successor`, 0 | same, 0 |
+| Legacy seed, successors named, none readable | `unreadable`, 0 | same, 0 |
+| Legacy seed, the root payload cannot be fetched or read | The exit code of the cause, for example 65 | Same |
+| Moved, the root names a newer successor | `moved` to the newer root, 0 | `would_move`, 88 |
+| Moved, nothing further | `no_successor`, 0 | `no_successor`, 0 |
+
+With a blocked successor, `upgrade --check` prints its report and exits 82. The check does not see a block that is reachable only through a layer that no longer exists, or past the walk bound of 32 documents.
 
 A host seeded directly with a `config.v2` reference follows the root's `[[successor]]` the same way a moved host does.
 
@@ -248,7 +252,7 @@ A refresh fetches the whole chain again, whether or not the host already stores 
 - A document that a trust policy covers adds its signature requests. They are not counted here.
 - Each companion package adds its own install requests.
 
-`ocx config update --check` sends one `HEAD` per config layer, re-reads the root document and writes nothing. An ordinary command reads the stored chain and sends none of these requests.
+`ocx config update --check` sends one `HEAD` per config layer and re-reads the root document, with any successor the root names. It reads the header of each layer that moved and of its bases, and writes nothing. An ordinary command reads the stored chain and sends none of these requests.
 
 ## Rely on one source in CI \{#move-ci\}
 
