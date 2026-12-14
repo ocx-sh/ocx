@@ -2377,12 +2377,21 @@ def test_ocx_no_hook_disables_the_hook_and_names_its_own_rung(arena: Arena) -> N
     assert state["inert_reason"] == {"type": "hook_disabled", "rung": "OCX_NO_HOOK"}
 
 
-def test_a_non_boolean_ocx_no_hook_warns_and_falls_back(arena: Arena) -> None:
-    """S-015 edge — `OCX_NO_HOOK=maybe` is not truthy and not an error (BooleanString)."""
-    state = matrix.shell_state(arena.ocx, arena.projects, arena.env(OCX_NO_HOOK="maybe"))
-    assert state["hook"] == {"rung": "auto"}, (
-        f"an unrecognised value must fall back to rung 5, not disable the hook; got {state['hook']}"
+def test_a_non_boolean_ocx_no_hook_is_refused_naming_the_variable(arena: Arena) -> None:
+    """S-015 edge — `OCX_NO_HOOK=maybe` is not a boolean: exit 78 naming the variable, never the value."""
+    result = subprocess.run(
+        [str(arena.ocx), "--offline", "--format", "json", "shell", "state"],
+        cwd=str(arena.projects),
+        capture_output=True,
+        check=False,
+        text=True,
+        env=arena.env(OCX_NO_HOOK="maybe"),
     )
+    assert result.returncode == 78, (
+        f"an unrecognised value must be refused (exit 78); got {result.returncode}\nstderr:\n{result.stderr}"
+    )
+    assert "OCX_NO_HOOK" in result.stderr, result.stderr
+    assert "maybe" not in result.stdout + result.stderr
 
 
 def test_no_hook_suppresses_the_hook_in_the_startup_stream(arena: Arena) -> None:
@@ -2475,7 +2484,7 @@ def _assert_grant_voided_and_file_survived(arena: Arena, project: Path) -> None:
         f"the refused table must not survive as a spec that gets tested; got {inert}"
     )
     hook = state["hook"]
-    assert hook["rung"] == "[shell] hook" and hook["enabled"] is True, (
+    assert hook["rung"] == "[shell] hook" and hook["enabled"] == "on", (
         f"only the `consent` key is dropped — `[shell] hook` in the same file must still decide; got {hook}"
     )
     assert hook["tier"], f"the surviving tier must be named, never hard-coded; got {hook}"
@@ -2697,7 +2706,7 @@ def test_clean_retains_an_env_only_projects_stamp_and_collects_a_dead_one(arena:
     assert [Path(row["path"]).name for row in previewed] == [dead_key], (
         f"`--dry-run` must name the stamp it would sweep; got {dry.stdout!r}"
     )
-    assert previewed[0]["dry_run"] is True, previewed
+    assert previewed[0]["status"] == "would_delete", previewed
 
     swept = subprocess.run(
         [str(arena.ocx), "--offline", "clean", "--force"],

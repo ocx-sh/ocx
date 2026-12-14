@@ -26,6 +26,7 @@ pub struct RepairOutcome {
     /// The alias tag.
     pub tag: AliasTag,
     /// What the write did.
+    #[serde(rename = "result")]
     pub outcome: WriteOutcome,
 }
 
@@ -59,10 +60,10 @@ pub enum WriteOutcome {
     /// against the new state is the whole fix.
     Raced {
         /// The digest the plan expected; absent when the plan expected no alias.
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(rename = "observed_digest", skip_serializing_if = "Option::is_none")]
         expected: Option<ocx_oci::Digest>,
         /// The digest the alias holds now; absent when the alias is gone.
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(rename = "live_digest", skip_serializing_if = "Option::is_none")]
         live: Option<ocx_oci::Digest>,
     },
     /// The registry rejected the write, with the rendered cause.

@@ -54,7 +54,7 @@ def _project(ocx: OcxRunner, tmp_path: Path) -> Path:
 def test_status_reports_drift_instead_of_refusing(
     ocx: OcxRunner, unique_repo: str, tmp_path: Path
 ) -> None:
-    """A drifted lock exits 0 with ``current: false`` — and names WHICH binding
+    """A drifted lock exits 0 with ``current: "stale"`` — and names WHICH binding
     drifted, which the hash alone cannot.
 
     Every other project-tier command exits 65 here. Status is the one that has
@@ -78,7 +78,7 @@ def test_status_reports_drift_instead_of_refusing(
 
     # ...while status answers.
     data = _status(ocx, project)
-    assert data["lock"]["current"] is False
+    assert data["lock"]["current"] == "stale"
     assert data["lock"]["declaration_hash"] != data["lock"]["declaration_hash_expected"]
 
     tools = data["groups"]["default"]["tools"]

@@ -12,7 +12,7 @@ by a hint naming ``--verbose``, which instead lists every platform with
 digests. The ``--format json`` payload is identical at both verbosities.
 
 ``ocx update --check`` prints the same report, then one plain stderr line
-naming the count and the command to run, and exits 65 without an error log.
+naming the count and the command to run, and exits 88 without an error log.
 
 The project is selected through ``OCX_PROJECT`` rather than a working
 directory, so every invocation here names the project it acts on.
@@ -32,7 +32,7 @@ from src.runner import OcxRunner
 pytestmark = pytest.mark.command("update")
 
 EXIT_SUCCESS = 0
-EXIT_DATA = 65  # a pin would change under --check
+EXIT_PENDING = 88  # a pin would change under --check
 
 
 def _project_env(project: Path) -> dict[str, str]:
@@ -143,18 +143,18 @@ def test_update_verbose_lists_the_unchanged_pins_too(
     )
 
 
-def test_update_check_lists_what_would_move_then_exits_65(
+def test_update_check_lists_what_would_move_then_exits_88(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """``--check`` prints the report on stdout BEFORE returning exit 65, and
+    """``--check`` prints the report on stdout BEFORE returning exit 88, and
     still writes nothing."""
     project = _two_tools_one_moved(ocx, tmp_path)
     before = (project / "ocx.lock").read_bytes()
 
     result = _run_update(ocx, project, "--check")
 
-    assert result.returncode == EXIT_DATA, (
-        f"a moved pin must still exit 65; stderr:\n{result.stderr}"
+    assert result.returncode == EXIT_PENDING, (
+        f"a moved pin must exit 88; stderr:\n{result.stderr}"
     )
     assert "mover:latest" in result.stdout, (
         f"--check must name what would move, not just refuse:\n{result.stdout}"
@@ -182,8 +182,8 @@ def test_update_json_payload_is_identical_at_both_verbosities(
     plain_run = _run_update_json(ocx, project, "--check")
     verbose_run = _run_update_json(ocx, project, "--check", "--verbose")
 
-    assert plain_run.returncode == EXIT_DATA, plain_run.stderr
-    assert verbose_run.returncode == EXIT_DATA, verbose_run.stderr
+    assert plain_run.returncode == EXIT_PENDING, plain_run.stderr
+    assert verbose_run.returncode == EXIT_PENDING, verbose_run.stderr
 
     plain_payload = json.loads(plain_run.stdout)
     verbose_payload = json.loads(verbose_run.stdout)
@@ -201,10 +201,16 @@ def test_update_json_payload_is_identical_at_both_verbosities(
     )
     change = plain_payload["changes"][0]
     assert change["tag"] == "latest", change
-    assert change["from"] != change["to"], change
-    assert change["from"] and change["to"], (
+    assert change["from_pinned_identifier"] != change["to_pinned_identifier"], change
+    assert change["from_pinned_identifier"] and change["to_pinned_identifier"], (
         "both sides exist — this binding was re-pinned, not added or dropped"
     )
+    held_row = plain_payload["unchanged"][0]
+    assert "@sha256:" in held_row["pinned_identifier"], held_row
+    for old in ("from", "to"):
+        assert old not in change, change
+    assert "identifier" not in held_row, held_row
+    assert plain_payload["schema_version"] == 2, plain_payload
 
 
 def test_update_with_nothing_moved_reports_an_empty_change_set(
@@ -241,8 +247,8 @@ def test_update_check_with_nothing_moved_exits_zero_and_writes_nothing(
     """``--check`` refuses only when a pin *would* move.
 
     Every other ``--check`` row starts from a lock one bump behind and asserts
-    the 65, which leaves the other half of the gate untested: a ``--check``
-    that exited 65 unconditionally passes all of them, and fails every CI job
+    the 88, which leaves the other half of the gate untested: a ``--check``
+    that exited 88 unconditionally passes all of them, and fails every CI job
     wired to it as a drift gate. This row is that half — a current lock, exit
     0, an empty change set, and the lock still byte-identical.
     """
@@ -326,7 +332,7 @@ def test_update_check_names_the_patch_versions_an_advisory_tag_moved_between(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
     """``3`` moved from 3.28.3 to 3.28.4: the changed row says so, and the
-    exit code is still the 65 a moved pin always carried."""
+    exit code is still the 88 a pending pin move exits with."""
     repo = f"t_{uuid4().hex[:8]}_rep_cmake"
     make_package(ocx, repo, "3.28.3", tmp_path / "v3", cascade=True)
     project = _advisory_project(ocx, tmp_path, repo, "3")
@@ -334,7 +340,7 @@ def test_update_check_names_the_patch_versions_an_advisory_tag_moved_between(
 
     result, payload = _check_report(ocx, project)
 
-    assert result.returncode == EXIT_DATA, result.stderr
+    assert result.returncode == EXIT_PENDING, result.stderr
     assert len(payload["changes"]) == 1, payload
     change = payload["changes"][0]
     assert change["tag"] == "3", change
@@ -346,7 +352,7 @@ def test_update_check_versions_are_absent_offline_and_the_exit_code_holds(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
     """Offline there is no registry to probe, so the version fields are
-    absent while the same move still exits 65.
+    absent while the same move still exits 88.
 
     The online run on the same fixture is the control: without it a lookup
     that never resolves anything would pass the absence assertions.
@@ -361,9 +367,9 @@ def test_update_check_versions_are_absent_offline_and_the_exit_code_holds(
     online, online_payload = _check_report(ocx, project)
     offline, offline_payload = _check_report(ocx, project, "--offline")
 
-    assert online.returncode == EXIT_DATA, online.stderr
+    assert online.returncode == EXIT_PENDING, online.stderr
     assert online_payload["changes"][0]["to_version"] == "3.28.4", online_payload
-    assert offline.returncode == EXIT_DATA, (
+    assert offline.returncode == EXIT_PENDING, (
         f"--offline must not change the exit code; stderr:\n{offline.stderr}"
     )
     assert len(offline_payload["changes"]) == 1, offline_payload
@@ -399,7 +405,7 @@ pinned = "{ocx.registry}/{repo}@{pinned_digest}"
 
     result, payload = _check_report(ocx, project)
 
-    assert result.returncode == EXIT_DATA, result.stderr
+    assert result.returncode == EXIT_PENDING, result.stderr
     moved = {row["name"]: row for row in payload["changes"]}
     held = {row["name"]: row for row in payload["unchanged"]}
     assert set(moved) == {"mover"}, payload
@@ -427,7 +433,7 @@ def test_update_check_variant_track_reports_variant_versions(
 
     result, payload = _check_report(ocx, project)
 
-    assert result.returncode == EXIT_DATA, result.stderr
+    assert result.returncode == EXIT_PENDING, result.stderr
     assert len(payload["changes"]) == 1, payload
     change = payload["changes"][0]
     assert change["tag"] == "debug-3", change
@@ -451,7 +457,7 @@ def test_update_check_each_platform_row_carries_its_own_version(
 
     result, payload = _check_report(ocx, project)
 
-    assert result.returncode == EXIT_DATA, result.stderr
+    assert result.returncode == EXIT_PENDING, result.stderr
     rows = _by_platform(payload["changes"])
     assert set(rows) == {AMD64, ARM64}, payload
     assert (rows[AMD64]["from_version"], rows[AMD64]["to_version"]) == ("3.28.3", "3.28.5"), rows
@@ -472,7 +478,7 @@ def test_update_check_unchanged_platform_row_carries_its_current_version(
 
     result, payload = _check_report(ocx, project)
 
-    assert result.returncode == EXIT_DATA, result.stderr
+    assert result.returncode == EXIT_PENDING, result.stderr
     moved = _by_platform(payload["changes"])
     held = _by_platform(payload["unchanged"])
     assert set(moved) == {AMD64}, payload

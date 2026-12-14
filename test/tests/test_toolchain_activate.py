@@ -1069,23 +1069,10 @@ def test_the_environment_tier_speaks_when_the_file_tier_is_absent(
     )
 
 
-def test_an_unrecognised_activate_value_warns_once_and_leaves_the_floor(
+def test_an_unrecognised_activate_value_is_refused_naming_the_variable(
     ocx: OcxRunner, tmp_path: Path
 ) -> None:
-    """C-006: an unreadable value is reported, not silently accepted.
-
-    Only the warning is asserted. Per RUL-108 the *mode* half is
-    acceptance-unobservable: the environment tier sits directly on the floor,
-    so "unrecognised = absent" and "unrecognised = short-circuit to the floor"
-    both resolve to ``Env`` in every tier arrangement, and a case asserting the
-    outcome would be a green that cannot red. It stays pinned at the unit
-    layer.
-
-    ``ocx shell state`` is the emitter, and deliberately: it resolves the
-    ladder exactly once for the scope it reports, so "exactly one" is a
-    property of the contract. The per-prompt path resolves it twice — once per
-    tier — and counting there would pin an implementation detail.
-    """
+    """C-006: an unreadable value is refused (exit 78), naming the variable and never the value."""
     project = locked_project(ocx, tmp_path, label="d4")
     result = run_in(
         ocx,
@@ -1096,10 +1083,9 @@ def test_an_unrecognised_activate_value_warns_once_and_leaves_the_floor(
         "state",
         env_extra={"OCX_TOOLCHAIN_ACTIVATE": "not-a-mode"},
     )
-    assert result.returncode == EXIT_SUCCESS, f"an unreadable value must not fail the command:\n{result.stderr}"
-    warnings = [line for line in result.stderr.splitlines() if "OCX_TOOLCHAIN_ACTIVATE" in line]
-    assert len(warnings) == 1, f"exactly one warning per resolution; got {warnings}"
-    assert "not-a-mode" in warnings[0], f"the warning must name the value it refused: {warnings[0]!r}"
+    assert result.returncode == 78, f"an unreadable value must be refused:\n{result.stderr}"
+    assert "OCX_TOOLCHAIN_ACTIVATE" in result.stderr, result.stderr
+    assert "not-a-mode" not in result.stdout + result.stderr
 
 
 def test_pinned_cli_beats_the_file_which_beats_the_environment(ocx: OcxRunner, tmp_path: Path) -> None:
@@ -1160,7 +1146,7 @@ def test_a_committed_hostile_bin_never_reaches_path_before_a_render(
 
     state = json.loads(run_in(ocx, clone, "--format", "json", "shell", "state").stdout)
     assert state["grant"] == "path", f"the fixture must actually be consented, or this proves nothing: {state}"
-    assert read_render_stamp(ocx, Path(state["toolchain_home"])) is None, (
+    assert read_render_stamp(ocx, Path(state["toolchain_tree"])) is None, (
         "the clone must carry no render stamp, or the gate has nothing to refuse"
     )
     install_bin, global_bin = _session_dirs(ocx, arena, tmp_path)
@@ -1174,7 +1160,7 @@ def test_a_committed_hostile_bin_never_reaches_path_before_a_render(
         extra_env={"OCX_TOOLCHAIN_ACTIVATE": "bin"},
     )
     segments = _segments(result)
-    assert _real(shell_bin(Path(state["toolchain_home"]))) not in segments, (
+    assert _real(shell_bin(Path(state["toolchain_tree"]))) not in segments, (
         f"a committed, unstamped shells/default-<hex>/bin must never reach PATH: {segments}"
     )
     assert install_bin in segments and global_bin in segments, (
@@ -1295,7 +1281,7 @@ def test_no_project_prefix_is_owned_before_consent(ocx: OcxRunner, arena: Arena,
     clone = _clone(project.directory, tmp_path / "unconsented-clone")
     state = json.loads(run_in(ocx, clone, "--format", "json", "shell", "state").stdout)
     assert state.get("grant") is None, f"this row needs a genuinely unconsented project: {state}"
-    home = Path(state["toolchain_home"])
+    home = Path(state["toolchain_tree"])
     planted = os.path.realpath(shell_bin(home))
 
     install_bin, global_bin = _session_dirs(ocx, arena, tmp_path)

@@ -72,10 +72,10 @@ def test_cwd_inside_ocx_home_is_not_a_project(ocx: OcxRunner, tmp_path: Path) ->
         f"no project is in effect from a cwd under $OCX_HOME; "
         f"project_dir={walked_report['project_dir']!r}"
     )
-    assert Path(walked_report["toolchain_home"]).resolve() == (home / "toolchain").resolve(), (
+    assert Path(walked_report["toolchain_tree"]).resolve() == (home / "toolchain").resolve(), (
         f"a project-free shell reports the global toolchain home, not one keyed "
         f"to a project the walk should never have found; "
-        f"toolchain_home={walked_report['toolchain_home']!r}"
+        f"toolchain_tree={walked_report['toolchain_tree']!r}"
     )
 
     # (2) The same manifest stays reachable through the explicit selector.
@@ -101,7 +101,7 @@ def test_cwd_inside_ocx_home_is_not_a_project(ocx: OcxRunner, tmp_path: Path) ->
         f"stderr={global_state.stderr!r}"
     )
     global_report = json.loads(global_state.stdout)
-    # `toolchain_home` is deliberately NOT asserted here: the global scope
+    # `toolchain_tree` is deliberately NOT asserted here: the global scope
     # reports `$OCX_HOME/toolchain` for a project-free invocation too, so it
     # cannot tell "--global selected the manifest" from "--global selected
     # nothing". `project_dir` can — under the selector it is $OCX_HOME itself,

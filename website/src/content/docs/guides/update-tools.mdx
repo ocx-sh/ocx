@@ -34,7 +34,7 @@ The lock carries a hash of the canonicalized `ocx.toml`. If you edit `ocx.toml` 
 
 ```shell
 ocx lock          # reconcile ocx.lock with ocx.toml
-ocx lock --check  # exit 0 when current, 65 when stale, 78 when the lock is missing
+ocx lock --check  # exit 0 when current, 88 when stale, 78 when the lock is missing
 ```
 
 </ShellSession>
@@ -109,7 +109,7 @@ Under `--frozen`, `ocx update` resolves against the local index only, and a tag 
 
 ## Preview before you write \{#update-check\}
 
-`--check` on [`ocx update`][cmd-update] or [`ocx upgrade`][cmd-upgrade] prints the report and writes nothing. It exits 65 when something would move, which makes it the CI gate for stale pins. When nothing would move, both commands write neither file.
+`--check` on [`ocx update`][cmd-update] or [`ocx upgrade`][cmd-upgrade] prints the report and writes nothing. It exits 88 when something would move, which makes it the CI gate for stale pins. When nothing would move, both commands write neither file.
 
 ## Read the update report \{#project-update-report\}
 
@@ -127,9 +127,9 @@ python:3.14  ?      →  3.14.8
 
 A trailing hint summarises the tools that held still, such as `2 unchanged tools not shown; re-run with --verbose to list them`. `--verbose` prints one row per platform under `Binding | Group | Platform | From | To`. `From` and `To` are `sha256:` plus the first 12 hex digits, with the release in parentheses when known. It also lists the pins that held still.
 
-A scoped run lists only the bindings it examined as unchanged, because a pin outside the scope was never re-resolved. The closing line goes to stderr. Under `--check` it is the verdict behind exit 65, and no error is logged.
+A scoped run lists only the bindings it examined as unchanged, because a pin outside the scope was never re-resolved. The closing line goes to stderr. Under `--check` it is the verdict behind exit 88, and no error is logged.
 
-`ocx --format json update` emits `{ "changes": [...], "unchanged": [...], "metadata_changed": bool }`, identical at both verbosities. Release names (`from_version`, `to_version`, `version`) are omitted whenever no release can be named. That happens for a digest-pinned binding, for a run under `--offline` or `--frozen`, and for a pin that no recent release matches. An omitted version never changes the exit code. `--format json update --check` on drift prints the same report and exits 65 with no error document, because the report is the verdict.
+`ocx --format json update` emits `{ "changes": [...], "unchanged": [...], "metadata_changed": bool }`, identical at both verbosities. Release names (`from_version`, `to_version`, `version`) are omitted whenever no release can be named. That happens for a digest-pinned binding, for a run under `--offline` or `--frozen`, and for a pin that no recent release matches. An omitted version never changes the exit code. `--format json update --check` on drift prints the same report and exits 88 with no error document, because the report is the verdict.
 
 ## Read the upgrade report \{#project-upgrade-report\}
 
@@ -145,7 +145,7 @@ A binding that cannot move is a report row, never an error. Each carries one rea
 | `prerelease_or_build` | The tag carries a prerelease or build suffix, such as `1.0.0-rc1`. |
 | `up_to_date` | No later tag exists at that precision within the allowed major. |
 
-`ocx --format json upgrade` emits `{ "upgrades": [...], "skipped": [...], "beyond_major": [...], "lock": {...} }`, ordered by group and then name. `--check` prints the same report and exits 65 with no error document.
+`ocx --format json upgrade` emits `{ "upgrades": [...], "skipped": [...], "beyond_major": [...], "lock": {...} }`, ordered by group and then name. `--check` prints the same report and exits 88 with no error document.
 
 [gitattributes]: https://git-scm.com/docs/gitattributes
 [cmd-run]: ../reference/command-line/commands.md#exec

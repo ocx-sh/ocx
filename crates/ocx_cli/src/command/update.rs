@@ -22,11 +22,11 @@ use crate::options;
 /// Arguments for `ocx update`; its help text lives on `Command::Update`.
 #[derive(Parser, Clone)]
 pub struct Update {
-    /// Verify the candidate lock would match the predecessor and exit; exits 65 when a pin would change.
+    /// Verify the candidate lock would match the predecessor and exit; exits 88 when a pin would change.
     ///
     /// Re-resolves the selected scope (the default group, or the bindings
     /// named by `-g`/positional names), prints the bindings that
-    /// would move, and exits 0 (nothing would move) or 65 (`DataError`, a pin
+    /// would move, and exits 0 (nothing would move) or 88 (`PendingWork`, a pin
     /// would change). No writes, no commit. When the predecessor lock is
     /// absent, exits 78 (`ConfigError`).
     #[arg(long = "check", default_value_t = false)]
@@ -150,7 +150,7 @@ impl Update {
             report.fill_versions(&concrete_versions(resolve_index, report.version_lookups()).await);
         }
 
-        // Reported before the exit-65 diagnostic, so a refusal names what moved.
+        // Reported before the exit-88 diagnostic, so a refusal names what moved.
         if self.check {
             let verdict = report.summary(true);
             self.emit(&context, report)?;
@@ -213,13 +213,13 @@ impl Update {
     }
 }
 
-/// A `--check` that found drift: `line` on stderr, then exit 65.
+/// A `--check` that found drift: `line` on stderr, then exit 88.
 ///
 /// Printed, not raised as an error: drift is the answer `--check` was asked for, so it gets no log line.
-// Unconditional, unlike `ui()`: in CI (non-interactive) this line is the only explanation of the 65.
+// Unconditional, unlike `ui()`: in CI (non-interactive) this line is the only explanation of the 88.
 pub(crate) fn print_verdict(line: &str) -> ExitCode {
     ocx_console::Printer::new(false, false).cerr().plain(line).end_line();
-    ocx_exit::ExitCode::DataError.into()
+    ocx_exit::ExitCode::PendingWork.into()
 }
 
 /// Most releases one advisory tag lookup probes before it reports no version.

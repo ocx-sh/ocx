@@ -103,18 +103,18 @@ impl Deps {
                         continue;
                     }
                     if seen.insert(dep.identifier.strip_advisory()) {
-                        entries.push(api::data::deps::FlatDependency {
-                            identifier: ocx_oci::PackageRef::from(dep.identifier.clone()),
-                            visibility: dep.visibility,
-                        });
+                        entries.push(api::data::deps::FlatDependency::new(
+                            dep.identifier.clone(),
+                            dep.visibility,
+                        ));
                     }
                 }
                 // Root packages are always public — they are the roots of env resolution.
                 if seen.insert(info.identifier().strip_advisory()) {
-                    entries.push(api::data::deps::FlatDependency {
-                        identifier: ocx_oci::PackageRef::from(info.identifier().clone()),
-                        visibility: Visibility::PUBLIC,
-                    });
+                    entries.push(api::data::deps::FlatDependency::new(
+                        info.identifier().clone(),
+                        Visibility::PUBLIC,
+                    ));
                 }
             }
             context.api().report(&api::data::deps::FlatDependencies::new(entries))?;
@@ -131,7 +131,7 @@ impl Deps {
                 let root_names: Vec<_> = infos.iter().map(|r| r.identifier().to_string()).collect();
                 let msg = format!("{} is not a dependency of {}", why_id, root_names.join(", "));
                 let data = api::data::deps::DependenciesTrace {
-                    paths: vec![],
+                    items: vec![],
                     message: Some(msg),
                 };
                 context.api().report(&data)?;
@@ -184,12 +184,7 @@ fn build_tree_node<'a>(
             children
         };
 
-        api::data::deps::Dependency {
-            identifier: info.identifier().clone().into(),
-            repeated: is_repeated,
-            visibility,
-            dependencies: children,
-        }
+        api::data::deps::Dependency::new(info.identifier().clone(), is_repeated, visibility, children)
     })
 }
 

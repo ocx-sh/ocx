@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use clap::Parser;
 use ocx_package::cascade::{apply, graph};
 
-use crate::api::data::package_cascade_repair::RepairEntry;
+use crate::api::data::package_cascade_repair::{RepairEntry, RepairStatus};
 use crate::options;
 
 /// Re-point a package's rolling tags at the content its versions imply.
@@ -24,8 +24,8 @@ use crate::options;
     Repairing the registry does not update the public index. Pass `--tags-file PATH` to append \
     the tags this run moved, one per line, then hand that file to `ocx package announce \
     --tags-file PATH`.\n\n\
-    Exits 0 when every attempted write succeeded. Exits 65 when a finding remains, including a tag \
-    that cannot be fixed without publishing new content. Exits 64 when a package names a digest \
+    Exits 0 when every attempted write succeeded. Exits 88 when `--dry-run` planned work. Exits 65 when a finding remains, including a tag \
+    that cannot be fixed without publishing new content, or an attempted write did not land. Exits 64 when a package names a digest \
     or a tag that is not a version, or when `--tags-file` is given more than one package.\n\n\
     `repair` writes by default, since `check` is already the read-only preview; `--dry-run` \
     computes and reports the same plan. Identifier forms and scope are those of `check`, except that a build tag \
@@ -115,6 +115,17 @@ impl PackageCascadeRepair {
             };
             entry.tags = announce_tags(&entry.report, &entry.outcomes, announce_scope.as_ref());
             entry.planned = planned;
+            entry.status = if entry
+                .outcomes
+                .iter()
+                .any(|outcome| matches!(outcome.outcome, apply::WriteOutcome::Written { .. }))
+            {
+                RepairStatus::Repaired
+            } else if self.dry_run && !entry.planned.is_empty() {
+                RepairStatus::WouldRepair
+            } else {
+                RepairStatus::Unchanged
+            };
         }
 
         // Reported before the file write, or a failed local write loses the only record of which aliases moved.
@@ -232,6 +243,7 @@ mod tests {
 
     fn entry(tags: &[&str]) -> RepairEntry {
         RepairEntry {
+            status: RepairStatus::Unchanged,
             report: report(),
             planned: Vec::new(),
             outcomes: Vec::new(),

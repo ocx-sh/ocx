@@ -425,11 +425,11 @@ def test_shell_state_json_always_names_the_resolved_toolchain_home(
             f"({label}); got {result.returncode}\n{result.stderr}"
         )
         payload = json.loads(result.stdout)
-        assert "toolchain_home" in payload, (
+        assert "toolchain_tree" in payload, (
             f"C-056 — the resolved home must be a field of the JSON report ({label})"
         )
-        assert payload["toolchain_home"], (
-            f"RUL-51 — the resolved home is never null or empty ({label}): {payload['toolchain_home']!r}"
+        assert payload["toolchain_tree"], (
+            f"RUL-51 — the resolved home is never null or empty ({label}): {payload['toolchain_tree']!r}"
         )
         assert payload.get("activate") in {"env", "bin", "none"}, (
             f"C-056 — the *effective* activate mode ({label}): {payload.get('activate')!r}"
@@ -441,9 +441,9 @@ def test_shell_state_json_always_names_the_resolved_toolchain_home(
     with_project = json.loads(
         run_in(ocx, project, "--format", "json", "shell", "state").stdout
     )
-    assert str(_toolchain_home(project)) in with_project["toolchain_home"], (
+    assert str(_toolchain_home(project)) in with_project["toolchain_tree"], (
         "C-056 — with a project in effect the home is the project's own tree, "
-        f"got {with_project['toolchain_home']!r}"
+        f"got {with_project['toolchain_tree']!r}"
     )
 
 
@@ -470,7 +470,7 @@ def test_shell_state_reports_a_relocated_home_under_toolchain_dir(
 
     result = run_in(ocx, project, "--format", "json", "shell", "state")
     assert result.returncode == EXIT_SUCCESS, result.stderr
-    reported = Path(json.loads(result.stdout)["toolchain_home"])
+    reported = Path(json.loads(result.stdout)["toolchain_tree"])
 
     assert root in reported.parents, (
         f"S-004 — the reported home must live under the configured toolchain_dir "

@@ -7,7 +7,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ocx_console::{Cell, Column, DataInterface};
-use ocx_oci::{Digest, PackageRef, Platform, Selection, select_best};
+use ocx_oci::{Digest, PackageRef, PinnedPackageRef, Platform, Selection, select_best};
 use ocx_project::{DEFAULT_GROUP, LockedTool, ProjectConfig, ProjectLock};
 use serde::Serialize;
 
@@ -25,8 +25,8 @@ pub type VersionKey = (PackageRef, String);
 /// One `(group, binding, platform)` pin that moved between the predecessor
 /// lock and the candidate.
 ///
-/// `from` is absent when the pin is newly introduced (a binding or a platform
-/// the predecessor did not carry); `to` is absent when it was dropped. Both
+/// `from_pinned_identifier` is absent when the pin is newly introduced (a binding or a platform
+/// the predecessor did not carry); `to_pinned_identifier` is absent when it was dropped. Both
 /// are the full pull identifier — `registry/repository@sha256:<hex>` — so a
 /// consumer can feed either straight back to `ocx pull` without rebuilding it
 /// from parts.
@@ -43,10 +43,10 @@ pub struct BindingChange {
     pub tag: Option<String>,
     /// Pull identifier before the update; absent when newly pinned.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub from: Option<PackageRef>,
+    pub from_pinned_identifier: Option<PinnedPackageRef>,
     /// Pull identifier after the update; absent when dropped.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub to: Option<PackageRef>,
+    pub to_pinned_identifier: Option<PinnedPackageRef>,
     /// The release `tag` named before the update (`3` -> `3.28.3`); absent when unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from_version: Option<String>,
@@ -68,16 +68,16 @@ pub struct BindingState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
     /// The unchanged pull identifier — the same
-    /// `registry/repository@sha256:<hex>` form `changes[].from` / `to`
+    /// `registry/repository@sha256:<hex>` form `changes[].from_pinned_identifier` / `to_pinned_identifier`
     /// carry, so the two arrays are directly comparable.
-    pub identifier: PackageRef,
+    pub pinned_identifier: PinnedPackageRef,
     /// The release `tag` names (`3` -> `3.28.4`); absent when unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
 }
 
 /// Report emitted by `ocx update` (and by `ocx update --check` before it
-/// exits 65).
+/// exits 88).
 ///
 /// A version is best effort: a miss, an `--offline` or `--frozen` run, or a digest-pinned binding
 /// omits it. **The payload is identical with and without `--verbose`**: verbosity changes the
@@ -103,13 +103,13 @@ pub struct UpdateReport {
 
 /// The compared value of one pin: the pull identifier, not the bare digest.
 // A digest compare reports "unchanged" for a binding whose repository moved to a mirror.
-fn pull_identifier(tool: &LockedTool, leaf: &ocx_oci::Digest) -> PackageRef {
-    tool.repository.pin_untagged(leaf.clone()).into()
+fn pull_identifier(tool: &LockedTool, leaf: &ocx_oci::Digest) -> PinnedPackageRef {
+    tool.repository.pin_untagged(leaf.clone())
 }
 
 /// Flatten a lock into `(group, name, platform key) -> pull identifier`.
 // `BTreeMap`, not the `tools` order: an in-memory candidate need not be sorted, and the report's order comes from here.
-fn pins(lock: &ProjectLock) -> BTreeMap<(String, String, String), PackageRef> {
+fn pins(lock: &ProjectLock) -> BTreeMap<(String, String, String), PinnedPackageRef> {
     let mut out = BTreeMap::new();
     for tool in &lock.tools {
         for (platform, leaf) in &tool.platforms {
@@ -139,7 +139,7 @@ fn short_digest(pull: &PackageRef) -> String {
 }
 
 /// A digest cell, followed by the release it is when known: `sha256:<12hex> (3.28.4)`.
-fn pin_cell(pull: Option<&PackageRef>, version: Option<&str>) -> String {
+fn pin_cell(pull: Option<&PinnedPackageRef>, version: Option<&str>) -> String {
     match (pull, version) {
         (None, _) => ABSENT.to_owned(),
         (Some(pull), None) => short_digest(pull),
@@ -193,7 +193,7 @@ impl UpdateReport {
                             group: group.clone(),
                             platform,
                             tag,
-                            identifier: to.clone(),
+                            pinned_identifier: to.clone(),
                             version: None,
                         });
                     }
@@ -203,8 +203,8 @@ impl UpdateReport {
                     group: group.clone(),
                     platform,
                     tag,
-                    from: from.cloned(),
-                    to: to.cloned(),
+                    from_pinned_identifier: from.cloned(),
+                    to_pinned_identifier: to.cloned(),
                     from_version: None,
                     to_version: None,
                 }),
@@ -226,7 +226,7 @@ impl UpdateReport {
     /// with the `platform -> leaf digest` pins it must match. Digest-pinned rows need none.
     pub fn version_lookups(&self) -> BTreeMap<VersionKey, BTreeMap<String, Digest>> {
         let changed = self.changes.iter().flat_map(|change| {
-            [&change.from, &change.to]
+            [&change.from_pinned_identifier, &change.to_pinned_identifier]
                 .into_iter()
                 .flatten()
                 .map(|pull| (pull, change.tag.as_ref(), &change.platform))
@@ -234,30 +234,31 @@ impl UpdateReport {
         let held = self
             .unchanged
             .iter()
-            .map(|state| (&state.identifier, state.tag.as_ref(), &state.platform));
+            .map(|state| (&state.pinned_identifier, state.tag.as_ref(), &state.platform));
         let mut lookups: BTreeMap<VersionKey, BTreeMap<String, Digest>> = BTreeMap::new();
         for (pull, tag, platform) in changed.chain(held) {
-            let (Some(tag), Some(leaf)) = (tag, pull.digest()) else {
+            let Some(tag) = tag else {
                 continue;
             };
             lookups
-                .entry((pull.clone(), tag.clone()))
+                .entry((pull.as_identifier().clone(), tag.clone()))
                 .or_default()
-                .insert(platform.to_string(), leaf);
+                .insert(platform.to_string(), pull.digest());
         }
         lookups
     }
 
     /// Fill every version field from `versions`, keyed as [`Self::version_lookups`] keys them.
     pub fn fill_versions(&mut self, versions: &BTreeMap<VersionKey, String>) {
-        let find =
-            |pull: Option<&PackageRef>, tag: &Option<String>| versions.get(&(pull?.clone(), tag.clone()?)).cloned();
+        let find = |pull: Option<&PinnedPackageRef>, tag: &Option<String>| {
+            versions.get(&(pull?.as_identifier().clone(), tag.clone()?)).cloned()
+        };
         for change in &mut self.changes {
-            change.from_version = find(change.from.as_ref(), &change.tag);
-            change.to_version = find(change.to.as_ref(), &change.tag);
+            change.from_version = find(change.from_pinned_identifier.as_ref(), &change.tag);
+            change.to_version = find(change.to_pinned_identifier.as_ref(), &change.tag);
         }
         for state in &mut self.unchanged {
-            state.version = find(Some(&state.identifier), &state.tag);
+            state.version = find(Some(&state.pinned_identifier), &state.tag);
         }
     }
 
@@ -282,8 +283,8 @@ impl UpdateReport {
                     .iter()
                     .map(|change| {
                         (
-                            version_cell(change.from.as_ref(), change.from_version.as_deref()),
-                            version_cell(change.to.as_ref(), change.to_version.as_deref()),
+                            version_cell(change.from_pinned_identifier.as_ref(), change.from_version.as_deref()),
+                            version_cell(change.to_pinned_identifier.as_ref(), change.to_version.as_deref()),
                         )
                     })
                     .collect();
@@ -348,12 +349,12 @@ impl UpdateReport {
                 binding_label(&change.name, change.tag.as_deref()),
                 &change.group,
                 &change.platform,
-                pin_cell(change.from.as_ref(), change.from_version.as_deref()),
-                pin_cell(change.to.as_ref(), change.to_version.as_deref()),
+                pin_cell(change.from_pinned_identifier.as_ref(), change.from_version.as_deref()),
+                pin_cell(change.to_pinned_identifier.as_ref(), change.to_version.as_deref()),
             );
         }
         for state in &self.unchanged {
-            let pinned = pin_cell(Some(&state.identifier), state.version.as_deref());
+            let pinned = pin_cell(Some(&state.pinned_identifier), state.version.as_deref());
             push(
                 binding_label(&state.name, state.tag.as_deref()),
                 &state.group,
@@ -430,7 +431,7 @@ fn host_row(binding: &[BindingChange], host: &Platform) -> Option<usize> {
 }
 
 /// A release cell: `-` when the pin is absent on that side, `?` when its release is unknown.
-fn version_cell(pull: Option<&PackageRef>, version: Option<&str>) -> String {
+fn version_cell(pull: Option<&PinnedPackageRef>, version: Option<&str>) -> String {
     match (pull, version) {
         (None, _) => ABSENT.to_owned(),
         (Some(_), None) => UNKNOWN.to_owned(),
@@ -439,7 +440,7 @@ fn version_cell(pull: Option<&PackageRef>, version: Option<&str>) -> String {
 }
 
 impl Printable for UpdateReport {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "UpdateReport";
 
     fn print_plain(&self, printer: &DataInterface) {
@@ -453,7 +454,7 @@ impl Printable for UpdateReport {
 pub struct VerboseUpdateReport(pub UpdateReport);
 
 impl Printable for VerboseUpdateReport {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "VerboseUpdateReport";
 
     fn print_plain(&self, printer: &DataInterface) {
@@ -536,8 +537,8 @@ mod tests {
 
     /// The pull identifier `tool()` produces for `repo` at the leaf filled
     /// with `byte` — built the way the report builds it, from the parts.
-    fn pull(repo: &str, byte: char) -> PackageRef {
-        PackageRef::new_registry(repo, "ocx.sh").clone_with_digest(digest_of(byte))
+    fn pull(repo: &str, byte: char) -> PinnedPackageRef {
+        PinnedPackageRef::pin(&PackageRef::new_registry(repo, "ocx.sh"), digest_of(byte))
     }
 
     const LINUX: &str = "linux/amd64";
@@ -561,11 +562,11 @@ mod tests {
         assert_eq!(change.platform.to_string(), LINUX);
         assert_eq!(change.tag.as_deref(), Some("3.28"), "the tag comes from ocx.toml");
         assert_eq!(
-            change.from,
+            change.from_pinned_identifier,
             Some(pull("cmake", 'a')),
             "the full pull identifier, not a bare digest"
         );
-        assert_eq!(change.to, Some(pull("cmake", 'b')));
+        assert_eq!(change.to_pinned_identifier, Some(pull("cmake", 'b')));
         assert!(report.moved());
     }
 
@@ -581,10 +582,10 @@ mod tests {
         assert_eq!(report.changes.len(), 1);
         assert_eq!(report.changes[0].platform.to_string(), MAC);
         assert_eq!(
-            report.changes[0].from, None,
+            report.changes[0].from_pinned_identifier, None,
             "a newly shipped platform has no predecessor"
         );
-        assert!(report.changes[0].to.is_some());
+        assert!(report.changes[0].to_pinned_identifier.is_some());
         assert_eq!(report.unchanged.len(), 1);
         assert_eq!(report.unchanged[0].platform.to_string(), LINUX);
     }
@@ -599,8 +600,11 @@ mod tests {
 
         assert_eq!(report.changes.len(), 1);
         assert_eq!(report.changes[0].platform.to_string(), MAC);
-        assert!(report.changes[0].from.is_some());
-        assert_eq!(report.changes[0].to, None, "a dropped platform has no successor");
+        assert!(report.changes[0].from_pinned_identifier.is_some());
+        assert_eq!(
+            report.changes[0].to_pinned_identifier, None,
+            "a dropped platform has no successor"
+        );
     }
 
     /// A binding that did not exist before is a change per platform, all with
@@ -620,7 +624,7 @@ mod tests {
 
         assert_eq!(report.changes.len(), 1);
         assert_eq!(report.changes[0].name, "ninja");
-        assert_eq!(report.changes[0].from, None);
+        assert_eq!(report.changes[0].from_pinned_identifier, None);
         assert_eq!(
             report.changes[0].tag, None,
             "ninja is not declared in the sample ocx.toml, so no tag is known"
@@ -644,7 +648,7 @@ mod tests {
 
         assert_eq!(report.changes.len(), 1);
         assert_eq!(report.changes[0].name, "ninja");
-        assert_eq!(report.changes[0].to, None);
+        assert_eq!(report.changes[0].to_pinned_identifier, None);
     }
 
     /// **The case a bare digest comparison misses.** Same leaf digest, new
@@ -661,10 +665,10 @@ mod tests {
             1,
             "a repository move is a different pull even at the same digest"
         );
-        assert_eq!(report.changes[0].from, Some(pull("cmake", 'a')));
-        assert_eq!(report.changes[0].to, Some(pull("mirror/cmake", 'a')));
+        assert_eq!(report.changes[0].from_pinned_identifier, Some(pull("cmake", 'a')));
+        assert_eq!(report.changes[0].to_pinned_identifier, Some(pull("mirror/cmake", 'a')));
         assert_ne!(
-            report.changes[0].from, report.changes[0].to,
+            report.changes[0].from_pinned_identifier, report.changes[0].to_pinned_identifier,
             "the repository, not the digest, is what differs"
         );
         assert!(report.unchanged.is_empty());
@@ -723,7 +727,7 @@ mod tests {
         let report = UpdateReport::diff(None, &next, &config(), None).expect("canonical platform keys");
 
         assert_eq!(report.changes.len(), 2);
-        assert!(report.changes.iter().all(|c| c.from.is_none()));
+        assert!(report.changes.iter().all(|c| c.from_pinned_identifier.is_none()));
         assert!(report.unchanged.is_empty());
         assert!(report.metadata_changed);
     }
@@ -962,7 +966,7 @@ mod tests {
     }
 
     fn key(repo: &str, byte: char) -> VersionKey {
-        (pull(repo, byte), "3.28".to_string())
+        (pull(repo, byte).into(), "3.28".to_string())
     }
 
     /// One lookup per tagged pin, each keyed to its own platform's leaf; a
@@ -1080,8 +1084,44 @@ mod tests {
                 "name": "ninja",
                 "group": DEFAULT_GROUP,
                 "platform": {"architecture": "amd64", "os": "linux"},
-                "to": pull("ninja", 'e').to_string(),
+                "to_pinned_identifier": pull("ninja", 'e').to_string(),
             })
         );
+    }
+
+    /// A moved pin carries the flat `from_pinned_identifier` / `to_pinned_identifier` keys and a held pin
+    /// a `pinned_identifier`; none of the old key forms survive.
+    #[test]
+    fn binding_change_carries_flat_pinned_identifier_keys() {
+        let previous = lock(
+            'd',
+            vec![
+                tool("cmake", "cmake", &[(LINUX, 'a')]),
+                tool("ninja", "ninja", &[(LINUX, 'c')]),
+            ],
+        );
+        let next = lock(
+            'd',
+            vec![
+                tool("cmake", "cmake", &[(LINUX, 'b')]),
+                tool("ninja", "ninja", &[(LINUX, 'c')]),
+            ],
+        );
+        let report = UpdateReport::diff(Some(&previous), &next, &config(), None).expect("canonical platform keys");
+        let json = serde_json::to_value(&report).expect("the report serializes");
+        let change = json["changes"][0].as_object().expect("row");
+        assert_eq!(change["from_pinned_identifier"], pull("cmake", 'a').to_string());
+        assert_eq!(change["to_pinned_identifier"], pull("cmake", 'b').to_string());
+        assert!(!change.contains_key("from") && !change.contains_key("to"));
+        let held = json["unchanged"][0].as_object().expect("row");
+        assert_eq!(held["pinned_identifier"], pull("ninja", 'c').to_string());
+        assert!(!held.contains_key("identifier"));
+    }
+
+    /// Every root this file owns is at version 2.
+    #[test]
+    fn the_update_roots_are_at_schema_version_2() {
+        assert_eq!(<UpdateReport as Printable>::SCHEMA_VERSION, 2);
+        assert_eq!(<VerboseUpdateReport as Printable>::SCHEMA_VERSION, 2);
     }
 }

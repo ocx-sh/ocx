@@ -133,5 +133,5 @@ def test_a_relative_home_is_reported_absolute(ocx: OcxRunner, tmp_path: Path) ->
         assert result.returncode == 0, f"{argv} failed (rc={result.returncode})\nstderr: {result.stderr}"
         return json.loads(result.stdout)
 
-    assert Path(str(report("about")["home"])) == expected
-    assert Path(str(report("--global", "shell", "state")["toolchain_home"])) == expected / "toolchain"
+    assert Path(str(report("about")["ocx_home"])) == expected
+    assert Path(str(report("--global", "shell", "state")["toolchain_tree"])) == expected / "toolchain"

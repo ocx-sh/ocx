@@ -76,8 +76,9 @@ exit_codes! {
     /// has its operator enable it. Which capability is the `error.detail` slug's job
     /// (`adr_exit_code_taxonomy.md`).
     Unsupported = 82 => Unsupported, "The operation as requested is not supported or not enabled by this registry, forge or build; retrying will not help";
-    /// A --check found work pending; never an error, never in an error document.
-    PendingWork = 88 => Internal, "A --check found work pending; run the command without --check to apply it";
+    /// A --check found work pending; never an error, never in an error document. A --check that
+    /// could not run fails with the code of its cause instead.
+    PendingWork = 88 => Internal, "A --check found work pending; run the command without --check to apply it. A --check that could not run fails with the code of its cause instead";
 }
 
 /// Exit numbers no [`ExitCode`] may ever take again: once a consumer keyed on a value, reusing it

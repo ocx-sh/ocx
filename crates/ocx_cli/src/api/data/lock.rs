@@ -12,7 +12,7 @@ use crate::api::Printable;
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct LockEntry {
     /// The binding's key in `ocx.toml`.
-    pub binding: String,
+    pub name: String,
     /// The owning group: `default` for the top-level `[tools]` table, else the `[group.*]` key.
     pub group: String,
     /// The host platform's leaf digest; absent when no leaf, or more than one, fits the host.
@@ -40,7 +40,7 @@ impl LockEntry {
             ocx_oci::Selection::None | ocx_oci::Selection::Ambiguous(_) => None,
         };
         Self {
-            binding: tool.name.clone(),
+            name: tool.name.clone(),
             group: tool.group.clone(),
             digest,
             platform_digests: tool.platforms.clone(),
@@ -55,13 +55,13 @@ impl LockReport {
 }
 
 impl Printable for LockReport {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "LockReport";
 
     fn print_plain(&self, printer: &ocx_console::DataInterface) {
         let mut rows: [Vec<String>; 3] = [Vec::new(), Vec::new(), Vec::new()];
         for entry in &self.items {
-            rows[0].push(entry.binding.clone());
+            rows[0].push(entry.name.clone());
             rows[1].push(entry.group.clone());
             rows[2].push(entry.digest.as_ref().map(ToString::to_string).unwrap_or_default());
         }
@@ -69,5 +69,25 @@ impl Printable for LockReport {
             &["Binding".into(), "Group".into(), "Digest".into()],
             &rows.map(|c| c.into_iter().map(Cell::from).collect::<Vec<_>>()),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The entry names its binding `name`, like every other report row, and the root is at version 2.
+    #[test]
+    fn lock_entry_names_the_binding_name() {
+        let entry = LockEntry {
+            name: "cmake".into(),
+            group: "default".into(),
+            digest: None,
+            platform_digests: BTreeMap::new(),
+        };
+        let json = serde_json::to_value(&entry).expect("serializes");
+        assert_eq!(json["name"], "cmake");
+        assert!(json.get("binding").is_none());
+        assert_eq!(<LockReport as Printable>::SCHEMA_VERSION, 2);
     }
 }

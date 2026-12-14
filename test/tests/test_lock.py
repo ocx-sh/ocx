@@ -26,6 +26,7 @@ for the note — the unit-test counterpart is tombstoned in
 """
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -238,6 +239,26 @@ beta = "{ocx.registry}/{repo_b}:{tag_b}"
 # ---------------------------------------------------------------------------
 # 2. Idempotent — byte-identical on rerun
 # ---------------------------------------------------------------------------
+
+
+def test_lock_json_report_names_each_binding_name(ocx: OcxRunner, tmp_path: Path) -> None:
+    """The ``--format json`` report keys a locked binding by ``name`` at schema version 2."""
+    repo_a, tag_a, _repo_b, _tag_b = _two_pushed_tools(ocx, tmp_path)
+    project = tmp_path / "proj"
+    project.mkdir()
+    write_ocx_toml(project, f"""\
+[tools]
+alpha = "{ocx.registry}/{repo_a}:{tag_a}"
+""")
+
+    result = run_in(ocx, project, "--format", "json", "lock")
+
+    assert result.returncode == EXIT_SUCCESS, result.stderr
+    report = json.loads(result.stdout)
+    assert report["schema_version"] == 2, report
+    entry = report["items"][0]
+    assert entry["name"] == "alpha", entry
+    assert "binding" not in entry, entry
 
 
 def test_lock_idempotent_byte_identical_on_rerun(
@@ -1036,9 +1057,9 @@ beta = "{ocx.registry}/{repo_b}:{tag_b}"
     assert before == after, "ocx lock --check must NOT modify ocx.lock"
 
 
-def test_lock_check_exits_65_on_drift(ocx: OcxRunner, tmp_path: Path) -> None:
+def test_lock_check_exits_88_on_drift(ocx: OcxRunner, tmp_path: Path) -> None:
     """``ocx lock --check`` after `ocx.toml` mutates without `ocx lock`
-    exits 65 (DataError) and does not write to the lock file.
+    exits 88 (PendingWork) and does not write to the lock file.
 
     Cluster D.3 — drift signal for CI: catches "developer edited
     ocx.toml but forgot to commit ocx.lock".
@@ -1068,14 +1089,37 @@ beta = "{ocx.registry}/{repo_b}:{tag_b}"
     )
 
     check = run_in(ocx, project, "lock", "--check")
-    assert check.returncode == 65, (
-        f"ocx lock --check on a stale lock must exit 65 (DataError); "
+    assert check.returncode == 88, (
+        f"ocx lock --check on a stale lock must exit 88 (PendingWork); "
         f"rc={check.returncode}\nstderr:\n{check.stderr}"
     )
-    assert "run `ocx lock`" in check.stderr, check.stderr
+    assert "ocx.lock would change to match ocx.toml; run `ocx lock` to apply" in check.stderr, check.stderr
     assert "ERROR" not in check.stderr, f"drift under --check is an answer, not an error:\n{check.stderr}"
     after = _read_lock_bytes(project)
     assert before == after, "ocx lock --check must NOT mutate ocx.lock on drift"
+
+
+def test_lock_check_json_drift_has_empty_stdout_and_exits_88(ocx: OcxRunner, tmp_path: Path) -> None:
+    """Under ``--format json`` drift is still a verdict: exit 88, stdout empty (``lock --check``
+    has no report), no error document."""
+    repo_a, tag_a, repo_b, tag_b = _two_pushed_tools(ocx, tmp_path)
+    project = tmp_path / "proj"
+    project.mkdir()
+    write_ocx_toml(project, f"""\
+[tools]
+alpha = "{ocx.registry}/{repo_a}:{tag_a}"
+""")
+    assert run_in(ocx, project, "lock").returncode == EXIT_SUCCESS
+    write_ocx_toml(project, f"""\
+[tools]
+alpha = "{ocx.registry}/{repo_a}:{tag_a}"
+beta = "{ocx.registry}/{repo_b}:{tag_b}"
+""")
+
+    check = run_in(ocx, project, "--format", "json", "lock", "--check")
+    assert check.returncode == 88, f"rc={check.returncode}\nstderr:\n{check.stderr}"
+    assert check.stdout == "", check.stdout
+    assert "ocx.lock would change to match ocx.toml; run `ocx lock` to apply" in check.stderr, check.stderr
 
 
 def test_lock_check_exits_78_on_missing_lock(ocx: OcxRunner, tmp_path: Path) -> None:

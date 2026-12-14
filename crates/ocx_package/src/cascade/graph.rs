@@ -154,7 +154,7 @@ wire_words! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, schemars::JsonSchema)]
     pub enum SlotStatus {
         /// The alias carries exactly the expected entry.
-        Ok = "ok",
+        Ok = "unchanged",
         /// The alias should carry a platform it does not carry at all.
         Missing = "missing",
         /// The alias carries this platform, but not the expected content.
@@ -196,7 +196,7 @@ pub struct SlotRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expected: Option<String>,
     /// The version the expectation was folded from.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "source_version", skip_serializing_if = "Option::is_none")]
     pub source: Option<Version>,
     /// The version the observed digest belongs to, when the observed content
     /// is recognisable as some published version's — absent when the alias
@@ -217,6 +217,7 @@ pub enum AliasState {
     /// per-platform slots at all and every expected platform reads as missing.
     NotAnIndex {
         /// The bare manifest the tag resolves to.
+        #[serde(rename = "observed_digest")]
         digest: ocx_oci::Digest,
     },
     /// An image index whose slots are all right, but which is not the bytes of the
@@ -224,8 +225,10 @@ pub enum AliasState {
     /// index-level fields. Repair points it at that build's own index.
     Diverged {
         /// The index the alias holds now.
+        #[serde(rename = "observed_digest")]
         digest: ocx_oci::Digest,
         /// The build whose entries make up the whole alias.
+        #[serde(rename = "source_version")]
         source: Version,
         /// The digest of that build's own index.
         source_digest: ocx_oci::Digest,
@@ -246,8 +249,10 @@ pub enum IndexFinding {
         /// The alias tag.
         tag: AliasTag,
         /// The digest the index committed.
+        #[serde(rename = "committed_digest")]
         committed: ocx_oci::Digest,
         /// The digest the alias points at today.
+        #[serde(rename = "observed_digest")]
         live: ocx_oci::Digest,
     },
     /// The registry carries the alias and the index has never recorded it.
@@ -299,9 +304,10 @@ pub struct CascadeReport {
     #[schemars(with = "ocx_oci::PackageRef")]
     pub identifier: ocx_oci::OciIdentifier,
     /// The logical name the user asked for, when it differed.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "logical_identifier", skip_serializing_if = "Option::is_none")]
     pub logical: Option<ocx_oci::PackageRef>,
     /// Per alias, what the registry holds as a whole.
+    #[serde(rename = "rolling_tags")]
     pub aliases: BTreeMap<AliasTag, AliasState>,
     /// Per-slot rows, sorted by (tag, platform). Includes `Ok` rows so a
     /// reader sees the whole graph, not only its damage.
@@ -347,6 +353,7 @@ pub struct PlannedWrite {
     // OCI image index is a registry-defined document, not part of the contract
     // this schema publishes, so it is described as free-form JSON.
     #[schemars(with = "serde_json::Value")]
+    #[serde(rename = "image_index")]
     pub index: ocx_oci::ImageIndex,
     /// The digest the alias points at now — absent when the alias does not
     /// exist yet.
@@ -359,7 +366,7 @@ pub struct PlannedWrite {
     /// The digest of the build index `index` is a verbatim copy of, when one build
     /// owns the whole alias. Apply then writes that index's stored bytes, so the
     /// alias digest equals this one whatever serialiser produced it.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "source_digest", skip_serializing_if = "Option::is_none")]
     pub copy_of: Option<ocx_oci::Digest>,
     /// The rows that justify the write — what the user is being told changed.
     ///
@@ -368,6 +375,7 @@ pub struct PlannedWrite {
     // They are how apply tells a preserved leftover from a folded entry when
     // preflight finds a child gone, and so which entry it may drop instead of
     // refusing the whole alias.
+    #[serde(rename = "rows")]
     pub reasons: Vec<SlotRow>,
 }
 

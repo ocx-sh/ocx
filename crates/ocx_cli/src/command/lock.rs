@@ -27,7 +27,7 @@ pub struct Lock {
     ///
     /// Reads `ocx.toml` and `ocx.lock` from disk, compares the lock's
     /// stored `declaration_hash` against the current config's hash,
-    /// and exits 0 if they match (lock is current) or 65 if they
+    /// and exits 0 if they match (lock is current) or 88 if they
     /// drift (lock is stale). No re-resolution, no writes, no network
     /// calls - strictly a CI primitive for "is the lock committed and
     /// current?" verification. When the lock file is absent, exits 78
@@ -144,15 +144,15 @@ pub(crate) fn warn_v3_re_resolve(
     }
 }
 
-/// `ocx lock --check`: the staleness (65) and missing-lock (78) gates `ocx exec` and `ocx pull`
+/// `ocx lock --check`: the staleness (88) and missing-lock (78) gates `ocx exec` and `ocx pull`
 /// enforce, with no network and no write.
 async fn run_check(context: &crate::app::Context) -> anyhow::Result<ExitCode> {
     match load_project_with_lock(context).await {
         Ok(_) => Ok(ExitCode::SUCCESS),
         // Drift is the answer `--check` asks for, not a failure; a missing lock stays an error (78).
-        // JSON keeps the error: its `error.detail` error document is the only report this check emits.
-        Err(ProjectContextError::Lock(ocx_project::LockCurrency::Stale { .. })) if !context.api().is_json() => Ok(
-            crate::command::update::print_verdict("ocx.lock does not match ocx.toml; run `ocx lock` to update it"),
+        // Same verdict in JSON: `lock --check` has no report, so stdout stays empty and no error document is printed.
+        Err(ProjectContextError::Lock(ocx_project::LockCurrency::Stale { .. })) => Ok(
+            crate::command::update::print_verdict("ocx.lock would change to match ocx.toml; run `ocx lock` to apply"),
         ),
         Err(error) => Err(error.into()),
     }

@@ -281,10 +281,10 @@ def test_install_with_missing_dep_reports_error(ocx: OcxRunner, unique_repo: str
 
 def test_package_without_deps_works(published_package: PackageInfo, ocx: OcxRunner):
     """Packages without dependencies should continue to work unchanged."""
-    result = ocx.json("package", "install", "--select", published_package.short)["packages"]
+    result = ocx.json("package", "install", "--select", published_package.short)["items"]
     assert result is not None
 
-    find_result = ocx.json("package", "which", published_package.short)["paths"]
+    find_result = ocx.json("package", "which", published_package.short)["items"]
     assert find_result is not None
 
 
@@ -295,8 +295,8 @@ def test_package_without_deps_works(published_package: PackageInfo, ocx: OcxRunn
 
 def _find_package_root(ocx: OcxRunner, pkg: PackageInfo) -> Path:
     """Return the package root for an installed package."""
-    result = ocx.json("package", "which", pkg.short)["paths"]
-    return Path(result[pkg.short]["path"])
+    result = ocx.json("package", "which", pkg.short)["items"]
+    return Path(result[0]["path"])
 
 
 def _setup_leaf_and_app(ocx, unique_repo, tmp_path):
@@ -488,12 +488,24 @@ def test_deps_why_traces_path(ocx: OcxRunner, unique_repo: str, tmp_path: Path):
     leaf, app = _setup_leaf_and_app(ocx, unique_repo, tmp_path)
 
     result = ocx.json("package", "deps", "--why", leaf.fq, app.short)
-    paths = result["paths"]
+    paths = result["items"]
     assert len(paths) >= 1, "expected at least one path"
-    # Each path is a list of identifier strings
-    path_str = " ".join(paths[0])
+    # Each path is an object whose `identifiers` list runs root first
+    path_str = " ".join(paths[0]["identifiers"])
     assert app.repo in path_str
     assert leaf.repo in path_str
+
+
+def test_deps_why_plain_output_keeps_digests(ocx: OcxRunner, unique_repo: str, tmp_path: Path):
+    """Plain --why prints each step with its digest; JSON names the packages without one."""
+    leaf, app = _setup_leaf_and_app(ocx, unique_repo, tmp_path)
+
+    result = ocx.plain("package", "deps", "--why", leaf.fq, app.short)
+
+    steps = result.stdout.strip().split(" → ")
+    assert len(steps) == 2, result.stdout
+    assert all("@sha256:" in step for step in steps), result.stdout
+    assert app.repo in steps[0] and leaf.repo in steps[1], result.stdout
 
 
 def test_deps_why_diamond_multiple_paths(ocx: OcxRunner, unique_repo: str, tmp_path: Path):
@@ -501,7 +513,7 @@ def test_deps_why_diamond_multiple_paths(ocx: OcxRunner, unique_repo: str, tmp_p
     d, _b, _c, a = _setup_diamond(ocx, unique_repo, tmp_path)
 
     result = ocx.json("package", "deps", "--why", d.fq, a.short)
-    paths = result["paths"]
+    paths = result["items"]
     assert len(paths) == 2, f"expected 2 paths through diamond, got {len(paths)}"
 
 
@@ -1461,10 +1473,9 @@ def _find_object_dir(ocx: OcxRunner, reg_slug: str, repo: str) -> Path:
     install symlink) we fall back to the bare repo name so ``ocx package which``
     resolves via the local index.
     """
-    find_result = ocx.json("package", "which", repo)["paths"]
+    find_result = ocx.json("package", "which", repo)["items"]
     assert len(find_result) == 1, f"one identifier in, one entry out: {find_result}"
-    key = next(iter(find_result))
-    package_root = Path(find_result[key]["path"]).resolve()
+    package_root = Path(find_result[0]["path"]).resolve()
     assert (package_root / "content").is_dir(), (
         f"unexpected find target: {package_root}"
     )
@@ -1555,9 +1566,9 @@ def test_sealed_dep_entrypoints_excluded_from_consumer_path(
     path_values = [e["value"] for e in env_result["items"] if e["key"] == "PATH"]
 
     # B's launchers/<G> dir must not appear in PATH for A (sealed dep not exported).
-    b_find = ocx.json("package", "which", pkg_b.short)["paths"]
+    b_find = ocx.json("package", "which", pkg_b.short)["items"]
     assert len(b_find) == 1, f"one identifier in, one entry out: {b_find}"
-    b_pkg_root = str(Path(next(iter(b_find.values()))["path"]))
+    b_pkg_root = str(Path(b_find[0]["path"]))
 
     assert not any(v.startswith(b_pkg_root) and "launchers" in v for v in path_values), (
         f"sealed dep B's launchers/<G> must NOT appear in consumer PATH; PATH values: {path_values}"

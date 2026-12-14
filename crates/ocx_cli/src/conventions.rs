@@ -429,21 +429,24 @@ pub fn inspect_exit_code(report: &ocx_package::report::InspectReport) -> std::pr
     }
 }
 
-/// Exit code for `ocx package cascade check`: 65 when any package reported a finding, index staleness included.
+/// Exit code for `ocx package cascade check`: 88 when any package reported a finding, index staleness included;
+/// 65 when a finding is unrepairable, since no repair run clears it.
 ///
 /// Typed, not [`std::process::ExitCode`], which compares against nothing and so could not be asserted.
 pub fn cascade_check_exit_code(
     report: &crate::api::data::package_cascade_check::PackageCascadeCheck,
 ) -> ocx_exit::ExitCode {
-    if report.items.iter().any(|report| report.has_findings()) {
+    if report.items.iter().any(|report| !report.unrepairable.is_empty()) {
         ocx_exit::ExitCode::DataError
+    } else if report.items.iter().any(|report| report.has_findings()) {
+        ocx_exit::ExitCode::PendingWork
     } else {
         ocx_exit::ExitCode::Success
     }
 }
 
 /// Exit code for `ocx package cascade repair`:
-/// 65 when work this run could have done remains, or `--dry-run` planned any.
+/// 65 when a finding is unrepairable or an attempted write did not land; 88 when a dry run planned work.
 ///
 /// Index staleness does not count, or every healthy repair looks broken: `ocx package announce` closes it.
 pub fn cascade_repair_exit_code(
@@ -455,10 +458,15 @@ pub fn cascade_repair_exit_code(
                 .outcomes
                 .iter()
                 .any(|outcome| !matches!(outcome.outcome, WriteOutcome::Written { .. }))
-            || (report.dry_run && !entry.planned.is_empty())
     });
     if remains {
         ocx_exit::ExitCode::DataError
+    } else if report
+        .items
+        .iter()
+        .any(|entry| entry.status == crate::api::data::package_cascade_repair::RepairStatus::WouldRepair)
+    {
+        ocx_exit::ExitCode::PendingWork
     } else {
         ocx_exit::ExitCode::Success
     }
@@ -1087,8 +1095,8 @@ mod tests {
     // ── cascade exit codes ──────────────────────────────────────────────────
     //
     // The two commands answer different questions of the same graph, and the
-    // pair that matters most is index staleness: `check` fails on it because
-    // its contract is whole-graph consistency, `repair` does not because
+    // pair that matters most is index staleness: `check` reports it as pending
+    // work because its contract is whole-graph consistency, `repair` does not because
     // closing it is `announce`'s hop. Both directions are asserted below so
     // neither code can quietly become the other's.
 
@@ -1186,6 +1194,7 @@ mod tests {
 
         fn entry(report: CascadeReport) -> RepairEntry {
             RepairEntry {
+                status: crate::api::data::package_cascade_repair::RepairStatus::Unchanged,
                 report,
                 planned: Vec::new(),
                 outcomes: Vec::new(),
@@ -1202,16 +1211,28 @@ mod tests {
         }
 
         #[test]
-        fn check_on_a_registry_finding_is_a_data_error() {
+        fn check_on_a_registry_finding_is_pending_work() {
             let mut clean = report();
             clean.rows.push(stale_row());
             let check = PackageCascadeCheck::new(vec![clean]);
+
+            assert_eq!(cascade_check_exit_code(&check), ExitCode::PendingWork);
+        }
+
+        #[test]
+        fn check_with_an_unrepairable_finding_is_a_data_error() {
+            let mut broken = report();
+            broken.rows.push(stale_row());
+            broken
+                .unrepairable
+                .push(Unrepairable::WouldEmptyIndex { tag: tag("3.28") });
+            let check = PackageCascadeCheck::new(vec![broken]);
 
             assert_eq!(cascade_check_exit_code(&check), ExitCode::DataError);
         }
 
         #[test]
-        fn check_on_index_staleness_alone_is_a_data_error() {
+        fn check_on_index_staleness_alone_is_pending_work() {
             let mut clean = report();
             clean.index_findings.push(IndexFinding::Stale {
                 tag: tag("3.28"),
@@ -1222,7 +1243,7 @@ mod tests {
 
             assert_eq!(
                 cascade_check_exit_code(&check),
-                ExitCode::DataError,
+                ExitCode::PendingWork,
                 "check's contract is the whole graph, index copy included"
             );
         }
@@ -1233,7 +1254,7 @@ mod tests {
             broken.rows.push(stale_row());
             let check = PackageCascadeCheck::new(vec![report(), broken]);
 
-            assert_eq!(cascade_check_exit_code(&check), ExitCode::DataError);
+            assert_eq!(cascade_check_exit_code(&check), ExitCode::PendingWork);
         }
 
         // ── repair ──────────────────────────────────────────────────────────
@@ -1316,13 +1337,14 @@ mod tests {
         }
 
         #[test]
-        fn a_preview_with_repairs_to_make_is_a_data_error() {
+        fn a_dry_run_with_planned_work_is_pending_work() {
             let mut preview = entry(report());
+            preview.status = crate::api::data::package_cascade_repair::RepairStatus::WouldRepair;
             preview.planned = vec![planned_write()];
 
             assert_eq!(
                 cascade_repair_exit_code(&repair(preview, true)),
-                ExitCode::DataError,
+                ExitCode::PendingWork,
                 "a preview writes nothing, so everything it planned still needs doing"
             );
         }

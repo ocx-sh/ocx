@@ -3011,7 +3011,7 @@ def measure_bin_arena(
     Returns ``({"trampolines": n, "project_bin_applied": 0|1, ...}, <home>/bin)``.
 
     The home is **read back from the binary** (``ocx shell state``'s
-    ``toolchain_home``, the field WP-9 added for exactly this) and never joined
+    ``toolchain_tree``, the field WP-9 added for exactly this) and never joined
     here from `ocx.toml` and a convention. Two reasons, and the second is the
     load-bearing one: ``toolchain_dir`` (C-017–C-019) can move the home
     anywhere, and a fixture that re-derives the path agrees with itself instead
@@ -3034,7 +3034,7 @@ def measure_bin_arena(
     be indistinguishable from the withheld-entry state this gate exists to catch.
     """
     state = matrix.shell_state(ocx, cwd, dict(env))
-    home = Path(state["toolchain_home"])
+    home = Path(state["toolchain_tree"])
     bin_dir = home / matrix.TOOLCHAIN_BIN_REL
     result = subprocess.run(list(reconcile), cwd=str(cwd), env=dict(env), capture_output=True, check=False, text=True)
     if result.returncode != 0:

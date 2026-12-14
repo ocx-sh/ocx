@@ -1,12 +1,1 @@
-waiver = [
-    { rule = "L19", document = "reports", pointer = "/$defs/CascadeReport/properties/logical", reason = "the identity property is renamed by family F2" },
-    { rule = "L22", document = "reports", pointer = "/$defs/IndexFinding/oneOf/0/properties/committed", reason = "the digest property is renamed by family F2" },
-    { rule = "L22", document = "reports", pointer = "/$defs/IndexFinding/oneOf/0/properties/live", reason = "the digest property is renamed by family F2" },
-    { rule = "L22", document = "reports", pointer = "/$defs/PlannedWrite/properties/copy_of", reason = "the digest property is renamed by family F2" },
-    { rule = "L22", document = "reports", pointer = "/$defs/WriteOutcome/oneOf/2/properties/expected", reason = "the digest property is renamed by family F2" },
-    { rule = "L22", document = "reports", pointer = "/$defs/WriteOutcome/oneOf/2/properties/live", reason = "the digest property is renamed by family F2" },
-    { rule = "L24", document = "reports", pointer = "/$defs/SlotStatus/x-ocx-enum/0/value", reason = "the status value is renamed by family F2" },
-    { rule = "L18", document = "reports", pointer = "/$defs/PackageCascadeRepair/properties/dry_run", reason = "the status-restating property is removed by family F2" },
-    { rule = "L18", document = "reports", pointer = "/$defs/RepairOutcome/properties/outcome", reason = "the status-restating property is removed by family F2" },
-    { rule = "L18", document = "reports", pointer = "/$defs/PackageCascadeRepairRoot/properties/dry_run", reason = "the status-restating property is removed by family F2" },
-]
+waiver = []

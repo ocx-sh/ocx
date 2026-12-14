@@ -13,6 +13,19 @@ use serde::Serialize;
 use super::package_cascade_check::stale_index_hint;
 use crate::api::Printable;
 
+ocx_util::wire_words! {
+    /// What a repair run did, or in a preview would do, for one package.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+    pub enum RepairStatus {
+        /// At least one alias write landed.
+        Repaired = "repaired",
+        /// A preview that planned at least one alias write; nothing was written.
+        WouldRepair = "would_repair",
+        /// Nothing was written: no alias needed a write, or every write was refused, raced or failed.
+        Unchanged = "unchanged",
+    }
+}
+
 /// One package's repair run: what was wrong, what the run planned, and what
 /// the registry accepted.
 ///
@@ -23,6 +36,8 @@ use crate::api::Printable;
 // never covered the alias.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct RepairEntry {
+    /// What the run did for this package.
+    pub status: RepairStatus,
     /// The package's findings, the same report `cascade check` prints.
     pub report: CascadeReport,
     /// The alias writes this run planned.
@@ -43,7 +58,9 @@ pub struct PackageCascadeRepair {
     /// One entry per package: the finding report, the planned writes, their outcomes and the `tags` this run
     /// left present.
     pub items: Vec<RepairEntry>,
-    /// True when nothing was written because the run was a preview.
+    /// True when nothing was written because the run was a preview. Plain output and the exit code
+    /// read it; the JSON carries `status` per entry instead.
+    #[serde(skip)]
     pub dry_run: bool,
     /// Where `--tags-file` was written; absent when the flag was not passed.
     // The follow-up hint can only name the file the user actually asked for.
@@ -61,6 +78,7 @@ impl PackageCascadeRepair {
         let items = reports
             .into_iter()
             .map(|report| RepairEntry {
+                status: RepairStatus::Unchanged,
                 planned: Vec::new(),
                 outcomes: Vec::new(),
                 tags: Vec::new(),
@@ -165,7 +183,7 @@ impl PackageCascadeRepair {
 }
 
 impl Printable for PackageCascadeRepair {
-    const SCHEMA_VERSION: u32 = 1;
+    const SCHEMA_VERSION: u32 = 2;
     const ROOT: &'static str = "PackageCascadeRepair";
 
     fn print_plain(&self, data: &ocx_console::DataInterface) {
@@ -268,6 +286,7 @@ mod tests {
 
     fn entry(outcomes: Vec<RepairOutcome>) -> RepairEntry {
         RepairEntry {
+            status: RepairStatus::Unchanged,
             report: report(),
             planned: Vec::new(),
             outcomes,
@@ -456,7 +475,7 @@ mod tests {
         keys.sort_unstable();
         assert_eq!(
             keys,
-            vec!["dry_run", "items"],
+            vec!["items"],
             "pin the field set a --format json consumer actually parses; no `--tags-file`, no key: {value}"
         );
 
@@ -469,10 +488,19 @@ mod tests {
         entry_keys.sort_unstable();
         assert_eq!(
             entry_keys,
-            vec!["outcomes", "planned", "report", "tags"],
+            vec!["outcomes", "planned", "report", "status", "tags"],
             "one vocabulary per document: the entry's tag list is `tags`, and the run-wide \
              destination beside it is `tags_file` - never `announce_tags` next to either"
         );
+    }
+
+    #[test]
+    fn a_dry_run_reports_would_repair_and_no_dry_run_key() {
+        let mut repair = PackageCascadeRepair::from_reports(vec![report()], true);
+        repair.items[0].status = RepairStatus::WouldRepair;
+        let value = serde_json::to_value(&repair).unwrap();
+        assert_eq!(value["items"][0]["status"], "would_repair");
+        assert!(!value.as_object().unwrap().contains_key("dry_run"), "{value}");
     }
 
     #[test]
@@ -492,7 +520,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_value(&raced).unwrap(),
-            serde_json::json!({"type": "raced", "live": digest().to_string()}),
+            serde_json::json!({"type": "raced", "live_digest": digest().to_string()}),
             "the side that never held the tag is omitted, never null"
         );
     }

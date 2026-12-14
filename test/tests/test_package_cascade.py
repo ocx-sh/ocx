@@ -24,7 +24,13 @@ import pytest
 
 from src import static_index
 from src.helpers import make_package
-from src.registry import fetch_manifest_digest, fetch_manifest_raw, put_manifest
+from src.hiding_registry import hiding_registry
+from src.registry import (
+    fetch_manifest_digest,
+    fetch_manifest_raw,
+    fetch_platform_manifest_digest,
+    put_manifest,
+)
 from src.runner import OcxRunner, PackageInfo
 
 # The registry routed to the fixture index sets `index_signature = "off"`: this module does not test the
@@ -71,7 +77,7 @@ def test_j1_healthy_package_checks_clean(ocx: OcxRunner, published_package: Pack
     assert report["index_findings"] == []
     assert report["unrepairable"] == []
     assert report["rows"], "a healthy package still reports its ok rows"
-    assert all(row["status"] == "ok" for row in report["rows"]), report["rows"]
+    assert all(row["status"] == "unchanged" for row in report["rows"]), report["rows"]
 
 
 def test_j2_repair_re_points_a_broken_alias_without_publishing_new_content(
@@ -93,7 +99,7 @@ def test_j2_repair_re_points_a_broken_alias_without_publishing_new_content(
     put_manifest(ocx.registry, unique_repo, "latest", json.dumps(document).encode(), document["mediaType"])
 
     broken = _check(ocx, unique_repo, check=False)
-    assert broken.returncode == 65
+    assert broken.returncode == 88
     broken_rows = [
         row for row in _reports(broken)[0]["rows"] if row["tag"] == "latest" and row["status"] == "missing"
     ]
@@ -103,13 +109,47 @@ def test_j2_repair_re_points_a_broken_alias_without_publishing_new_content(
     repaired = _repair(ocx, unique_repo)
     assert repaired.returncode == 0
     outcomes = [o for o in _entries(repaired)[0]["outcomes"] if o["tag"] == "latest"]
-    assert outcomes and outcomes[0]["outcome"]["type"] == "written"
+    assert outcomes and outcomes[0]["result"]["type"] == "written"
+    assert _entries(repaired)[0]["status"] == "repaired"
 
     healed = _check(ocx, unique_repo)
     assert healed.returncode == 0
 
     _, healed_digest = fetch_manifest_raw(ocx.registry, unique_repo, "latest")
     assert healed_digest == original_digest, "repair reconstructed exactly the pre-break content"
+
+
+def test_j2d_a_write_that_would_publish_a_dangling_entry_is_refused_and_exits_65(
+    ocx: OcxRunner, unique_repo: str, tmp_path: Path
+) -> None:
+    """`latest` lost its arm64 entry and the registry no longer serves the arm64
+    manifest. `check` still reports pending work (88); `repair` refuses to write
+    a dangling entry, leaves the entry `unchanged` and exits 65.
+    """
+    make_package(ocx, unique_repo, "1.0.0", tmp_path / "amd64", platform="linux/amd64")
+    make_package(ocx, unique_repo, "1.0.0", tmp_path / "arm64", platform="linux/arm64")
+    arm64_digest = fetch_platform_manifest_digest(ocx.registry, unique_repo, "latest", platform="linux/arm64")
+    body, _ = fetch_manifest_raw(ocx.registry, unique_repo, "latest")
+    document = json.loads(body)
+    document["manifests"] = [e for e in document["manifests"] if e["platform"]["architecture"] != "arm64"]
+    put_manifest(ocx.registry, unique_repo, "latest", json.dumps(document).encode(), document["mediaType"])
+    _, drifted_digest = fetch_manifest_raw(ocx.registry, unique_repo, "latest")
+
+    with hiding_registry(ocx.registry, [arm64_digest]) as hiding:
+        insecure = {"OCX_INSECURE_REGISTRIES": f"{ocx.registry},{hiding}"}
+        physical = f"{hiding}/{unique_repo}"
+
+        checked = ocx.run("package", "cascade", "check", physical, check=False, env_overrides=insecure)
+        assert checked.returncode == 88, checked.stdout
+
+        repaired = ocx.run("package", "cascade", "repair", physical, check=False, env_overrides=insecure)
+    assert repaired.returncode == 65, repaired.stdout
+    entry = _entries(repaired)[0]
+    assert entry["status"] == "unchanged", entry
+    assert [o["result"]["type"] for o in entry["outcomes"] if o["tag"] == "latest"] == ["refused"], entry
+
+    _, after_digest = fetch_manifest_raw(ocx.registry, unique_repo, "latest")
+    assert after_digest == drifted_digest, "a refused repair does not move latest"
 
 
 def test_j2c_a_prerelease_build_request_leaves_a_stale_stable_alias_untouched(
@@ -158,10 +198,12 @@ def test_j2b_dry_run_repair_leaves_the_registry_byte_identical(
     _, broken_digest = fetch_manifest_raw(ocx.registry, unique_repo, "latest")
 
     preview = _repair(ocx, "--dry-run", unique_repo, check=False)
-    assert preview.returncode == 65, "a preview with a remaining plan is not a clean run"
+    assert preview.returncode == 88, "a preview with planned work exits 88 (pending)"
     preview_entry = _entries(preview)[0]
     assert preview_entry["planned"], "the dry run computed a plan"
     assert preview_entry["outcomes"] == [], "a preview attempts nothing"
+    assert preview_entry["status"] == "would_repair"
+    assert "dry_run" not in json.loads(preview.stdout)
 
     _, after_preview_digest = fetch_manifest_raw(ocx.registry, unique_repo, "latest")
     assert after_preview_digest == broken_digest, "the dry run wrote nothing to the registry"
@@ -193,10 +235,10 @@ def test_j3_never_created_aliases_become_present_after_repair(
     make_package(ocx, unique_repo, "2.0.0", tmp_path, cascade=False)
 
     broken = _check(ocx, unique_repo, check=False)
-    assert broken.returncode == 65
+    assert broken.returncode == 88
     broken_report = _reports(broken)[0]
-    assert broken_report["aliases"], "the whole default track is in scope"
-    assert all(state["type"] == "absent" for state in broken_report["aliases"].values())
+    assert broken_report["rolling_tags"], "the whole default track is in scope"
+    assert all(state["type"] == "absent" for state in broken_report["rolling_tags"].values())
 
     repaired = _repair(ocx, unique_repo)
     assert repaired.returncode == 0
@@ -204,7 +246,7 @@ def test_j3_never_created_aliases_become_present_after_repair(
     healed = _check(ocx, unique_repo)
     assert healed.returncode == 0
     healed_report = _reports(healed)[0]
-    assert all(state["type"] == "present" for state in healed_report["aliases"].values())
+    assert all(state["type"] == "present" for state in healed_report["rolling_tags"].values())
 
 
 def test_j4_a_scoped_repair_leaves_the_sibling_majors_alias_untouched(
@@ -257,7 +299,7 @@ def test_j6_two_platform_cascade_checks_clean(ocx: OcxRunner, unique_repo: str, 
     result = _check(ocx, unique_repo)
     assert result.returncode == 0
     report = _reports(result)[0]
-    assert all(row["status"] == "ok" for row in report["rows"])
+    assert all(row["status"] == "unchanged" for row in report["rows"])
     platforms = {(row["platform"]["os"], row["platform"]["architecture"]) for row in report["rows"]}
     assert ("linux", "amd64") in platforms
     assert ("linux", "arm64") in platforms
@@ -274,10 +316,12 @@ def test_j7_a_second_repair_after_one_writes_nothing(
     first = _repair(ocx, unique_repo)
     assert first.returncode == 0
     assert _entries(first)[0]["outcomes"], "the first run had absent aliases to create"
+    assert _entries(first)[0]["status"] == "repaired"
 
     second = _repair(ocx, unique_repo)
     assert second.returncode == 0
     second_entry = _entries(second)[0]
+    assert second_entry["status"] == "unchanged"
     assert second_entry["planned"] == []
     assert second_entry["outcomes"] == []
 
@@ -291,21 +335,21 @@ def test_j8_json_key_sets_are_stable(ocx: OcxRunner, published_package: PackageI
     assert set(check_payload.keys()) == {"schema_version", "items"}
     report = check_payload["items"][0]
     assert set(report.keys()) == {
-        "aliases",
         "identifier",
         "ignored_tags",
         "index_findings",
+        "rolling_tags",
         "rows",
         "unrepairable",
-    }, "a physical identifier has no `logical` name, so the key is omitted"
+    }, "a physical identifier has no `logical_identifier`, so the key is omitted"
     assert report["rows"], "a single-version, single-platform package still reports its ok rows"
     assert set(report["rows"][0]["platform"].keys()) == {"architecture", "os"}, (
         "no null-valued variant/os.features cruft for an unqualified platform"
     )
 
     repair_payload = json.loads(_repair(ocx, published_package.repo, "--dry-run").stdout)
-    assert set(repair_payload.keys()) == {"schema_version", "dry_run", "items"}, "no `--tags-file`, so no `tags_file`"
-    assert set(repair_payload["items"][0].keys()) == {"outcomes", "planned", "report", "tags"}, (
+    assert set(repair_payload.keys()) == {"schema_version", "items"}, "no `--tags-file`, so no `tags_file`"
+    assert set(repair_payload["items"][0].keys()) == {"outcomes", "planned", "report", "status", "tags"}, (
         "one vocabulary per document: the per-entry tag list is `tags`, beside the run-wide `tags_file`"
     )
 
@@ -398,14 +442,14 @@ def test_j10_logical_check_reports_index_staleness(
         assert after_latest_digest != before_digests["latest"], "precondition: the alias actually moved"
 
         stale = _check(ocx, logical_id, index_dir=index_dir, check=False)
-        assert stale.returncode == 65
+        assert stale.returncode == 88
         report = _reports(stale)[0]
         findings = {finding["tag"]: finding for finding in report["index_findings"]}
         assert findings["latest"] == {
             "type": "stale",
             "tag": "latest",
-            "committed": before_digests["latest"],
-            "live": after_latest_digest,
+            "committed_digest": before_digests["latest"],
+            "observed_digest": after_latest_digest,
         }
         assert "1.0" not in findings, "the untouched minor alias carries no finding"
         assert not index_dir.exists(), "the stale run also writes zero local index bytes"
@@ -456,7 +500,7 @@ def test_j12_tags_file_holds_exactly_the_created_aliases(
 
     tags_path = tmp_path / "tags.txt"
     preview = _repair(ocx, "--dry-run", "--tags-file", str(tags_path), unique_repo, check=False)
-    assert preview.returncode == 65, "a preview with a remaining plan is not a clean run"
+    assert preview.returncode == 88, "a preview with planned work exits 88 (pending)"
     assert tags_path.read_text() == "", (
         "a preview put no tag on the wire, so it has none to hand the announce hop"
     )
@@ -519,7 +563,7 @@ def test_j13_tags_file_rejects_a_multi_package_run(
     rejected = _repair(ocx, "--tags-file", str(tags_path), unique_repo, other_repo, check=False)
     assert rejected.returncode == 64
     assert not tags_path.exists(), "a rejected run writes no handoff file"
-    assert _check(ocx, unique_repo, check=False).returncode == 65, (
+    assert _check(ocx, unique_repo, check=False).returncode == 88, (
         "the rejection happened before any repair: the broken graph is untouched"
     )
 
@@ -619,7 +663,7 @@ def test_j16_repair_points_every_alias_a_build_owns_at_the_build_tags_own_index(
 
     repaired = _repair(ocx, f"{unique_repo}:{build}")
     assert repaired.returncode == 0
-    written = {o["tag"] for o in _entries(repaired)[0]["outcomes"] if o["outcome"]["type"] == "written"}
+    written = {o["tag"] for o in _entries(repaired)[0]["outcomes"] if o["result"]["type"] == "written"}
     assert written == {"1.0.0", "1.0", "1", "latest"}
 
     for alias in sorted(written):
