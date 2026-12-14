@@ -72,7 +72,7 @@ One `config.toml` table per Sigstore instance sets its trusted root and endpoint
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `trusted_root` | string | A bare path, or a `file://` one, naming a trusted-root JSON or a directory holding `trusted_root.json`. A relative path resolves against the directory of the `config.toml` that declared it, rewritten to absolute at load time. Mutually exclusive with `trusted_root_json` |
+| `trusted_root` | string | A bare path, or a `file://` one, naming a trusted-root JSON or a directory holding `trusted_root.json`. A leading `~` expands first, then a relative path resolves against the directory of the `config.toml` that declared it, rewritten to absolute at load time. This is the [one rule][config-path-rule] for a path in a config file. Mutually exclusive with `trusted_root_json` |
 | `trusted_root_json` | string | The trusted-root document inlined verbatim. This is the form a fleet receives. Mutually exclusive with `trusted_root` |
 | `fulcio_url` | string | The [Fulcio][fulcio] base URL. Its host must equal the table key, and it defaults to `https://<key>` |
 | `rekor_url` | string | The [Rekor][rekor] base URL. Verification needs no URL, because the trusted root carries the log keys. Signing with a Rekor upload fails with exit 78 (`sigstore_rekor_url_missing`) when it is absent. The public table defaults to public Rekor |
@@ -429,6 +429,7 @@ The generic-OIDC path is tested end to end. The GitHub and GitLab issuer paths a
 [signing-identity-matching]: ../explanation/signing.mdx#identity-matching
 [guide-ci]: ../integration/github-actions.mdx
 [guide-auto-verify]: verify-installs.mdx
+[config-path-rule]: project-toolchain.mdx#project-toolchain_dir
 [env-external-proxies]: ../integration/proxy-and-ca.mdx#proxy
 [config-trust]: ../reference/configuration.md#keys-trust
 [config-sigstore]: ../reference/configuration.md#keys-sigstore

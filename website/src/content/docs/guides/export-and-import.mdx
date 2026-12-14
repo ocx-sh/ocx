@@ -148,7 +148,7 @@ The index never chains. A tag resolves only from the local index, so pass `--ind
 Set the directories once instead of per command:
 
 - [`OCX_BLOB_DIR`][env-blob-dir] holds a list of paths, separated the way `PATH` is on your platform. A list of more than 32 entries is refused with exit code 78.
-- [`[blobs] dirs`][cfg-blobs-dirs] in any `config.toml` tier holds the same list. A path in the managed tier must be absolute.
+- [`[blobs] dirs`][cfg-blobs-dirs] in any `config.toml` tier holds the same list. A path in the managed tier may start with `~` and must otherwise be absolute, since a managed payload has no directory to resolve a relative path against.
 
 A `--blob-dir` that does not exist fails with exit code 79, because you typed it. One from the variable or from config logs a warning and is skipped, so an unmounted CI volume does not break unrelated commands.
 

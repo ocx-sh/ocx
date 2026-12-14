@@ -59,12 +59,12 @@
       "$ref": "#/$defs/BlobsConfig"
     },
     "toolchain_dir": {
-      "description": "Root directory holding every project's toolchain tree, each at `<root>/<project-key>/toolchain/`.\n\nThe global toolchain tree ignores this key, and the directory need not exist yet.",
-      "type": "string"
+      "description": "Root directory holding every project's toolchain tree, each at `<root>/<project-key>/toolchain/`.\n\nThe global toolchain tree ignores this key, and the directory need not exist yet. A leading `~` expands to\nthe home directory, and a relative value resolves against the directory of the `config.toml` that declares\nit; the `OCX_TOOLCHAIN_DIR` environment variable has no declaring file, so it expands a leading `~` and\nrefuses a relative value.",
+      "$ref": "#/$defs/ConfigPath"
     },
     "extra_ca_certs": {
-      "description": "Path to a PEM file of extra CA certificate(s), trusted for OCI registry, index and forge\ntraffic in addition to the platform trust store.\n\nA relative path resolves against the directory of the `config.toml` that declared it.\n\nOverridden by the `OCX_EXTRA_CA_CERTS` environment variable, which outranks every\n`config.toml` tier unless the pair is declared in the system tier.",
-      "type": "string"
+      "description": "Path to a PEM file of extra CA certificate(s), trusted for OCI registry, index and forge\ntraffic in addition to the platform trust store.\n\nA leading `~` expands to the home directory, and a relative path resolves against the directory of the\n`config.toml` that declares it.\n\nOverridden by the `OCX_EXTRA_CA_CERTS` environment variable, which outranks every\n`config.toml` tier unless the pair is declared in the system tier.",
+      "$ref": "#/$defs/ConfigPath"
     },
     "extra_ca_certs_pem": {
       "description": "The extra CA certificate bundle inlined verbatim (PEM text).\n\nThis is the form a fleet receives; `ocx config push` inlines a path-form `extra_ca_certs` here.",
@@ -489,8 +489,8 @@
       "type": "object",
       "properties": {
         "trusted_root": {
-          "description": "Path to a Sigstore trusted-root JSON, or a directory holding `trusted_root.json`.\n\nA relative path resolves against the directory of the `config.toml` that declared it.\nMutually exclusive with `trusted_root_json`.",
-          "type": "string"
+          "description": "Path to a Sigstore trusted-root JSON, or a directory holding `trusted_root.json`.\n\nA leading `~` expands to the home directory, and a relative path resolves against the directory of the\n`config.toml` that declares it.\nMutually exclusive with `trusted_root_json`.",
+          "$ref": "#/$defs/ConfigPath"
         },
         "trusted_root_json": {
           "description": "The trusted-root document inlined verbatim; the form a fleet receives from `ocx config push`.\nMutually exclusive with `trusted_root`.",
@@ -512,6 +512,10 @@
         }
       }
     },
+    "ConfigPath": {
+      "description": "A filesystem path in a config file. A leading `~` expands to the home directory; `~user` and a missing home are refused. A value that is still relative resolves against the directory of the config file that declares it. An absolute path is left alone.",
+      "type": "string"
+    },
     "ShellConfig": {
       "description": "The `[shell]` section.\n\nUnknown keys are ignored, like in every other `config.toml` table — except inside\n`[shell.consent]`, which refuses them.",
       "type": "object",
@@ -529,10 +533,10 @@
           "type": "boolean"
         },
         "profiles": {
-          "description": "Which shell profile files receive the managed OCX block.\n\nAbsent means auto-detect fresh on every run; an empty list means write\nno profile blocks at all.",
+          "description": "Which shell profile files receive the managed OCX block.\n\nAbsent means auto-detect fresh on every run; an empty list means write\nno profile blocks at all. A leading `~` in an entry expands to the home directory, and a relative entry\nresolves against the directory of the `config.toml` that declares it.",
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/ConfigPath"
           }
         },
         "consent": {
@@ -605,8 +609,8 @@
       "type": "object",
       "properties": {
         "dir": {
-          "description": "Directory records are written to. Absent → recording is off.\n\nOverridden by the `--records-dir` flag and the `OCX_RECORDS_DIR` environment variable.",
-          "type": "string"
+          "description": "Directory records are written to. Absent → recording is off.\n\nA leading `~` expands to the home directory, and a relative path resolves against the directory of the\n`config.toml` that declares it.\n\nOverridden by the `--records-dir` flag and the `OCX_RECORDS_DIR` environment variable.",
+          "$ref": "#/$defs/ConfigPath"
         },
         "name": {
           "description": "Name template for each record file, e.g. `{time}-{host}-{pid}-{rand}.json`.\n\nMust contain a component that varies per record, or two frames sharing a\nsink resolve to one path. Defaults to `{time}-{pid}-{rand}.json`.\nOverridden by the `--records-name` flag and the `OCX_RECORDS_NAME` environment variable.",
@@ -670,15 +674,15 @@
       "type": "object",
       "properties": {
         "dirs": {
-          "description": "Directories searched, read-only, for blobs before a registry is contacted.\n\nA relative path resolves against the directory of the `config.toml` that declared it, and the\n`[managed]` tier accepts absolute paths only. A later tier replaces this list whole. More\nthan 32 entries are refused (exit 78). Overridden by the `OCX_BLOB_DIR` environment variable and the\n`--blob-dir` flag.",
+          "description": "Directories searched, read-only, for blobs before a registry is contacted.\n\nA leading `~` expands to the home directory, and a relative path resolves against the directory of the\n`config.toml` that declares it; a `[managed]` payload expands `~` too but refuses a relative path, which has\nno declaring file. A later tier replaces this list whole. More than 32 entries are refused (exit 78).\nOverridden by the `OCX_BLOB_DIR` environment variable and the `--blob-dir` flag.",
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/ConfigPath"
           }
         },
         "cache_dir": {
-          "description": "Directory where blobs fetched from a registry are kept for later runs. Absent → no blob cache.\n\nA relative path resolves against the directory of the `config.toml` that declared it.\nOverridden by the `OCX_BLOB_CACHE_DIR` environment variable and the `--blob-cache-dir` flag.",
-          "type": "string"
+          "description": "Directory where blobs fetched from a registry are kept for later runs. Absent → no blob cache.\n\nA leading `~` expands to the home directory, and a relative path resolves against the directory of the\n`config.toml` that declares it.\nOverridden by the `OCX_BLOB_CACHE_DIR` environment variable and the `--blob-cache-dir` flag.",
+          "$ref": "#/$defs/ConfigPath"
         }
       }
     },

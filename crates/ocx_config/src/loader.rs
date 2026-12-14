@@ -138,6 +138,74 @@ impl From<crate::chain_state::ChainUnusable> for ChainFailure {
     }
 }
 
+/// Where a config value was declared and what it may resolve against.
+struct PathRule<'a> {
+    /// The file or payload that declared the value, for the error.
+    origin: &'a str,
+    /// The declaring file's directory; `None` for a payload, whose rootless value stays as written.
+    dir: Option<&'a Path>,
+    home: Option<&'a Path>,
+}
+
+impl PathRule<'_> {
+    /// Expand a leading `~`, then join a value with no root onto the declaring directory.
+    ///
+    /// The root test is `has_root`, not `is_relative`: on Windows a driveless `/etc/x` must not move onto the
+    /// directory's drive.
+    fn resolve(&self, key: &str, declared: &Path) -> Result<PathBuf> {
+        // A relative home would otherwise be re-anchored on the declaring directory below.
+        let home = self.home.filter(|home| home.is_absolute());
+        let expanded = crate::shell::expand_against(declared, home).map_err(|defect| Error::PathUnexpandable {
+            origin: self.origin.to_owned(),
+            key: key.to_owned(),
+            declared: declared.to_path_buf(),
+            defect,
+        })?;
+        Ok(match self.dir {
+            Some(dir) if !expanded.has_root() => dir.join(expanded),
+            _ => expanded,
+        })
+    }
+
+    /// [`Self::resolve`] for a key that also accepts the `file://` spelling.
+    fn resolve_reference(&self, key: &str, declared: &Path) -> Result<PathBuf> {
+        // Lossless: the value came from a TOML string, so it is UTF-8.
+        let written = declared.to_string_lossy().into_owned();
+        self.resolve(key, ocx_util::fs::path::FileReference::parse(&written).as_written())
+    }
+}
+
+/// `config_path` made absolute against the working directory, for the directory its values declare against.
+///
+/// Not `canonicalize`: the file may be reached through a symlink, which must stay unresolved. The fallback
+/// leaves a relative path, which the toolchain-root check then refuses by name.
+///
+/// `std::path::absolute` resolves no symlink. A `..` component stays on Unix and is resolved lexically on Windows,
+/// so a relative `toolchain_dir` declared in a config file reached through `..` is refused on Unix by the
+/// toolchain root's parent-component check and accepted on Windows.
+fn absolute_declaring_path(config_path: &Path) -> PathBuf {
+    std::path::absolute(config_path).unwrap_or_else(|_| config_path.to_path_buf())
+}
+
+/// The config path rule applied to one value as written in the config file at `config_path`.
+///
+/// A leading `~` expands to the home directory, a `file://` prefix is dropped, and a value that is still
+/// rootless resolves against the absolute directory of `config_path`. `key` names the setting in the error.
+///
+/// # Errors
+/// [`Error::PathUnexpandable`] for a `~user` value, and for a `~` value with no absolute home directory.
+pub fn resolve_declared_path(key: &str, declared: &Path, config_path: &Path) -> Result<PathBuf> {
+    let origin = config_path.display().to_string();
+    let declaring = absolute_declaring_path(config_path);
+    let home = ocx_env::home_dir();
+    PathRule {
+        origin: &origin,
+        dir: declaring.parent(),
+        home: home.as_deref(),
+    }
+    .resolve_reference(key, declared)
+}
+
 /// A chain layer's `[mirrors]` entry that the host's transport checks refuse.
 #[derive(Debug)]
 pub struct MirrorRefusal {
@@ -850,19 +918,15 @@ impl ConfigLoader {
             if let Some(telemetry) = parsed.telemetry.as_mut() {
                 telemetry.stamp_origin(format!("config layer {}", layer.reference));
             }
-            // A document has no directory to anchor against.
-            if let Some(blobs) = parsed.blobs.as_ref()
-                && let Some(path) = blobs
-                    .dirs
-                    .iter()
-                    .flatten()
-                    .chain(blobs.cache_dir.as_ref())
-                    .find(|path| path.is_relative())
-            {
-                return Err(ChainFailure::Hard(Error::BlobPathRelative { path: path.clone() }));
-            }
             parsed.update = None;
             Self::guard_managed_sigstore_trust(&mut parsed, &source);
+            // After the guard: a value it drops with a warning must not fail the layer.
+            Self::resolve_payload_paths(
+                &mut parsed,
+                &format!("config layer {}", layer.reference),
+                ocx_env::home_dir().as_deref(),
+            )
+            .map_err(ChainFailure::Hard)?;
             Self::stamp_shell_tier(&mut parsed, crate::ConfigTier::Managed);
             let patches = parsed.patches.get_or_insert_with(Default::default);
             patches.tier = Some("managed".to_owned());
@@ -1004,17 +1068,6 @@ impl ConfigLoader {
         if let Some(telemetry) = parsed.telemetry.as_mut() {
             telemetry.stamp_origin(format!("managed config {}", resolved.source));
         }
-        // A payload has no directory to anchor against.
-        if let Some(blobs) = parsed.blobs.as_ref()
-            && let Some(path) = blobs
-                .dirs
-                .iter()
-                .flatten()
-                .chain(blobs.cache_dir.as_ref())
-                .find(|path| path.is_relative())
-        {
-            return Err(Error::BlobPathRelative { path: path.clone() });
-        }
         // One-hop: a remote payload can never redirect or loosen the tier that fetched it.
         if parsed.managed.take().is_some() {
             ocx_util::diagnostic_warn!(
@@ -1027,6 +1080,12 @@ impl ConfigLoader {
         // Reached only if `strip_managed_update` could not re-serialize; a payload never sets `[update]`.
         parsed.update = None;
         Self::guard_managed_sigstore_trust(&mut parsed, &resolved.source);
+        // After the guard: a value it drops with a warning must not fail the payload.
+        Self::resolve_payload_paths(
+            &mut parsed,
+            &format!("managed config {}", resolved.source),
+            ocx_env::home_dir().as_deref(),
+        )?;
         // A legacy payload never reads the second-generation keys, as 0.6.x does not (ADR § 7.2.2).
         parsed.facts = None;
         if let Some(patches) = parsed.patches.as_mut() {
@@ -1600,7 +1659,7 @@ impl ConfigLoader {
             if path == Self::system_path().as_path() {
                 Self::apply_system_locks(&mut parsed);
             }
-            Self::anchor_relative_paths(&mut parsed, path);
+            Self::anchor_relative_paths(&mut parsed, path, ocx_env::home_dir().as_deref())?;
             Self::guard_extra_ca_certs_ambiguity(&parsed, path)?;
             Self::guard_sigstore_trust_root_ambiguity(&parsed, path)?;
             for warning in Self::unmatched_registry_key_warnings(&parsed, path) {
@@ -1919,34 +1978,91 @@ impl ConfigLoader {
         accumulator.merge(project_contribution);
     }
 
-    /// Resolve every relative path a config file declares against that file's directory, so a
+    /// The one path rule of a config file, for every key that holds a file path: a leading `~` expands to the
+    /// home directory, then a value that is still rootless resolves against the declaring file's directory, so a
     /// daemon, a CI runner and a shell name the same file.
     ///
-    /// All four keys anchor in this one seam, or they drift.
-    fn anchor_relative_paths(parsed: &mut Config, config_path: &Path) {
-        let Some(dir) = config_path.parent() else {
-            return;
-        };
-        if let Some(records) = parsed.records.as_mut()
-            && let Some(sink) = records.dir.as_ref()
-            && sink.is_relative()
+    /// Every path key goes through here, or two keys give one spelling two meanings.
+    fn anchor_relative_paths(parsed: &mut Config, config_path: &Path, home: Option<&Path>) -> Result<()> {
+        let origin = config_path.display().to_string();
+        let declaring = absolute_declaring_path(config_path);
+        Self::resolve_paths(
+            parsed,
+            &PathRule {
+                origin: &origin,
+                dir: declaring.parent(),
+                home,
+            },
+        )
+    }
+
+    /// A payload has no directory: `~` expands, and a value that stays relative is refused.
+    fn resolve_payload_paths(parsed: &mut Config, origin: &str, home: Option<&Path>) -> Result<()> {
+        Self::resolve_paths(
+            parsed,
+            &PathRule {
+                origin,
+                dir: None,
+                home,
+            },
+        )?;
+        if let Some(blobs) = parsed.blobs.as_ref()
+            && let Some(path) = blobs
+                .dirs
+                .iter()
+                .flatten()
+                .chain(blobs.cache_dir.as_ref())
+                .find(|path| path.is_relative())
         {
-            records.dir = Some(dir.join(sink));
+            return Err(Error::BlobPathRelative { path: path.clone() });
         }
-        parsed.anchor_relative_extra_ca_certs(dir);
+        Ok(())
+    }
+
+    fn resolve_paths(parsed: &mut Config, rule: &PathRule<'_>) -> Result<()> {
+        if let Some(records) = parsed.records.as_mut()
+            && let Some(sink) = records.dir.as_mut()
+        {
+            *sink = rule.resolve("records.dir", sink)?;
+        }
+        if let Some(path) = parsed.extra_ca_certs.as_mut() {
+            *path = rule.resolve_reference("extra_ca_certs", path)?;
+        }
+        // An empty value is absent, so it is not joined into a directory that merges as a real root.
+        if let Some(path) = parsed
+            .toolchain_dir
+            .as_mut()
+            .filter(|path| !path.as_os_str().is_empty())
+        {
+            *path = rule.resolve("toolchain_dir", path)?;
+        }
         if let Some(blobs) = parsed.blobs.as_mut() {
-            for path in blobs.dirs.iter_mut().flatten().chain(blobs.cache_dir.as_mut()) {
-                if path.is_relative() {
-                    *path = dir.join(&*path);
-                }
+            for path in blobs.dirs.iter_mut().flatten() {
+                *path = rule.resolve("blobs.dirs", path)?;
+            }
+            if let Some(path) = blobs.cache_dir.as_mut() {
+                *path = rule.resolve("blobs.cache_dir", path)?;
+            }
+        }
+        if let Some(profiles) = parsed.shell.as_mut().and_then(|shell| shell.profiles.as_mut()) {
+            for path in profiles {
+                *path = rule.resolve("shell.profiles", path)?;
             }
         }
         if let Some(sigstore) = parsed.sigstore.as_mut() {
-            sigstore.anchor_relative_roots(dir);
+            for (authority, path) in sigstore.trusted_roots_mut() {
+                *path = rule.resolve_reference(&format!("sigstore.\"{authority}\".trusted_root"), path)?;
+            }
         }
         for policy in parsed.trust.iter_mut().flat_map(|trust| trust.policy.iter_mut()) {
-            policy.anchor_relative_keys(dir);
+            for (written, key) in policy.key_files_mut() {
+                *key = rule
+                    .resolve("trust.policy.signers.key", Path::new(&written))?
+                    .display()
+                    .to_string();
+            }
         }
+        Ok(())
     }
 
     /// The `OCX_NO_CONFIG=1` counterpart to [`Self::apply_system_locks`]: keep only the sections the
@@ -9827,5 +9943,263 @@ mod tests {
         assert_eq!(facts.0.get("site").map(String::as_str), Some("system"));
         assert!(facts.is_locked("site"));
         assert!(!facts.0.contains_key("other"));
+    }
+
+    /// The seams of the one config path rule that the public loader entries do not offer: the home
+    /// directory as a parameter, and a payload that has no directory.
+    mod config_path_rule {
+        use super::*;
+
+        fn home() -> PathBuf {
+            std::env::temp_dir().join("ocx-home")
+        }
+
+        fn config_with_blob_dir(value: &str) -> Config {
+            toml::from_str(&format!("[blobs]\ncache_dir = {}\n", toml::Value::from(value))).expect("parses")
+        }
+
+        #[test]
+        fn a_missing_home_is_a_configuration_error_that_names_key_and_file() {
+            let mut parsed = config_with_blob_dir("~/blobs");
+            let file = Path::new("/etc/ocx/config.toml");
+            let error = ConfigLoader::anchor_relative_paths(&mut parsed, file, None)
+                .expect_err("a leading '~' with no home cannot expand");
+            let message = error.to_string();
+            assert!(message.contains("blobs.cache_dir"), "names the key: {message}");
+            assert!(
+                message.contains(&file.display().to_string()),
+                "names the file: {message}"
+            );
+            assert_eq!(
+                ocx_exit::ClassifyExitCode::classify(&error),
+                Some(ocx_exit::ExitCode::ConfigError)
+            );
+        }
+
+        #[test]
+        fn a_tilde_expands_against_the_home_it_is_given() {
+            let mut parsed = config_with_blob_dir("~/blobs");
+            ConfigLoader::anchor_relative_paths(&mut parsed, Path::new("/etc/ocx/config.toml"), Some(&home()))
+                .expect("expands");
+            assert_eq!(parsed.blobs.unwrap().cache_dir, Some(home().join("blobs")));
+        }
+
+        #[test]
+        fn a_managed_payload_with_a_relative_toolchain_dir_is_still_refused() {
+            let mut parsed: Config = toml::from_str("toolchain_dir = \"tc\"\n").expect("parses");
+            ConfigLoader::resolve_payload_paths(&mut parsed, "managed config registry.test/x:1", Some(&home()))
+                .expect("the payload loads; the toolchain root refuses the value later");
+            assert_eq!(
+                parsed.toolchain_dir,
+                Some(PathBuf::from("tc")),
+                "no directory to join onto"
+            );
+
+            let anchors = crate::ContainmentAnchors {
+                home: Some(home()),
+                ocx_home: Some(home()),
+            };
+            let error = crate::ToolchainRoot::resolve_received(&parsed, &anchors, None)
+                .expect_err("a payload has no directory, so a relative root stays refused");
+            assert!(
+                matches!(
+                    error,
+                    crate::ToolchainRootError::Relative {
+                        tier: crate::ToolchainRootTier::ConfigFile,
+                        ..
+                    }
+                ),
+                "{error:?}"
+            );
+        }
+
+        fn current_directory() -> PathBuf {
+            std::env::current_dir().expect("the test process has a current directory")
+        }
+
+        #[test]
+        fn a_relative_declaring_path_declares_against_its_absolute_directory() {
+            let cwd = current_directory();
+            for (declaring, directory) in [
+                ("c.toml", cwd.clone()),
+                ("./c.toml", cwd.clone()),
+                ("sub/c.toml", cwd.join("sub")),
+            ] {
+                let mut parsed: Config =
+                    toml::from_str("toolchain_dir = \"tc\"\n[blobs]\ncache_dir = \"blobs\"\n").expect("parses");
+                ConfigLoader::anchor_relative_paths(&mut parsed, Path::new(declaring), Some(&home())).expect("anchors");
+                let toolchain_dir = parsed.toolchain_dir.clone().expect("kept");
+                assert!(toolchain_dir.is_absolute(), "{declaring}: {}", toolchain_dir.display());
+                assert_eq!(toolchain_dir, directory.join("tc"), "{declaring}");
+                assert_eq!(
+                    parsed.blobs.unwrap().cache_dir,
+                    Some(directory.join("blobs")),
+                    "{declaring}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_home_that_is_not_absolute_is_no_home() {
+            let mut parsed = config_with_blob_dir("~/blobs");
+            let error = ConfigLoader::anchor_relative_paths(
+                &mut parsed,
+                Path::new("/etc/ocx/config.toml"),
+                Some(Path::new("relative-home")),
+            )
+            .expect_err("a relative home never anchors a '~' value on the declaring directory");
+            assert!(
+                matches!(
+                    error,
+                    Error::PathUnexpandable {
+                        defect: crate::shell::EntryDefect::UnresolvableHome,
+                        ..
+                    }
+                ),
+                "{error:?}"
+            );
+            assert_eq!(
+                ocx_exit::ClassifyExitCode::classify(&error),
+                Some(ocx_exit::ExitCode::ConfigError)
+            );
+        }
+
+        #[test]
+        fn a_rooted_value_is_not_joined_onto_the_declaring_directory() {
+            // Driveless on Windows: `Path::join` would move it onto the directory's drive.
+            let rooted = if cfg!(windows) { r"\ocx-rooted" } else { "/ocx-rooted" };
+            let directory = std::env::temp_dir();
+            let rule = PathRule {
+                origin: "test",
+                dir: Some(&directory),
+                home: None,
+            };
+            assert_eq!(
+                rule.resolve("key", Path::new(rooted)).expect("resolves"),
+                Path::new(rooted)
+            );
+        }
+
+        /// Where a payload reaches the loader, which the helper tests above cannot tell apart.
+        #[derive(Clone, Copy, Debug)]
+        enum PayloadSite {
+            ManagedSnapshot,
+            ChainLayer,
+        }
+
+        async fn load_payload(site: PayloadSite, payload: &'static str) -> Result<Config> {
+            let env = ocx_env::overrides::lock();
+            let home = TempDir::new().unwrap();
+            match site {
+                PayloadSite::ManagedSnapshot => {
+                    env.set(&ocx_env::OCX_HOME, home.path().to_str().unwrap());
+                    env.remove(&ocx_env::OCX_CONFIG);
+                    env.remove(&ocx_env::OCX_NO_CONFIG);
+                    env.remove(&ocx_env::OCX_MANAGED_CONFIG);
+                    without_system_config(&env);
+                    std::fs::write(
+                        home.path().join("config.toml"),
+                        "[managed]\nsource = \"registry.test/managed-config:v1\"\nrequired = false\n",
+                    )
+                    .unwrap();
+                    write_managed_snapshot(home.path(), "registry.test/managed-config:v1", payload);
+                }
+                PayloadSite::ChainLayer => {
+                    chain_env(&env, &home);
+                    write_chain(home.path(), CHAIN_SEED, &[layer("registry.test/ocx/base:1", payload)]);
+                }
+            }
+            ConfigLoader::load(ConfigInputs {
+                explicit_path: None,
+                explicit_project_path: None,
+                received_config_list: None,
+                requires_gate: &AdmitAll,
+                cwd: None,
+            })
+            .await
+        }
+
+        const SITES: [PayloadSite; 2] = [PayloadSite::ManagedSnapshot, PayloadSite::ChainLayer];
+
+        #[tokio::test]
+        async fn a_tilde_blob_path_in_a_payload_expands_where_it_loads() {
+            for site in SITES {
+                let config = load_payload(site, "[blobs]\ncache_dir = \"~/blobs\"\n")
+                    .await
+                    .unwrap_or_else(|error| panic!("{site:?}: {error}"));
+                let expected = ocx_env::home_dir()
+                    .expect("this host resolves a home directory")
+                    .join("blobs");
+                assert_eq!(config.blobs.unwrap().cache_dir, Some(expected), "{site:?}");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_relative_blob_path_in_a_payload_is_refused_where_it_loads() {
+            for site in SITES {
+                let error = load_payload(site, "[blobs]\ncache_dir = \"relative/blobs\"\n")
+                    .await
+                    .expect_err("a payload has no directory to anchor against");
+                assert!(matches!(error, Error::BlobPathRelative { .. }), "{site:?}: {error:?}");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_tilde_user_path_in_a_payload_is_a_configuration_error_that_names_the_key() {
+            for site in SITES {
+                let error = load_payload(site, "[blobs]\ncache_dir = \"~alice/blobs\"\n")
+                    .await
+                    .expect_err("~user never expands");
+                assert_eq!(
+                    ocx_exit::ClassifyExitCode::classify(&error),
+                    Some(ocx_exit::ExitCode::ConfigError),
+                    "{site:?}: {error}"
+                );
+                assert!(error.to_string().contains("blobs.cache_dir"), "{site:?}: {error}");
+            }
+        }
+
+        /// The trust guard drops these values with a warning, so a `~user` in one cannot fail the document.
+        #[tokio::test]
+        async fn a_path_the_trust_guard_drops_cannot_fail_the_payload() {
+            for site in SITES {
+                let config = load_payload(site, "extra_ca_certs = \"~nobody/ca.pem\"\n")
+                    .await
+                    .unwrap_or_else(|error| panic!("{site:?}: {error}"));
+                assert_eq!(config.extra_ca_certs, None, "{site:?}");
+            }
+        }
+
+        #[test]
+        fn one_declared_value_resolves_by_the_rule_of_its_declaring_file() {
+            let home = ocx_env::home_dir().expect("this host resolves a home directory");
+            let declaring = Path::new("conf/config.toml");
+            let directory = current_directory().join("conf");
+            for (declared, expected) in [
+                ("~/ca.pem", home.join("ca.pem")),
+                ("file://~/ca.pem", home.join("ca.pem")),
+                ("ca.pem", directory.join("ca.pem")),
+                ("file://ca.pem", directory.join("ca.pem")),
+            ] {
+                let resolved = resolve_declared_path("extra_ca_certs", Path::new(declared), declaring)
+                    .unwrap_or_else(|error| panic!("{declared}: {error}"));
+                assert_eq!(resolved, expected, "{declared}");
+            }
+        }
+
+        #[test]
+        fn one_declared_tilde_user_value_names_the_key_and_the_file() {
+            let error = resolve_declared_path(
+                "extra_ca_certs",
+                Path::new("~alice/ca.pem"),
+                Path::new("/etc/ocx/c.toml"),
+            )
+            .expect_err("~user never expands");
+            let message = error.to_string();
+            assert!(
+                message.contains("extra_ca_certs") && message.contains("/etc/ocx/c.toml"),
+                "{message}"
+            );
+        }
     }
 }

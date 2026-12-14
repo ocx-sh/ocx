@@ -245,13 +245,30 @@ pub enum Error {
     AmbiguousExtraCaCerts { path: PathBuf },
 
     /// A `[blobs]` path in the managed tier, or one that reached resolution unanchored, is relative.
-    #[error("[blobs] path {} is relative; the managed tier accepts absolute paths only", path.display())]
+    #[error("[blobs] path {} is relative; a managed config has no declaring file, so the path must be absolute or begin with ~", path.display())]
     #[exit(
         ConfigError,
         slug = "blob_path_relative",
         summary = "A [blobs] path is relative where only an absolute one is accepted"
     )]
     BlobPathRelative { path: PathBuf },
+    /// A path key starts with a `~` that cannot expand: `~user`, or no resolvable home directory.
+    #[error(
+        "{origin} sets {key} to {}, whose leading '~' cannot be expanded: {defect}",
+        declared.display()
+    )]
+    #[exit(
+        ConfigError,
+        slug = "config_path_unexpandable",
+        summary = "A config path key starts with a '~' that cannot expand; write the path out in full"
+    )]
+    PathUnexpandable {
+        origin: String,
+        key: String,
+        declared: PathBuf,
+        defect: crate::shell::EntryDefect,
+    },
+
     /// A config file still carries the retired `[trust.sigstore]` table.
     #[error(
         "{} declares `[trust.sigstore]`, which is no longer read; move its keys to `[sigstore.\"<fulcio host>\"]` \

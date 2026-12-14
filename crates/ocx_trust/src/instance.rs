@@ -9,11 +9,9 @@
 
 use std::collections::BTreeMap;
 use std::ops::Deref;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-use ocx_util::fs::path::FileReference;
 
 /// The authority of the public good Sigstore instance.
 pub const PUBLIC_AUTHORITY: &str = "fulcio.sigstore.dev";
@@ -165,9 +163,11 @@ impl schemars::JsonSchema for SigstoreAuthority {
 pub struct SigstoreInstance {
     /// Path to a Sigstore trusted-root JSON, or a directory holding `trusted_root.json`.
     ///
-    /// A relative path resolves against the directory of the `config.toml` that declared it.
+    /// A leading `~` expands to the home directory, and a relative path resolves against the directory of the
+    /// `config.toml` that declares it.
     /// Mutually exclusive with `trusted_root_json`.
     #[serde(default)]
+    #[schemars(with = "Option<ocx_util::config_path::ConfigPath>")]
     pub trusted_root: Option<PathBuf>,
 
     /// The trusted-root document inlined verbatim; the form a fleet receives from `ocx config push`.
@@ -236,16 +236,6 @@ impl SigstoreInstance {
         }
         if other.rekor_upload.is_some() {
             self.rekor_upload = other.rekor_upload;
-        }
-    }
-
-    /// Resolve [`Self::trusted_root`] (bare or `file://`) against `config_dir`, the declaring `config.toml`'s
-    /// directory, via [`FileReference::anchored_at`]; called once per file tier, so the working directory never counts.
-    pub fn anchor_relative_root(&mut self, config_dir: &Path) {
-        if let Some(path) = self.trusted_root.as_ref() {
-            // `to_string_lossy` is exact: the value came from a TOML string.
-            let written = path.to_string_lossy().into_owned();
-            self.trusted_root = Some(FileReference::parse(&written).anchored_at(config_dir));
         }
     }
 }
@@ -317,11 +307,12 @@ impl SigstoreInstances {
         }
     }
 
-    /// Anchor every table's relative `trusted_root` against the declaring file's directory.
-    pub fn anchor_relative_roots(&mut self, config_dir: &Path) {
-        for instance in self.0.values_mut() {
-            instance.anchor_relative_root(config_dir);
-        }
+    /// Mutable access to every table's `trusted_root` (bare or `file://`) beside its authority, so the config
+    /// loader's one path seam rewrites each value and decides what it means.
+    pub fn trusted_roots_mut(&mut self) -> impl Iterator<Item = (&SigstoreAuthority, &mut PathBuf)> {
+        self.0
+            .iter_mut()
+            .filter_map(|(authority, instance)| Some((authority, instance.trusted_root.as_mut()?)))
     }
 
     /// Keep only the system-locked tables.

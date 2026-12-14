@@ -33,7 +33,8 @@ Absent → no blob directories and no blob cache.
 
 Directory where blobs fetched from a registry are kept for later runs. Absent → no blob cache.
 
-A relative path resolves against the directory of the `config.toml` that declared it.
+A leading `~` expands to the home directory, and a relative path resolves against the directory of the
+`config.toml` that declares it.
 Overridden by the `OCX_BLOB_CACHE_DIR` environment variable and the `--blob-cache-dir` flag.
 
 - Type: `string`
@@ -42,7 +43,7 @@ Overridden by the `OCX_BLOB_CACHE_DIR` environment variable and the `--blob-cach
 
 Directories searched, read-only, for blobs before a registry is contacted.
 
-A relative path resolves against the directory of the `config.toml` that declared it, and the `[managed]` tier accepts absolute paths only. A later tier replaces this list whole.
+A leading `~` expands to the home directory, and a relative path resolves against the directory of the `config.toml` that declares it; a `[managed]` payload expands `~` too but refuses a relative path, which has no declaring file. A later tier replaces this list whole.
 
 More than 32 entries are refused (exit 78). Overridden by the `OCX_BLOB_DIR` environment variable and the `--blob-dir` flag.
 
@@ -53,7 +54,8 @@ More than 32 entries are refused (exit 78). Overridden by the `OCX_BLOB_DIR` env
 Path to a PEM file of extra CA certificate(s), trusted for OCI registry, index and forge
 traffic in addition to the platform trust store.
 
-A relative path resolves against the directory of the `config.toml` that declared it.
+A leading `~` expands to the home directory, and a relative path resolves against the directory of the
+`config.toml` that declares it.
 
 Overridden by the `OCX_EXTRA_CA_CERTS` environment variable, which outranks every
 `config.toml` tier unless the pair is declared in the system tier.
@@ -253,6 +255,9 @@ Absent → no records written (opt-in).
 ## `records.dir` {#keys-records-dir}
 
 Directory records are written to. Absent → recording is off.
+
+A leading `~` expands to the home directory, and a relative path resolves against the directory of the
+`config.toml` that declares it.
 
 Overridden by the `--records-dir` flag and the `OCX_RECORDS_DIR` environment variable.
 
@@ -506,7 +511,8 @@ the session-PATH stores alike. Absent means true.
 Which shell profile files receive the managed OCX block.
 
 Absent means auto-detect fresh on every run; an empty list means write
-no profile blocks at all.
+no profile blocks at all. A leading `~` in an entry expands to the home directory, and a relative entry
+resolves against the directory of the `config.toml` that declares it.
 
 - Type: `array`
 - Default: unset (detected on every run)
@@ -550,7 +556,8 @@ Rekor base URL, needed only to sign with a Rekor upload.
 
 Path to a Sigstore trusted-root JSON, or a directory holding `trusted_root.json`.
 
-A relative path resolves against the directory of the `config.toml` that declared it.
+A leading `~` expands to the home directory, and a relative path resolves against the directory of the
+`config.toml` that declares it.
 Mutually exclusive with `trusted_root_json`.
 
 - Type: `string`
@@ -635,7 +642,10 @@ Applies only when `endpoint` names the destination; an `OTEL_EXPORTER_OTLP_*` de
 
 Root directory holding every project's toolchain tree, each at `<root>/<project-key>/toolchain/`.
 
-The global toolchain tree ignores this key, and the directory need not exist yet.
+The global toolchain tree ignores this key, and the directory need not exist yet. A leading `~` expands to
+the home directory, and a relative value resolves against the directory of the `config.toml` that declares
+it; the `OCX_TOOLCHAIN_DIR` environment variable has no declaring file, so it expands a leading `~` and
+refuses a relative value.
 
 - Type: `string`
 - Default: unset (each project renders at `<project>/.ocx/toolchain`)

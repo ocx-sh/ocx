@@ -248,6 +248,15 @@ mod tests {
             },
             "index_publishers_invalid",
         );
+        assert_detail(
+            &ConfigError::PathUnexpandable {
+                origin: path().display().to_string(),
+                key: "blobs.cache_dir".to_owned(),
+                declared: PathBuf::from("~alice/blobs"),
+                defect: ocx_config::shell::EntryDefect::UnsupportedTildeUser,
+            },
+            "config_path_unexpandable",
+        );
     }
 
     /// Reds on: a config slug, chosen by origin or io kind or delegated, filed under another code

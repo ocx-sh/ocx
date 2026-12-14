@@ -555,12 +555,12 @@ fn unknown_schema_kind_returns_none() {
     );
 }
 
-/// C-020 — the `config.toml` schema publishes `toolchain_dir` as a root-level
-/// key, spelled in **snake_case**, as an optional string.
+/// The `config.toml` schema publishes `toolchain_dir` as a root-level
+/// key, spelled in **snake_case**, as an optional path (the shared `ConfigPath` definition).
 ///
 /// The generated file is gitignored (`website/.gitignore`), regenerated on
 /// every build, so a stale committed copy cannot drift and no diff gate can
-/// catch one. This test is C-020's only durable check: re-add a
+/// catch one. This test is the only durable check of that spelling: re-add a
 /// `#[serde(rename = "toolchain-dir")]` on `Config::toolchain_dir` and the
 /// published key silently reverts to the retired kebab-case spelling, which
 /// every editor bound to the schema then flags on a file `ocx` itself accepts.
@@ -587,22 +587,98 @@ fn config_schema_publishes_the_toolchain_dir_root_key_in_snake_case() {
         "the published key is snake_case only — a kebab-case twin means a `#[serde(rename)]` crept back in"
     );
 
-    let types: Vec<&str> = toolchain_dir
-        .get("type")
-        .and_then(Value::as_array)
-        .map(|values| values.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_else(|| {
-            toolchain_dir
-                .get("type")
-                .and_then(Value::as_str)
-                .map(|single| vec![single])
-                .unwrap_or_default()
-        });
+    // The key is a path, so it references the shared definition, which is a string.
     assert_eq!(
-        types,
-        vec!["string"],
-        "`toolchain_dir` is an optional path scalar, so the schema admits a string and the key is simply absent; got {toolchain_dir}"
+        toolchain_dir.get("$ref").and_then(Value::as_str),
+        Some("#/$defs/ConfigPath"),
+        "`toolchain_dir` is an optional path scalar that references the shared path definition; got {toolchain_dir}"
     );
+    assert_eq!(
+        schema.pointer("/$defs/ConfigPath/type").and_then(Value::as_str),
+        Some("string"),
+        "the shared path definition is a string"
+    );
+}
+
+/// Every config key whose value is a filesystem path references the one `$defs/ConfigPath`
+/// definition, in both config documents, and the string keys that are not paths stay bare.
+///
+/// A `PathBuf` renders as a bare `{"type": "string"}`, so without the shared definition no schema reader can tell
+/// a path key from any other string key, and each key would restate the rule in its own words. List keys carry the
+/// reference on their `items`. The signer `key` of a trust policy is a key reference (`[scheme://]<rest>`), a path
+/// only in its file form, so it stays bare, as do the inlined PEM forms.
+#[test]
+fn config_path_keys_reference_one_shared_definition() {
+    const REF: &str = "#/$defs/ConfigPath";
+    for kind in ["config", "config-v2"] {
+        let schema = parse(kind);
+        let defs = schema.get("$defs").and_then(Value::as_object).expect("$defs");
+        let definition = defs
+            .get("ConfigPath")
+            .unwrap_or_else(|| panic!("{kind}: `$defs.ConfigPath` must exist"));
+        assert_eq!(
+            defs.keys().filter(|name| name.starts_with("ConfigPath")).count(),
+            1,
+            "{kind}: exactly one ConfigPath definition"
+        );
+        assert_eq!(definition.get("type").and_then(Value::as_str), Some("string"), "{kind}");
+        let description = definition
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        assert!(
+            description.contains("leading `~`") && description.contains("relative"),
+            "{kind}: the description states the home rule and the relative rule, got {description:?}"
+        );
+
+        let property = |holder: &str, key: &str| -> &Value {
+            let node = if holder.is_empty() {
+                schema.get("properties")
+            } else {
+                defs.get(holder).and_then(|def| def.get("properties"))
+            };
+            node.and_then(|props| props.get(key))
+                .unwrap_or_else(|| panic!("{kind}: `{holder}.{key}` must exist"))
+        };
+        let reference_of = |node: &Value| node.get("$ref").and_then(Value::as_str).map(str::to_owned);
+
+        for (holder, key) in [
+            ("", "toolchain_dir"),
+            ("", "extra_ca_certs"),
+            ("BlobsConfig", "cache_dir"),
+            ("RecordsOptions", "dir"),
+            ("SigstoreInstance", "trusted_root"),
+        ] {
+            assert_eq!(
+                reference_of(property(holder, key)).as_deref(),
+                Some(REF),
+                "{kind}: `{holder}.{key}` must reference {REF}"
+            );
+        }
+        for (holder, key) in [("BlobsConfig", "dirs"), ("ShellConfig", "profiles")] {
+            let list = property(holder, key);
+            assert_eq!(
+                list.get("type").and_then(Value::as_str),
+                Some("array"),
+                "{kind}: {holder}.{key}"
+            );
+            assert_eq!(
+                list.get("items").and_then(reference_of).as_deref(),
+                Some(REF),
+                "{kind}: the items of `{holder}.{key}` must reference {REF}"
+            );
+        }
+        for (holder, key) in [
+            ("KeyMatcher", "key"),
+            ("KeyMatcher", "key_pem"),
+            ("", "extra_ca_certs_pem"),
+        ] {
+            assert!(
+                property(holder, key).get("$ref").is_none(),
+                "{kind}: `{holder}.{key}` is not a path and stays a bare string"
+            );
+        }
+    }
 }
 
 /// Every schema kind the binary prints is valid JSON carrying its canonical

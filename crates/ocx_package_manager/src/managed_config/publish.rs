@@ -25,7 +25,6 @@ use ocx_package::publisher::document::{
 };
 use ocx_package::publisher::{Publisher, PushOutcome};
 use ocx_package::version::Version;
-use ocx_util::fs::path::FileReference;
 use ocx_util::fs::{BoundedReadError, read_bounded_async};
 
 use crate::PackageManager;
@@ -343,6 +342,14 @@ pub enum ManagedConfigPublishError {
     InvalidTrustPolicy {
         #[source]
         source: ocx_trust::TrustPolicyError,
+    },
+
+    /// A path key of the payload starts with a `~` that cannot expand.
+    #[error("cannot resolve a path the payload declares")]
+    #[exit(delegate = source)]
+    DeclaredPathUnresolvable {
+        #[source]
+        source: Box<ocx_config::error::Error>,
     },
 
     #[error("failed to read trusted root '{}' named by a [sigstore] table trusted_root", path.display())]
@@ -668,11 +675,18 @@ pub fn inline_trusted_root(
     Ok(document.to_string())
 }
 
-/// Resolves a declared path against the payload's directory with the loader's
-/// [`FileReference`] grammar; `to_string_lossy` is exact because TOML strings are UTF-8.
-fn anchor_declared_path(declared: &Path, config_path: &Path) -> PathBuf {
-    let written = declared.to_string_lossy().into_owned();
-    FileReference::parse(&written).anchored_at(config_path.parent().unwrap_or(Path::new(".")))
+/// Resolves a declared path key of the payload with the loader's config path rule, so `ocx config push`
+/// reads the file `~/ca.pem` names that every later load reads.
+///
+/// # Errors
+///
+/// [`ManagedConfigPublishError::DeclaredPathUnresolvable`] (78) for a `~user` value or a `~` with no home.
+fn anchor_declared_path(key: &str, declared: &Path, config_path: &Path) -> Result<PathBuf, ManagedConfigPublishError> {
+    ocx_config::loader::resolve_declared_path(key, declared, config_path).map_err(|source| {
+        ManagedConfigPublishError::DeclaredPathUnresolvable {
+            source: Box::new(source),
+        }
+    })
 }
 
 /// Reads and validates the bundle a path-form `extra_ca_certs` names, on the
@@ -870,8 +884,11 @@ async fn prepare_payload(config_path: &Path, shape: PayloadShape) -> Result<Vec<
     }
     let mut text = text.to_string();
     for (authority, declared) in declared_trusted_roots(&text) {
-        // Through the loader's `FileReference` grammar, or `file:///x` is read as a file of that name.
-        let path = anchor_declared_path(&declared, config_path);
+        let path = anchor_declared_path(
+            &format!("sigstore.\"{authority}\".trusted_root"),
+            &declared,
+            config_path,
+        )?;
         // Verification's own size cap, so a root publish accepts is never too large for a consumer.
         let json = read_bounded_async(&path, ocx_sign::verify::MAX_TRUSTED_ROOT_BYTES)
             .await
@@ -901,7 +918,7 @@ async fn prepare_payload(config_path: &Path, shape: PayloadShape) -> Result<Vec<
             text
         }
         Some(declared) => {
-            let path = anchor_declared_path(&declared, config_path);
+            let path = anchor_declared_path("extra_ca_certs", &declared, config_path)?;
             let pem = read_extra_ca_certs(&path).await?;
             let pem = std::str::from_utf8(&pem).map_err(|source| ManagedConfigPublishError::ExtraCaCertsNotUtf8 {
                 origin: publish_origin(&path),
@@ -2032,6 +2049,111 @@ trusted_root_json = "{}"
             matches!(&error, ManagedConfigPublishError::TrustedRootReadFailed { path, source }
                 if *path == fifo && source.kind() == std::io::ErrorKind::InvalidInput),
             "got {error:?}"
+        );
+    }
+
+    /// A leading `~` of a path key the payload declares reads the home directory, as the loader does.
+    #[test]
+    fn a_declared_tilde_path_is_read_from_the_home_directory() {
+        let env = ocx_env::overrides::lock();
+        let home = tempfile::tempdir().expect("tempdir");
+        env.hermetic(home.path());
+        env.set(
+            if cfg!(windows) {
+                &ocx_env::USERPROFILE
+            } else {
+                &ocx_env::HOME
+            },
+            home.path().to_str().expect("utf-8"),
+        );
+        let config = Path::new("/etc/ocx/c.toml");
+        for declared in ["~/ca.pem", "file://~/ca.pem"] {
+            let resolved = anchor_declared_path("extra_ca_certs", Path::new(declared), config).expect("resolves");
+            assert_eq!(resolved, home.path().join("ca.pem"), "{declared}");
+        }
+    }
+
+    /// Runs `prepare_payload` for a config file in a directory that is not the home directory, with the home
+    /// directory set to a second temporary directory. The override guard is a blocking lock, so the future is
+    /// driven to completion inside the guard's scope on a private runtime.
+    fn prepare_with_home(payload: &str, home: &Path) -> Result<Vec<u8>, ManagedConfigPublishError> {
+        let env = ocx_env::overrides::lock();
+        env.hermetic(home);
+        env.set(
+            if cfg!(windows) {
+                &ocx_env::USERPROFILE
+            } else {
+                &ocx_env::HOME
+            },
+            home.to_str().expect("utf-8"),
+        );
+        let config_directory = tempfile::tempdir().expect("tempdir");
+        let config_path = config_directory.path().join("corp-config.toml");
+        std::fs::write(&config_path, payload).expect("write the payload");
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime")
+            .block_on(prepare_payload(&config_path, PayloadShape::LegacyPackage))
+    }
+
+    /// `extra_ca_certs = "~/ca.pem"` is read from the home directory and published inlined, not joined onto
+    /// the config file's directory.
+    #[test]
+    fn a_tilde_extra_ca_certs_is_inlined_from_the_home_directory() {
+        let home = tempfile::tempdir().expect("tempdir");
+        std::fs::write(home.path().join("ca.pem"), EXTRA_CA_CERTS_FIXTURE_PEM).expect("write the bundle");
+        let published = prepare_with_home(&payload_naming_extra_ca_certs("~/ca.pem"), home.path()).expect("publishes");
+        let published = String::from_utf8(published).expect("utf-8");
+        assert!(published.contains("extra_ca_certs_pem"), "{published}");
+        assert!(!published.contains("~/ca.pem"), "{published}");
+    }
+
+    /// `trusted_root = "~/root.json"` is read from the home directory: the refusal names the home path.
+    #[test]
+    fn a_tilde_trusted_root_is_read_from_the_home_directory() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let root = home.path().join("root.json");
+        std::fs::write(&root, "{}").expect("write the root");
+        let error = prepare_with_home(
+            "[sigstore.\"fulcio.sigstore.dev\"]\ntrusted_root = \"~/root.json\"\n",
+            home.path(),
+        )
+        .expect_err("`{}` is not a trusted root");
+        assert!(
+            matches!(&error, ManagedConfigPublishError::TrustedRootInvalid { path, .. } if *path == root),
+            "got {error:?}"
+        );
+    }
+
+    /// An unresolvable `trusted_root` names the authority table it was declared in.
+    #[test]
+    fn an_unresolvable_trusted_root_names_its_authority() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let error = prepare_with_home(
+            "[sigstore.\"fulcio.sigstore.dev\"]\ntrusted_root = \"~bob/root.json\"\n",
+            home.path(),
+        )
+        .expect_err("~user never expands");
+        assert!(
+            ocx_util::error::render_chain(&error).contains("fulcio.sigstore.dev"),
+            "{error:?}"
+        );
+    }
+
+    /// `~user` cannot expand: the push refuses with the config error, naming the key.
+    #[test]
+    fn a_declared_tilde_user_path_is_a_configuration_error() {
+        let error = anchor_declared_path(
+            "trusted_root",
+            Path::new("~bob/root.json"),
+            Path::new("/etc/ocx/c.toml"),
+        )
+        .expect_err("~user never expands");
+        assert_eq!(ClassifyExitCode::classify(&error), Some(ExitCode::ConfigError));
+        assert!(
+            ocx_util::error::render_chain(&error).contains("trusted_root"),
+            "{error:?}"
         );
     }
 

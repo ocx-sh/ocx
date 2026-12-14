@@ -512,27 +512,36 @@ impl TrustPolicy {
         })
     }
 
-    /// Anchor each relative path-form signer `key` at `config_dir`, the declaring config's directory; the twin of
-    /// [`SigstoreInstance::anchor_relative_root`], and not a containment check.
+    /// Mutable access to each file-form signer `key`, with the path as written after any `file://`.
     ///
-    /// Non-path and unparseable references stay untouched, so [`Self::compile`] reports them as written.
-    pub fn anchor_relative_keys(&mut self, config_dir: &std::path::Path) {
-        for signer in &mut self.signers {
+    /// Env, KMS and unparseable references are not paths and are skipped, so [`Self::compile`] reports them
+    /// as written. A caller stores the bare path back, never a `file://` spelling.
+    pub fn key_files_mut(&mut self) -> impl Iterator<Item = (String, &mut String)> {
+        self.signers.iter_mut().filter_map(|signer| {
             let SignerSpec::Key(matcher) = signer else {
-                continue;
+                return None;
             };
-            let Some(reference) = matcher.key.as_deref() else {
-                continue;
-            };
-            let Ok(parsed) = key_ref::KeyRef::parse(reference) else {
-                continue;
-            };
-            let Some(file) = parsed.as_file() else {
-                continue;
-            };
-            // Only through `FileReference::anchored_at`: a rooted `/etc/ocx/acme.pub` joined to the config directory
-            // would name a file its author never wrote.
-            matcher.key = Some(file.anchored_at(config_dir).display().to_string());
+            let written = key_ref::KeyRef::parse(matcher.key.as_deref()?)
+                .ok()?
+                .as_file()?
+                .as_written()
+                .to_string_lossy()
+                .into_owned();
+            Some((written, matcher.key.as_mut()?))
+        })
+    }
+
+    /// Anchor each relative file-form signer `key` at `config_dir`, the declaring `ocx.toml`'s directory.
+    ///
+    /// For the project tier only; a `config.toml` key goes through the loader's path seam, which also expands `~`.
+    /// Only through `FileReference::anchored_at`: a rooted `/etc/ocx/acme.pub` joined to the directory would name a
+    /// file its author never wrote.
+    pub fn anchor_relative_keys(&mut self, config_dir: &std::path::Path) {
+        for (written, key) in self.key_files_mut() {
+            *key = ocx_util::fs::path::FileReference::bare(&written)
+                .anchored_at(config_dir)
+                .display()
+                .to_string();
         }
     }
 }
@@ -1278,7 +1287,7 @@ signers = [{ kind = "keyless", identity = "id", oidc_issuer = "iss" }]
     /// A relative `file:` key in a project `ocx.toml` anchors on the file that
     /// declared it, never on the process working directory.
     ///
-    /// The `config.toml` tiers get this from `Config::anchor_relative_paths`;
+    /// The `config.toml` tiers get this from `ConfigLoader::anchor_relative_paths`;
     /// the project tier is read by a different function, and until it took the
     /// directory as a parameter the same reference named a different key
     /// depending on where the operator ran `ocx package verify` from — which

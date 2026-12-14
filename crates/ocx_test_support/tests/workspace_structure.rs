@@ -25,6 +25,7 @@ use ocx_test_support::boundary::{
     Reach, Source, Token, assert_no_imports, assert_no_needles, assert_scan, assert_scan_of, expand_use_tree, flatten,
     is_cfg_test, map_sources, needles_in, reaches_in, rust_sources,
 };
+use ocx_test_support::config_path_scan::{PathField, path_fields};
 use ocx_test_support::syn::visit::Visit;
 use ocx_test_support::{proc_macro2, syn};
 
@@ -74,6 +75,10 @@ mod floor {
     pub(crate) const DERIVED_CLASSIFICATION_TYPES: usize = 77;
     /// Entries of the `families!` list in `crates/ocx_cli/src/exit.rs` — 74 at 2026-10-05.
     pub(crate) const FAMILIES_ENTRIES: usize = 72;
+    /// `crates/ocx_config/src` — 51 files at 2026-12-14.
+    pub(crate) const CONFIG_SOURCES: usize = 45;
+    /// `crates/ocx_trust/src` — 7 files at 2026-12-14.
+    pub(crate) const TRUST_SOURCES: usize = 6;
 }
 
 /// Refuse a walk that came back under `floor`, and return what it found.
@@ -6974,4 +6979,204 @@ fn inert_test_loops(path: &Path, file: &syn::File) -> Vec<Reach> {
     };
     scan.visit_file(file);
     scan.out
+}
+
+// ---------------------------------------------------------------------------
+// Path-valued config fields
+// ---------------------------------------------------------------------------
+
+/// Every path-valued config field references the shared `ConfigPath` schema definition or is excused with a reason.
+///
+/// A `PathBuf` renders as a bare string in the schema, so the field type is read from source, over every `.rs` file of
+/// the two crates that own config structs: a file that derives `JsonSchema` and is not listed would hide its fields.
+mod config_path_guard {
+    use super::*;
+
+    /// A source file of a crate, as its path under `src/` and its text.
+    type SourceText = (String, String);
+
+    /// Fields found at the last measurement: a smaller count means the reader lost text.
+    const CONFIG_FOUND: usize = 7;
+    const TRUST_FOUND: usize = 1;
+
+    /// File under `src/`, owning struct, field, reason.
+    const CONFIG_EXCUSED: [(&str, &str, &str, &str); 1] = [(
+        "shell.rs",
+        "ShellConsent",
+        "paths",
+        "grant patterns with wildcards that expand `~` when matched, not file paths of a key",
+    )];
+
+    /// Path-valued fields held in a `String`, which no type scan can find: file, struct, field, reason.
+    const TRUST_NAMED_STRINGS: [(&str, &str, &str, &str); 1] = [(
+        "lib.rs",
+        "KeyMatcher",
+        "key",
+        "a key reference `[scheme://]<rest>`, a file path only in its file form",
+    )];
+
+    /// Every `.rs` file under `crates/<krate>/src`, floored on how many were read.
+    fn sources(krate: &str, floor: usize) -> Vec<SourceText> {
+        let src = crates_dir().join(krate).join("src");
+        assert_walk_floor(
+            &format!("the config path guard over {krate}"),
+            std::slice::from_ref(&src),
+            floor,
+        );
+        rust_sources(&src)
+            .into_iter()
+            .map(|path| {
+                let text =
+                    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+                let relative = path
+                    .strip_prefix(&src)
+                    .unwrap_or_else(|_| panic!("{} is under {}", path.display(), src.display()))
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                (relative, text)
+            })
+            .collect()
+    }
+
+    fn found(sources: &[SourceText]) -> Vec<(String, PathField)> {
+        let mut out = Vec::new();
+        for (file, text) in sources {
+            for field in path_fields(text) {
+                out.push((file.clone(), field));
+            }
+        }
+        out
+    }
+
+    fn unlisted(sources: &[SourceText], excused: &[(&str, &str, &str, &str)]) -> Vec<String> {
+        found(sources)
+            .into_iter()
+            .filter(|(file, field)| {
+                !field.tagged
+                    && !excused
+                        .iter()
+                        .any(|(f, owner, name, _)| f == file && *owner == field.owner && *name == field.name)
+            })
+            .map(|(file, field)| format!("{file}: {}.{}", field.owner, field.name))
+            .collect()
+    }
+
+    /// Whether `owner`'s struct body declares `pub name: Option<String>`; text of any later struct does not count.
+    fn declares_named_string(text: &str, owner: &str, name: &str) -> bool {
+        let header = format!("pub struct {owner} {{");
+        let mut depth = 0_i32;
+        let mut inside = false;
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("//") {
+                continue;
+            }
+            if !inside {
+                if trimmed.starts_with(&header) {
+                    inside = true;
+                    depth = 1;
+                }
+                continue;
+            }
+            if depth == 1 && trimmed.starts_with(&format!("pub {name}: Option<String>")) {
+                return true;
+            }
+            depth += trimmed.matches('{').count() as i32 - trimmed.matches('}').count() as i32;
+            if depth <= 0 {
+                return false;
+            }
+        }
+        false
+    }
+
+    fn text_of<'a>(sources: &'a [SourceText], file: &str) -> &'a str {
+        &sources
+            .iter()
+            .find(|(f, _)| f == file)
+            .unwrap_or_else(|| panic!("{file} is not among the files read"))
+            .1
+    }
+
+    #[test]
+    fn every_path_valued_config_field_of_ocx_config_is_listed_or_excused() {
+        let sources = sources("ocx_config", floor::CONFIG_SOURCES);
+        let fields = found(&sources);
+        assert_eq!(
+            fields.len(),
+            CONFIG_FOUND,
+            "the scanner must find exactly the known fields: {fields:?}"
+        );
+        let unlisted = unlisted(&sources, &CONFIG_EXCUSED);
+        assert!(
+            unlisted.is_empty(),
+            "path-typed config fields without `#[schemars(with = \"...ConfigPath...\")]` and not excused: {unlisted:?}"
+        );
+        for (file, owner, name, reason) in CONFIG_EXCUSED {
+            assert!(!reason.is_empty());
+            assert!(
+                fields
+                    .iter()
+                    .any(|(f, field)| f == file && field.owner == owner && field.name == name),
+                "excuse for {file}: {owner}.{name} matches no field"
+            );
+        }
+    }
+
+    #[test]
+    fn every_path_valued_config_field_of_ocx_trust_is_tagged_or_named() {
+        let sources = sources("ocx_trust", floor::TRUST_SOURCES);
+        let fields = found(&sources);
+        assert_eq!(
+            fields.len(),
+            TRUST_FOUND,
+            "the scanner must find exactly `SigstoreInstance.trusted_root`: {fields:?}"
+        );
+        let unlisted = unlisted(&sources, &[]);
+        assert!(
+            unlisted.is_empty(),
+            "path-typed config fields without `ConfigPath` in their schemars attribute: {unlisted:?}"
+        );
+        for (file, owner, name, reason) in TRUST_NAMED_STRINGS {
+            assert!(!reason.is_empty());
+            assert!(
+                declares_named_string(text_of(&sources, file), owner, name),
+                "{file}: {owner}.{name} is gone, update the named list"
+            );
+        }
+    }
+
+    #[test]
+    fn a_planted_path_field_in_a_schema_struct_is_refused() {
+        let sources = sources("ocx_config", floor::CONFIG_SOURCES);
+        let planted = text_of(&sources, "lib.rs").replacen(
+            "pub struct Config {",
+            "pub struct Config {\n    pub scratch: Option<PathBuf>,",
+            1,
+        );
+        assert_ne!(planted, text_of(&sources, "lib.rs"), "the plant must land");
+        let refused = unlisted(&[("lib.rs".to_owned(), planted)], &CONFIG_EXCUSED);
+        assert_eq!(refused, vec!["lib.rs: Config.scratch".to_owned()]);
+    }
+
+    #[test]
+    fn a_planted_path_field_in_a_struct_without_a_schema_is_outside_the_guard() {
+        let plain = "#[derive(Debug)]\npub struct Plain {\n    pub scratch: Option<PathBuf>,\n}\n";
+        assert!(unlisted(&[("lib.rs".to_owned(), plain.to_owned())], &CONFIG_EXCUSED).is_empty());
+    }
+
+    #[test]
+    fn a_planted_path_field_in_an_unlisted_file_is_refused() {
+        let planted = "#[derive(schemars::JsonSchema)]\npub struct Fresh {\n    pub cache: PathBuf,\n}\n";
+        let refused = unlisted(&[("update.rs".to_owned(), planted.to_owned())], &CONFIG_EXCUSED);
+        assert_eq!(refused, vec!["update.rs: Fresh.cache".to_owned()]);
+    }
+
+    #[test]
+    fn a_named_string_field_is_read_from_its_own_struct_body() {
+        let renamed = "pub struct KeyMatcher {\n    pub key_ref: Option<String>,\n}\n\n\
+                       pub struct Other {\n    pub key: Option<String>,\n}\n";
+        assert!(!declares_named_string(renamed, "KeyMatcher", "key"));
+        let intact = "pub struct KeyMatcher {\n    pub key: Option<String>,\n}\n";
+        assert!(declares_named_string(intact, "KeyMatcher", "key"));
+    }
 }

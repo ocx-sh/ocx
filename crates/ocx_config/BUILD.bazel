@@ -52,6 +52,24 @@ rust_test(
 )
 
 rust_test(
+    name = "config_paths",
+    srcs = [
+        "tests/config_paths.rs",
+    ],
+    aliases = aliases(),
+    crate_features = testing_features("__test_scaffolding"),
+    edition = "2024",
+    rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_config"},
+    version = OCX_VERSION,
+    deps = all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ) + [
+        ":ocx_config",
+    ],
+)
+
+rust_test(
     name = "state_keys",
     srcs = [
         "tests/state_keys.rs",
