@@ -1,0 +1,6 @@
+{
+  "kind": "reports",
+  "verdict": "non_break",
+  "change": "A `maximum` of 255 is added where the baseline stated the bound by its `uint8` format; it reads as no change.",
+  "findings": []
+}

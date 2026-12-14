@@ -44,7 +44,7 @@ pub struct RepairEntry {
     pub planned: Vec<PlannedWrite>,
     /// Empty for a preview run: nothing was attempted.
     pub outcomes: Vec<RepairOutcome>,
-    /// The alias tags this run left present in the registry - the same lines
+    /// The rolling tags this run left present in the registry - the same lines
     /// written to `--tags-file`, echoed here so a JSON consumer gets them
     /// without reading the file back.
     pub tags: Vec<String>,

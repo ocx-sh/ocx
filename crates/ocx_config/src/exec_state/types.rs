@@ -251,7 +251,7 @@ pub enum Owner {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ScopeId {
-    /// The global toolchain tier.
+    /// The global toolchain.
     Global,
     /// The project in effect.
     Project,
@@ -283,7 +283,7 @@ impl Scope {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionSource {
-    /// From `ocx.toml` groups or the global tier; refreshed.
+    /// From `ocx.toml` groups or the global toolchain; refreshed.
     Composed,
     /// From `ocx shell --with/--env`; remove-only.
     Invocation,

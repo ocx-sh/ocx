@@ -1,0 +1,12 @@
+{
+  "kind": "reports",
+  "verdict": "break",
+  "change": "A `maximum` of 255 against an `int32` baseline is tighter than the type's own limit.",
+  "findings": [
+    {
+      "code": "B06",
+      "pointer": "/$defs/ByteSize",
+      "subjects": ["PushReport"]
+    }
+  ]
+}

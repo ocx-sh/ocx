@@ -565,15 +565,47 @@ pub async fn prune_with(
         selection: request.selection.clone(),
         force: request.force,
         dry_run: request.dry_run,
-        index: target.index.as_ref().map(|indexed| PruneIndexReport {
-            url: indexed.url.clone(),
-            root_digest: indexed.root_digest.clone(),
-        }),
+        index: target.index.as_ref().map(index_report),
         tags: Vec::new(),
         selected: false,
     };
     let error = run(client, deleter, target, request, &mut outcome).await.err();
     PruneRun { outcome, error }
+}
+
+/// Escapes only what a URI cannot hold: control bytes, space, `"`, `<`, `>`, `\`, `^`, the backtick, `{`, `|`, `}`,
+/// `[`, `]` and `%` (non-ASCII bytes are always escaped). `*`, `@`, `?`, `#` and the other delimiters stay, because the
+/// base was redacted before this point (`***@` for userinfo, `?***` for a query) and escaping those marks would hide
+/// the redaction.
+const FILE_PATH_ESCAPES: &percent_encoding::AsciiSet = &percent_encoding::CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'<')
+    .add(b'>')
+    .add(b'\\')
+    .add(b'^')
+    .add(b'`')
+    .add(b'{')
+    .add(b'|')
+    .add(b'}')
+    .add(b'[')
+    .add(b']')
+    .add(b'%');
+
+/// The report of `indexed`. The report states a URI, but a `file:` base is `file://` plus a raw path, so only that
+/// path is percent-encoded; every other base is already a URI and passes through unchanged.
+fn index_report(indexed: &IndexedRoot) -> PruneIndexReport {
+    let url = match indexed.url.strip_prefix("file://") {
+        Some(path) => format!(
+            "file://{}",
+            percent_encoding::utf8_percent_encode(path, FILE_PATH_ESCAPES)
+        ),
+        None => indexed.url.clone(),
+    };
+    PruneIndexReport {
+        url,
+        root_digest: indexed.root_digest.clone(),
+    }
 }
 
 /// What a [`TagDeleter`] is asked to remove from one repository.

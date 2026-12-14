@@ -707,3 +707,232 @@ fn unknown_schema_kind_exits_nonzero_from_the_binary() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// Largest integer a JSON number carries exactly; the bound every count, size and 64-bit field states.
+const JSON_SAFE_MAX: u64 = 9_007_199_254_740_991;
+
+/// Push the pointer of every integer node that is a bounded number the schema must state, or a `format: uint*`.
+fn collect_unbounded(node: &Value, pointer: &str, found: &mut Vec<String>) {
+    match node {
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .for_each(|(i, item)| collect_unbounded(item, &format!("{pointer}/{i}"), found)),
+        Value::Object(map) => {
+            if map
+                .get("format")
+                .and_then(Value::as_str)
+                .is_some_and(|f| f.starts_with("uint"))
+            {
+                found.push(format!("{pointer} keeps a uint format"));
+            }
+            let integer = match map.get("type") {
+                Some(Value::String(t)) => t == "integer",
+                Some(Value::Array(types)) => types.iter().any(|t| t == "integer"),
+                _ => false,
+            };
+            let exempt = ["const", "enum", "x-ocx-enum"].iter().any(|key| map.contains_key(*key));
+            if integer && !exempt {
+                let min = map.get("minimum").and_then(Value::as_i64);
+                let max = map.get("maximum").and_then(Value::as_u64);
+                if min.is_none() || max.is_none_or(|m| m > JSON_SAFE_MAX) {
+                    found.push(format!("{pointer} states no usable minimum and maximum"));
+                }
+            }
+            for (key, child) in map {
+                if key != "x-ocx-enum" {
+                    collect_unbounded(child, &format!("{pointer}/{key}"), found);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Every published integer states a lower and an upper bound, so a reader in any language knows the range.
+#[test]
+fn published_bounds_every_integer_is_bounded() {
+    let mut found = Vec::new();
+    for kind in [
+        "reports",
+        "errors",
+        "vendor-manifest",
+        "index",
+        "metadata",
+        "patch-v2",
+        "execution-record",
+    ] {
+        let mut per_kind = Vec::new();
+        collect_unbounded(&parse(kind), "", &mut per_kind);
+        // `BundleMetadataVersion` is the open enum bounded by its own type; the test of that type owns it.
+        per_kind.retain(|line| !line.contains("/BundleMetadataVersion"));
+        found.extend(per_kind.into_iter().map(|line| format!("{kind}: {line}")));
+    }
+    assert!(found.is_empty(), "unbounded integers:\n{}", found.join("\n"));
+}
+
+/// A former 32-bit field states 4294967295, a count 2^53-1, the exit code 0 and 255, and the errors version is a constant.
+#[test]
+fn published_bounds_hold_the_type_limit() {
+    let reports = parse("reports");
+    let errors = parse("errors");
+    let at = |doc: &Value, pointer: &str| {
+        doc.pointer(pointer)
+            .unwrap_or_else(|| panic!("no node at {pointer}"))
+            .clone()
+    };
+
+    let versions = at(&reports, "/$defs/ContractVersions/properties/errors");
+    assert_eq!(versions["maximum"], 4_294_967_295_u64, "a u32 field: {versions}");
+    let pull = at(&reports, "/$defs/AnnounceReport/properties/pull_request_number");
+    assert_eq!(pull["maximum"], JSON_SAFE_MAX, "a u64 field: {pull}");
+
+    let exit = at(&errors, "/$defs/ExitCode");
+    assert_eq!(
+        (exit["minimum"].clone(), exit["maximum"].clone()),
+        (0.into(), 255.into())
+    );
+    assert_eq!(at(&errors, "/properties/schema_version/const"), 2);
+}
+
+/// Push the pointer and format of every string property named `url`, `*_url` or `*_at` that has no `$ref` and states a format.
+fn collect_named_formats(node: &Value, pointer: &str, found: &mut Vec<String>) {
+    match node {
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .for_each(|(i, item)| collect_named_formats(item, &format!("{pointer}/{i}"), found)),
+        Value::Object(map) => {
+            if let Some(Value::Object(properties)) = map.get("properties") {
+                for (name, property) in properties {
+                    let named = name == "url" || name.ends_with("_url") || name.ends_with("_at");
+                    let string = match property.get("type") {
+                        Some(Value::String(t)) => t == "string",
+                        Some(Value::Array(types)) => types.iter().any(|t| t == "string"),
+                        _ => false,
+                    };
+                    if let (true, true, false, Some(format)) = (
+                        named,
+                        string,
+                        property.get("$ref").is_some(),
+                        property.get("format").and_then(Value::as_str),
+                    ) {
+                        found.push(format!("{pointer}/properties/{name}={format}"));
+                    }
+                }
+            }
+            for (key, child) in map {
+                collect_named_formats(child, &format!("{pointer}/{key}"), found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// URL keys state `format: uri` and the index and lock timestamp keys `format: date-time`; no other property is matched by the name rule.
+#[test]
+fn published_formats_url_and_timestamp_keys_state_their_format() {
+    let mut found = Vec::new();
+    for kind in ["reports", "index", "project-lock"] {
+        let mut per_kind = Vec::new();
+        collect_named_formats(&parse(kind), "", &mut per_kind);
+        found.extend(per_kind.into_iter().map(|line| format!("{kind}:{line}")));
+    }
+    found.sort();
+    let mut expected = vec![
+        "index:/$defs/CatalogDocument/properties/expires_at=date-time",
+        "project-lock:/$defs/LockMetadata/properties/generated_at=date-time",
+        "reports:/$defs/AnnounceReport/properties/pull_request_url=uri",
+        "reports:/$defs/AnnounceReportRoot/properties/pull_request_url=uri",
+        "reports:/$defs/CiInfo/properties/run_url=uri",
+        "reports:/$defs/ClaimReport/properties/pull_request_url=uri",
+        "reports:/$defs/ClaimReportRoot/properties/pull_request_url=uri",
+        "reports:/$defs/PruneIndexReport/properties/url=uri",
+    ];
+    expected.sort();
+    assert_eq!(found, expected);
+}
+
+fn has_description(node: &Value) -> bool {
+    node.get("description")
+        .and_then(Value::as_str)
+        .is_some_and(|text| !text.trim().is_empty())
+}
+
+/// Every `properties.type` or `properties.kind` that is a string constant or the `not.enum` of an unknown arm.
+fn collect_undescribed_tags(node: &Value, pointer: &str, found: &mut Vec<String>) {
+    match node {
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                collect_undescribed_tags(item, &format!("{pointer}/{index}"), found);
+            }
+        }
+        Value::Object(map) => {
+            for tag in ["type", "kind"] {
+                let Some(property) = map.get("properties").and_then(|properties| properties.get(tag)) else {
+                    continue;
+                };
+                let constant = property.get("const").is_some_and(Value::is_string);
+                let unknown = property.pointer("/not/enum").is_some();
+                if (constant || unknown) && !has_description(property) {
+                    found.push(format!("{pointer}/properties/{tag}"));
+                }
+            }
+            for (key, child) in map {
+                collect_undescribed_tags(child, &format!("{pointer}/{key}"), found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A tag property and an unknown arm tell a reader what the discriminator is; the index wire fields and the report root say what they hold.
+#[test]
+fn published_descriptions_name_every_union_tag_and_root() {
+    let mut found = Vec::new();
+    for kind in [
+        "config",
+        "config-v2",
+        "project",
+        "metadata",
+        "index",
+        "reports",
+        "vendor-manifest",
+    ] {
+        let mut per_kind = Vec::new();
+        collect_undescribed_tags(&parse(kind), "", &mut per_kind);
+        found.extend(per_kind.into_iter().map(|line| format!("{kind}:{line}")));
+    }
+    assert!(
+        found.is_empty(),
+        "{} tag nodes lack a description: {found:#?}",
+        found.len()
+    );
+
+    let index = parse("index");
+    for pointer in [
+        "/$defs/IndexFormatConfig/properties/format_version",
+        "/$defs/CatalogDocument/properties/format_version",
+        "/$defs/CatalogDocument/properties/packages",
+        "/$defs/IndexRoot/properties/deprecated_message",
+        "/$defs/IndexRoot/properties/superseded_by",
+        "/$defs/YankMarker/properties/reason",
+        "/$defs/YankMarker/properties/at",
+    ] {
+        let node = index
+            .pointer(pointer)
+            .unwrap_or_else(|| panic!("index has no {pointer}"));
+        assert!(has_description(node), "index {pointer} has no description");
+    }
+
+    let reports = parse("reports");
+    for key in ["title", "description"] {
+        assert!(
+            reports
+                .get(key)
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.is_empty()),
+            "the reports root has no {key}"
+        );
+    }
+}

@@ -133,7 +133,7 @@ fn cases() -> Vec<Case> {
 #[test]
 fn every_corpus_case_matches_exactly_and_the_differ_read_every_keyword() {
     let cases = cases();
-    assert!(cases.len() >= 61, "read {} corpus cases", cases.len());
+    assert!(cases.len() >= 62, "read {} corpus cases", cases.len());
     let mut exercised = BTreeSet::new();
     for case in &cases {
         let run = compat::diff(&case.base, &case.current, case.kind);

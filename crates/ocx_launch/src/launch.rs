@@ -137,7 +137,7 @@ pub struct EnvVarAttribution {
 )]
 #[serde(deny_unknown_fields)]
 pub struct NameAttribution {
-    /// The claimed executable or entrypoint name.
+    /// The claimed executable or entry point name.
     pub name: String,
     /// The declaring package; absent when attribution is unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]

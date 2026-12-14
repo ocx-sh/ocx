@@ -5,6 +5,8 @@
 
 /// Matched by long name on the commands the row lists, each as its space-joined path (`patch test`); no commands
 /// means every command that declares the flag. A name another command reuses for something else lists its own.
+/// A user-chosen key segment is written `{name}`, as `cli.json` writes `{REGISTRY}` in a variable name; the website
+/// reference headings write `<name>`.
 pub static CONFIG_KEYS: &[(&str, &str, &[&str])] = &[
     ("--blob-dir", "blobs.dirs", &[]),
     ("--blob-cache-dir", "blobs.cache_dir", &[]),
@@ -20,10 +22,10 @@ pub static CONFIG_KEYS: &[(&str, &str, &[&str])] = &[
     ("--managed-config", "managed.source", &[]),
     // `index sign --registry` names the registry an index serves, so it stays out.
     ("--registry", "patches.registry", &["patch publish", "patch test"]),
-    ("--rekor-upload", "sigstore.<name>.rekor_upload", &[]),
-    ("--no-rekor-upload", "sigstore.<name>.rekor_upload", &[]),
-    ("--rekor-url", "sigstore.<name>.rekor_url", &[]),
-    ("--sigstore-trusted-root", "sigstore.<name>.trusted_root", &[]),
+    ("--rekor-upload", "sigstore.{name}.rekor_upload", &[]),
+    ("--no-rekor-upload", "sigstore.{name}.rekor_upload", &[]),
+    ("--rekor-url", "sigstore.{name}.rekor_url", &[]),
+    ("--sigstore-trusted-root", "sigstore.{name}.trusted_root", &[]),
 ];
 
 #[cfg(test)]

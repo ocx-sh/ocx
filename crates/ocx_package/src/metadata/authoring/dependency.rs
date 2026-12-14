@@ -23,7 +23,7 @@ use super::AuthoringError;
     reason = "the private unit field is a serde rejection hook, not an extensibility marker"
 )]
 pub struct AuthoringDependency {
-    /// OCX identifier with a required explicit registry. The digest is
+    /// Identifier with a required explicit registry. The digest is
     /// optional in the authoring form: absent means "pin me at
     /// `ocx package create` time". The tag is advisory once a digest is
     /// present.

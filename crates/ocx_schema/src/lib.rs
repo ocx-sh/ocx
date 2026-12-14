@@ -63,6 +63,7 @@ pub mod docs;
 pub mod document;
 pub mod errors;
 pub mod reports;
+pub mod surface;
 
 /// `$id` of the project-lock schema; the version is `LockVersion::V4`'s.
 const PROJECT_LOCK_ID: &str = schema_id!("project-lock", project_lock_version!());
@@ -89,9 +90,10 @@ const TOOL_RELEASES_COMMENT: &str = "tool-releases: >=0.7.0";
 /// Generate the JSON Schema for `kind`, or `None` for an unknown kind.
 ///
 /// Kinds: `metadata`, `config`, `config-v2`, `project`, `patch-v2`, `project-lock`, `patch`, `reports`, `execution-record`, `vendor-manifest`, `errors`,
-/// `cli` (the grammar document itself), `cli-schema` (the JSON Schema of `cli`) and `index` (the index wire, golden only).
+/// `cli` (the grammar document itself), `cli-schema` (the JSON Schema of `cli`), `surface` (the argument surface built
+/// from the same value as `cli`) and `index` (the index wire, golden only).
 /// `$id` is `https://ocx.sh/schemas/<kind>/<version>.json`: `v1`, except `project-lock` at `v4`;
-/// `config-v2` and `patch-v2` are served as `config/v2.json` and `patch/v2.json`; `cli` has none.
+/// `config-v2` and `patch-v2` are served as `config/v2.json` and `patch/v2.json`; `cli` and `surface` have none.
 pub fn schema_for(kind: &str) -> Option<String> {
     match kind {
         // Authoring form with digest-optional dependencies, so published blobs stay a valid subset of the
@@ -145,6 +147,7 @@ pub fn schema_for(kind: &str) -> Option<String> {
         "errors" => Some(errors::errors_schema()),
         "cli" => Some(cli::cli_json()),
         "cli-schema" => Some(cli::cli_schema()),
+        "surface" => Some(surface::surface_json()),
         "index" => Some(generate_schema::<document::IndexWire>(
             INDEX_ID,
             None,
@@ -158,8 +161,9 @@ pub fn schema_for(kind: &str) -> Option<String> {
 enum Shape {
     /// Parsed by ocx; schemars' rendering already matches the reader.
     Deserialized,
-    /// A TOML document an author edits: `format: uint*` becomes `minimum: 0`, `url` strings get `format: uri`, and an
-    /// absent key is the only unset (`null` and `default: null` go) unless `keep_null` (the v1 `patch` descriptor).
+    /// A TOML document an author edits: an unsigned format becomes its `minimum` and `maximum`, URL and timestamp strings
+    /// state their format, and an absent key is the only unset (`null` and `default: null` go) unless `keep_null` (the
+    /// v1 `patch` descriptor).
     Toml { keep_null: bool },
     /// Written by ocx; `Option` fields are corrected to what serde emits.
     Serialized,
@@ -193,6 +197,9 @@ fn generate_schema<T: schemars::JsonSchema>(id: &str, comment: Option<&str>, sha
     // SAFETY: `RootSchema` is plain JSON-shaped data, so `to_value` cannot fail.
     let mut value =
         serde_json::to_value(&schema).expect("schemars RootSchema is always serializable to serde_json::Value");
+    if matches!(shape, Shape::Deserialized) {
+        reports::finish_nodes(&mut value);
+    }
     if matches!(shape, Shape::Serialized) {
         reports::normalize(&mut value);
     }
@@ -213,7 +220,7 @@ fn generate_schema<T: schemars::JsonSchema>(id: &str, comment: Option<&str>, sha
     serde_json::to_string_pretty(&value).expect("serde_json::Value is always serializable to a JSON string")
 }
 
-/// Walks every node: unsets become absent keys, unsigned integers state `minimum: 0`, URL strings state `format: uri`.
+/// Walks every node: unsets become absent keys, unsigned integers state their bounds, URL and timestamp strings state their format.
 fn toml_post_pass(node: &mut serde_json::Value, keep_null: bool) {
     use serde_json::Value;
     if !keep_null {
@@ -225,18 +232,10 @@ fn toml_post_pass(node: &mut serde_json::Value, keep_null: bool) {
             if map.get("default").is_some_and(Value::is_null) && !keep_null {
                 map.remove("default");
             }
-            reports::uint_to_minimum(map);
+            reports::uint_to_bounds(map);
+            reports::describe_union_tags(map);
             map.values_mut().for_each(|child| toml_post_pass(child, keep_null));
-            if let Some(Value::Object(properties)) = map.get_mut("properties") {
-                for (name, property) in properties.iter_mut() {
-                    let is_url = name == "url" || name.ends_with("_url");
-                    if let (true, Some(property)) = (is_url, property.as_object_mut())
-                        && property.get("type").and_then(Value::as_str) == Some("string")
-                    {
-                        property.insert("format".to_owned(), "uri".into());
-                    }
-                }
-            }
+            reports::state_string_formats(map);
         }
         _ => {}
     }

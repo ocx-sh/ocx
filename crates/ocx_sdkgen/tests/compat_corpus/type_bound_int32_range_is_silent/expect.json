@@ -1,0 +1,6 @@
+{
+  "kind": "reports",
+  "verdict": "non_break",
+  "change": "Both limits of `int32` are added beside the kept `int32` format; they read as no change.",
+  "findings": []
+}

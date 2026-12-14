@@ -25,6 +25,13 @@ pub fn errors_schema() -> String {
         unreachable!("a root schema is an object")
     };
     object.insert("$id".to_owned(), Value::String(ERRORS_ID.to_owned()));
+    if let Some(version) = object
+        .get_mut("properties")
+        .and_then(|properties| properties.get_mut("schema_version"))
+        .and_then(Value::as_object_mut)
+    {
+        version.insert("const".to_owned(), errors_version!().into());
+    }
     let defs = object
         .entry("$defs")
         .or_insert_with(|| Value::Object(Map::new()))
@@ -82,6 +89,8 @@ fn exit_code_def() -> Value {
         .collect();
     json!({
         "type": "integer",
+        "minimum": 0,
+        "maximum": 255,
         "description": "The process exit code.",
         "x-extensible-enum": true,
         "x-ocx-enum": entries,

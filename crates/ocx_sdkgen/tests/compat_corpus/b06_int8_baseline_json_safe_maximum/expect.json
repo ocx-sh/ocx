@@ -1,0 +1,12 @@
+{
+  "kind": "reports",
+  "verdict": "break",
+  "change": "A `maximum` of 2^53-1 beside an `int8` baseline widens the range of an emitted value.",
+  "findings": [
+    {
+      "code": "B06",
+      "pointer": "/$defs/ByteSize",
+      "subjects": ["PushReport"]
+    }
+  ]
+}

@@ -197,7 +197,7 @@ pub enum Note {
     // The only report of this: the per-prompt path tolerates the bad file and the hook discards stderr.
     ToolchainManifestUnparsed {
         /// The `ocx.toml` that would not parse — `$OCX_HOME/ocx.toml` for the
-        /// global tier, the project's own otherwise.
+        /// global toolchain, the project's own otherwise.
         manifest: PathBuf,
         /// The parse failure, rendered for a human.
         message: String,
@@ -1356,7 +1356,7 @@ impl PolicyReport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ScopeReport {
-    /// The global toolchain tier.
+    /// The global toolchain.
     Global,
     /// A project, by the root it was composed from.
     Project {
@@ -1380,7 +1380,7 @@ pub enum OwnerReport {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ScopeIdReport {
-    /// The global toolchain tier.
+    /// The global toolchain.
     Global,
     /// The project in effect.
     Project,
@@ -1390,7 +1390,7 @@ pub enum ScopeIdReport {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OriginReport {
-    /// From `ocx.toml` groups or the global tier; refreshed each prompt.
+    /// From `ocx.toml` groups or the global toolchain; refreshed each prompt.
     Composed,
     /// From `ocx shell --with` or `--env`; removed, never refreshed.
     Invocation,

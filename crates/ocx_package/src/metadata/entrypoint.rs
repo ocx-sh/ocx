@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::slug::{SLUG_MAX_LEN, SLUG_PATTERN, SLUG_PATTERN_STR};
 use super::visibility::Visibility;
 
-/// An entrypoint name matching `^[a-z0-9][a-z0-9_-]*$`, at most [`EntrypointName::MAX_LEN`] bytes.
+/// An entry point name matching `^[a-z0-9][a-z0-9_-]*$`, at most [`EntrypointName::MAX_LEN`] bytes.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(transparent)]
 pub struct EntrypointName(String);
@@ -83,14 +83,14 @@ impl schemars::JsonSchema for EntrypointName {
     fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         schemars::json_schema!({
             "type": "string",
-            "description": "Entrypoint name for invocation by users. Must match ^[a-z0-9][a-z0-9_-]*$ and be at most 64 characters.",
+            "description": "Entry point name for invocation by users. Must match ^[a-z0-9][a-z0-9_-]*$ and be at most 64 characters.",
             "pattern": SLUG_PATTERN_STR,
             "maxLength": SLUG_MAX_LEN
         })
     }
 }
 
-/// A single named entrypoint for a package.
+/// A single named entry point for a package.
 ///
 /// The map key in `entrypoints` supplies the *invocable name* — the filename
 /// of the generated launcher; this object holds the per-entry value. The
@@ -101,7 +101,7 @@ impl schemars::JsonSchema for EntrypointName {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Entrypoint {
     /// Dispatch target resolved on the composed `PATH`, when it differs from
-    /// the invocable name. Absent means the entrypoint name *is* the command
+    /// the invocable name. Absent means the entry point name *is* the command
     /// (the common case): a package may expose `hello` while dispatching a
     /// differently named binary such as `hello-bin`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -129,7 +129,7 @@ impl Entrypoint {
     }
 }
 
-/// Map of entrypoint names to entrypoint definitions for a package.
+/// Map of entry point names to entry point definitions for a package.
 ///
 /// Deserialization rejects duplicate keys ([`EntrypointError::DuplicateName`])
 /// that `serde_json` would silently resolve last-wins.
@@ -252,7 +252,7 @@ impl schemars::JsonSchema for Entrypoints {
         let value_schema = generator.subschema_for::<Entrypoint>();
         schemars::json_schema!({
             "type": "object",
-            "description": "Map of entrypoint names to entrypoint definitions. Each key is the user-invokable command name; the value object carries an optional `command` field naming the binary the generated launcher dispatches to when it differs from the invokable name (omit it and the name is dispatched directly). An optional `args` array supplies fixed leading arguments the generated launcher prepends before user args; each element may carry `${self.installPath}` (or its alias `${installPath}`), optionally suffixed `:native` or `:posix`, while `${deps.*}` and `${self.env.*}` are not permitted in args and every other `${...}` is rejected — write `$${` for a literal `${`.",
+            "description": "Map of entry point names to entry point definitions. Each key is the user-invokable command name; the value object carries an optional `command` field naming the binary the generated launcher dispatches to when it differs from the invokable name (omit it and the name is dispatched directly). An optional `args` array supplies fixed leading arguments the generated launcher prepends before user args; each element may carry `${self.installPath}` (or its alias `${installPath}`), optionally suffixed `:native` or `:posix`, while `${deps.*}` and `${self.env.*}` are not permitted in args and every other `${...}` is rejected — write `$${` for a literal `${`.",
             "additionalProperties": value_schema,
             "propertyNames": {
                 "pattern": SLUG_PATTERN_STR,
@@ -262,15 +262,15 @@ impl schemars::JsonSchema for Entrypoints {
     }
 }
 
-/// Errors that can occur when validating entrypoint metadata.
+/// Errors that can occur when validating entry point metadata.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum EntrypointError {
-    /// An entrypoint name fails the slug regex or exceeds [`EntrypointName::MAX_LEN`].
+    /// An entry point name fails the slug regex or exceeds [`EntrypointName::MAX_LEN`].
     // The literal `64` must track `EntrypointName::MAX_LEN`; `#[error]` cannot interpolate a const.
     #[error("invalid entrypoint name '{name}': must match ^[a-z0-9][a-z0-9_-]*$ (max 64 chars)")]
     InvalidName { name: String },
-    /// A JSON object contains the same entrypoint name twice.
+    /// A JSON object contains the same entry point name twice.
     #[error("duplicate entrypoint name '{name}'")]
     DuplicateName { name: String },
 }

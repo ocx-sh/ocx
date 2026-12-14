@@ -20,10 +20,10 @@ use ocx_oci::media_type::MEDIA_TYPE_OCI_IMAGE_INDEX;
 /// How many alias indexes to work on at once; low, as registries throttle writes first.
 const CASCADE_APPLY_CONCURRENCY: usize = 8;
 
-/// What happened to one alias tag in a repair run.
+/// What happened to one rolling tag in a repair run.
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 pub struct RepairOutcome {
-    /// The alias tag.
+    /// The rolling tag.
     pub tag: AliasTag,
     /// What the write did.
     #[serde(rename = "result")]

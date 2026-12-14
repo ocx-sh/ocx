@@ -26,7 +26,7 @@ wire_words! {
 ///
 /// `path` is the package root directory (parent of `content/` and
 /// `launchers/`) for `unchanged` rows and absent for `would_pull` rows, where
-/// nothing has been materialised yet.
+/// nothing has been materialized yet.
 #[derive(Serialize, schemars::JsonSchema)]
 pub struct DryRunEntry {
     /// The locked tool: `identifier` is digest-free, the pin sits beside it.
@@ -34,7 +34,7 @@ pub struct DryRunEntry {
     pub identity: PinnedIdentity,
     /// Whether the tool is already in the store or would be pulled.
     pub status: PullStatus,
-    /// The package root; absent when nothing is materialised yet.
+    /// The package root; absent when nothing is materialized yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
     /// The pin the plain table shortens; JSON carries it through `identity`.
