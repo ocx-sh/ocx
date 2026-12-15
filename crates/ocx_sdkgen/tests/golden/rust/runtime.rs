@@ -31,12 +31,16 @@ pub enum Error {
     /// `ocx` failed and printed an error document: typed exit code, category and detail.
     Ocx(Box<ErrorDocument>),
     /// `ocx` failed without an error document, or a signal ended it.
+    #[non_exhaustive]
     Exited { status: Option<i32>, stderr: String },
     /// The contract version of `subject` differs from the one this SDK was generated for.
+    #[non_exhaustive]
     ContractMismatch { subject: String, expected: u32, found: u32 },
     /// The binary predates the machine-interface contract.
+    #[non_exhaustive]
     Unsupported { found: String, minimum: &'static str },
     /// An argument was refused before spawning.
+    #[non_exhaustive]
     InvalidArgument { arg: &'static str, reason: &'static str },
     /// The output is not the document the contract describes.
     Decode(serde_json::Error),
@@ -93,6 +97,7 @@ impl std::error::Error for Error {
 pub enum Outcome<R> {
     Success(R),
     /// A report on stdout and a non-zero exit.
+    #[non_exhaustive]
     Failed {
         report: R,
         exit_code: ExitCode,
@@ -101,6 +106,7 @@ pub enum Outcome<R> {
 
 /// What a command returns when its stdout is not one report: the child's own output, or one of several documents.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Raw {
     /// For a command that runs another program (`exec`, `launcher exec`), that program's exit unless ocx refused
     /// the run with an error document.
@@ -144,6 +150,7 @@ impl Raw {
 
 /// How much output a call may collect before its process is killed, and how long a cancelled one may wind down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Limits {
     pub max_stdout: usize,
     pub max_stderr: usize,
@@ -184,6 +191,7 @@ impl CancelToken {
 
 /// What the running binary reports about itself.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Handshake {
     pub version: String,
     pub contract: ContractVersions,
