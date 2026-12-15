@@ -66,11 +66,7 @@ mod argv_and_refusals {
     #[test]
     fn an_identifier_that_reads_as_an_option_is_refused() {
         let mut argv = sdk::wire::Argv::new();
-        sdk::PackageInstallArgs {
-            packages: vec!["--env=X=1".to_owned()],
-            ..Default::default()
-        }
-        .push(&mut argv);
+        sdk::PackageInstallArgs::new(["--env=X=1"]).push(&mut argv);
         let refused = argv.finish().expect_err("a leading `-` identifier must not reach argv");
         assert!(
             matches!(refused, Error::InvalidArgument { arg: "packages", .. }),
@@ -82,12 +78,7 @@ mod argv_and_refusals {
     fn a_hyphen_value_passes_only_where_the_grammar_allows_it() {
         let allowed = |command: &str| {
             let mut argv = sdk::wire::Argv::new();
-            sdk::PackageExecArgs {
-                packages: vec!["cmake:3".to_owned()],
-                command: vec![command.to_owned()],
-                ..Default::default()
-            }
-            .push(&mut argv);
+            sdk::PackageExecArgs::new(["cmake:3"], [command]).push(&mut argv);
             argv.finish()
         };
         let invocation = allowed("--version").expect("`command` allows hyphen values");
@@ -97,12 +88,7 @@ mod argv_and_refusals {
         );
         // The same token as the *package* positional, where the grammar does not allow it.
         let mut argv = sdk::wire::Argv::new();
-        sdk::PackageExecArgs {
-            packages: vec!["--version".to_owned()],
-            command: vec!["true".to_owned()],
-            ..Default::default()
-        }
-        .push(&mut argv);
+        sdk::PackageExecArgs::new(["--version"], ["true"]).push(&mut argv);
         assert!(matches!(
             argv.finish(),
             Err(Error::InvalidArgument { arg: "packages", .. })
@@ -112,12 +98,9 @@ mod argv_and_refusals {
     #[test]
     fn a_flag_value_is_one_token_and_never_an_option() {
         let mut argv = sdk::wire::Argv::new();
-        sdk::PackageInstallArgs {
-            platform: Some("--evil x".to_owned()),
-            packages: vec!["cmake:3".to_owned()],
-            ..Default::default()
-        }
-        .push(&mut argv);
+        sdk::PackageInstallArgs::new(["cmake:3"])
+            .with_platform("--evil x")
+            .push(&mut argv);
         let invocation = argv.finish().expect("a flag value may start with `-`");
         assert_eq!(
             invocation.arguments,
@@ -128,13 +111,10 @@ mod argv_and_refusals {
     #[test]
     fn a_repeatable_flag_sends_every_value_as_its_own_occurrence() {
         let mut argv = sdk::wire::Argv::new();
-        sdk::ExecArgs {
-            env: vec!["A=1".to_owned(), "B=2".to_owned()],
-            groups: vec!["ci".to_owned(), "lint".to_owned()],
-            argv: vec!["true".to_owned()],
-            ..Default::default()
-        }
-        .push(&mut argv);
+        sdk::ExecArgs::new(["true"])
+            .with_env(["A=1", "B=2"])
+            .with_groups(["ci", "lint"])
+            .push(&mut argv);
         let invocation = argv.finish().expect("repeated values build");
         for flag in ["--env=A=1", "--env=B=2", "--group=ci", "--group=lint"] {
             assert!(
@@ -143,18 +123,18 @@ mod argv_and_refusals {
                 invocation.arguments
             );
         }
-        let _: Vec<String> = sdk::PullArgs::default().groups;
+        let mut pull = sdk::wire::Argv::new();
+        sdk::PullArgs::new().with_groups(["ci"]).push(&mut pull);
+        assert_eq!(
+            pull.finish().expect("builds").arguments,
+            ["--group=ci"].map(OsString::from)
+        );
     }
 
     #[test]
     fn a_terminated_positional_is_closed_with_the_terminator_before_the_next_one() {
         let mut argv = sdk::wire::Argv::new();
-        sdk::PackageExecArgs {
-            packages: vec!["cmake:3".to_owned()],
-            command: vec!["--env=LD_PRELOAD=x".to_owned(), "--".to_owned(), "sh".to_owned()],
-            ..Default::default()
-        }
-        .push(&mut argv);
+        sdk::PackageExecArgs::new(["cmake:3"], ["--env=LD_PRELOAD=x", "--", "sh"]).push(&mut argv);
         let invocation = argv.finish().expect("command values are data after the terminator");
         assert_eq!(
             invocation.arguments,
@@ -166,12 +146,11 @@ mod argv_and_refusals {
     fn an_empty_flag_value_is_sent_and_an_absent_one_is_not() {
         let build = |platform: Option<&str>| {
             let mut argv = sdk::wire::Argv::new();
-            sdk::PackageInstallArgs {
-                platform: platform.map(str::to_owned),
-                packages: vec!["cmake:3".to_owned()],
-                ..Default::default()
+            let mut args = sdk::PackageInstallArgs::new(["cmake:3"]);
+            if let Some(platform) = platform {
+                args = args.with_platform(platform);
             }
-            .push(&mut argv);
+            args.push(&mut argv);
             argv.finish().expect("builds").arguments
         };
         assert_eq!(build(Some("")), ["--platform=", "cmake:3"].map(OsString::from));
@@ -181,21 +160,12 @@ mod argv_and_refusals {
     #[test]
     fn an_empty_command_word_passes_and_an_empty_identifier_is_refused() {
         let mut argv = sdk::wire::Argv::new();
-        sdk::PackageExecArgs {
-            packages: vec!["cmake:3".to_owned()],
-            command: vec!["sh".to_owned(), String::new()],
-            ..Default::default()
-        }
-        .push(&mut argv);
+        sdk::PackageExecArgs::new(["cmake:3"], ["sh", ""]).push(&mut argv);
         let invocation = argv.finish().expect("an empty command argument is data");
         assert_eq!(invocation.arguments, ["cmake:3", "--", "sh", ""].map(OsString::from));
 
         let mut argv = sdk::wire::Argv::new();
-        sdk::PackageInstallArgs {
-            packages: vec![String::new()],
-            ..Default::default()
-        }
-        .push(&mut argv);
+        sdk::PackageInstallArgs::new([""]).push(&mut argv);
         assert!(matches!(
             argv.finish(),
             Err(Error::InvalidArgument { arg: "packages", .. })
@@ -204,11 +174,9 @@ mod argv_and_refusals {
 
     #[test]
     fn debug_of_an_args_struct_hides_the_secret() {
-        let args = sdk::LoginArgs {
-            username: Some("alice".to_owned()),
-            password_stdin: Some(Secret::new("hunter2")),
-            ..Default::default()
-        };
+        let args = sdk::LoginArgs::new()
+            .with_username("alice")
+            .with_password_stdin(Secret::new("hunter2"));
         let shown = format!("{args:?}");
         assert!(shown.contains("<redacted>"), "{shown}");
         assert!(!shown.contains("hunter2") && !shown.contains("104"), "{shown}");
@@ -405,7 +373,7 @@ mod fake_child {
     }
 
     fn push_args() -> sdk::PackagePushArgs {
-        sdk::PackagePushArgs::default()
+        sdk::PackagePushArgs::new()
     }
 
     #[test]
@@ -465,10 +433,7 @@ mod fake_child {
     fn a_refused_argument_never_reaches_the_child() {
         let directory = TempDir::new().expect("temp dir");
         let (ocx, log) = client(&directory);
-        let args = sdk::PackageInstallArgs {
-            packages: vec!["--env=X=1".to_owned()],
-            ..Default::default()
-        };
+        let args = sdk::PackageInstallArgs::new(["--env=X=1"]);
         let refused = ocx.package_install(&args).expect_err("refused");
         assert!(matches!(refused, Error::InvalidArgument { .. }), "{refused:?}");
         assert_eq!(spawns(&log), ["--format=json version"]);
@@ -478,11 +443,7 @@ mod fake_child {
     fn a_hyphen_value_where_the_grammar_allows_it_reaches_the_child_verbatim() {
         let directory = TempDir::new().expect("temp dir");
         let (ocx, log) = client(&directory);
-        let args = sdk::PackageExecArgs {
-            packages: vec!["cmake:3".to_owned()],
-            command: vec!["--version".to_owned()],
-            ..Default::default()
-        };
+        let args = sdk::PackageExecArgs::new(["cmake:3"], ["--version"]);
         ocx.package_exec(&args).expect("the fake child exits 0");
         let logged = spawns(&log);
         assert_eq!(
@@ -681,10 +642,7 @@ mod fake_child {
     fn sign(ocx: Ocx, stdout: &Value, exit: i32) -> Result<sdk::Raw, Error> {
         ocx.with_env("FAKE_STDOUT", stdout.to_string())
             .with_env("FAKE_EXIT", exit.to_string())
-            .package_sign(&sdk::PackageSignArgs {
-                identifier: "ocx.sh/cmake:3".to_owned(),
-                ..Default::default()
-            })
+            .package_sign(&sdk::PackageSignArgs::new("ocx.sh/cmake:3"))
     }
 
     #[test]
@@ -769,7 +727,7 @@ mod fake_child {
                 .0
                 .with_env("FAKE_STDOUT", stdout)
                 .with_env("FAKE_EXIT", "1")
-                .pull(&sdk::PullArgs::default())
+                .pull(&sdk::PullArgs::new())
         };
         let documented = pull(&document.to_string());
         assert!(matches!(documented, Err(Error::Ocx(_))), "{documented:?}");
@@ -795,10 +753,7 @@ mod fake_child {
                 .0
                 .with_env("FAKE_STDOUT", stdout)
                 .with_env("FAKE_EXIT", exit)
-                .exec(&sdk::ExecArgs {
-                    argv: vec!["false".to_owned()],
-                    ..Default::default()
-                })
+                .exec(&sdk::ExecArgs::new(["false"]))
         };
         let raw = exec("child output", "1").expect("the child's exit is the result, not an error");
         assert_eq!(raw.exit_code.value(), 1);
@@ -815,7 +770,7 @@ mod fake_child {
                 .0
                 .with_env("FAKE_STDOUT", stdout)
                 .with_env("FAKE_EXIT", "1")
-                .package_test(&sdk::PackageTestArgs::default())
+                .package_test(&sdk::PackageTestArgs::new("example.invalid/none:1"))
         };
         // Three keys of ocx's error document, but not the document: no `schema_version`, no typed `error`.
         let loose = r#"{"command":"build","exit_code":1,"error":"failed"}"#;
@@ -839,7 +794,7 @@ mod fake_child {
                 .0
                 .with_env("FAKE_STDOUT", stdout)
                 .with_env("FAKE_EXIT", "79")
-                .shell_completion(&sdk::ShellCompletionArgs::default())
+                .shell_completion(&sdk::ShellCompletionArgs::new())
         };
         let bare = completion("partial script");
         assert!(matches!(bare, Err(Error::Exited { status: Some(79), .. })), "{bare:?}");
@@ -854,7 +809,7 @@ mod fake_child {
             .0
             .with_env("FAKE_STDOUT", "child output")
             .with_env("FAKE_EXIT", "1")
-            .package_test(&sdk::PackageTestArgs::default())
+            .package_test(&sdk::PackageTestArgs::new("example.invalid/none:1"))
             .expect("a failing child in passthrough mode is the result, not an error");
         assert_eq!(raw.exit_code.value(), 1);
         assert_eq!(raw.stdout, b"child output");
@@ -892,10 +847,7 @@ mod real_binary {
         Ocx::new(binary)
             .expect("the binary exists")
             .with_env("OCX_HOME", home.path())
-            .with_globals(sdk::GlobalOptions {
-                offline: true,
-                ..Default::default()
-            })
+            .with_globals(sdk::GlobalOptions::new().with_offline(true))
     }
 
     #[test]
@@ -930,11 +882,8 @@ mod real_binary {
     fn a_multiword_exec_command_is_parsed_by_the_binary_not_rejected_as_usage() {
         let home = TempDir::new().expect("temp dir");
         for command in [vec!["sh", "-c", "true"], vec!["--env=LD_PRELOAD=x", "--", "sh"]] {
-            let ran = client(&home).package_exec(&sdk::PackageExecArgs {
-                packages: vec!["example.invalid/none:1".to_owned()],
-                command: command.iter().map(|word| (*word).to_owned()).collect(),
-                ..Default::default()
-            });
+            let ran =
+                client(&home).package_exec(&sdk::PackageExecArgs::new(["example.invalid/none:1"], command.clone()));
             // ocx refuses the unresolvable package with its error document; a usage error would carry exit 64.
             let exit_code = match &ran {
                 Ok(raw) => raw.exit_code.clone(),
@@ -953,10 +902,7 @@ mod real_binary {
     fn a_failing_command_is_the_typed_error_document() {
         let home = TempDir::new().expect("temp dir");
         let failed = client(&home)
-            .package_which(&sdk::PackageWhichArgs {
-                packages: vec!["example.invalid/none:1".to_owned()],
-                ..Default::default()
-            })
+            .package_which(&sdk::PackageWhichArgs::new(["example.invalid/none:1"]))
             .expect_err("nothing is installed in an empty home");
         let Error::Ocx(document) = failed else {
             panic!("expected an error document, got {failed:?}");
