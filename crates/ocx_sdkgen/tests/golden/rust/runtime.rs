@@ -4,6 +4,7 @@
 //! The client: [`Ocx`] resolves the binary once, refuses a command whose contract version differs from the one this
 //! SDK was generated for before it spawns anything, and decodes what the process printed.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -222,6 +223,8 @@ pub struct Ocx {
     binary: PathBuf,
     globals: GlobalOptions,
     environment: Vec<(OsString, OsString)>,
+    /// Names in `environment` whose value `Debug` hides, whatever the name is.
+    redacted: BTreeSet<OsString>,
     limits: Limits,
     cancel: Option<CancelToken>,
     handshake: OnceLock<Handshake>,
@@ -233,7 +236,7 @@ impl std::fmt::Debug for Ocx {
             .environment
             .iter()
             .map(|(key, value)| {
-                let secret = key.to_str().is_some_and(env::is_secret);
+                let secret = self.redacted.contains(key) || key.to_str().is_some_and(env::is_secret);
                 (
                     key,
                     if secret {
@@ -272,6 +275,7 @@ impl Ocx {
             binary,
             globals: GlobalOptions::default(),
             environment: Vec::new(),
+            redacted: BTreeSet::new(),
             limits: Limits::default(),
             cancel: None,
             handshake: OnceLock::new(),
@@ -288,11 +292,34 @@ impl Ocx {
         locate(&spawn::parent_environment(), name).and_then(Self::new)
     }
 
-    /// Sets a variable in every child's environment, replacing an inherited one of the same name.
+    /// Sets a variable in every child's environment, replacing an inherited one of the same name. A later call for
+    /// the same name replaces the value and clears [`Ocx::with_secret_env`]'s mark.
+    ///
+    /// `Debug` hides the value only when `key` is a secret variable `ocx` declares; use [`Ocx::with_secret_env`] for
+    /// a secret under any other name.
     #[must_use]
     pub fn with_env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
-        self.environment.push((key.into(), value.into()));
+        self.set_env(key.into(), value.into(), false);
         self
+    }
+
+    /// Sets a variable like [`Ocx::with_env`] and marks it secret: `Debug` prints its name and `<redacted>`, whatever
+    /// the name is, and the child still gets the real value. A later `with_env` for the same name clears the mark.
+    #[must_use]
+    pub fn with_secret_env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
+        self.set_env(key.into(), value.into(), true);
+        self
+    }
+
+    /// One entry per name: the last write wins, value and mark together.
+    fn set_env(&mut self, key: OsString, value: OsString, secret: bool) {
+        self.environment.retain(|(existing, _)| *existing != key);
+        if secret {
+            self.redacted.insert(key.clone());
+        } else {
+            self.redacted.remove(&key);
+        }
+        self.environment.push((key, value));
     }
 
     /// The options placed before every command.

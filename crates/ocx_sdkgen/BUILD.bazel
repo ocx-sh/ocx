@@ -111,6 +111,13 @@ filegroup(
     srcs = glob(["tests/golden/rust/**/*.rs"]),
 )
 
+# The fake child the SDK's tests spawn, for the crate that drives it from outside
+# (`//crates/ocx_sdk_consumer`).
+filegroup(
+    name = "fake_ocx",
+    srcs = ["tests/fixtures/fake_ocx.sh"],
+)
+
 # The golden SDK decoding the conformance corpus. The SDK's sources are compiled
 # into this crate as a module, so they are `srcs`; `crate_root` is explicit
 # because the golden carries its own `lib.rs`, which inference would pick.
