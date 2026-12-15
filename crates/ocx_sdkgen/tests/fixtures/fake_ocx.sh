@@ -56,9 +56,13 @@ case "${FAKE_MODE:-${1:-}}" in
         exit 0
         ;;
     pgrp)
-        # Linux only: field 5 of /proc/$$/stat is the process group.
-        set -- $(cat /proc/$$/stat)
-        echo "$5"
+        # Linux only: the process group is field 5 of /proc/$$/stat. `comm` (field 2) may
+        # hold spaces, so drop everything through the last ")" and read the rest.
+        stat=$(cat "/proc/$$/stat")
+        read -r _state _ppid pgrp _ <<EOF
+${stat##*) }
+EOF
+        echo "$pgrp"
         exit 0
         ;;
     selfkill)
