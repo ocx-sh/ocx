@@ -337,6 +337,19 @@ mod secret_names {
     }
 }
 
+#[test]
+fn the_retry_sets_name_only_commands_of_the_contract() {
+    for list in [contract::PASSTHROUGH, contract::MUTATING] {
+        assert!(!list.is_empty());
+        for command in list {
+            assert!(contract::COMMANDS.iter().any(|(name, _)| name == command), "{command}");
+        }
+    }
+    assert!(contract::PASSTHROUGH.contains(&"exec") && contract::PASSTHROUGH.contains(&"launcher exec"));
+    assert!(contract::MUTATING.contains(&"package push"));
+    assert!(!contract::MUTATING.contains(&"exec"));
+}
+
 #[cfg(unix)]
 mod fake_child {
     use std::time::{Duration, Instant};
@@ -914,6 +927,42 @@ mod fake_child {
             "error": { "kind": "not_found", "message": "gone", "retryable": false, "context": {} },
         })
         .to_string()
+    }
+
+    #[test]
+    fn a_failed_call_carries_its_command_words() {
+        let directory = TempDir::new().expect("temp dir");
+        let failing = || client(&directory).0.with_env("FAKE_EXIT", "1");
+        let pull = failing().pull(&sdk::PullArgs::new());
+        match pull {
+            Err(Error::Exited { status, command, .. }) => {
+                assert_eq!(status, Some(1));
+                assert_eq!(command, "pull");
+            }
+            other => panic!("{other:?}"),
+        }
+        let completion = failing().shell_completion(&sdk::ShellCompletionArgs::new());
+        match completion {
+            Err(Error::Exited { command, .. }) => assert_eq!(command, "shell completion"),
+            other => panic!("{other:?}"),
+        }
+        // The words are the contract's, so the retry sets can be matched against them.
+        assert!(contract::COMMANDS.iter().any(|(name, _)| *name == "shell completion"));
+    }
+
+    #[test]
+    fn a_call_that_the_signal_ended_carries_its_command_too() {
+        let directory = TempDir::new().expect("temp dir");
+        let ended = client(&directory)
+            .0
+            .with_env("FAKE_MODE", "selfkill")
+            .pull(&sdk::PullArgs::new());
+        match ended {
+            Err(Error::Exited {
+                status: None, command, ..
+            }) => assert_eq!(command, "pull"),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

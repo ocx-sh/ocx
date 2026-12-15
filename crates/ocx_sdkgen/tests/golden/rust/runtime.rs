@@ -32,7 +32,12 @@ pub enum Error {
     Ocx(Box<ErrorDocument>),
     /// `ocx` failed without an error document, or a signal ended it.
     #[non_exhaustive]
-    Exited { status: Option<i32>, stderr: String },
+    Exited {
+        status: Option<i32>,
+        stderr: String,
+        /// The words of the command that failed, as `ErrorDocument::command` spells them (`"package push"`).
+        command: &'static str,
+    },
     /// The contract version of `subject` differs from the one this SDK was generated for.
     #[non_exhaustive]
     ContractMismatch { subject: String, expected: u32, found: u32 },
@@ -60,7 +65,7 @@ impl std::fmt::Display for Error {
             Self::BinaryNotFound => write!(formatter, "no ocx binary found"),
             Self::Spawn(error) => write!(formatter, "cannot run ocx: {error}"),
             Self::Ocx(document) => write!(formatter, "ocx failed: {}", document.error.message),
-            Self::Exited { status, stderr } => match status {
+            Self::Exited { status, stderr, .. } => match status {
                 Some(status) => write!(formatter, "ocx exited with status {status}: {stderr}"),
                 None => write!(formatter, "ocx was ended by a signal: {stderr}"),
             },
@@ -118,6 +123,8 @@ pub struct Raw {
     pub exit_code: ExitCode,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+    /// The words of the command that ran, as `contract::COMMANDS` spells them.
+    pub command: &'static str,
 }
 
 impl Raw {
@@ -328,7 +335,7 @@ impl Ocx {
         let mut argv = Argv::new();
         argv.word("--format=json");
         argv.word("version");
-        let done = self.execute(argv, false)?;
+        let done = self.execute("version", argv, false)?;
         if !done.exit_code.is_success() {
             return Err(failure(done));
         }
@@ -386,7 +393,7 @@ impl Ocx {
         Ok(())
     }
 
-    fn execute(&self, argv: Argv, passthrough: bool) -> Result<Raw, Error> {
+    fn execute(&self, command: &'static str, argv: Argv, passthrough: bool) -> Result<Raw, Error> {
         let invocation = argv.finish()?;
         let environment = spawn::child_environment(spawn::parent_environment(), &self.environment, &self.binary);
         let output = spawn::run(
@@ -401,12 +408,14 @@ impl Ocx {
             return Err(Error::Exited {
                 status: None,
                 stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+                command,
             });
         };
         Ok(Raw {
             exit_code: ExitCode::from_value(i64::from(status)),
             stdout: output.stdout,
             stderr: output.stderr,
+            command,
         })
     }
 
@@ -418,7 +427,7 @@ impl Ocx {
         argv: Argv,
     ) -> Result<R, Error> {
         self.verify(command, &[root])?;
-        let done = self.execute(argv, false)?;
+        let done = self.execute(command, argv, false)?;
         if done.exit_code.is_success() {
             decode_report(root, &done.stdout)
         } else {
@@ -434,13 +443,13 @@ impl Ocx {
         argv: Argv,
     ) -> Result<Outcome<R>, Error> {
         self.verify(command, &[root])?;
-        self.execute(argv, false)?.into_outcome(root)
+        self.execute(command, argv, false)?.into_outcome(root)
     }
 
     /// A command that prints nothing on success.
     pub(crate) fn call_empty(&self, command: &'static str, argv: Argv) -> Result<(), Error> {
         self.verify(command, &[])?;
-        let done = self.execute(argv, false)?;
+        let done = self.execute(command, argv, false)?;
         if done.exit_code.is_success() {
             Ok(())
         } else {
@@ -453,7 +462,7 @@ impl Ocx {
     /// which root stdout is: the caller's decode settles that.
     pub(crate) fn call_raw(&self, command: &'static str, roots: &[&'static str], argv: Argv) -> Result<Raw, Error> {
         self.verify(command, roots)?;
-        let done = self.execute(argv, false)?;
+        let done = self.execute(command, argv, false)?;
         if done.exit_code.is_success() {
             return Ok(done);
         }
@@ -473,7 +482,7 @@ impl Ocx {
         argv: Argv,
     ) -> Result<Raw, Error> {
         self.verify(command, roots)?;
-        let done = self.execute(argv, true)?;
+        let done = self.execute(command, argv, true)?;
         if !done.exit_code.is_success()
             && let Some(document) = own_error_document(command, &done.stdout)
         {
@@ -498,6 +507,7 @@ fn failure(done: Raw) -> Error {
         Ok(None) => Error::Exited {
             status: i32::try_from(done.exit_code.value()).ok(),
             stderr: String::from_utf8_lossy(&done.stderr).into_owned(),
+            command: done.command,
         },
         Err(error) => error,
     }

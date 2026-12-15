@@ -12,7 +12,7 @@
 #
 # Modes: `stdin` says whether stdin is /dev/null, `env` dumps the environment, `flood` writes without end, `graceful`
 # notes the interrupt in `$FAKE_PID_FILE.interrupted` and exits, `stubborn` ignores the interrupt, `daemon` exits at
-# once while a background sleeper keeps stdout open, `sleep` idles until killed, `pgrp` prints its process group (Linux), `tree` starts a background sleeper
+# once while a background sleeper keeps stdout open, `selfkill` ends itself with SIGKILL, `sleep` idles until killed, `pgrp` prints its process group (Linux), `tree` starts a background sleeper
 # (its pid in `$FAKE_PID_FILE.grandchild`, written before the pid file) and waits on it.
 
 if [ -n "${FAKE_LOG:-}" ]; then
@@ -60,6 +60,9 @@ case "${FAKE_MODE:-${1:-}}" in
         set -- $(cat /proc/$$/stat)
         echo "$5"
         exit 0
+        ;;
+    selfkill)
+        kill -KILL $$
         ;;
     sleep)
         echo $$ >"$FAKE_PID_FILE.tmp"

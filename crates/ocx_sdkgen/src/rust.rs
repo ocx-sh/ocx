@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
+use crate::command_traits;
 use crate::ir::{
     Arg, Command, EnumEntry, EnvVar, Field, Ir, Output, Scalar, Shape, TypeDef, TypeRef, ValueKind, Variant,
     variant_name,
@@ -910,8 +911,23 @@ impl Generator<'_> {
         for command in &ir.commands {
             let _ = writeln!(body, "    ({:?}, {}),", command.path.join(" "), command.version);
         }
+        body.push_str("];\n\n");
+        body.push_str("/// The commands that hand stdio to a child program, which then owns stdout and the exit; a retry never reruns one.\n");
+        body.push_str(&string_list(
+            "PASSTHROUGH",
+            ir.commands.iter().filter(|command| is_passthrough(command)),
+        ));
         body.push_str(
-            "];\n\n/// Each report root's `schema_version`, keyed by the root name the command grammar uses, sorted.\n",
+            "\n/// The commands for which a blind retry is unsafe: a repeat can leave another state or a second external effect.\n",
+        );
+        body.push_str(&string_list(
+            "MUTATING",
+            ir.commands
+                .iter()
+                .filter(|command| command_traits::is_mutating(&command.path.join(" "))),
+        ));
+        body.push_str(
+            "\n/// Each report root's `schema_version`, keyed by the root name the command grammar uses, sorted.\n",
         );
         body.push_str("pub const REPORTS: &[(&str, u32)] = &[\n");
         for root in ir.roots.iter().filter(|root| root.name != ERROR_ROOT) {
@@ -984,6 +1000,12 @@ enum Mode {
     Empty,
     /// Anything else: the child's own output, or one of several documents; the caller decodes.
     Raw(Vec<String>),
+}
+
+/// Whether the command hands stdio to a child program: its function is `call_passthrough` and its words are in
+/// `contract::PASSTHROUGH`.
+fn is_passthrough(command: &Command) -> bool {
+    command.outputs.contains(&Output::Passthrough)
 }
 
 fn classify(outputs: &[Output]) -> Mode {
@@ -1137,7 +1159,7 @@ impl Generator<'_> {
                     .collect::<Vec<_>>()
                     .join(", ");
                 // A child that owns stdout also owns the exit, so only an error document fails the call.
-                let method = if command.outputs.contains(&Output::Passthrough) {
+                let method = if is_passthrough(command) {
                     "call_passthrough"
                 } else {
                     "call_raw"
@@ -1159,6 +1181,20 @@ impl Generator<'_> {
         out.push_str(&format!("        {}\n    }}\n", call.trim_start()));
         out
     }
+}
+
+/// `pub const NAME: &[&str]` listing the words of each command, one per line as rustfmt breaks a list that wide.
+fn string_list<'a>(name: &str, commands: impl Iterator<Item = &'a Command>) -> String {
+    let words: Vec<String> = commands.map(|command| command.path.join(" ")).collect();
+    if words.is_empty() {
+        return format!("pub const {name}: &[&str] = &[];\n");
+    }
+    let mut out = format!("pub const {name}: &[&str] = &[\n");
+    for word in words {
+        let _ = writeln!(out, "    {word:?},");
+    }
+    out.push_str("];\n");
+    out
 }
 
 fn args_name(command: &Command) -> String {
@@ -2211,5 +2247,66 @@ mod tests {
             call_statement(4, "f", &["a", &wide]),
             format!("    f(\n        a,\n        {wide},\n    );\n")
         );
+    }
+    /// The string literals of `pub const {name}: &[&str] = &[ ... ];` in `contract.rs`.
+    fn contract_list(name: &str) -> Vec<String> {
+        let contract = emitted("contract.rs");
+        let head = format!("pub const {name}: &[&str] = &[");
+        let (_, rest) = contract.split_once(&head).unwrap_or_else(|| panic!("no {name}"));
+        let (body, _) = rest.split_once("];").expect("the list ends");
+        body.lines()
+            .filter_map(|line| line.trim().strip_prefix('"')?.strip_suffix("\","))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn the_exec_commands_are_passthrough_and_push_is_mutating() {
+        let passthrough = contract_list("PASSTHROUGH");
+        for command in ["exec", "launcher exec"] {
+            assert!(
+                passthrough.iter().any(|entry| entry == command),
+                "{command}: {passthrough:?}"
+            );
+        }
+        assert!(!passthrough.iter().any(|entry| entry == "package push"));
+        let mutating = contract_list("MUTATING");
+        assert!(mutating.iter().any(|entry| entry == "package push"), "{mutating:?}");
+        assert!(!mutating.iter().any(|entry| entry == "exec"));
+    }
+
+    #[test]
+    fn every_entry_of_both_lists_is_a_command() {
+        let commands: BTreeSet<String> = contract()
+            .commands
+            .iter()
+            .map(|command| command.path.join(" "))
+            .collect();
+        for list in ["PASSTHROUGH", "MUTATING"] {
+            let entries = contract_list(list);
+            assert!(!entries.is_empty(), "{list} is empty");
+            for entry in entries {
+                assert!(commands.contains(&entry), "{list}: `{entry}` is not in COMMANDS");
+            }
+        }
+    }
+
+    /// The list is what the emitted functions do: a command that hands its stdio to a child calls `call_passthrough`.
+    #[test]
+    fn passthrough_is_the_set_of_commands_that_call_through() {
+        let ir = contract();
+        let expected: Vec<String> = ir
+            .commands
+            .iter()
+            .filter(|command| is_passthrough(command))
+            .map(|command| command.path.join(" "))
+            .collect();
+        assert_eq!(contract_list("PASSTHROUGH"), expected);
+        let commands = emitted("commands.rs");
+        for command in &ir.commands {
+            let path = command.path.join(" ");
+            let calls = commands.contains(&format!("self.call_passthrough({path:?},"));
+            assert_eq!(calls, expected.contains(&path), "{path}");
+        }
     }
 }
