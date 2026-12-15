@@ -86,6 +86,22 @@ struct ExhaustiveErrorMatch;
 #[cfg(doctest)]
 struct ExhaustiveOutcomeMatch;
 
+/// One public path per item: `runtime` is crate-private, so `Ocx` is named at the root only.
+///
+/// ```compile_fail,E0603
+/// use ocx_sdk_consumer::runtime::Ocx;
+/// ```
+#[cfg(doctest)]
+struct NamedRuntimeModule;
+
+/// One public path per item: `commands` is crate-private, so an argument struct is named at the root only.
+///
+/// ```compile_fail,E0603
+/// use ocx_sdk_consumer::commands::GlobalOptions;
+/// ```
+#[cfg(doctest)]
+struct NamedCommandsModule;
+
 /// `wire::Argv` is not nameable from outside.
 ///
 /// ```compile_fail,E0603
