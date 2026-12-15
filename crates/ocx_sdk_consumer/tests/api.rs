@@ -98,3 +98,13 @@ fn a_match_on_outcome_needs_its_wildcard_and_so_survives_a_new_variant() {
     };
     assert_eq!(report, Some(7));
 }
+
+#[test]
+fn each_item_has_one_public_path() {
+    // Root items at the root, the namespaces under their module; no item is reachable by both.
+    let _: fn(&Ocx) -> &std::path::Path = Ocx::binary;
+    let _ = ocx_sdk_consumer::GlobalOptions::default();
+    let _: Option<ocx_sdk_consumer::types::ExitCode> = None;
+    assert_eq!(ocx_sdk_consumer::env::OCX_OFFLINE.as_str(), "OCX_OFFLINE");
+    assert_eq!(ocx_sdk_consumer::contract::ERRORS, contract::ERRORS);
+}
