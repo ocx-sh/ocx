@@ -175,3 +175,177 @@ mod limits_that_overflow_the_clock {
         assert!(done.is_ok(), "{done:?}");
     }
 }
+
+/// The message of each failure says what happened, names the command where there is one and says what to do, in lowercase
+/// and without a closing period. The tests pin those facts, never a whole string.
+mod error_messages {
+    use super::*;
+
+    fn assert_house_style(shown: &str) {
+        let first = shown.chars().next().expect("a message");
+        assert!(!first.is_uppercase(), "starts lowercase: {shown}");
+        assert!(!shown.ends_with('.'), "no trailing period: {shown}");
+    }
+
+    fn exited(stderr: &str, status: Option<&str>) -> Error {
+        let ocx = fake().with_env("FAKE_STDERR", stderr);
+        match status {
+            Some(status) => ocx.with_env("FAKE_EXIT", status),
+            None => ocx.with_env("FAKE_MODE", "selfkill"),
+        }
+        .package_push(&PackagePushArgs::new())
+        .expect_err("the fake child fails")
+    }
+
+    #[test]
+    fn a_missing_binary_names_the_lookup_order() {
+        let shown = Error::BinaryNotFound.to_string();
+        let pin = shown.find("OCX_BINARY_PIN").expect("names the pin");
+        assert!(
+            shown.find("PATH").expect("names PATH") > pin,
+            "the pin comes first: {shown}"
+        );
+        assert_house_style(&shown);
+    }
+
+    #[test]
+    fn output_over_the_limit_names_the_stream_and_the_limit() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let mut limits = Limits::default();
+        limits.max_stdout = 4096;
+        let failed = fake()
+            .with_env("FAKE_MODE", "flood")
+            .with_env("FAKE_PID_FILE", directory.path().join("pid"))
+            .with_limits(limits)
+            .exec(&ExecArgs::new(["anything"]))
+            .expect_err("the child floods stdout");
+        assert!(
+            matches!(
+                &failed,
+                Error::OutputTooLarge {
+                    stream: "stdout",
+                    limit: 4096,
+                    ..
+                }
+            ),
+            "{failed:?}"
+        );
+        let shown = failed.to_string();
+        assert!(shown.contains("stdout") && shown.contains("4096"), "{shown}");
+        assert_house_style(&shown);
+    }
+
+    #[test]
+    fn a_timeout_names_the_command_and_the_duration() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let mut limits = Limits::default();
+        limits.timeout = Some(Duration::from_millis(300));
+        let failed = fake()
+            .with_env("FAKE_MODE", "sleep")
+            .with_env("FAKE_PID_FILE", directory.path().join("pid"))
+            .with_limits(limits)
+            .exec(&ExecArgs::new(["anything"]))
+            .expect_err("the child outlasts the deadline");
+        let shown = failed.to_string();
+        assert!(shown.contains("exec") && shown.contains("300ms"), "{shown}");
+        assert_house_style(&shown);
+    }
+
+    #[test]
+    fn an_exit_without_a_document_names_the_command_and_the_status() {
+        let failed = exited("the registry said no", Some("3"));
+        assert!(
+            matches!(
+                &failed,
+                Error::Exited {
+                    command: "package push",
+                    ..
+                }
+            ),
+            "{failed:?}"
+        );
+        let shown = failed.to_string();
+        for fact in ["package push", "status 3", "the registry said no"] {
+            assert!(shown.contains(fact), "{fact} missing: {shown}");
+        }
+        assert_house_style(&shown);
+    }
+
+    #[test]
+    fn a_signal_is_named_as_one() {
+        let shown = exited("", None).to_string();
+        assert!(shown.contains("package push") && shown.contains("signal"), "{shown}");
+        assert_house_style(&shown);
+    }
+
+    #[test]
+    fn long_stderr_is_cut_in_the_message_and_kept_whole_in_the_field() {
+        let stderr = "x".repeat(5000);
+        let failed = exited(&stderr, Some("1"));
+        let shown = failed.to_string();
+        assert!(shown.contains(&"x".repeat(2000)), "the first 2000 bytes are shown");
+        assert!(!shown.contains(&"x".repeat(2001)), "no more than 2000 bytes are shown");
+        assert!(shown.contains("5000"), "the total length is named: {shown}");
+        assert!(shown.len() < 2500, "the message stays bounded: {} bytes", shown.len());
+        assert!(
+            matches!(&failed, Error::Exited { stderr: kept, .. } if *kept == stderr),
+            "the field keeps all"
+        );
+    }
+
+    #[test]
+    fn the_cut_falls_on_a_character_boundary() {
+        // Byte 2000 is inside the 1000th two-byte character, so the cut moves back one byte.
+        let stderr = format!("a{}", "\u{e9}".repeat(1500));
+        let shown = exited(&stderr, Some("1")).to_string();
+        assert!(shown.contains(&format!("a{}", "\u{e9}".repeat(999))), "{shown}");
+        assert!(!shown.contains(&format!("a{}", "\u{e9}".repeat(1000))), "{shown}");
+    }
+
+    #[test]
+    fn a_contract_mismatch_names_the_command_the_two_versions_and_the_remedy() {
+        let bumped: Vec<_> = contract::COMMANDS
+            .iter()
+            .map(|(name, version)| (*name, if *name == "package push" { version + 1 } else { *version }))
+            .collect();
+        let handshake = json!({
+            "schema_version": 2,
+            "version": "0.7.0",
+            "contract": {
+                "commands": table(&bumped),
+                "reports": table(contract::REPORTS),
+                "errors": contract::ERRORS,
+            },
+        });
+        let failed = fake()
+            .with_env("FAKE_HANDSHAKE", handshake.to_string())
+            .package_push(&PackagePushArgs::new())
+            .expect_err("the version differs");
+        let expected = contract::command_version("package push");
+        assert!(matches!(&failed, Error::ContractMismatch { .. }), "{failed:?}");
+        let shown = failed.to_string();
+        for fact in [
+            "package push".to_owned(),
+            expected.to_string(),
+            (expected + 1).to_string(),
+        ] {
+            assert!(shown.contains(&fact), "{fact} missing: {shown}");
+        }
+        assert!(shown.contains("update ocx or the SDK"), "{shown}");
+        assert_house_style(&shown);
+    }
+
+    #[test]
+    fn an_old_binary_names_its_version_the_first_supported_one_and_the_remedy() {
+        let failed = fake()
+            .with_env("FAKE_HANDSHAKE", r#"{"schema_version":2,"version":"0.6.0"}"#)
+            .package_push(&PackagePushArgs::new())
+            .expect_err("the binary predates the contract");
+        assert!(matches!(&failed, Error::Unsupported { .. }), "{failed:?}");
+        let shown = failed.to_string();
+        for fact in ["version", "0.6.0", contract::MINIMUM_OCX, "update ocx"] {
+            assert!(shown.contains(fact), "{fact} missing: {shown}");
+        }
+        assert_house_style(&shown);
+    }
+}

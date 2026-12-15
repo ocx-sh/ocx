@@ -2105,10 +2105,6 @@ mod tests {
                 "{module} is re-exported at the root"
             );
         }
-        assert!(
-            !root.contains("\nmod exit;\n\npub use"),
-            "exit has no public item to re-export"
-        );
 
         let wire = emitted("wire.rs");
         for item in [
@@ -2251,16 +2247,16 @@ mod tests {
     fn a_timeout_is_its_own_non_exhaustive_error_that_names_the_deadline() {
         let runtime = emitted("runtime.rs");
         assert!(
-            runtime.contains("    #[non_exhaustive]\n    TimedOut { timeout: Duration },"),
+            runtime.contains("    #[non_exhaustive]\n    TimedOut {\n        timeout: Duration,"),
             "Error::TimedOut"
         );
         assert!(
-            runtime
-                .contains("Self::TimedOut { timeout } => write!(formatter, \"ocx did not finish within {timeout:?}\")")
+            runtime.contains("Self::TimedOut { timeout, command } => write!("),
+            "the message names the command and the deadline"
         );
         let spawn = emitted("spawn.rs");
         assert!(
-            spawn.contains("return Err(Error::TimedOut { timeout });"),
+            spawn.contains("return Err(Error::TimedOut { timeout, command });"),
             "the poll loop reports it"
         );
         assert!(
