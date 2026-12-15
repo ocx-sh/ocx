@@ -12,5 +12,9 @@ publish = false
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+# A scratch directory for the fake child's pid file.
+tempfile.workspace = true
+
 [lints]
 workspace = true

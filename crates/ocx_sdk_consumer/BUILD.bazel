@@ -37,6 +37,24 @@ rust_test(
     ],
 )
 
+# `tests/child.rs` drives the fake child through the public API. The script is a runfile read through a path below
+# the runfiles root, which is the test's working directory.
+rust_test(
+    name = "child",
+    srcs = ["tests/child.rs"],
+    aliases = aliases(),
+    data = ["//crates/ocx_sdkgen:fake_ocx"],
+    edition = "2024",
+    rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_sdk_consumer"},
+    version = OCX_VERSION,
+    deps = all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ) + [
+        ":ocx_sdk_consumer",
+    ],
+)
+
 # The `compile_fail` doctests of `src/lib.rs`: what a dependent crate must not be able to write.
 rust_doc_test(
     name = "ocx_sdk_consumer_doc_test",
