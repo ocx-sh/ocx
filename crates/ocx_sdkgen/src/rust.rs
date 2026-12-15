@@ -120,6 +120,58 @@ fn matches_name(pattern: &str, name: &str) -> bool {
 }
 "#;
 
+/// `EnvName` and `EnvPattern` as emitted into `env.rs`: the typed names of the public variables.
+const ENV_NAMES: &str = r#"/// The name of one public environment variable. A value comes only from the constants of this module and from
+/// [`EnvPattern::fill`], so a name the contract does not publish is a compile error.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct EnvName(Cow<'static, str>);
+
+impl EnvName {
+    pub(crate) const fn from_static(name: &'static str) -> Self {
+        Self(Cow::Borrowed(name))
+    }
+
+    /// The name as the environment spells it.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for EnvName {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+/// A public variable whose name carries one `{...}` placeholder, such as one variable per registry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EnvPattern(&'static str);
+
+impl EnvPattern {
+    pub(crate) const fn from_static(pattern: &'static str) -> Self {
+        Self(pattern)
+    }
+
+    /// The declared name, placeholder included.
+    #[must_use]
+    pub fn pattern(&self) -> &'static str {
+        self.0
+    }
+
+    /// The name with the placeholder replaced by `segment`, exactly as given: the SDK neither changes the case nor
+    /// the characters. For a registry, `ocx` reads the registry name with every character outside `[A-Za-z0-9]`
+    /// replaced by `_` and the case kept, so `docker.io` is `docker_io`; computing that is the caller's job.
+    #[must_use]
+    pub fn fill(&self, segment: &str) -> EnvName {
+        let (head, rest) = self.0.split_once('{').unwrap_or((self.0, ""));
+        let tail = rest.split_once('}').map_or("", |(_, tail)| tail);
+        EnvName(Cow::Owned(format!("{head}{segment}{tail}")))
+    }
+}
+
+"#;
+
 const WIRE: &str = include_str!("../templates/rust/wire.rs");
 const SPAWN: &str = include_str!("../templates/rust/spawn.rs");
 const RUNTIME: &str = include_str!("../templates/rust/runtime.rs");
@@ -806,14 +858,23 @@ impl Generator<'_> {
         let mut body = String::from(
             "/// One variable `ocx` documents as public.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n#[non_exhaustive]\npub struct EnvVar {\n    pub name: &'static str,\n    /// The kind of value it takes, as `cli.json` spells it.\n    pub value: &'static str,\n    pub summary: &'static str,\n    /// Its value stays out of `Debug` and logs.\n    pub secret: bool,\n}\n\n",
         );
-        body.push_str("/// Every public variable, sorted by name. A child never inherits one: the SDK sets what the caller asks for.\n");
+        body.push_str(ENV_NAMES);
+        body.push_str("/// Every public variable, sorted by name. A child inherits the caller's own environment, the public variables in\n/// it included; the SDK adds only what the caller sets.\n");
         body.push_str("pub const PUBLIC: &[EnvVar] = &[\n");
         for var in &self.ir.env {
             body.push_str(&env_entry(var));
         }
         body.push_str("];\n\n");
+        for var in &self.ir.env {
+            body.push_str(&env_constant(var));
+        }
+        body.push('\n');
         body.push_str(IS_SECRET);
-        source("The public environment manifest.", &[], &body)
+        source(
+            "The public environment manifest and the typed names of its variables.",
+            &[vec!["use std::borrow::Cow;".to_owned()]],
+            &body,
+        )
     }
 
     fn exit(&self) -> String {
@@ -985,6 +1046,21 @@ fn env_entry(var: &EnvVar) -> String {
     format!(
         "    EnvVar {{\n        name: {:?},\n        value: {:?},\n        summary: {summary:?},\n        secret: {},\n    }},\n",
         var.name, var.value, var.secret
+    )
+}
+
+/// The constant for one public variable: an `EnvName`, or an `EnvPattern` for a name with a `{...}` placeholder.
+/// Its identifier is the name with the braces dropped (`OCX_AUTH_{REGISTRY}_TOKEN` is `OCX_AUTH_REGISTRY_TOKEN`).
+fn env_constant(var: &EnvVar) -> String {
+    let identifier = var.name.replace(['{', '}'], "");
+    let kind = if var.name.contains('{') {
+        "EnvPattern"
+    } else {
+        "EnvName"
+    };
+    format!(
+        "/// The variable `{}`.\npub const {identifier}: {kind} = {kind}::from_static({:?});\n",
+        var.name, var.name
     )
 }
 
@@ -2308,5 +2384,46 @@ mod tests {
             let calls = commands.contains(&format!("self.call_passthrough({path:?},"));
             assert_eq!(calls, expected.contains(&path), "{path}");
         }
+    }
+    /// `OCX_AUTH_{REGISTRY}_TOKEN` is `OCX_AUTH_REGISTRY_TOKEN`: the identifier follows the name, braces dropped.
+    #[test]
+    fn every_public_variable_has_a_typed_name_constant() {
+        let env = emitted("env.rs");
+        let ir = contract();
+        assert!(!ir.env.is_empty());
+        let mut identifiers = BTreeSet::new();
+        for var in &ir.env {
+            let identifier = var.name.replace(['{', '}'], "");
+            let kind = if var.name.contains('{') {
+                "EnvPattern"
+            } else {
+                "EnvName"
+            };
+            let line = format!("pub const {identifier}: {kind} = {kind}::from_static({:?});", var.name);
+            assert!(env.contains(&line), "no constant for {}: {line}", var.name);
+            assert!(identifiers.insert(identifier), "{} shares its identifier", var.name);
+        }
+        assert!(env.contains("pub const OCX_OFFLINE: EnvName = EnvName::from_static(\"OCX_OFFLINE\");"));
+        assert!(env.contains(
+            "pub const OCX_AUTH_REGISTRY_TOKEN: EnvPattern = EnvPattern::from_static(\"OCX_AUTH_{REGISTRY}_TOKEN\");"
+        ));
+    }
+
+    /// A caller cannot name a variable the contract does not publish: the only constructors are the generated
+    /// constants and `EnvPattern::fill`.
+    #[test]
+    fn a_name_is_built_only_by_the_generated_constants_and_a_pattern() {
+        let env = emitted("env.rs");
+        assert!(env.contains("pub struct EnvName(Cow<'static, str>);"), "{env}");
+        assert!(env.contains("    pub(crate) const fn from_static(name: &'static str) -> Self {"));
+        assert!(env.contains("    pub fn fill(&self, segment: &str) -> EnvName {"));
+        assert!(!env.contains("pub fn from_static"), "from_static is crate-private");
+    }
+
+    #[test]
+    fn the_public_manifest_doc_says_a_child_inherits_the_environment() {
+        let env = emitted("env.rs");
+        assert!(!env.contains("A child never inherits"), "the defect is back");
+        assert!(env.contains("A child inherits the caller's own environment, the public variables in\n"));
     }
 }

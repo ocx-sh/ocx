@@ -338,6 +338,33 @@ mod secret_names {
 }
 
 #[test]
+fn a_name_constant_is_the_variable_and_a_pattern_fills_the_segment_it_is_given() {
+    use sdk::env;
+    assert_eq!(env::OCX_OFFLINE.as_str(), "OCX_OFFLINE");
+    assert_eq!(env::OCX_OFFLINE.to_string(), "OCX_OFFLINE");
+    let token = env::OCX_AUTH_REGISTRY_TOKEN.fill("ghcr_io");
+    assert_eq!(token.as_str(), "OCX_AUTH_ghcr_io_TOKEN");
+    assert_eq!(
+        env::OCX_AUTH_REGISTRY_USER.fill("ghcr_io").as_str(),
+        "OCX_AUTH_ghcr_io_USER"
+    );
+    assert_eq!(
+        env::OCX_AUTH_REGISTRY_TYPE.fill("ghcr_io").as_str(),
+        "OCX_AUTH_ghcr_io_TYPE"
+    );
+    // Verbatim: the crate does not compute the slug, so it neither changes the case nor the characters.
+    assert_eq!(
+        env::OCX_AUTH_REGISTRY_TOKEN.fill("GHCR.io").as_str(),
+        "OCX_AUTH_GHCR.io_TOKEN"
+    );
+    assert_eq!(env::OCX_AUTH_REGISTRY_TOKEN.fill("").as_str(), "OCX_AUTH__TOKEN");
+    // The filled name is a public variable, and a secret one for the token, as `is_secret` reads it.
+    assert!(env::is_secret(token.as_str()));
+    assert!(!env::is_secret(env::OCX_AUTH_REGISTRY_USER.fill("ghcr_io").as_str()));
+    assert_eq!(env::OCX_AUTH_REGISTRY_TOKEN.pattern(), "OCX_AUTH_{REGISTRY}_TOKEN");
+}
+
+#[test]
 fn the_retry_sets_name_only_commands_of_the_contract() {
     for list in [contract::PASSTHROUGH, contract::MUTATING] {
         assert!(!list.is_empty());
