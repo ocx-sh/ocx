@@ -65,6 +65,7 @@ NO_TEST_TOOLCHAIN = (
 CFG_GATED = {
     "//crates/ocx_cli:macos_self_contained": "-apple-darwin",
     "//crates/ocx_shim:batch_spawn": "-windows-",
+    "//crates/ocx_sdk_consumer:child": "!-windows-",
     "//crates/ocx_shim:direct_launch": "!-windows-",
 }
 

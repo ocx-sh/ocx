@@ -117,7 +117,7 @@ jobs:
           submodules: true
           persist-credentials: false
       - name: Setup OCX
-        uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
+        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1
         with:
           version: '0.6.8'
           # Default-off: a restored object store is runner-executable content.
@@ -209,7 +209,7 @@ jobs:
       # session starts its own zot registries from it (`test/conftest.py`); only
       # the registry:2 mirror and the Sigstore stack need Docker.
       - name: Setup OCX
-        uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
+        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1
         with:
           version: '0.6.8'
           # Default-off: a restored object store is runner-executable content.
