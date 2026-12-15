@@ -1,0 +1,7 @@
+# Release-manifest snapshot for `ocx.download(dist_manifest = ...)` in MODULE.bazel.
+#
+# `dist.json` is the ocx 0.6.8 rows of https://setup.ocx.sh/dist.json (schema 1),
+# copied verbatim row for row; the full file had sha256
+# ded01b4ba0550838860d6f846ce1e37e24ed5a64d81418c4d882b8a52b234f82 when fetched.
+# Only the 0.6.8 rows are kept because rules_ocx 0.5.1 selects one exact version.
+exports_files(["dist.json"])
