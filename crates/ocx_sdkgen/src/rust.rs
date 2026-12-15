@@ -241,7 +241,7 @@ impl<'a> Generator<'a> {
     fn struct_type(&self, definition: &TypeDef, fields: &[Field]) -> String {
         let name = type_name(&definition.name);
         let mut out = doc(&definition.description, 0);
-        out.push_str("#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]\n");
+        out.push_str("#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]\n#[non_exhaustive]\n");
         let _ = writeln!(out, "pub struct {name} {{");
         for field in fields {
             out.push_str(&doc(&field.description, 4));
@@ -803,7 +803,7 @@ impl Generator<'_> {
 
     fn env(&self) -> String {
         let mut body = String::from(
-            "/// One variable `ocx` documents as public.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct EnvVar {\n    pub name: &'static str,\n    /// The kind of value it takes, as `cli.json` spells it.\n    pub value: &'static str,\n    pub summary: &'static str,\n    /// Its value stays out of `Debug` and logs.\n    pub secret: bool,\n}\n\n",
+            "/// One variable `ocx` documents as public.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n#[non_exhaustive]\npub struct EnvVar {\n    pub name: &'static str,\n    /// The kind of value it takes, as `cli.json` spells it.\n    pub value: &'static str,\n    pub summary: &'static str,\n    /// Its value stays out of `Debug` and logs.\n    pub secret: bool,\n}\n\n",
         );
         body.push_str("/// Every public variable, sorted by name. A child never inherits one: the SDK sets what the caller asks for.\n");
         body.push_str("pub const PUBLIC: &[EnvVar] = &[\n");
@@ -1669,6 +1669,60 @@ mod tests {
         assert!(commands.contains("pub fn with_config(mut self, value: impl Into<PathBuf>) -> Self {"));
         assert!(commands.contains("pub fn with_offline(mut self, value: bool) -> Self {"));
         assert!(commands.contains("pub fn with_jobs(mut self, value: i64) -> Self {"));
+    }
+
+    fn emitted(name: &str) -> String {
+        let files = generate(&contract());
+        let file = files
+            .iter()
+            .find(|file| file.path.ends_with(name))
+            .unwrap_or_else(|| panic!("{name} is generated"));
+        file.contents.clone()
+    }
+
+    /// `cargo-semver-checks` counts a new public field on a struct a caller can build as a major break, so a type
+    /// the caller only reads must not be buildable outside the crate.
+    #[test]
+    fn every_report_struct_is_non_exhaustive() {
+        let types = emitted("types.rs");
+        let lines: Vec<&str> = types.lines().collect();
+        let mut structs = 0;
+        for (index, line) in lines.iter().enumerate() {
+            if line.starts_with("pub struct ") {
+                structs += 1;
+                assert_eq!(lines[index - 1], "#[non_exhaustive]", "{line}");
+            }
+        }
+        assert!(structs > 100, "{structs} report structs");
+    }
+
+    #[test]
+    fn the_runtime_outputs_and_the_environment_entry_are_non_exhaustive() {
+        let runtime = emitted("runtime.rs");
+        for item in ["pub struct Raw {", "pub struct Limits {", "pub struct Handshake {"] {
+            assert!(runtime.contains(&format!("#[non_exhaustive]\n{item}")), "{item}");
+        }
+        for variant in ["Exited", "ContractMismatch", "Unsupported", "InvalidArgument"] {
+            assert!(
+                runtime.contains(&format!("    #[non_exhaustive]\n    {variant} {{")),
+                "Error::{variant}"
+            );
+        }
+        assert!(
+            runtime.contains("    #[non_exhaustive]\n    Failed {"),
+            "Outcome::Failed"
+        );
+        let env = emitted("env.rs");
+        assert!(env.contains("#[non_exhaustive]\npub struct EnvVar {"));
+    }
+
+    #[test]
+    fn a_tuple_like_or_unit_variant_and_a_private_field_struct_stay_without_the_attribute() {
+        let runtime = emitted("runtime.rs");
+        for item in ["pub struct Ocx {", "pub struct CancelToken("] {
+            assert!(!runtime.contains(&format!("#[non_exhaustive]\n{item}")), "{item}");
+        }
+        assert!(!runtime.contains("    #[non_exhaustive]\n    Spawn("), "Error::Spawn");
     }
 
     #[test]

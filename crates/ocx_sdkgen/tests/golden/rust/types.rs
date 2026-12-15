@@ -14,6 +14,7 @@ use super::wire::{Unknowns, field, payload};
 
 /// System information about the ocx installation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct About {
     /// The version ocx reports for itself.
     pub version: String,
@@ -264,6 +265,7 @@ pub type AliasTag = String;
 
 /// One OCI annotation a push wrote.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AnnotationRow {
     /// The annotation key.
     pub key: String,
@@ -280,6 +282,7 @@ impl Unknowns for AnnotationRow {
 
 /// Result of a successful `ocx package announce`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AnnounceReport {
     /// The announced package, registry-qualified; never pinned.
     pub identifier: PackageRef,
@@ -377,6 +380,7 @@ impl Unknowns for AnnounceReport {
 
 /// One value ocx applied to an environment.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AppliedReport {
     /// Environment-variable name.
     pub key: String,
@@ -418,6 +422,7 @@ impl Unknowns for AppliedReport {
 
 /// The terminating assertion record (when the run failed on an assertion).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AssertionRecord {
     /// Assertion kind (e.g. `ok`, `eq`, `contains`).
     pub kind: String,
@@ -440,6 +445,7 @@ impl Unknowns for AssertionRecord {
 /// What `--sbom` did after the push landed. A failed attestation emits the error document instead
 /// of this report.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AttestationOutcome {
     /// Whether the attestation was published.
     pub status: AttestationStatus,
@@ -472,6 +478,7 @@ impl Unknowns for AttestationOutcome {
 
 /// Summary of a successful keyless attestation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AttestationReport {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -539,6 +546,7 @@ impl Unknowns for AttestationReport {
 
 /// What a `--tags` / `--tags-file` sweep did, one row per swept tag.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AttestationReportSweep {
     /// One row per swept tag, in the order the tags were given.
     pub items: Vec<AttestationReportSweptTag>,
@@ -552,6 +560,7 @@ impl Unknowns for AttestationReportSweep {
 
 /// One swept tag's row.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AttestationReportSweptTag {
     /// The tag as the caller spelled it, so the report names what was asked for rather than what it
     /// resolved to.
@@ -645,6 +654,7 @@ impl Unknowns for AttestationStatus {
 
 /// A newer release outside the current major, which only `--major` moves to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BeyondMajor {
     /// Local binding name (the `ocx.toml` key).
     pub name: String,
@@ -673,6 +683,7 @@ pub type Binaries = Vec<String>;
 
 /// A single admitted `binaries`/`entrypoints` claim, attributed to the package that declared it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BinaryAttribution {
     /// The claimed executable or entry point name.
     pub name: String,
@@ -690,6 +701,7 @@ impl Unknowns for BinaryAttribution {
 
 /// The `ocx` binary generated launchers re-enter (`OCX_BINARY_PIN`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BinaryPinReport {
     /// The pinned path; absent when no pin is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -710,6 +722,7 @@ impl Unknowns for BinaryPinReport {
 
 /// One `(group, binding, platform)` pin that moved between the predecessor lock and the candidate.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BindingChange {
     /// Local binding name (the `ocx.toml` key).
     pub name: String,
@@ -749,6 +762,7 @@ impl Unknowns for BindingChange {
 
 /// One `(group, binding, platform)` pin the update left where it was.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BindingState {
     /// Local binding name (the `ocx.toml` key).
     pub name: String,
@@ -781,6 +795,7 @@ impl Unknowns for BindingState {
 
 /// Blob traffic, summed over every platform.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BlobCounts {
     /// Already at the target — nothing transferred.
     pub present_count: i64,
@@ -800,6 +815,7 @@ impl Unknowns for BlobCounts {
 
 /// Whether this run installed ocx into its own object store.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BootstrapEntry {
     /// What the bootstrap did.
     pub status: BootstrapStatus,
@@ -1012,6 +1028,7 @@ impl Unknowns for BranchState {
 
 /// Build environment metadata (timestamp, profile, target, rustc).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BuildInfo {
     /// Build time, whole seconds, UTC.
     pub built_at: Timestamp,
@@ -1085,6 +1102,7 @@ pub type ByteSize = i64;
 
 /// The counts a script branches on.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CandidateCounts {
     /// `verified + unverified + refused` — every candidate the scan examined.
     pub total_count: i64,
@@ -1109,6 +1127,7 @@ impl Unknowns for CandidateCounts {
 
 /// One platform child of an image index, or one locked platform leaf.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CandidateOut {
     /// The candidate manifest's digest.
     pub digest: Digest,
@@ -1205,6 +1224,7 @@ impl Unknowns for Capability {
 
 /// One row of the write preflight.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CapabilityCheckEntry {
     /// The capability this row reports on.
     pub name: Capability,
@@ -1288,6 +1308,7 @@ impl Unknowns for CapabilityStatus {
 
 /// The whole finding set for one package — the value both `check` and `repair` report.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CascadeReport {
     /// The physical repository the graph was read from.
     pub identifier: PackageRef,
@@ -1321,6 +1342,7 @@ impl Unknowns for CascadeReport {
 
 /// Repository catalog listing, optionally including tags per repository.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Catalog {
     /// One entry per repository: in registry order without `--with-tags`, sorted by name with it.
     pub items: Vec<CatalogEntry>,
@@ -1334,6 +1356,7 @@ impl Unknowns for Catalog {
 
 /// One repository of the catalog.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CatalogEntry {
     /// The repository name.
     pub repository: String,
@@ -1351,6 +1374,7 @@ impl Unknowns for CatalogEntry {
 
 /// What `ocx index sync --dry-run` would refresh, per registry, in argument order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CatalogPreview {
     /// One entry per registry, in argument order.
     pub items: Vec<CatalogPreviewEntry>,
@@ -1364,6 +1388,7 @@ impl Unknowns for CatalogPreview {
 
 /// One registry's enumerated package set.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CatalogPreviewEntry {
     /// The registry the packages were enumerated from.
     pub registry: RegistryHost,
@@ -1382,6 +1407,7 @@ impl Unknowns for CatalogPreviewEntry {
 /// plus the OCI `role` so a consumer can tell the index from the manifest from the config without
 /// decoding digests.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ChainOut {
     /// The blob's digest.
     pub digest: Digest,
@@ -1406,6 +1432,7 @@ impl Unknowns for ChainOut {
 /// GitHub Actions context. Present only when built under a GitHub workflow that exported the
 /// standard `GITHUB_*` env vars.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CiInfo {
     /// The CI system (`github-actions`).
     pub provider: String,
@@ -1435,6 +1462,7 @@ impl Unknowns for CiInfo {
 
 /// Result of a successful `ocx package claim`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ClaimReport {
     /// The claimed package, registry-qualified; never pinned.
     pub identifier: PackageRef,
@@ -1509,6 +1537,7 @@ impl Unknowns for ClaimReport {
 /// Objects, temp directories, consent stamps and launcher directories a clean removed, or would
 /// remove in a dry run.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Clean {
     /// One entry per resource: objects, then temp directories, then consent stamps, then launcher
     /// directories.
@@ -1523,6 +1552,7 @@ impl Unknowns for Clean {
 
 /// A single cleaned-up resource entry.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CleanEntry {
     /// What kind of resource this is.
     pub kind: CleanKind,
@@ -1674,6 +1704,7 @@ impl Unknowns for CleanStatus {
 
 /// One transitive dependency in the `--closure` object, in transitive-closure order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ClosureDepOut {
     /// Short display name — the repository's final path segment (e.g. `deps-mid`). The flat plain
     /// tree labels each dep by this.
@@ -1720,6 +1751,7 @@ impl Unknowns for ClosureDepOut {
 
 /// A declared dependency edge (as authored) of one closure dependency.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ClosureEdgeOut {
     /// The dependency, digest-pinned.
     pub pinned_identifier: PinnedPackageRef,
@@ -1741,6 +1773,7 @@ impl Unknowns for ClosureEdgeOut {
 /// transitive dependencies in transitive-closure order), `surface` (the interface + private
 /// projections), and interface-projection `conflicts`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ClosureOut {
     /// Transitive dependencies in transitive-closure order (deps before dependents). The inspected
     /// root is NOT listed here — it is named by the top-level `identifier` and appears in each
@@ -1762,6 +1795,7 @@ impl Unknowns for ClosureOut {
 
 /// Git commit metadata baked at build time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CommitInfo {
     /// Full 40-character SHA-1.
     pub sha: String,
@@ -1850,6 +1884,7 @@ impl Unknowns for ConditionList {
 
 /// One document of the resolved chain.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ConfigLayerOut {
     /// The document's repository reference.
     pub reference: String,
@@ -1884,6 +1919,7 @@ impl Unknowns for ConfigLayerOut {
 
 /// Report of `ocx config setup`: the outcome of adopting the managed config.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ConfigSetupData {
     /// The adoption outcome, in the entry shape `ocx self setup` reports.
     pub managed_config: ManagedConfigEntry,
@@ -1965,6 +2001,7 @@ impl Unknowns for ConfigSourceKind {
 /// CLI report for `ocx config test` — a candidate managed-config payload validated locally, plus
 /// the configuration adopting it would produce.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ConfigTestData {
     /// The candidate file this report describes.
     pub candidate: String,
@@ -2018,6 +2055,7 @@ impl Unknowns for ConfigTestData {
 
 /// One chain document a `config.v2` candidate resolves to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ConfigTestLayer {
     /// The document's repository reference.
     pub reference: String,
@@ -2035,6 +2073,7 @@ impl Unknowns for ConfigTestLayer {
 /// CLI report for `ocx config update` — both the full-update path and the `--check` probe-only
 /// path (mirrors `ocx self update --check`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ConfigUpdateData {
     /// What the run found or did.
     pub status: ConfigUpdateStatus,
@@ -2184,6 +2223,7 @@ impl Unknowns for ConfigUpdateStatus {
 
 /// `ocx config upgrade \[--check\] \[--revert\]`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ConfigUpgradeReport {
     /// What the run found or did.
     pub status: ConfigUpgradeStatus,
@@ -2291,6 +2331,7 @@ impl Unknowns for ConfigUpgradeStatus {
 
 /// `ocx config why \[KEY\]`: where the configuration comes from and which layer decided each key.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ConfigWhyReport {
     /// Which managed tier shape supplies the configuration.
     pub source_kind: ConfigSourceKind,
@@ -2347,6 +2388,7 @@ impl Unknowns for ConfigWhyReport {
 /// present; empty means the surface is realizable. Inspect stays a view, not a gate — exit 0
 /// either way.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ConflictsOut {
     /// Entry point names claimed by more than one package.
     pub entrypoints: Vec<EntrypointConflictOut>,
@@ -2363,6 +2405,7 @@ impl Unknowns for ConflictsOut {
 
 /// The version of every gated machine document, so a caller can refuse a command before running it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ContractVersions {
     /// The error document's `schema_version`.
     pub errors: i64,
@@ -2383,6 +2426,7 @@ impl Unknowns for ContractVersions {
 
 /// What became of one platform.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CopiedPlatformRow {
     /// The platform this manifest serves.
     pub platform: Platform,
@@ -2404,6 +2448,7 @@ impl Unknowns for CopiedPlatformRow {
 
 /// Result of `ocx package copy`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CopyReport {
     /// The source reference as given.
     pub source: String,
@@ -2570,6 +2615,7 @@ impl Unknowns for CredentialKind {
 
 /// The condition that decided a rule.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DecidingOut {
     /// The condition list that decided.
     pub list: ConditionList,
@@ -2586,6 +2632,7 @@ impl Unknowns for DecidingOut {
 
 /// A repository reached by several paths that resolved to one digest.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DeduplicatedOut {
     /// `registry/repository` reached by several paths.
     pub repository: String,
@@ -2608,6 +2655,7 @@ pub type Dependencies = Vec<Dependency>;
 
 /// Why view: all paths from roots to a target dependency.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DependenciesTrace {
     /// Every path from a requested root to the target.
     pub items: Vec<TracePath>,
@@ -2625,6 +2673,7 @@ impl Unknowns for DependenciesTrace {
 
 /// A pinned dependency descriptor.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Dependency {
     /// Fully qualified pinned identifier with required explicit registry and digest. The tag
     /// portion is advisory (for update tooling) — only the digest is used for resolution.
@@ -2650,6 +2699,7 @@ pub type DependencyName = String;
 
 /// A node in the dependency tree (for tree view output).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DependencyNode {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -2681,6 +2731,7 @@ impl Unknowns for DependencyNode {
 
 /// Tree view of the dependency graph (default output).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DependencyTree {
     /// One tree per requested package, in request order.
     pub items: Vec<DependencyNode>,
@@ -2889,6 +2940,7 @@ impl Unknowns for Disposition {
 
 /// A key a chain document set that a host-local setting overrode.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DroppedPolicyOut {
     /// The overridden config key, e.g. `registries.<name>.signatures`.
     pub key: String,
@@ -2905,6 +2957,7 @@ impl Unknowns for DroppedPolicyOut {
 
 /// A single dry-run preview row.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DryRunEntry {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -3012,6 +3065,7 @@ impl Unknowns for EntrySource {
 
 /// A single named entry point for a package.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Entrypoint {
     /// Dispatch target resolved on the composed `PATH`, when it differs from the invocable name.
     /// Absent means the entry point name *is* the command (the common case): a package may expose
@@ -3035,6 +3089,7 @@ impl Unknowns for Entrypoint {
 
 /// Two or more interface-admitted closure nodes declare the same entry point name.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct EntrypointConflictOut {
     /// The contested entry point name.
     pub name: String,
@@ -3064,6 +3119,7 @@ pub type Env = Vec<Var>;
 
 /// A single resolved environment variable entry, tagged with its modifier kind.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct EnvEntry {
     /// The environment variable name.
     pub key: String,
@@ -3096,6 +3152,7 @@ impl Unknowns for EnvEntry {
 
 /// The decoded `__OCX_ENV_STATE`: what a parent handed this process.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct EnvStateReport {
     /// Whether the value is unset, readable or unreadable.
     pub status: EnvStateStatus,
@@ -3220,6 +3277,7 @@ impl Unknowns for EnvStateStatus {
 
 /// One declared environment value, normalized: `kind` and `value` are always emitted.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct EnvValueOut {
     /// How the value combines with the variable's existing value.
     pub kind: ModifierKind,
@@ -3244,6 +3302,7 @@ impl Unknowns for EnvValueOut {
 /// One env key exposed on the interface surface, attributed to the package that declares it, with
 /// the author's value text.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct EnvVarAttribution {
     /// The environment variable name.
     pub key: String,
@@ -3273,6 +3332,7 @@ impl Unknowns for EnvVarAttribution {
 
 /// Resolved environment variables for one or more packages, in declaration order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct EnvVars {
     /// The resolved entries, in application order.
     pub items: Vec<EnvEntry>,
@@ -3299,6 +3359,7 @@ impl Unknowns for EnvVars {
 
 /// The `error` object of an error document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ErrorBody {
     /// Coarse error category.
     pub kind: ErrorCategory,
@@ -3420,6 +3481,7 @@ impl Unknowns for ErrorCategory {
 
 /// The packages an error is about.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ErrorContext {
     /// The package a sign or verify failure is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -5850,6 +5912,7 @@ impl Unknowns for ErrorDetail {
 
 /// The document a failed invocation prints on stdout under `--format json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ErrorDocument {
     /// The command that failed, as its words (`"package sign"`); empty when the command line named
     /// none.
@@ -6030,6 +6093,7 @@ impl Unknowns for ExportPlatformWord {
 
 /// Result of `ocx package export` and `ocx export`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ExportReport {
     /// The export directory, or the archive file under `--archive`; absolute.
     pub output_path: AbsolutePath,
@@ -6052,6 +6116,7 @@ impl Unknowns for ExportReport {
 
 /// One package of an export.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ExportedPackageRow {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -6083,6 +6148,7 @@ impl Unknowns for ExportedPackageRow {
 
 /// One platform of an exported package.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ExportedPlatformRow {
     /// The platform the manifest serves.
     pub platform: Platform,
@@ -6102,6 +6168,7 @@ impl Unknowns for ExportedPlatformRow {
 
 /// One tag of an exported root.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ExportedTag {
     /// The tag as the export's index pins it.
     pub tag: String,
@@ -6121,6 +6188,7 @@ impl Unknowns for ExportedTag {
 
 /// The `OCX_EXTRA_CA_CERTS` persistence outcome.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ExtraCaCertsEntry {
     /// What the run did with the extra CA roots.
     pub status: ExtraCaCertsStatusKind,
@@ -6207,6 +6275,7 @@ impl Unknowns for ExtraCaCertsStatusKind {
 
 /// One effective fact and its origin.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct FactOut {
     /// The fact name.
     pub name: String,
@@ -6291,6 +6360,7 @@ impl Unknowns for FingerprintStatus {
 
 /// Flat view of the resolved dependency order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct FlatDependencies {
     /// Every dependency in resolution order.
     pub items: Vec<FlatDependency>,
@@ -6304,6 +6374,7 @@ impl Unknowns for FlatDependencies {
 
 /// One dependency in the flat view.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct FlatDependency {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -6452,6 +6523,7 @@ impl Unknowns for Grant {
 /// One group's declarations. `default` is a group like any other: the top-level `\[tools\]` and
 /// `\[env\]` tables in `ocx.toml` ARE its tools and env.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct GroupStatus {
     /// The group's bindings, keyed by binding name.
     pub tools: BTreeMap<String, ToolStatus>,
@@ -6636,6 +6708,7 @@ impl Unknowns for HookEnabled {
 
 /// The per-prompt hook's enablement, as its ladder resolved it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct HookStatus {
     /// The deciding rung, rendered the way a user spells it.
     pub rung: String,
@@ -6719,6 +6792,7 @@ impl Unknowns for IdentitySource {
 
 /// A key the candidate sets and the loader ignores, with the reason.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct IgnoredKey {
     /// The ignored configuration key.
     pub key: String,
@@ -6735,6 +6809,7 @@ impl Unknowns for IgnoredKey {
 
 /// A statement of the other patch world that this host ignores.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct IgnoredOut {
     /// The ignored patch key.
     pub key: String,
@@ -6809,6 +6884,7 @@ impl Unknowns for ImportPlatformWord {
 
 /// Result of `ocx package import` and `ocx import`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ImportReport {
     /// One entry per package, in the order the export lists them.
     pub items: Vec<ImportedItem>,
@@ -6822,6 +6898,7 @@ impl Unknowns for ImportReport {
 
 /// One package of an import.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ImportedItem {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -6851,6 +6928,7 @@ impl Unknowns for ImportedItem {
 
 /// One platform of an imported package.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ImportedPlatformRow {
     /// The platform the manifest serves.
     pub platform: Platform,
@@ -6870,6 +6948,7 @@ impl Unknowns for ImportedPlatformRow {
 
 /// One tag of an imported package.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ImportedTag {
     /// The tag as the export lists it.
     pub tag: String,
@@ -6998,6 +7077,7 @@ impl Unknowns for IndexFinding {
 
 /// What `ocx index sign` wrote.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct IndexSignReport {
     /// The catalog file that was rewritten with its new `expires_at`.
     pub catalog_path: AbsolutePath,
@@ -7042,6 +7122,7 @@ impl Unknowns for IndexSignReport {
 
 /// The report `ocx inspect` and `ocx package inspect` emit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct InspectReport {
     /// The platform the run selected; absent when it selected none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -7062,6 +7143,7 @@ impl Unknowns for InspectReport {
 
 /// A single install or select result entry for CLI output.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct InstallEntry {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -7088,6 +7170,7 @@ impl Unknowns for InstallEntry {
 
 /// Installed or selected packages.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Installs {
     /// One row per requested package, in request order.
     pub items: Vec<InstallEntry>,
@@ -7101,6 +7184,7 @@ impl Unknowns for Installs {
 
 /// One admitted integration contribution, attributed to the declaring package.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct IntegrationAttribution {
     /// The integration key the payload is keyed under.
     pub integration_key: String,
@@ -7206,6 +7290,7 @@ impl Unknowns for KeyBackendKind {
 
 /// One effective configuration key and the layer that decided it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct KeyOut {
     /// The configuration key, dotted.
     pub key: String,
@@ -7231,6 +7316,7 @@ impl Unknowns for KeyOut {
 /// A single layer descriptor from the inspected manifest (default mode) or the platform-selected
 /// manifest (`--resolve`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Layer {
     /// The layer's digest.
     pub digest: Digest,
@@ -7251,6 +7337,7 @@ impl Unknowns for Layer {
 
 /// Aggregate counts of layer-push outcomes for a single package push.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LayerCounts {
     /// Layers a cross-repository blob mount placed in the target repository without any upload.
     pub mounted_count: i64,
@@ -7396,6 +7483,7 @@ impl Unknowns for LazyAdvisoryKind {
 
 /// One advisory raised while composing a **deferred** package, in wire shape.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LazyAdvisoryReport {
     /// What the advisory flags.
     pub kind: LazyAdvisoryKind,
@@ -7419,6 +7507,7 @@ impl Unknowns for LazyAdvisoryReport {
 
 /// The legacy refresh and why it failed, when it did.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LegacyRefreshOut {
     /// Whether the legacy refresh completed.
     pub status: LegacyRefreshStatus,
@@ -7494,6 +7583,7 @@ impl Unknowns for LegacyRefreshStatus {
 
 /// One authoring lint of a rule document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LintOut {
     /// The lint rule identifier.
     pub rule: String,
@@ -7627,6 +7717,7 @@ impl Unknowns for ListingVerification {
 /// One located package: the directory `ocx package which` reports for it, and which kind of
 /// directory that is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LocatedPath {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -7652,6 +7743,7 @@ impl Unknowns for LocatedPath {
 
 /// Located packages for `ocx package which`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LocatedPaths {
     /// One row per requested package, in request order.
     pub items: Vec<LocatedPath>,
@@ -7665,6 +7757,7 @@ impl Unknowns for LocatedPaths {
 
 /// One locked binding in the `ocx lock` report.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LockEntry {
     /// The binding's key in `ocx.toml`.
     pub name: String,
@@ -7689,6 +7782,7 @@ impl Unknowns for LockEntry {
 
 /// Report emitted by `ocx lock`, `ocx add` and `ocx remove`: every locked binding.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LockReport {
     /// The locked bindings, in lock order.
     pub items: Vec<LockEntry>,
@@ -7702,6 +7796,7 @@ impl Unknowns for LockReport {
 
 /// The `ocx.lock` header, plus whether the lock agrees with `ocx.toml`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LockStatus {
     /// Whether an `ocx.lock` exists beside `ocx.toml`.
     pub present: bool,
@@ -7814,6 +7909,7 @@ impl Unknowns for LockVerdict {
 
 /// Successful `ocx login` result.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LoginResult {
     /// The registry the credentials were stored for.
     pub registry: RegistryHost,
@@ -7830,6 +7926,7 @@ impl Unknowns for LoginResult {
 
 /// Successful `ocx logout` result.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LogoutResult {
     /// The registry whose credentials were removed.
     pub registry: RegistryHost,
@@ -7843,6 +7940,7 @@ impl Unknowns for LogoutResult {
 
 /// The managed-config adoption outcome, shared by `ocx self setup` and `ocx config setup`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ManagedConfigEntry {
     /// What the run did to the managed-config tier.
     pub status: ManagedConfigStatusKind,
@@ -7954,6 +8052,7 @@ impl Unknowns for ManagedConfigStatusKind {
 
 /// The machine's own `\[managed\]` tier posture.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ManagedView {
     /// The effective managed-config source (env override, else the seed).
     pub source: String,
@@ -8174,6 +8273,7 @@ impl Unknowns for ModifierKind {
 
 /// One integration key a closure node declares, attributed to the declaring package.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NamespaceAttribution {
     /// The integration key.
     pub integration_key: String,
@@ -8645,6 +8745,7 @@ impl Unknowns for Note {
 
 /// One live-session observation: which tool, and the signal that proved it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Observation {
     /// The tool observed live in this shell.
     pub tool: Tool,
@@ -8725,6 +8826,7 @@ impl Unknowns for OriginReport {
 
 /// One forge account, as the claim root spells it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct OwnerEntry {
     /// The forge's canonical login spelling.
     pub login: String,
@@ -8799,6 +8901,7 @@ impl Unknowns for OwnerReport {
 
 /// What `cascade check` found, one entry per package in input order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PackageCascadeCheck {
     /// One report per package, in input order: its alias states, slot rows, index findings and
     /// ignored tags.
@@ -8813,6 +8916,7 @@ impl Unknowns for PackageCascadeCheck {
 
 /// What `cascade repair` did, one entry per package in input order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PackageCascadeRepair {
     /// One entry per package: the finding report, the planned writes, their outcomes and the `tags`
     /// this run left present.
@@ -8831,6 +8935,7 @@ impl Unknowns for PackageCascadeRepair {
 
 /// One package's repository description.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PackageDescription {
     /// The package as requested.
     pub identifier: PackageRef,
@@ -8860,6 +8965,7 @@ impl Unknowns for PackageDescription {
 
 /// The descriptions of every requested package.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PackageDescriptions {
     /// One row per requested package, in request order.
     pub items: Vec<PackageDescription>,
@@ -8876,6 +8982,7 @@ impl Unknowns for PackageDescriptions {
 /// `ocx.lock` binding), `metadata` + `layers` (a manifest), or `platform` + `metadata` + `layers` +
 /// `resolution` (a resolved package); `closure` joins the last two under `--closure`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PackageInspect {
     /// The package as the caller addressed it.
     pub name: String,
@@ -8928,6 +9035,7 @@ impl Unknowns for PackageInspect {
 
 /// Report emitted by `ocx package receipt`: what `ocx package create` recorded beside a bundle.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PackageReceipt {
     /// The `--platform` the bundle was built for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -8949,6 +9057,7 @@ pub type PackageRef = String;
 
 /// Per-package resolve-time policy from `\[package."<id>"\]`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PackageSettingsOut {
     /// Whether `no_patches` excludes the package from patch overlays.
     pub no_patches: bool,
@@ -8966,6 +9075,7 @@ pub type PackageVersion = String;
 
 /// Report emitted by `ocx \[--global\] patch freeze`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PatchFreezeReport {
     /// Number of companion packages pinned by the snapshot.
     pub companion_count: i64,
@@ -8994,6 +9104,7 @@ impl Unknowns for PatchFreezeReport {
 
 /// Report emitted by `ocx \[--global\] patch publish`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PatchPublishReport {
     /// Canonical reference the descriptor was published to (`registry/repository:__ocx.patch`).
     pub reference: String,
@@ -9013,6 +9124,7 @@ impl Unknowns for PatchPublishReport {
 
 /// A rule source the configuration names.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PatchSourceOut {
     /// The rule source reference.
     pub source: String,
@@ -9029,6 +9141,7 @@ impl Unknowns for PatchSourceOut {
 
 /// Report emitted by `ocx \[--global\] patch sync`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PatchSyncReport {
     /// Number of installed bases (plus global root) that were checked.
     pub checked_base_count: i64,
@@ -9057,6 +9170,7 @@ impl Unknowns for PatchSyncReport {
 
 /// A single composed environment variable entry shown by `ocx patch test`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PatchTestEntry {
     /// The variable name.
     pub key: String,
@@ -9084,6 +9198,7 @@ impl Unknowns for PatchTestEntry {
 
 /// Report emitted by `ocx patch test` (env-inspection mode, no script/command).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PatchTestReport {
     /// The base identifier the descriptor was composed onto.
     pub base: String,
@@ -9112,6 +9227,7 @@ impl Unknowns for PatchTestReport {
 
 /// A single env var an infrastructure-patch companion contributes to a base.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PatchWhyEntry {
     /// The env var name.
     pub key: String,
@@ -9133,6 +9249,7 @@ impl Unknowns for PatchWhyEntry {
 /// and companion. Empty is never an error: either no companion applies, or those that apply add
 /// nothing to this surface.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PatchWhyReport {
     /// One entry per contributed variable; empty when no companion applies or none adds a var here.
     pub items: Vec<PatchWhyEntry>,
@@ -9229,6 +9346,7 @@ impl Unknowns for PatchWorld {
 /// The `\[patches\]` tier as it would resolve after the candidate merges — defaults applied, so
 /// an omitted field is reported as the value that would actually apply rather than as absent.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PatchesView {
     /// The `\[patches\] registry` value: the registry, and optionally a repository prefix, hosting
     /// patch descriptors.
@@ -9249,6 +9367,7 @@ impl Unknowns for PatchesView {
 
 /// A resolved package and its package root, the parent of `content/` and `launchers/`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PathEntry {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -9330,6 +9449,7 @@ impl Unknowns for PathKind {
 
 /// Resolved package roots for `ocx package pull`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Paths {
     /// One row per requested package, in request order.
     pub items: Vec<PathEntry>,
@@ -9343,6 +9463,7 @@ impl Unknowns for Paths {
 
 /// A version pin that replaced another document's digest.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PinOut {
     /// `registry/repository` of the pinned layer.
     pub repository: String,
@@ -9370,6 +9491,7 @@ pub type PinnedPackageRef = String;
 
 /// One alias index to write, recomputed whole.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PlannedWrite {
     /// The rolling tag to write.
     pub tag: AliasTag,
@@ -9403,6 +9525,7 @@ impl Unknowns for PlannedWrite {
 
 /// An OCI image-spec platform object. `Platform::Any` writes os and architecture as "any".
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Platform {
     /// CPU architecture (`amd64`, `arm64`, …).
     pub architecture: String,
@@ -9432,6 +9555,7 @@ impl Unknowns for Platform {
 /// The inherited settings; same names as the state's `policy`. A flag the parent did not record is
 /// `false`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PolicyReport {
     /// `OCX_REMOTE`; `false` when the parent did not record it.
     pub remote: bool,
@@ -9593,6 +9717,7 @@ impl Unknowns for PriorReport {
 
 /// Whether the project scope still holds the prior for one constant it owns.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PriorStatus {
     /// The constant's env key, as the carrier records it.
     pub key: String,
@@ -9609,6 +9734,7 @@ impl Unknowns for PriorStatus {
 
 /// One shell profile and what this run did to its managed block.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ProfileEntry {
     /// The profile file.
     pub path: String,
@@ -9765,6 +9891,7 @@ impl Unknowns for PruneAction {
 
 /// The index a run read, as reported.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PruneIndexReport {
     /// Where the served root was read from.
     pub url: String,
@@ -9781,6 +9908,7 @@ impl Unknowns for PruneIndexReport {
 
 /// What a run did, in processing order; printed whether or not the run failed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PruneOutcome {
     /// The package as named, without tag or digest.
     pub package: OciIdentifier,
@@ -9974,6 +10102,7 @@ impl Unknowns for PruneSelection {
 
 /// One row of the report.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PruneTag {
     /// The selected tag.
     pub tag: String,
@@ -9998,6 +10127,7 @@ impl Unknowns for PruneTag {
 
 /// Preview of what `ocx pull` would do without writing to the store.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PullDryRun {
     /// One entry per locked tool, in lock-file order.
     pub items: Vec<DryRunEntry>,
@@ -10193,6 +10323,7 @@ impl Unknowns for PushKind {
 
 /// Result of a successful `ocx package push`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PushReport {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -10575,6 +10706,7 @@ impl Unknowns for Reason {
 
 /// One candidate that was examined and refused.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RefusedEntry {
     /// The package whose candidate was refused. Unpinned: only the refused referrer's digest is
     /// known.
@@ -10601,6 +10733,7 @@ impl Unknowns for RefusedEntry {
 
 /// One registry's drift-repair outcome.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RegenerateEntry {
     /// The registry whose catalog was rebuilt.
     pub registry: RegistryHost,
@@ -10626,6 +10759,7 @@ impl Unknowns for RegenerateEntry {
 
 /// What `ocx index regenerate <REGISTRIES>...` changed, per registry, in argument order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RegenerateReport {
     /// One entry per registry, in argument order.
     pub items: Vec<RegenerateEntry>,
@@ -10643,6 +10777,7 @@ pub type RegistryHost = String;
 /// Results of an uninstall or deselect; `path` gets no plain column since it names something now
 /// gone.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Removed {
     /// One entry per package, in request order.
     pub items: Vec<RemovedEntry>,
@@ -10656,6 +10791,7 @@ impl Unknowns for Removed {
 
 /// A single uninstall or deselect result entry.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RemovedEntry {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -10746,6 +10882,7 @@ impl Unknowns for RemovedStatus {
 
 /// One package's repair run: what was wrong, what the run planned, and what the registry accepted.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RepairEntry {
     /// What the run did for this package.
     pub status: RepairStatus,
@@ -10772,6 +10909,7 @@ impl Unknowns for RepairEntry {
 
 /// What happened to one rolling tag in a repair run.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RepairOutcome {
     /// The rolling tag.
     pub tag: AliasTag,
@@ -10850,6 +10988,7 @@ impl Unknowns for RepairStatus {
 
 /// How many replay records the state carries; the records themselves are not published.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ReplayCounts {
     /// Environment values launchers re-apply.
     pub env_count: i64,
@@ -10866,6 +11005,7 @@ impl Unknowns for ReplayCounts {
 
 /// One repository resolved to two or more distinct digests on the interface projection.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RepositoryConflictOut {
     /// The contested repository.
     pub repository: String,
@@ -10882,6 +11022,7 @@ impl Unknowns for RepositoryConflictOut {
 
 /// A change of the `requires` header between the replaced tag and this push.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RequiresChanged {
     /// The `requires` header of the replaced tag.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -10902,6 +11043,7 @@ impl Unknowns for RequiresChanged {
 /// `manifest` → `config`); the platform-selected manifest's layers are rendered alongside the
 /// metadata, not inside the chain.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Resolution {
     /// The resolved artifact, digest-pinned.
     pub pinned_identifier: PinnedPackageRef,
@@ -10918,6 +11060,7 @@ impl Unknowns for Resolution {
 
 /// One rule and how it applied to a base.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RuleOut {
     /// The rule name.
     pub name: String,
@@ -11017,6 +11160,7 @@ impl Unknowns for RuleOutcome {
 
 /// One rule source in a `patch sync` or `config update` report.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RuleSetOut {
     /// The rule source reference.
     pub source: String,
@@ -11119,6 +11263,7 @@ impl Unknowns for RuleSetStatus {
 
 /// One rule set and the rules it contributed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RuleSetWhyOut {
     /// The rule source reference.
     pub source: String,
@@ -11146,6 +11291,7 @@ impl Unknowns for RuleSetWhyOut {
 
 /// Surfaced `RunResult` fields for the script's terminal/top-level `ocx.run`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RunSummary {
     /// Child exit code (or `128 + signal` when signal-killed).
     pub exit_code: i64,
@@ -11172,6 +11318,7 @@ impl Unknowns for RunSummary {
 /// One attestation, verified or not: `digest` and `pinned_identifier` are proven by the signed
 /// statement only when `verified` is true, and claimed by the referrer otherwise.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SbomEntry {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -11224,6 +11371,7 @@ impl Unknowns for SbomEntry {
 
 /// Every verified attestation a package carries, plus what was refused.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SbomListingReport {
     /// Whether any candidate was refused.
     pub status: ListingStatus,
@@ -11249,6 +11397,7 @@ impl Unknowns for SbomListingReport {
 
 /// What `--summary` reports for one CycloneDX document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SbomSummaryOut {
     /// The document's own `specVersion`, verbatim.
     pub spec_version: String,
@@ -11458,6 +11607,7 @@ impl Unknowns for ScopeReport {
 
 /// The `--script` result envelope.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ScriptRunReport {
     /// Overall status (the structured mirror of the exit code).
     pub status: ScriptStatus,
@@ -11679,6 +11829,7 @@ impl Unknowns for SelectionReport {
 
 /// Report of `ocx self setup`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SelfSetupData {
     /// The run's overall outcome; `skipped_dirty` when a managed block was left dirty.
     pub status: SelfSetupStatus,
@@ -11792,6 +11943,7 @@ impl Unknowns for SelfSetupStatus {
 
 /// Result of `ocx self update`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SelfUpdateData {
     /// What the update did.
     pub status: SelfUpdateStatus,
@@ -11888,6 +12040,7 @@ impl Unknowns for SelfUpdateStatus {
 
 /// One session-PATH store and what this run did to it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SessionPathEntry {
     /// Where the store lives: a file, or a registry location on Windows.
     pub location: String,
@@ -11978,6 +12131,7 @@ impl Unknowns for SessionPathOutcomeKind {
 
 /// A value a higher layer overrode.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ShadowedOut {
     /// TOML inline rendering of the shadowed value.
     pub value: String,
@@ -11994,6 +12148,7 @@ impl Unknowns for ShadowedOut {
 
 /// What `ocx shell state` reports: all derived, none of it mutating.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ShellStateReport {
     /// `$OCX_HOME`.
     pub ocx_home: AbsolutePath,
@@ -12089,6 +12244,7 @@ impl Unknowns for ShellStateReport {
 
 /// One discovered, verified signature.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SignatureEntry {
     /// Which cosign wire shape carried this signature.
     pub signature_format: SignatureFormat,
@@ -12192,6 +12348,7 @@ impl Unknowns for SignatureFormat {
 
 /// One wire shape's outcome, as reported.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SignatureLegReport {
     /// The shape: `bundle` or `simplesigning`.
     pub signature_format: SignatureFormat,
@@ -12219,6 +12376,7 @@ impl Unknowns for SignatureLegReport {
 
 /// Summary of a signing operation, keyless or under a key.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SignatureReport {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -12270,6 +12428,7 @@ impl Unknowns for SignatureReport {
 
 /// What a `--tags` / `--tags-file` sweep did, one row per swept tag.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SignatureReportSweep {
     /// One row per swept tag, in the order the tags were given.
     pub items: Vec<SignatureReportSweptTag>,
@@ -12283,6 +12442,7 @@ impl Unknowns for SignatureReportSweep {
 
 /// One swept tag's row.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SignatureReportSweptTag {
     /// The tag as the caller spelled it, so the report names what was asked for rather than what it
     /// resolved to.
@@ -12322,6 +12482,7 @@ impl Unknowns for SignatureReportSweptTag {
 
 /// One platform manifest's inline-signing row.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SignedPlatformReport {
     /// The platform whose manifest was signed; its canonical spelling keys `platform_digests`.
     pub platform: Platform,
@@ -12429,6 +12590,7 @@ impl Unknowns for SkipReason {
 
 /// One binding `ocx upgrade` left alone.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SkippedBinding {
     /// Local binding name (the `ocx.toml` key).
     pub name: String,
@@ -12453,6 +12615,7 @@ impl Unknowns for SkippedBinding {
 /// One row of the diff: what one alias holds for one platform versus what the fold says it should
 /// hold.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SlotRow {
     /// The rolling tag this slot belongs to.
     pub tag: AliasTag,
@@ -12564,6 +12727,7 @@ impl Unknowns for SlotStatus {
 
 /// Source position of a script failure.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SourceLocation {
     /// The label the script source was parsed under.
     pub file: String,
@@ -12583,6 +12747,7 @@ impl Unknowns for SourceLocation {
 
 /// Report emitted by `ocx status`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct StatusReport {
     /// Absolute path of the `ocx.toml` this report describes.
     pub project: String,
@@ -12606,6 +12771,7 @@ impl Unknowns for StatusReport {
 
 /// The successor a refresh found.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SuccessorOut {
     /// Whether a successor is offered, blocked or absent.
     pub status: SuccessorStatus,
@@ -12689,6 +12855,7 @@ impl Unknowns for SuccessorStatus {
 
 /// A base document and the successor it names.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SupersededBase {
     /// The base document reference.
     pub base: String,
@@ -12705,6 +12872,7 @@ impl Unknowns for SupersededBase {
 
 /// One projected surface — binaries/entry points/env/integrations admitted on a single axis.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SurfaceOut {
     /// Admitted `binaries` claims on this axis, attributed to their packages.
     pub binaries: Vec<BinaryAttribution>,
@@ -12737,6 +12905,7 @@ impl Unknowns for SurfaceOut {
 /// The two symmetric surface projections of a closure — "what binaries / entry points / env keys
 /// would land, and on which axis, if this were installed", without installing.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SurfacesOut {
     /// Consumer-facing: what reaches someone installing the root.
     pub interface: SurfaceOut,
@@ -12889,6 +13058,7 @@ impl Unknowns for TagStatus {
 
 /// One binding whose declared tag moved in `ocx.toml`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TagUpgrade {
     /// Local binding name (the `ocx.toml` key).
     pub name: String,
@@ -12911,6 +13081,7 @@ impl Unknowns for TagUpgrade {
 
 /// Tag listing for one or more packages, optionally including platform or variant details.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Tags {
     /// One entry per requested package, in request order; a repeated argument gives a repeated
     /// entry.
@@ -12926,6 +13097,7 @@ impl Unknowns for Tags {
 /// One package's listing; exactly one of `tags`, `platforms` and `variants` is present, chosen by
 /// the flag.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TagsEntry {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -13022,6 +13194,7 @@ impl Unknowns for Tool {
 
 /// One tool binding, as the two files describe it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ToolStatus {
     /// The `ocx.toml` value for this binding, verbatim (`ocx.sh/go-task:3`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -13041,6 +13214,7 @@ impl Unknowns for ToolStatus {
 
 /// One path from a requested root to the target.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TracePath {
     /// The packages on the path as declared, root first.
     pub identifiers: Vec<PackageRef>,
@@ -13309,6 +13483,7 @@ impl Unknowns for Unrepairable {
 
 /// A rule the running ocx cannot evaluate, and why.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct UnsupportedRuleOut {
     /// The rule name.
     pub name: String,
@@ -13325,6 +13500,7 @@ impl Unknowns for UnsupportedRuleOut {
 
 /// Result of `ocx self update --check`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct UpdateCheckData {
     /// What the check found.
     pub status: SelfUpdateStatus,
@@ -13342,6 +13518,7 @@ impl Unknowns for UpdateCheckData {
 
 /// One chain document after a refresh.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct UpdateLayerOut {
     /// The document's repository reference.
     pub reference: String,
@@ -13373,6 +13550,7 @@ impl Unknowns for UpdateLayerOut {
 
 /// Report emitted by `ocx update` (and by `ocx update --check` before it exits 88).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct UpdateReport {
     /// Pins whose pull identifier differs between the two locks, ordered by `(group, name,
     /// platform)`.
@@ -13396,6 +13574,7 @@ impl Unknowns for UpdateReport {
 
 /// Report emitted by `ocx upgrade` (and by `ocx upgrade --check` before it exits 88).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct UpgradeReport {
     /// Bindings whose declared tag moved (or, under `--check`, would move).
     pub upgrades: Vec<TagUpgrade>,
@@ -13858,6 +14037,7 @@ impl Unknowns for VendorContentWord {
 
 /// Result of `ocx vendor` and `ocx package vendor`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct VendorReport {
     /// The `ocx` that wrote the directory.
     pub ocx_version: String,
@@ -13892,6 +14072,7 @@ impl Unknowns for VendorReport {
 
 /// One package of a vendored set.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct VendoredPackageRow {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -13911,6 +14092,7 @@ impl Unknowns for VendoredPackageRow {
 
 /// What `ocx shell state` reports: all derived, none of it mutating.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct VerboseShellState {
     /// `$OCX_HOME`.
     pub ocx_home: AbsolutePath,
@@ -14006,6 +14188,7 @@ impl Unknowns for VerboseShellState {
 
 /// Report emitted by `ocx update` (and by `ocx update --check` before it exits 88).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct VerboseUpdateReport {
     /// Pins whose pull identifier differs between the two locks, ordered by `(group, name,
     /// platform)`.
@@ -14029,6 +14212,7 @@ impl Unknowns for VerboseUpdateReport {
 
 /// Report emitted by `ocx upgrade` (and by `ocx upgrade --check` before it exits 88).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct VerboseUpgradeReport {
     /// Bindings whose declared tag moved (or, under `--check`, would move).
     pub upgrades: Vec<TagUpgrade>,
@@ -14051,6 +14235,7 @@ impl Unknowns for VerboseUpgradeReport {
 
 /// Version information reported by `ocx version`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct VerboseVersionData {
     /// The version ocx reports for itself.
     pub version: String,
@@ -14087,6 +14272,7 @@ impl Unknowns for VerboseVersionData {
 
 /// Summary of a successful Sigstore verification.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct VerificationReport {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -14126,6 +14312,7 @@ impl Unknowns for VerificationReport {
 
 /// Version information reported by `ocx version`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct VersionData {
     /// The version ocx reports for itself.
     pub version: String,
@@ -14229,6 +14416,7 @@ impl Unknowns for Visibility {
 
 /// One pre-warmed tool: what `ocx pull` put on disk for it, and which kind of directory that is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct WarmedPath {
     /// The package as the caller addressed it, without a digest.
     pub identifier: PackageRef,
@@ -14254,6 +14442,7 @@ impl Unknowns for WarmedPath {
 
 /// Pre-warmed tools, one per locked tool in scope.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct WarmedPaths {
     /// One row per pre-warmed tool, in lock order.
     pub items: Vec<WarmedPath>,
@@ -14271,6 +14460,7 @@ impl Unknowns for WarmedPaths {
 
 /// One member of the fingerprint watch set, as it stands on disk right now.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct WatchMember {
     /// The watched path.
     pub path: String,

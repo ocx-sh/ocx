@@ -5,6 +5,7 @@
 
 /// One variable `ocx` documents as public.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct EnvVar {
     pub name: &'static str,
     /// The kind of value it takes, as `cli.json` spells it.
