@@ -1773,12 +1773,12 @@ def prove_bep_not_persisted() -> int:
 def prove_counts() -> int:
     """The floor has one home, and this asserts it is still that tree's answer."""
     expect(
-        CRATES_RULE_TARGETS == 111,
-        f"the //crates/... floor is {CRATES_RULE_TARGETS}; `bazel query` answers 111 today",
+        CRATES_RULE_TARGETS == 112,
+        f"the //crates/... floor is {CRATES_RULE_TARGETS}; `bazel query` answers 112 today",
     )
     print(
-        "counts  OK : min-targets defaults to CRATES_RULE_TARGETS = 111, imported from "
-        "bazel_gate_proofs (25 rust_library + 1 rust_proc_macro + 56 rust_test + 4 rust_binary + "
+        "counts  OK : min-targets defaults to CRATES_RULE_TARGETS = 112, imported from "
+        "bazel_gate_proofs (25 rust_library + 1 rust_proc_macro + 57 rust_test + 4 rust_binary + "
         "25 rust_doc_test) — "
         "bazel_gate_proofs.prove_counts is what re-checks the number"
     )
