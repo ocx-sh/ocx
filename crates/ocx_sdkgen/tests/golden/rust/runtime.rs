@@ -347,7 +347,7 @@ impl Ocx {
     }
 
     /// The argv head of every command: the JSON format, the global options and the command's words.
-    pub fn argv(&self, words: &[&str]) -> Argv {
+    pub(crate) fn argv(&self, words: &[&str]) -> Argv {
         let mut argv = Argv::new();
         argv.word("--format=json");
         self.globals.push(&mut argv);
@@ -400,7 +400,12 @@ impl Ocx {
     }
 
     /// A command that prints one report and exits 0.
-    pub fn call<R: DeserializeOwned>(&self, command: &'static str, root: &'static str, argv: Argv) -> Result<R, Error> {
+    pub(crate) fn call<R: DeserializeOwned>(
+        &self,
+        command: &'static str,
+        root: &'static str,
+        argv: Argv,
+    ) -> Result<R, Error> {
         self.verify(command, &[root])?;
         let done = self.execute(argv)?;
         if done.exit_code.is_success() {
@@ -411,7 +416,7 @@ impl Ocx {
     }
 
     /// A command that can print a report and still exit non-zero.
-    pub fn call_outcome<R: DeserializeOwned>(
+    pub(crate) fn call_outcome<R: DeserializeOwned>(
         &self,
         command: &'static str,
         root: &'static str,
@@ -422,7 +427,7 @@ impl Ocx {
     }
 
     /// A command that prints nothing on success.
-    pub fn call_empty(&self, command: &'static str, argv: Argv) -> Result<(), Error> {
+    pub(crate) fn call_empty(&self, command: &'static str, argv: Argv) -> Result<(), Error> {
         self.verify(command, &[])?;
         let done = self.execute(argv)?;
         if done.exit_code.is_success() {
@@ -435,7 +440,7 @@ impl Ocx {
     /// A command whose stdout the caller interprets. A non-zero exit is an error unless stdout is one of `roots`,
     /// which [`Raw::into_outcome`] then reads as a failed outcome. That check reads only the `schema_version`, not
     /// which root stdout is: the caller's decode settles that.
-    pub fn call_raw(&self, command: &'static str, roots: &[&'static str], argv: Argv) -> Result<Raw, Error> {
+    pub(crate) fn call_raw(&self, command: &'static str, roots: &[&'static str], argv: Argv) -> Result<Raw, Error> {
         self.verify(command, roots)?;
         let done = self.execute(argv)?;
         if done.exit_code.is_success() {
@@ -450,7 +455,12 @@ impl Ocx {
 
     /// A command that can run another program, which then owns stdout and the exit: any exit is returned as
     /// [`Raw::exit_code`], except stdout that strictly decodes as ocx's error document for this `command`.
-    pub fn call_passthrough(&self, command: &'static str, roots: &[&'static str], argv: Argv) -> Result<Raw, Error> {
+    pub(crate) fn call_passthrough(
+        &self,
+        command: &'static str,
+        roots: &[&'static str],
+        argv: Argv,
+    ) -> Result<Raw, Error> {
         self.verify(command, roots)?;
         let done = self.execute(argv)?;
         if !done.exit_code.is_success()
@@ -498,14 +508,14 @@ fn parse_error_document(stdout: &[u8]) -> Result<Option<ErrorDocument>, Error> {
 }
 
 /// Decodes `stdout` as the report root `root`, after its `schema_version` matches the generated one.
-pub fn decode_report<R: DeserializeOwned>(root: &'static str, stdout: &[u8]) -> Result<R, Error> {
+pub(crate) fn decode_report<R: DeserializeOwned>(root: &'static str, stdout: &[u8]) -> Result<R, Error> {
     let document: Value = serde_json::from_slice(stdout).map_err(Error::Decode)?;
     check_version(&format!("report `{root}`"), contract::report_version(root), &document)?;
     serde_json::from_value(document).map_err(Error::Decode)
 }
 
 /// Refuses `document` when its `schema_version` is not `expected`.
-pub fn check_version(subject: &str, expected: u32, document: &Value) -> Result<(), Error> {
+pub(crate) fn check_version(subject: &str, expected: u32, document: &Value) -> Result<(), Error> {
     expect_version(
         subject,
         expected,
@@ -530,7 +540,7 @@ fn expect_version(subject: &str, expected: u32, found: Option<i64>) -> Result<()
 /// # Errors
 ///
 /// [`Error::BinaryNotFound`] when neither names a file.
-pub fn locate(environment: &[(OsString, OsString)], executable: &str) -> Result<PathBuf, Error> {
+pub(crate) fn locate(environment: &[(OsString, OsString)], executable: &str) -> Result<PathBuf, Error> {
     let lookup = |name: &str| {
         environment
             .iter()

@@ -27,7 +27,7 @@ pub trait Unknowns {
 }
 
 /// Collects the unknown values below `value`, which sits at `name` under `pointer`.
-pub fn field<T: Unknowns>(pointer: &mut String, out: &mut Vec<String>, name: &str, value: &T) {
+pub(crate) fn field<T: Unknowns>(pointer: &mut String, out: &mut Vec<String>, name: &str, value: &T) {
     descend(pointer, name, |pointer| value.collect_unknowns(pointer, out));
 }
 
@@ -91,7 +91,7 @@ impl<T: Unknowns> Unknowns for BTreeMap<String, T> {
 /// # Errors
 ///
 /// The payload does not have the fields the variant declares; the message names `tag`.
-pub fn payload<T: DeserializeOwned, E: serde::de::Error>(tag: &str, value: Value) -> Result<T, E> {
+pub(crate) fn payload<T: DeserializeOwned, E: serde::de::Error>(tag: &str, value: Value) -> Result<T, E> {
     serde_json::from_value(value).map_err(|error| E::custom(format!("`{tag}`: {error}")))
 }
 
@@ -118,24 +118,28 @@ impl std::fmt::Debug for Secret {
 
 /// Whether leaving an argument out is an error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Presence {
+pub(crate) enum Presence {
     Optional,
     Required,
 }
 
 /// Whether a positional value may start with `-`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Hyphen {
+#[allow(
+    dead_code,
+    reason = "which variants a crate constructs depends on the contract it was generated from"
+)]
+pub(crate) enum Hyphen {
     Refuse,
     Allow,
 }
 
 /// The argv and stdin a command needs, ready to spawn.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Invocation {
+pub(crate) struct Invocation {
     /// Everything after the binary: one token per flag, never joined into a shell string.
-    pub arguments: Vec<OsString>,
-    pub stdin: Option<Secret>,
+    pub(crate) arguments: Vec<OsString>,
+    pub(crate) stdin: Option<Secret>,
 }
 
 impl std::fmt::Debug for Invocation {
@@ -151,7 +155,7 @@ impl std::fmt::Debug for Invocation {
 /// Builds argv from typed values. The first refused argument is kept and surfaces from [`Argv::finish`], so a
 /// command's argument list reads straight down without a `?` per line.
 #[derive(Default)]
-pub struct Argv {
+pub(crate) struct Argv {
     arguments: Vec<OsString>,
     positionals: Vec<OsString>,
     operands: Vec<OsString>,
@@ -159,17 +163,21 @@ pub struct Argv {
     refusal: Option<Error>,
 }
 
+#[allow(
+    dead_code,
+    reason = "which builders a crate calls depends on the contract it was generated from"
+)]
 impl Argv {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// A bare token: a command word or an option the SDK itself sets.
-    pub fn word(&mut self, word: &str) {
+    pub(crate) fn word(&mut self, word: &str) {
         self.arguments.push(OsString::from(word));
     }
 
-    pub fn switch(&mut self, long: &'static str, enabled: bool) {
+    pub(crate) fn switch(&mut self, long: &'static str, enabled: bool) {
         if enabled {
             self.arguments.push(OsString::from(format!("--{long}")));
         }
@@ -177,7 +185,7 @@ impl Argv {
 
     /// One `--long=value` token per value, so a value that starts with `-` is never read as an option; an empty value
     /// passes as `--long=`. A non-empty `choices` lists the only values `ocx` accepts.
-    pub fn flag<T: AsRef<OsStr>>(
+    pub(crate) fn flag<T: AsRef<OsStr>>(
         &mut self,
         long: &'static str,
         values: impl IntoIterator<Item = T>,
@@ -200,7 +208,7 @@ impl Argv {
     }
 
     /// A flag whose value `ocx` reads from stdin: the flag itself goes in argv, the value never does.
-    pub fn secret(&mut self, long: &'static str, value: Option<&Secret>) {
+    pub(crate) fn secret(&mut self, long: &'static str, value: Option<&Secret>) {
         let Some(value) = value else { return };
         if self.stdin.is_some() {
             self.refuse(long, "only one value can be sent on stdin");
@@ -211,7 +219,7 @@ impl Argv {
     }
 
     /// Positional values, placed after every flag. One that starts with `-` is refused unless `hyphen` allows it.
-    pub fn positional<T: AsRef<OsStr>>(
+    pub(crate) fn positional<T: AsRef<OsStr>>(
         &mut self,
         id: &'static str,
         values: impl IntoIterator<Item = T>,
@@ -237,12 +245,12 @@ impl Argv {
     }
 
     /// Ends the positionals read so far with `--`, so the next ones are data and never swallowed by them.
-    pub fn terminator(&mut self) {
+    pub(crate) fn terminator(&mut self) {
         self.positionals.push(OsString::from("--"));
     }
 
     /// Operands after the `--` terminator, where a leading `-` is data.
-    pub fn operand<T: AsRef<OsStr>>(
+    pub(crate) fn operand<T: AsRef<OsStr>>(
         &mut self,
         id: &'static str,
         values: impl IntoIterator<Item = T>,
@@ -259,7 +267,7 @@ impl Argv {
     /// # Errors
     ///
     /// The first argument that was refused.
-    pub fn finish(self) -> Result<Invocation, Error> {
+    pub(crate) fn finish(self) -> Result<Invocation, Error> {
         if let Some(refusal) = self.refusal {
             return Err(refusal);
         }

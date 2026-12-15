@@ -135,7 +135,7 @@ impl GlobalOptions {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("config", &self.config, Presence::Optional, &[]);
         argv.flag("project", &self.project, Presence::Optional, &[]);
         argv.switch("global", self.global);
@@ -234,7 +234,7 @@ impl AddArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.group, Presence::Optional, &[]);
         argv.switch("pull", self.pull);
         argv.switch("no-pull", self.no_pull);
@@ -275,7 +275,7 @@ impl CleanArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("dry-run", self.dry_run);
         argv.switch("force", self.force);
     }
@@ -428,7 +428,7 @@ impl ConfigPushArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("identifier", [&self.identifier], Presence::Required, &[]);
         argv.switch("cascade", self.cascade);
         argv.switch("legacy-package", self.legacy_package);
@@ -496,7 +496,7 @@ impl ConfigSetupArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("managed-config", &self.managed_config, Presence::Optional, &[]);
         argv.switch("dry-run", self.dry_run);
         argv.switch("force", self.force);
@@ -528,7 +528,7 @@ impl ConfigTestArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("legacy-package", self.legacy_package);
         argv.positional("config", [&self.config], Presence::Required, Hyphen::Refuse);
     }
@@ -578,7 +578,7 @@ impl ConfigUpdateArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("version", &self.version, Presence::Optional, Hyphen::Refuse);
         argv.switch("check", self.check);
         argv.flag("pause", &self.pause, Presence::Optional, &[]);
@@ -614,7 +614,7 @@ impl ConfigUpgradeArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("check", self.check);
         argv.switch("revert", self.revert);
     }
@@ -640,7 +640,7 @@ impl ConfigWhyArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("key", &self.key, Presence::Optional, Hyphen::Refuse);
     }
 }
@@ -701,7 +701,7 @@ impl DirenvExportArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.flag("env", &self.env, Presence::Optional, &[]);
         argv.switch("pull", self.pull);
@@ -732,7 +732,7 @@ impl DirenvInitArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("force", self.force);
     }
 }
@@ -861,7 +861,7 @@ impl EnvArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.flag("env", &self.env, Presence::Optional, &[]);
         argv.flag(
@@ -1042,7 +1042,7 @@ impl ExecArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.switch("isolate", self.isolate);
         argv.switch("clean", self.clean);
@@ -1122,7 +1122,7 @@ impl ExportArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("output", [&self.output], Presence::Required, &[]);
         argv.switch("archive", self.archive);
         argv.flag("group", &self.groups, Presence::Optional, &[]);
@@ -1167,7 +1167,7 @@ impl ImportArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("input", [&self.input], Presence::Required, Hyphen::Refuse);
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.flag("platform", &self.platforms, Presence::Optional, &[]);
@@ -1218,7 +1218,7 @@ impl IndexCatalogArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("with-tags", self.with_tags);
         argv.positional("registries", &self.registries, Presence::Optional, Hyphen::Refuse);
         argv.switch("verify", self.verify);
@@ -1280,7 +1280,7 @@ impl IndexListArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("platforms", self.platforms);
         argv.switch("variants", self.variants);
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
@@ -1305,7 +1305,7 @@ impl IndexRegenerateArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("registries", &self.registries, Presence::Required, Hyphen::Refuse);
     }
 }
@@ -1410,7 +1410,7 @@ impl IndexSignArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("registry", [&self.registry], Presence::Required, &[]);
         argv.flag("expires-in", &self.expires_in, Presence::Optional, &[]);
         argv.flag("fulcio-url", &self.fulcio_url, Presence::Optional, &[]);
@@ -1475,7 +1475,7 @@ impl IndexSyncArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("registries", &self.registries, Presence::Required, Hyphen::Refuse);
         argv.switch("dry-run", self.dry_run);
         argv.switch("verify", self.verify);
@@ -1517,7 +1517,7 @@ impl IndexUpdateArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
         argv.switch("verify", self.verify);
         argv.switch("no-verify", self.no_verify);
@@ -1552,7 +1552,7 @@ impl InitArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("consent", self.consent);
         argv.switch("no-consent", self.no_consent);
     }
@@ -1620,7 +1620,7 @@ impl InspectArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.flag("env", &self.env, Presence::Optional, &[]);
@@ -1651,7 +1651,7 @@ impl LauncherExecArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("package_root", [&self.package_root], Presence::Required, Hyphen::Refuse);
         argv.operand("argv", &self.argv, Presence::Required);
     }
@@ -1686,7 +1686,7 @@ impl LauncherShimArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag(
             "lazy-report",
             &self.lazy_report,
@@ -1760,7 +1760,7 @@ impl LockArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("check", self.check);
         argv.switch("pull", self.pull);
         argv.switch("no-pull", self.no_pull);
@@ -1834,7 +1834,7 @@ impl LoginArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("username", &self.username, Presence::Optional, &[]);
         argv.secret("password-stdin", self.password_stdin.as_ref());
         argv.switch("allow-insecure-store", self.allow_insecure_store);
@@ -1864,7 +1864,7 @@ impl LogoutArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("registry", &self.registry, Presence::Optional, Hyphen::Refuse);
     }
 }
@@ -2018,7 +2018,7 @@ impl PackageAnnounceArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("package", [&self.package], Presence::Required, Hyphen::Refuse);
         argv.flag("tags", &self.tags, Presence::Optional, &[]);
         argv.flag("tags-file", &self.tags_file, Presence::Optional, &[]);
@@ -2184,7 +2184,7 @@ impl PackageAttestArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.flag("predicate", [&self.predicate], Presence::Required, &[]);
         argv.flag("type", [&self.predicate_type], Presence::Required, &[]);
@@ -2230,7 +2230,7 @@ impl PackageCascadeCheckArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
     }
 }
@@ -2275,7 +2275,7 @@ impl PackageCascadeRepairArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("dry-run", self.dry_run);
         argv.flag("tags-file", &self.tags_file, Presence::Optional, &[]);
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
@@ -2390,7 +2390,7 @@ impl PackageClaimArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("index-repo", &self.index_repo, Presence::Optional, &[]);
         argv.flag("forge", &self.forge, Presence::Optional, &["github", "gitlab"]);
         argv.flag("transport", &self.transport, Presence::Optional, &["api", "git"]);
@@ -2536,7 +2536,7 @@ impl PackageCopyArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("to", &self.to, Presence::Optional, &[]);
         argv.flag("identifier", &self.identifier, Presence::Optional, &[]);
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -2680,7 +2680,7 @@ impl PackageCreateArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("path", [&self.path], Presence::Required, Hyphen::Refuse);
         argv.flag("identifier", &self.identifier, Presence::Optional, &[]);
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -2775,7 +2775,7 @@ impl PackageDepsArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("self", self.self_view);
         argv.switch("flat", self.flat);
         argv.flag("why", &self.why, Presence::Optional, &[]);
@@ -2824,7 +2824,7 @@ impl PackageDescriptionPullArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("save-readme", &self.save_readme, Presence::Optional, &[]);
         argv.flag("save-logo", &self.save_logo, Presence::Optional, &[]);
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
@@ -2907,7 +2907,7 @@ impl PackageDescriptionPushArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("from", &self.from, Presence::Optional, &[]);
         argv.flag("readme", &self.readme, Presence::Optional, &[]);
         argv.flag("logo", &self.logo, Presence::Optional, &[]);
@@ -2934,7 +2934,7 @@ impl PackageDeselectArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
     }
 }
@@ -3066,7 +3066,7 @@ impl PackageEnvArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("self", self.self_view);
         argv.flag("env", &self.env, Presence::Optional, &[]);
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -3245,7 +3245,7 @@ impl PackageExecArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("isolate", self.isolate);
         argv.switch("clean", self.clean);
         argv.switch("self", self.self_view);
@@ -3321,7 +3321,7 @@ impl PackageExportArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("output", [&self.output], Presence::Required, &[]);
         argv.switch("archive", self.archive);
         argv.flag("platform", &self.platforms, Presence::Optional, &[]);
@@ -3368,7 +3368,7 @@ impl PackageImportArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("input", [&self.input], Presence::Required, Hyphen::Refuse);
         argv.flag("platform", &self.platforms, Presence::Optional, &[]);
         argv.positional("packages", &self.packages, Presence::Optional, Hyphen::Refuse);
@@ -3433,7 +3433,7 @@ impl PackageInspectArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.flag("env", &self.env, Presence::Optional, &[]);
         argv.switch("resolve", self.resolve);
@@ -3505,7 +3505,7 @@ impl PackageInstallArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("select", self.select);
         argv.flag("link", &self.link, Presence::Optional, &[]);
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -3602,7 +3602,7 @@ impl PackagePruneArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("prerelease", &self.prerelease, Presence::Optional, &[]);
         argv.flag(
             "keep-builds",
@@ -3662,7 +3662,7 @@ impl PackagePullArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.switch("verify", self.verify);
         argv.switch("no-verify", self.no_verify);
@@ -3864,7 +3864,7 @@ impl PackagePushArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("cascade", self.cascade);
         argv.switch("default", self.default);
         argv.switch("no-keep-tag", self.no_keep_tag);
@@ -3919,7 +3919,7 @@ impl PackageReceiptArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("bundle", [&self.bundle], Presence::Required, Hyphen::Refuse);
     }
 }
@@ -4094,7 +4094,7 @@ impl PackageSbomArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.flag("output", &self.output, Presence::Optional, &[]);
         argv.switch("summary", self.summary);
@@ -4155,7 +4155,7 @@ impl PackageSelectArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
     }
@@ -4296,7 +4296,7 @@ impl PackageSignArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.flag("fulcio-url", &self.fulcio_url, Presence::Optional, &[]);
         argv.flag("rekor-url", &self.rekor_url, Presence::Optional, &[]);
@@ -4491,7 +4491,7 @@ impl PackageTestArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("metadata", &self.metadata, Presence::Optional, &[]);
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.flag("output", &self.output, Presence::Optional, &[]);
@@ -4552,7 +4552,7 @@ impl PackageUninstallArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("deselect", self.deselect);
         argv.switch("purge", self.purge);
         argv.switch("no-purge", self.no_purge);
@@ -4624,7 +4624,7 @@ impl PackageVendorArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.flag("output", [&self.output], Presence::Required, &[]);
         argv.switch("manifest-only", self.manifest_only);
@@ -4778,7 +4778,7 @@ impl PackageVerifyArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.flag(
             "certificate-identity",
@@ -4875,7 +4875,7 @@ impl PackageWhichArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.switch("candidate", self.candidate);
         argv.switch("current", self.current);
@@ -4936,7 +4936,7 @@ impl PatchPublishArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("descriptor", [&self.descriptor], Presence::Required, &[]);
         argv.switch("global", self.global);
         argv.positional("base", &self.base, Presence::Optional, Hyphen::Refuse);
@@ -5064,7 +5064,7 @@ impl PatchPushArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("identifier", [&self.identifier], Presence::Required, &[]);
         argv.switch("cascade", self.cascade);
         argv.switch("sign", self.sign);
@@ -5111,7 +5111,7 @@ impl PatchSyncArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
     }
 }
@@ -5254,7 +5254,7 @@ impl PatchTestArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("descriptor", &self.descriptor, Presence::Optional, &[]);
         argv.flag("rules", &self.rules, Presence::Optional, &[]);
         argv.flag("fact", &self.facts, Presence::Optional, &[]);
@@ -5305,7 +5305,7 @@ impl PatchWhyArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.switch("self", self.self_view);
         argv.positional("base", [&self.base], Presence::Required, Hyphen::Refuse);
@@ -5380,7 +5380,7 @@ impl PullArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("dry-run", self.dry_run);
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -5439,7 +5439,7 @@ impl RemoveArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("identifiers", &self.identifiers, Presence::Required, Hyphen::Refuse);
         argv.flag("group", &self.group, Presence::Optional, &[]);
         argv.switch("purge", self.purge);
@@ -5505,7 +5505,7 @@ impl SelfActivateArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag(
             "shell",
             &self.shell,
@@ -5650,7 +5650,7 @@ impl SelfSetupArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("hook", self.hook);
         argv.switch("no-hook", self.no_hook);
         argv.switch("completion", self.completion);
@@ -5691,7 +5691,7 @@ impl SelfUpdateArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("check", self.check);
     }
 }
@@ -5784,7 +5784,7 @@ impl ShellArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.flag("env", &self.env, Presence::Optional, &[]);
         argv.switch("pinned", self.pinned);
@@ -5817,7 +5817,7 @@ impl ShellAllowArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("path", &self.path, Presence::Optional, Hyphen::Refuse);
     }
 }
@@ -5852,7 +5852,7 @@ impl ShellCompletionArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("if-enabled", self.if_enabled);
         argv.flag(
             "shell",
@@ -5894,7 +5894,7 @@ impl ShellRevokeArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.positional("path", &self.path, Presence::Optional, Hyphen::Refuse);
     }
 }
@@ -5921,7 +5921,7 @@ impl ShellStateArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("verbose", self.verbose);
     }
 }
@@ -5946,7 +5946,7 @@ impl StatusArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("verbose", self.verbose);
     }
 }
@@ -6039,7 +6039,7 @@ impl UpdateArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("check", self.check);
         argv.switch("verbose", self.verbose);
         argv.switch("pull", self.pull);
@@ -6120,7 +6120,7 @@ impl UpgradeArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("check", self.check);
         argv.switch("major", self.major);
         argv.switch("verbose", self.verbose);
@@ -6210,7 +6210,7 @@ impl VendorArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
         argv.flag("group", &self.groups, Presence::Optional, &[]);
         argv.flag("output", [&self.output], Presence::Required, &[]);
@@ -6259,7 +6259,7 @@ impl VersionArgs {
     }
 
     /// Appends the arguments to `argv`.
-    pub fn push(&self, argv: &mut Argv) {
+    pub(crate) fn push(&self, argv: &mut Argv) {
         argv.switch("verbose", self.verbose);
     }
 }
