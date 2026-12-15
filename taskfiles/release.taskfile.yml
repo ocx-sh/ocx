@@ -82,7 +82,8 @@ tasks:
   # The release step of `ocx.sh/ocx/sdkgen` (plan_ocx_interface_contract.md
   # C-034): `ocx-sdkgen` packaged as an OCX package, pushed and signed keyless by
   # `.github/workflows/sdkgen-publish.yml` at release. Nothing here pushes or
-  # signs; `sdkgen:dry-run` is the whole step minus the registry.
+  # signs; `sdkgen:dry-run` is the whole step minus the registry. The package carries
+  # the conformance corpus under `share/conformance`.
   #
   #   task release:sdkgen:dry-run                          # build + package for this host
   #   task release:sdkgen:package BIN=<path> PLATFORM=<p> OUT=<dir>   # package a built binary
@@ -122,12 +123,21 @@ tasks:
         # A redistribution of the binary owes recipients the same notices as
         # the release archive (scripts/publish_ocx_package.sh does the same for ocx/cli).
         install -m 0644 LICENSE LICENSE-THIRD-PARTY.md "$OUT/content/"
+        # The conformance corpus rides along (metadata.json's OCX_SDKGEN_CORPUS points at it), so one
+        # digest pins the generator, the contract it embeds and the cases that check an SDK against it.
+        mkdir -p "$OUT/content/share"
+        cp -R crates/ocx_schema/contract/conformance "$OUT/content/share/conformance"
         ocx package create "$OUT/content" \
           -m packaging/sdkgen/metadata.json \
           -o "$OUT/ocx-sdkgen.tar.xz" \
           -p "$PLATFORM" \
           --force
-        echo "release:sdkgen:package: $OUT/ocx-sdkgen.tar.xz ($PLATFORM)"
+        # The dry run lists the corpus: a package without it is a failed step, not a smaller package.
+        listing="$(tar -tJf "$OUT/ocx-sdkgen.tar.xz")"
+        if ! grep -q '^share/conformance/' <<<"$listing"; then
+          echo "release:sdkgen:package: the archive carries no share/conformance" >&2; exit 1
+        fi
+        echo "release:sdkgen:package: $OUT/ocx-sdkgen.tar.xz ($PLATFORM; share/conformance: $(grep -c '^share/conformance/' <<<"$listing") entries)"
 
   # The signing contract, as runnable checks: the signer identity a keyless
   # signature from the workflow carries must match the trust policy SDK
