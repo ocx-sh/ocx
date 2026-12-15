@@ -4,82 +4,121 @@
 //! The golden Rust SDK (`crates/ocx_sdkgen/tests/golden/rust/`) compiled the way a published SDK crate compiles
 //! it: a private module and a glob re-export, so everything below sees only what a dependent crate sees.
 //!
-//! The doctests here are the negative half of that check. Each one names the error code it must fail with, so a
-//! typo cannot make it pass for the wrong reason.
-//!
-//! An argument struct has private fields; a caller builds it with `new` and the `with_*` setters.
-//!
-//! ```compile_fail,E0451
-//! // Proves: no struct literal of an argument struct, so a new optional argument is not a break.
-//! use ocx_sdk_consumer::PackagePullArgs;
-//! let _ = PackagePullArgs { platform: None, verify: false, no_verify: false, packages: vec![] };
-//! ```
-//!
-//! A report is `#[non_exhaustive]`: a caller reads its fields and never builds one.
-//!
-//! ```compile_fail,E0639
-//! // Proves: no struct literal of a report, so a new report field is not a break.
-//! use ocx_sdk_consumer::types::VersionData;
-//! let _ = VersionData { version: String::new() };
-//! ```
-//!
-//! `Error` is `#[non_exhaustive]` as well, so a match on it needs a wildcard.
-//!
-//! ```compile_fail,E0004
-//! // Proves: an exhaustive match on `Error` without a wildcard is refused, so a new variant is not a break.
-//! use ocx_sdk_consumer::Error;
-//! fn name(error: &Error) -> &'static str {
-//!     match error {
-//!         Error::BinaryNotFound => "binary not found",
-//!         Error::Spawn(_) => "spawn",
-//!         Error::Ocx(_) => "ocx",
-//!         Error::Exited { .. } => "exited",
-//!         Error::ContractMismatch { .. } => "contract mismatch",
-//!         Error::Unsupported { .. } => "unsupported",
-//!         Error::InvalidArgument { .. } => "invalid argument",
-//!         Error::Decode(_) => "decode",
-//!         Error::OutputTooLarge => "output too large",
-//!         Error::Cancelled => "cancelled",
-//!         Error::TimedOut { .. } => "timed out",
-//!     }
-//! }
-//! ```
-//!
-//! The wire builder and the spawner are crate-private.
-//!
-//! ```compile_fail,E0603
-//! // Proves: `wire::Argv` is not nameable from outside.
-//! use ocx_sdk_consumer::wire::Argv;
-//! ```
-//!
-//! ```compile_fail,E0603
-//! // Proves: `Invocation`, the spawner's input, is not nameable from outside.
-//! use ocx_sdk_consumer::wire::Invocation;
-//! ```
-//!
-//! ```compile_fail,E0603
-//! // Proves: the `spawn` module is not nameable from outside.
-//! use ocx_sdk_consumer::spawn::child_environment;
-//! ```
-//!
-//! ```compile_fail,E0624
-//! // Proves: an argument struct's `push` is crate-private, so no caller writes argv by hand.
-//! use ocx_sdk_consumer::VersionArgs;
-//! VersionArgs::new().push(todo!());
-//! ```
-//!
-//! ```compile_fail,E0624
-//! // Proves: `Ocx::call` is crate-private, so every call goes through a typed command method.
-//! use ocx_sdk_consumer::Ocx;
-//! fn run(ocx: &Ocx) {
-//!     let _ = ocx.call::<()>("version", "VersionData", Vec::new());
-//! }
-//! ```
+//! The doctests are the negative half of that check. Each names the error code it must fail with. Rustdoc checks
+//! the code only on nightly, so each snippet was also compiled with `rustc` and emits exactly that code.
+
+// The lint set of the downstream SDK crate (`ocx-sh/ocx-sdk-rust`, `Cargo.toml` `[workspace.lints]`) plus
+// the measured extras (`clippy::pedantic`, `clippy::unimplemented`, `unreachable_pub`), as crate attributes:
+// Bazel reads no Cargo `[lints]` table, and attributes bind cargo and Bazel alike. The golden may not
+// suppress any of it at module level. Keep this list in step with the downstream manifest.
+#![deny(unsafe_code)]
+#![warn(
+    unreachable_pub,
+    clippy::pedantic,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic_in_result_fn,
+    clippy::unwrap_in_result,
+    clippy::get_unwrap,
+    clippy::dbg_macro,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::mem_forget,
+    clippy::string_slice,
+    clippy::integer_division,
+    clippy::await_holding_lock,
+    clippy::await_holding_refcell_ref
+)]
+
+/// No struct literal of an argument struct, so a new optional argument is not a break.
+///
+/// ```compile_fail,E0451
+/// use ocx_sdk_consumer::PackagePullArgs;
+/// let _ = PackagePullArgs { platform: None, verify: false, no_verify: false, packages: vec![] };
+/// ```
+#[cfg(doctest)]
+struct ArgumentStructLiteral;
+
+/// No struct literal of a report, so a new report field is not a break.
+///
+/// ```compile_fail,E0639
+/// use ocx_sdk_consumer::types::VersionData;
+/// let _ = VersionData { version: String::new() };
+/// ```
+#[cfg(doctest)]
+struct ReportStructLiteral;
+
+/// No exhaustive match on `Error` without a wildcard, so a new variant is not a break.
+///
+/// ```compile_fail,E0004
+/// use ocx_sdk_consumer::Error;
+/// fn name(error: &Error) -> &'static str {
+///     match error {
+///         Error::BinaryNotFound => "binary not found",
+///         Error::Spawn(_) => "spawn",
+///         Error::Ocx(_) => "ocx",
+///         Error::Exited { .. } => "exited",
+///         Error::ContractMismatch { .. } => "contract mismatch",
+///         Error::Unsupported { .. } => "unsupported",
+///         Error::InvalidArgument { .. } => "invalid argument",
+///         Error::Decode(_) => "decode",
+///         Error::OutputTooLarge => "output too large",
+///         Error::Cancelled => "cancelled",
+///         Error::TimedOut { .. } => "timed out",
+///     }
+/// }
+/// ```
+#[cfg(doctest)]
+struct ExhaustiveErrorMatch;
+
+/// `wire::Argv` is not nameable from outside.
+///
+/// ```compile_fail,E0603
+/// use ocx_sdk_consumer::wire::Argv;
+/// ```
+#[cfg(doctest)]
+struct NamedArgv;
+
+/// `Invocation`, the spawner's input, is not nameable from outside.
+///
+/// ```compile_fail,E0603
+/// use ocx_sdk_consumer::wire::Invocation;
+/// ```
+#[cfg(doctest)]
+struct NamedInvocation;
+
+/// The `spawn` module is not nameable from outside.
+///
+/// ```compile_fail,E0603
+/// use ocx_sdk_consumer::spawn::child_environment;
+/// ```
+#[cfg(doctest)]
+struct NamedSpawn;
+
+/// An argument struct's `push` is crate-private, so no caller writes argv by hand.
+///
+/// ```compile_fail,E0624
+/// use ocx_sdk_consumer::VersionArgs;
+/// VersionArgs::new().push(todo!());
+/// ```
+#[cfg(doctest)]
+struct CalledPush;
+
+/// `Ocx::call` is crate-private, so every call goes through a typed command method.
+///
+/// ```compile_fail,E0624
+/// use ocx_sdk_consumer::Ocx;
+/// fn run(ocx: &Ocx) {
+///     let _ = ocx.call::<()>("version", "VersionData", Vec::new());
+/// }
+/// ```
+#[cfg(doctest)]
+struct CalledCall;
 
 // The root `clippy.toml` (the one Bazel's clippy reads) bans `Command` for ocx itself; the downstream
-// `clippy.toml` beside this crate does not, and the SDK is not ocx. The blocking `sleep` of the spawner's
-// grace wait is the downstream ban; the lint-clean emit (E1.7) moves it onto the item and drops the second name.
-#[allow(clippy::disallowed_types, clippy::disallowed_methods)]
+// `clippy.toml` beside this crate does not, and the SDK is not ocx. This is the one name the two files disagree on.
+#[allow(clippy::disallowed_types)]
 #[path = "../../ocx_sdkgen/tests/golden/rust/lib.rs"]
 mod generated;
 

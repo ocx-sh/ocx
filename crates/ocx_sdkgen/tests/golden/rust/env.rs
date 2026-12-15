@@ -530,6 +530,7 @@ pub const OCX_UPDATE_CHECK_INTERVAL: EnvName = EnvName::from_static("OCX_UPDATE_
 
 /// Whether `name` is a public variable whose value must stay out of logs and `Debug`. A `{...}` in a declared
 /// name stands for one or more characters, and names compare ignoring ASCII case, as the environment does on Windows.
+#[must_use]
 pub fn is_secret(name: &str) -> bool {
     PUBLIC.iter().any(|var| var.secret && matches_name(var.name, name))
 }
@@ -541,10 +542,9 @@ fn matches_name(pattern: &str, name: &str) -> bool {
     let Some((_, tail)) = rest.split_once('}') else {
         return false;
     };
-    let Some(head) = name.get(..literal.len()) else {
+    let (Some(head), Some(after)) = (name.get(..literal.len()), name.get(literal.len()..)) else {
         return false;
     };
-    let after = &name[literal.len()..];
     if !head.eq_ignore_ascii_case(literal) || after.is_empty() {
         return false;
     }
@@ -553,5 +553,5 @@ fn matches_name(pattern: &str, name: &str) -> bool {
         .skip(1)
         .map(|(index, _)| index)
         .chain(std::iter::once(after.len()))
-        .any(|start| matches_name(tail, &after[start..]))
+        .any(|start| after.get(start..).is_some_and(|rest| matches_name(tail, rest)))
 }

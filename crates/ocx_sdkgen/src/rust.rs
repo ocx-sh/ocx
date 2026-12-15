@@ -93,6 +93,7 @@ const LICENSE_HEADER: &str = "// SPDX-License-Identifier: Apache-2.0\n// Copyrig
 /// `is_secret` and its matcher as emitted into `env.rs`.
 const IS_SECRET: &str = r#"/// Whether `name` is a public variable whose value must stay out of logs and `Debug`. A `{...}` in a declared
 /// name stands for one or more characters, and names compare ignoring ASCII case, as the environment does on Windows.
+#[must_use]
 pub fn is_secret(name: &str) -> bool {
     PUBLIC.iter().any(|var| var.secret && matches_name(var.name, name))
 }
@@ -104,10 +105,9 @@ fn matches_name(pattern: &str, name: &str) -> bool {
     let Some((_, tail)) = rest.split_once('}') else {
         return false;
     };
-    let Some(head) = name.get(..literal.len()) else {
+    let (Some(head), Some(after)) = (name.get(..literal.len()), name.get(literal.len()..)) else {
         return false;
     };
-    let after = &name[literal.len()..];
     if !head.eq_ignore_ascii_case(literal) || after.is_empty() {
         return false;
     }
@@ -116,7 +116,7 @@ fn matches_name(pattern: &str, name: &str) -> bool {
         .skip(1)
         .map(|(index, _)| index)
         .chain(std::iter::once(after.len()))
-        .any(|start| matches_name(tail, &after[start..]))
+        .any(|start| after.get(start..).is_some_and(|rest| matches_name(tail, rest)))
 }
 "#;
 
@@ -294,7 +294,15 @@ impl<'a> Generator<'a> {
     fn struct_type(&self, definition: &TypeDef, fields: &[Field]) -> String {
         let name = type_name(&definition.name);
         let mut out = doc(&definition.description, 0);
-        out.push_str("#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]\n#[non_exhaustive]\n");
+        out.push_str("#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]\n");
+        let bools = fields
+            .iter()
+            .filter(|field| self.field_type(&definition.name, "", field) == "bool")
+            .count();
+        if bools > MAX_BOOLS {
+            out.push_str("#[allow(clippy::struct_excessive_bools, reason = \"a document with one flag per field\")]\n");
+        }
+        out.push_str("#[non_exhaustive]\n");
         let _ = writeln!(out, "pub struct {name} {{");
         for field in fields {
             out.push_str(&doc(&field.description, 4));
@@ -336,8 +344,8 @@ impl<'a> Generator<'a> {
     }
 
     fn union_serialize(&self, name: &str, _definition: &TypeDef, variants: &[Variant]) -> String {
-        let mut out = format!("impl Serialize for {name} {{\n");
-        out.push_str("    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {\n");
+        let mut out =
+            String::from("    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {\n");
         out.push_str("        match self {\n");
         for variant in variants {
             let arm = variant_name(&variant.tag);
@@ -379,11 +387,17 @@ impl<'a> Generator<'a> {
         }
         out.push_str("            Self::Unknown(value) => value.serialize(serializer),\n");
         out.push_str("        }\n    }\n}\n\n");
-        out
+        // A function of this many lines may pass clippy's 100 once its blank lines are not counted.
+        let allow = if out.lines().count() > MAX_FN_LINES {
+            TABLE_ALLOW
+        } else {
+            ""
+        };
+        format!("impl Serialize for {name} {{\n{allow}{out}")
     }
 
     fn union_deserialize(&self, name: &str, definition: &TypeDef, variants: &[Variant]) -> String {
-        let mut out = format!("impl<'de> Deserialize<'de> for {name} {{\n");
+        let mut out = String::new();
         out.push_str("    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {\n");
         out.push_str("        let value = Value::deserialize(deserializer)?;\n");
         out.push_str("        let Some(tag) = value.get(\"type\").and_then(Value::as_str) else {\n");
@@ -417,7 +431,12 @@ impl<'a> Generator<'a> {
             out.push_str("            }\n");
         }
         out.push_str("            _ => Ok(Self::Unknown(value)),\n        }\n    }\n}\n\n");
-        out
+        let allow = if out.lines().count() > MAX_FN_LINES {
+            TABLE_ALLOW
+        } else {
+            ""
+        };
+        format!("impl<'de> Deserialize<'de> for {name} {{\n{allow}{out}")
     }
 
     fn field_type(&self, owner: &str, variant: &str, field: &Field) -> String {
@@ -431,6 +450,16 @@ impl<'a> Generator<'a> {
 }
 
 // ── types ──
+
+/// An emitted function with more match arms than this may pass `clippy::too_many_lines` (100); it is a table.
+const TABLE_ARMS: usize = 25;
+
+/// An emitted function longer than this many lines is given `TABLE_ALLOW`; clippy's limit is 100.
+const MAX_FN_LINES: usize = 80;
+
+/// An item-level `allow`, not `expect`: whether the arms add up to the lint's 100 lines depends on their shape, and
+/// the SDK crate builds in repositories where `unfulfilled_lint_expectations` is an error.
+const TABLE_ALLOW: &str = "    #[allow(clippy::too_many_lines, reason = \"a table with one arm per entry\")]\n";
 
 fn scalar_enum(definition: &TypeDef, base: Scalar, entries: &[EnumEntry]) -> String {
     let name = type_name(&definition.name);
@@ -459,12 +488,20 @@ fn scalar_enum(definition: &TypeDef, base: Scalar, entries: &[EnumEntry]) -> Str
     let _ = writeln!(out, "impl {name} {{");
     match base {
         Scalar::String => {
-            out.push_str("    /// The wire value.\n    pub fn as_str(&self) -> &str {\n        match self {\n");
+            out.push_str("    /// The wire value.\n    #[must_use]\n");
+            if entries.len() > TABLE_ARMS {
+                out.push_str(TABLE_ALLOW);
+            }
+            out.push_str("    pub fn as_str(&self) -> &str {\n        match self {\n");
             for entry in entries {
                 let _ = writeln!(out, "            Self::{} => {},", entry.name, literal(&entry.value));
             }
             out.push_str("            Self::Unknown(value) => value,\n        }\n    }\n\n");
             out.push_str("    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.\n");
+            out.push_str("    #[must_use]\n");
+            if entries.len() > TABLE_ARMS {
+                out.push_str(TABLE_ALLOW);
+            }
             out.push_str("    pub fn from_value(value: String) -> Self {\n        match value.as_str() {\n");
             for entry in entries {
                 let _ = writeln!(out, "            {} => Self::{},", literal(&entry.value), entry.name);
@@ -475,12 +512,20 @@ fn scalar_enum(definition: &TypeDef, base: Scalar, entries: &[EnumEntry]) -> Str
             out.push_str("        formatter.write_str(self.as_str())\n    }\n}\n\n");
         }
         Scalar::Integer => {
-            out.push_str("    /// The wire value.\n    pub fn value(&self) -> i64 {\n        match self {\n");
+            out.push_str("    /// The wire value.\n    #[must_use]\n");
+            if entries.len() > TABLE_ARMS {
+                out.push_str(TABLE_ALLOW);
+            }
+            out.push_str("    pub fn value(&self) -> i64 {\n        match self {\n");
             for entry in entries {
                 let _ = writeln!(out, "            Self::{} => {},", entry.name, literal(&entry.value));
             }
             out.push_str("            Self::Unknown(value) => *value,\n        }\n    }\n\n");
             out.push_str("    /// The entry for a wire value; one the SDK does not know becomes `Unknown`.\n");
+            out.push_str("    #[must_use]\n");
+            if entries.len() > TABLE_ARMS {
+                out.push_str(TABLE_ALLOW);
+            }
             out.push_str("    pub fn from_value(value: i64) -> Self {\n        match value {\n");
             for entry in entries {
                 let _ = writeln!(out, "            {} => Self::{},", literal(&entry.value), entry.name);
@@ -498,6 +543,46 @@ fn scalar_enum(definition: &TypeDef, base: Scalar, entries: &[EnumEntry]) -> Str
         &name,
         "        if matches!(self, Self::Unknown(_)) {\n            out.push(pointer.clone());\n        }\n",
     ));
+    out
+}
+
+/// `pub fn <name>(&self) -> Option<<ty>>`: a match from each pattern to `Some(expression)`, patterns with the same
+/// expression merged into one or-arm (`clippy::match_same_arms`), every other value `None`.
+fn option_table(name: &str, ty: &str, rows: &[(String, String)]) -> String {
+    let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
+    for (pattern, expression) in rows {
+        match groups.iter_mut().find(|(known, _)| known == expression) {
+            Some((_, patterns)) => patterns.push(pattern),
+            None => groups.push((expression, vec![pattern])),
+        }
+    }
+    let mut out = format!("    pub fn {name}(&self) -> Option<{ty}> {{\n        match self {{\n");
+    for (expression, patterns) in groups {
+        out.push_str(&or_arm(12, &patterns, &format!(" => Some({expression}),")));
+    }
+    out.push_str("            _ => None,\n        }\n    }\n");
+    let allow = if out.lines().count() > MAX_FN_LINES {
+        TABLE_ALLOW
+    } else {
+        ""
+    };
+    format!("    #[must_use]\n{allow}{out}")
+}
+
+/// A match arm over `patterns` at `indent`, on one line when it fits and one `| pattern` per line when it does not,
+/// as rustfmt breaks it. `tail` closes the last line.
+fn or_arm(indent: usize, patterns: &[&str], tail: &str) -> String {
+    let pad = " ".repeat(indent);
+    let joined = patterns.join(" | ");
+    if indent + joined.len() + tail.len() <= LINE_WIDTH {
+        return format!("{pad}{joined}{tail}\n");
+    }
+    let mut out = String::new();
+    for (position, pattern) in patterns.iter().enumerate() {
+        let lead = if position == 0 { "" } else { "| " };
+        let close = if position + 1 == patterns.len() { tail } else { "" };
+        let _ = writeln!(out, "{pad}{lead}{pattern}{close}");
+    }
     out
 }
 
@@ -541,34 +626,66 @@ fn unknowns_impl(name: &str, body: &str) -> String {
 }
 
 fn union_unknowns(name: &str, variants: &[Variant]) -> String {
-    let mut body = String::from("        match self {\n");
+    // Arms with the same body are one or-arm (`clippy::match_same_arms`); the body names the wire fields, so equal
+    // bodies bind equal names.
+    let mut arms: Vec<(String, Vec<String>)> = Vec::new();
     for variant in variants {
         let arm = variant_name(&variant.tag);
-        if variant.fields.is_empty() {
-            let _ = writeln!(body, "            Self::{arm} => {{}}");
-            continue;
+        let (pattern, body) = if variant.fields.is_empty() {
+            (format!("Self::{arm}"), String::new())
+        } else {
+            let mut body = String::new();
+            for (position, field) in variant.fields.iter().enumerate() {
+                body.push_str(&call_statement(
+                    16,
+                    "field",
+                    &[
+                        "pointer",
+                        "out",
+                        &format!("{:?}", field.name),
+                        &format!("field_{position}"),
+                    ],
+                ));
+            }
+            (
+                braced(12, &format!("Self::{arm}"), &bindings(&variant.fields), ""),
+                body,
+            )
+        };
+        match arms.iter_mut().find(|(known, _)| *known == body) {
+            Some((_, patterns)) => patterns.push(pattern),
+            None => arms.push((body, vec![pattern])),
         }
-        let _ = writeln!(
-            body,
-            "{}",
-            braced(12, &format!("Self::{arm}"), &bindings(&variant.fields), " => {")
-        );
-        for (position, field) in variant.fields.iter().enumerate() {
-            body.push_str(&call_statement(
-                16,
-                "field",
-                &[
-                    "pointer",
-                    "out",
-                    &format!("{:?}", field.name),
-                    &format!("field_{position}"),
-                ],
-            ));
-        }
-        body.push_str("            }\n");
     }
-    body.push_str("            Self::Unknown(_) => out.push(pointer.clone()),\n        }\n");
-    format!("{}\n", unknowns_impl(name, &body).trim_end())
+    let mut text = String::from("        match self {\n");
+    for (body, patterns) in &arms {
+        let open = if body.is_empty() { " => {}" } else { " => {" };
+        let single = patterns.iter().all(|pattern| !pattern.contains('\n'));
+        let joined: Vec<String> = patterns.iter().map(|pattern| pattern.trim_start().to_owned()).collect();
+        if single && 12 + joined.join(" | ").len() + open.len() <= LINE_WIDTH {
+            let _ = writeln!(text, "            {}{open}", joined.join(" | "));
+        } else {
+            for (position, pattern) in patterns.iter().enumerate() {
+                let last = if position + 1 == patterns.len() { open } else { "" };
+                let lead = if position == 0 {
+                    String::new()
+                } else {
+                    format!("            | {}", pattern.trim_start())
+                };
+                if position == 0 {
+                    let _ = writeln!(text, "{pattern}{last}");
+                } else {
+                    let _ = writeln!(text, "{}{last}", lead.trim_end_matches('\n'));
+                }
+            }
+        }
+        text.push_str(body);
+        if !body.is_empty() {
+            text.push_str("            }\n");
+        }
+    }
+    text.push_str("            Self::Unknown(_) => out.push(pointer.clone()),\n        }\n");
+    format!("{}\n", unknowns_impl(name, &text).trim_end())
 }
 
 /// `rule: field_0, companion: field_1`: every field of a variant bound to a name nothing else can take.
@@ -740,6 +857,7 @@ fn doc(text: &str, indent: usize) -> String {
         .replace("```", "`")
         .replace('[', "\\[")
         .replace(']', "\\]");
+    let flat = backtick_identifiers(&flat);
     if flat.is_empty() {
         return String::new();
     }
@@ -752,6 +870,43 @@ fn doc(text: &str, indent: usize) -> String {
     };
     let pad = " ".repeat(indent);
     lines.into_iter().map(|line| format!("{pad}/// {line}\n")).collect()
+}
+
+/// Whether `word` reads as code to `clippy::doc_markdown`: a path, a snake_case or SCREAMING_CASE name, a file name or
+/// a CamelCase word. Such a word outside backticks is a lint hit in the generated docs.
+fn reads_as_code(word: &str) -> bool {
+    let inner = word.trim_matches('_');
+    let mut chars = inner.chars();
+    let camel = chars.next().is_some_and(char::is_alphabetic)
+        && inner.chars().any(char::is_lowercase)
+        && chars.any(char::is_uppercase);
+    inner.contains('_') || inner.contains("::") || camel
+}
+
+/// `text` with every word that reads as code put between backticks, so the generated docs stay clean under
+/// `clippy::doc_markdown`. A word already inside backticks is left alone; punctuation around a word stays outside.
+fn backtick_identifiers(text: &str) -> String {
+    const EDGE: &[char] = &['\\', '[', ']', '(', ')', ',', '.', ';', ':', '!', '?', '"', '\''];
+    let mut inside = false;
+    let mut words = Vec::new();
+    for word in text.split(' ') {
+        let ticks = word.matches('`').count();
+        if inside || ticks > 0 {
+            inside ^= ticks % 2 == 1;
+            words.push(word.to_owned());
+            continue;
+        }
+        let core = word.trim_matches(EDGE);
+        if core.is_empty() || !reads_as_code(core) {
+            words.push(word.to_owned());
+            continue;
+        }
+        let start = word.find(core).unwrap_or(0);
+        let (head, rest) = word.split_at(start);
+        let (core, tail) = rest.split_at(core.len());
+        words.push(format!("{head}`{core}`{tail}"));
+    }
+    words.join(" ")
 }
 
 fn wrap(text: &str, width: usize) -> Vec<String> {
@@ -883,7 +1038,7 @@ impl Generator<'_> {
         let mut body = String::new();
         let success = ir.exit_codes.iter().find(|entry| entry.value == 0);
         body.push_str("impl ExitCode {\n    /// Whether the process succeeded. Any other code, one the SDK does not know included, is a failure.\n");
-        body.push_str("    pub fn is_success(&self) -> bool {\n");
+        body.push_str("    #[must_use]\n    pub fn is_success(&self) -> bool {\n");
         match success {
             Some(entry) => {
                 let _ = writeln!(body, "        matches!(self, Self::{})", entry.name);
@@ -891,31 +1046,24 @@ impl Generator<'_> {
             None => body.push_str("        false\n"),
         }
         body.push_str("    }\n\n    /// The category of failure the code stands for.\n");
-        body.push_str("    pub fn category(&self) -> Option<ErrorCategory> {\n        match self {\n");
-        for entry in &ir.exit_codes {
-            if let Some(category) = &entry.category {
-                let _ = writeln!(
-                    body,
-                    "            Self::{} => Some({}),",
-                    entry.name,
-                    self.category_expr(category)
-                );
-            }
-        }
-        body.push_str("            _ => None,\n        }\n    }\n}\n\n");
+        let categories: Vec<(String, String)> = ir
+            .exit_codes
+            .iter()
+            .filter_map(|entry| {
+                let category = entry.category.as_ref()?;
+                Some((format!("Self::{}", entry.name), self.category_expr(category)))
+            })
+            .collect();
+        body.push_str(&option_table("category", "ErrorCategory", &categories));
+        body.push_str("}\n\n");
         body.push_str("impl ErrorDetail {\n    /// The exit code a failure with this detail ships under.\n");
-        body.push_str("    pub fn exit_code(&self) -> Option<ExitCode> {\n        match self {\n");
-        for entry in &ir.details {
-            if let Some(code) = entry.exit_code {
-                let _ = writeln!(
-                    body,
-                    "            Self::{} => Some({}),",
-                    entry.name,
-                    self.exit_expr(code)
-                );
-            }
-        }
-        body.push_str("            _ => None,\n        }\n    }\n}\n");
+        let codes: Vec<(String, String)> = ir
+            .details
+            .iter()
+            .filter_map(|entry| Some((format!("Self::{}", entry.name), self.exit_expr(entry.exit_code?))))
+            .collect();
+        body.push_str(&option_table("exit_code", "ExitCode", &codes));
+        body.push_str("}\n");
         for (status, successes) in SUCCESS_STATUSES {
             let Some(definition) = ir.types.iter().find(|definition| definition.name == *status) else {
                 continue;
@@ -934,7 +1082,7 @@ impl Generator<'_> {
             uses.push(status);
             let _ = write!(
                 body,
-                "\nimpl {status} {{\n    /// Whether the status is one the SDK vouches for as success. Any other, one it does not know included, is not.\n    pub fn is_success(&self) -> bool {{\n        matches!(self, {})\n    }}\n}}\n",
+                "\nimpl {status} {{\n    /// Whether the status is one the SDK vouches for as success. Any other, one it does not know included, is not.\n    #[must_use]\n    pub fn is_success(&self) -> bool {{\n        matches!(self, {})\n    }}\n}}\n",
                 arms.join(" | ")
             );
         }
@@ -998,14 +1146,16 @@ impl Generator<'_> {
         body.push_str(
             "/// The version of command `command`; 0 for one this SDK does not know, which no binary reports.\n",
         );
-        body.push_str("pub fn command_version(command: &str) -> u32 {\n    lookup(COMMANDS, command)\n}\n\n");
+        body.push_str(
+            "#[must_use]\npub fn command_version(command: &str) -> u32 {\n    lookup(COMMANDS, command)\n}\n\n",
+        );
         body.push_str("/// The `schema_version` of report root `root`; 0 for one this SDK does not know.\n");
-        body.push_str("pub fn report_version(root: &str) -> u32 {\n    lookup(REPORTS, root)\n}\n\n");
+        body.push_str("#[must_use]\npub fn report_version(root: &str) -> u32 {\n    lookup(REPORTS, root)\n}\n\n");
         body.push_str("fn lookup(table: &[(&str, u32)], key: &str) -> u32 {\n    table\n        .iter()\n        .find(|(name, _)| *name == key)\n        .map_or(0, |(_, version)| *version)\n}\n\n");
-        body.push_str("/// A decoded report root, for callers that pick the root by name at run time.\npub trait Decoded {\n    /// The report as JSON again: every unset optional field absent, every enum value as sent.\n    fn to_value(&self) -> Result<Value, serde_json::Error>;\n\n    /// The JSON pointers of every value that landed in an `Unknown` arm.\n    fn unknowns(&self) -> Vec<String>;\n}\n\n");
+        body.push_str("/// A decoded report root, for callers that pick the root by name at run time.\npub trait Decoded {\n    /// The report as JSON again: every unset optional field absent, every enum value as sent.\n    ///\n    /// # Errors\n    ///\n    /// [`serde_json::Error`] when a value cannot be written as JSON.\n    fn to_value(&self) -> Result<Value, serde_json::Error>;\n\n    /// The JSON pointers of every value that landed in an `Unknown` arm.\n    fn unknowns(&self) -> Vec<String>;\n}\n\n");
         body.push_str("impl<T: Serialize + Unknowns> Decoded for T {\n    fn to_value(&self) -> Result<Value, serde_json::Error> {\n        serde_json::to_value(self)\n    }\n\n    fn unknowns(&self) -> Vec<String> {\n        self.unknown_pointers()\n    }\n}\n\n");
         body.push_str("/// Decodes `document` as the report root `root`, after its `schema_version` matches; `None` for a root the\n/// contract does not publish.\n///\n/// # Errors\n///\n/// [`Error::ContractMismatch`] on another `schema_version`, [`Error::Decode`] when the document is not that root.\n");
-        body.push_str("pub fn decode_root(root: &str, document: &Value) -> Option<Result<Box<dyn Decoded>, Error>> {\n    Some(match root {\n");
+        body.push_str("#[must_use]\npub fn decode_root(root: &str, document: &Value) -> Option<Result<Box<dyn Decoded>, Error>> {\n    Some(match root {\n");
         let mut names: Vec<&str> = Vec::new();
         for root in &ir.roots {
             let payload = type_name(&root.payload);
@@ -1209,7 +1359,7 @@ impl Generator<'_> {
         let path = command.path.join(" ");
         let mut params = vec!["&self".to_owned()];
         if !command.args.is_empty() {
-            params.push(format!("args: &{}", args_name(command)));
+            params.push(format!("arguments: &{}", args_name(command)));
         }
         let mode = classify(&command.outputs);
         let (returns, call) = match &mode {
@@ -1248,16 +1398,20 @@ impl Generator<'_> {
         };
         let mut out = doc(&command.summary, 4);
         out.push_str(&format!("    ///\n    /// Runs `ocx {path}`.\n"));
+        out.push_str(ERRORS_DOC);
         out.push_str(&signature(&name, &params, &format!("Result<{returns}, Error>")));
         let mutable = if command.args.is_empty() { "" } else { "mut " };
         out.push_str(&format!("        let {mutable}argv = self.argv(&[{words}]);\n"));
         if !command.args.is_empty() {
-            out.push_str("        args.push(&mut argv);\n");
+            out.push_str("        arguments.push(&mut argv);\n");
         }
         out.push_str(&format!("        {}\n    }}\n", call.trim_start()));
         out
     }
 }
+
+/// The `# Errors` section every command function carries: all fail the same ways.
+const ERRORS_DOC: &str = "    ///\n    /// # Errors\n    ///\n    /// [`Error::Ocx`] when `ocx` fails with an error document, [`Error::Exited`] when it fails without one, and the\n    /// errors of running it and decoding what it printed.\n";
 
 /// `pub const NAME: &[&str]` listing the words of each command, one per line as rustfmt breaks a list that wide.
 fn string_list<'a>(name: &str, commands: impl Iterator<Item = &'a Command>) -> String {
@@ -1336,6 +1490,9 @@ fn options_struct(name: &str, summary: &str, args: &[&Arg]) -> String {
     };
     let mut out = doc(summary, 0);
     out.push_str(&format!("#[derive({derive})]\n"));
+    if args.iter().filter(|arg| bind(arg).0 == "bool").count() > MAX_BOOLS {
+        out.push_str("#[allow(clippy::struct_excessive_bools, reason = \"one field per command-line switch\")]\n");
+    }
     out.push_str(&format!("pub struct {name} {{\n"));
     let mut pushes = String::new();
     let mut after_terminated = false;
@@ -1364,7 +1521,7 @@ fn options_struct(name: &str, summary: &str, args: &[&Arg]) -> String {
                 format!("{field}: {value}")
             });
         } else {
-            inits.push(format!("{field}: Default::default()"));
+            inits.push(format!("{field}: {}", default_value(&ty)));
             let (param_ty, value) = convert(&ty, "value", 8);
             let help = doc(&arg.help, 4);
             setters.push('\n');
@@ -1373,6 +1530,7 @@ fn options_struct(name: &str, summary: &str, args: &[&Arg]) -> String {
             } else {
                 help
             });
+            setters.push_str("    #[must_use]\n");
             setters.push_str(&signature(
                 &ident(&format!("with_{}", arg.id)),
                 &["mut self".to_owned(), format!("value: {param_ty}")],
@@ -1390,7 +1548,7 @@ fn options_struct(name: &str, summary: &str, args: &[&Arg]) -> String {
             format!("{}\n", braced(8, "Self", &inits, "")),
         )
     };
-    out.push_str(&format!("impl {name} {{\n    /// {new_doc}\n"));
+    out.push_str(&format!("impl {name} {{\n    /// {new_doc}\n    #[must_use]\n"));
     out.push_str(&signature("new", &params, "Self"));
     out.push_str(&new_body);
     out.push_str("    }\n");
@@ -1399,6 +1557,22 @@ fn options_struct(name: &str, summary: &str, args: &[&Arg]) -> String {
         "\n    /// Appends the arguments to `argv`.\n    pub(crate) fn push(&self, argv: &mut Argv) {{\n{pushes}    }}\n}}\n"
     ));
     out
+}
+
+/// The most `bool` fields a struct holds before `clippy::struct_excessive_bools` fires (clippy's default).
+const MAX_BOOLS: usize = 3;
+
+/// The value an unset field of type `ty` takes, spelled out so the generated code needs no `Default::default()`.
+fn default_value(ty: &str) -> String {
+    if ty == "bool" {
+        "false".to_owned()
+    } else if ty.starts_with("Option<") {
+        "None".to_owned()
+    } else if ty.starts_with("Vec<") {
+        "Vec::new()".to_owned()
+    } else {
+        format!("{ty}::default()")
+    }
 }
 
 /// The wider a method chain may be before rustfmt breaks it one call per line.
@@ -1709,6 +1883,64 @@ mod tests {
     }
 
     #[test]
+    fn a_word_that_reads_as_code_is_backticked_in_a_doc_and_a_plain_one_is_not() {
+        assert_eq!(
+            backtick_identifiers("Set by OCX_NO_VERIFY or sigstore.{name}.rekor_url, see CycloneDX and `kept_as_is`."),
+            "Set by `OCX_NO_VERIFY` or `sigstore.{name}.rekor_url`, see `CycloneDX` and `kept_as_is`."
+        );
+        assert_eq!(
+            backtick_identifiers("Skip the check (OCX_OFFLINE) for `a b_c` once"),
+            "Skip the check (`OCX_OFFLINE`) for `a b_c` once"
+        );
+        assert_eq!(
+            backtick_identifiers("Plain words, an OCX or SDK acronym."),
+            "Plain words, an OCX or SDK acronym."
+        );
+    }
+
+    #[test]
+    fn an_exit_table_merges_the_patterns_that_share_a_result() {
+        let rows: Vec<(String, String)> = [("A", "X"), ("B", "Y"), ("C", "X")]
+            .into_iter()
+            .map(|(pattern, result)| (format!("Self::{pattern}"), result.to_owned()))
+            .collect();
+        let table = option_table("code", "Code", &rows);
+        assert!(table.contains("Self::A | Self::C => Some(X),"), "{table}");
+        assert!(table.contains("Self::B => Some(Y),"), "{table}");
+        assert!(
+            table.starts_with("    #[must_use]\n    pub fn code(&self) -> Option<Code> {"),
+            "{table}"
+        );
+    }
+
+    #[test]
+    fn an_argument_struct_spells_its_defaults_and_marks_every_constructor_and_setter_must_use() {
+        let emitted = emitted("commands.rs");
+        assert!(!emitted.contains("Default::default()"), "no `default_trait_access` hit");
+        assert!(emitted.contains("platform: None,"), "an optional argument starts unset");
+        assert!(
+            emitted.contains("#[must_use]\n    pub fn new("),
+            "a constructor is must_use"
+        );
+        // `GlobalOptions` holds more than three switches.
+        assert!(
+            emitted.contains(
+                "#[allow(clippy::struct_excessive_bools, reason = \"one field per command-line switch\")]\npub struct GlobalOptions"
+            ),
+            "{emitted}"
+        );
+    }
+
+    #[test]
+    fn every_command_documents_its_errors() {
+        let commands = emitted("commands.rs");
+        let functions = commands.matches("    pub fn ").count()
+            - commands.matches("    pub fn with_").count()
+            - commands.matches("    pub fn new(").count();
+        assert_eq!(commands.matches("    /// # Errors\n").count(), functions);
+    }
+
+    #[test]
     fn a_struct_with_required_arguments_takes_them_in_new_and_offers_a_setter_per_optional() {
         let packages = positional("packages", 1, false, false);
         let platform = flag("platform", ValueKind::Platform, false, false, "Target platform.");
@@ -1739,7 +1971,7 @@ mod tests {
             assert!(emitted.contains(setter), "{setter}\n{emitted}");
         }
         assert!(
-            emitted.contains("/// Target platform.\n    pub fn with_platform"),
+            emitted.contains("/// Target platform.\n    #[must_use]\n    pub fn with_platform"),
             "{emitted}"
         );
         assert!(
@@ -2113,6 +2345,26 @@ mod tests {
             })
             .count();
         assert_eq!(allows, 1, "the environment read in spawn.rs is the one allowed lint");
+        // The emitted files carry two more, each on one item: a table that passes the line limit and a struct that
+        // mirrors command-line switches or a flag-per-field document. Neither is a module or crate attribute.
+        for file in files
+            .iter()
+            .filter(|file| !["runtime.rs", "spawn.rs", "wire.rs"].contains(&file.path.to_str().unwrap_or_default()))
+        {
+            for line in file
+                .contents
+                .lines()
+                .filter(|line| line.trim_start().starts_with("#[allow("))
+            {
+                let line = line.trim_start();
+                assert!(
+                    line.starts_with("#[allow(clippy::too_many_lines,")
+                        || line.starts_with("#[allow(clippy::struct_excessive_bools,"),
+                    "{}: an unlisted `allow`: {line}",
+                    file.path.display()
+                );
+            }
+        }
         for file in &files {
             assert!(
                 !file.contents.contains("#[expect(") && !file.contents.contains("#![expect("),

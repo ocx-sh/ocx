@@ -138,7 +138,7 @@ pub(crate) fn run(
         }
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) => thread::sleep(POLL),
+            Ok(None) => thread::park_timeout(POLL),
             Err(error) => {
                 terminate(&mut child, &tree);
                 return Err(Error::Spawn(error));
@@ -187,7 +187,11 @@ fn read_capped(mut pipe: impl Read + Send + 'static, cap: usize, exceeded: &Arc<
                 exceeded.store(true, Ordering::Relaxed);
                 break;
             }
-            buffer.extend_from_slice(&chunk[..read]);
+            // A `Read` that reports more than it was given is broken; stop reading rather than panic.
+            let Some(filled) = chunk.get(..read) else {
+                break;
+            };
+            buffer.extend_from_slice(filled);
         }
         buffer
     })
@@ -222,7 +226,7 @@ fn await_readers(
                 "the output stayed open after ocx exited",
             )));
         }
-        thread::sleep(POLL);
+        thread::park_timeout(POLL);
     }
     Ok(())
 }
@@ -249,7 +253,7 @@ fn interrupt_then_terminate(child: &mut Child, tree: &Tree, grace: Duration) {
             if matches!(child.try_wait(), Ok(Some(_))) {
                 break;
             }
-            thread::sleep(POLL);
+            thread::park_timeout(POLL);
         }
     }
     terminate(child, tree);
