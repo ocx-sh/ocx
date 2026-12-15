@@ -123,7 +123,7 @@ tasks:
         # A redistribution of the binary owes recipients the same notices as
         # the release archive (scripts/publish_ocx_package.sh does the same for ocx/cli).
         install -m 0644 LICENSE LICENSE-THIRD-PARTY.md "$OUT/content/"
-        # The conformance corpus rides along (metadata.json's OCX_SDKGEN_CORPUS points at it), so one
+        # The conformance corpus rides along (metadata.json's SDKGEN_CORPUS points at it), so one
         # digest pins the generator, the contract it embeds and the cases that check an SDK against it.
         mkdir -p "$OUT/content/share"
         cp -R crates/ocx_schema/contract/conformance "$OUT/content/share/conformance"

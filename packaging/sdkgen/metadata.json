@@ -8,6 +8,12 @@
       "type": "path",
       "required": true,
       "visibility": "public"
+    },
+    {
+      "key": "SDKGEN_CORPUS",
+      "value": "${installPath}/share/conformance",
+      "type": "constant",
+      "visibility": "public"
     }
   ],
   "binaries": ["ocx-sdkgen"]
