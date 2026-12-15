@@ -21,37 +21,119 @@ use super::wire::{Argv, Hyphen, Presence, Secret};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GlobalOptions {
     /// Path to the OCX configuration file \[env: OCX_CONFIG\]
-    pub config: Option<PathBuf>,
+    config: Option<PathBuf>,
     /// Project directory, or the project file itself (project-tier toolchain config) \[env:
     /// OCX_PROJECT\]
-    pub project: Option<PathBuf>,
+    project: Option<PathBuf>,
     /// Select the global toolchain (`$OCX_HOME/ocx.toml`) as the project file in effect, instead of
     /// discovering a project by CWD walk
-    pub global: bool,
+    global: bool,
     /// Route mutable lookups (tag list, catalog, tag->manifest) to the remote registry instead of
     /// the local index \[env: OCX_REMOTE\]
-    pub remote: bool,
+    remote: bool,
     /// Disable all network access \[env: OCX_OFFLINE\]
-    pub offline: bool,
+    offline: bool,
     /// Freeze tag resolution to the local index; never fetch an unknown tag \[env: OCX_FROZEN\]
-    pub frozen: bool,
+    frozen: bool,
     /// Limit how many root packages are pulled at once (default: unbounded) \[env: OCX_JOBS\]
-    pub jobs: Option<i64>,
+    jobs: Option<i64>,
     /// Overrides the local index home directory \[env: OCX_INDEX\]
-    pub index: Option<PathBuf>,
+    index: Option<PathBuf>,
     /// Directory searched, read-only, for blobs before a registry is contacted \[env:
     /// OCX_BLOB_DIR\] \[config: blobs.dirs\]
-    pub blob_dir: Vec<PathBuf>,
+    blob_dir: Vec<PathBuf>,
     /// Directory where blobs fetched from a registry are kept for later runs \[env:
     /// OCX_BLOB_CACHE_DIR\] \[config: blobs.cache_dir\]
-    pub blob_cache_dir: Option<PathBuf>,
+    blob_cache_dir: Option<PathBuf>,
     /// The log level to use \[env: OCX_LOG_LEVEL\]
-    pub log_level: Option<String>,
+    log_level: Option<String>,
     /// When to use ANSI colors in output
-    pub color: Option<String>,
+    color: Option<String>,
 }
 
 impl GlobalOptions {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Path to the OCX configuration file \[env: OCX_CONFIG\]
+    pub fn with_config(mut self, value: impl Into<PathBuf>) -> Self {
+        self.config = Some(value.into());
+        self
+    }
+
+    /// Project directory, or the project file itself (project-tier toolchain config) \[env:
+    /// OCX_PROJECT\]
+    pub fn with_project(mut self, value: impl Into<PathBuf>) -> Self {
+        self.project = Some(value.into());
+        self
+    }
+
+    /// Select the global toolchain (`$OCX_HOME/ocx.toml`) as the project file in effect, instead of
+    /// discovering a project by CWD walk
+    pub fn with_global(mut self, value: bool) -> Self {
+        self.global = value;
+        self
+    }
+
+    /// Route mutable lookups (tag list, catalog, tag->manifest) to the remote registry instead of
+    /// the local index \[env: OCX_REMOTE\]
+    pub fn with_remote(mut self, value: bool) -> Self {
+        self.remote = value;
+        self
+    }
+
+    /// Disable all network access \[env: OCX_OFFLINE\]
+    pub fn with_offline(mut self, value: bool) -> Self {
+        self.offline = value;
+        self
+    }
+
+    /// Freeze tag resolution to the local index; never fetch an unknown tag \[env: OCX_FROZEN\]
+    pub fn with_frozen(mut self, value: bool) -> Self {
+        self.frozen = value;
+        self
+    }
+
+    /// Limit how many root packages are pulled at once (default: unbounded) \[env: OCX_JOBS\]
+    pub fn with_jobs(mut self, value: i64) -> Self {
+        self.jobs = Some(value);
+        self
+    }
+
+    /// Overrides the local index home directory \[env: OCX_INDEX\]
+    pub fn with_index(mut self, value: impl Into<PathBuf>) -> Self {
+        self.index = Some(value.into());
+        self
+    }
+
+    /// Directory searched, read-only, for blobs before a registry is contacted \[env:
+    /// OCX_BLOB_DIR\] \[config: blobs.dirs\]
+    pub fn with_blob_dir(mut self, value: impl IntoIterator<Item = impl Into<PathBuf>>) -> Self {
+        self.blob_dir = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Directory where blobs fetched from a registry are kept for later runs \[env:
+    /// OCX_BLOB_CACHE_DIR\] \[config: blobs.cache_dir\]
+    pub fn with_blob_cache_dir(mut self, value: impl Into<PathBuf>) -> Self {
+        self.blob_cache_dir = Some(value.into());
+        self
+    }
+
+    /// The log level to use \[env: OCX_LOG_LEVEL\]
+    pub fn with_log_level(mut self, value: impl Into<String>) -> Self {
+        self.log_level = Some(value.into());
+        self
+    }
+
+    /// When to use ANSI colors in output
+    pub fn with_color(mut self, value: impl Into<String>) -> Self {
+        self.color = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("config", &self.config, Presence::Optional, &[]);
@@ -80,27 +162,77 @@ impl GlobalOptions {
 }
 
 /// The arguments of `ocx add`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AddArgs {
     /// Named group to add the bindings to. Defaults to the implicit `\[tools\]` table when omitted
-    pub group: Option<String>,
+    group: Option<String>,
     /// Materialize resolved packages into the object store, installing on a local miss
-    pub pull: bool,
+    pull: bool,
     /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
     /// pull` or the first `ocx exec` / direnv hit
-    pub no_pull: bool,
+    no_pull: bool,
     /// Also delete each package this command unlinks, when nothing else references it
-    pub purge: bool,
+    purge: bool,
     /// Leave unlinked packages on disk for `ocx clean`. The default
-    pub no_purge: bool,
+    no_purge: bool,
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Tool identifiers to add, each optionally prefixed with `NAME=` (e.g.
     /// `ocx.sh/nodejs/node:24`, `glab=ocx.sh/gitlab/cli`)
-    pub identifiers: Vec<String>,
+    identifiers: Vec<String>,
 }
 
 impl AddArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(identifiers: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            group: Default::default(),
+            pull: Default::default(),
+            no_pull: Default::default(),
+            purge: Default::default(),
+            no_purge: Default::default(),
+            platform: Default::default(),
+            identifiers: identifiers.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Named group to add the bindings to. Defaults to the implicit `\[tools\]` table when omitted
+    pub fn with_group(mut self, value: impl Into<String>) -> Self {
+        self.group = Some(value.into());
+        self
+    }
+
+    /// Materialize resolved packages into the object store, installing on a local miss
+    pub fn with_pull(mut self, value: bool) -> Self {
+        self.pull = value;
+        self
+    }
+
+    /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
+    /// pull` or the first `ocx exec` / direnv hit
+    pub fn with_no_pull(mut self, value: bool) -> Self {
+        self.no_pull = value;
+        self
+    }
+
+    /// Also delete each package this command unlinks, when nothing else references it
+    pub fn with_purge(mut self, value: bool) -> Self {
+        self.purge = value;
+        self
+    }
+
+    /// Leave unlinked packages on disk for `ocx clean`. The default
+    pub fn with_no_purge(mut self, value: bool) -> Self {
+        self.no_purge = value;
+        self
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.group, Presence::Optional, &[]);
@@ -117,13 +249,31 @@ impl AddArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CleanArgs {
     /// Show what would be removed without actually removing anything
-    pub dry_run: bool,
+    dry_run: bool,
     /// Ignore the project registry and collect all unreferenced packages, including those held by
     /// other projects' `ocx.lock` files
-    pub force: bool,
+    force: bool,
 }
 
 impl CleanArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Show what would be removed without actually removing anything
+    pub fn with_dry_run(mut self, value: bool) -> Self {
+        self.dry_run = value;
+        self
+    }
+
+    /// Ignore the project registry and collect all unreferenced packages, including those held by
+    /// other projects' `ocx.lock` files
+    pub fn with_force(mut self, value: bool) -> Self {
+        self.force = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("dry-run", self.dry_run);
@@ -132,44 +282,151 @@ impl CleanArgs {
 }
 
 /// The arguments of `ocx config push`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ConfigPushArgs {
     /// Identifier under which the config is published (e.g. `corp/ocx-config:user-1.4.2`)
-    pub identifier: String,
+    identifier: String,
     /// Update rolling variant tags derived from the version tag
-    pub cascade: bool,
+    cascade: bool,
     /// Publish the older package form instead of a `config.v2` document
-    pub legacy_package: bool,
+    legacy_package: bool,
     /// Fail the push when it would print a notice about the chain
-    pub deny_notices: bool,
+    deny_notices: bool,
     /// Sign the pushed document before any tag is written
-    pub sign: bool,
+    sign: bool,
     /// Fulcio CA endpoint (the keyless certificate issuer)
-    pub fulcio_url: Option<String>,
+    fulcio_url: Option<String>,
     /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
-    pub rekor_url: Option<String>,
+    rekor_url: Option<String>,
     /// Read the OIDC identity token from this file (highest precedence)
-    pub identity_token_file: Option<PathBuf>,
+    identity_token_file: Option<PathBuf>,
     /// Read the OIDC identity token from stdin (second precedence)
-    pub identity_token_stdin: Option<Secret>,
+    identity_token_stdin: Option<Secret>,
     /// Suppress the interactive browser OAuth fallback (CI / headless)
-    pub no_tty: bool,
+    no_tty: bool,
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
-    pub signature_format: Option<String>,
+    signature_format: Option<String>,
     /// Sign or verify with a key pair instead of keyless Sigstore
-    pub key: Option<String>,
+    key: Option<String>,
     /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
-    pub rekor_upload: bool,
+    rekor_upload: bool,
     /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
-    pub no_rekor_upload: bool,
+    no_rekor_upload: bool,
     /// Platform entry written into the package index. Defaults to `any`
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// The config file to publish (its content is staged as `config.toml`)
-    pub config: PathBuf,
+    config: PathBuf,
 }
 
 impl ConfigPushArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(identifier: impl Into<String>, config: impl Into<PathBuf>) -> Self {
+        Self {
+            identifier: identifier.into(),
+            cascade: Default::default(),
+            legacy_package: Default::default(),
+            deny_notices: Default::default(),
+            sign: Default::default(),
+            fulcio_url: Default::default(),
+            rekor_url: Default::default(),
+            identity_token_file: Default::default(),
+            identity_token_stdin: Default::default(),
+            no_tty: Default::default(),
+            signature_format: Default::default(),
+            key: Default::default(),
+            rekor_upload: Default::default(),
+            no_rekor_upload: Default::default(),
+            platform: Default::default(),
+            config: config.into(),
+        }
+    }
+
+    /// Update rolling variant tags derived from the version tag
+    pub fn with_cascade(mut self, value: bool) -> Self {
+        self.cascade = value;
+        self
+    }
+
+    /// Publish the older package form instead of a `config.v2` document
+    pub fn with_legacy_package(mut self, value: bool) -> Self {
+        self.legacy_package = value;
+        self
+    }
+
+    /// Fail the push when it would print a notice about the chain
+    pub fn with_deny_notices(mut self, value: bool) -> Self {
+        self.deny_notices = value;
+        self
+    }
+
+    /// Sign the pushed document before any tag is written
+    pub fn with_sign(mut self, value: bool) -> Self {
+        self.sign = value;
+        self
+    }
+
+    /// Fulcio CA endpoint (the keyless certificate issuer)
+    pub fn with_fulcio_url(mut self, value: impl Into<String>) -> Self {
+        self.fulcio_url = Some(value.into());
+        self
+    }
+
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
+    pub fn with_rekor_url(mut self, value: impl Into<String>) -> Self {
+        self.rekor_url = Some(value.into());
+        self
+    }
+
+    /// Read the OIDC identity token from this file (highest precedence)
+    pub fn with_identity_token_file(mut self, value: impl Into<PathBuf>) -> Self {
+        self.identity_token_file = Some(value.into());
+        self
+    }
+
+    /// Read the OIDC identity token from stdin (second precedence)
+    pub fn with_identity_token_stdin(mut self, value: Secret) -> Self {
+        self.identity_token_stdin = Some(value);
+        self
+    }
+
+    /// Suppress the interactive browser OAuth fallback (CI / headless)
+    pub fn with_no_tty(mut self, value: bool) -> Self {
+        self.no_tty = value;
+        self
+    }
+
+    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
+    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    pub fn with_signature_format(mut self, value: impl Into<String>) -> Self {
+        self.signature_format = Some(value.into());
+        self
+    }
+
+    /// Sign or verify with a key pair instead of keyless Sigstore
+    pub fn with_key(mut self, value: impl Into<String>) -> Self {
+        self.key = Some(value.into());
+        self
+    }
+
+    /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
+    pub fn with_rekor_upload(mut self, value: bool) -> Self {
+        self.rekor_upload = value;
+        self
+    }
+
+    /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
+    pub fn with_no_rekor_upload(mut self, value: bool) -> Self {
+        self.no_rekor_upload = value;
+        self
+    }
+
+    /// Platform entry written into the package index. Defaults to `any`
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("identifier", [&self.identifier], Presence::Required, &[]);
@@ -206,14 +463,38 @@ impl ConfigPushArgs {
 pub struct ConfigSetupArgs {
     /// Adopt this managed-config source; an empty string clears the seed and deletes the snapshot
     /// \[env: OCX_MANAGED_CONFIG\] \[config: managed.source\]
-    pub managed_config: Option<String>,
+    managed_config: Option<String>,
     /// Report the intended actions without writing anything
-    pub dry_run: bool,
+    dry_run: bool,
     /// Overwrite a `\[managed\]` fence that carries user edits (the dirty state)
-    pub force: bool,
+    force: bool,
 }
 
 impl ConfigSetupArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adopt this managed-config source; an empty string clears the seed and deletes the snapshot
+    /// \[env: OCX_MANAGED_CONFIG\] \[config: managed.source\]
+    pub fn with_managed_config(mut self, value: impl Into<String>) -> Self {
+        self.managed_config = Some(value.into());
+        self
+    }
+
+    /// Report the intended actions without writing anything
+    pub fn with_dry_run(mut self, value: bool) -> Self {
+        self.dry_run = value;
+        self
+    }
+
+    /// Overwrite a `\[managed\]` fence that carries user edits (the dirty state)
+    pub fn with_force(mut self, value: bool) -> Self {
+        self.force = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("managed-config", &self.managed_config, Presence::Optional, &[]);
@@ -223,15 +504,29 @@ impl ConfigSetupArgs {
 }
 
 /// The arguments of `ocx config test`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ConfigTestArgs {
     /// Check the file as the older package payload instead of a `config.v2` document
-    pub legacy_package: bool,
+    legacy_package: bool,
     /// The config file to check
-    pub config: PathBuf,
+    config: PathBuf,
 }
 
 impl ConfigTestArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(config: impl Into<PathBuf>) -> Self {
+        Self {
+            legacy_package: Default::default(),
+            config: config.into(),
+        }
+    }
+
+    /// Check the file as the older package payload instead of a `config.v2` document
+    pub fn with_legacy_package(mut self, value: bool) -> Self {
+        self.legacy_package = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("legacy-package", self.legacy_package);
@@ -243,16 +538,45 @@ impl ConfigTestArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ConfigUpdateArgs {
     /// Version to sync: tag, `sha256:<hex>`, or `tag@sha256:<hex>`
-    pub version: Option<String>,
+    version: Option<String>,
     /// Report the managed-config tier's status and write nothing
-    pub check: bool,
+    check: bool,
     /// Pause the background refresh for a duration (default: none)
-    pub pause: Option<String>,
+    pause: Option<String>,
     /// Clear an active pause and refresh immediately
-    pub resume: bool,
+    resume: bool,
 }
 
 impl ConfigUpdateArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Version to sync: tag, `sha256:<hex>`, or `tag@sha256:<hex>`
+    pub fn with_version(mut self, value: impl Into<String>) -> Self {
+        self.version = Some(value.into());
+        self
+    }
+
+    /// Report the managed-config tier's status and write nothing
+    pub fn with_check(mut self, value: bool) -> Self {
+        self.check = value;
+        self
+    }
+
+    /// Pause the background refresh for a duration (default: none)
+    pub fn with_pause(mut self, value: impl Into<String>) -> Self {
+        self.pause = Some(value.into());
+        self
+    }
+
+    /// Clear an active pause and refresh immediately
+    pub fn with_resume(mut self, value: bool) -> Self {
+        self.resume = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("version", &self.version, Presence::Optional, Hyphen::Refuse);
@@ -266,12 +590,29 @@ impl ConfigUpdateArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ConfigUpgradeArgs {
     /// Report the offered successor without moving
-    pub check: bool,
+    check: bool,
     /// Forget the recorded move and return to the previous configuration
-    pub revert: bool,
+    revert: bool,
 }
 
 impl ConfigUpgradeArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Report the offered successor without moving
+    pub fn with_check(mut self, value: bool) -> Self {
+        self.check = value;
+        self
+    }
+
+    /// Forget the recorded move and return to the previous configuration
+    pub fn with_revert(mut self, value: bool) -> Self {
+        self.revert = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("check", self.check);
@@ -283,10 +624,21 @@ impl ConfigUpgradeArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ConfigWhyArgs {
     /// Dotted configuration key to explain (e.g. `registry.default`)
-    pub key: Option<String>,
+    key: Option<String>,
 }
 
 impl ConfigWhyArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Dotted configuration key to explain (e.g. `registry.default`)
+    pub fn with_key(mut self, value: impl Into<String>) -> Self {
+        self.key = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("key", &self.key, Presence::Optional, Hyphen::Refuse);
@@ -297,20 +649,57 @@ impl ConfigWhyArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DirenvExportArgs {
     /// Restrict to the named group(s)
-    pub groups: Vec<String>,
+    groups: Vec<String>,
     /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
     /// a value exits 64
-    pub env: Vec<String>,
+    env: Vec<String>,
     /// Materialize resolved packages into the object store, installing on a local miss
-    pub pull: bool,
+    pull: bool,
     /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
     /// pull` or the first `ocx exec` / direnv hit
-    pub no_pull: bool,
+    no_pull: bool,
     /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
-    pub lazy_mode: Option<String>,
+    lazy_mode: Option<String>,
 }
 
 impl DirenvExportArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Restrict to the named group(s)
+    pub fn with_groups(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.groups = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
+    /// a value exits 64
+    pub fn with_env(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.env = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Materialize resolved packages into the object store, installing on a local miss
+    pub fn with_pull(mut self, value: bool) -> Self {
+        self.pull = value;
+        self
+    }
+
+    /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
+    /// pull` or the first `ocx exec` / direnv hit
+    pub fn with_no_pull(mut self, value: bool) -> Self {
+        self.no_pull = value;
+        self
+    }
+
+    /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
+    pub fn with_lazy_mode(mut self, value: impl Into<String>) -> Self {
+        self.lazy_mode = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.groups, Presence::Optional, &[]);
@@ -326,10 +715,22 @@ impl DirenvExportArgs {
 pub struct DirenvInitArgs {
     /// Overwrite an existing `.envrc` in the current directory. Without it, an existing file exits
     /// 78 and is left untouched
-    pub force: bool,
+    force: bool,
 }
 
 impl DirenvInitArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Overwrite an existing `.envrc` in the current directory. Without it, an existing file exits
+    /// 78 and is left untouched
+    pub fn with_force(mut self, value: bool) -> Self {
+        self.force = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("force", self.force);
@@ -340,38 +741,125 @@ impl DirenvInitArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EnvArgs {
     /// Restrict to the named group(s)
-    pub groups: Vec<String>,
+    groups: Vec<String>,
     /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
     /// a value exits 64
-    pub env: Vec<String>,
+    env: Vec<String>,
     /// Target shell for eval-safe export lines. A bare `--shell` autodetects it from `$SHELL` or
     /// the parent process and exits 64 when undetectable
-    pub shell: Option<String>,
+    shell: Option<String>,
     /// Write the composed environment into a CI system's persistence channel. Bare `--ci`
     /// autodetects the provider and exits 64 when none is found
-    pub ci: Option<String>,
+    ci: Option<String>,
     /// Write the GitLab export to this file instead of stdout
-    pub export_file: Option<PathBuf>,
+    export_file: Option<PathBuf>,
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Materialize resolved packages into the object store, installing on a local miss
-    pub pull: bool,
+    pull: bool,
     /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
     /// pull` or the first `ocx exec` / direnv hit
-    pub no_pull: bool,
+    no_pull: bool,
     /// Add a package that `ocx.toml` does not pin to the composed environment
-    pub with: Vec<String>,
+    with: Vec<String>,
     /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
-    pub lazy_mode: Option<String>,
+    lazy_mode: Option<String>,
     /// Compose digest paths instead of the toolchain links
-    pub pinned: bool,
+    pinned: bool,
     /// Compose through the toolchain links instead of digest paths
-    pub no_pinned: bool,
+    no_pinned: bool,
     /// Annotate each entry with its origin package or companion identifier
-    pub show_patches: bool,
+    show_patches: bool,
 }
 
 impl EnvArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Restrict to the named group(s)
+    pub fn with_groups(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.groups = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
+    /// a value exits 64
+    pub fn with_env(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.env = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Target shell for eval-safe export lines. A bare `--shell` autodetects it from `$SHELL` or
+    /// the parent process and exits 64 when undetectable
+    pub fn with_shell(mut self, value: impl Into<String>) -> Self {
+        self.shell = Some(value.into());
+        self
+    }
+
+    /// Write the composed environment into a CI system's persistence channel. Bare `--ci`
+    /// autodetects the provider and exits 64 when none is found
+    pub fn with_ci(mut self, value: impl Into<String>) -> Self {
+        self.ci = Some(value.into());
+        self
+    }
+
+    /// Write the GitLab export to this file instead of stdout
+    pub fn with_export_file(mut self, value: impl Into<PathBuf>) -> Self {
+        self.export_file = Some(value.into());
+        self
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Materialize resolved packages into the object store, installing on a local miss
+    pub fn with_pull(mut self, value: bool) -> Self {
+        self.pull = value;
+        self
+    }
+
+    /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
+    /// pull` or the first `ocx exec` / direnv hit
+    pub fn with_no_pull(mut self, value: bool) -> Self {
+        self.no_pull = value;
+        self
+    }
+
+    /// Add a package that `ocx.toml` does not pin to the composed environment
+    pub fn with_with(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.with = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
+    pub fn with_lazy_mode(mut self, value: impl Into<String>) -> Self {
+        self.lazy_mode = Some(value.into());
+        self
+    }
+
+    /// Compose digest paths instead of the toolchain links
+    pub fn with_pinned(mut self, value: bool) -> Self {
+        self.pinned = value;
+        self
+    }
+
+    /// Compose through the toolchain links instead of digest paths
+    pub fn with_no_pinned(mut self, value: bool) -> Self {
+        self.no_pinned = value;
+        self
+    }
+
+    /// Annotate each entry with its origin package or companion identifier
+    pub fn with_show_patches(mut self, value: bool) -> Self {
+        self.show_patches = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.groups, Presence::Optional, &[]);
@@ -407,47 +895,152 @@ impl EnvArgs {
 }
 
 /// The arguments of `ocx exec`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ExecArgs {
     /// Restrict to the named group(s)
-    pub groups: Vec<String>,
+    groups: Vec<String>,
     /// Remove every value OCX applied to the calling environment before composing
-    pub isolate: bool,
+    isolate: bool,
     /// Start the child from an empty environment holding only the composed variables (plus
     /// `SystemRoot` on Windows)
-    pub clean: bool,
+    clean: bool,
     /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
     /// a value exits 64
-    pub env: Vec<String>,
+    env: Vec<String>,
     /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
-    pub lazy_mode: Option<String>,
+    lazy_mode: Option<String>,
     /// Compose digest paths instead of the toolchain links
-    pub pinned: bool,
+    pinned: bool,
     /// Compose through the toolchain links instead of digest paths
-    pub no_pinned: bool,
+    no_pinned: bool,
     /// Directory to write this invocation's execution record into \[env: OCX_RECORDS_DIR\]
     /// \[config: records.dir\]
-    pub dir: Option<PathBuf>,
+    dir: Option<PathBuf>,
     /// Filename template for the record, e.g. `{time}-{host}-{pid}.json` \[env: OCX_RECORDS_NAME\]
     /// \[config: records.name\]
-    pub name: Option<String>,
+    name: Option<String>,
     /// Add a package that `ocx.toml` does not pin to the composed environment
-    pub with: Vec<String>,
+    with: Vec<String>,
     /// Record a consent stamp (the default unless OCX_NO_CONSENT is set)
-    pub consent: bool,
+    consent: bool,
     /// Run without consenting to this project's shell activation \[env: OCX_NO_CONSENT\]
-    pub no_consent: bool,
+    no_consent: bool,
     /// Binding names to compose into the child env. Each name must resolve unambiguously inside the
     /// selected scope. Only the named tools are resolved to a host leaf, so an unrelated tool in
     /// scope that ships no leaf for this host does not block the run. An empty list means "every
     /// binding in scope"; then every tool must resolve
-    pub names: Vec<String>,
+    names: Vec<String>,
     /// Command to execute, with arguments. The command runs with the composed package env. `--` is
     /// mandatory and one or more argv tokens are required
-    pub argv: Vec<String>,
+    argv: Vec<String>,
 }
 
 impl ExecArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(argv: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            groups: Default::default(),
+            isolate: Default::default(),
+            clean: Default::default(),
+            env: Default::default(),
+            lazy_mode: Default::default(),
+            pinned: Default::default(),
+            no_pinned: Default::default(),
+            dir: Default::default(),
+            name: Default::default(),
+            with: Default::default(),
+            consent: Default::default(),
+            no_consent: Default::default(),
+            names: Default::default(),
+            argv: argv.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Restrict to the named group(s)
+    pub fn with_groups(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.groups = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Remove every value OCX applied to the calling environment before composing
+    pub fn with_isolate(mut self, value: bool) -> Self {
+        self.isolate = value;
+        self
+    }
+
+    /// Start the child from an empty environment holding only the composed variables (plus
+    /// `SystemRoot` on Windows)
+    pub fn with_clean(mut self, value: bool) -> Self {
+        self.clean = value;
+        self
+    }
+
+    /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
+    /// a value exits 64
+    pub fn with_env(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.env = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
+    pub fn with_lazy_mode(mut self, value: impl Into<String>) -> Self {
+        self.lazy_mode = Some(value.into());
+        self
+    }
+
+    /// Compose digest paths instead of the toolchain links
+    pub fn with_pinned(mut self, value: bool) -> Self {
+        self.pinned = value;
+        self
+    }
+
+    /// Compose through the toolchain links instead of digest paths
+    pub fn with_no_pinned(mut self, value: bool) -> Self {
+        self.no_pinned = value;
+        self
+    }
+
+    /// Directory to write this invocation's execution record into \[env: OCX_RECORDS_DIR\]
+    /// \[config: records.dir\]
+    pub fn with_dir(mut self, value: impl Into<PathBuf>) -> Self {
+        self.dir = Some(value.into());
+        self
+    }
+
+    /// Filename template for the record, e.g. `{time}-{host}-{pid}.json` \[env: OCX_RECORDS_NAME\]
+    /// \[config: records.name\]
+    pub fn with_name(mut self, value: impl Into<String>) -> Self {
+        self.name = Some(value.into());
+        self
+    }
+
+    /// Add a package that `ocx.toml` does not pin to the composed environment
+    pub fn with_with(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.with = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Record a consent stamp (the default unless OCX_NO_CONSENT is set)
+    pub fn with_consent(mut self, value: bool) -> Self {
+        self.consent = value;
+        self
+    }
+
+    /// Run without consenting to this project's shell activation \[env: OCX_NO_CONSENT\]
+    pub fn with_no_consent(mut self, value: bool) -> Self {
+        self.no_consent = value;
+        self
+    }
+
+    /// Binding names to compose into the child env. Each name must resolve unambiguously inside the
+    /// selected scope. Only the named tools are resolved to a host leaf, so an unrelated tool in
+    /// scope that ships no leaf for this host does not block the run. An empty list means "every
+    /// binding in scope"; then every tool must resolve
+    pub fn with_names(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.names = value.into_iter().map(Into::into).collect();
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.groups, Presence::Optional, &[]);
@@ -468,24 +1061,66 @@ impl ExecArgs {
 }
 
 /// The arguments of `ocx export`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ExportArgs {
     /// Where to write the export: a directory, or the archive file with --archive; created when
     /// absent
-    pub output: PathBuf,
+    output: PathBuf,
     /// Write one archive file instead of a directory
-    pub archive: bool,
+    archive: bool,
     /// Restrict to the named group(s)
-    pub groups: Vec<String>,
+    groups: Vec<String>,
     /// Export only this platform; repeat for several. Defaults to every platform the lock records
-    pub platforms: Vec<String>,
+    platforms: Vec<String>,
     /// Carry the signatures, SBOMs and attestations of each exported manifest (default)
-    pub referrers: bool,
+    referrers: bool,
     /// Leave the signatures, SBOMs and attestations out; an offline import cannot verify them
-    pub no_referrers: bool,
+    no_referrers: bool,
 }
 
 impl ExportArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(output: impl Into<PathBuf>) -> Self {
+        Self {
+            output: output.into(),
+            archive: Default::default(),
+            groups: Default::default(),
+            platforms: Default::default(),
+            referrers: Default::default(),
+            no_referrers: Default::default(),
+        }
+    }
+
+    /// Write one archive file instead of a directory
+    pub fn with_archive(mut self, value: bool) -> Self {
+        self.archive = value;
+        self
+    }
+
+    /// Restrict to the named group(s)
+    pub fn with_groups(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.groups = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Export only this platform; repeat for several. Defaults to every platform the lock records
+    pub fn with_platforms(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.platforms = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Carry the signatures, SBOMs and attestations of each exported manifest (default)
+    pub fn with_referrers(mut self, value: bool) -> Self {
+        self.referrers = value;
+        self
+    }
+
+    /// Leave the signatures, SBOMs and attestations out; an offline import cannot verify them
+    pub fn with_no_referrers(mut self, value: bool) -> Self {
+        self.no_referrers = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("output", [&self.output], Presence::Required, &[]);
@@ -498,18 +1133,39 @@ impl ExportArgs {
 }
 
 /// The arguments of `ocx import`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ImportArgs {
     /// The export directory (the one holding `ocx-export.json`, not its `index` or `blobs`
     /// subdirectory), or an archive file written with `--archive`
-    pub input: PathBuf,
+    input: PathBuf,
     /// Restrict to the named group(s)
-    pub groups: Vec<String>,
+    groups: Vec<String>,
     /// Import only this platform; repeat for several. Defaults to the host platform
-    pub platforms: Vec<String>,
+    platforms: Vec<String>,
 }
 
 impl ImportArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(input: impl Into<PathBuf>) -> Self {
+        Self {
+            input: input.into(),
+            groups: Default::default(),
+            platforms: Default::default(),
+        }
+    }
+
+    /// Restrict to the named group(s)
+    pub fn with_groups(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.groups = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Import only this platform; repeat for several. Defaults to the host platform
+    pub fn with_platforms(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.platforms = value.into_iter().map(Into::into).collect();
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("input", [&self.input], Presence::Required, Hyphen::Refuse);
@@ -522,16 +1178,45 @@ impl ImportArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IndexCatalogArgs {
     /// List tags for each repository in the catalog
-    pub with_tags: bool,
+    with_tags: bool,
     /// Registries to list repositories from (defaults to OCX_DEFAULT_REGISTRY)
-    pub registries: Vec<String>,
+    registries: Vec<String>,
     /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
-    pub verify: bool,
+    verify: bool,
     /// Skip the signed index catalog check for this run \[env: OCX_NO_VERIFY\]
-    pub no_verify: bool,
+    no_verify: bool,
 }
 
 impl IndexCatalogArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// List tags for each repository in the catalog
+    pub fn with_with_tags(mut self, value: bool) -> Self {
+        self.with_tags = value;
+        self
+    }
+
+    /// Registries to list repositories from (defaults to OCX_DEFAULT_REGISTRY)
+    pub fn with_registries(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.registries = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
+    pub fn with_verify(mut self, value: bool) -> Self {
+        self.verify = value;
+        self
+    }
+
+    /// Skip the signed index catalog check for this run \[env: OCX_NO_VERIFY\]
+    pub fn with_no_verify(mut self, value: bool) -> Self {
+        self.no_verify = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("with-tags", self.with_tags);
@@ -542,22 +1227,58 @@ impl IndexCatalogArgs {
 }
 
 /// The arguments of `ocx index list`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct IndexListArgs {
     /// Shows which platforms are available for each package. Uses the tag from the identifier, or
     /// `latest` if none specified
-    pub platforms: bool,
+    platforms: bool,
     /// Lists unique variant names found in the tags
-    pub variants: bool,
+    variants: bool,
     /// Package identifiers to list the available versions for
-    pub packages: Vec<String>,
+    packages: Vec<String>,
     /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
-    pub verify: bool,
+    verify: bool,
     /// Skip the signed index catalog check for this run \[env: OCX_NO_VERIFY\]
-    pub no_verify: bool,
+    no_verify: bool,
 }
 
 impl IndexListArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            platforms: Default::default(),
+            variants: Default::default(),
+            packages: packages.into_iter().map(Into::into).collect(),
+            verify: Default::default(),
+            no_verify: Default::default(),
+        }
+    }
+
+    /// Shows which platforms are available for each package. Uses the tag from the identifier, or
+    /// `latest` if none specified
+    pub fn with_platforms(mut self, value: bool) -> Self {
+        self.platforms = value;
+        self
+    }
+
+    /// Lists unique variant names found in the tags
+    pub fn with_variants(mut self, value: bool) -> Self {
+        self.variants = value;
+        self
+    }
+
+    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
+    pub fn with_verify(mut self, value: bool) -> Self {
+        self.verify = value;
+        self
+    }
+
+    /// Skip the signed index catalog check for this run \[env: OCX_NO_VERIFY\]
+    pub fn with_no_verify(mut self, value: bool) -> Self {
+        self.no_verify = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("platforms", self.platforms);
@@ -569,13 +1290,20 @@ impl IndexListArgs {
 }
 
 /// The arguments of `ocx index regenerate`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct IndexRegenerateArgs {
     /// Registries whose local catalog is rebuilt from the package roots on disk
-    pub registries: Vec<String>,
+    registries: Vec<String>,
 }
 
 impl IndexRegenerateArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(registries: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            registries: registries.into_iter().map(Into::into).collect(),
+        }
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("registries", &self.registries, Presence::Required, Hyphen::Refuse);
@@ -583,33 +1311,104 @@ impl IndexRegenerateArgs {
 }
 
 /// The arguments of `ocx index sign`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct IndexSignArgs {
     /// Registry the index serves, for example `ocx.sh`
-    pub registry: String,
+    registry: String,
     /// Time from now until the signed catalog stops being trusted
-    pub expires_in: Option<String>,
+    expires_in: Option<String>,
     /// Fulcio CA endpoint (the keyless certificate issuer)
-    pub fulcio_url: Option<String>,
+    fulcio_url: Option<String>,
     /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
-    pub rekor_url: Option<String>,
+    rekor_url: Option<String>,
     /// Read the OIDC identity token from this file (highest precedence)
-    pub identity_token_file: Option<PathBuf>,
+    identity_token_file: Option<PathBuf>,
     /// Read the OIDC identity token from stdin (second precedence)
-    pub identity_token_stdin: Option<Secret>,
+    identity_token_stdin: Option<Secret>,
     /// Suppress the interactive browser OAuth fallback (CI / headless)
-    pub no_tty: bool,
+    no_tty: bool,
     /// Sign or verify with a key pair instead of keyless Sigstore
-    pub key: Option<String>,
+    key: Option<String>,
     /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
-    pub rekor_upload: bool,
+    rekor_upload: bool,
     /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
-    pub no_rekor_upload: bool,
+    no_rekor_upload: bool,
     /// Index directory holding `c/index.json`
-    pub index_dir: PathBuf,
+    index_dir: PathBuf,
 }
 
 impl IndexSignArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(registry: impl Into<String>, index_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            registry: registry.into(),
+            expires_in: Default::default(),
+            fulcio_url: Default::default(),
+            rekor_url: Default::default(),
+            identity_token_file: Default::default(),
+            identity_token_stdin: Default::default(),
+            no_tty: Default::default(),
+            key: Default::default(),
+            rekor_upload: Default::default(),
+            no_rekor_upload: Default::default(),
+            index_dir: index_dir.into(),
+        }
+    }
+
+    /// Time from now until the signed catalog stops being trusted
+    pub fn with_expires_in(mut self, value: impl Into<String>) -> Self {
+        self.expires_in = Some(value.into());
+        self
+    }
+
+    /// Fulcio CA endpoint (the keyless certificate issuer)
+    pub fn with_fulcio_url(mut self, value: impl Into<String>) -> Self {
+        self.fulcio_url = Some(value.into());
+        self
+    }
+
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
+    pub fn with_rekor_url(mut self, value: impl Into<String>) -> Self {
+        self.rekor_url = Some(value.into());
+        self
+    }
+
+    /// Read the OIDC identity token from this file (highest precedence)
+    pub fn with_identity_token_file(mut self, value: impl Into<PathBuf>) -> Self {
+        self.identity_token_file = Some(value.into());
+        self
+    }
+
+    /// Read the OIDC identity token from stdin (second precedence)
+    pub fn with_identity_token_stdin(mut self, value: Secret) -> Self {
+        self.identity_token_stdin = Some(value);
+        self
+    }
+
+    /// Suppress the interactive browser OAuth fallback (CI / headless)
+    pub fn with_no_tty(mut self, value: bool) -> Self {
+        self.no_tty = value;
+        self
+    }
+
+    /// Sign or verify with a key pair instead of keyless Sigstore
+    pub fn with_key(mut self, value: impl Into<String>) -> Self {
+        self.key = Some(value.into());
+        self
+    }
+
+    /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
+    pub fn with_rekor_upload(mut self, value: bool) -> Self {
+        self.rekor_upload = value;
+        self
+    }
+
+    /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
+    pub fn with_no_rekor_upload(mut self, value: bool) -> Self {
+        self.no_rekor_upload = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("registry", [&self.registry], Presence::Required, &[]);
@@ -632,20 +1431,49 @@ impl IndexSignArgs {
 }
 
 /// The arguments of `ocx index sync`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct IndexSyncArgs {
     /// Registries whose catalog names the packages to refresh
-    pub registries: Vec<String>,
+    registries: Vec<String>,
     /// Print the packages this would refresh and refresh none; nothing is written, not even
     /// `config.json`, and no `\[patches\]` sync runs
-    pub dry_run: bool,
+    dry_run: bool,
     /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
-    pub verify: bool,
+    verify: bool,
     /// Skip the signed index catalog check for this run \[env: OCX_NO_VERIFY\]
-    pub no_verify: bool,
+    no_verify: bool,
 }
 
 impl IndexSyncArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(registries: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            registries: registries.into_iter().map(Into::into).collect(),
+            dry_run: Default::default(),
+            verify: Default::default(),
+            no_verify: Default::default(),
+        }
+    }
+
+    /// Print the packages this would refresh and refresh none; nothing is written, not even
+    /// `config.json`, and no `\[patches\]` sync runs
+    pub fn with_dry_run(mut self, value: bool) -> Self {
+        self.dry_run = value;
+        self
+    }
+
+    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
+    pub fn with_verify(mut self, value: bool) -> Self {
+        self.verify = value;
+        self
+    }
+
+    /// Skip the signed index catalog check for this run \[env: OCX_NO_VERIFY\]
+    pub fn with_no_verify(mut self, value: bool) -> Self {
+        self.no_verify = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("registries", &self.registries, Presence::Required, Hyphen::Refuse);
@@ -656,17 +1484,38 @@ impl IndexSyncArgs {
 }
 
 /// The arguments of `ocx index update`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct IndexUpdateArgs {
     /// Packages to refresh; a bare name resolves against the default registry
-    pub packages: Vec<String>,
+    packages: Vec<String>,
     /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
-    pub verify: bool,
+    verify: bool,
     /// Skip the signed index catalog check for this run \[env: OCX_NO_VERIFY\]
-    pub no_verify: bool,
+    no_verify: bool,
 }
 
 impl IndexUpdateArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            packages: packages.into_iter().map(Into::into).collect(),
+            verify: Default::default(),
+            no_verify: Default::default(),
+        }
+    }
+
+    /// Check the signed index catalog even when `OCX_NO_VERIFY` is set
+    pub fn with_verify(mut self, value: bool) -> Self {
+        self.verify = value;
+        self
+    }
+
+    /// Skip the signed index catalog check for this run \[env: OCX_NO_VERIFY\]
+    pub fn with_no_verify(mut self, value: bool) -> Self {
+        self.no_verify = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
@@ -679,12 +1528,29 @@ impl IndexUpdateArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InitArgs {
     /// Record a consent stamp (the default unless OCX_NO_CONSENT is set)
-    pub consent: bool,
+    consent: bool,
     /// Run without consenting to this project's shell activation \[env: OCX_NO_CONSENT\]
-    pub no_consent: bool,
+    no_consent: bool,
 }
 
 impl InitArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Record a consent stamp (the default unless OCX_NO_CONSENT is set)
+    pub fn with_consent(mut self, value: bool) -> Self {
+        self.consent = value;
+        self
+    }
+
+    /// Run without consenting to this project's shell activation \[env: OCX_NO_CONSENT\]
+    pub fn with_no_consent(mut self, value: bool) -> Self {
+        self.no_consent = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("consent", self.consent);
@@ -696,21 +1562,63 @@ impl InitArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InspectArgs {
     /// Restrict to the named group(s)
-    pub groups: Vec<String>,
+    groups: Vec<String>,
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
     /// a value exits 64
-    pub env: Vec<String>,
+    env: Vec<String>,
     /// Select this host's leaf and emit its metadata plus the OCI resolution chain
-    pub resolve: bool,
+    resolve: bool,
     /// Compute each binding's dependency closure from metadata alone, without installing
-    pub closure: bool,
+    closure: bool,
     /// Binding names to inspect; defaults to every binding in the selected groups
-    pub names: Vec<String>,
+    names: Vec<String>,
 }
 
 impl InspectArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Restrict to the named group(s)
+    pub fn with_groups(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.groups = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
+    /// a value exits 64
+    pub fn with_env(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.env = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Select this host's leaf and emit its metadata plus the OCI resolution chain
+    pub fn with_resolve(mut self, value: bool) -> Self {
+        self.resolve = value;
+        self
+    }
+
+    /// Compute each binding's dependency closure from metadata alone, without installing
+    pub fn with_closure(mut self, value: bool) -> Self {
+        self.closure = value;
+        self
+    }
+
+    /// Binding names to inspect; defaults to every binding in the selected groups
+    pub fn with_names(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.names = value.into_iter().map(Into::into).collect();
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.groups, Presence::Optional, &[]);
@@ -723,17 +1631,25 @@ impl InspectArgs {
 }
 
 /// The arguments of `ocx launcher exec`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LauncherExecArgs {
     /// Absolute path to the installed package root (the directory containing `metadata.json`).
     /// Baked into the launcher at install time
-    pub package_root: PathBuf,
+    package_root: PathBuf,
     /// The launcher's own filename (argv0 passed after `--`), used to identify which entrypoint to
     /// dispatch
-    pub argv: Vec<String>,
+    argv: Vec<String>,
 }
 
 impl LauncherExecArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(package_root: impl Into<PathBuf>, argv: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            package_root: package_root.into(),
+            argv: argv.into_iter().map(Into::into).collect(),
+        }
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("package_root", [&self.package_root], Presence::Required, Hyphen::Refuse);
@@ -742,18 +1658,33 @@ impl LauncherExecArgs {
 }
 
 /// The arguments of `ocx launcher shim`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LauncherShimArgs {
     /// Show progress while a deferred package downloads on first use \[env: OCX_LAZY_REPORT\]
-    pub lazy_report: Option<String>,
+    lazy_report: Option<String>,
     /// Pinned identifier of the deferred tool, baked into the shim
-    pub identifier: String,
+    identifier: String,
     /// The shim's own filename (argv0 passed after `--`), then the user's arguments. The filename
     /// selects which of the tool's declared names was invoked
-    pub argv: Vec<String>,
+    argv: Vec<String>,
 }
 
 impl LauncherShimArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(identifier: impl Into<String>, argv: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            lazy_report: Default::default(),
+            identifier: identifier.into(),
+            argv: argv.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Show progress while a deferred package downloads on first use \[env: OCX_LAZY_REPORT\]
+    pub fn with_lazy_report(mut self, value: impl Into<String>) -> Self {
+        self.lazy_report = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag(
@@ -771,21 +1702,63 @@ impl LauncherShimArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LockArgs {
     /// Verify `ocx.lock` is current relative to `ocx.toml` and exit
-    pub check: bool,
+    check: bool,
     /// Materialize resolved packages into the object store, installing on a local miss
-    pub pull: bool,
+    pull: bool,
     /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
     /// pull` or the first `ocx exec` / direnv hit
-    pub no_pull: bool,
+    no_pull: bool,
     /// Also delete each package this command unlinks, when nothing else references it
-    pub purge: bool,
+    purge: bool,
     /// Leave unlinked packages on disk for `ocx clean`. The default
-    pub no_purge: bool,
+    no_purge: bool,
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
 }
 
 impl LockArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Verify `ocx.lock` is current relative to `ocx.toml` and exit
+    pub fn with_check(mut self, value: bool) -> Self {
+        self.check = value;
+        self
+    }
+
+    /// Materialize resolved packages into the object store, installing on a local miss
+    pub fn with_pull(mut self, value: bool) -> Self {
+        self.pull = value;
+        self
+    }
+
+    /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
+    /// pull` or the first `ocx exec` / direnv hit
+    pub fn with_no_pull(mut self, value: bool) -> Self {
+        self.no_pull = value;
+        self
+    }
+
+    /// Also delete each package this command unlinks, when nothing else references it
+    pub fn with_purge(mut self, value: bool) -> Self {
+        self.purge = value;
+        self
+    }
+
+    /// Leave unlinked packages on disk for `ocx clean`. The default
+    pub fn with_no_purge(mut self, value: bool) -> Self {
+        self.no_purge = value;
+        self
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("check", self.check);
@@ -801,22 +1774,65 @@ impl LockArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LoginArgs {
     /// Username for the registry. Prompted when omitted on a TTY
-    pub username: Option<String>,
+    username: Option<String>,
     /// Read password/token from stdin. Required in non-interactive contexts
-    pub password_stdin: Option<Secret>,
+    password_stdin: Option<Secret>,
     /// Allow plaintext fallback to `~/.docker/config.json` `auths` when no native helper is
     /// configured. Default: refuse, exit `ConfigError(78)` with install hint
-    pub allow_insecure_store: bool,
+    allow_insecure_store: bool,
     /// Probe the registry with the credentials before storing them (default)
-    pub probe: bool,
+    probe: bool,
     /// Store the credentials without probing the registry
-    pub no_probe: bool,
+    no_probe: bool,
     /// Registry hostname (e.g. `ghcr.io`, `registry.example.com`). Optional - falls back to
     /// `OCX_DEFAULT_REGISTRY`
-    pub registry: Option<String>,
+    registry: Option<String>,
 }
 
 impl LoginArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Username for the registry. Prompted when omitted on a TTY
+    pub fn with_username(mut self, value: impl Into<String>) -> Self {
+        self.username = Some(value.into());
+        self
+    }
+
+    /// Read password/token from stdin. Required in non-interactive contexts
+    pub fn with_password_stdin(mut self, value: Secret) -> Self {
+        self.password_stdin = Some(value);
+        self
+    }
+
+    /// Allow plaintext fallback to `~/.docker/config.json` `auths` when no native helper is
+    /// configured. Default: refuse, exit `ConfigError(78)` with install hint
+    pub fn with_allow_insecure_store(mut self, value: bool) -> Self {
+        self.allow_insecure_store = value;
+        self
+    }
+
+    /// Probe the registry with the credentials before storing them (default)
+    pub fn with_probe(mut self, value: bool) -> Self {
+        self.probe = value;
+        self
+    }
+
+    /// Store the credentials without probing the registry
+    pub fn with_no_probe(mut self, value: bool) -> Self {
+        self.no_probe = value;
+        self
+    }
+
+    /// Registry hostname (e.g. `ghcr.io`, `registry.example.com`). Optional - falls back to
+    /// `OCX_DEFAULT_REGISTRY`
+    pub fn with_registry(mut self, value: impl Into<String>) -> Self {
+        self.registry = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("username", &self.username, Presence::Optional, &[]);
@@ -832,10 +1848,21 @@ impl LoginArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LogoutArgs {
     /// Registry hostname (e.g. `ghcr.io`). Optional - falls back to `OCX_DEFAULT_REGISTRY`
-    pub registry: Option<String>,
+    registry: Option<String>,
 }
 
 impl LogoutArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registry hostname (e.g. `ghcr.io`). Optional - falls back to `OCX_DEFAULT_REGISTRY`
+    pub fn with_registry(mut self, value: impl Into<String>) -> Self {
+        self.registry = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("registry", &self.registry, Presence::Optional, Hyphen::Refuse);
@@ -843,47 +1870,153 @@ impl LogoutArgs {
 }
 
 /// The arguments of `ocx package announce`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageAnnounceArgs {
     /// Package to announce, as `<namespace>/<package>` (e.g. `acme/widget`)
-    pub package: String,
+    package: String,
     /// Replace the curated tag set with this comma-separated list. A currently-committed tag that
     /// is not named here is dropped. So is a reserved tag named here: an `__ocx` tag (the keep tag
     /// included) or a legacy `sha256.<hex>` one is not a version, so the run still succeeds and
     /// reports the drops
-    pub tags: Vec<String>,
+    tags: Vec<String>,
     /// Add, update or remove the tags listed in this file: a listed tag the registry no longer has
     /// is removed from the index. Rows the file does not list are left as they are
-    pub tags_file: Option<PathBuf>,
+    tags_file: Option<PathBuf>,
     /// Add every version tag (and `latest`) the registry holds; remove ephemeral rows whose tag is
     /// gone, and report durable ones
-    pub tags_from_registry: bool,
+    tags_from_registry: bool,
     /// Re-observe every committed tag; remove ephemeral rows whose tag is gone, and report durable
     /// ones
-    pub refresh: bool,
+    refresh: bool,
     /// Mark the tags this run adds as removable without review
-    pub ephemeral: bool,
+    ephemeral: bool,
     /// Index repository the request targets, as `\[HOST/\]NAMESPACE/PROJECT`
-    pub index_repo: Option<String>,
+    index_repo: Option<String>,
     /// Which forge hosts the index repository
-    pub forge: Option<String>,
+    forge: Option<String>,
     /// How the request is written
-    pub transport: Option<String>,
+    transport: Option<String>,
     /// Open (or update) the request from this fork, as `\[HOST/\]NAMESPACE/PROJECT`
-    pub fork: Option<String>,
+    fork: Option<String>,
     /// Write the rendered index entry under this directory instead of opening a request. Works
     /// without a credential
-    pub output: Option<PathBuf>,
+    output: Option<PathBuf>,
     /// Mark a tag as yanked. Repeat for multiple tags. Requires `--yank-reason`; only applies to a
     /// tag already in the curated set
-    pub yank: Vec<String>,
+    yank: Vec<String>,
     /// Clear the yanked marker from a tag. Repeat for multiple tags
-    pub unyank: Vec<String>,
+    unyank: Vec<String>,
     /// Reason recorded on every tag named by `--yank` in this run
-    pub yank_reason: Option<String>,
+    yank_reason: Option<String>,
 }
 
 impl PackageAnnounceArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(package: impl Into<String>) -> Self {
+        Self {
+            package: package.into(),
+            tags: Default::default(),
+            tags_file: Default::default(),
+            tags_from_registry: Default::default(),
+            refresh: Default::default(),
+            ephemeral: Default::default(),
+            index_repo: Default::default(),
+            forge: Default::default(),
+            transport: Default::default(),
+            fork: Default::default(),
+            output: Default::default(),
+            yank: Default::default(),
+            unyank: Default::default(),
+            yank_reason: Default::default(),
+        }
+    }
+
+    /// Replace the curated tag set with this comma-separated list. A currently-committed tag that
+    /// is not named here is dropped. So is a reserved tag named here: an `__ocx` tag (the keep tag
+    /// included) or a legacy `sha256.<hex>` one is not a version, so the run still succeeds and
+    /// reports the drops
+    pub fn with_tags(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.tags = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Add, update or remove the tags listed in this file: a listed tag the registry no longer has
+    /// is removed from the index. Rows the file does not list are left as they are
+    pub fn with_tags_file(mut self, value: impl Into<PathBuf>) -> Self {
+        self.tags_file = Some(value.into());
+        self
+    }
+
+    /// Add every version tag (and `latest`) the registry holds; remove ephemeral rows whose tag is
+    /// gone, and report durable ones
+    pub fn with_tags_from_registry(mut self, value: bool) -> Self {
+        self.tags_from_registry = value;
+        self
+    }
+
+    /// Re-observe every committed tag; remove ephemeral rows whose tag is gone, and report durable
+    /// ones
+    pub fn with_refresh(mut self, value: bool) -> Self {
+        self.refresh = value;
+        self
+    }
+
+    /// Mark the tags this run adds as removable without review
+    pub fn with_ephemeral(mut self, value: bool) -> Self {
+        self.ephemeral = value;
+        self
+    }
+
+    /// Index repository the request targets, as `\[HOST/\]NAMESPACE/PROJECT`
+    pub fn with_index_repo(mut self, value: impl Into<String>) -> Self {
+        self.index_repo = Some(value.into());
+        self
+    }
+
+    /// Which forge hosts the index repository
+    pub fn with_forge(mut self, value: impl Into<String>) -> Self {
+        self.forge = Some(value.into());
+        self
+    }
+
+    /// How the request is written
+    pub fn with_transport(mut self, value: impl Into<String>) -> Self {
+        self.transport = Some(value.into());
+        self
+    }
+
+    /// Open (or update) the request from this fork, as `\[HOST/\]NAMESPACE/PROJECT`
+    pub fn with_fork(mut self, value: impl Into<String>) -> Self {
+        self.fork = Some(value.into());
+        self
+    }
+
+    /// Write the rendered index entry under this directory instead of opening a request. Works
+    /// without a credential
+    pub fn with_output(mut self, value: impl Into<PathBuf>) -> Self {
+        self.output = Some(value.into());
+        self
+    }
+
+    /// Mark a tag as yanked. Repeat for multiple tags. Requires `--yank-reason`; only applies to a
+    /// tag already in the curated set
+    pub fn with_yank(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.yank = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Clear the yanked marker from a tag. Repeat for multiple tags
+    pub fn with_unyank(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.unyank = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Reason recorded on every tag named by `--yank` in this run
+    pub fn with_yank_reason(mut self, value: impl Into<String>) -> Self {
+        self.yank_reason = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("package", [&self.package], Presence::Required, Hyphen::Refuse);
@@ -904,47 +2037,152 @@ impl PackageAnnounceArgs {
 }
 
 /// The arguments of `ocx package attest`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageAttestArgs {
     /// Narrow into one platform of an image index
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Predicate document to attach (JSON), no larger than 15 MiB; on Unix a symlink at PATH is
     /// refused
-    pub predicate: PathBuf,
+    predicate: PathBuf,
     /// Predicate type: an alias (cyclonedx, spdx, spdxjson, slsaprovenance1, link, vuln, openvex,
     /// custom) or a full URI. `custom` wraps the predicate in cosign's Data/Timestamp envelope;
     /// `slsaprovenance` and `slsaprovenance02` exit 64, so pass `slsaprovenance1`
-    pub predicate_type: String,
+    predicate_type: String,
     /// Fulcio CA endpoint (the keyless certificate issuer)
-    pub fulcio_url: Option<String>,
+    fulcio_url: Option<String>,
     /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
-    pub rekor_url: Option<String>,
+    rekor_url: Option<String>,
     /// Read the OIDC identity token from this file (highest precedence)
-    pub identity_token_file: Option<PathBuf>,
+    identity_token_file: Option<PathBuf>,
     /// Read the OIDC identity token from stdin (second precedence)
-    pub identity_token_stdin: Option<Secret>,
+    identity_token_stdin: Option<Secret>,
     /// Suppress the interactive browser OAuth fallback (CI / headless)
-    pub no_tty: bool,
+    no_tty: bool,
     /// Bypass the referrers-capability cache for this invocation
-    pub no_cache: bool,
+    no_cache: bool,
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
-    pub signature_format: Option<String>,
+    signature_format: Option<String>,
     /// Sign or verify with a key pair instead of keyless Sigstore
-    pub key: Option<String>,
+    key: Option<String>,
     /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
-    pub rekor_upload: bool,
+    rekor_upload: bool,
     /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
-    pub no_rekor_upload: bool,
+    no_rekor_upload: bool,
     /// Tags to sweep. Repeatable, and accepts a comma-separated list
-    pub tags: Vec<String>,
+    tags: Vec<String>,
     /// Read tags from a file, one per line or comma-separated
-    pub tags_file: Option<PathBuf>,
+    tags_file: Option<PathBuf>,
     /// Package identifier to attest (`registry/repo:tag\[@digest\]`)
-    pub identifier: String,
+    identifier: String,
 }
 
 impl PackageAttestArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(
+        predicate: impl Into<PathBuf>,
+        predicate_type: impl Into<String>,
+        identifier: impl Into<String>,
+    ) -> Self {
+        Self {
+            platform: Default::default(),
+            predicate: predicate.into(),
+            predicate_type: predicate_type.into(),
+            fulcio_url: Default::default(),
+            rekor_url: Default::default(),
+            identity_token_file: Default::default(),
+            identity_token_stdin: Default::default(),
+            no_tty: Default::default(),
+            no_cache: Default::default(),
+            signature_format: Default::default(),
+            key: Default::default(),
+            rekor_upload: Default::default(),
+            no_rekor_upload: Default::default(),
+            tags: Default::default(),
+            tags_file: Default::default(),
+            identifier: identifier.into(),
+        }
+    }
+
+    /// Narrow into one platform of an image index
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Fulcio CA endpoint (the keyless certificate issuer)
+    pub fn with_fulcio_url(mut self, value: impl Into<String>) -> Self {
+        self.fulcio_url = Some(value.into());
+        self
+    }
+
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
+    pub fn with_rekor_url(mut self, value: impl Into<String>) -> Self {
+        self.rekor_url = Some(value.into());
+        self
+    }
+
+    /// Read the OIDC identity token from this file (highest precedence)
+    pub fn with_identity_token_file(mut self, value: impl Into<PathBuf>) -> Self {
+        self.identity_token_file = Some(value.into());
+        self
+    }
+
+    /// Read the OIDC identity token from stdin (second precedence)
+    pub fn with_identity_token_stdin(mut self, value: Secret) -> Self {
+        self.identity_token_stdin = Some(value);
+        self
+    }
+
+    /// Suppress the interactive browser OAuth fallback (CI / headless)
+    pub fn with_no_tty(mut self, value: bool) -> Self {
+        self.no_tty = value;
+        self
+    }
+
+    /// Bypass the referrers-capability cache for this invocation
+    pub fn with_no_cache(mut self, value: bool) -> Self {
+        self.no_cache = value;
+        self
+    }
+
+    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
+    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    pub fn with_signature_format(mut self, value: impl Into<String>) -> Self {
+        self.signature_format = Some(value.into());
+        self
+    }
+
+    /// Sign or verify with a key pair instead of keyless Sigstore
+    pub fn with_key(mut self, value: impl Into<String>) -> Self {
+        self.key = Some(value.into());
+        self
+    }
+
+    /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
+    pub fn with_rekor_upload(mut self, value: bool) -> Self {
+        self.rekor_upload = value;
+        self
+    }
+
+    /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
+    pub fn with_no_rekor_upload(mut self, value: bool) -> Self {
+        self.no_rekor_upload = value;
+        self
+    }
+
+    /// Tags to sweep. Repeatable, and accepts a comma-separated list
+    pub fn with_tags(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.tags = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Read tags from a file, one per line or comma-separated
+    pub fn with_tags_file(mut self, value: impl Into<PathBuf>) -> Self {
+        self.tags_file = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -977,13 +2215,20 @@ impl PackageAttestArgs {
 }
 
 /// The arguments of `ocx package cascade check`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageCascadeCheckArgs {
     /// Packages to audit
-    pub packages: Vec<String>,
+    packages: Vec<String>,
 }
 
 impl PackageCascadeCheckArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            packages: packages.into_iter().map(Into::into).collect(),
+        }
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
@@ -991,20 +2236,44 @@ impl PackageCascadeCheckArgs {
 }
 
 /// The arguments of `ocx package cascade repair`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageCascadeRepairArgs {
     /// Compute and print the same plan without writing anything
-    pub dry_run: bool,
+    dry_run: bool,
     /// Append the rolling tags this run moved or created to this file, one per line, for `ocx
     /// package announce --tags-file`. Creates the file if absent and keeps the tags already in it.
     /// Takes one package per run, since the file names no package and `announce` publishes it
     /// against one.
-    pub tags_file: Option<PathBuf>,
+    tags_file: Option<PathBuf>,
     /// Packages to repair
-    pub packages: Vec<String>,
+    packages: Vec<String>,
 }
 
 impl PackageCascadeRepairArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            dry_run: Default::default(),
+            tags_file: Default::default(),
+            packages: packages.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Compute and print the same plan without writing anything
+    pub fn with_dry_run(mut self, value: bool) -> Self {
+        self.dry_run = value;
+        self
+    }
+
+    /// Append the rolling tags this run moved or created to this file, one per line, for `ocx
+    /// package announce --tags-file`. Creates the file if absent and keeps the tags already in it.
+    /// Takes one package per run, since the file names no package and `announce` publishes it
+    /// against one.
+    pub fn with_tags_file(mut self, value: impl Into<PathBuf>) -> Self {
+        self.tags_file = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("dry-run", self.dry_run);
@@ -1014,37 +2283,112 @@ impl PackageCascadeRepairArgs {
 }
 
 /// The arguments of `ocx package claim`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageClaimArgs {
     /// Index repository the request targets, as `\[HOST/\]NAMESPACE/PROJECT`
-    pub index_repo: Option<String>,
+    index_repo: Option<String>,
     /// Which forge hosts the index repository
-    pub forge: Option<String>,
+    forge: Option<String>,
     /// How the request is written
-    pub transport: Option<String>,
+    transport: Option<String>,
     /// Open (or update) the request from this fork, as `\[HOST/\]NAMESPACE/PROJECT`
-    pub fork: Option<String>,
+    fork: Option<String>,
     /// Write the rendered index entry under this directory instead of opening a request. Works
     /// without a credential
-    pub output: Option<PathBuf>,
+    output: Option<PathBuf>,
     /// The physical OCI repository the package's bytes live in, as `oci://HOST/PATH`
-    pub repository: String,
+    repository: String,
     /// An owner of the package, as `LOGIN` or `LOGIN:ID`. Repeat for several, in the order they
     /// should be recorded
-    pub owner: Vec<String>,
+    owner: Vec<String>,
     /// The upstream organization this package mirrors or repackages
-    pub upstream_org: Option<String>,
+    upstream_org: Option<String>,
     /// The upstream project's repository URL, as an absolute `http` or `https` URL carrying no
     /// embedded credentials
-    pub upstream_repository_url: Option<String>,
+    upstream_repository_url: Option<String>,
     /// A disclaimer recorded on the index entry, for a package that is not operated by the upstream
     /// project
-    pub upstream_disclaimer: Option<String>,
+    upstream_disclaimer: Option<String>,
     /// Namespace and package to claim, as `<namespace>/<package>` (e.g. `acme/widget`)
-    pub package: String,
+    package: String,
 }
 
 impl PackageClaimArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(repository: impl Into<String>, package: impl Into<String>) -> Self {
+        Self {
+            index_repo: Default::default(),
+            forge: Default::default(),
+            transport: Default::default(),
+            fork: Default::default(),
+            output: Default::default(),
+            repository: repository.into(),
+            owner: Default::default(),
+            upstream_org: Default::default(),
+            upstream_repository_url: Default::default(),
+            upstream_disclaimer: Default::default(),
+            package: package.into(),
+        }
+    }
+
+    /// Index repository the request targets, as `\[HOST/\]NAMESPACE/PROJECT`
+    pub fn with_index_repo(mut self, value: impl Into<String>) -> Self {
+        self.index_repo = Some(value.into());
+        self
+    }
+
+    /// Which forge hosts the index repository
+    pub fn with_forge(mut self, value: impl Into<String>) -> Self {
+        self.forge = Some(value.into());
+        self
+    }
+
+    /// How the request is written
+    pub fn with_transport(mut self, value: impl Into<String>) -> Self {
+        self.transport = Some(value.into());
+        self
+    }
+
+    /// Open (or update) the request from this fork, as `\[HOST/\]NAMESPACE/PROJECT`
+    pub fn with_fork(mut self, value: impl Into<String>) -> Self {
+        self.fork = Some(value.into());
+        self
+    }
+
+    /// Write the rendered index entry under this directory instead of opening a request. Works
+    /// without a credential
+    pub fn with_output(mut self, value: impl Into<PathBuf>) -> Self {
+        self.output = Some(value.into());
+        self
+    }
+
+    /// An owner of the package, as `LOGIN` or `LOGIN:ID`. Repeat for several, in the order they
+    /// should be recorded
+    pub fn with_owner(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.owner = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The upstream organization this package mirrors or repackages
+    pub fn with_upstream_org(mut self, value: impl Into<String>) -> Self {
+        self.upstream_org = Some(value.into());
+        self
+    }
+
+    /// The upstream project's repository URL, as an absolute `http` or `https` URL carrying no
+    /// embedded credentials
+    pub fn with_upstream_repository_url(mut self, value: impl Into<String>) -> Self {
+        self.upstream_repository_url = Some(value.into());
+        self
+    }
+
+    /// A disclaimer recorded on the index entry, for a package that is not operated by the upstream
+    /// project
+    pub fn with_upstream_disclaimer(mut self, value: impl Into<String>) -> Self {
+        self.upstream_disclaimer = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("index-repo", &self.index_repo, Presence::Optional, &[]);
@@ -1072,38 +2416,125 @@ impl PackageClaimArgs {
 }
 
 /// The arguments of `ocx package copy`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageCopyArgs {
     /// Rewrite only the registry host, keeping the repository path and tag. Conflicts with
     /// `--identifier`
-    pub to: Option<String>,
+    to: Option<String>,
     /// Full target reference, when the repository path or tag changes too; required when SOURCE
     /// names a digest. Conflicts with `--to`
-    pub identifier: Option<String>,
+    identifier: Option<String>,
     /// Platform to copy. Repeatable
-    pub platform: Vec<String>,
+    platform: Vec<String>,
     /// Recompute the rolling tags (`1.4`, `1`, `latest`) at the target
-    pub cascade: bool,
+    cascade: bool,
     /// Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default)
-    pub keep_tag: bool,
+    keep_tag: bool,
     /// Skip the keep tag
-    pub no_keep_tag: bool,
+    no_keep_tag: bool,
     /// Carry the signatures, SBOMs and attestations anchored to each manifest (default)
-    pub referrers: bool,
+    referrers: bool,
     /// Leave the signatures, SBOMs and attestations behind
-    pub no_referrers: bool,
+    no_referrers: bool,
     /// Also copy the repository description (`__ocx.desc`): README and logo
-    pub with_description: bool,
+    with_description: bool,
     /// Record an OCI annotation on the target's image index. Repeatable
-    pub annotation: Vec<String>,
+    annotation: Vec<String>,
     /// Report what would be copied and write nothing. The cascade and keep-tag moves are not
     /// computed, so those report fields stay empty
-    pub dry_run: bool,
+    dry_run: bool,
     /// Package to copy: `registry/repository:tag` or `registry/repository@sha256:...`
-    pub source: String,
+    source: String,
 }
 
 impl PackageCopyArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(source: impl Into<String>) -> Self {
+        Self {
+            to: Default::default(),
+            identifier: Default::default(),
+            platform: Default::default(),
+            cascade: Default::default(),
+            keep_tag: Default::default(),
+            no_keep_tag: Default::default(),
+            referrers: Default::default(),
+            no_referrers: Default::default(),
+            with_description: Default::default(),
+            annotation: Default::default(),
+            dry_run: Default::default(),
+            source: source.into(),
+        }
+    }
+
+    /// Rewrite only the registry host, keeping the repository path and tag. Conflicts with
+    /// `--identifier`
+    pub fn with_to(mut self, value: impl Into<String>) -> Self {
+        self.to = Some(value.into());
+        self
+    }
+
+    /// Full target reference, when the repository path or tag changes too; required when SOURCE
+    /// names a digest. Conflicts with `--to`
+    pub fn with_identifier(mut self, value: impl Into<String>) -> Self {
+        self.identifier = Some(value.into());
+        self
+    }
+
+    /// Platform to copy. Repeatable
+    pub fn with_platform(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.platform = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Recompute the rolling tags (`1.4`, `1`, `latest`) at the target
+    pub fn with_cascade(mut self, value: bool) -> Self {
+        self.cascade = value;
+        self
+    }
+
+    /// Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default)
+    pub fn with_keep_tag(mut self, value: bool) -> Self {
+        self.keep_tag = value;
+        self
+    }
+
+    /// Skip the keep tag
+    pub fn with_no_keep_tag(mut self, value: bool) -> Self {
+        self.no_keep_tag = value;
+        self
+    }
+
+    /// Carry the signatures, SBOMs and attestations anchored to each manifest (default)
+    pub fn with_referrers(mut self, value: bool) -> Self {
+        self.referrers = value;
+        self
+    }
+
+    /// Leave the signatures, SBOMs and attestations behind
+    pub fn with_no_referrers(mut self, value: bool) -> Self {
+        self.no_referrers = value;
+        self
+    }
+
+    /// Also copy the repository description (`__ocx.desc`): README and logo
+    pub fn with_with_description(mut self, value: bool) -> Self {
+        self.with_description = value;
+        self
+    }
+
+    /// Record an OCI annotation on the target's image index. Repeatable
+    pub fn with_annotation(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.annotation = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Report what would be copied and write nothing. The cascade and keep-tag moves are not
+    /// computed, so those report fields stay empty
+    pub fn with_dry_run(mut self, value: bool) -> Self {
+        self.dry_run = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("to", &self.to, Presence::Optional, &[]);
@@ -1122,39 +2553,132 @@ impl PackageCopyArgs {
 }
 
 /// The arguments of `ocx package create`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageCreateArgs {
     /// Path to the package to bundle
-    pub path: PathBuf,
+    path: PathBuf,
     /// Identifier the bundle will be published under (e.g. `repo:2.0.0`)
-    pub identifier: Option<String>,
+    identifier: Option<String>,
     /// Platform of the package content (e.g. `linux/amd64`, or `any` for platform-agnostic content)
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Output file or directory, if a directory is provided the filename will be inferred
-    pub output: Option<PathBuf>,
+    output: Option<PathBuf>,
     /// Force overwrite of output file if it already exists
-    pub force: bool,
+    force: bool,
     /// Path to a `metadata.json` file to validate, resolve, and write alongside the output bundle
-    pub metadata: Option<PathBuf>,
+    metadata: Option<PathBuf>,
     /// Compression level to use for the package bundle
-    pub compression_level: Option<String>,
+    compression_level: Option<String>,
     /// Number of compression threads (0 = auto-detect, 1 = single-threaded)
-    pub threads: Option<i64>,
+    threads: Option<i64>,
     /// Scan the content tree for executables the package puts on `PATH`, verifying a declared
     /// `binaries` claim or filling an absent one
-    pub bin_scan: bool,
+    bin_scan: bool,
     /// Skip the executable scan; the `binaries` field passes through unchanged, whether declared or
     /// absent
-    pub no_bin_scan: bool,
+    no_bin_scan: bool,
     /// Skip the libc check on the packaged binaries
-    pub no_libc_lint: bool,
+    no_libc_lint: bool,
     /// Treat PATH as an archive (tar family or zip) and bundle its contents
-    pub extract: bool,
+    extract: bool,
     /// Drop the leading N path components of every extracted entry
-    pub strip_components: Option<i64>,
+    strip_components: Option<i64>,
 }
 
 impl PackageCreateArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            identifier: Default::default(),
+            platform: Default::default(),
+            output: Default::default(),
+            force: Default::default(),
+            metadata: Default::default(),
+            compression_level: Default::default(),
+            threads: Default::default(),
+            bin_scan: Default::default(),
+            no_bin_scan: Default::default(),
+            no_libc_lint: Default::default(),
+            extract: Default::default(),
+            strip_components: Default::default(),
+        }
+    }
+
+    /// Identifier the bundle will be published under (e.g. `repo:2.0.0`)
+    pub fn with_identifier(mut self, value: impl Into<String>) -> Self {
+        self.identifier = Some(value.into());
+        self
+    }
+
+    /// Platform of the package content (e.g. `linux/amd64`, or `any` for platform-agnostic content)
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Output file or directory, if a directory is provided the filename will be inferred
+    pub fn with_output(mut self, value: impl Into<PathBuf>) -> Self {
+        self.output = Some(value.into());
+        self
+    }
+
+    /// Force overwrite of output file if it already exists
+    pub fn with_force(mut self, value: bool) -> Self {
+        self.force = value;
+        self
+    }
+
+    /// Path to a `metadata.json` file to validate, resolve, and write alongside the output bundle
+    pub fn with_metadata(mut self, value: impl Into<PathBuf>) -> Self {
+        self.metadata = Some(value.into());
+        self
+    }
+
+    /// Compression level to use for the package bundle
+    pub fn with_compression_level(mut self, value: impl Into<String>) -> Self {
+        self.compression_level = Some(value.into());
+        self
+    }
+
+    /// Number of compression threads (0 = auto-detect, 1 = single-threaded)
+    pub fn with_threads(mut self, value: i64) -> Self {
+        self.threads = Some(value);
+        self
+    }
+
+    /// Scan the content tree for executables the package puts on `PATH`, verifying a declared
+    /// `binaries` claim or filling an absent one
+    pub fn with_bin_scan(mut self, value: bool) -> Self {
+        self.bin_scan = value;
+        self
+    }
+
+    /// Skip the executable scan; the `binaries` field passes through unchanged, whether declared or
+    /// absent
+    pub fn with_no_bin_scan(mut self, value: bool) -> Self {
+        self.no_bin_scan = value;
+        self
+    }
+
+    /// Skip the libc check on the packaged binaries
+    pub fn with_no_libc_lint(mut self, value: bool) -> Self {
+        self.no_libc_lint = value;
+        self
+    }
+
+    /// Treat PATH as an archive (tar family or zip) and bundle its contents
+    pub fn with_extract(mut self, value: bool) -> Self {
+        self.extract = value;
+        self
+    }
+
+    /// Drop the leading N path components of every extracted entry
+    pub fn with_strip_components(mut self, value: i64) -> Self {
+        self.strip_components = Some(value);
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("path", [&self.path], Presence::Required, Hyphen::Refuse);
@@ -1189,24 +2713,67 @@ impl PackageCreateArgs {
 }
 
 /// The arguments of `ocx package deps`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageDepsArgs {
     /// Expose the package's full dep set, including private (self-only) edges. Affects `--flat`.
     /// See `ocx exec --help` for the full surface semantics
-    pub self_view: bool,
+    self_view: bool,
     /// Show the flattened evaluation order instead of the tree
-    pub flat: bool,
+    flat: bool,
     /// Explain why a dependency is pulled in (matches by registry and repository; tag is ignored)
-    pub why: Option<String>,
+    why: Option<String>,
     /// Limit tree depth (default: unlimited). Only applies to tree view
-    pub depth: Option<i64>,
+    depth: Option<i64>,
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Package identifiers to inspect
-    pub packages: Vec<String>,
+    packages: Vec<String>,
 }
 
 impl PackageDepsArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            self_view: Default::default(),
+            flat: Default::default(),
+            why: Default::default(),
+            depth: Default::default(),
+            platform: Default::default(),
+            packages: packages.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Expose the package's full dep set, including private (self-only) edges. Affects `--flat`.
+    /// See `ocx exec --help` for the full surface semantics
+    pub fn with_self_view(mut self, value: bool) -> Self {
+        self.self_view = value;
+        self
+    }
+
+    /// Show the flattened evaluation order instead of the tree
+    pub fn with_flat(mut self, value: bool) -> Self {
+        self.flat = value;
+        self
+    }
+
+    /// Explain why a dependency is pulled in (matches by registry and repository; tag is ignored)
+    pub fn with_why(mut self, value: impl Into<String>) -> Self {
+        self.why = Some(value.into());
+        self
+    }
+
+    /// Limit tree depth (default: unlimited). Only applies to tree view
+    pub fn with_depth(mut self, value: i64) -> Self {
+        self.depth = Some(value);
+        self
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("self", self.self_view);
@@ -1224,17 +2791,38 @@ impl PackageDepsArgs {
 }
 
 /// The arguments of `ocx package description pull`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageDescriptionPullArgs {
     /// Save the README to this file or directory (single package only)
-    pub save_readme: Option<PathBuf>,
+    save_readme: Option<PathBuf>,
     /// Save the logo to this file or directory (single package only)
-    pub save_logo: Option<PathBuf>,
+    save_logo: Option<PathBuf>,
     /// Package repositories to query
-    pub packages: Vec<String>,
+    packages: Vec<String>,
 }
 
 impl PackageDescriptionPullArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            save_readme: Default::default(),
+            save_logo: Default::default(),
+            packages: packages.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Save the README to this file or directory (single package only)
+    pub fn with_save_readme(mut self, value: impl Into<PathBuf>) -> Self {
+        self.save_readme = Some(value.into());
+        self
+    }
+
+    /// Save the logo to this file or directory (single package only)
+    pub fn with_save_logo(mut self, value: impl Into<PathBuf>) -> Self {
+        self.save_logo = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("save-readme", &self.save_readme, Presence::Optional, &[]);
@@ -1244,28 +2832,80 @@ impl PackageDescriptionPullArgs {
 }
 
 /// The arguments of `ocx package description push`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageDescriptionPushArgs {
     /// Copy the whole description from another package repository; a source with no description or
     /// no repository exits 79 and leaves the target untouched
-    pub from: Option<String>,
+    from: Option<String>,
     /// Path to the README markdown file; required on the first push to a repository with no
     /// description
-    pub readme: Option<PathBuf>,
+    readme: Option<PathBuf>,
     /// Path to an optional logo image (PNG or SVG); bytes that do not match the extension exit 65
     /// and leave the published description untouched
-    pub logo: Option<PathBuf>,
+    logo: Option<PathBuf>,
     /// Short title for catalog display (sets org.opencontainers.image.title)
-    pub title: Option<String>,
+    title: Option<String>,
     /// One-line summary for catalog display (sets org.opencontainers.image.description)
-    pub description: Option<String>,
+    description: Option<String>,
     /// Comma-separated search keywords (sets sh.ocx.keywords)
-    pub keywords: Option<String>,
+    keywords: Option<String>,
     /// The package repository. Tag is ignored; always pushes to __ocx.desc
-    pub identifier: String,
+    identifier: String,
 }
 
 impl PackageDescriptionPushArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(identifier: impl Into<String>) -> Self {
+        Self {
+            from: Default::default(),
+            readme: Default::default(),
+            logo: Default::default(),
+            title: Default::default(),
+            description: Default::default(),
+            keywords: Default::default(),
+            identifier: identifier.into(),
+        }
+    }
+
+    /// Copy the whole description from another package repository; a source with no description or
+    /// no repository exits 79 and leaves the target untouched
+    pub fn with_from(mut self, value: impl Into<String>) -> Self {
+        self.from = Some(value.into());
+        self
+    }
+
+    /// Path to the README markdown file; required on the first push to a repository with no
+    /// description
+    pub fn with_readme(mut self, value: impl Into<PathBuf>) -> Self {
+        self.readme = Some(value.into());
+        self
+    }
+
+    /// Path to an optional logo image (PNG or SVG); bytes that do not match the extension exit 65
+    /// and leave the published description untouched
+    pub fn with_logo(mut self, value: impl Into<PathBuf>) -> Self {
+        self.logo = Some(value.into());
+        self
+    }
+
+    /// Short title for catalog display (sets org.opencontainers.image.title)
+    pub fn with_title(mut self, value: impl Into<String>) -> Self {
+        self.title = Some(value.into());
+        self
+    }
+
+    /// One-line summary for catalog display (sets org.opencontainers.image.description)
+    pub fn with_description(mut self, value: impl Into<String>) -> Self {
+        self.description = Some(value.into());
+        self
+    }
+
+    /// Comma-separated search keywords (sets sh.ocx.keywords)
+    pub fn with_keywords(mut self, value: impl Into<String>) -> Self {
+        self.keywords = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("from", &self.from, Presence::Optional, &[]);
@@ -1279,13 +2919,20 @@ impl PackageDescriptionPushArgs {
 }
 
 /// The arguments of `ocx package deselect`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageDeselectArgs {
     /// Package identifiers to deselect
-    pub packages: Vec<String>,
+    packages: Vec<String>,
 }
 
 impl PackageDeselectArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            packages: packages.into_iter().map(Into::into).collect(),
+        }
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("packages", &self.packages, Presence::Required, Hyphen::Refuse);
@@ -1293,41 +2940,131 @@ impl PackageDeselectArgs {
 }
 
 /// The arguments of `ocx package env`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageEnvArgs {
     /// Expose the package's full env, including private (self-only) entries. See `ocx exec --help`
     /// for full view semantics
-    pub self_view: bool,
+    self_view: bool,
     /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
     /// a value exits 64
-    pub env: Vec<String>,
+    env: Vec<String>,
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Resolve the content path via the installed candidate symlink
     /// (`~/.ocx/symlinks/<registry>/<repo>/candidates/<tag>`)
-    pub candidate: bool,
+    candidate: bool,
     /// Resolve the content path via the current-selected symlink
     /// (`~/.ocx/symlinks/<registry>/<repo>/current`)
-    pub current: bool,
+    current: bool,
     /// Resolve the content path via a link written by `ocx package install --link <PATH>`
-    pub link: Option<PathBuf>,
+    link: Option<PathBuf>,
     /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
-    pub lazy_mode: Option<String>,
+    lazy_mode: Option<String>,
     /// Package identifiers to resolve the environment for
-    pub packages: Vec<String>,
+    packages: Vec<String>,
     /// Target shell for eval-safe export lines. A bare `--shell` autodetects it from `$SHELL` or
     /// the parent process and exits 64 when undetectable
-    pub shell: Option<String>,
+    shell: Option<String>,
     /// Write the composed environment into a CI system's persistence channel. Bare `--ci`
     /// autodetects the provider and exits 64 when none is found
-    pub ci: Option<String>,
+    ci: Option<String>,
     /// Write the GitLab export to this file instead of stdout
-    pub export_file: Option<PathBuf>,
+    export_file: Option<PathBuf>,
     /// Annotate each entry with its origin package or companion identifier
-    pub show_patches: bool,
+    show_patches: bool,
 }
 
 impl PackageEnvArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            self_view: Default::default(),
+            env: Default::default(),
+            platform: Default::default(),
+            candidate: Default::default(),
+            current: Default::default(),
+            link: Default::default(),
+            lazy_mode: Default::default(),
+            packages: packages.into_iter().map(Into::into).collect(),
+            shell: Default::default(),
+            ci: Default::default(),
+            export_file: Default::default(),
+            show_patches: Default::default(),
+        }
+    }
+
+    /// Expose the package's full env, including private (self-only) entries. See `ocx exec --help`
+    /// for full view semantics
+    pub fn with_self_view(mut self, value: bool) -> Self {
+        self.self_view = value;
+        self
+    }
+
+    /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
+    /// a value exits 64
+    pub fn with_env(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.env = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Resolve the content path via the installed candidate symlink
+    /// (`~/.ocx/symlinks/<registry>/<repo>/candidates/<tag>`)
+    pub fn with_candidate(mut self, value: bool) -> Self {
+        self.candidate = value;
+        self
+    }
+
+    /// Resolve the content path via the current-selected symlink
+    /// (`~/.ocx/symlinks/<registry>/<repo>/current`)
+    pub fn with_current(mut self, value: bool) -> Self {
+        self.current = value;
+        self
+    }
+
+    /// Resolve the content path via a link written by `ocx package install --link <PATH>`
+    pub fn with_link(mut self, value: impl Into<PathBuf>) -> Self {
+        self.link = Some(value.into());
+        self
+    }
+
+    /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
+    pub fn with_lazy_mode(mut self, value: impl Into<String>) -> Self {
+        self.lazy_mode = Some(value.into());
+        self
+    }
+
+    /// Target shell for eval-safe export lines. A bare `--shell` autodetects it from `$SHELL` or
+    /// the parent process and exits 64 when undetectable
+    pub fn with_shell(mut self, value: impl Into<String>) -> Self {
+        self.shell = Some(value.into());
+        self
+    }
+
+    /// Write the composed environment into a CI system's persistence channel. Bare `--ci`
+    /// autodetects the provider and exits 64 when none is found
+    pub fn with_ci(mut self, value: impl Into<String>) -> Self {
+        self.ci = Some(value.into());
+        self
+    }
+
+    /// Write the GitLab export to this file instead of stdout
+    pub fn with_export_file(mut self, value: impl Into<PathBuf>) -> Self {
+        self.export_file = Some(value.into());
+        self
+    }
+
+    /// Annotate each entry with its origin package or companion identifier
+    pub fn with_show_patches(mut self, value: bool) -> Self {
+        self.show_patches = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("self", self.self_view);
@@ -1362,48 +3099,151 @@ impl PackageEnvArgs {
 }
 
 /// The arguments of `ocx package exec`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageExecArgs {
     /// Remove every value OCX applied to the calling environment before composing
-    pub isolate: bool,
+    isolate: bool,
     /// Start the child from an empty environment holding only the composed variables (plus
     /// `SystemRoot` on Windows)
-    pub clean: bool,
+    clean: bool,
     /// Expose the package's full env, including its private (self-only) entries. Off by default:
     /// only public + interface entries are loaded (the interface surface). Generated launchers use
     /// `ocx launcher exec` which enables self-view internally
-    pub self_view: bool,
+    self_view: bool,
     /// Remove the packages from the store once the command finishes
-    pub rm: bool,
+    rm: bool,
     /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
     /// a value exits 64
-    pub env: Vec<String>,
+    env: Vec<String>,
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Resolve the content path via the installed candidate symlink
     /// (`~/.ocx/symlinks/<registry>/<repo>/candidates/<tag>`)
-    pub candidate: bool,
+    candidate: bool,
     /// Resolve the content path via the current-selected symlink
     /// (`~/.ocx/symlinks/<registry>/<repo>/current`)
-    pub current: bool,
+    current: bool,
     /// Resolve the content path via a link written by `ocx package install --link <PATH>`
-    pub link: Option<PathBuf>,
+    link: Option<PathBuf>,
     /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
-    pub lazy_mode: Option<String>,
+    lazy_mode: Option<String>,
     /// Directory to write this invocation's execution record into \[env: OCX_RECORDS_DIR\]
     /// \[config: records.dir\]
-    pub dir: Option<PathBuf>,
+    dir: Option<PathBuf>,
     /// Filename template for the record, e.g. `{time}-{host}-{pid}.json` \[env: OCX_RECORDS_NAME\]
     /// \[config: records.name\]
-    pub name: Option<String>,
+    name: Option<String>,
     /// Package identifiers to layer environment from
-    pub packages: Vec<String>,
+    packages: Vec<String>,
     /// Command to execute, with arguments. The command will be executed with the environment with
     /// the packages
-    pub command: Vec<String>,
+    command: Vec<String>,
 }
 
 impl PackageExecArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(
+        packages: impl IntoIterator<Item = impl Into<String>>,
+        command: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        Self {
+            isolate: Default::default(),
+            clean: Default::default(),
+            self_view: Default::default(),
+            rm: Default::default(),
+            env: Default::default(),
+            platform: Default::default(),
+            candidate: Default::default(),
+            current: Default::default(),
+            link: Default::default(),
+            lazy_mode: Default::default(),
+            dir: Default::default(),
+            name: Default::default(),
+            packages: packages.into_iter().map(Into::into).collect(),
+            command: command.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Remove every value OCX applied to the calling environment before composing
+    pub fn with_isolate(mut self, value: bool) -> Self {
+        self.isolate = value;
+        self
+    }
+
+    /// Start the child from an empty environment holding only the composed variables (plus
+    /// `SystemRoot` on Windows)
+    pub fn with_clean(mut self, value: bool) -> Self {
+        self.clean = value;
+        self
+    }
+
+    /// Expose the package's full env, including its private (self-only) entries. Off by default:
+    /// only public + interface entries are loaded (the interface surface). Generated launchers use
+    /// `ocx launcher exec` which enables self-view internally
+    pub fn with_self_view(mut self, value: bool) -> Self {
+        self.self_view = value;
+        self
+    }
+
+    /// Remove the packages from the store once the command finishes
+    pub fn with_rm(mut self, value: bool) -> Self {
+        self.rm = value;
+        self
+    }
+
+    /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
+    /// a value exits 64
+    pub fn with_env(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.env = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Resolve the content path via the installed candidate symlink
+    /// (`~/.ocx/symlinks/<registry>/<repo>/candidates/<tag>`)
+    pub fn with_candidate(mut self, value: bool) -> Self {
+        self.candidate = value;
+        self
+    }
+
+    /// Resolve the content path via the current-selected symlink
+    /// (`~/.ocx/symlinks/<registry>/<repo>/current`)
+    pub fn with_current(mut self, value: bool) -> Self {
+        self.current = value;
+        self
+    }
+
+    /// Resolve the content path via a link written by `ocx package install --link <PATH>`
+    pub fn with_link(mut self, value: impl Into<PathBuf>) -> Self {
+        self.link = Some(value.into());
+        self
+    }
+
+    /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
+    pub fn with_lazy_mode(mut self, value: impl Into<String>) -> Self {
+        self.lazy_mode = Some(value.into());
+        self
+    }
+
+    /// Directory to write this invocation's execution record into \[env: OCX_RECORDS_DIR\]
+    /// \[config: records.dir\]
+    pub fn with_dir(mut self, value: impl Into<PathBuf>) -> Self {
+        self.dir = Some(value.into());
+        self
+    }
+
+    /// Filename template for the record, e.g. `{time}-{host}-{pid}.json` \[env: OCX_RECORDS_NAME\]
+    /// \[config: records.name\]
+    pub fn with_name(mut self, value: impl Into<String>) -> Self {
+        self.name = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("isolate", self.isolate);
@@ -1424,25 +3264,62 @@ impl PackageExecArgs {
 }
 
 /// The arguments of `ocx package export`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageExportArgs {
     /// Where to write the export: a directory, or the archive file with --archive; created when
     /// absent
-    pub output: PathBuf,
+    output: PathBuf,
     /// Write one archive file instead of a directory
-    pub archive: bool,
+    archive: bool,
     /// Export only this platform; repeat for several. Defaults to every platform the package
     /// publishes
-    pub platforms: Vec<String>,
+    platforms: Vec<String>,
     /// Carry the signatures, SBOMs and attestations of each exported manifest (default)
-    pub referrers: bool,
+    referrers: bool,
     /// Leave the signatures, SBOMs and attestations out; an offline import cannot verify them
-    pub no_referrers: bool,
+    no_referrers: bool,
     /// Packages to export, as `registry/repository:tag` or `registry/repository@sha256:<hex>`
-    pub packages: Vec<String>,
+    packages: Vec<String>,
 }
 
 impl PackageExportArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(output: impl Into<PathBuf>, packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            output: output.into(),
+            archive: Default::default(),
+            platforms: Default::default(),
+            referrers: Default::default(),
+            no_referrers: Default::default(),
+            packages: packages.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Write one archive file instead of a directory
+    pub fn with_archive(mut self, value: bool) -> Self {
+        self.archive = value;
+        self
+    }
+
+    /// Export only this platform; repeat for several. Defaults to every platform the package
+    /// publishes
+    pub fn with_platforms(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.platforms = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Carry the signatures, SBOMs and attestations of each exported manifest (default)
+    pub fn with_referrers(mut self, value: bool) -> Self {
+        self.referrers = value;
+        self
+    }
+
+    /// Leave the signatures, SBOMs and attestations out; an offline import cannot verify them
+    pub fn with_no_referrers(mut self, value: bool) -> Self {
+        self.no_referrers = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("output", [&self.output], Presence::Required, &[]);
@@ -1455,19 +3332,41 @@ impl PackageExportArgs {
 }
 
 /// The arguments of `ocx package import`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageImportArgs {
     /// The export directory (the one holding `ocx-export.json`, not its `index` or `blobs`
     /// subdirectory), or an archive file written with `--archive`
-    pub input: PathBuf,
+    input: PathBuf,
     /// Import only this platform; repeat for several. Defaults to the host platform
-    pub platforms: Vec<String>,
+    platforms: Vec<String>,
     /// Packages to import; without any, every package the export lists. A named package may move a
     /// tag the local index pins differently
-    pub packages: Vec<String>,
+    packages: Vec<String>,
 }
 
 impl PackageImportArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(input: impl Into<PathBuf>) -> Self {
+        Self {
+            input: input.into(),
+            platforms: Default::default(),
+            packages: Default::default(),
+        }
+    }
+
+    /// Import only this platform; repeat for several. Defaults to the host platform
+    pub fn with_platforms(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.platforms = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Packages to import; without any, every package the export lists. A named package may move a
+    /// tag the local index pins differently
+    pub fn with_packages(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.packages = value.into_iter().map(Into::into).collect();
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("input", [&self.input], Presence::Required, Hyphen::Refuse);
@@ -1477,24 +3376,62 @@ impl PackageImportArgs {
 }
 
 /// The arguments of `ocx package inspect`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageInspectArgs {
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
     /// a value exits 64
-    pub env: Vec<String>,
+    env: Vec<String>,
     /// Platform-select through the index and emit the OCI resolution chain (pinned identifier and
     /// walk-order chain digests: index, manifest, config) alongside the metadata and layers.
     /// Without `--resolve` or `--closure`, an image index reference lists its platforms instead
-    pub resolve: bool,
+    resolve: bool,
     /// Compute the metadata-only dependency closure without installing
-    pub closure: bool,
+    closure: bool,
     /// Package identifiers to inspect (each a tag or `@digest`)
-    pub packages: Vec<String>,
+    packages: Vec<String>,
 }
 
 impl PackageInspectArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            platform: Default::default(),
+            env: Default::default(),
+            resolve: Default::default(),
+            closure: Default::default(),
+            packages: packages.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
+    /// a value exits 64
+    pub fn with_env(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.env = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Platform-select through the index and emit the OCI resolution chain (pinned identifier and
+    /// walk-order chain digests: index, manifest, config) alongside the metadata and layers.
+    /// Without `--resolve` or `--closure`, an image index reference lists its platforms instead
+    pub fn with_resolve(mut self, value: bool) -> Self {
+        self.resolve = value;
+        self
+    }
+
+    /// Compute the metadata-only dependency closure without installing
+    pub fn with_closure(mut self, value: bool) -> Self {
+        self.closure = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -1506,24 +3443,67 @@ impl PackageInspectArgs {
 }
 
 /// The arguments of `ocx package install`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageInstallArgs {
     /// Also set the installed version as current (creates the current symlink)
-    pub select: bool,
+    select: bool,
     /// Also link the installed package at PATH, which keeps it from `ocx clean`. PATH must be
     /// absent or an earlier `--link`, else exit 65; takes one package
-    pub link: Option<PathBuf>,
+    link: Option<PathBuf>,
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Verify the package's Sigstore signature before installing (default)
-    pub verify: bool,
+    verify: bool,
     /// Skip Sigstore signature verification \[env: OCX_NO_VERIFY\]
-    pub no_verify: bool,
+    no_verify: bool,
     /// Package identifiers to install
-    pub packages: Vec<String>,
+    packages: Vec<String>,
 }
 
 impl PackageInstallArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            select: Default::default(),
+            link: Default::default(),
+            platform: Default::default(),
+            verify: Default::default(),
+            no_verify: Default::default(),
+            packages: packages.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Also set the installed version as current (creates the current symlink)
+    pub fn with_select(mut self, value: bool) -> Self {
+        self.select = value;
+        self
+    }
+
+    /// Also link the installed package at PATH, which keeps it from `ocx clean`. PATH must be
+    /// absent or an earlier `--link`, else exit 65; takes one package
+    pub fn with_link(mut self, value: impl Into<PathBuf>) -> Self {
+        self.link = Some(value.into());
+        self
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Verify the package's Sigstore signature before installing (default)
+    pub fn with_verify(mut self, value: bool) -> Self {
+        self.verify = value;
+        self
+    }
+
+    /// Skip Sigstore signature verification \[env: OCX_NO_VERIFY\]
+    pub fn with_no_verify(mut self, value: bool) -> Self {
+        self.no_verify = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("select", self.select);
@@ -1536,31 +3516,91 @@ impl PackageInstallArgs {
 }
 
 /// The arguments of `ocx package prune`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackagePruneArgs {
     /// Select every build of this pre-release and its rolling tag, e.g. `0.5.0-canary`
-    pub prerelease: Option<String>,
+    prerelease: Option<String>,
     /// With `--prerelease`: keep the newest N builds and the rolling tag (N >= 1)
-    pub keep_builds: Option<i64>,
+    keep_builds: Option<i64>,
     /// Delete tags the index does not mark ephemeral, or with no index to ask. A forced tag's index
     /// row stays until a reviewed announce removes it
-    pub force: bool,
+    force: bool,
     /// Append each gone tag the index lists, one per line, for `ocx package announce --tags-file`.
     /// Creates the file if absent and keeps the tags already in it. Written on every run that gets
     /// past selection, empty included and even when the run then fails partway, never on a dry run.
     /// A forced delete of a tag the index does not list writes nothing
-    pub tags_file: Option<PathBuf>,
+    tags_file: Option<PathBuf>,
     /// Delete through this forge's package API, for a registry that has no tag DELETE (`github`)
-    pub forge: Option<String>,
+    forge: Option<String>,
     /// Run the safeguard and report; delete nothing, write nothing
-    pub dry_run: bool,
+    dry_run: bool,
     /// Package whose tags to delete, e.g. `ocx.acme.example/acme/tool`
-    pub package: String,
+    package: String,
     /// Delete exactly these tags
-    pub tags: Vec<String>,
+    tags: Vec<String>,
 }
 
 impl PackagePruneArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(package: impl Into<String>) -> Self {
+        Self {
+            prerelease: Default::default(),
+            keep_builds: Default::default(),
+            force: Default::default(),
+            tags_file: Default::default(),
+            forge: Default::default(),
+            dry_run: Default::default(),
+            package: package.into(),
+            tags: Default::default(),
+        }
+    }
+
+    /// Select every build of this pre-release and its rolling tag, e.g. `0.5.0-canary`
+    pub fn with_prerelease(mut self, value: impl Into<String>) -> Self {
+        self.prerelease = Some(value.into());
+        self
+    }
+
+    /// With `--prerelease`: keep the newest N builds and the rolling tag (N >= 1)
+    pub fn with_keep_builds(mut self, value: i64) -> Self {
+        self.keep_builds = Some(value);
+        self
+    }
+
+    /// Delete tags the index does not mark ephemeral, or with no index to ask. A forced tag's index
+    /// row stays until a reviewed announce removes it
+    pub fn with_force(mut self, value: bool) -> Self {
+        self.force = value;
+        self
+    }
+
+    /// Append each gone tag the index lists, one per line, for `ocx package announce --tags-file`.
+    /// Creates the file if absent and keeps the tags already in it. Written on every run that gets
+    /// past selection, empty included and even when the run then fails partway, never on a dry run.
+    /// A forced delete of a tag the index does not list writes nothing
+    pub fn with_tags_file(mut self, value: impl Into<PathBuf>) -> Self {
+        self.tags_file = Some(value.into());
+        self
+    }
+
+    /// Delete through this forge's package API, for a registry that has no tag DELETE (`github`)
+    pub fn with_forge(mut self, value: impl Into<String>) -> Self {
+        self.forge = Some(value.into());
+        self
+    }
+
+    /// Run the safeguard and report; delete nothing, write nothing
+    pub fn with_dry_run(mut self, value: bool) -> Self {
+        self.dry_run = value;
+        self
+    }
+
+    /// Delete exactly these tags
+    pub fn with_tags(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.tags = value.into_iter().map(Into::into).collect();
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("prerelease", &self.prerelease, Presence::Optional, &[]);
@@ -1580,19 +3620,47 @@ impl PackagePruneArgs {
 }
 
 /// The arguments of `ocx package pull`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackagePullArgs {
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Verify the package's Sigstore signature before installing (default)
-    pub verify: bool,
+    verify: bool,
     /// Skip Sigstore signature verification \[env: OCX_NO_VERIFY\]
-    pub no_verify: bool,
+    no_verify: bool,
     /// Package identifiers to pull
-    pub packages: Vec<String>,
+    packages: Vec<String>,
 }
 
 impl PackagePullArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            platform: Default::default(),
+            verify: Default::default(),
+            no_verify: Default::default(),
+            packages: packages.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Verify the package's Sigstore signature before installing (default)
+    pub fn with_verify(mut self, value: bool) -> Self {
+        self.verify = value;
+        self
+    }
+
+    /// Skip Sigstore signature verification \[env: OCX_NO_VERIFY\]
+    pub fn with_no_verify(mut self, value: bool) -> Self {
+        self.no_verify = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -1606,55 +3674,195 @@ impl PackagePullArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PackagePushArgs {
     /// Will cascade rolling releases, ie. pushing 1.2.3 will also update 1.2, 1, etc
-    pub cascade: bool,
+    cascade: bool,
     /// Let the pushed tag's variant also own the un-prefixed version track
-    pub default: bool,
+    default: bool,
     /// Skip the keep tag
-    pub no_keep_tag: bool,
+    no_keep_tag: bool,
     /// Append a UTC build-metadata segment to the published tag
-    pub build_timestamp: Option<String>,
+    build_timestamp: Option<String>,
     /// Path to the package metadata JSON file. Defaults to a sibling of the first file layer (e.g.
     /// `pkg.tar.gz` -> `pkg-metadata.json`). Required when no file layers are provided
-    pub metadata: Option<PathBuf>,
+    metadata: Option<PathBuf>,
     /// Record an OCI annotation on the platform manifests and the published image index. Repeatable
-    pub annotation: Vec<String>,
+    annotation: Vec<String>,
     /// Skip the annotations a push writes on the platform manifest by default
-    pub no_default_annotations: bool,
+    no_default_annotations: bool,
     /// Stamp OCI annotations from the CI environment
-    pub ci_annotations: Option<String>,
+    ci_annotations: Option<String>,
     /// After a successful push, append the pushed tag and any cascade tags to this file, one per
     /// line (creating it if absent), so `ocx package announce --tags-file` can pick them up
-    pub tags_file: Option<PathBuf>,
+    tags_file: Option<PathBuf>,
     /// Attest this CycloneDX SBOM against the pushed manifest
-    pub sbom: Option<PathBuf>,
+    sbom: Option<PathBuf>,
     /// Sign each platform manifest this push writes, inline
-    pub sign: bool,
+    sign: bool,
     /// Fulcio CA endpoint (the keyless certificate issuer)
-    pub fulcio_url: Option<String>,
+    fulcio_url: Option<String>,
     /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
-    pub rekor_url: Option<String>,
+    rekor_url: Option<String>,
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
-    pub signature_format: Option<String>,
+    signature_format: Option<String>,
     /// Sign or verify with a key pair instead of keyless Sigstore
-    pub key: Option<String>,
+    key: Option<String>,
     /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
-    pub rekor_upload: bool,
+    rekor_upload: bool,
     /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
-    pub no_rekor_upload: bool,
+    no_rekor_upload: bool,
     /// Target platform (e.g. `linux/amd64`, or `any` for platform-agnostic content)
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Identifier under which the package is published (e.g. `repo:2.0.0`)
-    pub identifier: Option<String>,
+    identifier: Option<String>,
     /// Layers to push, in order (base layer first, top layer last)
-    pub layers: Vec<String>,
+    layers: Vec<String>,
     /// Read more layers from a file, or from stdin with `-`
-    pub layers_from: Option<PathBuf>,
+    layers_from: Option<PathBuf>,
     /// Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default)
-    pub keep_tag: bool,
+    keep_tag: bool,
 }
 
 impl PackagePushArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Will cascade rolling releases, ie. pushing 1.2.3 will also update 1.2, 1, etc
+    pub fn with_cascade(mut self, value: bool) -> Self {
+        self.cascade = value;
+        self
+    }
+
+    /// Let the pushed tag's variant also own the un-prefixed version track
+    pub fn with_default(mut self, value: bool) -> Self {
+        self.default = value;
+        self
+    }
+
+    /// Skip the keep tag
+    pub fn with_no_keep_tag(mut self, value: bool) -> Self {
+        self.no_keep_tag = value;
+        self
+    }
+
+    /// Append a UTC build-metadata segment to the published tag
+    pub fn with_build_timestamp(mut self, value: impl Into<String>) -> Self {
+        self.build_timestamp = Some(value.into());
+        self
+    }
+
+    /// Path to the package metadata JSON file. Defaults to a sibling of the first file layer (e.g.
+    /// `pkg.tar.gz` -> `pkg-metadata.json`). Required when no file layers are provided
+    pub fn with_metadata(mut self, value: impl Into<PathBuf>) -> Self {
+        self.metadata = Some(value.into());
+        self
+    }
+
+    /// Record an OCI annotation on the platform manifests and the published image index. Repeatable
+    pub fn with_annotation(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.annotation = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Skip the annotations a push writes on the platform manifest by default
+    pub fn with_no_default_annotations(mut self, value: bool) -> Self {
+        self.no_default_annotations = value;
+        self
+    }
+
+    /// Stamp OCI annotations from the CI environment
+    pub fn with_ci_annotations(mut self, value: impl Into<String>) -> Self {
+        self.ci_annotations = Some(value.into());
+        self
+    }
+
+    /// After a successful push, append the pushed tag and any cascade tags to this file, one per
+    /// line (creating it if absent), so `ocx package announce --tags-file` can pick them up
+    pub fn with_tags_file(mut self, value: impl Into<PathBuf>) -> Self {
+        self.tags_file = Some(value.into());
+        self
+    }
+
+    /// Attest this CycloneDX SBOM against the pushed manifest
+    pub fn with_sbom(mut self, value: impl Into<PathBuf>) -> Self {
+        self.sbom = Some(value.into());
+        self
+    }
+
+    /// Sign each platform manifest this push writes, inline
+    pub fn with_sign(mut self, value: bool) -> Self {
+        self.sign = value;
+        self
+    }
+
+    /// Fulcio CA endpoint (the keyless certificate issuer)
+    pub fn with_fulcio_url(mut self, value: impl Into<String>) -> Self {
+        self.fulcio_url = Some(value.into());
+        self
+    }
+
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
+    pub fn with_rekor_url(mut self, value: impl Into<String>) -> Self {
+        self.rekor_url = Some(value.into());
+        self
+    }
+
+    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
+    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    pub fn with_signature_format(mut self, value: impl Into<String>) -> Self {
+        self.signature_format = Some(value.into());
+        self
+    }
+
+    /// Sign or verify with a key pair instead of keyless Sigstore
+    pub fn with_key(mut self, value: impl Into<String>) -> Self {
+        self.key = Some(value.into());
+        self
+    }
+
+    /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
+    pub fn with_rekor_upload(mut self, value: bool) -> Self {
+        self.rekor_upload = value;
+        self
+    }
+
+    /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
+    pub fn with_no_rekor_upload(mut self, value: bool) -> Self {
+        self.no_rekor_upload = value;
+        self
+    }
+
+    /// Target platform (e.g. `linux/amd64`, or `any` for platform-agnostic content)
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Identifier under which the package is published (e.g. `repo:2.0.0`)
+    pub fn with_identifier(mut self, value: impl Into<String>) -> Self {
+        self.identifier = Some(value.into());
+        self
+    }
+
+    /// Layers to push, in order (base layer first, top layer last)
+    pub fn with_layers(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.layers = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Read more layers from a file, or from stdin with `-`
+    pub fn with_layers_from(mut self, value: impl Into<PathBuf>) -> Self {
+        self.layers_from = Some(value.into());
+        self
+    }
+
+    /// Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default)
+    pub fn with_keep_tag(mut self, value: bool) -> Self {
+        self.keep_tag = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("cascade", self.cascade);
@@ -1698,13 +3906,18 @@ impl PackagePushArgs {
 }
 
 /// The arguments of `ocx package receipt`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageReceiptArgs {
     /// Path to the bundle `ocx package create -o` wrote
-    pub bundle: PathBuf,
+    bundle: PathBuf,
 }
 
 impl PackageReceiptArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(bundle: impl Into<PathBuf>) -> Self {
+        Self { bundle: bundle.into() }
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("bundle", [&self.bundle], Presence::Required, Hyphen::Refuse);
@@ -1712,50 +3925,174 @@ impl PackageReceiptArgs {
 }
 
 /// The arguments of `ocx package sbom`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageSbomArgs {
     /// Platform of an image index to act on; defaults to the host platform
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Write the SBOM document to PATH ("-" for stdout). Several candidates of one type resolve to
     /// the newest; otherwise exit 65 (`multiple_attestations`), a terminal exits 64; under
     /// `--no-verify` a stderr warning names the referrer digest
-    pub output: Option<PathBuf>,
+    output: Option<PathBuf>,
     /// Parse each SBOM and report component counts (CycloneDX 1.5-1.7 only)
-    pub summary: bool,
+    summary: bool,
     /// Restrict to one predicate type (for example cyclonedx or spdx)
-    pub predicate_type: Option<String>,
+    predicate_type: Option<String>,
     /// Expected certificate SAN (exact match)
-    pub certificate_identity: Option<String>,
+    certificate_identity: Option<String>,
     /// Expected certificate OIDC issuer (exact match)
-    pub certificate_oidc_issuer: Option<String>,
+    certificate_oidc_issuer: Option<String>,
     /// Sigstore instance the signer used, named by the host of its Fulcio (`host\[:port\]`)
-    pub sigstore: Option<String>,
+    sigstore: Option<String>,
     /// Cover the named package and every package in its dependency closure
-    pub dependencies: bool,
+    dependencies: bool,
     /// Cover the named package alone
-    pub no_dependencies: bool,
+    no_dependencies: bool,
     /// Sign or verify with a key pair instead of keyless Sigstore
-    pub key: Option<String>,
+    key: Option<String>,
     /// Trust-root override: a Sigstore trusted-root JSON (or a directory holding
     /// trusted_root.json), named by a bare path or a file:// one. A file over 1 MiB or unreadable
     /// exits 74 \[env: OCX_SIGSTORE_TRUSTED_ROOT\] \[config: sigstore.{name}.trusted_root\]
-    pub trusted_root: Option<PathBuf>,
+    trusted_root: Option<PathBuf>,
     /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
-    pub rekor_url: Option<String>,
+    rekor_url: Option<String>,
     /// Bypass the referrers-capability cache for this invocation
-    pub no_cache: bool,
+    no_cache: bool,
     /// Require a verified signature; refuse unsigned attachments
-    pub verify: bool,
+    verify: bool,
     /// List documents without verifying anything; `--output` still writes the document, with one
     /// stderr warning naming the referrer digest \[env: OCX_NO_VERIFY\]
-    pub no_verify: bool,
+    no_verify: bool,
     /// Package identifier to read (`registry/repo:tag\[@digest\]`)
-    pub identifier: String,
+    identifier: String,
     /// Signature wire format to accept: bundle or simplesigning
-    pub signature_format: Option<String>,
+    signature_format: Option<String>,
 }
 
 impl PackageSbomArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(identifier: impl Into<String>) -> Self {
+        Self {
+            platform: Default::default(),
+            output: Default::default(),
+            summary: Default::default(),
+            predicate_type: Default::default(),
+            certificate_identity: Default::default(),
+            certificate_oidc_issuer: Default::default(),
+            sigstore: Default::default(),
+            dependencies: Default::default(),
+            no_dependencies: Default::default(),
+            key: Default::default(),
+            trusted_root: Default::default(),
+            rekor_url: Default::default(),
+            no_cache: Default::default(),
+            verify: Default::default(),
+            no_verify: Default::default(),
+            identifier: identifier.into(),
+            signature_format: Default::default(),
+        }
+    }
+
+    /// Platform of an image index to act on; defaults to the host platform
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Write the SBOM document to PATH ("-" for stdout). Several candidates of one type resolve to
+    /// the newest; otherwise exit 65 (`multiple_attestations`), a terminal exits 64; under
+    /// `--no-verify` a stderr warning names the referrer digest
+    pub fn with_output(mut self, value: impl Into<PathBuf>) -> Self {
+        self.output = Some(value.into());
+        self
+    }
+
+    /// Parse each SBOM and report component counts (CycloneDX 1.5-1.7 only)
+    pub fn with_summary(mut self, value: bool) -> Self {
+        self.summary = value;
+        self
+    }
+
+    /// Restrict to one predicate type (for example cyclonedx or spdx)
+    pub fn with_predicate_type(mut self, value: impl Into<String>) -> Self {
+        self.predicate_type = Some(value.into());
+        self
+    }
+
+    /// Expected certificate SAN (exact match)
+    pub fn with_certificate_identity(mut self, value: impl Into<String>) -> Self {
+        self.certificate_identity = Some(value.into());
+        self
+    }
+
+    /// Expected certificate OIDC issuer (exact match)
+    pub fn with_certificate_oidc_issuer(mut self, value: impl Into<String>) -> Self {
+        self.certificate_oidc_issuer = Some(value.into());
+        self
+    }
+
+    /// Sigstore instance the signer used, named by the host of its Fulcio (`host\[:port\]`)
+    pub fn with_sigstore(mut self, value: impl Into<String>) -> Self {
+        self.sigstore = Some(value.into());
+        self
+    }
+
+    /// Cover the named package and every package in its dependency closure
+    pub fn with_dependencies(mut self, value: bool) -> Self {
+        self.dependencies = value;
+        self
+    }
+
+    /// Cover the named package alone
+    pub fn with_no_dependencies(mut self, value: bool) -> Self {
+        self.no_dependencies = value;
+        self
+    }
+
+    /// Sign or verify with a key pair instead of keyless Sigstore
+    pub fn with_key(mut self, value: impl Into<String>) -> Self {
+        self.key = Some(value.into());
+        self
+    }
+
+    /// Trust-root override: a Sigstore trusted-root JSON (or a directory holding
+    /// trusted_root.json), named by a bare path or a file:// one. A file over 1 MiB or unreadable
+    /// exits 74 \[env: OCX_SIGSTORE_TRUSTED_ROOT\] \[config: sigstore.{name}.trusted_root\]
+    pub fn with_trusted_root(mut self, value: impl Into<PathBuf>) -> Self {
+        self.trusted_root = Some(value.into());
+        self
+    }
+
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
+    pub fn with_rekor_url(mut self, value: impl Into<String>) -> Self {
+        self.rekor_url = Some(value.into());
+        self
+    }
+
+    /// Bypass the referrers-capability cache for this invocation
+    pub fn with_no_cache(mut self, value: bool) -> Self {
+        self.no_cache = value;
+        self
+    }
+
+    /// Require a verified signature; refuse unsigned attachments
+    pub fn with_verify(mut self, value: bool) -> Self {
+        self.verify = value;
+        self
+    }
+
+    /// List documents without verifying anything; `--output` still writes the document, with one
+    /// stderr warning naming the referrer digest \[env: OCX_NO_VERIFY\]
+    pub fn with_no_verify(mut self, value: bool) -> Self {
+        self.no_verify = value;
+        self
+    }
+
+    /// Signature wire format to accept: bundle or simplesigning
+    pub fn with_signature_format(mut self, value: impl Into<String>) -> Self {
+        self.signature_format = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -1794,15 +4131,29 @@ impl PackageSbomArgs {
 }
 
 /// The arguments of `ocx package select`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageSelectArgs {
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Package identifiers to select
-    pub packages: Vec<String>,
+    packages: Vec<String>,
 }
 
 impl PackageSelectArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            platform: Default::default(),
+            packages: packages.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -1811,40 +4162,139 @@ impl PackageSelectArgs {
 }
 
 /// The arguments of `ocx package sign`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageSignArgs {
     /// Narrow into one platform of an image index
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Fulcio CA endpoint (the keyless certificate issuer)
-    pub fulcio_url: Option<String>,
+    fulcio_url: Option<String>,
     /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
-    pub rekor_url: Option<String>,
+    rekor_url: Option<String>,
     /// Read the OIDC identity token from this file (highest precedence)
-    pub identity_token_file: Option<PathBuf>,
+    identity_token_file: Option<PathBuf>,
     /// Read the OIDC identity token from stdin (second precedence)
-    pub identity_token_stdin: Option<Secret>,
+    identity_token_stdin: Option<Secret>,
     /// Suppress the interactive browser OAuth fallback (CI / headless)
-    pub no_tty: bool,
+    no_tty: bool,
     /// Bypass the referrers-capability cache for this invocation
-    pub no_cache: bool,
+    no_cache: bool,
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
-    pub signature_format: Option<String>,
+    signature_format: Option<String>,
     /// Sign or verify with a key pair instead of keyless Sigstore
-    pub key: Option<String>,
+    key: Option<String>,
     /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
-    pub rekor_upload: bool,
+    rekor_upload: bool,
     /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
-    pub no_rekor_upload: bool,
+    no_rekor_upload: bool,
     /// Tags to sweep. Repeatable, and accepts a comma-separated list
-    pub tags: Vec<String>,
+    tags: Vec<String>,
     /// Read tags from a file, one per line or comma-separated
-    pub tags_file: Option<PathBuf>,
+    tags_file: Option<PathBuf>,
     /// Package identifier to sign (`registry/repo:tag\[@digest\]`)
-    pub identifier: String,
+    identifier: String,
 }
 
 impl PackageSignArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(identifier: impl Into<String>) -> Self {
+        Self {
+            platform: Default::default(),
+            fulcio_url: Default::default(),
+            rekor_url: Default::default(),
+            identity_token_file: Default::default(),
+            identity_token_stdin: Default::default(),
+            no_tty: Default::default(),
+            no_cache: Default::default(),
+            signature_format: Default::default(),
+            key: Default::default(),
+            rekor_upload: Default::default(),
+            no_rekor_upload: Default::default(),
+            tags: Default::default(),
+            tags_file: Default::default(),
+            identifier: identifier.into(),
+        }
+    }
+
+    /// Narrow into one platform of an image index
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Fulcio CA endpoint (the keyless certificate issuer)
+    pub fn with_fulcio_url(mut self, value: impl Into<String>) -> Self {
+        self.fulcio_url = Some(value.into());
+        self
+    }
+
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
+    pub fn with_rekor_url(mut self, value: impl Into<String>) -> Self {
+        self.rekor_url = Some(value.into());
+        self
+    }
+
+    /// Read the OIDC identity token from this file (highest precedence)
+    pub fn with_identity_token_file(mut self, value: impl Into<PathBuf>) -> Self {
+        self.identity_token_file = Some(value.into());
+        self
+    }
+
+    /// Read the OIDC identity token from stdin (second precedence)
+    pub fn with_identity_token_stdin(mut self, value: Secret) -> Self {
+        self.identity_token_stdin = Some(value);
+        self
+    }
+
+    /// Suppress the interactive browser OAuth fallback (CI / headless)
+    pub fn with_no_tty(mut self, value: bool) -> Self {
+        self.no_tty = value;
+        self
+    }
+
+    /// Bypass the referrers-capability cache for this invocation
+    pub fn with_no_cache(mut self, value: bool) -> Self {
+        self.no_cache = value;
+        self
+    }
+
+    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
+    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    pub fn with_signature_format(mut self, value: impl Into<String>) -> Self {
+        self.signature_format = Some(value.into());
+        self
+    }
+
+    /// Sign or verify with a key pair instead of keyless Sigstore
+    pub fn with_key(mut self, value: impl Into<String>) -> Self {
+        self.key = Some(value.into());
+        self
+    }
+
+    /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
+    pub fn with_rekor_upload(mut self, value: bool) -> Self {
+        self.rekor_upload = value;
+        self
+    }
+
+    /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
+    pub fn with_no_rekor_upload(mut self, value: bool) -> Self {
+        self.no_rekor_upload = value;
+        self
+    }
+
+    /// Tags to sweep. Repeatable, and accepts a comma-separated list
+    pub fn with_tags(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.tags = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Read tags from a file, one per line or comma-separated
+    pub fn with_tags_file(mut self, value: impl Into<PathBuf>) -> Self {
+        self.tags_file = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -1875,57 +4325,171 @@ impl PackageSignArgs {
 }
 
 /// The arguments of `ocx package test`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageTestArgs {
     /// Path to the package metadata JSON file. Defaults to a sibling of the first file layer (e.g.
     /// `pkg.tar.gz` -> `pkg-metadata.json`). Required when no file layers are provided
-    pub metadata: Option<PathBuf>,
+    metadata: Option<PathBuf>,
     /// Target platform (e.g. `linux/amd64`). An explicit value is used as given. Omit it to take
     /// the platform the build receipt beside the bundle recorded; a usage error (exit 64) when
     /// neither names one. Parity with `package push`
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Materialize into DIR instead of an auto-managed temp dir. DIR must not exist (created by
     /// OCX) or be empty. Implies keep - the dir is never deleted by OCX. Must reside on the same
     /// filesystem as `$OCX_HOME/layers/` - hardlink assembly does not fall back to copy
-    pub output: Option<PathBuf>,
+    output: Option<PathBuf>,
     /// Preserve the temp build directory after the command exits. Path is printed to stderr.
     /// Default temp root is `$OCX_HOME/temp/test/`
-    pub keep: bool,
+    keep: bool,
     /// Compose the package's private env surface (default: interface surface). Same semantics as
     /// `ocx exec --self` / `ocx env --self`
-    pub self_view: bool,
+    self_view: bool,
     /// Remove every value OCX applied to the calling environment before composing
-    pub isolate: bool,
+    isolate: bool,
     /// Start the child from an empty environment holding only the composed variables (plus
     /// `SystemRoot` on Windows)
-    pub clean: bool,
+    clean: bool,
     /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
     /// a value exits 64
-    pub env: Vec<String>,
+    env: Vec<String>,
     /// Identifier under which the package is materialized. Tag form (`repo:tag`) only; an explicit
     /// `@digest` is rejected (the digest is computed locally during this command and supplying one
     /// would conflict)
-    pub identifier: String,
+    identifier: String,
     /// Layers, in order (base first, top last). Same syntax as `package push`: either a path to a
     /// `.tar.gz`/`.tar.xz`/`.tar.zst` archive, or `sha256:<hex>.<ext>` referring to a layer already
     /// present in the target registry. Digest refs are auto-pulled from the registry on demand; in
     /// `--offline`, missing digest blobs error with `PolicyBlocked`
-    pub layers: Vec<String>,
+    layers: Vec<String>,
     /// Read more layers from a file, or from stdin with `-`
-    pub layers_from: Option<PathBuf>,
+    layers_from: Option<PathBuf>,
     /// Path to a Starlark test script. Mutually exclusive with the trailing command. When given,
     /// the materialized package env is interpreted by the embedded engine instead of exec'ing a
     /// command
-    pub script: Option<PathBuf>,
+    script: Option<PathBuf>,
     /// Write a JUnit XML report for the scripted run to PATH, truncating an existing file, even on
     /// a red run; needs `--script`, and an unwritable path exits 74
-    pub junit: Option<PathBuf>,
+    junit: Option<PathBuf>,
     /// Command to execute inside the composed env, with arguments. Required unless `--script` is
     /// given (exactly one of the two forms must be supplied)
-    pub command: Vec<String>,
+    command: Vec<String>,
 }
 
 impl PackageTestArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(identifier: impl Into<String>) -> Self {
+        Self {
+            metadata: Default::default(),
+            platform: Default::default(),
+            output: Default::default(),
+            keep: Default::default(),
+            self_view: Default::default(),
+            isolate: Default::default(),
+            clean: Default::default(),
+            env: Default::default(),
+            identifier: identifier.into(),
+            layers: Default::default(),
+            layers_from: Default::default(),
+            script: Default::default(),
+            junit: Default::default(),
+            command: Default::default(),
+        }
+    }
+
+    /// Path to the package metadata JSON file. Defaults to a sibling of the first file layer (e.g.
+    /// `pkg.tar.gz` -> `pkg-metadata.json`). Required when no file layers are provided
+    pub fn with_metadata(mut self, value: impl Into<PathBuf>) -> Self {
+        self.metadata = Some(value.into());
+        self
+    }
+
+    /// Target platform (e.g. `linux/amd64`). An explicit value is used as given. Omit it to take
+    /// the platform the build receipt beside the bundle recorded; a usage error (exit 64) when
+    /// neither names one. Parity with `package push`
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Materialize into DIR instead of an auto-managed temp dir. DIR must not exist (created by
+    /// OCX) or be empty. Implies keep - the dir is never deleted by OCX. Must reside on the same
+    /// filesystem as `$OCX_HOME/layers/` - hardlink assembly does not fall back to copy
+    pub fn with_output(mut self, value: impl Into<PathBuf>) -> Self {
+        self.output = Some(value.into());
+        self
+    }
+
+    /// Preserve the temp build directory after the command exits. Path is printed to stderr.
+    /// Default temp root is `$OCX_HOME/temp/test/`
+    pub fn with_keep(mut self, value: bool) -> Self {
+        self.keep = value;
+        self
+    }
+
+    /// Compose the package's private env surface (default: interface surface). Same semantics as
+    /// `ocx exec --self` / `ocx env --self`
+    pub fn with_self_view(mut self, value: bool) -> Self {
+        self.self_view = value;
+        self
+    }
+
+    /// Remove every value OCX applied to the calling environment before composing
+    pub fn with_isolate(mut self, value: bool) -> Self {
+        self.isolate = value;
+        self
+    }
+
+    /// Start the child from an empty environment holding only the composed variables (plus
+    /// `SystemRoot` on Windows)
+    pub fn with_clean(mut self, value: bool) -> Self {
+        self.clean = value;
+        self
+    }
+
+    /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
+    /// a value exits 64
+    pub fn with_env(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.env = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Layers, in order (base first, top last). Same syntax as `package push`: either a path to a
+    /// `.tar.gz`/`.tar.xz`/`.tar.zst` archive, or `sha256:<hex>.<ext>` referring to a layer already
+    /// present in the target registry. Digest refs are auto-pulled from the registry on demand; in
+    /// `--offline`, missing digest blobs error with `PolicyBlocked`
+    pub fn with_layers(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.layers = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Read more layers from a file, or from stdin with `-`
+    pub fn with_layers_from(mut self, value: impl Into<PathBuf>) -> Self {
+        self.layers_from = Some(value.into());
+        self
+    }
+
+    /// Path to a Starlark test script. Mutually exclusive with the trailing command. When given,
+    /// the materialized package env is interpreted by the embedded engine instead of exec'ing a
+    /// command
+    pub fn with_script(mut self, value: impl Into<PathBuf>) -> Self {
+        self.script = Some(value.into());
+        self
+    }
+
+    /// Write a JUnit XML report for the scripted run to PATH, truncating an existing file, even on
+    /// a red run; needs `--script`, and an unwritable path exits 74
+    pub fn with_junit(mut self, value: impl Into<PathBuf>) -> Self {
+        self.junit = Some(value.into());
+        self
+    }
+
+    /// Command to execute inside the composed env, with arguments. Required unless `--script` is
+    /// given (exactly one of the two forms must be supplied)
+    pub fn with_command(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.command = value.into_iter().map(Into::into).collect();
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("metadata", &self.metadata, Presence::Optional, &[]);
@@ -1946,19 +4510,47 @@ impl PackageTestArgs {
 }
 
 /// The arguments of `ocx package uninstall`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageUninstallArgs {
     /// Also remove the current symlink (equivalent to also running `ocx package deselect`)
-    pub deselect: bool,
+    deselect: bool,
     /// Also delete each package this command unlinks, when nothing else references it
-    pub purge: bool,
+    purge: bool,
     /// Leave unlinked packages on disk for `ocx clean`. The default
-    pub no_purge: bool,
+    no_purge: bool,
     /// Package identifiers to uninstall
-    pub packages: Vec<String>,
+    packages: Vec<String>,
 }
 
 impl PackageUninstallArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            deselect: Default::default(),
+            purge: Default::default(),
+            no_purge: Default::default(),
+            packages: packages.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Also remove the current symlink (equivalent to also running `ocx package deselect`)
+    pub fn with_deselect(mut self, value: bool) -> Self {
+        self.deselect = value;
+        self
+    }
+
+    /// Also delete each package this command unlinks, when nothing else references it
+    pub fn with_purge(mut self, value: bool) -> Self {
+        self.purge = value;
+        self
+    }
+
+    /// Leave unlinked packages on disk for `ocx clean`. The default
+    pub fn with_no_purge(mut self, value: bool) -> Self {
+        self.no_purge = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("deselect", self.deselect);
@@ -1969,25 +4561,68 @@ impl PackageUninstallArgs {
 }
 
 /// The arguments of `ocx package vendor`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageVendorArgs {
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Directory to write; absent or empty
-    pub output: PathBuf,
+    output: PathBuf,
     /// Write `manifest.json` only: no package content and no launcher
-    pub manifest_only: bool,
+    manifest_only: bool,
     /// How links are written: keep, copy or skip. Default: keep
-    pub link_mode: Option<String>,
+    link_mode: Option<String>,
     /// Mode for symbolic links; overrides `--link-mode`
-    pub symlink_mode: Option<String>,
+    symlink_mode: Option<String>,
     /// Mode for hard links; overrides `--link-mode`
-    pub hardlink_mode: Option<String>,
+    hardlink_mode: Option<String>,
     /// Packages to vendor, as `registry/repository:tag` or `registry/repository@sha256:<hex>`
-    pub packages: Vec<String>,
+    packages: Vec<String>,
 }
 
 impl PackageVendorArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(output: impl Into<PathBuf>, packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            platform: Default::default(),
+            output: output.into(),
+            manifest_only: Default::default(),
+            link_mode: Default::default(),
+            symlink_mode: Default::default(),
+            hardlink_mode: Default::default(),
+            packages: packages.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Write `manifest.json` only: no package content and no launcher
+    pub fn with_manifest_only(mut self, value: bool) -> Self {
+        self.manifest_only = value;
+        self
+    }
+
+    /// How links are written: keep, copy or skip. Default: keep
+    pub fn with_link_mode(mut self, value: impl Into<String>) -> Self {
+        self.link_mode = Some(value.into());
+        self
+    }
+
+    /// Mode for symbolic links; overrides `--link-mode`
+    pub fn with_symlink_mode(mut self, value: impl Into<String>) -> Self {
+        self.symlink_mode = Some(value.into());
+        self
+    }
+
+    /// Mode for hard links; overrides `--link-mode`
+    pub fn with_hardlink_mode(mut self, value: impl Into<String>) -> Self {
+        self.hardlink_mode = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -2016,39 +4651,132 @@ impl PackageVendorArgs {
 }
 
 /// The arguments of `ocx package verify`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageVerifyArgs {
     /// Platform of an image index to act on; defaults to the host platform
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Expected certificate SAN (exact match)
-    pub certificate_identity: Option<String>,
+    certificate_identity: Option<String>,
     /// Expected certificate OIDC issuer (exact match)
-    pub certificate_oidc_issuer: Option<String>,
+    certificate_oidc_issuer: Option<String>,
     /// Sigstore instance the signer used, named by the host of its Fulcio (`host\[:port\]`)
-    pub sigstore: Option<String>,
+    sigstore: Option<String>,
     /// Sign or verify with a key pair instead of keyless Sigstore
-    pub key: Option<String>,
+    key: Option<String>,
     /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
-    pub rekor_url: Option<String>,
+    rekor_url: Option<String>,
     /// Verify a signed in-toto attestation instead of an artifact signature
-    pub attestation: bool,
+    attestation: bool,
     /// Restrict to one predicate type (for example cyclonedx or spdx); requires `--attestation`
-    pub predicate_type: Option<String>,
+    predicate_type: Option<String>,
     /// Accept a keyless cosign sidecar that carries no transparency-log entry
-    pub allow_unlogged_signature: bool,
+    allow_unlogged_signature: bool,
     /// Bypass the referrers-capability cache for this invocation
-    pub no_cache: bool,
+    no_cache: bool,
     /// Trust-root override: a Sigstore trusted-root JSON (or a directory holding
     /// trusted_root.json), named by a bare path or a file:// one. A file over 1 MiB or unreadable
     /// exits 74 \[env: OCX_SIGSTORE_TRUSTED_ROOT\] \[config: sigstore.{name}.trusted_root\]
-    pub trusted_root: Option<PathBuf>,
+    trusted_root: Option<PathBuf>,
     /// Package identifier to verify (`registry/repo:tag\[@digest\]`)
-    pub identifier: String,
+    identifier: String,
     /// Signature wire format to accept: bundle or simplesigning
-    pub signature_format: Option<String>,
+    signature_format: Option<String>,
 }
 
 impl PackageVerifyArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(identifier: impl Into<String>) -> Self {
+        Self {
+            platform: Default::default(),
+            certificate_identity: Default::default(),
+            certificate_oidc_issuer: Default::default(),
+            sigstore: Default::default(),
+            key: Default::default(),
+            rekor_url: Default::default(),
+            attestation: Default::default(),
+            predicate_type: Default::default(),
+            allow_unlogged_signature: Default::default(),
+            no_cache: Default::default(),
+            trusted_root: Default::default(),
+            identifier: identifier.into(),
+            signature_format: Default::default(),
+        }
+    }
+
+    /// Platform of an image index to act on; defaults to the host platform
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Expected certificate SAN (exact match)
+    pub fn with_certificate_identity(mut self, value: impl Into<String>) -> Self {
+        self.certificate_identity = Some(value.into());
+        self
+    }
+
+    /// Expected certificate OIDC issuer (exact match)
+    pub fn with_certificate_oidc_issuer(mut self, value: impl Into<String>) -> Self {
+        self.certificate_oidc_issuer = Some(value.into());
+        self
+    }
+
+    /// Sigstore instance the signer used, named by the host of its Fulcio (`host\[:port\]`)
+    pub fn with_sigstore(mut self, value: impl Into<String>) -> Self {
+        self.sigstore = Some(value.into());
+        self
+    }
+
+    /// Sign or verify with a key pair instead of keyless Sigstore
+    pub fn with_key(mut self, value: impl Into<String>) -> Self {
+        self.key = Some(value.into());
+        self
+    }
+
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
+    pub fn with_rekor_url(mut self, value: impl Into<String>) -> Self {
+        self.rekor_url = Some(value.into());
+        self
+    }
+
+    /// Verify a signed in-toto attestation instead of an artifact signature
+    pub fn with_attestation(mut self, value: bool) -> Self {
+        self.attestation = value;
+        self
+    }
+
+    /// Restrict to one predicate type (for example cyclonedx or spdx); requires `--attestation`
+    pub fn with_predicate_type(mut self, value: impl Into<String>) -> Self {
+        self.predicate_type = Some(value.into());
+        self
+    }
+
+    /// Accept a keyless cosign sidecar that carries no transparency-log entry
+    pub fn with_allow_unlogged_signature(mut self, value: bool) -> Self {
+        self.allow_unlogged_signature = value;
+        self
+    }
+
+    /// Bypass the referrers-capability cache for this invocation
+    pub fn with_no_cache(mut self, value: bool) -> Self {
+        self.no_cache = value;
+        self
+    }
+
+    /// Trust-root override: a Sigstore trusted-root JSON (or a directory holding
+    /// trusted_root.json), named by a bare path or a file:// one. A file over 1 MiB or unreadable
+    /// exits 74 \[env: OCX_SIGSTORE_TRUSTED_ROOT\] \[config: sigstore.{name}.trusted_root\]
+    pub fn with_trusted_root(mut self, value: impl Into<PathBuf>) -> Self {
+        self.trusted_root = Some(value.into());
+        self
+    }
+
+    /// Signature wire format to accept: bundle or simplesigning
+    pub fn with_signature_format(mut self, value: impl Into<String>) -> Self {
+        self.signature_format = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -2083,25 +4811,69 @@ impl PackageVerifyArgs {
 }
 
 /// The arguments of `ocx package which`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PackageWhichArgs {
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Resolve the content path via the installed candidate symlink
     /// (`~/.ocx/symlinks/<registry>/<repo>/candidates/<tag>`)
-    pub candidate: bool,
+    candidate: bool,
     /// Resolve the content path via the current-selected symlink
     /// (`~/.ocx/symlinks/<registry>/<repo>/current`)
-    pub current: bool,
+    current: bool,
     /// Resolve the content path via a link written by `ocx package install --link <PATH>`
-    pub link: Option<PathBuf>,
+    link: Option<PathBuf>,
     /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
-    pub lazy_mode: Option<String>,
+    lazy_mode: Option<String>,
     /// Package identifiers to resolve
-    pub packages: Vec<String>,
+    packages: Vec<String>,
 }
 
 impl PackageWhichArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(packages: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            platform: Default::default(),
+            candidate: Default::default(),
+            current: Default::default(),
+            link: Default::default(),
+            lazy_mode: Default::default(),
+            packages: packages.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Resolve the content path via the installed candidate symlink
+    /// (`~/.ocx/symlinks/<registry>/<repo>/candidates/<tag>`)
+    pub fn with_candidate(mut self, value: bool) -> Self {
+        self.candidate = value;
+        self
+    }
+
+    /// Resolve the content path via the current-selected symlink
+    /// (`~/.ocx/symlinks/<registry>/<repo>/current`)
+    pub fn with_current(mut self, value: bool) -> Self {
+        self.current = value;
+        self
+    }
+
+    /// Resolve the content path via a link written by `ocx package install --link <PATH>`
+    pub fn with_link(mut self, value: impl Into<PathBuf>) -> Self {
+        self.link = Some(value.into());
+        self
+    }
+
+    /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
+    pub fn with_lazy_mode(mut self, value: impl Into<String>) -> Self {
+        self.lazy_mode = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -2114,23 +4886,55 @@ impl PackageWhichArgs {
 }
 
 /// The arguments of `ocx patch publish`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PatchPublishArgs {
     /// Path to the patch descriptor JSON file to publish
-    pub descriptor: PathBuf,
+    descriptor: PathBuf,
     /// Publish the descriptor as the global descriptor so it applies to every base. Stored at the
     /// reserved `global` repository in the patch registry. Mutually exclusive with a base
     /// identifier
-    pub global: bool,
+    global: bool,
     /// Base identifier whose package-specific patch path receives the descriptor. Omit with
     /// `--global` for the global descriptor
-    pub base: Option<String>,
+    base: Option<String>,
     /// Patch registry to publish to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches)
     /// \[config: patches.registry\]
-    pub registry: Option<String>,
+    registry: Option<String>,
 }
 
 impl PatchPublishArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(descriptor: impl Into<PathBuf>) -> Self {
+        Self {
+            descriptor: descriptor.into(),
+            global: Default::default(),
+            base: Default::default(),
+            registry: Default::default(),
+        }
+    }
+
+    /// Publish the descriptor as the global descriptor so it applies to every base. Stored at the
+    /// reserved `global` repository in the patch registry. Mutually exclusive with a base
+    /// identifier
+    pub fn with_global(mut self, value: bool) -> Self {
+        self.global = value;
+        self
+    }
+
+    /// Base identifier whose package-specific patch path receives the descriptor. Omit with
+    /// `--global` for the global descriptor
+    pub fn with_base(mut self, value: impl Into<String>) -> Self {
+        self.base = Some(value.into());
+        self
+    }
+
+    /// Patch registry to publish to, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches)
+    /// \[config: patches.registry\]
+    pub fn with_registry(mut self, value: impl Into<String>) -> Self {
+        self.registry = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("descriptor", [&self.descriptor], Presence::Required, &[]);
@@ -2141,38 +4945,124 @@ impl PatchPublishArgs {
 }
 
 /// The arguments of `ocx patch push`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PatchPushArgs {
     /// Identifier under which the rule document is published (e.g. `corp/patches/java:1.2.0`)
-    pub identifier: String,
+    identifier: String,
     /// Update rolling tags derived from the version tag
-    pub cascade: bool,
+    cascade: bool,
     /// Sign the pushed document before any tag is written
-    pub sign: bool,
+    sign: bool,
     /// Fulcio CA endpoint (the keyless certificate issuer)
-    pub fulcio_url: Option<String>,
+    fulcio_url: Option<String>,
     /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
-    pub rekor_url: Option<String>,
+    rekor_url: Option<String>,
     /// Read the OIDC identity token from this file (highest precedence)
-    pub identity_token_file: Option<PathBuf>,
+    identity_token_file: Option<PathBuf>,
     /// Read the OIDC identity token from stdin (second precedence)
-    pub identity_token_stdin: Option<Secret>,
+    identity_token_stdin: Option<Secret>,
     /// Suppress the interactive browser OAuth fallback (CI / headless)
-    pub no_tty: bool,
+    no_tty: bool,
     /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
     /// never replacing one; `attest` with no signing identity refuses it (exit 64)
-    pub signature_format: Option<String>,
+    signature_format: Option<String>,
     /// Sign or verify with a key pair instead of keyless Sigstore
-    pub key: Option<String>,
+    key: Option<String>,
     /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
-    pub rekor_upload: bool,
+    rekor_upload: bool,
     /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
-    pub no_rekor_upload: bool,
+    no_rekor_upload: bool,
     /// The authored rule document to publish
-    pub rules: PathBuf,
+    rules: PathBuf,
 }
 
 impl PatchPushArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(identifier: impl Into<String>, rules: impl Into<PathBuf>) -> Self {
+        Self {
+            identifier: identifier.into(),
+            cascade: Default::default(),
+            sign: Default::default(),
+            fulcio_url: Default::default(),
+            rekor_url: Default::default(),
+            identity_token_file: Default::default(),
+            identity_token_stdin: Default::default(),
+            no_tty: Default::default(),
+            signature_format: Default::default(),
+            key: Default::default(),
+            rekor_upload: Default::default(),
+            no_rekor_upload: Default::default(),
+            rules: rules.into(),
+        }
+    }
+
+    /// Update rolling tags derived from the version tag
+    pub fn with_cascade(mut self, value: bool) -> Self {
+        self.cascade = value;
+        self
+    }
+
+    /// Sign the pushed document before any tag is written
+    pub fn with_sign(mut self, value: bool) -> Self {
+        self.sign = value;
+        self
+    }
+
+    /// Fulcio CA endpoint (the keyless certificate issuer)
+    pub fn with_fulcio_url(mut self, value: impl Into<String>) -> Self {
+        self.fulcio_url = Some(value.into());
+        self
+    }
+
+    /// Rekor transparency-log endpoint \[config: sigstore.{name}.rekor_url\]
+    pub fn with_rekor_url(mut self, value: impl Into<String>) -> Self {
+        self.rekor_url = Some(value.into());
+        self
+    }
+
+    /// Read the OIDC identity token from this file (highest precedence)
+    pub fn with_identity_token_file(mut self, value: impl Into<PathBuf>) -> Self {
+        self.identity_token_file = Some(value.into());
+        self
+    }
+
+    /// Read the OIDC identity token from stdin (second precedence)
+    pub fn with_identity_token_stdin(mut self, value: Secret) -> Self {
+        self.identity_token_stdin = Some(value);
+        self
+    }
+
+    /// Suppress the interactive browser OAuth fallback (CI / headless)
+    pub fn with_no_tty(mut self, value: bool) -> Self {
+        self.no_tty = value;
+        self
+    }
+
+    /// Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer,
+    /// never replacing one; `attest` with no signing identity refuses it (exit 64)
+    pub fn with_signature_format(mut self, value: impl Into<String>) -> Self {
+        self.signature_format = Some(value.into());
+        self
+    }
+
+    /// Sign or verify with a key pair instead of keyless Sigstore
+    pub fn with_key(mut self, value: impl Into<String>) -> Self {
+        self.key = Some(value.into());
+        self
+    }
+
+    /// Record the signature in the Rekor transparency log \[config: sigstore.{name}.rekor_upload\]
+    pub fn with_rekor_upload(mut self, value: bool) -> Self {
+        self.rekor_upload = value;
+        self
+    }
+
+    /// Skip the Rekor entry \[config: sigstore.{name}.rekor_upload\]
+    pub fn with_no_rekor_upload(mut self, value: bool) -> Self {
+        self.no_rekor_upload = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("identifier", [&self.identifier], Presence::Required, &[]);
@@ -2205,10 +5095,21 @@ impl PatchPushArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PatchSyncArgs {
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
 }
 
 impl PatchSyncArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -2216,44 +5117,142 @@ impl PatchSyncArgs {
 }
 
 /// The arguments of `ocx patch test`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PatchTestArgs {
     /// Path to the version 1 patch descriptor JSON file to compose
-    pub descriptor: Option<PathBuf>,
+    descriptor: Option<PathBuf>,
     /// Path to the authored rule document (version 2) to evaluate
-    pub rules: Option<PathBuf>,
+    rules: Option<PathBuf>,
     /// Fact to evaluate the rules with, as `NAME=VALUE`. Repeatable
-    pub facts: Vec<String>,
+    facts: Vec<String>,
     /// Target platform for composing the environment. Defaults to the host platform
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Use the base's own surface, the one its launchers see, instead of its consumers'
-    pub self_view: bool,
+    self_view: bool,
     /// Path to a local archive for a companion package, read without a registry round-trip; needs a
     /// `<archive-stem>-metadata.json` sidecar whose identifier names a companion the descriptor
     /// lists. Repeatable
-    pub companion_archives: Vec<PathBuf>,
+    companion_archives: Vec<PathBuf>,
     /// Base identifier to compose the descriptor onto
-    pub base: String,
+    base: String,
     /// Patch registry to compose against, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches)
     /// \[config: patches.registry\]
-    pub registry: Option<String>,
+    registry: Option<String>,
     /// Path to a Starlark test script to run in the composed environment. Mutually exclusive with a
     /// trailing command
-    pub script: Option<PathBuf>,
+    script: Option<PathBuf>,
     /// Remove every value OCX applied to the calling environment before composing
-    pub isolate: bool,
+    isolate: bool,
     /// Start the child from an empty environment holding only the composed variables (plus
     /// `SystemRoot` on Windows)
-    pub clean: bool,
+    clean: bool,
     /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
     /// a value exits 64
-    pub env: Vec<String>,
+    env: Vec<String>,
     /// Command to run in the composed environment, after `--`. Mutually exclusive with `--script`.
     /// When neither is given, the composed environment is printed
-    pub command: Vec<String>,
+    command: Vec<String>,
 }
 
 impl PatchTestArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(base: impl Into<String>) -> Self {
+        Self {
+            descriptor: Default::default(),
+            rules: Default::default(),
+            facts: Default::default(),
+            platform: Default::default(),
+            self_view: Default::default(),
+            companion_archives: Default::default(),
+            base: base.into(),
+            registry: Default::default(),
+            script: Default::default(),
+            isolate: Default::default(),
+            clean: Default::default(),
+            env: Default::default(),
+            command: Default::default(),
+        }
+    }
+
+    /// Path to the version 1 patch descriptor JSON file to compose
+    pub fn with_descriptor(mut self, value: impl Into<PathBuf>) -> Self {
+        self.descriptor = Some(value.into());
+        self
+    }
+
+    /// Path to the authored rule document (version 2) to evaluate
+    pub fn with_rules(mut self, value: impl Into<PathBuf>) -> Self {
+        self.rules = Some(value.into());
+        self
+    }
+
+    /// Fact to evaluate the rules with, as `NAME=VALUE`. Repeatable
+    pub fn with_facts(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.facts = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Target platform for composing the environment. Defaults to the host platform
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Use the base's own surface, the one its launchers see, instead of its consumers'
+    pub fn with_self_view(mut self, value: bool) -> Self {
+        self.self_view = value;
+        self
+    }
+
+    /// Path to a local archive for a companion package, read without a registry round-trip; needs a
+    /// `<archive-stem>-metadata.json` sidecar whose identifier names a companion the descriptor
+    /// lists. Repeatable
+    pub fn with_companion_archives(mut self, value: impl IntoIterator<Item = impl Into<PathBuf>>) -> Self {
+        self.companion_archives = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Patch registry to compose against, as `HOST/PATH` (e.g. registry.corp.example/ocx-patches)
+    /// \[config: patches.registry\]
+    pub fn with_registry(mut self, value: impl Into<String>) -> Self {
+        self.registry = Some(value.into());
+        self
+    }
+
+    /// Path to a Starlark test script to run in the composed environment. Mutually exclusive with a
+    /// trailing command
+    pub fn with_script(mut self, value: impl Into<PathBuf>) -> Self {
+        self.script = Some(value.into());
+        self
+    }
+
+    /// Remove every value OCX applied to the calling environment before composing
+    pub fn with_isolate(mut self, value: bool) -> Self {
+        self.isolate = value;
+        self
+    }
+
+    /// Start the child from an empty environment holding only the composed variables (plus
+    /// `SystemRoot` on Windows)
+    pub fn with_clean(mut self, value: bool) -> Self {
+        self.clean = value;
+        self
+    }
+
+    /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
+    /// a value exits 64
+    pub fn with_env(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.env = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Command to run in the composed environment, after `--`. Mutually exclusive with `--script`.
+    /// When neither is given, the composed environment is printed
+    pub fn with_command(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.command = value.into_iter().map(Into::into).collect();
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("descriptor", &self.descriptor, Presence::Optional, &[]);
@@ -2273,17 +5272,38 @@ impl PatchTestArgs {
 }
 
 /// The arguments of `ocx patch why`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PatchWhyArgs {
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Use the base's own surface, the one its launchers see, instead of its consumers'
-    pub self_view: bool,
+    self_view: bool,
     /// Base identifier to trace patch provenance for
-    pub base: String,
+    base: String,
 }
 
 impl PatchWhyArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(base: impl Into<String>) -> Self {
+        Self {
+            platform: Default::default(),
+            self_view: Default::default(),
+            base: base.into(),
+        }
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Use the base's own surface, the one its launchers see, instead of its consumers'
+    pub fn with_self_view(mut self, value: bool) -> Self {
+        self.self_view = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -2296,22 +5316,69 @@ impl PatchWhyArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PullArgs {
     /// Preview which locked packages are unchanged vs. would be pulled
-    pub dry_run: bool,
+    dry_run: bool,
     /// Restrict to the named group(s)
-    pub groups: Vec<String>,
+    groups: Vec<String>,
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
-    pub lazy_mode: Option<String>,
+    lazy_mode: Option<String>,
     /// Record a consent stamp (the default unless OCX_NO_CONSENT is set)
-    pub consent: bool,
+    consent: bool,
     /// Run without consenting to this project's shell activation \[env: OCX_NO_CONSENT\]
-    pub no_consent: bool,
+    no_consent: bool,
     /// Pull only these bindings, from within the selected groups
-    pub names: Vec<String>,
+    names: Vec<String>,
 }
 
 impl PullArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Preview which locked packages are unchanged vs. would be pulled
+    pub fn with_dry_run(mut self, value: bool) -> Self {
+        self.dry_run = value;
+        self
+    }
+
+    /// Restrict to the named group(s)
+    pub fn with_groups(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.groups = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Control when a package's content downloads: now, or on first use \[env: OCX_LAZY_MODE\]
+    pub fn with_lazy_mode(mut self, value: impl Into<String>) -> Self {
+        self.lazy_mode = Some(value.into());
+        self
+    }
+
+    /// Record a consent stamp (the default unless OCX_NO_CONSENT is set)
+    pub fn with_consent(mut self, value: bool) -> Self {
+        self.consent = value;
+        self
+    }
+
+    /// Run without consenting to this project's shell activation \[env: OCX_NO_CONSENT\]
+    pub fn with_no_consent(mut self, value: bool) -> Self {
+        self.no_consent = value;
+        self
+    }
+
+    /// Pull only these bindings, from within the selected groups
+    pub fn with_names(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.names = value.into_iter().map(Into::into).collect();
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("dry-run", self.dry_run);
@@ -2325,22 +5392,52 @@ impl PullArgs {
 }
 
 /// The arguments of `ocx remove`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RemoveArgs {
     /// Bindings to remove (binding name or fully-qualified identifier, e.g. `node` or
     /// `ocx.sh/nodejs/node:24`)
-    pub identifiers: Vec<String>,
+    identifiers: Vec<String>,
     /// Target a specific group. Use `default` to target the implicit `\[tools\]` table, or a named
     /// group (e.g. `ci`) to target `\[group.ci\]`. Without this flag, all groups are searched; if
     /// the binding appears in more than one group an error is returned
-    pub group: Option<String>,
+    group: Option<String>,
     /// Also delete each package this command unlinks, when nothing else references it
-    pub purge: bool,
+    purge: bool,
     /// Leave unlinked packages on disk for `ocx clean`. The default
-    pub no_purge: bool,
+    no_purge: bool,
 }
 
 impl RemoveArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(identifiers: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            identifiers: identifiers.into_iter().map(Into::into).collect(),
+            group: Default::default(),
+            purge: Default::default(),
+            no_purge: Default::default(),
+        }
+    }
+
+    /// Target a specific group. Use `default` to target the implicit `\[tools\]` table, or a named
+    /// group (e.g. `ci`) to target `\[group.ci\]`. Without this flag, all groups are searched; if
+    /// the binding appears in more than one group an error is returned
+    pub fn with_group(mut self, value: impl Into<String>) -> Self {
+        self.group = Some(value.into());
+        self
+    }
+
+    /// Also delete each package this command unlinks, when nothing else references it
+    pub fn with_purge(mut self, value: bool) -> Self {
+        self.purge = value;
+        self
+    }
+
+    /// Leave unlinked packages on disk for `ocx clean`. The default
+    pub fn with_no_purge(mut self, value: bool) -> Self {
+        self.no_purge = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("identifiers", &self.identifiers, Presence::Required, Hyphen::Refuse);
@@ -2355,20 +5452,58 @@ impl RemoveArgs {
 pub struct SelfActivateArgs {
     /// Target shell for activation output (`sh` is `dash`, `pwsh` is `powershell`, `nu` is
     /// `nushell`)
-    pub shell: Option<String>,
+    shell: Option<String>,
     /// Force shell-completion injection on, regardless of session interactivity \[config:
     /// shell.completions\]
-    pub completion: bool,
+    completion: bool,
     /// Force shell-completion injection off \[env: OCX_NO_COMPLETION\] \[config:
     /// shell.completions\]
-    pub no_completion: bool,
+    no_completion: bool,
     /// Force the per-prompt hook on, regardless of session interactivity \[config: shell.hook\]
-    pub hook: bool,
+    hook: bool,
     /// Force the per-prompt hook off \[env: OCX_NO_HOOK\] \[config: shell.hook\]
-    pub no_hook: bool,
+    no_hook: bool,
 }
 
 impl SelfActivateArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Target shell for activation output (`sh` is `dash`, `pwsh` is `powershell`, `nu` is
+    /// `nushell`)
+    pub fn with_shell(mut self, value: impl Into<String>) -> Self {
+        self.shell = Some(value.into());
+        self
+    }
+
+    /// Force shell-completion injection on, regardless of session interactivity \[config:
+    /// shell.completions\]
+    pub fn with_completion(mut self, value: bool) -> Self {
+        self.completion = value;
+        self
+    }
+
+    /// Force shell-completion injection off \[env: OCX_NO_COMPLETION\] \[config:
+    /// shell.completions\]
+    pub fn with_no_completion(mut self, value: bool) -> Self {
+        self.no_completion = value;
+        self
+    }
+
+    /// Force the per-prompt hook on, regardless of session interactivity \[config: shell.hook\]
+    pub fn with_hook(mut self, value: bool) -> Self {
+        self.hook = value;
+        self
+    }
+
+    /// Force the per-prompt hook off \[env: OCX_NO_HOOK\] \[config: shell.hook\]
+    pub fn with_no_hook(mut self, value: bool) -> Self {
+        self.no_hook = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag(
@@ -2399,38 +5534,121 @@ impl SelfActivateArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SelfSetupArgs {
     /// Turn the per-prompt shell hook on: writes `\[shell\] hook = true` \[config: shell.hook\]
-    pub hook: bool,
+    hook: bool,
     /// Turn the per-prompt shell hook off: writes `\[shell\] hook = false` \[env: OCX_NO_HOOK\]
     /// \[config: shell.hook\]
-    pub no_hook: bool,
+    no_hook: bool,
     /// Turn shell completions on: writes `\[shell\] completions = true` \[config:
     /// shell.completions\]
-    pub completion: bool,
+    completion: bool,
     /// Turn shell completions off: writes `\[shell\] completions = false` \[env:
     /// OCX_NO_COMPLETION\] \[config: shell.completions\]
-    pub no_completion: bool,
+    no_completion: bool,
     /// Record how a toolchain reaches PATH: writes `activate` to `$OCX_HOME/ocx.toml` \[env:
     /// OCX_TOOLCHAIN_ACTIVATE\]
-    pub toolchain_activate: Option<String>,
+    toolchain_activate: Option<String>,
     /// Version to install: tag, `sha256:<hex>`, or `tag@sha256:<hex>`
-    pub version: Option<String>,
+    version: Option<String>,
     /// Write the env files but touch neither a shell profile nor the session PATH \[env:
     /// OCX_NO_MODIFY_PATH\] \[config: shell.modify_path\]
-    pub no_modify_path: bool,
+    no_modify_path: bool,
     /// Target an explicit profile file. Repeatable \[config: shell.profiles\]
-    pub profile: Vec<PathBuf>,
+    profile: Vec<PathBuf>,
     /// Write no profile blocks at all \[config: shell.profiles\]
-    pub no_profile: bool,
+    no_profile: bool,
     /// Report the intended actions without writing anything
-    pub dry_run: bool,
+    dry_run: bool,
     /// Overwrite a managed block that carries user edits (the dirty state)
-    pub force: bool,
+    force: bool,
     /// Adopt the corporate managed-config tier; an empty value (`--managed-config ""`) clears the
     /// seed and deletes the snapshot \[env: OCX_MANAGED_CONFIG\] \[config: managed.source\]
-    pub managed_config: Option<String>,
+    managed_config: Option<String>,
 }
 
 impl SelfSetupArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Turn the per-prompt shell hook on: writes `\[shell\] hook = true` \[config: shell.hook\]
+    pub fn with_hook(mut self, value: bool) -> Self {
+        self.hook = value;
+        self
+    }
+
+    /// Turn the per-prompt shell hook off: writes `\[shell\] hook = false` \[env: OCX_NO_HOOK\]
+    /// \[config: shell.hook\]
+    pub fn with_no_hook(mut self, value: bool) -> Self {
+        self.no_hook = value;
+        self
+    }
+
+    /// Turn shell completions on: writes `\[shell\] completions = true` \[config:
+    /// shell.completions\]
+    pub fn with_completion(mut self, value: bool) -> Self {
+        self.completion = value;
+        self
+    }
+
+    /// Turn shell completions off: writes `\[shell\] completions = false` \[env:
+    /// OCX_NO_COMPLETION\] \[config: shell.completions\]
+    pub fn with_no_completion(mut self, value: bool) -> Self {
+        self.no_completion = value;
+        self
+    }
+
+    /// Record how a toolchain reaches PATH: writes `activate` to `$OCX_HOME/ocx.toml` \[env:
+    /// OCX_TOOLCHAIN_ACTIVATE\]
+    pub fn with_toolchain_activate(mut self, value: impl Into<String>) -> Self {
+        self.toolchain_activate = Some(value.into());
+        self
+    }
+
+    /// Version to install: tag, `sha256:<hex>`, or `tag@sha256:<hex>`
+    pub fn with_version(mut self, value: impl Into<String>) -> Self {
+        self.version = Some(value.into());
+        self
+    }
+
+    /// Write the env files but touch neither a shell profile nor the session PATH \[env:
+    /// OCX_NO_MODIFY_PATH\] \[config: shell.modify_path\]
+    pub fn with_no_modify_path(mut self, value: bool) -> Self {
+        self.no_modify_path = value;
+        self
+    }
+
+    /// Target an explicit profile file. Repeatable \[config: shell.profiles\]
+    pub fn with_profile(mut self, value: impl IntoIterator<Item = impl Into<PathBuf>>) -> Self {
+        self.profile = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Write no profile blocks at all \[config: shell.profiles\]
+    pub fn with_no_profile(mut self, value: bool) -> Self {
+        self.no_profile = value;
+        self
+    }
+
+    /// Report the intended actions without writing anything
+    pub fn with_dry_run(mut self, value: bool) -> Self {
+        self.dry_run = value;
+        self
+    }
+
+    /// Overwrite a managed block that carries user edits (the dirty state)
+    pub fn with_force(mut self, value: bool) -> Self {
+        self.force = value;
+        self
+    }
+
+    /// Adopt the corporate managed-config tier; an empty value (`--managed-config ""`) clears the
+    /// seed and deletes the snapshot \[env: OCX_MANAGED_CONFIG\] \[config: managed.source\]
+    pub fn with_managed_config(mut self, value: impl Into<String>) -> Self {
+        self.managed_config = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("hook", self.hook);
@@ -2457,10 +5675,21 @@ impl SelfSetupArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SelfUpdateArgs {
     /// Check for a newer OCX version without installing it
-    pub check: bool,
+    check: bool,
 }
 
 impl SelfUpdateArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Check for a newer OCX version without installing it
+    pub fn with_check(mut self, value: bool) -> Self {
+        self.check = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("check", self.check);
@@ -2471,28 +5700,89 @@ impl SelfUpdateArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShellArgs {
     /// Restrict to the named group(s)
-    pub groups: Vec<String>,
+    groups: Vec<String>,
     /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
     /// a value exits 64
-    pub env: Vec<String>,
+    env: Vec<String>,
     /// Compose digest paths instead of the toolchain links
-    pub pinned: bool,
+    pinned: bool,
     /// Compose through the toolchain links instead of digest paths
-    pub no_pinned: bool,
+    no_pinned: bool,
     /// Remove every value OCX applied to the calling environment before composing
-    pub isolate: bool,
+    isolate: bool,
     /// Start the child from an empty environment holding only the composed variables (plus
     /// `SystemRoot` on Windows)
-    pub clean: bool,
+    clean: bool,
     /// Record a consent stamp (the default unless OCX_NO_CONSENT is set)
-    pub consent: bool,
+    consent: bool,
     /// Run without consenting to this project's shell activation \[env: OCX_NO_CONSENT\]
-    pub no_consent: bool,
+    no_consent: bool,
     /// Add a package that `ocx.toml` does not pin to the composed environment
-    pub with: Vec<String>,
+    with: Vec<String>,
 }
 
 impl ShellArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Restrict to the named group(s)
+    pub fn with_groups(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.groups = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without
+    /// a value exits 64
+    pub fn with_env(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.env = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Compose digest paths instead of the toolchain links
+    pub fn with_pinned(mut self, value: bool) -> Self {
+        self.pinned = value;
+        self
+    }
+
+    /// Compose through the toolchain links instead of digest paths
+    pub fn with_no_pinned(mut self, value: bool) -> Self {
+        self.no_pinned = value;
+        self
+    }
+
+    /// Remove every value OCX applied to the calling environment before composing
+    pub fn with_isolate(mut self, value: bool) -> Self {
+        self.isolate = value;
+        self
+    }
+
+    /// Start the child from an empty environment holding only the composed variables (plus
+    /// `SystemRoot` on Windows)
+    pub fn with_clean(mut self, value: bool) -> Self {
+        self.clean = value;
+        self
+    }
+
+    /// Record a consent stamp (the default unless OCX_NO_CONSENT is set)
+    pub fn with_consent(mut self, value: bool) -> Self {
+        self.consent = value;
+        self
+    }
+
+    /// Run without consenting to this project's shell activation \[env: OCX_NO_CONSENT\]
+    pub fn with_no_consent(mut self, value: bool) -> Self {
+        self.no_consent = value;
+        self
+    }
+
+    /// Add a package that `ocx.toml` does not pin to the composed environment
+    pub fn with_with(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.with = value.into_iter().map(Into::into).collect();
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("group", &self.groups, Presence::Optional, &[]);
@@ -2511,10 +5801,21 @@ impl ShellArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShellAllowArgs {
     /// The directory whose project to consent to (default: the current one)
-    pub path: Option<PathBuf>,
+    path: Option<PathBuf>,
 }
 
 impl ShellAllowArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The directory whose project to consent to (default: the current one)
+    pub fn with_path(mut self, value: impl Into<PathBuf>) -> Self {
+        self.path = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("path", &self.path, Presence::Optional, Hyphen::Refuse);
@@ -2525,13 +5826,31 @@ impl ShellAllowArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShellCompletionArgs {
     /// Print nothing when completions are switched off for this session
-    pub if_enabled: bool,
+    if_enabled: bool,
     /// The shell to generate the completions for: bash, elvish, fish, powershell or zsh. Omitted,
     /// it is detected from the parent shell
-    pub shell: Option<String>,
+    shell: Option<String>,
 }
 
 impl ShellCompletionArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Print nothing when completions are switched off for this session
+    pub fn with_if_enabled(mut self, value: bool) -> Self {
+        self.if_enabled = value;
+        self
+    }
+
+    /// The shell to generate the completions for: bash, elvish, fish, powershell or zsh. Omitted,
+    /// it is detected from the parent shell
+    pub fn with_shell(mut self, value: impl Into<String>) -> Self {
+        self.shell = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("if-enabled", self.if_enabled);
@@ -2559,10 +5878,21 @@ impl ShellCompletionArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShellRevokeArgs {
     /// The directory whose project to revoke (default: the current one)
-    pub path: Option<PathBuf>,
+    path: Option<PathBuf>,
 }
 
 impl ShellRevokeArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The directory whose project to revoke (default: the current one)
+    pub fn with_path(mut self, value: impl Into<PathBuf>) -> Self {
+        self.path = Some(value.into());
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.positional("path", &self.path, Presence::Optional, Hyphen::Refuse);
@@ -2574,10 +5904,22 @@ impl ShellRevokeArgs {
 pub struct ShellStateArgs {
     /// Add the diagnostics behind the answer - the decoded state, the fingerprint watch set and the
     /// hook ladder
-    pub verbose: bool,
+    verbose: bool,
 }
 
 impl ShellStateArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add the diagnostics behind the answer - the decoded state, the fingerprint watch set and the
+    /// hook ladder
+    pub fn with_verbose(mut self, value: bool) -> Self {
+        self.verbose = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("verbose", self.verbose);
@@ -2588,10 +5930,21 @@ impl ShellStateArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StatusArgs {
     /// Show each binding's host digest and locked platform count
-    pub verbose: bool,
+    verbose: bool,
 }
 
 impl StatusArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Show each binding's host digest and locked platform count
+    pub fn with_verbose(mut self, value: bool) -> Self {
+        self.verbose = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("verbose", self.verbose);
@@ -2603,27 +5956,88 @@ impl StatusArgs {
 pub struct UpdateArgs {
     /// Verify the candidate lock would match the predecessor and exit; exits 88 when a pin would
     /// change
-    pub check: bool,
+    check: bool,
     /// List the bindings that did not move as well as the ones that did
-    pub verbose: bool,
+    verbose: bool,
     /// Materialize resolved packages into the object store, installing on a local miss
-    pub pull: bool,
+    pull: bool,
     /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
     /// pull` or the first `ocx exec` / direnv hit
-    pub no_pull: bool,
+    no_pull: bool,
     /// Also delete each package this command unlinks, when nothing else references it
-    pub purge: bool,
+    purge: bool,
     /// Leave unlinked packages on disk for `ocx clean`. The default
-    pub no_purge: bool,
+    no_purge: bool,
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Advance every binding in the named group(s); freeze the rest
-    pub groups: Vec<String>,
+    groups: Vec<String>,
     /// Binding names to advance; freeze every other pin
-    pub names: Vec<String>,
+    names: Vec<String>,
 }
 
 impl UpdateArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Verify the candidate lock would match the predecessor and exit; exits 88 when a pin would
+    /// change
+    pub fn with_check(mut self, value: bool) -> Self {
+        self.check = value;
+        self
+    }
+
+    /// List the bindings that did not move as well as the ones that did
+    pub fn with_verbose(mut self, value: bool) -> Self {
+        self.verbose = value;
+        self
+    }
+
+    /// Materialize resolved packages into the object store, installing on a local miss
+    pub fn with_pull(mut self, value: bool) -> Self {
+        self.pull = value;
+        self
+    }
+
+    /// Skip materialization; resolve against local state only. Materialization is deferred to `ocx
+    /// pull` or the first `ocx exec` / direnv hit
+    pub fn with_no_pull(mut self, value: bool) -> Self {
+        self.no_pull = value;
+        self
+    }
+
+    /// Also delete each package this command unlinks, when nothing else references it
+    pub fn with_purge(mut self, value: bool) -> Self {
+        self.purge = value;
+        self
+    }
+
+    /// Leave unlinked packages on disk for `ocx clean`. The default
+    pub fn with_no_purge(mut self, value: bool) -> Self {
+        self.no_purge = value;
+        self
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Advance every binding in the named group(s); freeze the rest
+    pub fn with_groups(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.groups = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Binding names to advance; freeze every other pin
+    pub fn with_names(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.names = value.into_iter().map(Into::into).collect();
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("check", self.check);
@@ -2642,22 +6056,69 @@ impl UpdateArgs {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UpgradeArgs {
     /// Report the tags that would move and exit without writing
-    pub check: bool,
+    check: bool,
     /// Allow a tag to move to a newer major version
-    pub major: bool,
+    major: bool,
     /// List the bindings that were left alone as well as the ones that moved
-    pub verbose: bool,
+    verbose: bool,
     /// Upgrade every binding in the named group(s); leave the rest
-    pub groups: Vec<String>,
+    groups: Vec<String>,
     /// Binding names to upgrade; leave every other binding as declared
-    pub names: Vec<String>,
+    names: Vec<String>,
     /// Also delete each package this command unlinks, when nothing else references it
-    pub purge: bool,
+    purge: bool,
     /// Leave unlinked packages on disk for `ocx clean`. The default
-    pub no_purge: bool,
+    no_purge: bool,
 }
 
 impl UpgradeArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Report the tags that would move and exit without writing
+    pub fn with_check(mut self, value: bool) -> Self {
+        self.check = value;
+        self
+    }
+
+    /// Allow a tag to move to a newer major version
+    pub fn with_major(mut self, value: bool) -> Self {
+        self.major = value;
+        self
+    }
+
+    /// List the bindings that were left alone as well as the ones that moved
+    pub fn with_verbose(mut self, value: bool) -> Self {
+        self.verbose = value;
+        self
+    }
+
+    /// Upgrade every binding in the named group(s); leave the rest
+    pub fn with_groups(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.groups = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Binding names to upgrade; leave every other binding as declared
+    pub fn with_names(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.names = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Also delete each package this command unlinks, when nothing else references it
+    pub fn with_purge(mut self, value: bool) -> Self {
+        self.purge = value;
+        self
+    }
+
+    /// Leave unlinked packages on disk for `ocx clean`. The default
+    pub fn with_no_purge(mut self, value: bool) -> Self {
+        self.no_purge = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("check", self.check);
@@ -2671,27 +6132,83 @@ impl UpgradeArgs {
 }
 
 /// The arguments of `ocx vendor`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct VendorArgs {
     /// Target platform to resolve packages against
-    pub platform: Option<String>,
+    platform: Option<String>,
     /// Restrict to the named group(s)
-    pub groups: Vec<String>,
+    groups: Vec<String>,
     /// Directory to write; absent or empty
-    pub output: PathBuf,
+    output: PathBuf,
     /// Write `manifest.json` only: no package content and no launcher
-    pub manifest_only: bool,
+    manifest_only: bool,
     /// How links are written: keep, copy or skip. Default: keep
-    pub link_mode: Option<String>,
+    link_mode: Option<String>,
     /// Mode for symbolic links; overrides `--link-mode`
-    pub symlink_mode: Option<String>,
+    symlink_mode: Option<String>,
     /// Mode for hard links; overrides `--link-mode`
-    pub hardlink_mode: Option<String>,
+    hardlink_mode: Option<String>,
     /// Tool names to vendor; every tool of the selected groups when omitted
-    pub names: Vec<String>,
+    names: Vec<String>,
 }
 
 impl VendorArgs {
+    /// The required arguments, every other one unset.
+    pub fn new(output: impl Into<PathBuf>) -> Self {
+        Self {
+            platform: Default::default(),
+            groups: Default::default(),
+            output: output.into(),
+            manifest_only: Default::default(),
+            link_mode: Default::default(),
+            symlink_mode: Default::default(),
+            hardlink_mode: Default::default(),
+            names: Default::default(),
+        }
+    }
+
+    /// Target platform to resolve packages against
+    pub fn with_platform(mut self, value: impl Into<String>) -> Self {
+        self.platform = Some(value.into());
+        self
+    }
+
+    /// Restrict to the named group(s)
+    pub fn with_groups(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.groups = value.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Write `manifest.json` only: no package content and no launcher
+    pub fn with_manifest_only(mut self, value: bool) -> Self {
+        self.manifest_only = value;
+        self
+    }
+
+    /// How links are written: keep, copy or skip. Default: keep
+    pub fn with_link_mode(mut self, value: impl Into<String>) -> Self {
+        self.link_mode = Some(value.into());
+        self
+    }
+
+    /// Mode for symbolic links; overrides `--link-mode`
+    pub fn with_symlink_mode(mut self, value: impl Into<String>) -> Self {
+        self.symlink_mode = Some(value.into());
+        self
+    }
+
+    /// Mode for hard links; overrides `--link-mode`
+    pub fn with_hardlink_mode(mut self, value: impl Into<String>) -> Self {
+        self.hardlink_mode = Some(value.into());
+        self
+    }
+
+    /// Tool names to vendor; every tool of the selected groups when omitted
+    pub fn with_names(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.names = value.into_iter().map(Into::into).collect();
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.flag("platform", &self.platform, Presence::Optional, &[]);
@@ -2725,10 +6242,22 @@ impl VendorArgs {
 pub struct VersionArgs {
     /// Emit enriched build provenance - commit, dirty flag, build time, target, rustc, CI run URL.
     /// JSON output always includes the populated subset; this flag only affects plain text
-    pub verbose: bool,
+    verbose: bool,
 }
 
 impl VersionArgs {
+    /// Every argument unset.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Emit enriched build provenance - commit, dirty flag, build time, target, rustc, CI run URL.
+    /// JSON output always includes the populated subset; this flag only affects plain text
+    pub fn with_verbose(mut self, value: bool) -> Self {
+        self.verbose = value;
+        self
+    }
+
     /// Appends the arguments to `argv`.
     pub fn push(&self, argv: &mut Argv) {
         argv.switch("verbose", self.verbose);

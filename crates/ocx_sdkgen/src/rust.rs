@@ -1184,7 +1184,7 @@ fn function_name(command: &Command) -> String {
 /// A `pub fn` header, on one line when it fits and one parameter per line when it does not, as rustfmt breaks it.
 fn signature(name: &str, params: &[String], returns: &str) -> String {
     let single = format!("    pub fn {name}({}) -> {returns} {{", params.join(", "));
-    if single.len() <= LINE_WIDTH && params.join(", ").len() <= FN_PARAMS_WIDTH {
+    if single.len() <= LINE_WIDTH {
         return format!("{single}\n");
     }
     let mut out = format!("    pub fn {name}(\n");
@@ -1212,13 +1212,24 @@ fn call_expression(method: &str, arguments: &[String]) -> String {
     out
 }
 
-/// An arguments struct, with the `push` that appends them to an argv.
+/// An arguments struct: private fields, `new` taking the required ones, a `with_` setter per optional one, and the
+/// `push` that appends them to an argv. `Default` is derived only when nothing is required.
 fn options_struct(name: &str, summary: &str, args: &[&Arg]) -> String {
+    // A switch is a `bool` that is simply off when left out, so it is never a constructor parameter.
+    let is_required = |arg: &Arg| arg.required && arg.value != ValueKind::Switch;
+    let derive = if args.iter().any(|arg| is_required(arg)) {
+        "Clone, Debug, PartialEq"
+    } else {
+        "Clone, Debug, Default, PartialEq"
+    };
     let mut out = doc(summary, 0);
-    out.push_str("#[derive(Clone, Debug, Default, PartialEq)]\n");
+    out.push_str(&format!("#[derive({derive})]\n"));
     out.push_str(&format!("pub struct {name} {{\n"));
     let mut pushes = String::new();
     let mut after_terminated = false;
+    let mut params = Vec::new();
+    let mut inits = Vec::new();
+    let mut setters = String::new();
     for arg in args {
         let (ty, push) = bind(arg);
         // Clap reads a `--`-terminated positional up to the `--`; without it the next positional is swallowed too.
@@ -1228,15 +1239,93 @@ fn options_struct(name: &str, summary: &str, args: &[&Arg]) -> String {
             }
             after_terminated = arg.terminated;
         }
+        let field = ident(&arg.id);
         out.push_str(&doc(&arg.help, 4));
-        out.push_str(&format!("    pub {}: {ty},\n", ident(&arg.id)));
+        out.push_str(&format!("    {field}: {ty},\n"));
         pushes.push_str(&push);
+        if is_required(arg) {
+            let (param_ty, value) = convert(&ty, &field, 12);
+            params.push(format!("{field}: {param_ty}"));
+            inits.push(if value == field {
+                field
+            } else {
+                format!("{field}: {value}")
+            });
+        } else {
+            inits.push(format!("{field}: Default::default()"));
+            let (param_ty, value) = convert(&ty, "value", 8);
+            let help = doc(&arg.help, 4);
+            setters.push('\n');
+            setters.push_str(&if help.is_empty() {
+                format!("    /// Sets `{}`.\n", arg.id)
+            } else {
+                help
+            });
+            setters.push_str(&signature(
+                &ident(&format!("with_{}", arg.id)),
+                &["mut self".to_owned(), format!("value: {param_ty}")],
+                "Self",
+            ));
+            setters.push_str(&format!("        self.{field} = {value};\n        self\n    }}\n"));
+        }
     }
     out.push_str("}\n\n");
+    let (new_doc, new_body) = if params.is_empty() {
+        ("Every argument unset.", "        Self::default()\n".to_owned())
+    } else {
+        (
+            "The required arguments, every other one unset.",
+            format!("{}\n", braced(8, "Self", &inits, "")),
+        )
+    };
+    out.push_str(&format!("impl {name} {{\n    /// {new_doc}\n"));
+    out.push_str(&signature("new", &params, "Self"));
+    out.push_str(&new_body);
+    out.push_str("    }\n");
+    out.push_str(&setters);
     out.push_str(&format!(
-        "impl {name} {{\n    /// Appends the arguments to `argv`.\n    pub fn push(&self, argv: &mut Argv) {{\n{pushes}    }}\n}}\n"
+        "\n    /// Appends the arguments to `argv`.\n    pub fn push(&self, argv: &mut Argv) {{\n{pushes}    }}\n}}\n"
     ));
     out
+}
+
+/// The wider a method chain may be before rustfmt breaks it one call per line.
+const CHAIN_WIDTH: usize = 60;
+
+/// The parameter type that builds a field of type `ty`, and the expression that turns the parameter `name` into the
+/// field, on a line indented `indent` spaces. Owned strings and paths come in as `impl Into<_>`, lists as an
+/// `IntoIterator` of the same, and `bool`, `i64` and `Secret` as themselves; an `Option` field takes its inner type.
+fn convert(ty: &str, name: &str, indent: usize) -> (String, String) {
+    if let Some(inner) = ty.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
+        let (param, value) = convert(inner, name, indent);
+        return (param, format!("Some({value})"));
+    }
+    if let Some(item) = ty.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
+        let (param, map) = if item == "i64" {
+            ("impl IntoIterator<Item = i64>".to_owned(), "")
+        } else {
+            (
+                format!("impl IntoIterator<Item = impl Into<{item}>>"),
+                ".map(Into::into)",
+            )
+        };
+        let calls = [".into_iter()", map, ".collect()"];
+        let chain = format!("{name}{}", calls.concat());
+        if chain.len() <= CHAIN_WIDTH {
+            return (param, chain);
+        }
+        let pad = " ".repeat(indent + 4);
+        let broken: String = calls
+            .iter()
+            .filter(|call| !call.is_empty())
+            .map(|call| format!("\n{pad}{call}"))
+            .collect();
+        return (param, format!("{name}{broken}"));
+    }
+    match ty {
+        "String" | "PathBuf" => (format!("impl Into<{ty}>"), format!("{name}.into()")),
+        _ => (ty.to_owned(), name.to_owned()),
+    }
 }
 
 /// The field type of an argument and the statement that pushes it.
@@ -1489,6 +1578,97 @@ mod tests {
         let tail_operand = positional("rest", 2, false, true);
         let emitted = options_struct("YArgs", "", &[&first, &tail_operand]);
         assert!(!emitted.contains("terminator"), "{emitted}");
+    }
+
+    fn flag(id: &str, value: ValueKind, required: bool, multiple: bool, help: &str) -> Arg {
+        Arg {
+            id: id.to_owned(),
+            long: Some(id.replace('_', "-")),
+            position: None,
+            value,
+            required,
+            multiple,
+            after_terminator: false,
+            terminated: false,
+            allow_hyphen_values: false,
+            stdin_secret: false,
+            help: help.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_struct_with_required_arguments_takes_them_in_new_and_offers_a_setter_per_optional() {
+        let packages = positional("packages", 1, false, false);
+        let platform = flag("platform", ValueKind::Platform, false, false, "Target platform.");
+        let tag = flag("tag", ValueKind::String, true, false, "The tag.");
+        let jobs = flag("jobs", ValueKind::Integer, false, false, "Parallelism.");
+        let dir = flag("dir", ValueKind::Path, false, true, "Search directories.");
+        let all = flag("all", ValueKind::Switch, false, false, "Everything.");
+        let emitted = options_struct("XArgs", "", &[&packages, &platform, &tag, &jobs, &dir, &all]);
+        assert!(
+            !emitted.contains("pub packages") && !emitted.contains("pub platform"),
+            "{emitted}"
+        );
+        assert!(emitted.contains("    packages: Vec<String>,\n"), "{emitted}");
+        assert!(emitted.contains("#[derive(Clone, Debug, PartialEq)]"), "{emitted}");
+        assert!(!emitted.contains("non_exhaustive"), "{emitted}");
+        assert!(
+            emitted.contains(
+                "pub fn new(packages: impl IntoIterator<Item = impl Into<String>>, tag: impl Into<String>) -> Self {"
+            ),
+            "{emitted}"
+        );
+        for setter in [
+            "pub fn with_platform(mut self, value: impl Into<String>) -> Self {",
+            "pub fn with_jobs(mut self, value: i64) -> Self {",
+            "pub fn with_dir(mut self, value: impl IntoIterator<Item = impl Into<PathBuf>>) -> Self {",
+            "pub fn with_all(mut self, value: bool) -> Self {",
+        ] {
+            assert!(emitted.contains(setter), "{setter}\n{emitted}");
+        }
+        assert!(
+            emitted.contains("/// Target platform.\n    pub fn with_platform"),
+            "{emitted}"
+        );
+        assert!(
+            !emitted.contains("with_packages") && !emitted.contains("with_tag"),
+            "{emitted}"
+        );
+    }
+
+    #[test]
+    fn a_struct_without_required_arguments_derives_default_and_has_a_bare_new() {
+        let all = flag("all", ValueKind::Switch, false, false, "Everything.");
+        let emitted = options_struct("XArgs", "", &[&all]);
+        assert!(
+            emitted.contains("#[derive(Clone, Debug, Default, PartialEq)]"),
+            "{emitted}"
+        );
+        assert!(emitted.contains("pub fn new() -> Self {"), "{emitted}");
+        assert!(
+            emitted.contains("pub fn with_all(mut self, value: bool) -> Self {"),
+            "{emitted}"
+        );
+        assert!(emitted.contains("    all: bool,\n"), "{emitted}");
+    }
+
+    #[test]
+    fn global_options_are_private_fields_with_a_setter_each_and_no_required_parameter() {
+        let commands = generate(&contract())
+            .into_iter()
+            .find(|file| file.path == Path::new("commands.rs"))
+            .expect("commands.rs is generated")
+            .contents;
+        let globals = commands
+            .split_once("pub struct GlobalOptions {\n")
+            .and_then(|(_, rest)| rest.split_once("\n}\n"))
+            .expect("GlobalOptions is generated")
+            .0;
+        assert!(!globals.contains("pub "), "{globals}");
+        assert!(commands.contains("pub fn new() -> Self {"));
+        assert!(commands.contains("pub fn with_config(mut self, value: impl Into<PathBuf>) -> Self {"));
+        assert!(commands.contains("pub fn with_offline(mut self, value: bool) -> Self {"));
+        assert!(commands.contains("pub fn with_jobs(mut self, value: i64) -> Self {"));
     }
 
     #[test]
