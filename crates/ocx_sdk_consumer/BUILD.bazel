@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 The OCX Authors
+
+load("@crates//:defs.bzl", "aliases", "all_crate_deps")
+load("@rules_rust//rust:defs.bzl", "rust_doc_test", "rust_library", "rust_test")
+load("//bazel/release:version.bzl", "OCX_VERSION")
+load("//crates/ocx_test_support:isolated.bzl", "crate_tree")
+
+package(default_visibility = ["//crates:__subpackages__"])
+
+# The golden SDK compiled in as a private module through `#[path]`, so its sources are `srcs`: a file outside
+# the package reaches the sandbox only as a label.
+rust_library(
+    name = "ocx_sdk_consumer",
+    srcs = ["src/lib.rs"] + ["//crates/ocx_sdkgen:golden_rust"],
+    aliases = aliases(),
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_sdk_consumer"},
+    version = OCX_VERSION,
+    deps = all_crate_deps(normal = True),
+)
+
+# `tests/api.rs` sees the public API only, the way a dependent crate does.
+rust_test(
+    name = "api",
+    srcs = ["tests/api.rs"],
+    aliases = aliases(),
+    edition = "2024",
+    rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_sdk_consumer"},
+    version = OCX_VERSION,
+    deps = all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ) + [
+        ":ocx_sdk_consumer",
+    ],
+)
+
+# The `compile_fail` doctests of `src/lib.rs`: what a dependent crate must not be able to write.
+rust_doc_test(
+    name = "ocx_sdk_consumer_doc_test",
+    crate = ":ocx_sdk_consumer",
+)
+
+crate_tree()

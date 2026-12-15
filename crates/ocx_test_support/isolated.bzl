@@ -31,6 +31,7 @@ CRATES = [
     "ocx_python",
     "ocx_schema",
     "ocx_script",
+    "ocx_sdk_consumer",
     "ocx_sdkgen",
     "ocx_setup",
     "ocx_shell",

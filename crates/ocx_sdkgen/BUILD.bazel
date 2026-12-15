@@ -104,6 +104,13 @@ rust_test(
     ],
 )
 
+# The golden SDK's sources, for the crate that compiles them as a dependent crate would
+# (`//crates/ocx_sdk_consumer`).
+filegroup(
+    name = "golden_rust",
+    srcs = glob(["tests/golden/rust/**/*.rs"]),
+)
+
 # The golden SDK decoding the conformance corpus. The SDK's sources are compiled
 # into this crate as a module, so they are `srcs`; `crate_root` is explicit
 # because the golden carries its own `lib.rs`, which inference would pick.

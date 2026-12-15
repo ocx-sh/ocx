@@ -265,6 +265,11 @@ cases = 63
 skipped = 1
 
 [[target]]
+label = "//crates/ocx_sdk_consumer:api"
+crate = "ocx_sdk_consumer"
+cases = 8
+
+[[target]]
 label = "//crates/ocx_sdkgen:compat_gate"
 crate = "ocx_sdkgen"
 cases = 32

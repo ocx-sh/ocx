@@ -484,11 +484,24 @@ fn reexport_table(src_root: &Path) -> BTreeMap<String, String> {
             self.0.push(item.tree.clone());
         }
     }
-    let declared: BTreeSet<String> = file
+    // A `#[path = "…"]` module lives where the attribute says, relative to this `lib.rs`.
+    let declared: BTreeMap<String, Option<PathBuf>> = file
         .items
         .iter()
         .filter_map(|item| match item {
-            syn::Item::Mod(module) if module.content.is_none() => Some(module.ident.to_string()),
+            syn::Item::Mod(module) if module.content.is_none() => {
+                let path = module.attrs.iter().find_map(|attr| match &attr.meta {
+                    syn::Meta::NameValue(name_value) if name_value.path.is_ident("path") => match &name_value.value {
+                        syn::Expr::Lit(syn::ExprLit {
+                            lit: syn::Lit::Str(literal),
+                            ..
+                        }) => Some(src_root.join(literal.value())),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                Some((module.ident.to_string(), path))
+            }
             _ => None,
         })
         .collect();
@@ -497,7 +510,7 @@ fn reexport_table(src_root: &Path) -> BTreeMap<String, String> {
     for tree in &uses.0 {
         for (path, alias) in expand_use_tree(tree) {
             let Some(first) = path.first() else { continue };
-            if !declared.contains(first) || path.len() < 2 {
+            if !declared.contains_key(first) || path.len() < 2 {
                 continue;
             }
             let last = &path[path.len() - 1];
@@ -505,7 +518,8 @@ fn reexport_table(src_root: &Path) -> BTreeMap<String, String> {
                 let module = &path[..path.len() - 1];
                 let file = src_root.join(format!("{}.rs", module.join("/")));
                 let alt = src_root.join(module.join("/")).join("mod.rs");
-                let Some(module_file) = [file, alt].into_iter().find(|candidate| candidate.is_file()) else {
+                let attributed = declared[&module[0]].clone().into_iter().filter(|_| module.len() == 1);
+                let Some(module_file) = attributed.chain([file, alt]).find(|candidate| candidate.is_file()) else {
                     panic!(
                         "boundary harness: {}: `pub use {}::*;` names no module file — every name it \
                          re-exports drops out of the table, and each `crate::<Name>` that resolves \

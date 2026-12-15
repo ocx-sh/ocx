@@ -1,0 +1,16 @@
+# Verbatim copy of the downstream SDK crate's `clippy.toml` (`ocx-sh/ocx-sdk-rust`). Shadows the root
+# `clippy.toml` for cargo (Bazel's clippy reads the root one); keep it in step with the original.
+msrv = "1.88"
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-dbg-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+check-private-items = false
+
+disallowed-methods = [
+    { path = "std::env::set_var", reason = "bootstrap never changes the process environment" },
+    { path = "std::env::remove_var", reason = "bootstrap never changes the process environment" },
+    { path = "std::process::exit", reason = "a library returns an error, never exits" },
+    { path = "std::thread::sleep", reason = "wait with park_timeout in slices so a cancel token can end the wait" },
+]

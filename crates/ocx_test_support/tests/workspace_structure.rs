@@ -402,7 +402,8 @@ const ADR_MAP: &[(&str, &[&str])] = &[
 ];
 
 /// The rows beside the 20: the packages that are not extraction targets.
-/// `ocx_sdkgen` is the published-document lint and links nothing.
+/// `ocx_sdkgen` is the published-document lint and links nothing; `ocx_sdk_consumer` compiles its golden SDK as
+/// a dependent crate would and links nothing either.
 const ADR_TRANSITION_ROWS: &[(&str, &[&str])] = &[
     (
         "ocx",
@@ -444,6 +445,7 @@ const ADR_TRANSITION_ROWS: &[(&str, &[&str])] = &[
     ),
     ("ocx_shim", &["ocx_launch"]),
     ("ocx_sdkgen", &[]),
+    ("ocx_sdk_consumer", &[]),
     // The usage export: settings, variables and the guarded resolver, nothing else.
     ("ocx_telemetry", &["ocx_config", "ocx_env", "ocx_oci", "ocx_util"]),
 ];
@@ -1342,8 +1344,11 @@ fn env_ban_is_wired_for_cargo_and_bazel() {
         wanted.iter().all(|path| disallowed.contains(path.as_str())),
         "clippy.toml disallows {disallowed:?}, short of {wanted:?}"
     );
+    // `ocx_sdk_consumer`: its `clippy.toml` is the downstream SDK crate's, so cargo clippy checks the golden as
+    // its consumers will; Bazel's aspect reads the root file for it regardless.
     let shadowing: Vec<String> = crate_dirs()
         .into_iter()
+        .filter(|(name, _)| name != "ocx_sdk_consumer")
         .flat_map(|(_, dir)| [dir.join("clippy.toml"), dir.join(".clippy.toml")])
         .filter(|path| path.exists())
         .map(|path| path.display().to_string())
@@ -2611,7 +2616,8 @@ fn the_classification_verdict_reds_on_each_defect() {
 fn boundary_subtrees() -> Vec<PathBuf> {
     /// Each excluded for a reason, never for convenience:
     /// - `ocx` is the consumer side of this boundary, not a crossing.
-    /// - `ocx_schema` and `ocx_sdkgen` are build- or test-only and link into no command.
+    /// - `ocx_schema` and `ocx_sdkgen` are build- or test-only and link into no command; so is
+    ///   `ocx_sdk_consumer`, which only compiles the golden SDK as a dependent crate would.
     /// - `ocx_test_support` is this harness.
     /// - `ocx_exit_derive` is a proc-macro: it runs at compile time and links into no
     ///   command, so its `syn::Error` is a compile error and never a cause at runtime.
@@ -2627,6 +2633,7 @@ fn boundary_subtrees() -> Vec<PathBuf> {
         "ocx_exit_derive",
         "ocx_python",
         "ocx_schema",
+        "ocx_sdk_consumer",
         "ocx_sdkgen",
         "ocx_test_support",
     ];

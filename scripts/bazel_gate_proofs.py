@@ -91,18 +91,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # wrong. WP-12's BUILD files are the subject, `bazel query` is the instrument,
 # and every value below is the answer one query gave on this tree:
 #
-#   kind(rust_library, //crates/...)          24
+#   kind(rust_library, //crates/...)          25
 #   kind(rust_proc_macro, //crates/...)        1   (`ocx_exit_derive`)
-#   kind(rust_test, //crates/...)             55
+#   kind(rust_test, //crates/...)             56
 #   kind(rust_binary, //crates/...)            4   (`ocx_cli:ocx`, `ocx_schema:ocx_schema_bin`,
 #                                                  `ocx_sdkgen:ocx_sdkgen_bin`, `ocx_shim:ocx_shim`)
-#   kind(rust_doc_test, //crates/...)         24
-#   kind("^rust_.*rule$", //crates/...)      108
-#   kind(filegroup, //crates/...)             32   (6 summands + 26 `:tree` filegroups)
-#   kind(rule, //crates/...)                 150   (floor 108: the 8 `sh_test` twins, the 2
+#   kind(rust_doc_test, //crates/...)         25
+#   kind("^rust_.*rule$", //crates/...)      111
+#   kind(filegroup, //crates/...)             34   (7 summands + 27 `:tree` filegroups)
+#   kind(rule, //crates/...)                 153   (floor 111: the 8 `sh_test` twins, the 2
 #                                                  genrules and the `:tree` filegroups are
 #                                                  not summands)
-#   kind(rule, //crates/...) --output=package 26
+#   kind(rule, //crates/...) --output=package 27
 #
 # The `ocx_sdkgen` SDK targets (three `rust_test`, one `rust_binary`) were added
 # to these by reading their BUILD file, before a query had run over them.
@@ -117,7 +117,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # disagreement between the two is the finding.
 # ---------------------------------------------------------------------------
 
-CRATE_PACKAGES = 26
+CRATE_PACKAGES = 27
 """`crates/*/BUILD.bazel`: one per workspace member, `ocx_shim` included.
 
 M-02 subtracted `ocx_shim` on the ground that it builds no target.
@@ -136,14 +136,14 @@ reaches one: the patched submodule crates arrive through rules_rs as
 ordinary `@crates//:oci-client-0.17.0` aliases, not as
 `//external/rust-oci-client:oci_client`."""
 
-CRATES_LIB_TARGETS = 24
+CRATES_LIB_TARGETS = 25
 """One `rust_library` per crate that has a lib — every member but `ocx_shim` and the proc-macro `ocx_exit_derive`."""
 
 CRATES_PROC_MACRO_TARGETS = 1
 """`ocx_exit_derive:ocx_exit_derive`, a `rust_proc_macro`. It has no unit-test or doctest target of its own:
 its expansions are tested by `ocx_exit:derive_test` and the `compile_fail` doctests on `ocx_exit`."""
 
-CRATES_TEST_TARGETS = 55
+CRATES_TEST_TARGETS = 56
 """24 lib unit-test targets + 29 `crates/<name>/tests/*.rs` integration targets
 + 2 `[[bin]]` unit-test targets (`ocx_cli:ocx_cli_bin_test`,
 `ocx_shim:ocx_shim_bin_test`).
@@ -172,7 +172,7 @@ poisoned `env`. The seven `<crate>_isolated` targets
 (`crates/ocx_test_support/isolated.bzl`) run the testcases a `rust_test`
 `--skip`s, each in a process of its own, with every crate's tree as `data`."""
 
-CRATES_DOC_TEST_TARGETS = 24
+CRATES_DOC_TEST_TARGETS = 25
 """One `rust_doc_test(name = "<crate>_doc_test")` per crate with a `src/lib.rs`
 — every member but `ocx_shim` (plan_bazel_cargo_port.md C-030). All 24, not only
 the crates carrying a fence today, so a crate's first doctest is run with no
@@ -189,7 +189,7 @@ CRATES_BINARY_TARGETS = 4
 acceptance suite's binary under test and launcher, which every `//test` target
 takes as `data`, and `ocx_sdkgen:ocx_sdkgen_bin`, the SDK generator's CLI."""
 
-CRATES_FILEGROUP_TARGETS = 6
+CRATES_FILEGROUP_TARGETS = 7
 """`ocx_cli:api_data`, `ocx_index:index_wire_fixtures`, `ocx_test_support:data`
 — fixture trees named as `data`/`compile_data` by a sibling target —
 `ocx_store:shim_blobs`, the committed launcher blobs an acceptance module reads
@@ -205,12 +205,12 @@ CRATES_RULE_TARGETS = (
     + CRATES_TEST_TARGETS
     + CRATES_BINARY_TARGETS
     + CRATES_DOC_TEST_TARGETS
-)  # 108
+)  # 111
 """Every **Rust** rule target under `//crates/...` — the stage-1 tag-guard
 floor, which reads `kind("^rust_.*rule$", ...)` and so does not see filegroups."""
 
-DRIFT_PACKAGE_FLOOR = CRATE_PACKAGES + EXTERNAL_PACKAGES  # 26
-DRIFT_TARGET_FLOOR = CRATES_RULE_TARGETS + CRATES_FILEGROUP_TARGETS  # 114
+DRIFT_PACKAGE_FLOOR = CRATE_PACKAGES + EXTERNAL_PACKAGES  # 27
+DRIFT_TARGET_FLOOR = CRATES_RULE_TARGETS + CRATES_FILEGROUP_TARGETS  # 118
 """`bazel:build:drift` reads `kind(rule, //crates/...)`, which is every rule
 target of every kind, so its target floor counts the filegroups too. The
 package floor keeps `+ EXTERNAL_PACKAGES` rather than dropping the term: the
@@ -1645,23 +1645,23 @@ def prove_counts() -> int:
     constants block above. They are asserted rather than computed so that a
     correction to one summand that forgot the total cannot pass.
     """
-    expect(CRATE_PACKAGES == 26, f"crate packages is {CRATE_PACKAGES}, the tree has 26")
+    expect(CRATE_PACKAGES == 27, f"crate packages is {CRATE_PACKAGES}, the tree has 27")
     expect(EXTERNAL_PACKAGES == 0, f"external packages is {EXTERNAL_PACKAGES}, the tree has 0")
-    expect(CRATES_LIB_TARGETS == 24, f"crates lib targets is {CRATES_LIB_TARGETS}, the tree has 24")
-    expect(CRATES_TEST_TARGETS == 55, f"crates test targets is {CRATES_TEST_TARGETS}, the tree has 55")
+    expect(CRATES_LIB_TARGETS == 25, f"crates lib targets is {CRATES_LIB_TARGETS}, the tree has 25")
+    expect(CRATES_TEST_TARGETS == 56, f"crates test targets is {CRATES_TEST_TARGETS}, the tree has 56")
     expect(CRATES_BINARY_TARGETS == 4, f"crates binaries is {CRATES_BINARY_TARGETS}, the tree has 4")
     expect(
-        CRATES_DOC_TEST_TARGETS == CRATES_LIB_TARGETS == 24,
+        CRATES_DOC_TEST_TARGETS == CRATES_LIB_TARGETS == 25,
         f"crates doctest targets is {CRATES_DOC_TEST_TARGETS}; C-030 puts one on each of the "
         f"{CRATES_LIB_TARGETS} crates with a src/lib.rs",
     )
     expect(
-        CRATES_FILEGROUP_TARGETS == 6,
-        f"crates filegroups is {CRATES_FILEGROUP_TARGETS}, the tree has 6",
+        CRATES_FILEGROUP_TARGETS == 7,
+        f"crates filegroups is {CRATES_FILEGROUP_TARGETS}, the tree has 7",
     )
-    expect(CRATES_RULE_TARGETS == 108, f"crates rule targets is {CRATES_RULE_TARGETS}, the tree has 108")
-    expect(DRIFT_PACKAGE_FLOOR == 26, f"package floor is {DRIFT_PACKAGE_FLOOR}, the tree has 26")
-    expect(DRIFT_TARGET_FLOOR == 114, f"target floor is {DRIFT_TARGET_FLOOR}, the tree has 114")
+    expect(CRATES_RULE_TARGETS == 111, f"crates rule targets is {CRATES_RULE_TARGETS}, the tree has 111")
+    expect(DRIFT_PACKAGE_FLOOR == 27, f"package floor is {DRIFT_PACKAGE_FLOOR}, the tree has 27")
+    expect(DRIFT_TARGET_FLOOR == 118, f"target floor is {DRIFT_TARGET_FLOOR}, the tree has 118")
     expect(
         CAST_GENRULE_TARGETS == 40,
         f"cast genrules is {CAST_GENRULE_TARGETS}, the tree has 40 (39 casts + manifest_drift)",
@@ -1677,8 +1677,8 @@ def prove_counts() -> int:
     expect(GIF_SUPPORT_TARGETS == 3, f"gif support targets is {GIF_SUPPORT_TARGETS}, the tree has 3")
     expect(GIF_RULE_TARGETS == 42, f"gif rule targets is {GIF_RULE_TARGETS}, the tree has 42")
     expect(
-        STAGE_FLOORS["stage-3"].minimum == 201,
-        f"stage-3's floor is {STAGE_FLOORS['stage-3'].minimum}, the union universe has 201",
+        STAGE_FLOORS["stage-3"].minimum == 205,
+        f"stage-3's floor is {STAGE_FLOORS['stage-3'].minimum}, the union universe has 205",
     )
     expect(
         ACCEPTANCE_MODULE_TARGETS == 247,
@@ -1689,8 +1689,8 @@ def prove_counts() -> int:
         f"acceptance rule targets is {ACCEPTANCE_RULE_TARGETS}, //test:all holds 256",
     )
     expect(
-        STAGE_FLOORS["stage-4"].minimum == 465,
-        f"stage-4's floor is {STAGE_FLOORS['stage-4'].minimum}, `//...` has 465",
+        STAGE_FLOORS["stage-4"].minimum == 469,
+        f"stage-4's floor is {STAGE_FLOORS['stage-4'].minimum}, `//...` has 469",
     )
     expect(
         STAGE_FLOORS["stage-4"].minimum
@@ -1699,8 +1699,8 @@ def prove_counts() -> int:
         "read the acceptance modules and nothing else would clear it",
     )
     print(
-        "counts  OK : 26 = 26 + 0, 108 = 24 + 1 + 55 + 4 + 24, 114 = 108 + 6, 45 = 40 + 5, 42 = 39 + 3, "
-        "201 = 114 + 45 + 42, 256 = 247 + 9, 465 = 201 + 256 + 8 — internal consistency only; "
+        "counts  OK : 27 = 27 + 0, 111 = 25 + 1 + 56 + 4 + 25, 118 = 111 + 7, 45 = 40 + 5, 42 = 39 + 3, "
+        "205 = 118 + 45 + 42, 256 = 247 + 9, 469 = 205 + 256 + 8 — internal consistency only; "
         "WP-15/WP-16 must assert these against WP-12's generated table, which is the reality "
         "check"
     )

@@ -1,0 +1,16 @@
+[package]
+name = "ocx_sdk_consumer"
+version.workspace = true
+edition.workspace = true
+# The floor of the downstream SDK crate, which compiles the golden: not the workspace toolchain.
+rust-version = "1.88"
+license.workspace = true
+publish = false
+
+[dependencies]
+# What the generated SDK links: the report derives and the document decode.
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

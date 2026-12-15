@@ -4568,6 +4568,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ocx_sdk_consumer"
+version = "0.7.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ocx_sdkgen"
 version = "0.7.0"
 dependencies = [
