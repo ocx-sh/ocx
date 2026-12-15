@@ -91,7 +91,7 @@ jobs:
         if: steps.changed.outputs.changed == 'true'
         uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
         with:
-          version: '0.6.2'
+          version: '0.6.8'
           # Default-off: a restored object store is runner-executable content.
           cache: false
       # The self-tests run under xdist and several shell out to `cargo`; on a runner without the pinned
@@ -143,7 +143,7 @@ jobs:
       - name: Setup OCX
         uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
         with:
-          version: '0.6.2'
+          version: '0.6.8'
           # Default-off: a restored object store is runner-executable content.
           cache: false
       # Reads and writes the shared cache; with no secret (a fork PR) the action writes no rc and Bazel
@@ -193,7 +193,7 @@ jobs:
       - name: Setup OCX
         uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
         with:
-          version: '0.6.2'
+          version: '0.6.8'
           # The project toolchain stays on: `bazel:test:unit` runs `uv run` for its floor check, and the
           # step below adds three shells beside it with `ocx --remote`.
           cache: false
@@ -293,7 +293,7 @@ jobs:
       - name: Setup OCX
         uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
         with:
-          version: '0.6.2'
+          version: '0.6.8'
           # Default-off: a restored object store is runner-executable content.
           cache: false
       # The smoke tier starts its own zot registries (OCI 1.1 Referrers API)

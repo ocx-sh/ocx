@@ -119,7 +119,7 @@ jobs:
       - name: Setup OCX
         uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
         with:
-          version: '0.6.2'
+          version: '0.6.8'
           # Default-off: a restored object store is runner-executable content.
           cache: false
       - name: Bazel cache credential
@@ -211,7 +211,7 @@ jobs:
       - name: Setup OCX
         uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
         with:
-          version: '0.6.2'
+          version: '0.6.8'
           # Default-off: a restored object store is runner-executable content.
           cache: false
           # A group-scoped leg loads its group below; the action's own load takes every default tool.
