@@ -2,7 +2,7 @@ name: Prune
 
 # Removes the disposable builds `release.yml` leaves behind, on a clock of its own: the dev package's `-dev` builds
 # (by age) and `-pr<N>` builds (once pull request N is no longer open, or past the age), and the canary builds of
-# the release package beyond `CANARY_KEEP`. Cleanup is scheduled, never a tail of a build, so a closed pull
+# the release package and of the sdkgen package beyond `CANARY_KEEP`. Cleanup is scheduled, never a tail of a build, so a closed pull
 # request or a failed publish does not leave its builds waiting for some later build to succeed.
 #
 # A schedule has no inputs, so it prunes at the default age of 30 days; a dispatch may pass `prune_after_days`.
@@ -105,16 +105,30 @@ jobs:
           fi
           ocx package prune --forge github --force --tags-file "$RUNNER_TEMP/pruned.txt" "$PACKAGE" "${selected[@]}"
 
-  # The release package's canary builds beyond CANARY_KEEP. Their index rows are ephemeral, so prune needs no
-  # `--force`; the closing announce drops the rows of the tags that are gone.
+  # The canary builds of the release package and of the sdkgen package beyond CANARY_KEEP, one leg each: the
+  # three newest of either stay. Their index rows are ephemeral, so prune needs no `--force`; the closing announce
+  # drops the rows of the tags that are gone. A leg is its own index commit, so they run one after the other, and a
+  # failing leg (the sdkgen claim missing) does not stop the other.
   canary:
-    name: Prune canary builds
+    name: Prune canary builds (${{ matrix.index }})
     runs-on: ubuntu-latest
     environment: ocx.sh
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - { index: ocx/cli, package: ghcr.io/ocx-sh/ocx/cli, logical: ocx.sh/ocx/cli }
+          - { index: ocx/sdkgen, package: ghcr.io/ocx-sh/ocx/sdkgen, logical: ocx.sh/ocx/sdkgen }
+    # The leg's package, under the names the steps read; the workflow-level values are the CLI's.
+    env:
+      PACKAGE_RELEASE: ${{ matrix.package }}
+      PACKAGE_LOGICAL: ${{ matrix.logical }}
+      INDEX_PACKAGE: ${{ matrix.index }}
     steps:
       - name: Guard the ref and the repository
         env:

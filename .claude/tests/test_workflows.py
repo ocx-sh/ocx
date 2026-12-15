@@ -3969,7 +3969,7 @@ def _eval_if(expression: object, mode: str, results: dict[str, str] | None = Non
     return bool(eval(text, {"__builtins__": {}}, scope))  # noqa: S307 - the expression is a workflow file in this repo
 
 
-_RELEASE_ONLY = ("post-docker", "post-sdkgen")
+_RELEASE_ONLY = ("post-docker",)
 _NEVER_ON_DEV = ("github-release", "post-setup-dist", *_RELEASE_ONLY)
 _CANARY_PACKAGE_OVERRIDE = re.compile(r'\n\s*if \[\[ "\$track" == canary \]\]; then\n\s*package="\$PACKAGE_RELEASE"\n\s*fi')
 
@@ -4023,7 +4023,7 @@ def test_the_dev_isolation_sweep_reds_a_prune_dev_job_in_release_yml_and_a_dev_p
     assert _dev_isolation_findings(_mutated("prune.yml", "PACKAGE: ${{ env.PACKAGE_DEV }}", "PACKAGE: ${{ env.PACKAGE_RELEASE }}"))
 
 
-_GATE_RESULTS = {"plan": "success", "publish": "success", "github-release": "success", "announce": "success"}
+_GATE_RESULTS = {"plan": "success", "publish": "success", "github-release": "success", "announce": "success", "post-sdkgen": "success"}
 #: (job, mode, track, result overrides, runs?) over the real `if:` of `announce` and `prune` (release mode only; prune.yml owns the rest).
 _GATE_CASES = [
     *[("announce", mode, "", {}, True) for mode in ("release", "candidate")],
@@ -4035,6 +4035,21 @@ _GATE_CASES = [
     ("announce", "dev", "canary", {"github-release": "skipped", "publish": "failure"}, False),
     ("announce", "dev", "pr12", {"github-release": "skipped"}, False),
     ("announce", "dev", "dev", {"github-release": "skipped"}, False),
+    # The sdkgen package follows the CLI package onto the release and onto the canary track, and onto nothing else.
+    ("post-sdkgen", "release", "", {}, True),
+    ("post-sdkgen", "candidate", "", {}, False),
+    *[("post-sdkgen", "release", "", {"github-release": result}, False) for result in ("skipped", "failure", "cancelled")],
+    *[("post-sdkgen", mode, "", {"publish": result}, False) for mode in ("release", "candidate") for result in ("failure", "cancelled", "skipped")],
+    ("post-sdkgen", "dev", "canary", {"github-release": "skipped"}, True),
+    ("post-sdkgen", "dev", "canary", {"github-release": "failure"}, False),
+    ("post-sdkgen", "dev", "canary", {"github-release": "cancelled"}, False),
+    ("post-sdkgen", "dev", "canary", {"github-release": "skipped", "publish": "failure"}, False),
+    ("post-sdkgen", "dev", "pr12", {"github-release": "skipped"}, False),
+    ("post-sdkgen", "dev", "dev", {"github-release": "skipped"}, False),
+    # Its announce follows it and nothing else.
+    ("announce-sdkgen", "release", "", {}, True),
+    ("announce-sdkgen", "dev", "canary", {}, True),
+    *[("announce-sdkgen", mode, track, {"post-sdkgen": result}, False) for mode, track in (("release", ""), ("dev", "canary")) for result in ("skipped", "failure", "cancelled")],
     ("prune", "release", "", {}, True),
     ("prune", "candidate", "", {}, False),
     ("prune", "dev", "canary", {}, False),
@@ -4046,7 +4061,7 @@ _GATE_CASES = [
 def _gate_findings(documents: list[tuple[str, dict]]) -> list[str]:
     """`announce` reads the result of what it needs and only the canary track may pass a skipped `github-release`; `prune` is release mode alone."""
     jobs = dict(documents)["release.yml"]["jobs"]
-    findings = [f"`{name}` has no status function in its `if:`" for name in ("announce",) if "!cancelled()" not in str(jobs[name].get("if"))]
+    findings = [f"`{name}` has no status function in its `if:`" for name in ("announce", "post-sdkgen", "announce-sdkgen") if "!cancelled()" not in str(jobs[name].get("if"))]
     for name, mode, track, overrides, expected in _GATE_CASES:
         got = _eval_if(jobs[name]["if"], mode, {**_GATE_RESULTS, **overrides}, {"track": track})
         if got is not expected:
@@ -4065,6 +4080,11 @@ def test_announce_and_prune_wait_for_a_green_release_and_only_the_canary_track_s
         pytest.param("needs.plan.outputs.track == 'canary' && needs.github-release.result == 'skipped'", "needs.plan.outputs.track != '' && needs.github-release.result == 'skipped'", id="announce-passes-every-dev-track"),
         pytest.param("      && needs.publish.result == 'success'\n      && (needs.github-release.result", "      && (needs.github-release.result", id="announce-drops-the-publish-result"),
         pytest.param("(needs.github-release.result == 'success'\n      ||", "(true\n      ||", id="announce-lets-a-failed-release-through"),
+        pytest.param("      && (inputs.mode == 'release' || needs.plan.outputs.track == 'canary')\n", "", id="sdkgen-runs-for-a-candidate"),
+        pytest.param("      && (inputs.mode == 'release' || needs.plan.outputs.track == 'canary')\n      && (needs.github-release.result == 'success'\n      || (needs.plan.outputs.track == 'canary' && needs.github-release.result == 'skipped'))", "      && (inputs.mode == 'release' || needs.plan.outputs.track == 'canary')\n      && (needs.github-release.result == 'success'\n      || needs.github-release.result == 'skipped')", id="sdkgen-passes-a-skipped-release-on-every-track"),
+        pytest.param("      && (inputs.mode == 'release' || needs.plan.outputs.track == 'canary')\n", "      && inputs.mode == 'release'\n", id="sdkgen-loses-the-canary-route"),
+        pytest.param("      && needs.publish.result == 'success'\n      && (inputs.mode == 'release'", "      && (inputs.mode == 'release'", id="sdkgen-drops-the-publish-result"),
+        pytest.param("    if: ${{ !cancelled() && needs.post-sdkgen.result == 'success' }}", "    if: ${{ !cancelled() }}", id="sdkgen-announce-ignores-the-publish"),
         pytest.param("    name: Prune old candidates\n    if: ${{ inputs.mode == 'release' }}", "    name: Prune old candidates\n    if: ${{ inputs.mode != 'dev' }}", id="prune-runs-for-a-candidate"),
         pytest.param("    name: Prune old candidates\n    if: ${{ inputs.mode == 'release' }}", "    name: Prune old candidates\n    if: ${{ needs.plan.outputs.track == 'canary' || inputs.mode == 'release' }}", id="prune-runs-for-the-canary-track"),
     ],
@@ -5275,7 +5295,7 @@ def test_prune_yml_is_a_schedule_and_a_dispatch_with_the_guards_the_grants_and_t
         pytest.param("prune.yml", '"$GITHUB_REF" != "refs/heads/main"', '"$GITHUB_REF" != ""', id="prune-guard-drops-the-ref"),
         pytest.param("prune.yml", "    environment: ocx.sh\n", "", id="canary-without-its-environment"),
         pytest.param("prune.yml", "    name: Prune dev and pull request builds\n", "    name: Prune dev and pull request builds\n    environment: ocx.sh\n", id="dev-gains-an-environment"),
-        pytest.param("prune.yml", "    name: Prune canary builds\n    runs-on: ubuntu-latest\n    environment: ocx.sh\n    timeout-minutes: 30\n", "    name: Prune canary builds\n    runs-on: ubuntu-latest\n    environment: ocx.sh\n", id="canary-without-a-timeout"),
+        pytest.param("prune.yml", "    name: Prune canary builds (${{ matrix.index }})\n    runs-on: ubuntu-latest\n    environment: ocx.sh\n    timeout-minutes: 30\n", "    name: Prune canary builds (${{ matrix.index }})\n    runs-on: ubuntu-latest\n    environment: ocx.sh\n", id="canary-without-a-timeout"),
         pytest.param("notify-discord.yml", '      - "Prune"\n', "", id="discord-stops-watching-prune"),
     ],
 )
@@ -5340,6 +5360,75 @@ def test_the_announce_mutations_flip_the_ephemeral_flag(tmp_path: Path, replacem
     real = _run_announce(tmp_path / "real", script, mode)
     mutated = _run_announce(tmp_path / "mutated", script.replace(_EPHEMERAL_RULE, replacement, 1), mode)
     assert ("--ephemeral" in real) is not ("--ephemeral" in mutated)
+
+
+# ---------------------------------------------------------------------------
+# The sdkgen canary route: grants, secrets, announce and prune of the sdkgen package beside the CLI's.
+# ---------------------------------------------------------------------------
+
+
+def _sdkgen_route_findings(documents: list[tuple[str, dict]]) -> list[str]:
+    by_name = dict(documents)
+    jobs = by_name["release.yml"]["jobs"]
+    findings = []
+    if jobs["post-sdkgen"].get("permissions") != jobs["publish"].get("permissions"):
+        findings.append(f"post-sdkgen grants {jobs['post-sdkgen'].get('permissions')}, the CLI publish grants {jobs['publish'].get('permissions')}")
+    if jobs["post-sdkgen"].get("secrets") or "secrets" in str(jobs["post-sdkgen"].get("with") or {}):
+        findings.append("post-sdkgen passes a secret to sdkgen-publish.yml")
+    announce = jobs["announce-sdkgen"]
+    if announce.get("environment") != "ocx.sh" or announce.get("permissions") != {"contents": "read"}:
+        findings.append(f"announce-sdkgen runs in {announce.get('environment')!r} with {announce.get('permissions')}")
+    if "post-sdkgen" not in _needs(announce) or any(name in _needs(jobs[other]) for other in jobs if other != "announce-sdkgen" for name in ["announce-sdkgen"]):
+        findings.append("announce-sdkgen does not follow post-sdkgen, or a job waits for it")
+    pushes = [line for line in _job_runs(by_name["sdkgen-publish.yml"]["jobs"]["publish"]).splitlines() if "package push" in line]
+    if len(pushes) != 1:
+        findings.append(f"sdkgen-publish.yml has {len(pushes)} package push lines, expected 1")
+    runs = _job_runs(by_name["sdkgen-publish.yml"]["jobs"]["publish"])
+    if "--tags-file" not in runs or not any("sdkgen-published-tags" in str(step.get("with")) for step in by_name["sdkgen-publish.yml"]["jobs"]["publish"]["steps"]):
+        findings.append("sdkgen-publish.yml `publish` does not record and upload its tags")
+    if any("OCX_ANNOUNCE_TOKEN" in str(job) for job in by_name["sdkgen-publish.yml"]["jobs"].values()):
+        findings.append("sdkgen-publish.yml carries the announce token")
+    matrix = by_name["prune.yml"]["jobs"]["canary"].get("strategy", {}).get("matrix", {}).get("include", [])
+    if {leg.get("package") for leg in matrix} != {"ghcr.io/ocx-sh/ocx/cli", "ghcr.io/ocx-sh/ocx/sdkgen"}:
+        findings.append(f"the canary prune covers {[leg.get('package') for leg in matrix]}")
+    canary_env = by_name["prune.yml"]["jobs"]["canary"].get("env") or {}
+    for key, field in (("PACKAGE_RELEASE", "package"), ("PACKAGE_LOGICAL", "logical"), ("INDEX_PACKAGE", "index")):
+        if canary_env.get(key) != "${{ matrix." + field + " }}":
+            findings.append(f"the canary prune sets {key} to {canary_env.get(key)!r}, not its matrix leg")
+    if str(by_name["prune.yml"]["env"].get("CANARY_KEEP")) != "3":
+        findings.append("CANARY_KEEP is not 3")
+    return findings
+
+
+def test_the_sdkgen_canary_route_has_the_grants_of_the_cli_publish_no_secret_its_own_announce_and_a_three_deep_prune() -> None:
+    assert _sdkgen_route_findings(_documents()) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "old", "new"),
+    [
+        pytest.param("release.yml", "    needs: [plan, publish, github-release]\n    permissions:\n      contents: read\n      packages: write\n      id-token: write\n    uses: ./.github/workflows/sdkgen-publish.yml", "    needs: [plan, publish, github-release]\n    permissions:\n      contents: write\n      packages: write\n      id-token: write\n    uses: ./.github/workflows/sdkgen-publish.yml", id="sdkgen-widens-its-grants"),
+        pytest.param("release.yml", "      version_tag: ${{ needs.plan.outputs.tag }}\n\n  # The index announce of `ocx/sdkgen`", "      version_tag: ${{ needs.plan.outputs.tag }}\n    secrets: inherit\n\n  # The index announce of `ocx/sdkgen`", id="sdkgen-inherits-the-secrets"),
+        pytest.param("release.yml", "    name: Announce ocx-sdkgen\n    if: ${{ !cancelled() && needs.post-sdkgen.result == 'success' }}\n    needs: [plan, post-sdkgen]\n    runs-on: ubuntu-latest\n    environment: ocx.sh\n", "    name: Announce ocx-sdkgen\n    if: ${{ !cancelled() && needs.post-sdkgen.result == 'success' }}\n    needs: [plan, post-sdkgen]\n    runs-on: ubuntu-latest\n", id="sdkgen-announce-loses-its-environment"),
+        pytest.param("sdkgen-publish.yml", '              --tags-file "$GITHUB_WORKSPACE/published-tags.txt" \\\n', "", id="sdkgen-push-stops-recording-its-tags"),
+        pytest.param("prune.yml", "          - { index: ocx/sdkgen, package: ghcr.io/ocx-sh/ocx/sdkgen, logical: ocx.sh/ocx/sdkgen }\n", "", id="prune-forgets-sdkgen"),
+        pytest.param("prune.yml", "      INDEX_PACKAGE: ${{ matrix.index }}\n", "", id="prune-leg-keeps-the-cli-index-package"),
+    ],
+)
+def test_the_sdkgen_route_sweep_reds_a_wider_grant_a_secret_a_missing_environment_an_unrecorded_push_and_a_prune_without_sdkgen(name: str, old: str, new: str) -> None:
+    assert _sdkgen_route_findings(_mutated(name, old, new))
+
+
+def test_the_sdkgen_announce_marks_every_row_ephemeral_except_a_releases(tmp_path: Path) -> None:
+    steps = dict(_documents())["release.yml"]["jobs"]["announce-sdkgen"]["steps"]
+    script = _step_run(next(s for s in steps if "package announce" in str(s.get("run"))))
+    assert _EPHEMERAL_RULE in script and '"$INDEX_PACKAGE_SDKGEN"' in script, "the sdkgen announce does not follow the CLI's announce"
+    env = _release_env()
+    assert env["INDEX_PACKAGE_SDKGEN"] == "ocx/sdkgen"
+    for mode, ephemeral in (("dev", True), ("release", False)):
+        argv = _run_announce(tmp_path / mode, script, mode)
+        assert ("--ephemeral" in argv) is ephemeral, argv
+        assert argv[-1] == "ocx/sdkgen", argv
 
 
 # ---------------------------------------------------------------------------

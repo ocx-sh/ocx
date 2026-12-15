@@ -3,7 +3,7 @@ lock_version = 1
 declaration_hash_version = 1
 declaration_hash = "sha256:c2199bdde3de3f81c606580c2d78aaff5759bca5994bfb72bb0f1b839a186f5b"
 generated_by = "grim 0.17.2"
-generated_at = "2026-12-15T03:52:48Z"
+generated_at = "2026-12-15T04:08:21Z"
 
 [[skill]]
 name = "assess"
@@ -651,7 +651,7 @@ id = "./shell-quality-reference:0"
 [[rule]]
 name = "subsystem-ci"
 path = "./agentic/rules/subsystem-ci.md"
-hash = "sha256:437ca5c9f90499e3272fee9bc965843d87f8cf5066663f51004875a9ce9b51f6"
+hash = "sha256:d533f9b531df0914545dc4d0a6b151838e70e7ec96af185e10a1d18d966f9ac6"
 
 [[rule]]
 name = "subsystem-cli"
@@ -816,7 +816,7 @@ hash = "sha256:d972e54244de1a882e2edc7e6d3e854d3e01e4afa6b55c12e035eb7e433844cb"
 [[rule]]
 name = "workflow-release"
 path = "./agentic/rules/workflow-release.md"
-hash = "sha256:23ffeff5b96f55c642f8d57e798d0d5c2066e3d75e3fd989a0dba5bb34bfa479"
+hash = "sha256:d1c29095e70a3d2e0c5ed65a8377dc2b9f2caf2027ddb06fccfedfb23504cad1"
 
 [[rule]]
 name = "workflow-workers"
