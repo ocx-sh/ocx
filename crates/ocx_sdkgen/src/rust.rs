@@ -275,7 +275,7 @@ impl<'a> Generator<'a> {
         if self.ir.types.iter().any(|definition| mentions_value(&definition.shape)) {
             external.push("use serde_json::Value;".to_owned());
         }
-        let wire: Vec<&str> = ["Unknowns", "field", "payload"]
+        let wire: Vec<&str> = ["Unknowns", "field", "payload", "sealed::Sealed"]
             .into_iter()
             .filter(|name| match *name {
                 "field" => body.contains("field(pointer, out"),
@@ -620,9 +620,9 @@ fn unknowns_impl(name: &str, body: &str) -> String {
     };
     let head = format!("fn collect_unknowns(&self, {pointer}: &mut String, {out}: &mut Vec<String>)");
     if body.is_empty() {
-        return format!("impl Unknowns for {name} {{\n    {head} {{}}\n}}\n");
+        return format!("impl Sealed for {name} {{}}\n\nimpl Unknowns for {name} {{\n    {head} {{}}\n}}\n");
     }
-    format!("impl Unknowns for {name} {{\n    {head} {{\n{body}    }}\n}}\n")
+    format!("impl Sealed for {name} {{}}\n\nimpl Unknowns for {name} {{\n    {head} {{\n{body}    }}\n}}\n")
 }
 
 fn union_unknowns(name: &str, variants: &[Variant]) -> String {
@@ -1152,7 +1152,7 @@ impl Generator<'_> {
         body.push_str("/// The `schema_version` of report root `root`; 0 for one this SDK does not know.\n");
         body.push_str("#[must_use]\npub fn report_version(root: &str) -> u32 {\n    lookup(REPORTS, root)\n}\n\n");
         body.push_str("fn lookup(table: &[(&str, u32)], key: &str) -> u32 {\n    table\n        .iter()\n        .find(|(name, _)| *name == key)\n        .map_or(0, |(_, version)| *version)\n}\n\n");
-        body.push_str("/// A decoded report root, for callers that pick the root by name at run time.\npub trait Decoded {\n    /// The report as JSON again: every unset optional field absent, every enum value as sent.\n    ///\n    /// # Errors\n    ///\n    /// [`serde_json::Error`] when a value cannot be written as JSON.\n    fn to_value(&self) -> Result<Value, serde_json::Error>;\n\n    /// The JSON pointers of every value that landed in an `Unknown` arm.\n    fn unknowns(&self) -> Vec<String>;\n}\n\n");
+        body.push_str("/// A decoded report root, for callers that pick the root by name at run time. Sealed through [`Unknowns`]: only the\n/// generated report types are one.\npub trait Decoded: Unknowns {\n    /// The report as JSON again: every unset optional field absent, every enum value as sent.\n    ///\n    /// # Errors\n    ///\n    /// [`serde_json::Error`] when a value cannot be written as JSON.\n    fn to_value(&self) -> Result<Value, serde_json::Error>;\n\n    /// The JSON pointers of every value that landed in an `Unknown` arm.\n    fn unknowns(&self) -> Vec<String>;\n}\n\n");
         body.push_str("impl<T: Serialize + Unknowns> Decoded for T {\n    fn to_value(&self) -> Result<Value, serde_json::Error> {\n        serde_json::to_value(self)\n    }\n\n    fn unknowns(&self) -> Vec<String> {\n        self.unknown_pointers()\n    }\n}\n\n");
         body.push_str("/// Decodes `document` as the report root `root`, after its `schema_version` matches; `None` for a root the\n/// contract does not publish.\n///\n/// # Errors\n///\n/// [`Error::ContractMismatch`] on another `schema_version`, [`Error::Decode`] when the document is not that root.\n");
         body.push_str("#[must_use]\npub fn decode_root(root: &str, document: &Value) -> Option<Result<Box<dyn Decoded>, Error>> {\n    Some(match root {\n");
@@ -2095,9 +2095,21 @@ mod tests {
         ] {
             assert!(wire.contains(item), "{item}");
         }
-        for item in ["pub trait Unknowns {", "pub struct Secret(Vec<u8>);"] {
+        for item in ["pub trait Unknowns: sealed::Sealed {", "pub struct Secret(Vec<u8>);"] {
             assert!(wire.contains(item), "{item}");
         }
+        // Callers read the traits and never implement them: a method added later is not a break.
+        assert!(
+            wire.contains("pub(crate) mod sealed {\n    pub trait Sealed {}\n}"),
+            "{wire}"
+        );
+        assert!(emitted("contract.rs").contains("pub trait Decoded: Unknowns {"));
+        let types = emitted("types.rs");
+        assert_eq!(
+            types.matches("\nimpl Sealed for ").count(),
+            types.matches("\nimpl Unknowns for ").count(),
+            "every generated type that implements `Unknowns` is sealed in"
+        );
         let public: Vec<&str> = wire
             .lines()
             .filter(|line| line.trim_start().starts_with("pub fn "))

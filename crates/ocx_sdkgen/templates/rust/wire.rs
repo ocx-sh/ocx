@@ -11,8 +11,16 @@ use serde_json::Value;
 
 use super::runtime::Error;
 
+/// The seal of [`Unknowns`]: the module is not nameable outside the crate, so no caller implements the trait and a new
+/// method is not a break.
+pub(crate) mod sealed {
+    pub trait Sealed {}
+}
+
 /// Finds every enum value and union variant the SDK did not know at generation time.
-pub trait Unknowns {
+///
+/// Sealed: the generated types implement it, callers only call it.
+pub trait Unknowns: sealed::Sealed {
     /// Appends the JSON pointer of each unknown value below `self`; `pointer` addresses `self`.
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>);
 
@@ -48,13 +56,17 @@ fn descend(pointer: &mut String, segment: &str, visit: impl FnOnce(&mut String))
 
 macro_rules! known_scalars {
     ($($scalar:ty),*) => {
-        $(impl Unknowns for $scalar {
+        $(impl sealed::Sealed for $scalar {}
+
+        impl Unknowns for $scalar {
             fn collect_unknowns(&self, _pointer: &mut String, _out: &mut Vec<String>) {}
         })*
     };
 }
 
 known_scalars!(String, bool, i64, f64, Value);
+
+impl<T: Unknowns> sealed::Sealed for Option<T> {}
 
 impl<T: Unknowns> Unknowns for Option<T> {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -64,11 +76,15 @@ impl<T: Unknowns> Unknowns for Option<T> {
     }
 }
 
+impl<T: Unknowns> sealed::Sealed for Box<T> {}
+
 impl<T: Unknowns> Unknowns for Box<T> {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         (**self).collect_unknowns(pointer, out);
     }
 }
+
+impl<T: Unknowns> sealed::Sealed for Vec<T> {}
 
 impl<T: Unknowns> Unknowns for Vec<T> {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -77,6 +93,8 @@ impl<T: Unknowns> Unknowns for Vec<T> {
         }
     }
 }
+
+impl<T: Unknowns> sealed::Sealed for BTreeMap<String, T> {}
 
 impl<T: Unknowns> Unknowns for BTreeMap<String, T> {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
