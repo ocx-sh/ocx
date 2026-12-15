@@ -110,6 +110,60 @@ pub const COMMANDS: &[(&str, u32)] = &[
     ("version", 1),
 ];
 
+/// The commands that hand stdio to a child program, which then owns stdout and the exit; a retry never reruns one.
+pub const PASSTHROUGH: &[&str] = &[
+    "exec",
+    "launcher exec",
+    "launcher shim",
+    "package exec",
+    "package test",
+    "patch test",
+    "shell",
+];
+
+/// The commands for which a blind retry is unsafe: a repeat can leave another state or a second external effect.
+pub const MUTATING: &[&str] = &[
+    "clean",
+    "config push",
+    "config setup",
+    "config update",
+    "config upgrade",
+    "direnv init",
+    "export",
+    "import",
+    "index regenerate",
+    "index sign",
+    "init",
+    "login",
+    "logout",
+    "package announce",
+    "package attest",
+    "package cascade repair",
+    "package claim",
+    "package copy",
+    "package create",
+    "package description push",
+    "package deselect",
+    "package export",
+    "package import",
+    "package prune",
+    "package push",
+    "package select",
+    "package sign",
+    "package uninstall",
+    "package vendor",
+    "patch freeze",
+    "patch publish",
+    "patch push",
+    "patch sync",
+    "remove",
+    "self setup",
+    "self update",
+    "shell allow",
+    "shell revoke",
+    "vendor",
+];
+
 /// Each report root's `schema_version`, keyed by the root name the command grammar uses, sorted.
 pub const REPORTS: &[(&str, u32)] = &[
     ("About", 2),

@@ -73,6 +73,7 @@ macro_rules! id_enum {
     };
 }
 
+pub mod command_traits;
 pub mod compat;
 pub mod ir;
 pub mod lint;

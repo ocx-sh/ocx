@@ -72,6 +72,7 @@ fn check(case: &Path) -> Vec<String> {
         exit_code: exit_code.clone(),
         stdout: instance_bytes,
         stderr: Vec::new(),
+        command: "conformance",
     };
     let mut problems = Vec::new();
 
