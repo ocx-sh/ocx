@@ -501,19 +501,22 @@ pub struct Ocx { binary: PathBuf, globals: GlobalOptions, env: Vec<(OsString, Os
 impl Ocx {
     pub fn new(binary: impl Into<PathBuf>) -> Result<Self, Error>;   // canonicalised once
     pub fn discover() -> Result<Self, Error>;                         // OCX_BINARY_PIN, then PATH; Windows: ocx.exe only
+    pub fn with_env(self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self;         // Debug hides it only for a declared secret name
+    pub fn with_secret_env(self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self;  // Debug hides it under any name; the child gets it
     pub fn handshake(&self) -> Result<Handshake, Error>;              // `ocx --format json version`
     pub fn package_push(&self, args: &PackagePushArgs) -> Result<PushReport, Error>;              // Report mode
     pub fn package_sign(&self, args: &PackageSignArgs) -> Result<Outcome<SignReport>, Error>;     // ReportThenFail mode
 }
-pub enum Outcome<R> { Success(R), Failed { report: R, exit_code: ExitCode } }
-pub enum Error {
+#[non_exhaustive] pub enum Outcome<R> { Success(R), Failed { report: R, exit_code: ExitCode } }
+#[non_exhaustive] pub enum Error {
     Spawn(std::io::Error),
     Ocx(ErrorDocument),                                        // typed exit code, category, detail
     ContractMismatch { subject: String, expected: u32, found: u32 },   // raised before spawning
     Unsupported { found: String, minimum: &'static str },
     InvalidArgument { arg: &'static str, reason: &'static str },
     Decode(serde_json::Error),
-    OutputTooLarge, Cancelled,
+    OutputTooLarge { stream: &'static str, limit: usize }, Cancelled,
+    TimedOut { timeout: Duration, command: &'static str },
 }
 #[cfg(feature = "tokio")] pub mod nonblocking { /* same surface over tokio::process; drop = cancel */ }
 ```
@@ -521,7 +524,9 @@ pub enum Error {
 - **Refuse before spawn.** The handshake reads `contract` from `version`; each generated fn compares its command's version and every root in its output modes with `contract.rs` and returns `ContractMismatch` without spawning. The decoded payload's `schema_version` is checked again before decode.
 - **Argv.** Each flag value is one `--long=value` token. A positional starting with `-` is `InvalidArgument` unless the grammar sets `allow_hyphen_values`; `last`/terminator operands follow `--`. `stdin_secret` flags take `&[u8]` written to stdin. Values never pass through a shell.
 - **Spawn.** Child env = parent env minus `OCX_*` and `__OCX_*`, plus what the caller set through `Ocx::env`; stdin null unless a `stdin_secret` value is sent; stdout and stderr bounded by `Limits` (`OutputTooLarge`); cancellation sends an interrupt, then kills after a grace period (`Cancelled`).
-- **Debug.** `Debug` on args structs prints `<redacted>` for `stdin_secret` fields and Public `secret` env values.
+- **Debug.** `Debug` on args structs prints `<redacted>` for `stdin_secret` fields and Public `secret` env values. `Debug` on `Ocx` prints `<redacted>` for a variable set through `with_secret_env` whatever its name, and for a name `ocx` declares secret. A later `with_env` for the name clears the mark; one entry per name.
+- **One public path per item.** `contract`, `env` and `types` are public namespaces and not re-exported; every item of the other modules (`commands`, `runtime`, `wire`) is re-exported at the crate root and the module is crate-private. `Unknowns` and `Decoded` are sealed, so a method added later is not a break; every public enum and every struct with a public field is `#[non_exhaustive]`.
+- **Error messages.** One line, lowercase, no trailing period: what happened, the command where there is one, what to do. `Exited` shows at most the first 2000 bytes of stderr and the total length when cut; the field keeps all of it.
 - CI regenerates with the pinned `ocx-sdkgen`, diffs the committed output, runs the conformance corpus and an integration suite against the pinned `ocx`.
 
 ---
