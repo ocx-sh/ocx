@@ -7,7 +7,7 @@
 #
 #   FAKE_LOG      file; every invocation appends its argv as one line
 #   FAKE_HANDSHAKE the answer to `ocx --format json version`
-#   FAKE_STDOUT, FAKE_EXIT   what any other invocation prints and exits with
+#   FAKE_STDOUT, FAKE_STDERR, FAKE_EXIT   what any other invocation prints on stdout and stderr, and exits with
 #   FAKE_PID_FILE modes that run on write their pid here once they are in their final state
 #
 # Modes: `stdin` says whether stdin is /dev/null, `env` dumps the environment, `flood` writes without end, `graceful`
@@ -90,5 +90,6 @@ EOF
         ;;
 esac
 
+printf '%s' "${FAKE_STDERR:-}" >&2
 printf '%s' "${FAKE_STDOUT:-}"
 exit "${FAKE_EXIT:-0}"

@@ -70,12 +70,13 @@ pub(crate) fn child_environment(
 /// # Errors
 ///
 /// [`Error::Spawn`] when the process cannot start or be waited on, [`Error::OutputTooLarge`] when stdout or stderr
-/// pass their limit, [`Error::Cancelled`] when `cancel` fires, [`Error::TimedOut`] when [`Limits::timeout`] passes.
-/// The child is killed in the first two cases; in the last two it is interrupted and killed only when it outlasts
-/// [`Limits::cancel_grace`], which is no bound at all when it is too large to add to the clock. The child is never
-/// left running, and with its own tree neither is a process it started that holds the output; a `passthrough` call
-/// outside the caller's group kills the child alone.
+/// pass their limit, [`Error::Cancelled`] when `cancel` fires, [`Error::TimedOut`] (naming `command`) when
+/// [`Limits::timeout`] passes. The child is killed in the first two cases; in the last two it is interrupted and
+/// killed only when it outlasts [`Limits::cancel_grace`], which is no bound at all when it is too large to add to the
+/// clock. The child is never left running, and with its own tree neither is a process it started that holds the
+/// output; a `passthrough` call outside the caller's group kills the child alone.
 pub(crate) fn run(
+    command: &'static str,
     binary: &Path,
     invocation: &Invocation,
     environment: Vec<(OsString, OsString)>,
@@ -83,8 +84,8 @@ pub(crate) fn run(
     cancel: Option<&CancelToken>,
     passthrough: bool,
 ) -> Result<Output, Error> {
-    let mut command = Command::new(binary);
-    command
+    let mut process = Command::new(binary);
+    process
         .args(&invocation.arguments)
         .env_clear()
         .envs(environment)
@@ -96,21 +97,22 @@ pub(crate) fn run(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let isolate = !passthrough || limits.timeout.is_some() || cancel.is_some();
-    let (mut child, tree) = Tree::start(&mut command, isolate).map_err(Error::Spawn)?;
+    let (mut child, tree) = Tree::start(&mut process, isolate).map_err(Error::Spawn)?;
     // A timeout too large to add to the clock never expires.
     let deadline = limits
         .timeout
         .and_then(|timeout| Some((Instant::now().checked_add(timeout)?, timeout)));
 
-    let exceeded = Arc::new(AtomicBool::new(false));
+    let stdout_over = Arc::new(AtomicBool::new(false));
+    let stderr_over = Arc::new(AtomicBool::new(false));
     let stdout = child
         .stdout
         .take()
-        .map(|pipe| read_capped(pipe, limits.max_stdout, &exceeded));
+        .map(|pipe| read_capped(pipe, limits.max_stdout, &stdout_over));
     let stderr = child
         .stderr
         .take()
-        .map(|pipe| read_capped(pipe, limits.max_stderr, &exceeded));
+        .map(|pipe| read_capped(pipe, limits.max_stderr, &stderr_over));
     let writer = child
         .stdin
         .take()
@@ -123,9 +125,9 @@ pub(crate) fn run(
         });
 
     let status = loop {
-        if exceeded.load(Ordering::Relaxed) {
+        if let Some(error) = overflow(&stdout_over, &stderr_over, limits) {
             terminate(&mut child, &tree);
-            return Err(Error::OutputTooLarge);
+            return Err(error);
         }
         if cancel.is_some_and(CancelToken::is_cancelled) {
             interrupt_then_terminate(&mut child, &tree, limits.cancel_grace);
@@ -135,7 +137,7 @@ pub(crate) fn run(
             && Instant::now() >= at
         {
             interrupt_then_terminate(&mut child, &tree, limits.cancel_grace);
-            return Err(Error::TimedOut { timeout });
+            return Err(Error::TimedOut { timeout, command });
         }
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -164,14 +166,26 @@ pub(crate) fn run(
         // A panic in the writer thread has nothing to report: it only writes a buffer.
         let _ = writer.join();
     }
-    if exceeded.load(Ordering::Relaxed) {
-        return Err(Error::OutputTooLarge);
+    if let Some(error) = overflow(&stdout_over, &stderr_over, limits) {
+        return Err(error);
     }
     Ok(Output {
         status: status.code(),
         stdout,
         stderr,
     })
+}
+
+/// The error for the stream that passed its limit, if one did.
+fn overflow(stdout: &AtomicBool, stderr: &AtomicBool, limits: &Limits) -> Option<Error> {
+    let (stream, limit) = if stdout.load(Ordering::Relaxed) {
+        ("stdout", limits.max_stdout)
+    } else if stderr.load(Ordering::Relaxed) {
+        ("stderr", limits.max_stderr)
+    } else {
+        return None;
+    };
+    Some(Error::OutputTooLarge { stream, limit })
 }
 
 /// Reads `pipe` up to `cap` bytes; one byte more flags `exceeded` and stops.

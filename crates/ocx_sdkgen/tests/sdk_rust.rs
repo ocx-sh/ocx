@@ -545,6 +545,7 @@ mod fake_child {
                 stdin,
             };
             let done = sdk::spawn::run(
+                "exec",
                 &script(),
                 &invocation,
                 environment,
@@ -572,7 +573,10 @@ mod fake_child {
                 ..Default::default()
             });
         let failed = ocx.call_raw("exec", &[], sdk::wire::Argv::new());
-        assert!(matches!(failed, Err(Error::OutputTooLarge)), "{failed:?}");
+        assert!(
+            matches!(&failed, Err(Error::OutputTooLarge { stream: "stdout", limit }) if *limit == 64 * 1024),
+            "{failed:?}"
+        );
         let pid = std::fs::read_to_string(&pid_file).expect("the child recorded its pid");
         assert!(!alive(pid.trim()), "the child {pid} outlived the call");
     }
@@ -760,10 +764,8 @@ mod fake_child {
         assert!(elapsed < timeout + Duration::from_secs(3), "took {elapsed:?}");
         let pid = std::fs::read_to_string(directory.path().join("pid")).expect("the child recorded its pid");
         assert!(!alive(pid.trim()), "the child {pid} outlived the call");
-        assert_eq!(
-            result.expect_err("timed out").to_string(),
-            "ocx did not finish within 1s"
-        );
+        let shown = result.expect_err("timed out").to_string();
+        assert!(shown.contains("exec") && shown.contains("1s"), "{shown}");
     }
 
     #[test]

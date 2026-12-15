@@ -63,7 +63,7 @@ struct ReportStructLiteral;
 ///         Error::Unsupported { .. } => "unsupported",
 ///         Error::InvalidArgument { .. } => "invalid argument",
 ///         Error::Decode(_) => "decode",
-///         Error::OutputTooLarge => "output too large",
+///         Error::OutputTooLarge { .. } => "output too large",
 ///         Error::Cancelled => "cancelled",
 ///         Error::TimedOut { .. } => "timed out",
 ///     }

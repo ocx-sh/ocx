@@ -51,46 +51,107 @@ pub enum Error {
     /// The output is not the document the contract describes.
     Decode(serde_json::Error),
     /// Stdout or stderr passed its limit; the process was killed.
-    OutputTooLarge,
+    #[non_exhaustive]
+    OutputTooLarge {
+        /// `"stdout"` or `"stderr"`.
+        stream: &'static str,
+        /// The limit that was passed, in bytes: [`Limits::max_stdout`] or [`Limits::max_stderr`].
+        limit: usize,
+    },
     /// The call was cancelled; the process was interrupted, then killed when it did not exit within the grace period.
     Cancelled,
     /// The call ran past [`Limits::timeout`]; the process was interrupted, then killed when it did not exit within
     /// the grace period.
     #[non_exhaustive]
-    TimedOut { timeout: Duration },
+    TimedOut {
+        timeout: Duration,
+        /// The words of the command that ran past the deadline, as [`Error::Exited`] spells them.
+        command: &'static str,
+    },
 }
+
+/// How much of a failed command's stderr [`Error`]'s `Display` shows; the field keeps all of it.
+const STDERR_SHOWN: usize = 2000;
 
 impl std::fmt::Display for Error {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::BinaryNotFound => write!(formatter, "no ocx binary found"),
+            Self::BinaryNotFound => write!(
+                formatter,
+                "no ocx binary found in OCX_BINARY_PIN or on PATH; set OCX_BINARY_PIN to the binary or put ocx on PATH"
+            ),
             Self::Spawn(error) => write!(formatter, "cannot run ocx: {error}"),
             Self::Ocx(document) => write!(formatter, "ocx failed: {}", document.error.message),
-            Self::Exited { status, stderr, .. } => match status {
-                Some(status) => write!(formatter, "ocx exited with status {status}: {stderr}"),
-                None => write!(formatter, "ocx was ended by a signal: {stderr}"),
-            },
+            Self::Exited {
+                status,
+                stderr,
+                command,
+            } => {
+                match status {
+                    Some(status) => write!(formatter, "ocx {command} exited with status {status}")?,
+                    None => write!(formatter, "ocx {command} was ended by a signal")?,
+                }
+                let cut = stderr_cut(stderr);
+                let shown = stderr.get(..cut).unwrap_or(stderr).trim_end();
+                if shown.is_empty() {
+                    write!(
+                        formatter,
+                        " and printed no error document or stderr; run it by hand to see why"
+                    )
+                } else if cut < stderr.len() {
+                    write!(
+                        formatter,
+                        " and printed no error document; stderr: {shown} (cut, {} bytes in all)",
+                        stderr.len()
+                    )
+                } else {
+                    write!(formatter, " and printed no error document; stderr: {shown}")
+                }
+            }
             Self::ContractMismatch {
                 subject,
                 expected,
                 found,
             } => write!(
                 formatter,
-                "{subject} is at contract version {found}, expected {expected}"
+                "{subject} is at contract version {found}, this SDK expects {expected}; \
+                 update ocx or the SDK so the two agree"
             ),
             Self::Unsupported { found, minimum } => {
                 write!(
                     formatter,
-                    "ocx {found} predates the contract, which starts at {minimum}"
+                    "`ocx version` reports ocx {found}, which predates the contract that starts at {minimum}; \
+                     update ocx to {minimum} or later"
                 )
             }
-            Self::InvalidArgument { arg, reason } => write!(formatter, "argument `{arg}`: {reason}"),
-            Self::Decode(error) => write!(formatter, "unexpected ocx output: {error}"),
-            Self::OutputTooLarge => write!(formatter, "ocx output passed its limit"),
-            Self::Cancelled => write!(formatter, "cancelled"),
-            Self::TimedOut { timeout } => write!(formatter, "ocx did not finish within {timeout:?}"),
+            Self::InvalidArgument { arg, reason } => {
+                write!(formatter, "argument `{arg}` refused before ocx ran: {reason}")
+            }
+            Self::Decode(error) => write!(
+                formatter,
+                "ocx printed output the contract does not describe: {error}; update ocx or the SDK"
+            ),
+            Self::OutputTooLarge { stream, limit } => write!(
+                formatter,
+                "ocx {stream} passed the limit of {limit} bytes and the process was killed; \
+                 raise `Limits::max_{stream}` or narrow the command"
+            ),
+            Self::Cancelled => write!(formatter, "the call was cancelled and the ocx process was ended"),
+            Self::TimedOut { timeout, command } => write!(
+                formatter,
+                "ocx {command} did not finish within {timeout:?} and was ended; \
+                 raise `Limits::timeout` or find out why it is slow"
+            ),
         }
     }
+}
+
+/// The byte offset where `stderr` is cut for display: [`STDERR_SHOWN`], moved back to a character boundary.
+fn stderr_cut(stderr: &str) -> usize {
+    (0..=STDERR_SHOWN.min(stderr.len()))
+        .rev()
+        .find(|end| stderr.is_char_boundary(*end))
+        .unwrap_or(0)
 }
 
 impl std::error::Error for Error {
@@ -382,7 +443,7 @@ impl Ocx {
             });
         }
         check_version(
-            "report `VersionData`",
+            "report `VersionData` of command `version`",
             contract::report_version("VersionData"),
             &document,
         )?;
@@ -409,7 +470,11 @@ impl Ocx {
     fn verify(&self, command: &'static str, roots: &[&'static str]) -> Result<(), Error> {
         let handshake = self.handshake()?;
         let versions = &handshake.contract;
-        expect_version("the error document", contract::ERRORS, Some(versions.errors))?;
+        expect_version(
+            &format!("the error document of command `{command}`"),
+            contract::ERRORS,
+            Some(versions.errors),
+        )?;
         let found = versions.commands.get(command).copied();
         expect_version(
             &format!("command `{command}`"),
@@ -418,7 +483,11 @@ impl Ocx {
         )?;
         for root in roots {
             let found = versions.reports.get(*root).copied();
-            expect_version(&format!("report `{root}`"), contract::report_version(root), found)?;
+            expect_version(
+                &format!("report `{root}` of command `{command}`"),
+                contract::report_version(root),
+                found,
+            )?;
         }
         Ok(())
     }
@@ -427,6 +496,7 @@ impl Ocx {
         let invocation = argv.finish()?;
         let environment = spawn::child_environment(spawn::parent_environment(), &self.environment, &self.binary);
         let output = spawn::run(
+            command,
             &self.binary,
             &invocation,
             environment,
