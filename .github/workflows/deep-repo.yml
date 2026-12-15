@@ -287,7 +287,7 @@ jobs:
         uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
       # ocx-mirror's suite starts its registries from the `zot` on PATH.
       - name: Setup OCX
-        uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
+        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1
         with:
           version: '0.6.8'
           working-directory: ${{ github.workspace }}/ocx
@@ -345,7 +345,7 @@ jobs:
         uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
       # Puts `zot` on PATH: the harness starts a throwaway registry from it.
       - name: Setup OCX
-        uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
+        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1
         with:
           version: '0.6.8'
           # Default-off: a restored object store is runner-executable content.
@@ -402,7 +402,7 @@ jobs:
         uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
       # Puts `zot` on PATH: every pytest session starts its own registries from it.
       - name: Setup OCX
-        uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
+        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1
         with:
           version: '0.6.8'
           # Default-off: a restored object store is runner-executable content.

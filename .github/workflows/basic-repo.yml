@@ -89,7 +89,7 @@ jobs:
           fi
       - name: Setup OCX
         if: steps.changed.outputs.changed == 'true'
-        uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
+        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1
         with:
           version: '0.6.8'
           # Default-off: a restored object store is runner-executable content.
@@ -141,7 +141,7 @@ jobs:
           submodules: true
           persist-credentials: false
       - name: Setup OCX
-        uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
+        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1
         with:
           version: '0.6.8'
           # Default-off: a restored object store is runner-executable content.
@@ -191,7 +191,7 @@ jobs:
       - name: Setup Task
         uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
       - name: Setup OCX
-        uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
+        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1
         with:
           version: '0.6.8'
           # The project toolchain stays on: `bazel:test:unit` runs `uv run` for its floor check, and the
@@ -291,7 +291,7 @@ jobs:
       # import — without the project toolchain materialized, collection errors
       # and the whole selection fails to run.
       - name: Setup OCX
-        uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
+        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1
         with:
           version: '0.6.8'
           # Default-off: a restored object store is runner-executable content.
