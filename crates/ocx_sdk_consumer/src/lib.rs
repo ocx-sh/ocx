@@ -175,6 +175,39 @@ struct ImplementedUnknowns;
 #[cfg(doctest)]
 struct ImplementedDecoded;
 
+/// The other call methods are crate-private too: `call_outcome`, `call_empty`, `call_raw` and `call_passthrough`
+/// take an argv no caller can build, and the typed command methods are the only way in.
+///
+/// ```compile_fail,E0624
+/// use ocx_sdk_consumer::Ocx;
+/// fn run(ocx: &Ocx) {
+///     let _ = ocx.call_outcome::<()>("version", "VersionData", todo!());
+/// }
+/// ```
+///
+/// ```compile_fail,E0624
+/// use ocx_sdk_consumer::Ocx;
+/// fn run(ocx: &Ocx) {
+///     let _ = ocx.call_empty("version", todo!());
+/// }
+/// ```
+///
+/// ```compile_fail,E0624
+/// use ocx_sdk_consumer::Ocx;
+/// fn run(ocx: &Ocx) {
+///     let _ = ocx.call_raw("version", &[], todo!());
+/// }
+/// ```
+///
+/// ```compile_fail,E0624
+/// use ocx_sdk_consumer::Ocx;
+/// fn run(ocx: &Ocx) {
+///     let _ = ocx.call_passthrough("exec", &[], todo!());
+/// }
+/// ```
+#[cfg(doctest)]
+struct CalledOtherCalls;
+
 // The root `clippy.toml` (the one Bazel's clippy reads) bans `Command` for ocx itself; the downstream
 // `clippy.toml` beside this crate does not, and the SDK is not ocx. This is the one name the two files disagree on.
 #[allow(clippy::disallowed_types)]
