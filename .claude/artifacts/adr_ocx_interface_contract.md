@@ -431,6 +431,7 @@ The fixture is `crates/ocx_schema/contract/conformance/spawn/cases.json` (parent
 |---|---|---|
 | Rust | `serde`, `serde_json` | std has no JSON |
 | Rust | `tokio` (feature, off by default) | std has no executor |
+| Rust | `ureq`, `rustls` with one crypto provider, `sha2`, `flate2`, `tar`, `zip` (feature `bootstrap`, off by default; the default build stays `serde` and `serde_json` only) | std has no HTTP, TLS, SHA-256 or archive support |
 | Java (later) | shaded, relocated JSON library | JDK has no JSON |
 
 ### CLAUDE.md amendment
