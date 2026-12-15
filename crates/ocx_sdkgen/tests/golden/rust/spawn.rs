@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The OCX Authors
 
-//! Runs one `ocx` process: the caller's environment plus the binary pin, no shell, bounded output and cancellation.
+//! Runs one `ocx` process: the caller's environment plus the binary pin, no shell, bounded output, a deadline and
+//! cancellation, ending the whole process tree when a call is cut short.
 
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -61,18 +62,25 @@ pub(crate) fn child_environment(
 
 /// Runs `binary` with `invocation` and the given environment, waiting for it under `limits` and `cancel`.
 ///
+/// A call leads its own process tree (a process group on Unix, a Job Object on Windows), so a call that is cut short
+/// ends the processes the child started too. A `passthrough` call, whose child runs a program the caller may want to
+/// interrupt from the terminal, stays in the caller's group unless it has a deadline or a cancel token: the group
+/// would stop the terminal's Ctrl-C from reaching it, and only a call the SDK can end needs the tree.
+///
 /// # Errors
 ///
 /// [`Error::Spawn`] when the process cannot start or be waited on, [`Error::OutputTooLarge`] when stdout or stderr
-/// pass their limit, [`Error::Cancelled`] when `cancel` fires. The child is killed in the first two cases; in the
-/// last it is interrupted and killed only when it outlasts [`Limits::cancel_grace`]. The child itself is never left
-/// running; a process it started that still holds the output is not killed.
+/// pass their limit, [`Error::Cancelled`] when `cancel` fires, [`Error::TimedOut`] when [`Limits::timeout`] passes.
+/// The child is killed in the first two cases; in the last two it is interrupted and killed only when it outlasts
+/// [`Limits::cancel_grace`]. The child is never left running, and with its own tree neither is a process it started
+/// that holds the output; a `passthrough` call outside the caller's group kills the child alone.
 pub(crate) fn run(
     binary: &Path,
     invocation: &Invocation,
     environment: Vec<(OsString, OsString)>,
     limits: &Limits,
     cancel: Option<&CancelToken>,
+    passthrough: bool,
 ) -> Result<Output, Error> {
     let mut command = Command::new(binary);
     command
@@ -86,7 +94,12 @@ pub(crate) fn run(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = command.spawn().map_err(Error::Spawn)?;
+    let isolate = !passthrough || limits.timeout.is_some() || cancel.is_some();
+    let (mut child, tree) = Tree::start(&mut command, isolate).map_err(Error::Spawn)?;
+    // A timeout too large to add to the clock never expires.
+    let deadline = limits
+        .timeout
+        .and_then(|timeout| Some((Instant::now().checked_add(timeout)?, timeout)));
 
     let exceeded = Arc::new(AtomicBool::new(false));
     let stdout = child
@@ -110,30 +123,40 @@ pub(crate) fn run(
 
     let status = loop {
         if exceeded.load(Ordering::Relaxed) {
-            terminate(&mut child);
+            terminate(&mut child, &tree);
             return Err(Error::OutputTooLarge);
         }
         if cancel.is_some_and(CancelToken::is_cancelled) {
-            interrupt_then_terminate(&mut child, limits.cancel_grace);
+            interrupt_then_terminate(&mut child, &tree, limits.cancel_grace);
             return Err(Error::Cancelled);
+        }
+        if let Some((at, timeout)) = deadline
+            && Instant::now() >= at
+        {
+            interrupt_then_terminate(&mut child, &tree, limits.cancel_grace);
+            return Err(Error::TimedOut { timeout });
         }
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) => thread::sleep(POLL),
             Err(error) => {
-                terminate(&mut child);
+                terminate(&mut child, &tree);
                 return Err(Error::Spawn(error));
             }
         }
     };
 
-    await_readers(
+    if let Err(error) = await_readers(
         stdout.as_ref(),
         stderr.as_ref(),
         writer.as_ref(),
         cancel,
         limits.cancel_grace,
-    )?;
+    ) {
+        // Whatever still holds the output belongs to the child's tree: ending it closes the pipes for the readers.
+        tree.kill(&mut child);
+        return Err(error);
+    }
     let stdout = collect(stdout);
     let stderr = collect(stderr);
     if let Some(writer) = writer {
@@ -174,8 +197,8 @@ fn read_capped(mut pipe: impl Read + Send + 'static, cap: usize, exceeded: &Arc<
 ///
 /// A daemonised grandchild can keep the pipes open long after the child exited, so the wait ends at `bound`
 /// ([`Error::Spawn`]) or on cancel ([`Error::Cancelled`]) instead of joining without end.
-// ponytail: only the direct child is ever killed, never its descendants (no process-group kill without a libc
-// dependency); a grandchild that outlives the call keeps running and its reader threads stay parked until it exits.
+// A reader thread stays parked while anything outside the child's tree (a `passthrough` call in the caller's group,
+// a process that left the group) holds the pipe, until that process exits.
 fn await_readers(
     stdout: Option<&JoinHandle<Vec<u8>>>,
     stderr: Option<&JoinHandle<Vec<u8>>>,
@@ -208,42 +231,216 @@ fn collect(reader: Option<JoinHandle<Vec<u8>>>) -> Vec<u8> {
     reader.and_then(|handle| handle.join().ok()).unwrap_or_default()
 }
 
-fn terminate(child: &mut Child) {
-    // `kill` fails when the child already exited, which is the state wanted; `wait` reaps it either way.
-    let _ = child.kill();
+/// Ends the child and everything it started, then reaps the child.
+fn terminate(child: &mut Child, tree: &Tree) {
+    tree.kill(child);
+    // `wait` returns the status of a child `kill` already ended; it reaps either way.
     let _ = child.wait();
 }
 
-/// Asks the child to stop the way a terminal's Ctrl-C does and gives it `grace` to exit before killing it.
+/// Asks the child to stop the way a terminal's Ctrl-C does and gives it `grace` to exit, then kills the tree: the
+/// child's exit does not mean what it started has exited too.
 ///
-/// There is no interrupt to send on Windows, so the child is killed at once there.
-fn interrupt_then_terminate(child: &mut Child, grace: Duration) {
-    if send_interrupt(child) {
+/// There is no interrupt to send on Windows, so the tree is killed at once there.
+fn interrupt_then_terminate(child: &mut Child, tree: &Tree, grace: Duration) {
+    if tree.interrupt(child) {
         let deadline = Instant::now() + grace;
         while Instant::now() < deadline {
             if matches!(child.try_wait(), Ok(Some(_))) {
-                return;
+                break;
             }
             thread::sleep(POLL);
         }
     }
-    terminate(child);
+    terminate(child, tree);
 }
 
-/// Whether the interrupt was delivered. The POSIX shell's `kill` builtin sends it, which keeps `unsafe` and a libc
-/// dependency out of the SDK; the pid is an argument, never part of the script text.
+/// How far a kill reaches: the child alone, or the child and every process it started. The platform forms below
+/// share one shape: `start`, `interrupt`, `kill`.
 #[cfg(unix)]
-fn send_interrupt(child: &Child) -> bool {
-    Command::new("/bin/sh")
-        .args(["-c", "kill -INT \"$0\"", &child.id().to_string()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+struct Tree {
+    /// The child leads its own process group, named by its pid.
+    group: bool,
 }
 
-#[cfg(not(unix))]
-fn send_interrupt(_child: &Child) -> bool {
-    false
+#[cfg(unix)]
+const SIGINT: i32 = 2;
+#[cfg(unix)]
+const SIGKILL: i32 = 9;
+
+// `std` has no call that signals a process group, and the SDK has no libc dependency, so `kill(2)` is declared here.
+#[cfg(unix)]
+#[allow(
+    unsafe_code,
+    reason = "the one libc call the process-group kill needs; the crate has no libc dependency"
+)]
+unsafe extern "C" {
+    fn kill(pid: i32, signal: i32) -> i32;
+}
+
+#[cfg(unix)]
+impl Tree {
+    /// Spawns `command`, as the leader of its own process group when `isolate`.
+    fn start(command: &mut Command, isolate: bool) -> std::io::Result<(Child, Self)> {
+        use std::os::unix::process::CommandExt;
+        if isolate {
+            command.process_group(0);
+        }
+        Ok((command.spawn()?, Self { group: isolate }))
+    }
+
+    /// Whether the interrupt was delivered.
+    fn interrupt(&self, child: &Child) -> bool {
+        self.signal(child, SIGINT)
+    }
+
+    /// Kills the tree. Call it before the child is reaped where it can: a reaped leader frees its pid, and
+    /// `ESRCH` or, in theory, a new process of the same number is what a late group signal reaches. A child that is
+    /// not a group leader is killed alone.
+    fn kill(&self, child: &mut Child) {
+        if self.group {
+            self.signal(child, SIGKILL);
+        }
+        // Fails when the child already exited, which is the state wanted.
+        let _ = child.kill();
+    }
+
+    #[allow(unsafe_code, reason = "calls the libc `kill` declared above")]
+    fn signal(&self, child: &Child, signal: i32) -> bool {
+        let Ok(pid) = i32::try_from(child.id()) else {
+            return false;
+        };
+        // A negative pid names the process group with that number, which the child leads when `group` is set.
+        let target = if self.group { -pid } else { pid };
+        // SAFETY: `kill` takes two integers and reads or writes no memory of this process; a pid that no longer
+        // exists makes it fail with `ESRCH`, which is reported as `false`.
+        unsafe { kill(target, signal) == 0 }
+    }
+}
+
+/// The Job Object holding the child and what it starts, or none when the child could not be put in one (it already
+/// runs in a job that forbids nesting), which leaves the direct child as the only thing a kill reaches.
+#[cfg(windows)]
+struct Tree {
+    job: Option<Job>,
+}
+
+#[cfg(windows)]
+impl Tree {
+    /// Spawns `command` and, when `isolate`, puts the child in a kill-on-close Job Object right away.
+    // shortcut: a grandchild the child starts before it joins the job escapes it; `std` offers no suspended start.
+    fn start(command: &mut Command, isolate: bool) -> std::io::Result<(Child, Self)> {
+        let child = command.spawn()?;
+        let job = if isolate { Job::with(&child) } else { None };
+        Ok((child, Self { job }))
+    }
+
+    fn interrupt(&self, _child: &Child) -> bool {
+        false
+    }
+
+    fn kill(&self, child: &mut Child) {
+        if let Some(job) = &self.job {
+            job.terminate();
+        }
+        // Fails when the child already exited, which is the state wanted.
+        let _ = child.kill();
+    }
+}
+
+#[cfg(windows)]
+type Handle = *mut std::ffi::c_void;
+
+/// `JOBOBJECT_EXTENDED_LIMIT_INFORMATION` with its `JOBOBJECT_BASIC_LIMIT_INFORMATION` and `IO_COUNTERS` flattened
+/// in order; only `limit_flags` is set, the kernel reads the whole of it.
+#[cfg(windows)]
+#[allow(dead_code, reason = "the fields exist for the layout the kernel reads")]
+#[derive(Default)]
+#[repr(C)]
+struct JobLimits {
+    per_process_user_time: i64,
+    per_job_user_time: i64,
+    limit_flags: u32,
+    minimum_working_set: usize,
+    maximum_working_set: usize,
+    active_process_limit: u32,
+    affinity: usize,
+    priority_class: u32,
+    scheduling_class: u32,
+    io_counters: [u64; 6],
+    process_memory_limit: usize,
+    job_memory_limit: usize,
+    peak_process_memory_used: usize,
+    peak_job_memory_used: usize,
+}
+
+#[cfg(windows)]
+const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+#[cfg(windows)]
+const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
+
+// The Win32 job calls, declared here because the SDK has no `windows-sys` dependency.
+#[cfg(windows)]
+#[allow(
+    unsafe_code,
+    reason = "the Win32 calls the Job Object kill needs; the crate has no windows-sys dependency"
+)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn CreateJobObjectW(attributes: *const std::ffi::c_void, name: *const u16) -> Handle;
+    fn SetInformationJobObject(job: Handle, class: i32, information: *const std::ffi::c_void, length: u32) -> i32;
+    fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
+    fn TerminateJobObject(job: Handle, exit_code: u32) -> i32;
+    fn CloseHandle(handle: Handle) -> i32;
+}
+
+/// An owned Job Object handle. Closing it kills what is still in the job, so a call that returns leaves nothing of
+/// its tree behind.
+#[cfg(windows)]
+struct Job(Handle);
+
+#[cfg(windows)]
+impl Job {
+    /// A kill-on-close job holding `child`; `None` when the job cannot be made or the child cannot join it.
+    #[allow(unsafe_code, reason = "calls the Win32 job functions declared above")]
+    fn with(child: &Child) -> Option<Self> {
+        use std::os::windows::io::AsRawHandle;
+        let limits = JobLimits {
+            limit_flags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            ..JobLimits::default()
+        };
+        let length = u32::try_from(size_of::<JobLimits>()).ok()?;
+        // SAFETY: `CreateJobObjectW` takes no pointers when both are null. `limits` is a live `#[repr(C)]` value of
+        // the layout and `length` the size the call reads for this information class. `child` owns the process
+        // handle for the whole call. The handle made here is owned by the returned `Job` or closed by its drop.
+        unsafe {
+            let job = Self(CreateJobObjectW(std::ptr::null(), std::ptr::null()));
+            if job.0.is_null() {
+                return None;
+            }
+            let set = SetInformationJobObject(
+                job.0,
+                JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                (&raw const limits).cast(),
+                length,
+            );
+            // Fails when the child is already in a job that forbids nesting.
+            (set != 0 && AssignProcessToJobObject(job.0, child.as_raw_handle()) != 0).then_some(job)
+        }
+    }
+
+    #[allow(unsafe_code, reason = "calls the Win32 job functions declared above")]
+    fn terminate(&self) {
+        // SAFETY: `self.0` is a live job handle until `drop`; the call reads no memory of this process.
+        let _ = unsafe { TerminateJobObject(self.0, 1) };
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Job {
+    #[allow(unsafe_code, reason = "calls the Win32 job functions declared above")]
+    fn drop(&mut self) {
+        // SAFETY: `self.0` is a handle this value owns and closes exactly once.
+        let _ = unsafe { CloseHandle(self.0) };
+    }
 }

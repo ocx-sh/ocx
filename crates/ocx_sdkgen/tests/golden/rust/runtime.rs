@@ -48,6 +48,10 @@ pub enum Error {
     OutputTooLarge,
     /// The call was cancelled; the process was interrupted, then killed when it did not exit within the grace period.
     Cancelled,
+    /// The call ran past [`Limits::timeout`]; the process was interrupted, then killed when it did not exit within
+    /// the grace period.
+    #[non_exhaustive]
+    TimedOut { timeout: Duration },
 }
 
 impl std::fmt::Display for Error {
@@ -78,6 +82,7 @@ impl std::fmt::Display for Error {
             Self::Decode(error) => write!(formatter, "unexpected ocx output: {error}"),
             Self::OutputTooLarge => write!(formatter, "ocx output passed its limit"),
             Self::Cancelled => write!(formatter, "cancelled"),
+            Self::TimedOut { timeout } => write!(formatter, "ocx did not finish within {timeout:?}"),
         }
     }
 }
@@ -148,16 +153,20 @@ impl Raw {
     }
 }
 
-/// How much output a call may collect before its process is killed, and how long a cancelled one may wind down.
+/// How much output a call may collect before its process is killed, how long it may run, and how long a cancelled or
+/// timed-out one may wind down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Limits {
     pub max_stdout: usize,
     pub max_stderr: usize,
-    /// How long a cancelled process has to exit after the interrupt before it is killed, and how long its output may
-    /// stay open once it has exited. Windows has no interrupt to send, so a cancelled process there is killed at
+    /// How long a cancelled or timed-out process has to exit after the interrupt before it is killed, and how long its
+    /// output may stay open once it has exited. Windows has no interrupt to send, so a process there is killed at
     /// once.
     pub cancel_grace: Duration,
+    /// How long one call may run, from the process start, before it is ended and the call returns
+    /// [`Error::TimedOut`]; each attempt of a retried call has its own. `None`, the default, sets no deadline.
+    pub timeout: Option<Duration>,
 }
 
 impl Default for Limits {
@@ -166,12 +175,13 @@ impl Default for Limits {
             max_stdout: 64 * 1024 * 1024,
             max_stderr: 4 * 1024 * 1024,
             cancel_grace: Duration::from_secs(5),
+            timeout: None,
         }
     }
 }
 
 /// Ends the calls it is attached to: a running process is interrupted, killed when it outlasts
-/// [`Limits::cancel_grace`], and the call returns [`Error::Cancelled`].
+/// [`Limits::cancel_grace`] together with the processes it started, and the call returns [`Error::Cancelled`].
 #[derive(Clone, Debug, Default)]
 pub struct CancelToken(Arc<AtomicBool>);
 
@@ -318,7 +328,7 @@ impl Ocx {
         let mut argv = Argv::new();
         argv.word("--format=json");
         argv.word("version");
-        let done = self.execute(argv)?;
+        let done = self.execute(argv, false)?;
         if !done.exit_code.is_success() {
             return Err(failure(done));
         }
@@ -376,7 +386,7 @@ impl Ocx {
         Ok(())
     }
 
-    fn execute(&self, argv: Argv) -> Result<Raw, Error> {
+    fn execute(&self, argv: Argv, passthrough: bool) -> Result<Raw, Error> {
         let invocation = argv.finish()?;
         let environment = spawn::child_environment(spawn::parent_environment(), &self.environment, &self.binary);
         let output = spawn::run(
@@ -385,6 +395,7 @@ impl Ocx {
             environment,
             &self.limits,
             self.cancel.as_ref(),
+            passthrough,
         )?;
         let Some(status) = output.status else {
             return Err(Error::Exited {
@@ -407,7 +418,7 @@ impl Ocx {
         argv: Argv,
     ) -> Result<R, Error> {
         self.verify(command, &[root])?;
-        let done = self.execute(argv)?;
+        let done = self.execute(argv, false)?;
         if done.exit_code.is_success() {
             decode_report(root, &done.stdout)
         } else {
@@ -423,13 +434,13 @@ impl Ocx {
         argv: Argv,
     ) -> Result<Outcome<R>, Error> {
         self.verify(command, &[root])?;
-        self.execute(argv)?.into_outcome(root)
+        self.execute(argv, false)?.into_outcome(root)
     }
 
     /// A command that prints nothing on success.
     pub(crate) fn call_empty(&self, command: &'static str, argv: Argv) -> Result<(), Error> {
         self.verify(command, &[])?;
-        let done = self.execute(argv)?;
+        let done = self.execute(argv, false)?;
         if done.exit_code.is_success() {
             Ok(())
         } else {
@@ -442,7 +453,7 @@ impl Ocx {
     /// which root stdout is: the caller's decode settles that.
     pub(crate) fn call_raw(&self, command: &'static str, roots: &[&'static str], argv: Argv) -> Result<Raw, Error> {
         self.verify(command, roots)?;
-        let done = self.execute(argv)?;
+        let done = self.execute(argv, false)?;
         if done.exit_code.is_success() {
             return Ok(done);
         }
@@ -462,7 +473,7 @@ impl Ocx {
         argv: Argv,
     ) -> Result<Raw, Error> {
         self.verify(command, roots)?;
-        let done = self.execute(argv)?;
+        let done = self.execute(argv, true)?;
         if !done.exit_code.is_success()
             && let Some(document) = own_error_document(command, &done.stdout)
         {
