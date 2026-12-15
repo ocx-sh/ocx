@@ -105,6 +105,7 @@ impl Secret {
     }
 
     /// The bytes to write to the child's stdin.
+    #[must_use]
     pub fn expose(&self) -> &[u8] {
         &self.0
     }

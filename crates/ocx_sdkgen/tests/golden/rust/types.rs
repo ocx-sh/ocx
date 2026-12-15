@@ -26,9 +26,9 @@ pub struct About {
     /// features are a subset of these.
     pub features: Vec<String>,
     /// Detected host libc `os.features` tags (e.g. `\["libc.glibc"\]`,
-    /// `\["libc.glibc","libc.musl"\]`), empty when none detected (non-Linux, NixOS, failed probe).
-    /// Reflects the same host detection the index-resolution path uses; a host may advertise
-    /// multiple families.
+    /// `\["libc.glibc","libc.musl"\]`), empty when none detected (`non-Linux`, `NixOS`, failed
+    /// probe). Reflects the same host detection the index-resolution path uses; a host may
+    /// advertise multiple families.
     pub libc: Vec<String>,
     /// The shell ocx detected; absent when it detected none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -85,6 +85,7 @@ pub enum ActivateMode {
 
 impl ActivateMode {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Env => "env",
@@ -95,6 +96,7 @@ impl ActivateMode {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "env" => Self::Env,
@@ -239,8 +241,7 @@ impl<'de> Deserialize<'de> for AliasState {
 impl Unknowns for AliasState {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
-            Self::Present => {}
-            Self::Absent => {}
+            Self::Present | Self::Absent => {}
             Self::NotAnIndex {
                 observed_digest: field_0,
             } => {
@@ -298,7 +299,7 @@ pub struct AnnounceReport {
     /// The selected write transport.
     pub transport: Transport,
     /// The API credential's kind. `job_token` only when the credential is this environment's own
-    /// `CI_JOB_TOKEN` — ocx cannot tell a personal from a project, group or OAuth token, so it
+    /// `CI_JOB_TOKEN` — ocx cannot tell a personal from a project, group or `OAuth` token, so it
     /// reports no kind it cannot observe.
     pub credential_kind: CredentialKind,
     /// The push credential's kind; absent under the `api` transport, which pushes nothing.
@@ -610,6 +611,7 @@ pub enum AttestationStatus {
 
 impl AttestationStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Succeeded => "succeeded",
@@ -618,6 +620,7 @@ impl AttestationStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "succeeded" => Self::Succeeded,
@@ -851,6 +854,7 @@ pub enum BootstrapStatus {
 
 impl BootstrapStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Unchanged => "unchanged",
@@ -861,6 +865,7 @@ impl BootstrapStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "unchanged" => Self::Unchanged,
@@ -913,6 +918,7 @@ pub enum BranchRefUpdate {
 
 impl BranchRefUpdate {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::FastForward => "fast_forward",
@@ -923,6 +929,7 @@ impl BranchRefUpdate {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "fast_forward" => Self::FastForward,
@@ -978,6 +985,7 @@ pub enum BranchState {
 
 impl BranchState {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Absent => "absent",
@@ -989,6 +997,7 @@ impl BranchState {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "absent" => Self::Absent,
@@ -1061,6 +1070,7 @@ pub enum BundleMetadataVersion {
 
 impl BundleMetadataVersion {
     /// The wire value.
+    #[must_use]
     pub fn value(&self) -> i64 {
         match self {
             Self::Code1 => 1,
@@ -1069,6 +1079,7 @@ impl BundleMetadataVersion {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: i64) -> Self {
         match value {
             1 => Self::Code1,
@@ -1110,7 +1121,8 @@ pub struct CandidateCounts {
     pub verified_count: i64,
     /// Documents no signature was checked for. Counted apart from `verified_count` so a script
     /// branches on the trust class instead of filtering the array — an unverified document is a
-    /// real answer to "what SBOMs does this carry" and not a real answer to "who vouches for them".
+    /// real answer to "what `SBOMs` does this carry" and not a real answer to "who vouches for
+    /// them".
     pub unverified_count: i64,
     /// Candidates examined and refused.
     pub refused_count: i64,
@@ -1174,6 +1186,7 @@ pub enum Capability {
 
 impl Capability {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::GitVersion => "git_version",
@@ -1185,6 +1198,7 @@ impl Capability {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "git_version" => Self::GitVersion,
@@ -1260,6 +1274,7 @@ pub enum CapabilityStatus {
 
 impl CapabilityStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Passed => "passed",
@@ -1270,6 +1285,7 @@ impl CapabilityStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "passed" => Self::Passed,
@@ -1429,7 +1445,7 @@ impl Unknowns for ChainOut {
     }
 }
 
-/// GitHub Actions context. Present only when built under a GitHub workflow that exported the
+/// `GitHub` Actions context. Present only when built under a `GitHub` workflow that exported the
 /// standard `GITHUB_*` env vars.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -1474,7 +1490,7 @@ pub struct ClaimReport {
     /// The selected write transport.
     pub transport: Transport,
     /// The API credential's kind. `job_token` only when the credential is this environment's own
-    /// `CI_JOB_TOKEN` — ocx cannot tell a personal from a project, group or OAuth token, so it
+    /// `CI_JOB_TOKEN` — ocx cannot tell a personal from a project, group or `OAuth` token, so it
     /// reports no kind it cannot observe.
     pub credential_kind: CredentialKind,
     /// The push credential's kind; absent under the `api` transport, which pushes nothing.
@@ -1592,6 +1608,7 @@ pub enum CleanKind {
 
 impl CleanKind {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Object => "object",
@@ -1603,6 +1620,7 @@ impl CleanKind {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "object" => Self::Object,
@@ -1656,6 +1674,7 @@ pub enum CleanStatus {
 
 impl CleanStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Deleted => "deleted",
@@ -1666,6 +1685,7 @@ impl CleanStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "deleted" => Self::Deleted,
@@ -1838,6 +1858,7 @@ pub enum ConditionList {
 
 impl ConditionList {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::When => "when",
@@ -1847,6 +1868,7 @@ impl ConditionList {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "when" => Self::When,
@@ -1950,6 +1972,7 @@ pub enum ConfigSourceKind {
 
 impl ConfigSourceKind {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Legacy => "legacy",
@@ -1961,6 +1984,7 @@ impl ConfigSourceKind {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "legacy" => Self::Legacy,
@@ -2173,6 +2197,7 @@ pub enum ConfigUpdateStatus {
 
 impl ConfigUpdateStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::NotConfigured => "not_configured",
@@ -2184,6 +2209,7 @@ impl ConfigUpdateStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "not_configured" => Self::NotConfigured,
@@ -2277,6 +2303,7 @@ pub enum ConfigUpgradeStatus {
 
 impl ConfigUpgradeStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Moved => "moved",
@@ -2290,6 +2317,7 @@ impl ConfigUpgradeStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "moved" => Self::Moved,
@@ -2463,7 +2491,7 @@ pub struct CopyReport {
     pub rolling_tags_written: Vec<String>,
     /// Digest-named `__ocx.keep.<algorithm>-<hex>` tags written, one per distinct manifest.
     pub keep_tags_written: Vec<String>,
-    /// Referrer manifests carried over — signatures, SBOMs, attestations.
+    /// Referrer manifests carried over — signatures, `SBOMs`, attestations.
     pub copied_referrer_count: i64,
     /// cosign `<algorithm>-<hex>.{sig,att,sbom}` sidecar tags carried over.
     pub copied_sidecar_count: i64,
@@ -2507,6 +2535,7 @@ pub enum CopyStatus {
 
 impl CopyStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Copied => "copied",
@@ -2516,6 +2545,7 @@ impl CopyStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "copied" => Self::Copied,
@@ -2567,6 +2597,7 @@ pub enum CredentialKind {
 
 impl CredentialKind {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::JobToken => "job_token",
@@ -2577,6 +2608,7 @@ impl CredentialKind {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "job_token" => Self::JobToken,
@@ -2694,7 +2726,7 @@ impl Unknowns for Dependency {
     }
 }
 
-/// Interpolation name for this dependency. Must match ^\[a-z0-9\]\[a-z0-9_-\]*$ (max 64 chars).
+/// Interpolation name for this dependency. Must match `^\[a-z0-9\]\[a-z0-9_-\]*$` (max 64 chars).
 pub type DependencyName = String;
 
 /// A node in the dependency tree (for tree view output).
@@ -2760,6 +2792,7 @@ pub enum DescriptionOutcome {
 
 impl DescriptionOutcome {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Copied => "copied",
@@ -2770,6 +2803,7 @@ impl DescriptionOutcome {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "copied" => Self::Copied,
@@ -2826,6 +2860,7 @@ pub enum DiscoveryMethod {
 
 impl DiscoveryMethod {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::ReferrersApi => "referrers_api",
@@ -2836,6 +2871,7 @@ impl DiscoveryMethod {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "referrers_api" => Self::ReferrersApi,
@@ -2890,6 +2926,7 @@ pub enum Disposition {
 
 impl Disposition {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Added => "added",
@@ -2901,6 +2938,7 @@ impl Disposition {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "added" => Self::Added,
@@ -3104,8 +3142,8 @@ impl Unknowns for EntrypointConflictOut {
     }
 }
 
-/// Entry point name for invocation by users. Must match ^\[a-z0-9\]\[a-z0-9_-\]*$ and be at most 64
-/// characters.
+/// Entry point name for invocation by users. Must match `^\[a-z0-9\]\[a-z0-9_-\]*$` and be at most
+/// 64 characters.
 pub type EntrypointName = String;
 
 /// Map of entry point names to entry point definitions. Each key is the user-invokable command
@@ -3229,6 +3267,7 @@ pub enum EnvStateStatus {
 
 impl EnvStateStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Absent => "absent",
@@ -3239,6 +3278,7 @@ impl EnvStateStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "absent" => Self::Absent,
@@ -3417,6 +3457,7 @@ pub enum ErrorCategory {
 
 impl ErrorCategory {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::UsageError => "usage_error",
@@ -3435,6 +3476,7 @@ impl ErrorCategory {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "usage_error" => Self::UsageError,
@@ -3510,11 +3552,11 @@ pub enum ErrorDetail {
     ActivationFailed,
     /// A libc-agnostic platform ships a binary that needs a libc
     AgnosticPlatformLibcClaim,
-    /// Both extra_ca_certs and extra_ca_certs_pem are declared
+    /// Both `extra_ca_certs` and `extra_ca_certs_pem` are declared
     AmbiguousExtraCaCerts,
     /// ocx.lock pins several platforms this host could run, none preferred
     AmbiguousHostPlatformManifest,
-    /// The payload declares both trusted_root and trusted_root_json
+    /// The payload declares both `trusted_root` and `trusted_root_json`
     AmbiguousTrustRoot,
     /// Announcing failed with an unclassified cause
     AnnounceFailed,
@@ -3654,7 +3696,7 @@ pub enum ErrorDetail {
     ConfigListTooLong,
     /// A config file does not parse
     ConfigParse,
-    /// A config path contains the OCX_CONFIG list separator
+    /// A config path contains the `OCX_CONFIG` list separator
     ConfigPathContainsSeparator,
     /// A config path key starts with a '~' that cannot expand; write the path out in full
     ConfigPathUnexpandable,
@@ -3876,7 +3918,7 @@ pub enum ErrorDetail {
     IndexCatalogExpired,
     /// The index catalog is older than one already verified
     IndexCatalogRollback,
-    /// The signed index catalog cannot be checked through a registry mirror, so index_signature
+    /// The signed index catalog cannot be checked through a registry mirror, so `index_signature`
     /// enforce has nothing to check
     IndexCatalogThroughMirror,
     /// A dispatch object does not hash to the digest its root claims
@@ -3893,9 +3935,9 @@ pub enum ErrorDetail {
     IndexPathInvalid,
     /// A proxy refused the index request's tunnel for want of credentials
     IndexProxyAuthFailed,
-    /// The index catalog is not signed by a signer that index_publishers lists
+    /// The index catalog is not signed by a signer that `index_publishers` lists
     IndexPublisherMismatch,
-    /// An index_publishers entry is malformed
+    /// An `index_publishers` entry is malformed
     IndexPublishersInvalid,
     /// Index signature enforcement is on with no publishers to check against
     IndexPublishersMissing,
@@ -4216,7 +4258,7 @@ pub enum ErrorDetail {
     PatchRuleScriptFailed,
     /// A strict patch rule needs a newer OCX; upgrade OCX
     PatchRuleUnsupported,
-    /// Patch pins cannot advance while OCX_PATCH_SNAPSHOT is set
+    /// Patch pins cannot advance while `OCX_PATCH_SNAPSHOT` is set
     PatchSnapshotActive,
     /// The patch snapshot names a descriptor that is not stored locally; run again without
     /// --offline to fetch it
@@ -4477,9 +4519,9 @@ pub enum ErrorDetail {
     /// A proxy refused the tunnel to the Sigstore, OIDC or TUF endpoint and a rerun will not change
     /// that
     SigstoreProxyAuthFailed,
-    /// A Sigstore table has no rekor_url to upload a signature to
+    /// A Sigstore table has no `rekor_url` to upload a signature to
     SigstoreRekorUrlMissing,
-    /// A Sigstore table's fulcio_url names another authority than its key
+    /// A Sigstore table's `fulcio_url` names another authority than its key
     SigstoreTableKeyMismatch,
     /// A private Sigstore instance has no trusted root configured
     SigstoreTrustedRootMissing,
@@ -4553,29 +4595,29 @@ pub enum ErrorDetail {
     TerminalOutputRefused,
     /// The target has more attestation referrers than the candidate limit
     TooManyAttestations,
-    /// The toolchain_dir directory is writable by other users
+    /// The `toolchain_dir` directory is writable by other users
     ToolchainDirGroupOrWorldWritable,
-    /// The toolchain_dir setting names a path that cannot be inspected
+    /// The `toolchain_dir` setting names a path that cannot be inspected
     ToolchainDirInaccessible,
-    /// The toolchain_dir setting resolves inside $OCX_HOME/toolchain
+    /// The `toolchain_dir` setting resolves inside `$OCX_HOME/toolchain`
     ToolchainDirInsideGlobalToolchainTree,
-    /// The toolchain_dir setting names the home directory or OCX_HOME itself
+    /// The `toolchain_dir` setting names the home directory or `OCX_HOME` itself
     ToolchainDirIsContainmentAnchor,
-    /// No home directory or OCX_HOME exists to contain toolchain_dir
+    /// No home directory or `OCX_HOME` exists to contain `toolchain_dir`
     ToolchainDirNoContainmentAnchor,
-    /// The toolchain_dir setting names something other than a directory
+    /// The `toolchain_dir` setting names something other than a directory
     ToolchainDirNotADirectory,
-    /// The toolchain_dir directory is not owned by the current user
+    /// The `toolchain_dir` directory is not owned by the current user
     ToolchainDirNotOwnerOwned,
-    /// The toolchain_dir setting resolves outside the home directory and OCX_HOME
+    /// The `toolchain_dir` setting resolves outside the home directory and `OCX_HOME`
     ToolchainDirOutsideHome,
-    /// The toolchain_dir setting contains a '..' component
+    /// The `toolchain_dir` setting contains a '..' component
     ToolchainDirParentComponent,
-    /// The toolchain_dir setting is a relative path
+    /// The `toolchain_dir` setting is a relative path
     ToolchainDirRelative,
-    /// The toolchain_dir setting resolves to a system location
+    /// The `toolchain_dir` setting resolves to a system location
     ToolchainDirSystemPrefix,
-    /// The toolchain_dir setting starts with a '~' that cannot be expanded
+    /// The `toolchain_dir` setting starts with a '~' that cannot be expanded
     ToolchainDirUnexpandable,
     /// A toolchain group or entry name contains a control character
     ToolchainNameControlCharacter,
@@ -4698,6 +4740,8 @@ pub enum ErrorDetail {
 
 impl ErrorDetail {
     /// The wire value.
+    #[must_use]
+    #[allow(clippy::too_many_lines, reason = "a table with one arm per entry")]
     pub fn as_str(&self) -> &str {
         match self {
             Self::ActivationFailed => "activation_failed",
@@ -5291,6 +5335,8 @@ impl ErrorDetail {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
+    #[allow(clippy::too_many_lines, reason = "a table with one arm per entry")]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "activation_failed" => Self::ActivationFailed,
@@ -5971,6 +6017,7 @@ pub enum ExitCode {
 
 impl ExitCode {
     /// The wire value.
+    #[must_use]
     pub fn value(&self) -> i64 {
         match self {
             Self::Success => 0,
@@ -5992,6 +6039,7 @@ impl ExitCode {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: i64) -> Self {
         match value {
             0 => Self::Success,
@@ -6047,6 +6095,7 @@ pub enum ExportPlatformWord {
 
 impl ExportPlatformWord {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Written => "written",
@@ -6056,6 +6105,7 @@ impl ExportPlatformWord {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "written" => Self::Written,
@@ -6223,6 +6273,7 @@ pub enum ExtraCaCertsStatusKind {
 
 impl ExtraCaCertsStatusKind {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::NotConfigured => "not_configured",
@@ -6235,6 +6286,7 @@ impl ExtraCaCertsStatusKind {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "not_configured" => Self::NotConfigured,
@@ -6312,6 +6364,7 @@ pub enum FingerprintStatus {
 
 impl FingerprintStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Current => "current",
@@ -6322,6 +6375,7 @@ impl FingerprintStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "current" => Self::Current,
@@ -6399,9 +6453,9 @@ impl Unknowns for FlatDependency {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Forge {
-    /// GitHub.com or a GitHub Enterprise Server instance.
+    /// `GitHub.com` or a `GitHub` Enterprise Server instance.
     Github,
-    /// GitLab.com or a self-managed GitLab instance.
+    /// `GitLab.com` or a self-managed `GitLab` instance.
     Gitlab,
     /// A value this SDK was not generated for, kept as sent.
     Unknown(String),
@@ -6409,6 +6463,7 @@ pub enum Forge {
 
 impl Forge {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Github => "github",
@@ -6418,6 +6473,7 @@ impl Forge {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "github" => Self::Github,
@@ -6474,6 +6530,7 @@ pub enum Grant {
 
 impl Grant {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Stamp => "stamp",
@@ -6484,6 +6541,7 @@ impl Grant {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "stamp" => Self::Stamp,
@@ -6660,6 +6718,7 @@ pub enum HookEnabled {
 
 impl HookEnabled {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::On => "on",
@@ -6670,6 +6729,7 @@ impl HookEnabled {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "on" => Self::On,
@@ -6744,6 +6804,7 @@ pub enum IdentitySource {
 
 impl IdentitySource {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Resolved => "resolved",
@@ -6754,6 +6815,7 @@ impl IdentitySource {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "resolved" => Self::Resolved,
@@ -6838,6 +6900,7 @@ pub enum ImportPlatformWord {
 
 impl ImportPlatformWord {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Materialized => "materialized",
@@ -6847,6 +6910,7 @@ impl ImportPlatformWord {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "materialized" => Self::Materialized,
@@ -7222,7 +7286,7 @@ pub enum KeyBackendKind {
     Gcpkms,
     /// Azure Key Vault.
     Azurekms,
-    /// HashiCorp Vault transit.
+    /// `HashiCorp` Vault transit.
     Hashivault,
     /// A Kubernetes secret.
     K8s,
@@ -7232,6 +7296,7 @@ pub enum KeyBackendKind {
 
 impl KeyBackendKind {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Keyless => "keyless",
@@ -7247,6 +7312,7 @@ impl KeyBackendKind {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "keyless" => Self::Keyless,
@@ -7371,6 +7437,7 @@ pub enum LayerDrift {
 
 impl LayerDrift {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Unchanged => "unchanged",
@@ -7381,6 +7448,7 @@ impl LayerDrift {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "unchanged" => Self::Unchanged,
@@ -7435,6 +7503,7 @@ pub enum LazyAdvisoryKind {
 
 impl LazyAdvisoryKind {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::InstallPathRootedNonPathVar => "install_path_rooted_non_path_var",
@@ -7445,6 +7514,7 @@ impl LazyAdvisoryKind {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "install_path_rooted_non_path_var" => Self::InstallPathRootedNonPathVar,
@@ -7537,6 +7607,7 @@ pub enum LegacyRefreshStatus {
 
 impl LegacyRefreshStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Refreshed => "refreshed",
@@ -7546,6 +7617,7 @@ impl LegacyRefreshStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "refreshed" => Self::Refreshed,
@@ -7612,6 +7684,7 @@ pub enum ListingStatus {
 
 impl ListingStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Succeeded => "succeeded",
@@ -7621,6 +7694,7 @@ impl ListingStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "succeeded" => Self::Succeeded,
@@ -7670,6 +7744,7 @@ pub enum ListingVerification {
 
 impl ListingVerification {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Verified => "verified",
@@ -7679,6 +7754,7 @@ impl ListingVerification {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "verified" => Self::Verified,
@@ -7861,6 +7937,7 @@ pub enum LockVerdict {
 
 impl LockVerdict {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Current => "current",
@@ -7871,6 +7948,7 @@ impl LockVerdict {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "current" => Self::Current,
@@ -7992,6 +8070,7 @@ pub enum ManagedConfigStatusKind {
 
 impl ManagedConfigStatusKind {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::NotConfigured => "not_configured",
@@ -8008,6 +8087,7 @@ impl ManagedConfigStatusKind {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "not_configured" => Self::NotConfigured,
@@ -8092,8 +8172,8 @@ pub enum Metadata {
         /// publisher asserts zero interface binaries. Deliberately distinct wire states.
         binaries: Option<Binaries>,
         /// Vendor-namespaced configuration blocks for tools OCX does not model. Keys are namespaces
-        /// (reverse-DNS by convention, not enforced); values are opaque JSON OCX never interprets,
-        /// merges, or validates the contents of. Absent and empty are the same state.
+        /// (`reverse-DNS` by convention, not enforced); values are opaque JSON OCX never
+        /// interprets, merges, or validates the contents of. Absent and empty are the same state.
         integrations: Option<Integrations>,
     },
     /// A variant this SDK was not generated for: the whole object, as sent.
@@ -8223,6 +8303,7 @@ pub enum ModifierKind {
 
 impl ModifierKind {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Path => "path",
@@ -8234,6 +8315,7 @@ impl ModifierKind {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "path" => Self::Path,
@@ -8307,6 +8389,7 @@ pub enum NarrowingName {
 
 impl NarrowingName {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Offline => "offline",
@@ -8318,6 +8401,7 @@ impl NarrowingName {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "offline" => Self::Offline,
@@ -8440,6 +8524,7 @@ pub enum Note {
 }
 
 impl Serialize for Note {
+    #[allow(clippy::too_many_lines, reason = "a table with one arm per entry")]
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
             Self::SymlinkedCandidateSkipped {
@@ -8547,6 +8632,7 @@ impl Serialize for Note {
 }
 
 impl<'de> Deserialize<'de> for Note {
+    #[allow(clippy::too_many_lines, reason = "a table with one arm per entry")]
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = Value::deserialize(deserializer)?;
         let Some(tag) = value.get("type").and_then(Value::as_str) else {
@@ -8732,10 +8818,7 @@ impl Unknowns for Note {
             Self::RelaxingPolicy { names: field_0 } => {
                 field(pointer, out, "names", field_0);
             }
-            Self::BinaryPinMissing { path: field_0 } => {
-                field(pointer, out, "path", field_0);
-            }
-            Self::ReceivedConfigMissing { path: field_0 } => {
+            Self::BinaryPinMissing { path: field_0 } | Self::ReceivedConfigMissing { path: field_0 } => {
                 field(pointer, out, "path", field_0);
             }
             Self::Unknown(_) => out.push(pointer.clone()),
@@ -8780,6 +8863,7 @@ pub enum OriginReport {
 
 impl OriginReport {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Composed => "composed",
@@ -8789,6 +8873,7 @@ impl OriginReport {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "composed" => Self::Composed,
@@ -8855,6 +8940,7 @@ pub enum OwnerReport {
 
 impl OwnerReport {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Session => "session",
@@ -8864,6 +8950,7 @@ impl OwnerReport {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "session" => Self::Session,
@@ -9299,6 +9386,7 @@ pub enum PatchWorld {
 
 impl PatchWorld {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::V1 => "v1",
@@ -9308,6 +9396,7 @@ impl PatchWorld {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "v1" => Self::V1,
@@ -9403,6 +9492,7 @@ pub enum PathKind {
 
 impl PathKind {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Package => "package",
@@ -9412,6 +9502,7 @@ impl PathKind {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "package" => Self::Package,
@@ -9555,6 +9646,7 @@ impl Unknowns for Platform {
 /// The inherited settings; same names as the state's `policy`. A flag the parent did not record is
 /// `false`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools, reason = "a document with one flag per field")]
 #[non_exhaustive]
 pub struct PolicyReport {
     /// `OCX_REMOTE`; `false` when the parent did not record it.
@@ -9705,11 +9797,10 @@ impl<'de> Deserialize<'de> for PriorReport {
 impl Unknowns for PriorReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
-            Self::Unset => {}
+            Self::Unset | Self::Withheld => {}
             Self::Value { value: field_0 } => {
                 field(pointer, out, "value", field_0);
             }
-            Self::Withheld => {}
             Self::Unknown(_) => out.push(pointer.clone()),
         }
     }
@@ -9767,6 +9858,7 @@ pub enum ProfileOutcomeKind {
 
 impl ProfileOutcomeKind {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Written => "written",
@@ -9778,6 +9870,7 @@ impl ProfileOutcomeKind {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "written" => Self::Written,
@@ -9837,6 +9930,7 @@ pub enum PruneAction {
 
 impl PruneAction {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Deleted => "deleted",
@@ -9850,6 +9944,7 @@ impl PruneAction {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "deleted" => Self::Deleted,
@@ -9956,6 +10051,7 @@ pub enum PruneReason {
 
 impl PruneReason {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Newest => "newest",
@@ -9968,6 +10064,7 @@ impl PruneReason {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "newest" => Self::Newest,
@@ -10153,6 +10250,7 @@ pub enum PullStatus {
 
 impl PullStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Unchanged => "unchanged",
@@ -10162,6 +10260,7 @@ impl PullStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "unchanged" => Self::Unchanged,
@@ -10213,6 +10312,7 @@ pub enum PushCredentialKind {
 
 impl PushCredentialKind {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::JobToken => "job_token",
@@ -10223,6 +10323,7 @@ impl PushCredentialKind {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "job_token" => Self::JobToken,
@@ -10275,6 +10376,7 @@ pub enum PushKind {
 
 impl PushKind {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Package => "package",
@@ -10285,6 +10387,7 @@ impl PushKind {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "package" => Self::Package,
@@ -10420,6 +10523,7 @@ pub enum PushStatus {
 
 impl PushStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Pushed => "pushed",
@@ -10428,6 +10532,7 @@ impl PushStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "pushed" => Self::Pushed,
@@ -10834,6 +10939,7 @@ pub enum RemovedStatus {
 
 impl RemovedStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Removed => "removed",
@@ -10844,6 +10950,7 @@ impl RemovedStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "removed" => Self::Removed,
@@ -10940,6 +11047,7 @@ pub enum RepairStatus {
 
 impl RepairStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Repaired => "repaired",
@@ -10950,6 +11058,7 @@ impl RepairStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "repaired" => Self::Repaired,
@@ -11110,6 +11219,7 @@ pub enum RuleOutcome {
 
 impl RuleOutcome {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Matched => "matched",
@@ -11121,6 +11231,7 @@ impl RuleOutcome {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "matched" => Self::Matched,
@@ -11215,6 +11326,7 @@ pub enum RuleSetStatus {
 
 impl RuleSetStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Pinned => "pinned",
@@ -11225,6 +11337,7 @@ impl RuleSetStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "pinned" => Self::Pinned,
@@ -11326,15 +11439,15 @@ pub struct SbomEntry {
     pub pinned_identifier: PinnedPackageRef,
     /// The digest of `pinned_identifier`.
     pub digest: Digest,
-    /// predicateType. Read out of the **signed** payload when `verified`; derived from the
+    /// `predicateType`. Read out of the **signed** payload when `verified`; derived from the
     /// referrer's `artifactType` otherwise, since an unsigned referrer states its type nowhere
     /// else.
     pub predicate_type: String,
     /// Whether a signature was verified over this document.
     pub verified: bool,
-    /// `true` when a platform-level SBOM of the **same predicateType** supersedes this index-level
-    /// one. A shadowed entry stays listed under `--format json`; only the human default collapses
-    /// to the preferred one.
+    /// `true` when a platform-level SBOM of the **same `predicateType**` supersedes this
+    /// index-level one. A shadowed entry stays listed under `--format json`; only the human default
+    /// collapses to the preferred one.
     pub shadowed: bool,
     /// What carried the document — **not always a manifest**.
     pub referrer_digest: Digest,
@@ -11395,7 +11508,7 @@ impl Unknowns for SbomListingReport {
     }
 }
 
-/// What `--summary` reports for one CycloneDX document.
+/// What `--summary` reports for one `CycloneDX` document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct SbomSummaryOut {
@@ -11434,6 +11547,7 @@ pub enum ScopeId {
 
 impl ScopeId {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Global => "global",
@@ -11443,6 +11557,7 @@ impl ScopeId {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "global" => Self::Global,
@@ -11492,6 +11607,7 @@ pub enum ScopeIdReport {
 
 impl ScopeIdReport {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Global => "global",
@@ -11501,6 +11617,7 @@ impl ScopeIdReport {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "global" => Self::Global,
@@ -11628,7 +11745,7 @@ impl Unknowns for ScriptRunReport {
 }
 
 /// Overall outcome of a scripted test run. Mirrors `ocx_script::ScriptOutcomeKind` at the
-/// OCX-facing level.
+/// `OCX-facing` level.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ScriptStatus {
@@ -11650,6 +11767,7 @@ pub enum ScriptStatus {
 
 impl ScriptStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Passed => "passed",
@@ -11663,6 +11781,7 @@ impl ScriptStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "passed" => Self::Passed,
@@ -11839,8 +11958,8 @@ pub struct SelfSetupData {
     pub env_files: Vec<String>,
     /// One entry per shell profile this run considered.
     pub profiles: Vec<ProfileEntry>,
-    /// One entry per session-PATH store this host owns, the skipped ones included; empty only where
-    /// the platform has no session-PATH facility.
+    /// One entry per `session-PATH` store this host owns, the skipped ones included; empty only
+    /// where the platform has no `session-PATH` facility.
     pub session_path_stores: Vec<SessionPathEntry>,
     /// Profiles skipped because the user edited the managed block; present iff status =
     /// `skipped_dirty`. Carried separately for a script to `case` on without scanning the
@@ -11854,7 +11973,7 @@ pub struct SelfSetupData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conflicting_ocx: Option<String>,
     /// Whether this run changed a PATH surface that the user must act on: a shim or managed profile
-    /// block (re-source the shell), or a session-PATH store (log out and back in, so programs
+    /// block (re-source the shell), or a `session-PATH` store (log out and back in, so programs
     /// started outside a shell see it too).
     pub reload_hint: bool,
     /// Result of adopting/clearing the `--managed-config` tier.
@@ -11895,6 +12014,7 @@ pub enum SelfSetupStatus {
 
 impl SelfSetupStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Written => "written",
@@ -11905,6 +12025,7 @@ impl SelfSetupStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "written" => Self::Written,
@@ -11990,6 +12111,7 @@ pub enum SelfUpdateStatus {
 
 impl SelfUpdateStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Unchanged => "unchanged",
@@ -12001,6 +12123,7 @@ impl SelfUpdateStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "unchanged" => Self::Unchanged,
@@ -12038,7 +12161,7 @@ impl Unknowns for SelfUpdateStatus {
     }
 }
 
-/// One session-PATH store and what this run did to it.
+/// One `session-PATH` store and what this run did to it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct SessionPathEntry {
@@ -12055,7 +12178,7 @@ impl Unknowns for SessionPathEntry {
     }
 }
 
-/// What a run did to one session-PATH store.
+/// What a run did to one `session-PATH` store.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SessionPathOutcomeKind {
@@ -12077,6 +12200,7 @@ pub enum SessionPathOutcomeKind {
 
 impl SessionPathOutcomeKind {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Written => "written",
@@ -12090,6 +12214,7 @@ impl SessionPathOutcomeKind {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "written" => Self::Written,
@@ -12148,6 +12273,7 @@ impl Unknowns for ShadowedOut {
 
 /// What `ocx shell state` reports: all derived, none of it mutating.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools, reason = "a document with one flag per field")]
 #[non_exhaustive]
 pub struct ShellStateReport {
     /// `$OCX_HOME`.
@@ -12300,6 +12426,7 @@ pub enum SignatureFormat {
 
 impl SignatureFormat {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Bundle => "bundle",
@@ -12310,6 +12437,7 @@ impl SignatureFormat {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "bundle" => Self::Bundle,
@@ -12538,6 +12666,7 @@ pub enum SkipReason {
 
 impl SkipReason {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::DigestPinned => "digest_pinned",
@@ -12550,6 +12679,7 @@ impl SkipReason {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "digest_pinned" => Self::DigestPinned,
@@ -12675,6 +12805,7 @@ pub enum SlotStatus {
 
 impl SlotStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Unchanged => "unchanged",
@@ -12687,6 +12818,7 @@ impl SlotStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "unchanged" => Self::Unchanged,
@@ -12807,6 +12939,7 @@ pub enum SuccessorStatus {
 
 impl SuccessorStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Offered => "offered",
@@ -12817,6 +12950,7 @@ impl SuccessorStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "offered" => Self::Offered,
@@ -12940,6 +13074,7 @@ pub enum SweptStatus {
 
 impl SweptStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Succeeded => "succeeded",
@@ -12951,6 +13086,7 @@ impl SweptStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "succeeded" => Self::Succeeded,
@@ -13008,6 +13144,7 @@ pub enum TagStatus {
 
 impl TagStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Added => "added",
@@ -13019,6 +13156,7 @@ impl TagStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "added" => Self::Added,
@@ -13148,6 +13286,7 @@ pub enum Tool {
 
 impl Tool {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Direnv => "direnv",
@@ -13157,6 +13296,7 @@ impl Tool {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "direnv" => Self::Direnv,
@@ -13240,6 +13380,7 @@ pub enum Transport {
 
 impl Transport {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Api => "api",
@@ -13249,6 +13390,7 @@ impl Transport {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "api" => Self::Api,
@@ -13300,6 +13442,7 @@ pub enum TruncationReport {
 
 impl TruncationReport {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::InheritedDropped => "inherited_dropped",
@@ -13310,6 +13453,7 @@ impl TruncationReport {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "inherited_dropped" => Self::InheritedDropped,
@@ -13611,6 +13755,7 @@ pub enum ValueKindReport {
 
 impl ValueKindReport {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Path => "path",
@@ -13621,6 +13766,7 @@ impl ValueKindReport {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "path" => Self::Path,
@@ -13883,12 +14029,8 @@ impl Unknowns for Var {
                 key: field_0,
                 visibility: field_1,
                 value: field_2,
-            } => {
-                field(pointer, out, "key", field_0);
-                field(pointer, out, "visibility", field_1);
-                field(pointer, out, "value", field_2);
             }
-            Self::Default {
+            | Self::Default {
                 key: field_0,
                 visibility: field_1,
                 value: field_2,
@@ -13931,6 +14073,7 @@ pub enum VarVisibility {
 
 impl VarVisibility {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Private => "private",
@@ -13941,6 +14084,7 @@ impl VarVisibility {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "private" => Self::Private,
@@ -13991,6 +14135,7 @@ pub enum VendorContentWord {
 
 impl VendorContentWord {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Present => "present",
@@ -14000,6 +14145,7 @@ impl VendorContentWord {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "present" => Self::Present,
@@ -14092,6 +14238,7 @@ impl Unknowns for VendoredPackageRow {
 
 /// What `ocx shell state` reports: all derived, none of it mutating.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools, reason = "a document with one flag per field")]
 #[non_exhaustive]
 pub struct VerboseShellState {
     /// `$OCX_HOME`.
@@ -14366,6 +14513,7 @@ pub enum Visibility {
 
 impl Visibility {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Sealed => "sealed",
@@ -14377,6 +14525,7 @@ impl Visibility {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "sealed" => Self::Sealed,
@@ -14674,6 +14823,7 @@ pub enum WriteStatus {
 
 impl WriteStatus {
     /// The wire value.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Unchanged => "unchanged",
@@ -14683,6 +14833,7 @@ impl WriteStatus {
     }
 
     /// The entry for a wire value; one the SDK does not know becomes `Unknown`.
+    #[must_use]
     pub fn from_value(value: String) -> Self {
         match value.as_str() {
             "unchanged" => Self::Unchanged,

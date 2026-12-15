@@ -19,10 +19,6 @@
     clippy::disallowed_types,
     reason = "the generated SDK spawns the caller's `ocx`, never runs inside ocx, and resolves no package"
 )]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the generated SDK polls its blocking child from a plain thread, not inside ocx"
-)]
 #[path = "golden/rust/lib.rs"]
 mod sdk;
 

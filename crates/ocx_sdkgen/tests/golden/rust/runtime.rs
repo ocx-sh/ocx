@@ -156,7 +156,7 @@ impl Raw {
                 exit_code: self.exit_code,
             });
         }
-        Err(failure(self))
+        Err(failure(&self))
     }
 }
 
@@ -193,6 +193,7 @@ impl Default for Limits {
 pub struct CancelToken(Arc<AtomicBool>);
 
 impl CancelToken {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -201,6 +202,7 @@ impl CancelToken {
         self.0.store(true, Ordering::Relaxed);
     }
 
+    #[must_use]
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
@@ -337,7 +339,7 @@ impl Ocx {
         argv.word("version");
         let done = self.execute("version", argv, false)?;
         if !done.exit_code.is_success() {
-            return Err(failure(done));
+            return Err(failure(&done));
         }
         let document: Value = serde_json::from_slice(&done.stdout).map_err(Error::Decode)?;
         let version = document
@@ -431,7 +433,7 @@ impl Ocx {
         if done.exit_code.is_success() {
             decode_report(root, &done.stdout)
         } else {
-            Err(failure(done))
+            Err(failure(&done))
         }
     }
 
@@ -453,7 +455,7 @@ impl Ocx {
         if done.exit_code.is_success() {
             Ok(())
         } else {
-            Err(failure(done))
+            Err(failure(&done))
         }
     }
 
@@ -470,7 +472,7 @@ impl Ocx {
             && roots
                 .iter()
                 .any(|root| decode_report::<Value>(root, &done.stdout).is_ok());
-        if reported { Ok(done) } else { Err(failure(done)) }
+        if reported { Ok(done) } else { Err(failure(&done)) }
     }
 
     /// A command that can run another program, which then owns stdout and the exit: any exit is returned as
@@ -501,7 +503,7 @@ fn own_error_document(command: &str, stdout: &[u8]) -> Option<ErrorDocument> {
 }
 
 /// The error a non-zero exit becomes: the error document when stdout is one, the bare exit otherwise.
-fn failure(done: Raw) -> Error {
+fn failure(done: &Raw) -> Error {
     match parse_error_document(&done.stdout) {
         Ok(Some(document)) => Error::Ocx(Box::new(document)),
         Ok(None) => Error::Exited {

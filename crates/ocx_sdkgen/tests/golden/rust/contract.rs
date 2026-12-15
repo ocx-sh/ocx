@@ -231,11 +231,13 @@ pub const REPORTS: &[(&str, u32)] = &[
 ];
 
 /// The version of command `command`; 0 for one this SDK does not know, which no binary reports.
+#[must_use]
 pub fn command_version(command: &str) -> u32 {
     lookup(COMMANDS, command)
 }
 
 /// The `schema_version` of report root `root`; 0 for one this SDK does not know.
+#[must_use]
 pub fn report_version(root: &str) -> u32 {
     lookup(REPORTS, root)
 }
@@ -250,6 +252,10 @@ fn lookup(table: &[(&str, u32)], key: &str) -> u32 {
 /// A decoded report root, for callers that pick the root by name at run time.
 pub trait Decoded {
     /// The report as JSON again: every unset optional field absent, every enum value as sent.
+    ///
+    /// # Errors
+    ///
+    /// [`serde_json::Error`] when a value cannot be written as JSON.
     fn to_value(&self) -> Result<Value, serde_json::Error>;
 
     /// The JSON pointers of every value that landed in an `Unknown` arm.
@@ -272,6 +278,7 @@ impl<T: Serialize + Unknowns> Decoded for T {
 /// # Errors
 ///
 /// [`Error::ContractMismatch`] on another `schema_version`, [`Error::Decode`] when the document is not that root.
+#[must_use]
 pub fn decode_root(root: &str, document: &Value) -> Option<Result<Box<dyn Decoded>, Error>> {
     Some(match root {
         "About" => decode::<About>(root, document),

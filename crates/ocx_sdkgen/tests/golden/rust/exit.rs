@@ -10,27 +10,26 @@ use super::types::{
 
 impl ExitCode {
     /// Whether the process succeeded. Any other code, one the SDK does not know included, is a failure.
+    #[must_use]
     pub fn is_success(&self) -> bool {
         matches!(self, Self::Success)
     }
 
     /// The category of failure the code stands for.
+    #[must_use]
     pub fn category(&self) -> Option<ErrorCategory> {
         match self {
-            Self::Success => Some(ErrorCategory::Internal),
-            Self::Failure => Some(ErrorCategory::Internal),
+            Self::Success | Self::Failure | Self::PendingWork => Some(ErrorCategory::Internal),
             Self::UsageError => Some(ErrorCategory::UsageError),
             Self::DataError => Some(ErrorCategory::DataError),
             Self::Unavailable => Some(ErrorCategory::Unavailable),
             Self::IoError => Some(ErrorCategory::IoError),
             Self::TempFail => Some(ErrorCategory::TempFail),
-            Self::PermissionDenied => Some(ErrorCategory::PermissionDenied),
+            Self::PermissionDenied | Self::PolicyBlocked => Some(ErrorCategory::PermissionDenied),
             Self::ConfigError => Some(ErrorCategory::ConfigError),
             Self::NotFound => Some(ErrorCategory::NotFound),
             Self::AuthError => Some(ErrorCategory::AuthError),
-            Self::PolicyBlocked => Some(ErrorCategory::PermissionDenied),
             Self::Unsupported => Some(ErrorCategory::Unsupported),
-            Self::PendingWork => Some(ErrorCategory::Internal),
             _ => None,
         }
     }
@@ -38,594 +37,596 @@ impl ExitCode {
 
 impl ErrorDetail {
     /// The exit code a failure with this detail ships under.
+    #[must_use]
+    #[allow(clippy::too_many_lines, reason = "a table with one arm per entry")]
     pub fn exit_code(&self) -> Option<ExitCode> {
         match self {
-            Self::ActivationFailed => Some(ExitCode::Failure),
-            Self::AgnosticPlatformLibcClaim => Some(ExitCode::DataError),
-            Self::AmbiguousExtraCaCerts => Some(ExitCode::ConfigError),
-            Self::AmbiguousHostPlatformManifest => Some(ExitCode::DataError),
-            Self::AmbiguousTrustRoot => Some(ExitCode::ConfigError),
-            Self::AnnounceFailed => Some(ExitCode::Failure),
-            Self::AnyPinNotAdvertisedAsAny => Some(ExitCode::DataError),
-            Self::AnyPinProvenanceUnavailable => Some(ExitCode::Failure),
-            Self::ArchiveEntryEscape => Some(ExitCode::DataError),
-            Self::ArchiveExtractedNoEntries => Some(ExitCode::DataError),
-            Self::ArchiveExtractionCapExceeded => Some(ExitCode::DataError),
-            Self::ArchiveGnuSparseUnsupported => Some(ExitCode::DataError),
-            Self::ArchiveHardLinkEscape => Some(ExitCode::DataError),
-            Self::ArchiveInternal => Some(ExitCode::Failure),
-            Self::ArchiveIo => Some(ExitCode::IoError),
-            Self::ArchiveSymlinkEscape => Some(ExitCode::DataError),
-            Self::ArchiveTarInvalid => Some(ExitCode::DataError),
-            Self::ArchiveUnsupportedFormat => Some(ExitCode::DataError),
-            Self::ArchiveZipInvalid => Some(ExitCode::DataError),
-            Self::ArtifactNotAPackage => Some(ExitCode::DataError),
-            Self::AttestationBudgetExhausted => Some(ExitCode::DataError),
-            Self::AttestationNotFound => Some(ExitCode::NotFound),
-            Self::AttestationPayloadTooLarge => Some(ExitCode::DataError),
-            Self::AttestationTooLarge => Some(ExitCode::DataError),
-            Self::AuthEnvMissing => Some(ExitCode::ConfigError),
-            Self::BinScanFailed => Some(ExitCode::Failure),
-            Self::BinScanUnsupportedHost => Some(ExitCode::DataError),
-            Self::BindingAlreadyExists => Some(ExitCode::UsageError),
-            Self::BindingAmbiguous => Some(ExitCode::UsageError),
-            Self::BindingFromInvalid => Some(ExitCode::ConfigError),
-            Self::BindingNotFound => Some(ExitCode::NotFound),
-            Self::BindingNotSelected => Some(ExitCode::UsageError),
-            Self::BindingValueInvalid => Some(ExitCode::ConfigError),
-            Self::BindingValueMissingRegistry => Some(ExitCode::ConfigError),
-            Self::BlobDirIo => Some(ExitCode::IoError),
-            Self::BlobDirNotFound => Some(ExitCode::NotFound),
-            Self::BlobNotFound => Some(ExitCode::NotFound),
-            Self::BotIdentity => Some(ExitCode::UsageError),
-            Self::BuildReceiptNotFound => Some(ExitCode::NotFound),
-            Self::BuilderMismatch => Some(ExitCode::DataError),
-            Self::BundleParseFailed => Some(ExitCode::DataError),
-            Self::CandidateLimitExhausted => Some(ExitCode::DataError),
-            Self::CatalogDocumentAbsent => Some(ExitCode::Unavailable),
-            Self::CertChainInvalid => Some(ExitCode::DataError),
-            Self::CertificateValidityWindow => Some(ExitCode::DataError),
-            Self::CiExportWrite => Some(ExitCode::IoError),
-            Self::CiMissingEnv => Some(ExitCode::ConfigError),
-            Self::CiOutputFileWrite => Some(ExitCode::IoError),
-            Self::ClientInternal => Some(ExitCode::Failure),
-            Self::ClientIo => Some(ExitCode::IoError),
-            Self::ClientSerialization => Some(ExitCode::DataError),
-            Self::CommandNotExecutable => Some(ExitCode::DataError),
-            Self::CommandNotFound => Some(ExitCode::DataError),
-            Self::CommandTrampolineRefused => Some(ExitCode::DataError),
-            Self::CommittedTagsDropped => Some(ExitCode::DataError),
-            Self::CompressionCreate => Some(ExitCode::IoError),
-            Self::CompressionDecodeOnly => Some(ExitCode::DataError),
-            Self::CompressionEngineInit => Some(ExitCode::Failure),
-            Self::CompressionIo => Some(ExitCode::IoError),
-            Self::CompressionOpen => Some(ExitCode::IoError),
-            Self::CompressionUnknownFormat => Some(ExitCode::DataError),
-            Self::ConfigChainConflict => Some(ExitCode::DataError),
-            Self::ConfigDocumentInvalid => Some(ExitCode::DataError),
-            Self::ConfigEditIo => Some(ExitCode::IoError),
-            Self::ConfigEditLocked => Some(ExitCode::TempFail),
-            Self::ConfigEditMalformed => Some(ExitCode::IoError),
-            Self::ConfigEditParse => Some(ExitCode::IoError),
-            Self::ConfigEditTooLarge => Some(ExitCode::ConfigError),
-            Self::ConfigFileNotFound => Some(ExitCode::NotFound),
-            Self::ConfigFileTooLarge => Some(ExitCode::ConfigError),
-            Self::ConfigIo => Some(ExitCode::IoError),
-            Self::ConfigListTooLong => Some(ExitCode::ConfigError),
-            Self::ConfigParse => Some(ExitCode::ConfigError),
-            Self::ConfigPathContainsSeparator => Some(ExitCode::ConfigError),
-            Self::ConfigPathUnexpandable => Some(ExitCode::ConfigError),
-            Self::ConfigPushNoticeDenied => Some(ExitCode::PolicyBlocked),
-            Self::ConfigPushPlatformRequiresLegacyPackage => Some(ExitCode::UsageError),
-            Self::ConfigRequiresNewerOcx => Some(ExitCode::Unsupported),
-            Self::CredentialHelperFailed => Some(ExitCode::AuthError),
-            Self::CredentialHelperInvalidJson => Some(ExitCode::DataError),
-            Self::CredentialHelperNotInstalled => Some(ExitCode::PolicyBlocked),
-            Self::CredentialHelperNotOnPath => Some(ExitCode::ConfigError),
-            Self::CredentialHelperTimeout => Some(ExitCode::TempFail),
-            Self::CredentialHelperUnsafePath => Some(ExitCode::ConfigError),
-            Self::CredentialLookupAborted => Some(ExitCode::TempFail),
-            Self::CredentialStoreWrite => Some(ExitCode::IoError),
-            Self::DeclaredBinaryNotExecutable => Some(ExitCode::DataError),
-            Self::DecompressionCapExceeded => Some(ExitCode::DataError),
-            Self::DeleteNeedsTag => Some(ExitCode::UsageError),
-            Self::DependencyAmbiguousPlatform => Some(ExitCode::DataError),
-            Self::DependencyConflict => Some(ExitCode::DataError),
-            Self::DependencyDeclarationInvalid => Some(ExitCode::DataError),
-            Self::DependencyManifestNotFound => Some(ExitCode::NotFound),
-            Self::DependencyNoCompatiblePlatform => Some(ExitCode::DataError),
-            Self::DependencyNotFound => Some(ExitCode::NotFound),
-            Self::DependencyPinResolutionFailed => Some(ExitCode::Failure),
-            Self::DependencyPinVerificationFailed => Some(ExitCode::Failure),
-            Self::DependencyPinnedToImageIndex => Some(ExitCode::DataError),
-            Self::DependencyRoutingFailed => Some(ExitCode::Failure),
-            Self::DependencySetupFailed => Some(ExitCode::Failure),
-            Self::DescDisappeared => Some(ExitCode::DataError),
-            Self::DestinationCheckIo => Some(ExitCode::IoError),
-            Self::DestinationNotADirectory => Some(ExitCode::UsageError),
-            Self::DestinationNotEmpty => Some(ExitCode::UsageError),
-            Self::DestinationThroughSymlink => Some(ExitCode::UsageError),
-            Self::DigestMismatch => Some(ExitCode::DataError),
-            Self::DirectDigestPinInAnyTarget => Some(ExitCode::DataError),
-            Self::DispatchObjectDigestMismatch => Some(ExitCode::DataError),
-            Self::DockerCredentialRetrieval => Some(ExitCode::AuthError),
-            Self::DocumentArtifactUnexpected => Some(ExitCode::DataError),
-            Self::DocumentNotFound => Some(ExitCode::NotFound),
-            Self::DocumentPushTagInvalid => Some(ExitCode::UsageError),
-            Self::DocumentPushTagKindConflict => Some(ExitCode::PolicyBlocked),
-            Self::DocumentPushTagOverwriteRefused => Some(ExitCode::PolicyBlocked),
-            Self::DocumentSignatureRequired => Some(ExitCode::PolicyBlocked),
-            Self::DocumentTooLarge => Some(ExitCode::DataError),
-            Self::DuplicateBindingAcrossGroups => Some(ExitCode::UsageError),
-            Self::DuplicateOwner => Some(ExitCode::UsageError),
-            Self::DuplicatePlatformKey => Some(ExitCode::DataError),
-            Self::EmptyGroupFilter => Some(ExitCode::UsageError),
-            Self::EmptyPushSet => Some(ExitCode::DataError),
-            Self::EndpointUnresolvable => Some(ExitCode::TempFail),
-            Self::EntryPointCollision => Some(ExitCode::DataError),
-            Self::EnvrcExists => Some(ExitCode::ConfigError),
-            Self::ExportDirInvalid => Some(ExitCode::DataError),
-            Self::ExportNotFound => Some(ExitCode::NotFound),
-            Self::ExportPlatformRequired => Some(ExitCode::UsageError),
-            Self::ExtraCaCertsInvalid => Some(ExitCode::DataError),
-            Self::ExtraCaCertsNotUtf8 => Some(ExitCode::DataError),
-            Self::ExtraCaCertsPemInvalid => Some(ExitCode::ConfigError),
-            Self::ExtraCaCertsReadFailed => Some(ExitCode::IoError),
-            Self::ExtraCaFileInvalid => Some(ExitCode::DataError),
-            Self::ExtraCaFileTooLarge => Some(ExitCode::IoError),
-            Self::ExtraCaUnreadable => Some(ExitCode::IoError),
-            Self::ExtraCaValueInvalid => Some(ExitCode::ConfigError),
-            Self::ExtraCaValueTooLarge => Some(ExitCode::ConfigError),
-            Self::FeatureMismatch => Some(ExitCode::DataError),
-            Self::FileIo => Some(ExitCode::IoError),
-            Self::ForbiddenRegistryTarget => Some(ExitCode::ConfigError),
-            Self::ForgeAuthFailed => Some(ExitCode::AuthError),
-            Self::ForgeCapabilityUnavailable => Some(ExitCode::Unsupported),
-            Self::ForgeClientBuild => Some(ExitCode::Failure),
-            Self::ForgeCredentialMissing => Some(ExitCode::AuthError),
-            Self::ForgeDecode => Some(ExitCode::Failure),
-            Self::ForgeFailed => Some(ExitCode::Failure),
-            Self::ForgeKindUnknown => Some(ExitCode::UsageError),
-            Self::ForgeMissingField => Some(ExitCode::Failure),
-            Self::ForgeNonFastForward => Some(ExitCode::TempFail),
-            Self::ForgeProxyAuthFailed => Some(ExitCode::AuthError),
-            Self::ForgePublisherNotAllowlisted => Some(ExitCode::PermissionDenied),
-            Self::ForgePushAccessDenied => Some(ExitCode::AuthError),
-            Self::ForgePushRefused => Some(ExitCode::PermissionDenied),
-            Self::ForgeRequestEncode => Some(ExitCode::Failure),
-            Self::ForgeRequired => Some(ExitCode::Failure),
-            Self::ForgeStaleLease => Some(ExitCode::TempFail),
-            Self::ForgeStatus => Some(ExitCode::Failure),
-            Self::ForgeTransient => Some(ExitCode::TempFail),
-            Self::ForgeTransportFailed => Some(ExitCode::Unavailable),
-            Self::ForgeTransportOperationUnsupported => Some(ExitCode::UsageError),
-            Self::ForgeTransportTransient => Some(ExitCode::TempFail),
-            Self::ForgeTransportUnsupported => Some(ExitCode::UsageError),
-            Self::ForgeUnavailable => Some(ExitCode::Unavailable),
-            Self::ForkBaseUnreachable => Some(ExitCode::Failure),
-            Self::ForkFieldMissing => Some(ExitCode::Failure),
-            Self::ForkHostMismatch => Some(ExitCode::UsageError),
-            Self::ForkNotReady => Some(ExitCode::Failure),
-            Self::ForkOwnerMismatch => Some(ExitCode::Failure),
-            Self::ForkParentAbsent => Some(ExitCode::Failure),
-            Self::ForkParentMismatch => Some(ExitCode::Failure),
-            Self::FrozenRefused => Some(ExitCode::PolicyBlocked),
-            Self::FulcioBadRequest => Some(ExitCode::ConfigError),
-            Self::FulcioUnavailable => Some(ExitCode::TempFail),
-            Self::GitCommandFailed => Some(ExitCode::Failure),
-            Self::GitPushFailed => Some(ExitCode::Failure),
-            Self::GitUnavailable => Some(ExitCode::Unavailable),
-            Self::GroupHoldsDirectBinding => Some(ExitCode::ConfigError),
-            Self::HostResolutionFailed => Some(ExitCode::TempFail),
-            Self::IdentityMismatch => Some(ExitCode::PermissionDenied),
-            Self::IdentityTokenFilePermissive => Some(ExitCode::PermissionDenied),
-            Self::ImageIndexNamedByDigest => Some(ExitCode::UsageError),
-            Self::IndexCatalogExpired => Some(ExitCode::PolicyBlocked),
-            Self::IndexCatalogRollback => Some(ExitCode::DataError),
-            Self::IndexCatalogThroughMirror => Some(ExitCode::ConfigError),
-            Self::IndexDispatchDigestMismatch => Some(ExitCode::DataError),
-            Self::IndexHttpFailed => Some(ExitCode::Unavailable),
-            Self::IndexHttpTransient => Some(ExitCode::TempFail),
-            Self::IndexManifestNotFound => Some(ExitCode::NotFound),
-            Self::IndexPackageNotInCatalog => Some(ExitCode::NotFound),
-            Self::IndexPathInvalid => Some(ExitCode::Failure),
-            Self::IndexProxyAuthFailed => Some(ExitCode::AuthError),
-            Self::IndexPublisherMismatch => Some(ExitCode::PermissionDenied),
-            Self::IndexPublishersInvalid => Some(ExitCode::ConfigError),
-            Self::IndexPublishersMissing => Some(ExitCode::ConfigError),
-            Self::IndexPublishersUnrecognized => Some(ExitCode::Unsupported),
-            Self::IndexResolutionBlocked => Some(ExitCode::PolicyBlocked),
-            Self::IndexSerialization => Some(ExitCode::DataError),
-            Self::IndexSignatureInvalid => Some(ExitCode::DataError),
-            Self::IndexSignatureNotFound => Some(ExitCode::NotFound),
-            Self::IndexSingleflightFailed => Some(ExitCode::Failure),
-            Self::IndexSourceFailed => Some(ExitCode::Failure),
-            Self::IndexSourceNotPublished => Some(ExitCode::ConfigError),
-            Self::IndexTrustRootUnavailable => Some(ExitCode::Failure),
-            Self::IntegrationKeyInvalid => Some(ExitCode::DataError),
-            Self::IntegrationTooLarge => Some(ExitCode::DataError),
-            Self::IntegrationsTooLarge => Some(ExitCode::DataError),
-            Self::Internal => Some(ExitCode::Failure),
-            Self::InternalPathInvalid => Some(ExitCode::Failure),
-            Self::InvalidAuthType => Some(ExitCode::ConfigError),
-            Self::InvalidBinaryName => Some(ExitCode::DataError),
-            Self::InvalidBindingName => Some(ExitCode::UsageError),
-            Self::InvalidBooleanString => Some(ExitCode::DataError),
-            Self::InvalidBuildMetadata => Some(ExitCode::DataError),
-            Self::InvalidCommandLine => Some(ExitCode::UsageError),
-            Self::InvalidDigest => Some(ExitCode::DataError),
-            Self::InvalidEncoding => Some(ExitCode::DataError),
-            Self::InvalidEndpointUrl => Some(ExitCode::UsageError),
-            Self::InvalidEnv => Some(ExitCode::ConfigError),
-            Self::InvalidGroupName => Some(ExitCode::UsageError),
-            Self::InvalidIdentifier => Some(ExitCode::DataError),
-            Self::InvalidImageIndex => Some(ExitCode::DataError),
-            Self::InvalidIndexUrl => Some(ExitCode::ConfigError),
-            Self::InvalidLayerLayout => Some(ExitCode::DataError),
-            Self::InvalidLayerRef => Some(ExitCode::UsageError),
-            Self::InvalidListSeparator => Some(ExitCode::DataError),
-            Self::InvalidLogoContent => Some(ExitCode::DataError),
-            Self::InvalidManagedConfigSource => Some(ExitCode::ConfigError),
-            Self::InvalidManifest => Some(ExitCode::DataError),
-            Self::InvalidOwnerLogin => Some(ExitCode::UsageError),
-            Self::InvalidPlatform => Some(ExitCode::DataError),
-            Self::InvalidRepoCoordinate => Some(ExitCode::UsageError),
-            Self::InvalidTag => Some(ExitCode::UsageError),
-            Self::InvalidToolchainNameCharset => Some(ExitCode::ConfigError),
-            Self::InvalidVersionSpec => Some(ExitCode::UsageError),
-            Self::IssuerMismatch => Some(ExitCode::PermissionDenied),
-            Self::JsonSerialization => Some(ExitCode::DataError),
-            Self::KeyBackendUnavailable => Some(ExitCode::TempFail),
-            Self::KeyMalformed => Some(ExitCode::DataError),
-            Self::KeyReferenceInvalid => Some(ExitCode::UsageError),
-            Self::KeyUnreadable => Some(ExitCode::IoError),
-            Self::LaunchSpawnFailed => Some(ExitCode::Failure),
-            Self::LauncherPathNotUtf8 => Some(ExitCode::DataError),
-            Self::LauncherRecordRefused => Some(ExitCode::DataError),
-            Self::LauncherUnsafeCharacter => Some(ExitCode::DataError),
-            Self::LayerLayoutFailed => Some(ExitCode::Failure),
-            Self::LayerListInvalid => Some(ExitCode::DataError),
-            Self::LayerNotStaged => Some(ExitCode::Failure),
-            Self::LayerSizeExceeded => Some(ExitCode::DataError),
-            Self::LibcLintRead => Some(ExitCode::IoError),
-            Self::LibcLintScanFailed => Some(ExitCode::Failure),
-            Self::LibcScanScopeModifier => Some(ExitCode::DataError),
-            Self::LibcScanScopeUnresolvable => Some(ExitCode::DataError),
-            Self::LinkPathOccupied => Some(ExitCode::DataError),
-            Self::ListSeparatorInvalid => Some(ExitCode::DataError),
-            Self::LockDeclaredMismatch => Some(ExitCode::ConfigError),
-            Self::LockMissing => Some(ExitCode::ConfigError),
-            Self::LockRepositoryNotBare => Some(ExitCode::ConfigError),
-            Self::LockStale => Some(ExitCode::DataError),
-            Self::LoginRejected => Some(ExitCode::AuthError),
-            Self::MalformedCatalogKey => Some(ExitCode::DataError),
-            Self::MalformedForkFullName => Some(ExitCode::Failure),
-            Self::MalformedIndexDocument => Some(ExitCode::DataError),
-            Self::MalformedPhysicalRef => Some(ExitCode::DataError),
-            Self::MalformedPhysicalRepository => Some(ExitCode::Failure),
-            Self::MalformedRepository => Some(ExitCode::UsageError),
-            Self::MalformedRootDocument => Some(ExitCode::DataError),
-            Self::ManagedConfigContainsManagedSection => Some(ExitCode::ConfigError),
-            Self::ManagedConfigEntryTooLarge => Some(ExitCode::DataError),
-            Self::ManagedConfigInputNotFound => Some(ExitCode::NotFound),
-            Self::ManagedConfigInvalid => Some(ExitCode::ConfigError),
-            Self::ManagedConfigInvalidArchive => Some(ExitCode::DataError),
-            Self::ManagedConfigInvalidToml => Some(ExitCode::DataError),
-            Self::ManagedConfigKeyByPath => Some(ExitCode::ConfigError),
-            Self::ManagedConfigLayerDigestMismatch => Some(ExitCode::DataError),
-            Self::ManagedConfigLayerSizeExceeded => Some(ExitCode::DataError),
-            Self::ManagedConfigMissingConfigToml => Some(ExitCode::DataError),
-            Self::ManagedConfigNoAnyPlatform => Some(ExitCode::DataError),
-            Self::ManagedConfigNoGzipLayer => Some(ExitCode::DataError),
-            Self::ManagedConfigPayloadInvalidToml => Some(ExitCode::ConfigError),
-            Self::ManagedConfigPayloadReadFailed => Some(ExitCode::IoError),
-            Self::ManagedConfigPayloadTooLarge => Some(ExitCode::ConfigError),
-            Self::ManagedConfigSnapshotWrite => Some(ExitCode::IoError),
-            Self::ManagedConfigSourceNotFound => Some(ExitCode::NotFound),
-            Self::ManagedConfigStageFailed => Some(ExitCode::IoError),
-            Self::ManagedConfigUnexpectedManifest => Some(ExitCode::DataError),
-            Self::ManagedConfigUpdateFailed => Some(ExitCode::Failure),
-            Self::ManagedPathRelative => Some(ExitCode::ConfigError),
-            Self::ManifestNotFound => Some(ExitCode::NotFound),
-            Self::MergeRequestUnconfirmed => Some(ExitCode::TempFail),
-            Self::MetadataAmbiguous => Some(ExitCode::UsageError),
-            Self::MetadataBlobTooLarge => Some(ExitCode::DataError),
-            Self::MetadataInvalidLayerPath => Some(ExitCode::UsageError),
-            Self::MetadataRequired => Some(ExitCode::UsageError),
-            Self::MirrorConfigInvalid => Some(ExitCode::ConfigError),
-            Self::MissingBaseRef => Some(ExitCode::Failure),
-            Self::MissingHeadRoot => Some(ExitCode::Failure),
-            Self::MissingListSeparator => Some(ExitCode::DataError),
-            Self::MultipleAttestations => Some(ExitCode::DataError),
-            Self::MultipleSignatures => Some(ExitCode::DataError),
-            Self::NestedImageIndex => Some(ExitCode::DataError),
-            Self::NestedNamespaceUnsupported => Some(ExitCode::UsageError),
-            Self::NoActingIdentity => Some(ExitCode::UsageError),
-            Self::NoCredentialStore => Some(ExitCode::ConfigError),
-            Self::NoCuratedTags => Some(ExitCode::UsageError),
-            Self::NoHostPlatformManifest => Some(ExitCode::ConfigError),
-            Self::NoIdentityProvided => Some(ExitCode::UsageError),
-            Self::NoIndexableTag => Some(ExitCode::NotFound),
-            Self::NoMatchingPlatform => Some(ExitCode::UsageError),
-            Self::NoProject => Some(ExitCode::UsageError),
-            Self::NoProjectIn => Some(ExitCode::UsageError),
-            Self::NoSignaturesFound => Some(ExitCode::NotFound),
-            Self::NoUsableBundle => Some(ExitCode::NotFound),
-            Self::NoVerifyRefused => Some(ExitCode::PolicyBlocked),
-            Self::NonUtf8WireName => Some(ExitCode::DataError),
-            Self::NoncanonicalPlatformKey => Some(ExitCode::DataError),
-            Self::NotAManifest => Some(ExitCode::DataError),
-            Self::NotInIndex => Some(ExitCode::NotFound),
-            Self::ObserveRaced => Some(ExitCode::TempFail),
-            Self::OcxHomeNeedsNoConsent => Some(ExitCode::UsageError),
-            Self::OfflineAttestRefused => Some(ExitCode::PolicyBlocked),
-            Self::OfflineManifestMissing => Some(ExitCode::PolicyBlocked),
-            Self::OfflineMode => Some(ExitCode::PolicyBlocked),
-            Self::OfflineSignRefused => Some(ExitCode::PolicyBlocked),
-            Self::OidcPreCheckFailed => Some(ExitCode::PermissionDenied),
-            Self::OidcTokenRejected => Some(ExitCode::AuthError),
-            Self::OidcTokenUnavailable => Some(ExitCode::TempFail),
-            Self::OutputWrite => Some(ExitCode::IoError),
-            Self::OwnerIdMismatch => Some(ExitCode::UsageError),
-            Self::OwnerUnknown => Some(ExitCode::NotFound),
-            Self::PackageAuthoringInvalid => Some(ExitCode::DataError),
-            Self::PackageFileIo => Some(ExitCode::IoError),
-            Self::PackageInternal => Some(ExitCode::Failure),
-            Self::PackageKeyInvalid => Some(ExitCode::ConfigError),
-            Self::PackageKeyMissingRegistry => Some(ExitCode::ConfigError),
-            Self::PackageManagerInternalFile => Some(ExitCode::IoError),
-            Self::PackageNotFound => Some(ExitCode::NotFound),
-            Self::PackageSerialization => Some(ExitCode::DataError),
-            Self::PackageTaskFailed => Some(ExitCode::Failure),
-            Self::PatchBlobWriteFailed => Some(ExitCode::IoError),
-            Self::PatchConfigInvalid => Some(ExitCode::ConfigError),
-            Self::PatchDescriptorInvalidJson => Some(ExitCode::DataError),
-            Self::PatchDescriptorTooLarge => Some(ExitCode::DataError),
-            Self::PatchDescriptorUnsupportedVersion => Some(ExitCode::DataError),
-            Self::PatchDescriptorVanished => Some(ExitCode::NotFound),
-            Self::PatchDiscoveryFailed => Some(ExitCode::Failure),
-            Self::PatchLayerDigestMismatch => Some(ExitCode::DataError),
-            Self::PatchLayerSizeExceeded => Some(ExitCode::DataError),
-            Self::PatchManifestDigestMismatch => Some(ExitCode::DataError),
-            Self::PatchPolicyBlocked => Some(ExitCode::PolicyBlocked),
-            Self::PatchProjectConfigUnreadable => Some(ExitCode::ConfigError),
-            Self::PatchRuleScriptFailed => Some(ExitCode::DataError),
-            Self::PatchRuleUnsupported => Some(ExitCode::Unsupported),
-            Self::PatchSnapshotActive => Some(ExitCode::ConfigError),
-            Self::PatchSnapshotDescriptorMissing => Some(ExitCode::NotFound),
-            Self::PatchSnapshotMalformed => Some(ExitCode::DataError),
-            Self::PatchSnapshotUnsupportedVersion => Some(ExitCode::DataError),
-            Self::PatchSourceUnsynced => Some(ExitCode::ConfigError),
-            Self::PatchSubjectIncomplete => Some(ExitCode::DataError),
-            Self::PatchUnexpectedArtifactType => Some(ExitCode::DataError),
-            Self::PatchUnexpectedLayerMediaType => Some(ExitCode::DataError),
-            Self::PatchUnexpectedManifest => Some(ExitCode::DataError),
-            Self::PatchWrongLayerCount => Some(ExitCode::DataError),
-            Self::PathEscape => Some(ExitCode::DataError),
-            Self::PayloadTypeUnsupported => Some(ExitCode::DataError),
-            Self::PermissionDenied => Some(ExitCode::PermissionDenied),
-            Self::PinDigestMismatch => Some(ExitCode::DataError),
-            Self::PinnedIdentifierMissingDigest => Some(ExitCode::DataError),
-            Self::PlainHttpIndexNotAllowed => Some(ExitCode::ConfigError),
-            Self::PlatformAmbiguous => Some(ExitCode::UsageError),
-            Self::PlatformRequired => Some(ExitCode::UsageError),
-            Self::PredicateNotJson => Some(ExitCode::DataError),
-            Self::PredicateTooLarge => Some(ExitCode::DataError),
-            Self::PredicateTypeMismatch => Some(ExitCode::DataError),
-            Self::ProjectAlreadyExists => Some(ExitCode::UsageError),
-            Self::ProjectDirNotAbsolute => Some(ExitCode::DataError),
-            Self::ProjectEnvInvalidKey => Some(ExitCode::ConfigError),
-            Self::ProjectEnvInvalidSeparator => Some(ExitCode::ConfigError),
-            Self::ProjectEnvInvalidValue => Some(ExitCode::ConfigError),
-            Self::ProjectEnvPathSeparatorInValue => Some(ExitCode::DataError),
-            Self::ProjectEnvReservedKey => Some(ExitCode::ConfigError),
-            Self::ProjectEnvSeparatorEdgedValue => Some(ExitCode::ConfigError),
-            Self::ProjectEnvSeparatorOnNonList => Some(ExitCode::ConfigError),
-            Self::ProjectEnvUnknownModifier => Some(ExitCode::ConfigError),
-            Self::ProjectEnvUnknownValueField => Some(ExitCode::ConfigError),
-            Self::ProjectFileTooLarge => Some(ExitCode::ConfigError),
-            Self::ProjectInternalFile => Some(ExitCode::IoError),
-            Self::ProjectIo => Some(ExitCode::IoError),
-            Self::ProjectLoadFailed => Some(ExitCode::Failure),
-            Self::ProjectLocked => Some(ExitCode::TempFail),
-            Self::ProjectManifestEditDiverged => Some(ExitCode::Failure),
-            Self::ProjectManifestNotEditable => Some(ExitCode::ConfigError),
-            Self::ProjectRegistryIo => Some(ExitCode::IoError),
-            Self::ProjectResolutionBlocked => Some(ExitCode::PolicyBlocked),
-            Self::ProjectTomlInvalid => Some(ExitCode::ConfigError),
-            Self::ProjectTomlSerialize => Some(ExitCode::ConfigError),
-            Self::ProvenanceVersionUnsupported => Some(ExitCode::UsageError),
-            Self::PruneDigestTag => Some(ExitCode::UsageError),
-            Self::PruneIndexStale => Some(ExitCode::TempFail),
-            Self::PruneNoIndex => Some(ExitCode::PolicyBlocked),
-            Self::PruneNotAPrerelease => Some(ExitCode::UsageError),
-            Self::PrunePackageNotBare => Some(ExitCode::UsageError),
-            Self::PruneRefusedDurable => Some(ExitCode::PolicyBlocked),
-            Self::PruneRefusedPending => Some(ExitCode::TempFail),
-            Self::PruneSharedVersion => Some(ExitCode::PolicyBlocked),
-            Self::PruneTagStillPresent => Some(ExitCode::TempFail),
-            Self::PublisherMismatch => Some(ExitCode::PermissionDenied),
-            Self::PublishersInvalid => Some(ExitCode::DataError),
-            Self::PublishersRequired => Some(ExitCode::PolicyBlocked),
-            Self::PublishersUnrecognized => Some(ExitCode::Unsupported),
-            Self::PullRequestUnmergeable => Some(ExitCode::DataError),
-            Self::PushOptionRefused => Some(ExitCode::Failure),
-            Self::RecordExemptionRefused => Some(ExitCode::IoError),
-            Self::RecordInputsIncomplete => Some(ExitCode::Failure),
-            Self::RecordNameNotAFilename => Some(ExitCode::ConfigError),
-            Self::RecordSerializeFailed => Some(ExitCode::IoError),
-            Self::RecordSinkSymlink => Some(ExitCode::ConfigError),
-            Self::RecordTemplateNotUnique => Some(ExitCode::ConfigError),
-            Self::RecordTemplateUnknownPlaceholder => Some(ExitCode::ConfigError),
-            Self::RecordWriteFailed => Some(ExitCode::IoError),
-            Self::RecordsRequiredWithoutSink => Some(ExitCode::ConfigError),
-            Self::ReferrersUnsupported => Some(ExitCode::Unsupported),
-            Self::RegistryAuthFailed => Some(ExitCode::AuthError),
-            Self::RegistryDeleteUnsupported => Some(ExitCode::Unsupported),
-            Self::RegistryProxyAuthFailed => Some(ExitCode::AuthError),
-            Self::RegistryTransient => Some(ExitCode::TempFail),
-            Self::RegistryUnavailable => Some(ExitCode::Unavailable),
-            Self::RegistryUnreachable => Some(ExitCode::Unavailable),
-            Self::RekorInclusionProofAbsent => Some(ExitCode::DataError),
-            Self::RekorSetAbsentTsaPresent => Some(ExitCode::DataError),
-            Self::RekorSetInvalid => Some(ExitCode::DataError),
-            Self::RekorSetMalformed => Some(ExitCode::DataError),
-            Self::RekorUploadRequiredForKeyless => Some(ExitCode::UsageError),
-            Self::RemovedSpelling => Some(ExitCode::UsageError),
-            Self::RenderedConfigTooLarge => Some(ExitCode::ConfigError),
-            Self::RepositoryEscapesIndexHome => Some(ExitCode::DataError),
-            Self::RepositoryMismatch => Some(ExitCode::DataError),
-            Self::RepositoryNotFound => Some(ExitCode::NotFound),
-            Self::RequiredPathMissing => Some(ExitCode::NotFound),
-            Self::ReservedEnvKey => Some(ExitCode::DataError),
-            Self::ReservedGroupName => Some(ExitCode::ConfigError),
-            Self::ResolveTimeout => Some(ExitCode::TempFail),
-            Self::RetiredEnv => Some(ExitCode::ConfigError),
-            Self::RootDocumentDigestMismatch => Some(ExitCode::DataError),
-            Self::RootDocumentMissingField => Some(ExitCode::Failure),
-            Self::RootDocumentNotFound => Some(ExitCode::NotFound),
-            Self::RootDocumentNotObject => Some(ExitCode::Failure),
-            Self::RootDocumentParse => Some(ExitCode::Failure),
-            Self::RootNameMismatch => Some(ExitCode::DataError),
-            Self::RootReferencesUnwrittenObject => Some(ExitCode::DataError),
-            Self::RootRepositoryMismatch => Some(ExitCode::DataError),
-            Self::RuleSetInvalid => Some(ExitCode::DataError),
-            Self::SameFilesystemCheckFailed => Some(ExitCode::IoError),
-            Self::SbomMediaTypeUnsupported => Some(ExitCode::DataError),
-            Self::SecretReferenceInvalid => Some(ExitCode::ConfigError),
-            Self::SecretReferenceMalformed => Some(ExitCode::DataError),
-            Self::SecretReferenceUnreadable => Some(ExitCode::IoError),
-            Self::SelectionAmbiguous => Some(ExitCode::DataError),
-            Self::SelfForkRefused => Some(ExitCode::UsageError),
-            Self::SelfReleaseUnparseable => Some(ExitCode::DataError),
-            Self::SelfUpdateNoRelease => Some(ExitCode::NotFound),
-            Self::SelfVersionUnparseable => Some(ExitCode::DataError),
-            Self::SelfVersionUnreadable => Some(ExitCode::DataError),
-            Self::SeparatorEdgedListValue => Some(ExitCode::DataError),
-            Self::SessionPathNotAbsolute => Some(ExitCode::ConfigError),
-            Self::SessionPathNotUtf8 => Some(ExitCode::ConfigError),
-            Self::SessionPathUnencodable => Some(ExitCode::ConfigError),
-            Self::SetupBootstrapFailed => Some(ExitCode::Failure),
-            Self::SetupIo => Some(ExitCode::IoError),
-            Self::SetupProfileSubprocess => Some(ExitCode::Unavailable),
-            Self::ShardCollision => Some(ExitCode::DataError),
-            Self::ShellSectionInProject => Some(ExitCode::ConfigError),
-            Self::ShimClaimUnfulfilled => Some(ExitCode::DataError),
-            Self::ShimNameInvalid => Some(ExitCode::DataError),
-            Self::ShimNameNotClaimed => Some(ExitCode::DataError),
-            Self::ShimNamesNotEnumerable => Some(ExitCode::DataError),
-            Self::ShortBlobRead => Some(ExitCode::TempFail),
-            Self::SidecarRequiresSignature => Some(ExitCode::UsageError),
-            Self::SignatureInvalid => Some(ExitCode::DataError),
-            Self::SigstoreAuthorityInvalid => Some(ExitCode::ConfigError),
-            Self::SigstoreProxyAuthFailed => Some(ExitCode::AuthError),
-            Self::SigstoreRekorUrlMissing => Some(ExitCode::ConfigError),
-            Self::SigstoreTableKeyMismatch => Some(ExitCode::ConfigError),
-            Self::SigstoreTrustedRootMissing => Some(ExitCode::ConfigError),
-            Self::SimpleSigningClaimUnsupported => Some(ExitCode::DataError),
-            Self::SingleflightAbandoned => Some(ExitCode::Failure),
-            Self::SingleflightCapacityExceeded => Some(ExitCode::TempFail),
-            Self::SingleflightFailed => Some(ExitCode::Failure),
-            Self::SingleflightTimeout => Some(ExitCode::TempFail),
-            Self::SsrfForbiddenTarget => Some(ExitCode::ConfigError),
-            Self::StatementSubjectAbsent => Some(ExitCode::DataError),
-            Self::StatementSubjectMismatch => Some(ExitCode::DataError),
-            Self::StatementSubjectWeakAlgorithm => Some(ExitCode::DataError),
-            Self::StatementTypeUnsupported => Some(ExitCode::DataError),
-            Self::SubjectDigestMismatch => Some(ExitCode::DataError),
-            Self::SubjectDigestUnsupported => Some(ExitCode::DataError),
-            Self::SymlinkNotFound => Some(ExitCode::NotFound),
-            Self::SymlinkRequiresTag => Some(ExitCode::UsageError),
-            Self::SymlinkWalkIo => Some(ExitCode::IoError),
-            Self::SystemConfigInvalid => Some(ExitCode::ConfigError),
-            Self::TagNotAnImageIndex => Some(ExitCode::DataError),
-            Self::TagNotFound => Some(ExitCode::NotFound),
-            Self::TargetNotAnImageIndex => Some(ExitCode::NotFound),
-            Self::TargetNotFound => Some(ExitCode::NotFound),
-            Self::TaskPanicked => Some(ExitCode::Failure),
-            Self::TelemetrySectionInProject => Some(ExitCode::ConfigError),
-            Self::TemplateAmbiguousDependencyRef => Some(ExitCode::DataError),
-            Self::TemplateAmbiguousSelfEnvRef => Some(ExitCode::DataError),
-            Self::TemplateDependencyNotInstalled => Some(ExitCode::NotFound),
-            Self::TemplateDisallowedToken => Some(ExitCode::DataError),
-            Self::TemplateModifierNotApplicable => Some(ExitCode::DataError),
-            Self::TemplateUndefinedSelfEnvRef => Some(ExitCode::DataError),
-            Self::TemplateUnknownDependencyRef => Some(ExitCode::DataError),
-            Self::TemplateUnknownField => Some(ExitCode::DataError),
-            Self::TemplateUnknownModifier => Some(ExitCode::DataError),
-            Self::TemplateUnknownToken => Some(ExitCode::DataError),
-            Self::TemplateValueTooLarge => Some(ExitCode::DataError),
-            Self::TerminalOutputRefused => Some(ExitCode::UsageError),
-            Self::TooManyAttestations => Some(ExitCode::DataError),
-            Self::ToolchainDirGroupOrWorldWritable => Some(ExitCode::ConfigError),
-            Self::ToolchainDirInaccessible => Some(ExitCode::ConfigError),
-            Self::ToolchainDirInsideGlobalToolchainTree => Some(ExitCode::ConfigError),
-            Self::ToolchainDirIsContainmentAnchor => Some(ExitCode::ConfigError),
-            Self::ToolchainDirNoContainmentAnchor => Some(ExitCode::ConfigError),
-            Self::ToolchainDirNotADirectory => Some(ExitCode::ConfigError),
-            Self::ToolchainDirNotOwnerOwned => Some(ExitCode::ConfigError),
-            Self::ToolchainDirOutsideHome => Some(ExitCode::ConfigError),
-            Self::ToolchainDirParentComponent => Some(ExitCode::ConfigError),
-            Self::ToolchainDirRelative => Some(ExitCode::ConfigError),
-            Self::ToolchainDirSystemPrefix => Some(ExitCode::ConfigError),
-            Self::ToolchainDirUnexpandable => Some(ExitCode::ConfigError),
-            Self::ToolchainNameControlCharacter => Some(ExitCode::ConfigError),
-            Self::ToolchainNameEmpty => Some(ExitCode::ConfigError),
-            Self::ToolchainNamePathPrefix => Some(ExitCode::ConfigError),
-            Self::ToolchainNameRelative => Some(ExitCode::ConfigError),
-            Self::ToolchainNameSeparator => Some(ExitCode::ConfigError),
-            Self::ToolchainNameTrailingDotOrSpace => Some(ExitCode::ConfigError),
-            Self::TransparencyBodyMismatch => Some(ExitCode::DataError),
-            Self::TransparencyLogBindingMismatch => Some(ExitCode::DataError),
-            Self::TransparencyLogKeyUnavailable => Some(ExitCode::Unavailable),
-            Self::TransparencyLogResponseInvalid => Some(ExitCode::DataError),
-            Self::TransparencyLogUnavailable => Some(ExitCode::TempFail),
-            Self::TransparencyLogUnreachable => Some(ExitCode::Unavailable),
-            Self::TraversalLimitExceeded => Some(ExitCode::DataError),
-            Self::TrustPolicyInvalid => Some(ExitCode::ConfigError),
-            Self::TrustRootFetchFailed => Some(ExitCode::TempFail),
-            Self::TrustRootLoad => Some(ExitCode::ConfigError),
-            Self::TrustRootUnavailable => Some(ExitCode::ConfigError),
-            Self::TrustRootUnreadable => Some(ExitCode::IoError),
-            Self::TrustSigstoreRetired => Some(ExitCode::ConfigError),
-            Self::TrustedRootInvalid => Some(ExitCode::ConfigError),
-            Self::TrustedRootReadFailed => Some(ExitCode::IoError),
-            Self::UnclaimedPackage => Some(ExitCode::NotFound),
-            Self::UndeclaredBinary => Some(ExitCode::DataError),
-            Self::UndeclaredLibc => Some(ExitCode::DataError),
-            Self::UnexpectedArtifactType => Some(ExitCode::DataError),
-            Self::UnexpectedLayerMediaType => Some(ExitCode::DataError),
-            Self::UnexpectedManifestType => Some(ExitCode::DataError),
-            Self::UnfollowedRedirect => Some(ExitCode::DataError),
-            Self::UnknownCompareStatus => Some(ExitCode::Failure),
-            Self::UnknownEnvModifier => Some(ExitCode::DataError),
-            Self::UnknownGroup => Some(ExitCode::UsageError),
-            Self::UnknownGroupSection => Some(ExitCode::ConfigError),
-            Self::UnparseableElf => Some(ExitCode::DataError),
-            Self::UnrecognizedDynamicLoader => Some(ExitCode::DataError),
-            Self::UnresolvedTag => Some(ExitCode::NotFound),
-            Self::UnsafeDestination => Some(ExitCode::DataError),
-            Self::UnsignedRejectedByPolicy => Some(ExitCode::PermissionDenied),
-            Self::UnsignedTypeUnsupported => Some(ExitCode::UsageError),
-            Self::UnsupportedDeclarationHashVersion => Some(ExitCode::ConfigError),
-            Self::UnsupportedIndexFormat => Some(ExitCode::DataError),
-            Self::UnsupportedKeyBackend => Some(ExitCode::Unsupported),
-            Self::UnsupportedLockVersion => Some(ExitCode::ConfigError),
-            Self::UnsupportedLogoFormat => Some(ExitCode::DataError),
-            Self::UnsupportedMediaType => Some(ExitCode::DataError),
-            Self::UnsupportedTransparencyLogEntryKind => Some(ExitCode::DataError),
-            Self::UnyankTagNotCurated => Some(ExitCode::Failure),
-            Self::UpdateSectionInProject => Some(ExitCode::ConfigError),
-            Self::Usage => Some(ExitCode::UsageError),
-            Self::UsersApiUnavailable => Some(ExitCode::UsageError),
-            Self::VendorOutputNotEmpty => Some(ExitCode::UsageError),
-            Self::VendorPathUnrepresentable => Some(ExitCode::DataError),
-            Self::VersionInvalid => Some(ExitCode::DataError),
-            Self::WalkedDigestMismatch => Some(ExitCode::DataError),
-            Self::WrongLayerCount => Some(ExitCode::DataError),
-            Self::YankTagNotCurated => Some(ExitCode::Failure),
-            Self::YankUnyankOverlap => Some(ExitCode::Failure),
-            Self::YankedRefused => Some(ExitCode::DataError),
+            Self::ActivationFailed
+            | Self::AnnounceFailed
+            | Self::AnyPinProvenanceUnavailable
+            | Self::ArchiveInternal
+            | Self::BinScanFailed
+            | Self::ClientInternal
+            | Self::CompressionEngineInit
+            | Self::DependencyPinResolutionFailed
+            | Self::DependencyPinVerificationFailed
+            | Self::DependencyRoutingFailed
+            | Self::DependencySetupFailed
+            | Self::ForgeClientBuild
+            | Self::ForgeDecode
+            | Self::ForgeFailed
+            | Self::ForgeMissingField
+            | Self::ForgeRequestEncode
+            | Self::ForgeRequired
+            | Self::ForgeStatus
+            | Self::ForkBaseUnreachable
+            | Self::ForkFieldMissing
+            | Self::ForkNotReady
+            | Self::ForkOwnerMismatch
+            | Self::ForkParentAbsent
+            | Self::ForkParentMismatch
+            | Self::GitCommandFailed
+            | Self::GitPushFailed
+            | Self::IndexPathInvalid
+            | Self::IndexSingleflightFailed
+            | Self::IndexSourceFailed
+            | Self::IndexTrustRootUnavailable
+            | Self::Internal
+            | Self::InternalPathInvalid
+            | Self::LaunchSpawnFailed
+            | Self::LayerLayoutFailed
+            | Self::LayerNotStaged
+            | Self::LibcLintScanFailed
+            | Self::MalformedForkFullName
+            | Self::MalformedPhysicalRepository
+            | Self::ManagedConfigUpdateFailed
+            | Self::MissingBaseRef
+            | Self::MissingHeadRoot
+            | Self::PackageInternal
+            | Self::PackageTaskFailed
+            | Self::PatchDiscoveryFailed
+            | Self::ProjectLoadFailed
+            | Self::ProjectManifestEditDiverged
+            | Self::PushOptionRefused
+            | Self::RecordInputsIncomplete
+            | Self::RootDocumentMissingField
+            | Self::RootDocumentNotObject
+            | Self::RootDocumentParse
+            | Self::SetupBootstrapFailed
+            | Self::SingleflightAbandoned
+            | Self::SingleflightFailed
+            | Self::TaskPanicked
+            | Self::UnknownCompareStatus
+            | Self::UnyankTagNotCurated
+            | Self::YankTagNotCurated
+            | Self::YankUnyankOverlap => Some(ExitCode::Failure),
+            Self::AgnosticPlatformLibcClaim
+            | Self::AmbiguousHostPlatformManifest
+            | Self::AnyPinNotAdvertisedAsAny
+            | Self::ArchiveEntryEscape
+            | Self::ArchiveExtractedNoEntries
+            | Self::ArchiveExtractionCapExceeded
+            | Self::ArchiveGnuSparseUnsupported
+            | Self::ArchiveHardLinkEscape
+            | Self::ArchiveSymlinkEscape
+            | Self::ArchiveTarInvalid
+            | Self::ArchiveUnsupportedFormat
+            | Self::ArchiveZipInvalid
+            | Self::ArtifactNotAPackage
+            | Self::AttestationBudgetExhausted
+            | Self::AttestationPayloadTooLarge
+            | Self::AttestationTooLarge
+            | Self::BinScanUnsupportedHost
+            | Self::BuilderMismatch
+            | Self::BundleParseFailed
+            | Self::CandidateLimitExhausted
+            | Self::CertChainInvalid
+            | Self::CertificateValidityWindow
+            | Self::ClientSerialization
+            | Self::CommandNotExecutable
+            | Self::CommandNotFound
+            | Self::CommandTrampolineRefused
+            | Self::CommittedTagsDropped
+            | Self::CompressionDecodeOnly
+            | Self::CompressionUnknownFormat
+            | Self::ConfigChainConflict
+            | Self::ConfigDocumentInvalid
+            | Self::CredentialHelperInvalidJson
+            | Self::DeclaredBinaryNotExecutable
+            | Self::DecompressionCapExceeded
+            | Self::DependencyAmbiguousPlatform
+            | Self::DependencyConflict
+            | Self::DependencyDeclarationInvalid
+            | Self::DependencyNoCompatiblePlatform
+            | Self::DependencyPinnedToImageIndex
+            | Self::DescDisappeared
+            | Self::DigestMismatch
+            | Self::DirectDigestPinInAnyTarget
+            | Self::DispatchObjectDigestMismatch
+            | Self::DocumentArtifactUnexpected
+            | Self::DocumentTooLarge
+            | Self::DuplicatePlatformKey
+            | Self::EmptyPushSet
+            | Self::EntryPointCollision
+            | Self::ExportDirInvalid
+            | Self::ExtraCaCertsInvalid
+            | Self::ExtraCaCertsNotUtf8
+            | Self::ExtraCaFileInvalid
+            | Self::FeatureMismatch
+            | Self::IndexCatalogRollback
+            | Self::IndexDispatchDigestMismatch
+            | Self::IndexSerialization
+            | Self::IndexSignatureInvalid
+            | Self::IntegrationKeyInvalid
+            | Self::IntegrationTooLarge
+            | Self::IntegrationsTooLarge
+            | Self::InvalidBinaryName
+            | Self::InvalidBooleanString
+            | Self::InvalidBuildMetadata
+            | Self::InvalidDigest
+            | Self::InvalidEncoding
+            | Self::InvalidIdentifier
+            | Self::InvalidImageIndex
+            | Self::InvalidLayerLayout
+            | Self::InvalidListSeparator
+            | Self::InvalidLogoContent
+            | Self::InvalidManifest
+            | Self::InvalidPlatform
+            | Self::JsonSerialization
+            | Self::KeyMalformed
+            | Self::LauncherPathNotUtf8
+            | Self::LauncherRecordRefused
+            | Self::LauncherUnsafeCharacter
+            | Self::LayerListInvalid
+            | Self::LayerSizeExceeded
+            | Self::LibcScanScopeModifier
+            | Self::LibcScanScopeUnresolvable
+            | Self::LinkPathOccupied
+            | Self::ListSeparatorInvalid
+            | Self::LockStale
+            | Self::MalformedCatalogKey
+            | Self::MalformedIndexDocument
+            | Self::MalformedPhysicalRef
+            | Self::MalformedRootDocument
+            | Self::ManagedConfigEntryTooLarge
+            | Self::ManagedConfigInvalidArchive
+            | Self::ManagedConfigInvalidToml
+            | Self::ManagedConfigLayerDigestMismatch
+            | Self::ManagedConfigLayerSizeExceeded
+            | Self::ManagedConfigMissingConfigToml
+            | Self::ManagedConfigNoAnyPlatform
+            | Self::ManagedConfigNoGzipLayer
+            | Self::ManagedConfigUnexpectedManifest
+            | Self::MetadataBlobTooLarge
+            | Self::MissingListSeparator
+            | Self::MultipleAttestations
+            | Self::MultipleSignatures
+            | Self::NestedImageIndex
+            | Self::NonUtf8WireName
+            | Self::NoncanonicalPlatformKey
+            | Self::NotAManifest
+            | Self::PackageAuthoringInvalid
+            | Self::PackageSerialization
+            | Self::PatchDescriptorInvalidJson
+            | Self::PatchDescriptorTooLarge
+            | Self::PatchDescriptorUnsupportedVersion
+            | Self::PatchLayerDigestMismatch
+            | Self::PatchLayerSizeExceeded
+            | Self::PatchManifestDigestMismatch
+            | Self::PatchRuleScriptFailed
+            | Self::PatchSnapshotMalformed
+            | Self::PatchSnapshotUnsupportedVersion
+            | Self::PatchSubjectIncomplete
+            | Self::PatchUnexpectedArtifactType
+            | Self::PatchUnexpectedLayerMediaType
+            | Self::PatchUnexpectedManifest
+            | Self::PatchWrongLayerCount
+            | Self::PathEscape
+            | Self::PayloadTypeUnsupported
+            | Self::PinDigestMismatch
+            | Self::PinnedIdentifierMissingDigest
+            | Self::PredicateNotJson
+            | Self::PredicateTooLarge
+            | Self::PredicateTypeMismatch
+            | Self::ProjectDirNotAbsolute
+            | Self::ProjectEnvPathSeparatorInValue
+            | Self::PublishersInvalid
+            | Self::PullRequestUnmergeable
+            | Self::RekorInclusionProofAbsent
+            | Self::RekorSetAbsentTsaPresent
+            | Self::RekorSetInvalid
+            | Self::RekorSetMalformed
+            | Self::RepositoryEscapesIndexHome
+            | Self::RepositoryMismatch
+            | Self::ReservedEnvKey
+            | Self::RootDocumentDigestMismatch
+            | Self::RootNameMismatch
+            | Self::RootReferencesUnwrittenObject
+            | Self::RootRepositoryMismatch
+            | Self::RuleSetInvalid
+            | Self::SbomMediaTypeUnsupported
+            | Self::SecretReferenceMalformed
+            | Self::SelectionAmbiguous
+            | Self::SelfReleaseUnparseable
+            | Self::SelfVersionUnparseable
+            | Self::SelfVersionUnreadable
+            | Self::SeparatorEdgedListValue
+            | Self::ShardCollision
+            | Self::ShimClaimUnfulfilled
+            | Self::ShimNameInvalid
+            | Self::ShimNameNotClaimed
+            | Self::ShimNamesNotEnumerable
+            | Self::SignatureInvalid
+            | Self::SimpleSigningClaimUnsupported
+            | Self::StatementSubjectAbsent
+            | Self::StatementSubjectMismatch
+            | Self::StatementSubjectWeakAlgorithm
+            | Self::StatementTypeUnsupported
+            | Self::SubjectDigestMismatch
+            | Self::SubjectDigestUnsupported
+            | Self::TagNotAnImageIndex
+            | Self::TemplateAmbiguousDependencyRef
+            | Self::TemplateAmbiguousSelfEnvRef
+            | Self::TemplateDisallowedToken
+            | Self::TemplateModifierNotApplicable
+            | Self::TemplateUndefinedSelfEnvRef
+            | Self::TemplateUnknownDependencyRef
+            | Self::TemplateUnknownField
+            | Self::TemplateUnknownModifier
+            | Self::TemplateUnknownToken
+            | Self::TemplateValueTooLarge
+            | Self::TooManyAttestations
+            | Self::TransparencyBodyMismatch
+            | Self::TransparencyLogBindingMismatch
+            | Self::TransparencyLogResponseInvalid
+            | Self::TraversalLimitExceeded
+            | Self::UndeclaredBinary
+            | Self::UndeclaredLibc
+            | Self::UnexpectedArtifactType
+            | Self::UnexpectedLayerMediaType
+            | Self::UnexpectedManifestType
+            | Self::UnfollowedRedirect
+            | Self::UnknownEnvModifier
+            | Self::UnparseableElf
+            | Self::UnrecognizedDynamicLoader
+            | Self::UnsafeDestination
+            | Self::UnsupportedIndexFormat
+            | Self::UnsupportedLogoFormat
+            | Self::UnsupportedMediaType
+            | Self::UnsupportedTransparencyLogEntryKind
+            | Self::VendorPathUnrepresentable
+            | Self::VersionInvalid
+            | Self::WalkedDigestMismatch
+            | Self::WrongLayerCount
+            | Self::YankedRefused => Some(ExitCode::DataError),
+            Self::AmbiguousExtraCaCerts
+            | Self::AmbiguousTrustRoot
+            | Self::AuthEnvMissing
+            | Self::BindingFromInvalid
+            | Self::BindingValueInvalid
+            | Self::BindingValueMissingRegistry
+            | Self::CiMissingEnv
+            | Self::ConfigEditTooLarge
+            | Self::ConfigFileTooLarge
+            | Self::ConfigListTooLong
+            | Self::ConfigParse
+            | Self::ConfigPathContainsSeparator
+            | Self::ConfigPathUnexpandable
+            | Self::CredentialHelperNotOnPath
+            | Self::CredentialHelperUnsafePath
+            | Self::EnvrcExists
+            | Self::ExtraCaCertsPemInvalid
+            | Self::ExtraCaValueInvalid
+            | Self::ExtraCaValueTooLarge
+            | Self::ForbiddenRegistryTarget
+            | Self::FulcioBadRequest
+            | Self::GroupHoldsDirectBinding
+            | Self::IndexCatalogThroughMirror
+            | Self::IndexPublishersInvalid
+            | Self::IndexPublishersMissing
+            | Self::IndexSourceNotPublished
+            | Self::InvalidAuthType
+            | Self::InvalidEnv
+            | Self::InvalidIndexUrl
+            | Self::InvalidManagedConfigSource
+            | Self::InvalidToolchainNameCharset
+            | Self::LockDeclaredMismatch
+            | Self::LockMissing
+            | Self::LockRepositoryNotBare
+            | Self::ManagedConfigContainsManagedSection
+            | Self::ManagedConfigInvalid
+            | Self::ManagedConfigKeyByPath
+            | Self::ManagedConfigPayloadInvalidToml
+            | Self::ManagedConfigPayloadTooLarge
+            | Self::ManagedPathRelative
+            | Self::MirrorConfigInvalid
+            | Self::NoCredentialStore
+            | Self::NoHostPlatformManifest
+            | Self::PackageKeyInvalid
+            | Self::PackageKeyMissingRegistry
+            | Self::PatchConfigInvalid
+            | Self::PatchProjectConfigUnreadable
+            | Self::PatchSnapshotActive
+            | Self::PatchSourceUnsynced
+            | Self::PlainHttpIndexNotAllowed
+            | Self::ProjectEnvInvalidKey
+            | Self::ProjectEnvInvalidSeparator
+            | Self::ProjectEnvInvalidValue
+            | Self::ProjectEnvReservedKey
+            | Self::ProjectEnvSeparatorEdgedValue
+            | Self::ProjectEnvSeparatorOnNonList
+            | Self::ProjectEnvUnknownModifier
+            | Self::ProjectEnvUnknownValueField
+            | Self::ProjectFileTooLarge
+            | Self::ProjectManifestNotEditable
+            | Self::ProjectTomlInvalid
+            | Self::ProjectTomlSerialize
+            | Self::RecordNameNotAFilename
+            | Self::RecordSinkSymlink
+            | Self::RecordTemplateNotUnique
+            | Self::RecordTemplateUnknownPlaceholder
+            | Self::RecordsRequiredWithoutSink
+            | Self::RenderedConfigTooLarge
+            | Self::ReservedGroupName
+            | Self::RetiredEnv
+            | Self::SecretReferenceInvalid
+            | Self::SessionPathNotAbsolute
+            | Self::SessionPathNotUtf8
+            | Self::SessionPathUnencodable
+            | Self::ShellSectionInProject
+            | Self::SigstoreAuthorityInvalid
+            | Self::SigstoreRekorUrlMissing
+            | Self::SigstoreTableKeyMismatch
+            | Self::SigstoreTrustedRootMissing
+            | Self::SsrfForbiddenTarget
+            | Self::SystemConfigInvalid
+            | Self::TelemetrySectionInProject
+            | Self::ToolchainDirGroupOrWorldWritable
+            | Self::ToolchainDirInaccessible
+            | Self::ToolchainDirInsideGlobalToolchainTree
+            | Self::ToolchainDirIsContainmentAnchor
+            | Self::ToolchainDirNoContainmentAnchor
+            | Self::ToolchainDirNotADirectory
+            | Self::ToolchainDirNotOwnerOwned
+            | Self::ToolchainDirOutsideHome
+            | Self::ToolchainDirParentComponent
+            | Self::ToolchainDirRelative
+            | Self::ToolchainDirSystemPrefix
+            | Self::ToolchainDirUnexpandable
+            | Self::ToolchainNameControlCharacter
+            | Self::ToolchainNameEmpty
+            | Self::ToolchainNamePathPrefix
+            | Self::ToolchainNameRelative
+            | Self::ToolchainNameSeparator
+            | Self::ToolchainNameTrailingDotOrSpace
+            | Self::TrustPolicyInvalid
+            | Self::TrustRootLoad
+            | Self::TrustRootUnavailable
+            | Self::TrustSigstoreRetired
+            | Self::TrustedRootInvalid
+            | Self::UnknownGroupSection
+            | Self::UnsupportedDeclarationHashVersion
+            | Self::UnsupportedLockVersion
+            | Self::UpdateSectionInProject => Some(ExitCode::ConfigError),
+            Self::ArchiveIo
+            | Self::BlobDirIo
+            | Self::CiExportWrite
+            | Self::CiOutputFileWrite
+            | Self::ClientIo
+            | Self::CompressionCreate
+            | Self::CompressionIo
+            | Self::CompressionOpen
+            | Self::ConfigEditIo
+            | Self::ConfigEditMalformed
+            | Self::ConfigEditParse
+            | Self::ConfigIo
+            | Self::CredentialStoreWrite
+            | Self::DestinationCheckIo
+            | Self::ExtraCaCertsReadFailed
+            | Self::ExtraCaFileTooLarge
+            | Self::ExtraCaUnreadable
+            | Self::FileIo
+            | Self::KeyUnreadable
+            | Self::LibcLintRead
+            | Self::ManagedConfigPayloadReadFailed
+            | Self::ManagedConfigSnapshotWrite
+            | Self::ManagedConfigStageFailed
+            | Self::OutputWrite
+            | Self::PackageFileIo
+            | Self::PackageManagerInternalFile
+            | Self::PatchBlobWriteFailed
+            | Self::ProjectInternalFile
+            | Self::ProjectIo
+            | Self::ProjectRegistryIo
+            | Self::RecordExemptionRefused
+            | Self::RecordSerializeFailed
+            | Self::RecordWriteFailed
+            | Self::SameFilesystemCheckFailed
+            | Self::SecretReferenceUnreadable
+            | Self::SetupIo
+            | Self::SymlinkWalkIo
+            | Self::TrustRootUnreadable
+            | Self::TrustedRootReadFailed => Some(ExitCode::IoError),
+            Self::AttestationNotFound
+            | Self::BindingNotFound
+            | Self::BlobDirNotFound
+            | Self::BlobNotFound
+            | Self::BuildReceiptNotFound
+            | Self::ConfigFileNotFound
+            | Self::DependencyManifestNotFound
+            | Self::DependencyNotFound
+            | Self::DocumentNotFound
+            | Self::ExportNotFound
+            | Self::IndexManifestNotFound
+            | Self::IndexPackageNotInCatalog
+            | Self::IndexSignatureNotFound
+            | Self::ManagedConfigInputNotFound
+            | Self::ManagedConfigSourceNotFound
+            | Self::ManifestNotFound
+            | Self::NoIndexableTag
+            | Self::NoSignaturesFound
+            | Self::NoUsableBundle
+            | Self::NotInIndex
+            | Self::OwnerUnknown
+            | Self::PackageNotFound
+            | Self::PatchDescriptorVanished
+            | Self::PatchSnapshotDescriptorMissing
+            | Self::RepositoryNotFound
+            | Self::RequiredPathMissing
+            | Self::RootDocumentNotFound
+            | Self::SelfUpdateNoRelease
+            | Self::SymlinkNotFound
+            | Self::TagNotFound
+            | Self::TargetNotAnImageIndex
+            | Self::TargetNotFound
+            | Self::TemplateDependencyNotInstalled
+            | Self::UnclaimedPackage
+            | Self::UnresolvedTag => Some(ExitCode::NotFound),
+            Self::BindingAlreadyExists
+            | Self::BindingAmbiguous
+            | Self::BindingNotSelected
+            | Self::BotIdentity
+            | Self::ConfigPushPlatformRequiresLegacyPackage
+            | Self::DeleteNeedsTag
+            | Self::DestinationNotADirectory
+            | Self::DestinationNotEmpty
+            | Self::DestinationThroughSymlink
+            | Self::DocumentPushTagInvalid
+            | Self::DuplicateBindingAcrossGroups
+            | Self::DuplicateOwner
+            | Self::EmptyGroupFilter
+            | Self::ExportPlatformRequired
+            | Self::ForgeKindUnknown
+            | Self::ForgeTransportOperationUnsupported
+            | Self::ForgeTransportUnsupported
+            | Self::ForkHostMismatch
+            | Self::ImageIndexNamedByDigest
+            | Self::InvalidBindingName
+            | Self::InvalidCommandLine
+            | Self::InvalidEndpointUrl
+            | Self::InvalidGroupName
+            | Self::InvalidLayerRef
+            | Self::InvalidOwnerLogin
+            | Self::InvalidRepoCoordinate
+            | Self::InvalidTag
+            | Self::InvalidVersionSpec
+            | Self::KeyReferenceInvalid
+            | Self::MalformedRepository
+            | Self::MetadataAmbiguous
+            | Self::MetadataInvalidLayerPath
+            | Self::MetadataRequired
+            | Self::NestedNamespaceUnsupported
+            | Self::NoActingIdentity
+            | Self::NoCuratedTags
+            | Self::NoIdentityProvided
+            | Self::NoMatchingPlatform
+            | Self::NoProject
+            | Self::NoProjectIn
+            | Self::OcxHomeNeedsNoConsent
+            | Self::OwnerIdMismatch
+            | Self::PlatformAmbiguous
+            | Self::PlatformRequired
+            | Self::ProjectAlreadyExists
+            | Self::ProvenanceVersionUnsupported
+            | Self::PruneDigestTag
+            | Self::PruneNotAPrerelease
+            | Self::PrunePackageNotBare
+            | Self::RekorUploadRequiredForKeyless
+            | Self::RemovedSpelling
+            | Self::SelfForkRefused
+            | Self::SidecarRequiresSignature
+            | Self::SymlinkRequiresTag
+            | Self::TerminalOutputRefused
+            | Self::UnknownGroup
+            | Self::UnsignedTypeUnsupported
+            | Self::Usage
+            | Self::UsersApiUnavailable
+            | Self::VendorOutputNotEmpty => Some(ExitCode::UsageError),
+            Self::CatalogDocumentAbsent
+            | Self::ForgeTransportFailed
+            | Self::ForgeUnavailable
+            | Self::GitUnavailable
+            | Self::IndexHttpFailed
+            | Self::RegistryUnavailable
+            | Self::RegistryUnreachable
+            | Self::SetupProfileSubprocess
+            | Self::TransparencyLogKeyUnavailable
+            | Self::TransparencyLogUnreachable => Some(ExitCode::Unavailable),
+            Self::ConfigEditLocked
+            | Self::CredentialHelperTimeout
+            | Self::CredentialLookupAborted
+            | Self::EndpointUnresolvable
+            | Self::ForgeNonFastForward
+            | Self::ForgeStaleLease
+            | Self::ForgeTransient
+            | Self::ForgeTransportTransient
+            | Self::FulcioUnavailable
+            | Self::HostResolutionFailed
+            | Self::IndexHttpTransient
+            | Self::KeyBackendUnavailable
+            | Self::MergeRequestUnconfirmed
+            | Self::ObserveRaced
+            | Self::OidcTokenUnavailable
+            | Self::ProjectLocked
+            | Self::PruneIndexStale
+            | Self::PruneRefusedPending
+            | Self::PruneTagStillPresent
+            | Self::RegistryTransient
+            | Self::ResolveTimeout
+            | Self::ShortBlobRead
+            | Self::SingleflightCapacityExceeded
+            | Self::SingleflightTimeout
+            | Self::TransparencyLogUnavailable
+            | Self::TrustRootFetchFailed => Some(ExitCode::TempFail),
+            Self::ConfigPushNoticeDenied
+            | Self::CredentialHelperNotInstalled
+            | Self::DocumentPushTagKindConflict
+            | Self::DocumentPushTagOverwriteRefused
+            | Self::DocumentSignatureRequired
+            | Self::FrozenRefused
+            | Self::IndexCatalogExpired
+            | Self::IndexResolutionBlocked
+            | Self::NoVerifyRefused
+            | Self::OfflineAttestRefused
+            | Self::OfflineManifestMissing
+            | Self::OfflineMode
+            | Self::OfflineSignRefused
+            | Self::PatchPolicyBlocked
+            | Self::ProjectResolutionBlocked
+            | Self::PruneNoIndex
+            | Self::PruneRefusedDurable
+            | Self::PruneSharedVersion
+            | Self::PublishersRequired => Some(ExitCode::PolicyBlocked),
+            Self::ConfigRequiresNewerOcx
+            | Self::ForgeCapabilityUnavailable
+            | Self::IndexPublishersUnrecognized
+            | Self::PatchRuleUnsupported
+            | Self::PublishersUnrecognized
+            | Self::ReferrersUnsupported
+            | Self::RegistryDeleteUnsupported
+            | Self::UnsupportedKeyBackend => Some(ExitCode::Unsupported),
+            Self::CredentialHelperFailed
+            | Self::DockerCredentialRetrieval
+            | Self::ForgeAuthFailed
+            | Self::ForgeCredentialMissing
+            | Self::ForgeProxyAuthFailed
+            | Self::ForgePushAccessDenied
+            | Self::IndexProxyAuthFailed
+            | Self::LoginRejected
+            | Self::OidcTokenRejected
+            | Self::RegistryAuthFailed
+            | Self::RegistryProxyAuthFailed
+            | Self::SigstoreProxyAuthFailed => Some(ExitCode::AuthError),
+            Self::ForgePublisherNotAllowlisted
+            | Self::ForgePushRefused
+            | Self::IdentityMismatch
+            | Self::IdentityTokenFilePermissive
+            | Self::IndexPublisherMismatch
+            | Self::IssuerMismatch
+            | Self::OidcPreCheckFailed
+            | Self::PermissionDenied
+            | Self::PublisherMismatch
+            | Self::UnsignedRejectedByPolicy => Some(ExitCode::PermissionDenied),
             _ => None,
         }
     }
@@ -633,6 +634,7 @@ impl ErrorDetail {
 
 impl AttestationStatus {
     /// Whether the status is one the SDK vouches for as success. Any other, one it does not know included, is not.
+    #[must_use]
     pub fn is_success(&self) -> bool {
         matches!(self, Self::Succeeded)
     }
@@ -640,6 +642,7 @@ impl AttestationStatus {
 
 impl CapabilityStatus {
     /// Whether the status is one the SDK vouches for as success. Any other, one it does not know included, is not.
+    #[must_use]
     pub fn is_success(&self) -> bool {
         matches!(self, Self::Passed)
     }
@@ -647,6 +650,7 @@ impl CapabilityStatus {
 
 impl ListingStatus {
     /// Whether the status is one the SDK vouches for as success. Any other, one it does not know included, is not.
+    #[must_use]
     pub fn is_success(&self) -> bool {
         matches!(self, Self::Succeeded)
     }
@@ -654,6 +658,7 @@ impl ListingStatus {
 
 impl ScriptStatus {
     /// Whether the status is one the SDK vouches for as success. Any other, one it does not know included, is not.
+    #[must_use]
     pub fn is_success(&self) -> bool {
         matches!(self, Self::Passed)
     }
@@ -661,6 +666,7 @@ impl ScriptStatus {
 
 impl SlotStatus {
     /// Whether the status is one the SDK vouches for as success. Any other, one it does not know included, is not.
+    #[must_use]
     pub fn is_success(&self) -> bool {
         matches!(self, Self::Unchanged)
     }
@@ -668,6 +674,7 @@ impl SlotStatus {
 
 impl SweptStatus {
     /// Whether the status is one the SDK vouches for as success. Any other, one it does not know included, is not.
+    #[must_use]
     pub fn is_success(&self) -> bool {
         matches!(self, Self::Succeeded)
     }
