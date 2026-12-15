@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use ocx_sdk_consumer::env::{self, EnvName, EnvPattern};
-use ocx_sdk_consumer::{EnvArgs, Error, GlobalOptions, Limits, Ocx, PackagePullArgs, VersionArgs, contract};
+use ocx_sdk_consumer::{EnvArgs, Error, GlobalOptions, Limits, Ocx, Outcome, PackagePullArgs, VersionArgs, contract};
 
 #[test]
 fn required_arguments_go_into_new_and_optional_ones_into_setters() {
@@ -87,4 +87,14 @@ fn a_match_on_error_needs_its_wildcard_and_so_survives_a_new_variant() {
         _ => "other",
     };
     assert_eq!(kind, "cancelled");
+}
+
+#[test]
+fn a_match_on_outcome_needs_its_wildcard_and_so_survives_a_new_variant() {
+    let outcome: Outcome<u8> = Outcome::Success(7);
+    let report = match outcome {
+        Outcome::Success(report) => Some(report),
+        _ => None,
+    };
+    assert_eq!(report, Some(7));
 }

@@ -72,6 +72,20 @@ struct ReportStructLiteral;
 #[cfg(doctest)]
 struct ExhaustiveErrorMatch;
 
+/// No exhaustive match on `Outcome` without a wildcard, so a new variant is not a break.
+///
+/// ```compile_fail,E0004
+/// use ocx_sdk_consumer::Outcome;
+/// fn succeeded(outcome: &Outcome<()>) -> bool {
+///     match outcome {
+///         Outcome::Success(_) => true,
+///         Outcome::Failed { .. } => false,
+///     }
+/// }
+/// ```
+#[cfg(doctest)]
+struct ExhaustiveOutcomeMatch;
+
 /// `wire::Argv` is not nameable from outside.
 ///
 /// ```compile_fail,E0603

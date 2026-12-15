@@ -105,6 +105,7 @@ impl std::error::Error for Error {
 
 /// What a command that can print a report and still fail returns.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Outcome<R> {
     Success(R),
     /// A report on stdout and a non-zero exit.

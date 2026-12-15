@@ -2043,7 +2043,16 @@ mod tests {
     #[test]
     fn the_runtime_outputs_and_the_environment_entry_are_non_exhaustive() {
         let runtime = emitted("runtime.rs");
-        for item in ["pub struct Raw {", "pub struct Limits {", "pub struct Handshake {"] {
+        // `Outcome` and `Error` may gain a variant, `Raw`, `Limits` and `Handshake` a field. The other public items hold
+        // private fields only (`Ocx`, `CancelToken`, `Secret`, `EnvName`, `EnvPattern`, the argument structs), so no
+        // caller names their layout and a new field is not a break.
+        for item in [
+            "pub enum Outcome<R> {",
+            "pub enum Error {",
+            "pub struct Raw {",
+            "pub struct Limits {",
+            "pub struct Handshake {",
+        ] {
             assert!(runtime.contains(&format!("#[non_exhaustive]\n{item}")), "{item}");
         }
         for variant in ["Exited", "ContractMismatch", "Unsupported", "InvalidArgument"] {
