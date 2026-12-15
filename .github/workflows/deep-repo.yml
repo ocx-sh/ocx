@@ -289,7 +289,7 @@ jobs:
       - name: Setup OCX
         uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
         with:
-          version: '0.6.2'
+          version: '0.6.8'
           working-directory: ${{ github.workspace }}/ocx
           # Default-off: a restored object store is runner-executable content.
           cache: false
@@ -347,7 +347,7 @@ jobs:
       - name: Setup OCX
         uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
         with:
-          version: '0.6.2'
+          version: '0.6.8'
           # Default-off: a restored object store is runner-executable content.
           cache: false
       - name: Build the dist binary
@@ -404,7 +404,7 @@ jobs:
       - name: Setup OCX
         uses: ocx-sh/setup-ocx@25fa771f8572572dc64528db89560de68a163a0e # v1.4.0
         with:
-          version: '0.6.2'
+          version: '0.6.8'
           # Default-off: a restored object store is runner-executable content.
           cache: false
       - name: Download the candidate binaries
