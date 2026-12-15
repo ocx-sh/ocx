@@ -185,6 +185,8 @@ ocx_schema = [
 ocx_shim = ["tests/test_windows_shim.py"]
 # the contract lint links no `ocx_*` crate; it reads the schema documents this module publishes
 ocx_sdkgen = ["tests/test_schema.py"]
+# the golden SDK compiled as a dependent crate; the golden is generated from the schema documents above
+ocx_sdk_consumer = ["tests/test_schema.py"]
 
 # Path under crates/ocx_cli/src/command/ (fnmatch) → "escalate", the only
 # value. These files are shared by several verbs, so no one module's marker

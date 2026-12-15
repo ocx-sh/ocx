@@ -118,6 +118,8 @@ ocx_schema = ["ocx", "ocx_oci", "ocx_config", "ocx_index", "ocx_package", "ocx_p
 ocx_shim = ["ocx_launch"]
 # The published-document contract lint: reads the documents as JSON, links nothing.
 ocx_sdkgen = []
+# The golden SDK compiled as a dependent crate would: its two crates.io dependencies, no `ocx_*` crate.
+ocx_sdk_consumer = []
 # The usage export: reads settings and variables, dials through the guarded
 # resolver; no storage or package tier.
 ocx_telemetry = ["ocx_config", "ocx_env", "ocx_oci", "ocx_util"]

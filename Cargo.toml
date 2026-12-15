@@ -81,6 +81,7 @@ ocx_project = { path = "crates/ocx_project" }
 ocx_python = { path = "crates/ocx_python" }
 ocx_schema = { path = "crates/ocx_schema" }
 ocx_script = { path = "crates/ocx_script" }
+ocx_sdk_consumer = { path = "crates/ocx_sdk_consumer" }
 ocx_sdkgen = { path = "crates/ocx_sdkgen" }
 ocx_setup = { path = "crates/ocx_setup" }
 ocx_shell = { path = "crates/ocx_shell" }
