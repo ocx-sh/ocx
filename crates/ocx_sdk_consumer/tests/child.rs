@@ -10,7 +10,9 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use ocx_sdk_consumer::{Error, ExecArgs, Ocx, PackagePushArgs, contract};
+use std::time::Duration;
+
+use ocx_sdk_consumer::{Error, ExecArgs, Limits, Ocx, PackagePushArgs, contract};
 use serde_json::json;
 
 /// The fake child, found from this crate's manifest directory; under Bazel that is a path below the runfiles root.
@@ -133,5 +135,43 @@ mod secret_env {
         for shown in [failed.to_string(), format!("{failed:?}")] {
             assert!(!shown.contains(VALUE), "{shown}");
         }
+    }
+}
+
+mod limits_that_overflow_the_clock {
+    use super::*;
+
+    fn unbounded_grace(timeout: Option<Duration>) -> Limits {
+        let mut limits = Limits::default();
+        limits.cancel_grace = Duration::MAX;
+        limits.timeout = timeout;
+        limits
+    }
+
+    #[test]
+    fn a_call_that_times_out_with_a_grace_too_large_for_the_clock_does_not_panic() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let started = std::time::Instant::now();
+        let result = fake()
+            .with_env("FAKE_MODE", "sleep")
+            .with_env("FAKE_PID_FILE", directory.path().join("pid"))
+            .with_limits(unbounded_grace(Some(Duration::from_millis(300))))
+            .exec(&ExecArgs::new(["anything"]));
+        // The interrupt ends the idle child, so an unbounded grace still returns at once.
+        assert!(matches!(result, Err(Error::TimedOut { .. })), "{result:?}");
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_call_that_finishes_with_a_grace_too_large_for_the_clock_returns_its_output() {
+        let done = fake()
+            .with_env("FAKE_MODE", "env")
+            .with_limits(unbounded_grace(None))
+            .exec(&ExecArgs::new(["anything"]));
+        assert!(done.is_ok(), "{done:?}");
     }
 }

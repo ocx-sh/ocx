@@ -72,8 +72,9 @@ pub(crate) fn child_environment(
 /// [`Error::Spawn`] when the process cannot start or be waited on, [`Error::OutputTooLarge`] when stdout or stderr
 /// pass their limit, [`Error::Cancelled`] when `cancel` fires, [`Error::TimedOut`] when [`Limits::timeout`] passes.
 /// The child is killed in the first two cases; in the last two it is interrupted and killed only when it outlasts
-/// [`Limits::cancel_grace`]. The child is never left running, and with its own tree neither is a process it started
-/// that holds the output; a `passthrough` call outside the caller's group kills the child alone.
+/// [`Limits::cancel_grace`], which is no bound at all when it is too large to add to the clock. The child is never
+/// left running, and with its own tree neither is a process it started that holds the output; a `passthrough` call
+/// outside the caller's group kills the child alone.
 pub(crate) fn run(
     binary: &Path,
     invocation: &Invocation,
@@ -210,7 +211,8 @@ fn await_readers(
     cancel: Option<&CancelToken>,
     bound: Duration,
 ) -> Result<(), Error> {
-    let deadline = Instant::now() + bound.max(DRAIN_FLOOR);
+    // A bound too large to add to the clock never expires.
+    let deadline = Instant::now().checked_add(bound.max(DRAIN_FLOOR));
     let running = || {
         stdout.is_some_and(|handle| !handle.is_finished())
             || stderr.is_some_and(|handle| !handle.is_finished())
@@ -220,7 +222,7 @@ fn await_readers(
         if cancel.is_some_and(CancelToken::is_cancelled) {
             return Err(Error::Cancelled);
         }
-        if Instant::now() >= deadline {
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             return Err(Error::Spawn(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
                 "the output stayed open after ocx exited",
@@ -248,8 +250,9 @@ fn terminate(child: &mut Child, tree: &Tree) {
 /// There is no interrupt to send on Windows, so the tree is killed at once there.
 fn interrupt_then_terminate(child: &mut Child, tree: &Tree, grace: Duration) {
     if tree.interrupt(child) {
-        let deadline = Instant::now() + grace;
-        while Instant::now() < deadline {
+        // A grace too large to add to the clock never expires: the wait ends when the child exits.
+        let deadline = Instant::now().checked_add(grace);
+        while deadline.is_none_or(|deadline| Instant::now() < deadline) {
             if matches!(child.try_wait(), Ok(Some(_))) {
                 break;
             }
