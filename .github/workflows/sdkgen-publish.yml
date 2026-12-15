@@ -1,6 +1,7 @@
 name: Publish ocx-sdkgen
 
-# Called by `release.yml`'s `post-sdkgen` job after the GitHub release exists.
+# Called by `release.yml`'s `post-sdkgen` job after the GitHub release exists, and for the canary track of a dev
+# build, which has no GitHub release.
 # Packages the `ocx-sdkgen` binary as the OCX package `ocx.sh/ocx/sdkgen`,
 # pushes it to its GHCR home beside `ocx/cli`, and signs it keyless under this
 # workflow's identity. SDK repositories pin it by digest with the
@@ -18,14 +19,15 @@ name: Publish ocx-sdkgen
 # otherwise sign its own artifacts under the identity the trust policy pins.
 # `task release:sdkgen:check` asserts the guard on every job.
 #
-# The index announce of `ocx/sdkgen` is not part of this workflow: a new
-# package needs its index claim first.
+# The index announce of `ocx/sdkgen` is not part of this workflow, which holds
+# no index token: `publish` records the tags it wrote in the artifact
+# `sdkgen-published-tags`, and `release.yml`'s `announce-sdkgen` announces them.
 
 on:
   workflow_call:
     inputs:
       version_tag:
-        description: Package tag of this release (`<X.Y.Z>_<UTC>`), frozen once by `release.yml`'s `plan` job.
+        description: Package tag of this build (`<X.Y.Z>_<UTC>`, or `<X.Y.Z>-canary_<UTC>` for a canary), frozen once by `release.yml`'s `plan` job.
         required: true
         type: string
 
@@ -161,6 +163,7 @@ jobs:
               --identifier "${SDKGEN_REPOSITORY}:${VERSION_TAG}" \
               --platform "${platform}" \
               --cascade \
+              --tags-file "$GITHUB_WORKSPACE/published-tags.txt" \
               --annotation "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
               "$out/ocx-sdkgen.tar.xz" > "$out/push.json"
             # Each push merges into the tag's index and rewrites its digest, so
@@ -173,6 +176,17 @@ jobs:
             exit 1
           fi
           echo "index_digest=${index_digest}" >> "$GITHUB_OUTPUT"
+      # `--cascade` on a canary tag writes only the rolling `X.Y.Z-canary` beside it, never a release tag
+      # (`Version::parent` of a pre-release with a build keeps the pre-release), so the tags file lists nothing a canary
+      # should not announce. Each push unions its tags into the file, so five platforms leave each tag once.
+      - name: Upload the published tags
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdkgen-published-tags
+          path: published-tags.txt
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
 
   sign:
     name: Sign the published index
