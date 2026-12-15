@@ -22,11 +22,11 @@ const DRAIN_FLOOR: Duration = Duration::from_secs(1);
 
 /// What one run produced.
 #[derive(Debug)]
-pub struct Output {
+pub(crate) struct Output {
     /// The exit status; `None` when a signal ended the process.
-    pub status: Option<i32>,
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
+    pub(crate) status: Option<i32>,
+    pub(crate) stdout: Vec<u8>,
+    pub(crate) stderr: Vec<u8>,
 }
 
 /// The one read of this process's environment; everything else works from the snapshot it returns.
@@ -35,7 +35,7 @@ pub struct Output {
     clippy::disallowed_methods,
     reason = "the SDK is the boundary that reads the caller's environment"
 )]
-pub fn parent_environment() -> Vec<(OsString, OsString)> {
+pub(crate) fn parent_environment() -> Vec<(OsString, OsString)> {
     std::env::vars_os().collect()
 }
 
@@ -44,7 +44,7 @@ pub fn parent_environment() -> Vec<(OsString, OsString)> {
 /// Nothing is removed from the parent: the caller sets up its own environment. A caller key replaces the parent
 /// entry of exactly the same key. The pin is written last and replaces an entry of that name in any letter case,
 /// so a Windows `ocx_binary_pin` never rides along beside it.
-pub fn child_environment(
+pub(crate) fn child_environment(
     parent: impl IntoIterator<Item = (OsString, OsString)>,
     caller: &[(OsString, OsString)],
     binary: &Path,
@@ -67,7 +67,7 @@ pub fn child_environment(
 /// pass their limit, [`Error::Cancelled`] when `cancel` fires. The child is killed in the first two cases; in the
 /// last it is interrupted and killed only when it outlasts [`Limits::cancel_grace`]. The child itself is never left
 /// running; a process it started that still holds the output is not killed.
-pub fn run(
+pub(crate) fn run(
     binary: &Path,
     invocation: &Invocation,
     environment: Vec<(OsString, OsString)>,

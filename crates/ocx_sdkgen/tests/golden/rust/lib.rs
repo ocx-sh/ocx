@@ -9,9 +9,9 @@ pub mod contract;
 pub mod env;
 mod exit;
 pub mod runtime;
-pub mod spawn;
+pub(crate) mod spawn;
 pub mod types;
-pub mod wire;
+pub(crate) mod wire;
 
 pub use commands::*;
 pub use runtime::{CancelToken, Error, Handshake, Limits, Ocx, Outcome, Raw};
