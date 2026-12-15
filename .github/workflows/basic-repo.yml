@@ -103,6 +103,27 @@ jobs:
         if: steps.changed.outputs.changed == 'true'
         run: task scripts:self-test
 
+  # The generated Rust SDK, compiled as an external crate at the floor the downstream SDK declares
+  # (`rust-version` of `crates/ocx_sdk_consumer`), so the emitter cannot raise that floor by emitting newer
+  # syntax. The workspace toolchain is newer, hence `cargo +<floor>`.
+  sdk-floor:
+    name: SDK floor (Rust 1.88)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The workspace patches three dependencies to path submodules; cargo cannot resolve without them.
+          submodules: true
+          persist-credentials: false
+      - name: Install the SDK floor toolchain
+        run: rustup toolchain install 1.88 --profile minimal
+      - name: Compile and test the SDK consumer at the floor
+        run: cargo +1.88 test -p ocx_sdk_consumer --locked
+
   # The acceptance binary, built where a later job needs it: `smoke-acceptance` downloads `ocx-binary`.
   # `task rust:build` is a `bazel build` of `//crates/ocx_cli:ocx` — the binary the Bazel acceptance
   # targets run, carrying the `__testing` provenance and the `__OCX_TESTING_SELF_IMAGE` seam the

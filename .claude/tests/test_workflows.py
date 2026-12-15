@@ -2887,7 +2887,9 @@ CROSS_TARGETS = frozenset(
         "x86_64-unknown-linux-musl",
     }
 )
-BASIC_REPO_JOBS = frozenset({"binaries", "acceptance", "smoke-acceptance", "conventional-commits", "scripts-tests"})
+BASIC_REPO_JOBS = frozenset(
+    {"binaries", "acceptance", "smoke-acceptance", "conventional-commits", "scripts-tests", "sdk-floor"}
+)
 DEEP_REPO_JOBS = frozenset(
     {
         "cross",
@@ -3025,6 +3027,20 @@ def test_basic_repo_runs_linux_acceptance_on_a_rebuilt_binary() -> None:
     assert str(inputs.get("os", "")).startswith("ubuntu"), (
         f"{BASIC_REPO.name}: job `acceptance` passes os={inputs.get('os')!r}, expected an ubuntu runner label"
     )
+
+
+def test_basic_repo_sdk_floor_job_tests_the_consumer_crate_at_its_declared_rust_version() -> None:
+    """The emitter must not raise the SDK's floor silently: the job's toolchain is the crate's `rust-version`."""
+    manifest = (WORKFLOW_DIR.parents[1] / "crates" / "ocx_sdk_consumer" / "Cargo.toml").read_text()
+    floor = re.search(r'^rust-version\s*=\s*"([^"]+)"', manifest, re.MULTILINE)
+    assert floor, "crates/ocx_sdk_consumer/Cargo.toml declares no rust-version"
+    job = _repo_job(BASIC_REPO, "sdk-floor")
+    runs = "\n".join(str(step.get("run", "")) for step in job["steps"])
+    assert f"cargo +{floor.group(1)} test -p ocx_sdk_consumer" in runs, (
+        f"{BASIC_REPO.name}: job `sdk-floor` does not test ocx_sdk_consumer on toolchain {floor.group(1)}: {runs!r}"
+    )
+    assert "if" not in job, f"{BASIC_REPO.name}: job `sdk-floor` has `if: {job.get('if')}`"
+    assert job.get("timeout-minutes"), f"{BASIC_REPO.name}: job `sdk-floor` has no timeout-minutes"
 
 
 def test_basic_repo_scripts_tests_job_cannot_be_skipped() -> None:
