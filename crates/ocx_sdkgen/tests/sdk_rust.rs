@@ -372,6 +372,35 @@ mod fake_child {
             .is_ok_and(|status| status.success())
     }
 
+    /// Whether the process is gone for good: absent, or a zombie nobody reaped yet (a killed grandchild whose new
+    /// parent is slow to collect it still counts as dead).
+    fn gone(pid: &str) -> bool {
+        match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Ok(stat) => stat
+                .rsplit_once(')')
+                .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z')),
+            Err(_) => !alive(pid),
+        }
+    }
+
+    /// Waits up to two seconds for `pid` to be gone: a killed process leaves the process table a moment later.
+    fn assert_gone(pid: &str, what: &str) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !gone(pid) && Instant::now() < deadline {
+            #[expect(clippy::disallowed_methods, reason = "a plain test thread polling for a process")]
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(gone(pid), "{what} {pid} outlived the call");
+    }
+
+    /// The process group of `pid` (`"self"` for this process), read from procfs.
+    #[cfg(target_os = "linux")]
+    fn process_group(pid: &str) -> String {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("procfs");
+        let (_, rest) = stat.rsplit_once(')').expect("a stat line");
+        rest.split_whitespace().nth(2).expect("the group field").to_owned()
+    }
+
     fn push_args() -> sdk::PackagePushArgs {
         sdk::PackagePushArgs::new()
     }
@@ -479,8 +508,15 @@ mod fake_child {
                 arguments: vec![OsString::from("stdin")],
                 stdin,
             };
-            let done =
-                sdk::spawn::run(&script(), &invocation, environment, &sdk::Limits::default(), None).expect("runs");
+            let done = sdk::spawn::run(
+                &script(),
+                &invocation,
+                environment,
+                &sdk::Limits::default(),
+                None,
+                false,
+            )
+            .expect("runs");
             String::from_utf8(done.stdout).expect("utf-8")
         };
         assert_eq!(run(None), "null\n");
@@ -551,6 +587,9 @@ mod fake_child {
         assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
         let pid = std::fs::read_to_string(&pid_file).expect("pid");
         assert!(!alive(pid.trim()), "the child {pid} outlived the call");
+        if let Ok(grandchild) = std::fs::read_to_string(directory.path().join("pid.grandchild")) {
+            assert_gone(grandchild.trim(), "the grandchild");
+        }
         let interrupted = directory.path().join("pid.interrupted").exists();
         (elapsed, interrupted)
     }
@@ -621,6 +660,138 @@ mod fake_child {
             elapsed < Duration::from_secs(3),
             "the call waited {elapsed:?} for the grandchild"
         );
+    }
+
+    #[test]
+    fn a_default_call_has_no_deadline() {
+        assert_eq!(sdk::Limits::default().timeout, None);
+        let directory = TempDir::new().expect("temp dir");
+        let (ocx, _) = client(&directory);
+        let done = ocx
+            .with_env("FAKE_MODE", "env")
+            .call_raw("exec", &[], sdk::wire::Argv::new());
+        assert!(done.is_ok(), "{done:?}");
+    }
+
+    #[test]
+    fn a_call_that_finishes_inside_its_timeout_returns_its_output() {
+        let directory = TempDir::new().expect("temp dir");
+        let (ocx, _) = client(&directory);
+        let ocx = ocx.with_env("FAKE_MODE", "env").with_limits(sdk::Limits {
+            timeout: Some(Duration::from_secs(60)),
+            ..Default::default()
+        });
+        let done = ocx.call_raw("exec", &[], sdk::wire::Argv::new());
+        assert!(done.is_ok(), "{done:?}");
+    }
+
+    /// Runs `mode` for a call that outlives `timeout`; returns the result, how long the call took and the pid files.
+    fn timed_call(
+        mode: &str,
+        passthrough: bool,
+        timeout: Duration,
+        grace: Duration,
+    ) -> (Result<sdk::Raw, Error>, Duration, TempDir) {
+        let directory = TempDir::new().expect("temp dir");
+        let pid_file = directory.path().join("pid");
+        let (ocx, _) = client(&directory);
+        let ocx = ocx
+            .with_env("FAKE_MODE", mode)
+            .with_env("FAKE_PID_FILE", &pid_file)
+            .with_limits(sdk::Limits {
+                timeout: Some(timeout),
+                cancel_grace: grace,
+                ..Default::default()
+            });
+        let started = Instant::now();
+        let result = if passthrough {
+            ocx.call_passthrough("exec", &[], sdk::wire::Argv::new())
+        } else {
+            ocx.call_raw("exec", &[], sdk::wire::Argv::new())
+        };
+        (result, started.elapsed(), directory)
+    }
+
+    #[test]
+    fn a_call_past_its_timeout_returns_timed_out_and_the_child_is_gone() {
+        let timeout = Duration::from_secs(1);
+        let (result, elapsed, directory) = timed_call("sleep", false, timeout, Duration::from_secs(1));
+        assert!(
+            matches!(&result, Err(Error::TimedOut { timeout: expired, .. }) if *expired == timeout),
+            "{result:?}"
+        );
+        assert!(elapsed >= timeout, "returned after {elapsed:?}, before the deadline");
+        assert!(elapsed < timeout + Duration::from_secs(3), "took {elapsed:?}");
+        let pid = std::fs::read_to_string(directory.path().join("pid")).expect("the child recorded its pid");
+        assert!(!alive(pid.trim()), "the child {pid} outlived the call");
+        assert_eq!(
+            result.expect_err("timed out").to_string(),
+            "ocx did not finish within 1s"
+        );
+    }
+
+    #[test]
+    fn a_timeout_kills_the_whole_process_tree_and_closes_the_output() {
+        let timeout = Duration::from_secs(1);
+        let grace = Duration::from_secs(1);
+        let (result, elapsed, directory) = timed_call("tree", false, timeout, grace);
+        assert!(matches!(result, Err(Error::TimedOut { .. })), "{result:?}");
+        // The grandchild held stdout open; a call that returned only after it died would take its 60 seconds.
+        assert!(elapsed < timeout + grace + Duration::from_secs(3), "took {elapsed:?}");
+        let grandchild = std::fs::read_to_string(directory.path().join("pid.grandchild")).expect("grandchild pid");
+        assert_gone(grandchild.trim(), "the grandchild");
+    }
+
+    #[test]
+    fn a_timeout_on_a_passthrough_call_kills_its_tree_too() {
+        let (result, _, directory) = timed_call("tree", true, Duration::from_secs(1), Duration::from_secs(1));
+        assert!(matches!(result, Err(Error::TimedOut { .. })), "{result:?}");
+        let grandchild = std::fs::read_to_string(directory.path().join("pid.grandchild")).expect("grandchild pid");
+        assert_gone(grandchild.trim(), "the grandchild");
+    }
+
+    #[test]
+    fn cancelling_kills_the_whole_process_tree_and_returns_promptly() {
+        let grace = Duration::from_secs(1);
+        let (elapsed, _) = cancelled_call("tree", grace);
+        assert!(elapsed < grace + Duration::from_secs(3), "took {elapsed:?}");
+    }
+
+    /// A child that is not led by its own group keeps getting the terminal's Ctrl-C with the caller: a passthrough
+    /// call with neither a deadline nor a cancel token stays in the caller's group, every other call leads its own.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_a_call_the_sdk_can_end_leaves_the_callers_process_group() {
+        let own = process_group("self");
+        let group_of = |passthrough: bool, limited: bool| {
+            let directory = TempDir::new().expect("temp dir");
+            let (ocx, _) = client(&directory);
+            let mut ocx = ocx.with_env("FAKE_MODE", "pgrp");
+            if limited {
+                ocx = ocx.with_limits(sdk::Limits {
+                    timeout: Some(Duration::from_secs(60)),
+                    ..Default::default()
+                });
+            }
+            let done = if passthrough {
+                ocx.call_passthrough("exec", &[], sdk::wire::Argv::new())
+            } else {
+                ocx.call_raw("exec", &[], sdk::wire::Argv::new())
+            }
+            .expect("runs");
+            String::from_utf8(done.stdout).expect("utf-8").trim().to_owned()
+        };
+        assert_eq!(
+            group_of(true, false),
+            own,
+            "a bare passthrough call stays in the caller's group"
+        );
+        assert_ne!(
+            group_of(true, true),
+            own,
+            "a passthrough call with a deadline leads its own"
+        );
+        assert_ne!(group_of(false, false), own, "an ordinary call leads its own");
     }
 
     fn signature_report(failed_leg: bool) -> Value {

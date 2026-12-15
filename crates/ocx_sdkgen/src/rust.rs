@@ -1849,6 +1849,97 @@ mod tests {
     }
 
     #[test]
+    fn limits_carry_an_optional_timeout_that_defaults_to_none() {
+        let runtime = emitted("runtime.rs");
+        assert!(
+            runtime.contains("    pub timeout: Option<Duration>,\n}"),
+            "the field is the last of Limits"
+        );
+        assert!(
+            runtime.contains("            timeout: None,\n"),
+            "the default sets no deadline"
+        );
+        assert!(
+            runtime.contains("#[non_exhaustive]\npub struct Limits {"),
+            "Limits stays non-exhaustive"
+        );
+    }
+
+    #[test]
+    fn a_timeout_is_its_own_non_exhaustive_error_that_names_the_deadline() {
+        let runtime = emitted("runtime.rs");
+        assert!(
+            runtime.contains("    #[non_exhaustive]\n    TimedOut { timeout: Duration },"),
+            "Error::TimedOut"
+        );
+        assert!(
+            runtime
+                .contains("Self::TimedOut { timeout } => write!(formatter, \"ocx did not finish within {timeout:?}\")")
+        );
+        let spawn = emitted("spawn.rs");
+        assert!(
+            spawn.contains("return Err(Error::TimedOut { timeout });"),
+            "the poll loop reports it"
+        );
+        assert!(
+            spawn.contains("command.process_group(0);"),
+            "a Unix call leads its own group"
+        );
+        assert!(
+            spawn.contains("kill-on-close Job Object"),
+            "a Windows call is held in a job"
+        );
+    }
+
+    /// The process-tree kill declares its own FFI (the SDK has no `libc` or `windows-sys`), so every `unsafe` needs
+    /// its reason and its lint allowance on the item, never on the module or the crate.
+    #[test]
+    fn every_unsafe_item_has_a_safety_comment_and_an_item_level_allowance() {
+        let spawn = emitted("spawn.rs");
+        let lines: Vec<&str> = spawn.lines().collect();
+        let (mut blocks, mut externs) = (0, 0);
+        for (index, line) in lines.iter().enumerate() {
+            let code = line.trim_start();
+            if code.starts_with("//") {
+                continue;
+            }
+            if code.contains("unsafe {") {
+                blocks += 1;
+                assert!(
+                    lines[index.saturating_sub(4)..index]
+                        .iter()
+                        .any(|before| before.contains("// SAFETY:")),
+                    "line {}: an unsafe block without a SAFETY comment",
+                    index + 1
+                );
+            }
+            if code.starts_with("unsafe extern ") {
+                externs += 1;
+                let attributes = lines[..index]
+                    .iter()
+                    .rev()
+                    .take_while(|before| !before.is_empty() && !before.starts_with("//"))
+                    .fold(String::new(), |all, before| all + before);
+                assert!(
+                    attributes.contains("allow(") && attributes.contains("unsafe_code"),
+                    "{code}"
+                );
+            }
+        }
+        assert!(
+            blocks >= 4 && externs == 2,
+            "{blocks} unsafe blocks, {externs} extern blocks"
+        );
+        assert!(!spawn.contains("#![allow("), "no crate or module-level allowance");
+        for dependency in ["libc", "windows_sys", "windows-sys"] {
+            assert!(
+                !spawn.contains(&format!("{dependency}::")),
+                "{dependency} is not a dependency"
+            );
+        }
+    }
+
+    #[test]
     fn every_arguments_push_is_crate_private() {
         let commands = emitted("commands.rs");
         let pushes = commands.matches("fn push(").count();

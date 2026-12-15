@@ -12,7 +12,8 @@
 #
 # Modes: `stdin` says whether stdin is /dev/null, `env` dumps the environment, `flood` writes without end, `graceful`
 # notes the interrupt in `$FAKE_PID_FILE.interrupted` and exits, `stubborn` ignores the interrupt, `daemon` exits at
-# once while a background sleeper keeps stdout open.
+# once while a background sleeper keeps stdout open, `sleep` idles until killed, `pgrp` prints its process group (Linux), `tree` starts a background sleeper
+# (its pid in `$FAKE_PID_FILE.grandchild`, written before the pid file) and waits on it.
 
 if [ -n "${FAKE_LOG:-}" ]; then
     printf '%s\n' "$*" >>"$FAKE_LOG"
@@ -53,6 +54,24 @@ case "${FAKE_MODE:-${1:-}}" in
     daemon)
         sleep 5 &
         exit 0
+        ;;
+    pgrp)
+        # Linux only: field 5 of /proc/$$/stat is the process group.
+        set -- $(cat /proc/$$/stat)
+        echo "$5"
+        exit 0
+        ;;
+    sleep)
+        echo $$ >"$FAKE_PID_FILE.tmp"
+        mv "$FAKE_PID_FILE.tmp" "$FAKE_PID_FILE"
+        exec sleep 60
+        ;;
+    tree)
+        sleep 60 &
+        echo $! >"$FAKE_PID_FILE.grandchild"
+        echo $$ >"$FAKE_PID_FILE.tmp"
+        mv "$FAKE_PID_FILE.tmp" "$FAKE_PID_FILE"
+        wait
         ;;
     stubborn)
         trap '' INT
