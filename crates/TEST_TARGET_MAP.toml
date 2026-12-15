@@ -270,6 +270,11 @@ crate = "ocx_sdk_consumer"
 cases = 8
 
 [[target]]
+label = "//crates/ocx_sdk_consumer:child"
+crate = "ocx_sdk_consumer"
+cases = 17
+
+[[target]]
 label = "//crates/ocx_sdkgen:compat_gate"
 crate = "ocx_sdkgen"
 cases = 32
