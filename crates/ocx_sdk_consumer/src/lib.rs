@@ -116,6 +116,35 @@ struct CalledPush;
 #[cfg(doctest)]
 struct CalledCall;
 
+/// `Unknowns` is sealed: no caller implements it, so a new method is not a break.
+///
+/// ```compile_fail,E0277
+/// use ocx_sdk_consumer::Unknowns;
+/// struct Mine;
+/// impl Unknowns for Mine {
+///     fn collect_unknowns(&self, _pointer: &mut String, _out: &mut Vec<String>) {}
+/// }
+/// ```
+#[cfg(doctest)]
+struct ImplementedUnknowns;
+
+/// `Decoded` is sealed through `Unknowns`: only the generated report types are one.
+///
+/// ```compile_fail,E0277
+/// use ocx_sdk_consumer::contract::Decoded;
+/// struct Mine;
+/// impl Decoded for Mine {
+///     fn to_value(&self) -> Result<serde_json::Value, serde_json::Error> {
+///         Ok(serde_json::Value::Null)
+///     }
+///     fn unknowns(&self) -> Vec<String> {
+///         Vec::new()
+///     }
+/// }
+/// ```
+#[cfg(doctest)]
+struct ImplementedDecoded;
+
 // The root `clippy.toml` (the one Bazel's clippy reads) bans `Command` for ocx itself; the downstream
 // `clippy.toml` beside this crate does not, and the SDK is not ocx. This is the one name the two files disagree on.
 #[allow(clippy::disallowed_types)]

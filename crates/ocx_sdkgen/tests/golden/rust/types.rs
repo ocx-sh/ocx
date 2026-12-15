@@ -10,7 +10,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
-use super::wire::{Unknowns, field, payload};
+use super::wire::{Unknowns, field, payload, sealed::Sealed};
 
 /// System information about the ocx installation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -48,6 +48,8 @@ pub struct About {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ci: Option<CiInfo>,
 }
+
+impl Sealed for About {}
 
 impl Unknowns for About {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -124,6 +126,8 @@ impl<'de> Deserialize<'de> for ActivateMode {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for ActivateMode {}
 
 impl Unknowns for ActivateMode {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -238,6 +242,8 @@ impl<'de> Deserialize<'de> for AliasState {
     }
 }
 
+impl Sealed for AliasState {}
+
 impl Unknowns for AliasState {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
@@ -273,6 +279,8 @@ pub struct AnnotationRow {
     /// The annotation value.
     pub value: String,
 }
+
+impl Sealed for AnnotationRow {}
 
 impl Unknowns for AnnotationRow {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -353,6 +361,8 @@ pub struct AnnounceReport {
     pub durable_missing: Vec<String>,
 }
 
+impl Sealed for AnnounceReport {}
+
 impl Unknowns for AnnounceReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -407,6 +417,8 @@ pub struct AppliedReport {
     pub prior: Option<PriorReport>,
 }
 
+impl Sealed for AppliedReport {}
+
 impl Unknowns for AppliedReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "key", &self.key);
@@ -434,6 +446,8 @@ pub struct AssertionRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<SourceLocation>,
 }
+
+impl Sealed for AssertionRecord {}
 
 impl Unknowns for AssertionRecord {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -466,6 +480,8 @@ pub struct AttestationOutcome {
     /// for the document.
     pub signed: bool,
 }
+
+impl Sealed for AttestationOutcome {}
 
 impl Unknowns for AttestationOutcome {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -526,6 +542,8 @@ pub struct AttestationReport {
     pub transparency_log_index: Option<i64>,
 }
 
+impl Sealed for AttestationReport {}
+
 impl Unknowns for AttestationReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -552,6 +570,8 @@ pub struct AttestationReportSweep {
     /// One row per swept tag, in the order the tags were given.
     pub items: Vec<AttestationReportSweptTag>,
 }
+
+impl Sealed for AttestationReportSweep {}
 
 impl Unknowns for AttestationReportSweep {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -587,6 +607,8 @@ pub struct AttestationReportSweptTag {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
+
+impl Sealed for AttestationReportSweptTag {}
 
 impl Unknowns for AttestationReportSweptTag {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -647,6 +669,8 @@ impl<'de> Deserialize<'de> for AttestationStatus {
     }
 }
 
+impl Sealed for AttestationStatus {}
+
 impl Unknowns for AttestationStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -668,6 +692,8 @@ pub struct BeyondMajor {
     /// The newest tag at the same precision in a higher major.
     pub newest_tag: String,
 }
+
+impl Sealed for BeyondMajor {}
 
 impl Unknowns for BeyondMajor {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -695,6 +721,8 @@ pub struct BinaryAttribution {
     pub package: Option<String>,
 }
 
+impl Sealed for BinaryAttribution {}
+
 impl Unknowns for BinaryAttribution {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "name", &self.name);
@@ -714,6 +742,8 @@ pub struct BinaryPinReport {
     /// Whether the pinned path and the running binary canonicalise to one file.
     pub matches_running: bool,
 }
+
+impl Sealed for BinaryPinReport {}
 
 impl Unknowns for BinaryPinReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -750,6 +780,8 @@ pub struct BindingChange {
     pub to_version: Option<String>,
 }
 
+impl Sealed for BindingChange {}
+
 impl Unknowns for BindingChange {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "name", &self.name);
@@ -785,6 +817,8 @@ pub struct BindingState {
     pub version: Option<String>,
 }
 
+impl Sealed for BindingState {}
+
 impl Unknowns for BindingState {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "name", &self.name);
@@ -808,6 +842,8 @@ pub struct BlobCounts {
     pub uploaded_count: i64,
 }
 
+impl Sealed for BlobCounts {}
+
 impl Unknowns for BlobCounts {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "present_count", &self.present_count);
@@ -829,6 +865,8 @@ pub struct BootstrapEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub digest: Option<Digest>,
 }
+
+impl Sealed for BootstrapEntry {}
 
 impl Unknowns for BootstrapEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -894,6 +932,8 @@ impl<'de> Deserialize<'de> for BootstrapStatus {
     }
 }
 
+impl Sealed for BootstrapStatus {}
+
 impl Unknowns for BootstrapStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -957,6 +997,8 @@ impl<'de> Deserialize<'de> for BranchRefUpdate {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for BranchRefUpdate {}
 
 impl Unknowns for BranchRefUpdate {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -1027,6 +1069,8 @@ impl<'de> Deserialize<'de> for BranchState {
     }
 }
 
+impl Sealed for BranchState {}
+
 impl Unknowns for BranchState {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -1048,6 +1092,8 @@ pub struct BuildInfo {
     /// `rustc` version that compiled the binary.
     pub rustc: String,
 }
+
+impl Sealed for BuildInfo {}
 
 impl Unknowns for BuildInfo {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -1100,6 +1146,8 @@ impl<'de> Deserialize<'de> for BundleMetadataVersion {
     }
 }
 
+impl Sealed for BundleMetadataVersion {}
+
 impl Unknowns for BundleMetadataVersion {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -1127,6 +1175,8 @@ pub struct CandidateCounts {
     /// Candidates examined and refused.
     pub refused_count: i64,
 }
+
+impl Sealed for CandidateCounts {}
 
 impl Unknowns for CandidateCounts {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -1157,6 +1207,8 @@ pub struct CandidateOut {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<ByteSize>,
 }
+
+impl Sealed for CandidateOut {}
 
 impl Unknowns for CandidateOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -1228,6 +1280,8 @@ impl<'de> Deserialize<'de> for Capability {
     }
 }
 
+impl Sealed for Capability {}
+
 impl Unknowns for Capability {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -1248,6 +1302,8 @@ pub struct CapabilityCheckEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
+
+impl Sealed for CapabilityCheckEntry {}
 
 impl Unknowns for CapabilityCheckEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -1314,6 +1370,8 @@ impl<'de> Deserialize<'de> for CapabilityStatus {
     }
 }
 
+impl Sealed for CapabilityStatus {}
+
 impl Unknowns for CapabilityStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -1344,6 +1402,8 @@ pub struct CascadeReport {
     pub unrepairable: Vec<Unrepairable>,
 }
 
+impl Sealed for CascadeReport {}
+
 impl Unknowns for CascadeReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -1364,6 +1424,8 @@ pub struct Catalog {
     pub items: Vec<CatalogEntry>,
 }
 
+impl Sealed for Catalog {}
+
 impl Unknowns for Catalog {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "items", &self.items);
@@ -1381,6 +1443,8 @@ pub struct CatalogEntry {
     pub tags: Option<Vec<String>>,
 }
 
+impl Sealed for CatalogEntry {}
+
 impl Unknowns for CatalogEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "repository", &self.repository);
@@ -1395,6 +1459,8 @@ pub struct CatalogPreview {
     /// One entry per registry, in argument order.
     pub items: Vec<CatalogPreviewEntry>,
 }
+
+impl Sealed for CatalogPreview {}
 
 impl Unknowns for CatalogPreview {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -1411,6 +1477,8 @@ pub struct CatalogPreviewEntry {
     /// The packages a sync would refresh, sorted.
     pub packages: Vec<String>,
 }
+
+impl Sealed for CatalogPreviewEntry {}
 
 impl Unknowns for CatalogPreviewEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -1435,6 +1503,8 @@ pub struct ChainOut {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<ByteSize>,
 }
+
+impl Sealed for ChainOut {}
 
 impl Unknowns for ChainOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -1465,6 +1535,8 @@ pub struct CiInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha: Option<String>,
 }
+
+impl Sealed for CiInfo {}
 
 impl Unknowns for CiInfo {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -1529,6 +1601,8 @@ pub struct ClaimReport {
     pub capability_checks: Vec<CapabilityCheckEntry>,
 }
 
+impl Sealed for ClaimReport {}
+
 impl Unknowns for ClaimReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -1560,6 +1634,8 @@ pub struct Clean {
     pub items: Vec<CleanEntry>,
 }
 
+impl Sealed for Clean {}
+
 impl Unknowns for Clean {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "items", &self.items);
@@ -1580,6 +1656,8 @@ pub struct CleanEntry {
     /// registered project, or when `--force` was specified.
     pub held_by: Vec<String>,
 }
+
+impl Sealed for CleanEntry {}
 
 impl Unknowns for CleanEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -1650,6 +1728,8 @@ impl<'de> Deserialize<'de> for CleanKind {
     }
 }
 
+impl Sealed for CleanKind {}
+
 impl Unknowns for CleanKind {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -1714,6 +1794,8 @@ impl<'de> Deserialize<'de> for CleanStatus {
     }
 }
 
+impl Sealed for CleanStatus {}
+
 impl Unknowns for CleanStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -1755,6 +1837,8 @@ pub struct ClosureDepOut {
     pub dependencies: Vec<ClosureEdgeOut>,
 }
 
+impl Sealed for ClosureDepOut {}
+
 impl Unknowns for ClosureDepOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "name", &self.name);
@@ -1781,6 +1865,8 @@ pub struct ClosureEdgeOut {
     pub name: String,
 }
 
+impl Sealed for ClosureEdgeOut {}
+
 impl Unknowns for ClosureEdgeOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "pinned_identifier", &self.pinned_identifier);
@@ -1804,6 +1890,8 @@ pub struct ClosureOut {
     /// Conditions on the interface projection that install would refuse.
     pub conflicts: ConflictsOut,
 }
+
+impl Sealed for ClosureOut {}
 
 impl Unknowns for ClosureOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -1832,6 +1920,8 @@ pub struct CommitInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
 }
+
+impl Sealed for CommitInfo {}
 
 impl Unknowns for CommitInfo {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -1896,6 +1986,8 @@ impl<'de> Deserialize<'de> for ConditionList {
     }
 }
 
+impl Sealed for ConditionList {}
+
 impl Unknowns for ConditionList {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -1927,6 +2019,8 @@ pub struct ConfigLayerOut {
     pub unverified_keys: Vec<String>,
 }
 
+impl Sealed for ConfigLayerOut {}
+
 impl Unknowns for ConfigLayerOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "reference", &self.reference);
@@ -1946,6 +2040,8 @@ pub struct ConfigSetupData {
     /// The adoption outcome, in the entry shape `ocx self setup` reports.
     pub managed_config: ManagedConfigEntry,
 }
+
+impl Sealed for ConfigSetupData {}
 
 impl Unknowns for ConfigSetupData {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -2014,6 +2110,8 @@ impl<'de> Deserialize<'de> for ConfigSourceKind {
     }
 }
 
+impl Sealed for ConfigSourceKind {}
+
 impl Unknowns for ConfigSourceKind {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -2061,6 +2159,8 @@ pub struct ConfigTestData {
     pub ignored_keys: Option<Vec<IgnoredKey>>,
 }
 
+impl Sealed for ConfigTestData {}
+
 impl Unknowns for ConfigTestData {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "candidate", &self.candidate);
@@ -2086,6 +2186,8 @@ pub struct ConfigTestLayer {
     /// Digest of the document's manifest.
     pub manifest_digest: Digest,
 }
+
+impl Sealed for ConfigTestLayer {}
 
 impl Unknowns for ConfigTestLayer {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -2154,6 +2256,8 @@ pub struct ConfigUpdateData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
+
+impl Sealed for ConfigUpdateData {}
 
 impl Unknowns for ConfigUpdateData {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -2239,6 +2343,8 @@ impl<'de> Deserialize<'de> for ConfigUpdateStatus {
     }
 }
 
+impl Sealed for ConfigUpdateStatus {}
+
 impl Unknowns for ConfigUpdateStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -2269,6 +2375,8 @@ pub struct ConfigUpgradeReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_layers: Option<Vec<ConfigLayerOut>>,
 }
+
+impl Sealed for ConfigUpgradeReport {}
 
 impl Unknowns for ConfigUpgradeReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -2349,6 +2457,8 @@ impl<'de> Deserialize<'de> for ConfigUpgradeStatus {
     }
 }
 
+impl Sealed for ConfigUpgradeStatus {}
+
 impl Unknowns for ConfigUpgradeStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -2390,6 +2500,8 @@ pub struct ConfigWhyReport {
     pub dropped_policies: Vec<DroppedPolicyOut>,
 }
 
+impl Sealed for ConfigWhyReport {}
+
 impl Unknowns for ConfigWhyReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "source_kind", &self.source_kind);
@@ -2424,6 +2536,8 @@ pub struct ConflictsOut {
     pub repositories: Vec<RepositoryConflictOut>,
 }
 
+impl Sealed for ConflictsOut {}
+
 impl Unknowns for ConflictsOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "entrypoints", &self.entrypoints);
@@ -2443,6 +2557,8 @@ pub struct ContractVersions {
     /// uses.
     pub reports: BTreeMap<String, i64>,
 }
+
+impl Sealed for ContractVersions {}
 
 impl Unknowns for ContractVersions {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -2465,6 +2581,8 @@ pub struct CopiedPlatformRow {
     /// `kept_not_in_source`. Typed, so the table renders prose.
     pub status: Disposition,
 }
+
+impl Sealed for CopiedPlatformRow {}
 
 impl Unknowns for CopiedPlatformRow {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -2504,6 +2622,8 @@ pub struct CopyReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description_status: Option<DescriptionOutcome>,
 }
+
+impl Sealed for CopyReport {}
 
 impl Unknowns for CopyReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -2573,6 +2693,8 @@ impl<'de> Deserialize<'de> for CopyStatus {
     }
 }
 
+impl Sealed for CopyStatus {}
+
 impl Unknowns for CopyStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -2637,6 +2759,8 @@ impl<'de> Deserialize<'de> for CredentialKind {
     }
 }
 
+impl Sealed for CredentialKind {}
+
 impl Unknowns for CredentialKind {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -2654,6 +2778,8 @@ pub struct DecidingOut {
     /// Zero-based position of the deciding condition in its list.
     pub position: i64,
 }
+
+impl Sealed for DecidingOut {}
 
 impl Unknowns for DecidingOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -2673,6 +2799,8 @@ pub struct DeduplicatedOut {
     /// Every path from the seed to the repository.
     pub paths: Vec<Vec<String>>,
 }
+
+impl Sealed for DeduplicatedOut {}
 
 impl Unknowns for DeduplicatedOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -2696,6 +2824,8 @@ pub struct DependenciesTrace {
     pub message: Option<String>,
 }
 
+impl Sealed for DependenciesTrace {}
+
 impl Unknowns for DependenciesTrace {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "items", &self.items);
@@ -2717,6 +2847,8 @@ pub struct Dependency {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<DependencyName>,
 }
+
+impl Sealed for Dependency {}
 
 impl Unknowns for Dependency {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -2750,6 +2882,8 @@ pub struct DependencyNode {
     pub dependencies: Vec<DependencyNode>,
 }
 
+impl Sealed for DependencyNode {}
+
 impl Unknowns for DependencyNode {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -2768,6 +2902,8 @@ pub struct DependencyTree {
     /// One tree per requested package, in request order.
     pub items: Vec<DependencyNode>,
 }
+
+impl Sealed for DependencyTree {}
 
 impl Unknowns for DependencyTree {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -2831,6 +2967,8 @@ impl<'de> Deserialize<'de> for DescriptionOutcome {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for DescriptionOutcome {}
 
 impl Unknowns for DescriptionOutcome {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -2900,6 +3038,8 @@ impl<'de> Deserialize<'de> for DiscoveryMethod {
     }
 }
 
+impl Sealed for DiscoveryMethod {}
+
 impl Unknowns for DiscoveryMethod {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -2968,6 +3108,8 @@ impl<'de> Deserialize<'de> for Disposition {
     }
 }
 
+impl Sealed for Disposition {}
+
 impl Unknowns for Disposition {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -2985,6 +3127,8 @@ pub struct DroppedPolicyOut {
     /// The layer reference that set the key.
     pub set_by: String,
 }
+
+impl Sealed for DroppedPolicyOut {}
 
 impl Unknowns for DroppedPolicyOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -3009,6 +3153,8 @@ pub struct DryRunEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
 }
+
+impl Sealed for DryRunEntry {}
 
 impl Unknowns for DryRunEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -3085,6 +3231,8 @@ impl<'de> Deserialize<'de> for EntrySource {
     }
 }
 
+impl Sealed for EntrySource {}
+
 impl Unknowns for EntrySource {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
@@ -3118,6 +3266,8 @@ pub struct Entrypoint {
     pub args: Option<Vec<String>>,
 }
 
+impl Sealed for Entrypoint {}
+
 impl Unknowns for Entrypoint {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "command", &self.command);
@@ -3134,6 +3284,8 @@ pub struct EntrypointConflictOut {
     /// Every package claiming it.
     pub packages: Vec<String>,
 }
+
+impl Sealed for EntrypointConflictOut {}
 
 impl Unknowns for EntrypointConflictOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -3176,6 +3328,8 @@ pub struct EnvEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<EntrySource>,
 }
+
+impl Sealed for EnvEntry {}
 
 impl Unknowns for EnvEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -3231,6 +3385,8 @@ pub struct EnvStateReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<SelectionReport>,
 }
+
+impl Sealed for EnvStateReport {}
 
 impl Unknowns for EnvStateReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -3307,6 +3463,8 @@ impl<'de> Deserialize<'de> for EnvStateStatus {
     }
 }
 
+impl Sealed for EnvStateStatus {}
+
 impl Unknowns for EnvStateStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -3330,6 +3488,8 @@ pub struct EnvValueOut {
     /// resolve it against the project root.
     pub value: String,
 }
+
+impl Sealed for EnvValueOut {}
 
 impl Unknowns for EnvValueOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -3360,6 +3520,8 @@ pub struct EnvVarAttribution {
     pub value: Option<String>,
 }
 
+impl Sealed for EnvVarAttribution {}
+
 impl Unknowns for EnvVarAttribution {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "key", &self.key);
@@ -3387,6 +3549,8 @@ pub struct EnvVars {
     pub advisories: Vec<LazyAdvisoryReport>,
 }
 
+impl Sealed for EnvVars {}
+
 impl Unknowns for EnvVars {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "items", &self.items);
@@ -3413,6 +3577,8 @@ pub struct ErrorBody {
     /// The packages the failure is about; always emitted, possibly empty.
     pub context: ErrorContext,
 }
+
+impl Sealed for ErrorBody {}
 
 impl Unknowns for ErrorBody {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -3513,6 +3679,8 @@ impl<'de> Deserialize<'de> for ErrorCategory {
     }
 }
 
+impl Sealed for ErrorCategory {}
+
 impl Unknowns for ErrorCategory {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -3535,6 +3703,8 @@ pub struct ErrorContext {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<PackageRef>,
 }
+
+impl Sealed for ErrorContext {}
 
 impl Unknowns for ErrorContext {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -5948,6 +6118,8 @@ impl<'de> Deserialize<'de> for ErrorDetail {
     }
 }
 
+impl Sealed for ErrorDetail {}
+
 impl Unknowns for ErrorDetail {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -5968,6 +6140,8 @@ pub struct ErrorDocument {
     /// What failed.
     pub error: ErrorBody,
 }
+
+impl Sealed for ErrorDocument {}
 
 impl Unknowns for ErrorDocument {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -6073,6 +6247,8 @@ impl<'de> Deserialize<'de> for ExitCode {
     }
 }
 
+impl Sealed for ExitCode {}
+
 impl Unknowns for ExitCode {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -6133,6 +6309,8 @@ impl<'de> Deserialize<'de> for ExportPlatformWord {
     }
 }
 
+impl Sealed for ExportPlatformWord {}
+
 impl Unknowns for ExportPlatformWord {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -6154,6 +6332,8 @@ pub struct ExportReport {
     /// Bytes this run wrote.
     pub written_bytes: ByteSize,
 }
+
+impl Sealed for ExportReport {}
 
 impl Unknowns for ExportReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -6185,6 +6365,8 @@ pub struct ExportedPackageRow {
     pub referrer_count: i64,
 }
 
+impl Sealed for ExportedPackageRow {}
+
 impl Unknowns for ExportedPackageRow {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -6208,6 +6390,8 @@ pub struct ExportedPlatformRow {
     pub status: ExportPlatformWord,
 }
 
+impl Sealed for ExportedPlatformRow {}
+
 impl Unknowns for ExportedPlatformRow {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "platform", &self.platform);
@@ -6228,6 +6412,8 @@ pub struct ExportedTag {
     pub status: TagStatus,
 }
 
+impl Sealed for ExportedTag {}
+
 impl Unknowns for ExportedTag {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "tag", &self.tag);
@@ -6245,6 +6431,8 @@ pub struct ExtraCaCertsEntry {
     /// How many certificates the resolved value holds; 0 on `not_configured` and `system_locked`.
     pub certificate_count: i64,
 }
+
+impl Sealed for ExtraCaCertsEntry {}
 
 impl Unknowns for ExtraCaCertsEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -6317,6 +6505,8 @@ impl<'de> Deserialize<'de> for ExtraCaCertsStatusKind {
     }
 }
 
+impl Sealed for ExtraCaCertsStatusKind {}
+
 impl Unknowns for ExtraCaCertsStatusKind {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -6338,6 +6528,8 @@ pub struct FactOut {
     /// Lower-ranked sources that also set the fact.
     pub shadowed_values: Vec<ShadowedOut>,
 }
+
+impl Sealed for FactOut {}
 
 impl Unknowns for FactOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -6404,6 +6596,8 @@ impl<'de> Deserialize<'de> for FingerprintStatus {
     }
 }
 
+impl Sealed for FingerprintStatus {}
+
 impl Unknowns for FingerprintStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -6419,6 +6613,8 @@ pub struct FlatDependencies {
     /// Every dependency in resolution order.
     pub items: Vec<FlatDependency>,
 }
+
+impl Sealed for FlatDependencies {}
 
 impl Unknowns for FlatDependencies {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -6439,6 +6635,8 @@ pub struct FlatDependency {
     /// The dependency's resolved visibility; a requested root is `public`.
     pub visibility: Visibility,
 }
+
+impl Sealed for FlatDependency {}
 
 impl Unknowns for FlatDependency {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -6500,6 +6698,8 @@ impl<'de> Deserialize<'de> for Forge {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for Forge {}
 
 impl Unknowns for Forge {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -6570,6 +6770,8 @@ impl<'de> Deserialize<'de> for Grant {
     }
 }
 
+impl Sealed for Grant {}
+
 impl Unknowns for Grant {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -6588,6 +6790,8 @@ pub struct GroupStatus {
     /// This scope's `\[env\]` table alone — never merged with another scope's.
     pub env: BTreeMap<String, EnvValueOut>,
 }
+
+impl Sealed for GroupStatus {}
 
 impl Unknowns for GroupStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -6685,6 +6889,8 @@ impl<'de> Deserialize<'de> for HandoffFailure {
     }
 }
 
+impl Sealed for HandoffFailure {}
+
 impl Unknowns for HandoffFailure {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
@@ -6758,6 +6964,8 @@ impl<'de> Deserialize<'de> for HookEnabled {
     }
 }
 
+impl Sealed for HookEnabled {}
+
 impl Unknowns for HookEnabled {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -6779,6 +6987,8 @@ pub struct HookStatus {
     /// interactivity probe, which a diagnostic cannot observe.
     pub enabled: HookEnabled,
 }
+
+impl Sealed for HookStatus {}
 
 impl Unknowns for HookStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -6844,6 +7054,8 @@ impl<'de> Deserialize<'de> for IdentitySource {
     }
 }
 
+impl Sealed for IdentitySource {}
+
 impl Unknowns for IdentitySource {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -6862,6 +7074,8 @@ pub struct IgnoredKey {
     pub message: String,
 }
 
+impl Sealed for IgnoredKey {}
+
 impl Unknowns for IgnoredKey {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "key", &self.key);
@@ -6878,6 +7092,8 @@ pub struct IgnoredOut {
     /// The tier that set the ignored key.
     pub tier: String,
 }
+
+impl Sealed for IgnoredOut {}
 
 impl Unknowns for IgnoredOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -6938,6 +7154,8 @@ impl<'de> Deserialize<'de> for ImportPlatformWord {
     }
 }
 
+impl Sealed for ImportPlatformWord {}
+
 impl Unknowns for ImportPlatformWord {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -6953,6 +7171,8 @@ pub struct ImportReport {
     /// One entry per package, in the order the export lists them.
     pub items: Vec<ImportedItem>,
 }
+
+impl Sealed for ImportReport {}
 
 impl Unknowns for ImportReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -6980,6 +7200,8 @@ pub struct ImportedItem {
     pub manifests: Vec<ImportedPlatformRow>,
 }
 
+impl Sealed for ImportedItem {}
+
 impl Unknowns for ImportedItem {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -7001,6 +7223,8 @@ pub struct ImportedPlatformRow {
     /// Whether this run assembled it or the home held it already.
     pub status: ImportPlatformWord,
 }
+
+impl Sealed for ImportedPlatformRow {}
 
 impl Unknowns for ImportedPlatformRow {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -7026,6 +7250,8 @@ pub struct ImportedTag {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_digest: Option<Digest>,
 }
+
+impl Sealed for ImportedTag {}
 
 impl Unknowns for ImportedTag {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -7119,6 +7345,8 @@ impl<'de> Deserialize<'de> for IndexFinding {
     }
 }
 
+impl Sealed for IndexFinding {}
+
 impl Unknowns for IndexFinding {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
@@ -7169,6 +7397,8 @@ pub struct IndexSignReport {
     pub transparency_log_index: Option<i64>,
 }
 
+impl Sealed for IndexSignReport {}
+
 impl Unknowns for IndexSignReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "catalog_path", &self.catalog_path);
@@ -7197,6 +7427,8 @@ pub struct InspectReport {
     pub env: Vec<EnvEntry>,
 }
 
+impl Sealed for InspectReport {}
+
 impl Unknowns for InspectReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "platform", &self.platform);
@@ -7222,6 +7454,8 @@ pub struct InstallEntry {
     pub path: Option<String>,
 }
 
+impl Sealed for InstallEntry {}
+
 impl Unknowns for InstallEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -7239,6 +7473,8 @@ pub struct Installs {
     /// One row per requested package, in request order.
     pub items: Vec<InstallEntry>,
 }
+
+impl Sealed for Installs {}
 
 impl Unknowns for Installs {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -7258,6 +7494,8 @@ pub struct IntegrationAttribution {
     /// The interpolated payload, emitted exactly as composed.
     pub payload: OpaqueJson,
 }
+
+impl Sealed for IntegrationAttribution {}
 
 impl Unknowns for IntegrationAttribution {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -7346,6 +7584,8 @@ impl<'de> Deserialize<'de> for KeyBackendKind {
     }
 }
 
+impl Sealed for KeyBackendKind {}
+
 impl Unknowns for KeyBackendKind {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -7370,6 +7610,8 @@ pub struct KeyOut {
     pub shadowed_values: Vec<ShadowedOut>,
 }
 
+impl Sealed for KeyOut {}
+
 impl Unknowns for KeyOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "key", &self.key);
@@ -7393,6 +7635,8 @@ pub struct Layer {
     pub size: Option<ByteSize>,
 }
 
+impl Sealed for Layer {}
+
 impl Unknowns for Layer {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "digest", &self.digest);
@@ -7412,6 +7656,8 @@ pub struct LayerCounts {
     /// Layers referenced by digest and confirmed already present in the registry.
     pub verified_count: i64,
 }
+
+impl Sealed for LayerCounts {}
 
 impl Unknowns for LayerCounts {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -7476,6 +7722,8 @@ impl<'de> Deserialize<'de> for LayerDrift {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for LayerDrift {}
 
 impl Unknowns for LayerDrift {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -7543,6 +7791,8 @@ impl<'de> Deserialize<'de> for LazyAdvisoryKind {
     }
 }
 
+impl Sealed for LazyAdvisoryKind {}
+
 impl Unknowns for LazyAdvisoryKind {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -7566,6 +7816,8 @@ pub struct LazyAdvisoryReport {
     pub message: String,
 }
 
+impl Sealed for LazyAdvisoryReport {}
+
 impl Unknowns for LazyAdvisoryReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "kind", &self.kind);
@@ -7585,6 +7837,8 @@ pub struct LegacyRefreshOut {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
+
+impl Sealed for LegacyRefreshOut {}
 
 impl Unknowns for LegacyRefreshOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -7645,6 +7899,8 @@ impl<'de> Deserialize<'de> for LegacyRefreshStatus {
     }
 }
 
+impl Sealed for LegacyRefreshStatus {}
+
 impl Unknowns for LegacyRefreshStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -7662,6 +7918,8 @@ pub struct LintOut {
     /// What the lint found.
     pub message: String,
 }
+
+impl Sealed for LintOut {}
 
 impl Unknowns for LintOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -7721,6 +7979,8 @@ impl<'de> Deserialize<'de> for ListingStatus {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for ListingStatus {}
 
 impl Unknowns for ListingStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -7782,6 +8042,8 @@ impl<'de> Deserialize<'de> for ListingVerification {
     }
 }
 
+impl Sealed for ListingVerification {}
+
 impl Unknowns for ListingVerification {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -7807,6 +8069,8 @@ pub struct LocatedPath {
     pub kind: PathKind,
 }
 
+impl Sealed for LocatedPath {}
+
 impl Unknowns for LocatedPath {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -7824,6 +8088,8 @@ pub struct LocatedPaths {
     /// One row per requested package, in request order.
     pub items: Vec<LocatedPath>,
 }
+
+impl Sealed for LocatedPaths {}
 
 impl Unknowns for LocatedPaths {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -7847,6 +8113,8 @@ pub struct LockEntry {
     pub platform_digests: BTreeMap<String, Digest>,
 }
 
+impl Sealed for LockEntry {}
+
 impl Unknowns for LockEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "name", &self.name);
@@ -7863,6 +8131,8 @@ pub struct LockReport {
     /// The locked bindings, in lock order.
     pub items: Vec<LockEntry>,
 }
+
+impl Sealed for LockReport {}
 
 impl Unknowns for LockReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -7900,6 +8170,8 @@ pub struct LockStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generated_at: Option<Timestamp>,
 }
+
+impl Sealed for LockStatus {}
 
 impl Unknowns for LockStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -7977,6 +8249,8 @@ impl<'de> Deserialize<'de> for LockVerdict {
     }
 }
 
+impl Sealed for LockVerdict {}
+
 impl Unknowns for LockVerdict {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -7995,6 +8269,8 @@ pub struct LoginResult {
     pub username: String,
 }
 
+impl Sealed for LoginResult {}
+
 impl Unknowns for LoginResult {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "registry", &self.registry);
@@ -8009,6 +8285,8 @@ pub struct LogoutResult {
     /// The registry whose credentials were removed.
     pub registry: RegistryHost,
 }
+
+impl Sealed for LogoutResult {}
 
 impl Unknowns for LogoutResult {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -8032,6 +8310,8 @@ pub struct ManagedConfigEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
+
+impl Sealed for ManagedConfigEntry {}
 
 impl Unknowns for ManagedConfigEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -8122,6 +8402,8 @@ impl<'de> Deserialize<'de> for ManagedConfigStatusKind {
     }
 }
 
+impl Sealed for ManagedConfigStatusKind {}
+
 impl Unknowns for ManagedConfigStatusKind {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -8139,6 +8421,8 @@ pub struct ManagedView {
     /// Whether an absent or mismatched snapshot fails commands closed.
     pub required: bool,
 }
+
+impl Sealed for ManagedView {}
 
 impl Unknowns for ManagedView {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -8260,6 +8544,8 @@ impl<'de> Deserialize<'de> for Metadata {
     }
 }
 
+impl Sealed for Metadata {}
+
 impl Unknowns for Metadata {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
@@ -8345,6 +8631,8 @@ impl<'de> Deserialize<'de> for ModifierKind {
     }
 }
 
+impl Sealed for ModifierKind {}
+
 impl Unknowns for ModifierKind {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -8363,6 +8651,8 @@ pub struct NamespaceAttribution {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package: Option<String>,
 }
+
+impl Sealed for NamespaceAttribution {}
 
 impl Unknowns for NamespaceAttribution {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -8430,6 +8720,8 @@ impl<'de> Deserialize<'de> for NarrowingName {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for NarrowingName {}
 
 impl Unknowns for NarrowingName {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -8763,6 +9055,8 @@ impl<'de> Deserialize<'de> for Note {
     }
 }
 
+impl Sealed for Note {}
+
 impl Unknowns for Note {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
@@ -8836,6 +9130,8 @@ pub struct Observation {
     pub signal: String,
 }
 
+impl Sealed for Observation {}
+
 impl Unknowns for Observation {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "tool", &self.tool);
@@ -8901,6 +9197,8 @@ impl<'de> Deserialize<'de> for OriginReport {
     }
 }
 
+impl Sealed for OriginReport {}
+
 impl Unknowns for OriginReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -8918,6 +9216,8 @@ pub struct OwnerEntry {
     /// The forge's immutable numeric account id.
     pub id: i64,
 }
+
+impl Sealed for OwnerEntry {}
 
 impl Unknowns for OwnerEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -8978,6 +9278,8 @@ impl<'de> Deserialize<'de> for OwnerReport {
     }
 }
 
+impl Sealed for OwnerReport {}
+
 impl Unknowns for OwnerReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -8994,6 +9296,8 @@ pub struct PackageCascadeCheck {
     /// ignored tags.
     pub items: Vec<CascadeReport>,
 }
+
+impl Sealed for PackageCascadeCheck {}
 
 impl Unknowns for PackageCascadeCheck {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -9012,6 +9316,8 @@ pub struct PackageCascadeRepair {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tags_file: Option<String>,
 }
+
+impl Sealed for PackageCascadeRepair {}
 
 impl Unknowns for PackageCascadeRepair {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -9040,6 +9346,8 @@ pub struct PackageDescription {
     pub keywords: Option<String>,
 }
 
+impl Sealed for PackageDescription {}
+
 impl Unknowns for PackageDescription {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -9057,6 +9365,8 @@ pub struct PackageDescriptions {
     /// One row per requested package, in request order.
     pub items: Vec<PackageDescription>,
 }
+
+impl Sealed for PackageDescriptions {}
 
 impl Unknowns for PackageDescriptions {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -9104,6 +9414,8 @@ pub struct PackageInspect {
     pub digest: Option<Digest>,
 }
 
+impl Sealed for PackageInspect {}
+
 impl Unknowns for PackageInspect {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "name", &self.name);
@@ -9132,6 +9444,8 @@ pub struct PackageReceipt {
     pub identifier: Option<PackageRef>,
 }
 
+impl Sealed for PackageReceipt {}
+
 impl Unknowns for PackageReceipt {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "platform", &self.platform);
@@ -9149,6 +9463,8 @@ pub struct PackageSettingsOut {
     /// Whether `no_patches` excludes the package from patch overlays.
     pub no_patches: bool,
 }
+
+impl Sealed for PackageSettingsOut {}
 
 impl Unknowns for PackageSettingsOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -9179,6 +9495,8 @@ pub struct PatchFreezeReport {
     pub world: Option<PatchWorld>,
 }
 
+impl Sealed for PatchFreezeReport {}
+
 impl Unknowns for PatchFreezeReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "companion_count", &self.companion_count);
@@ -9201,6 +9519,8 @@ pub struct PatchPublishReport {
     pub rule_count: i64,
 }
 
+impl Sealed for PatchPublishReport {}
+
 impl Unknowns for PatchPublishReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "reference", &self.reference);
@@ -9218,6 +9538,8 @@ pub struct PatchSourceOut {
     /// The layer reference that names the source.
     pub set_by: String,
 }
+
+impl Sealed for PatchSourceOut {}
 
 impl Unknowns for PatchSourceOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -9240,6 +9562,8 @@ pub struct PatchSyncReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule_sets: Option<Vec<RuleSetOut>>,
 }
+
+impl Sealed for PatchSyncReport {}
 
 impl Unknowns for PatchSyncReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -9273,6 +9597,8 @@ pub struct PatchTestEntry {
     pub source: Option<EntrySource>,
 }
 
+impl Sealed for PatchTestEntry {}
+
 impl Unknowns for PatchTestEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "key", &self.key);
@@ -9302,6 +9628,8 @@ pub struct PatchTestReport {
     pub unannotated_bases: Option<Vec<String>>,
 }
 
+impl Sealed for PatchTestReport {}
+
 impl Unknowns for PatchTestReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "base", &self.base);
@@ -9323,6 +9651,8 @@ pub struct PatchWhyEntry {
     /// The companion that produced the var.
     pub companion: String,
 }
+
+impl Sealed for PatchWhyEntry {}
 
 impl Unknowns for PatchWhyEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -9359,6 +9689,8 @@ pub struct PatchWhyReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unannotated_bases: Option<Vec<String>>,
 }
+
+impl Sealed for PatchWhyReport {}
 
 impl Unknowns for PatchWhyReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -9424,6 +9756,8 @@ impl<'de> Deserialize<'de> for PatchWorld {
     }
 }
 
+impl Sealed for PatchWorld {}
+
 impl Unknowns for PatchWorld {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -9446,6 +9780,8 @@ pub struct PatchesView {
     pub required: bool,
 }
 
+impl Sealed for PatchesView {}
+
 impl Unknowns for PatchesView {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "repository_prefix", &self.repository_prefix);
@@ -9467,6 +9803,8 @@ pub struct PathEntry {
     /// The package root.
     pub path: String,
 }
+
+impl Sealed for PathEntry {}
 
 impl Unknowns for PathEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -9530,6 +9868,8 @@ impl<'de> Deserialize<'de> for PathKind {
     }
 }
 
+impl Sealed for PathKind {}
+
 impl Unknowns for PathKind {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -9545,6 +9885,8 @@ pub struct Paths {
     /// One row per requested package, in request order.
     pub items: Vec<PathEntry>,
 }
+
+impl Sealed for Paths {}
 
 impl Unknowns for Paths {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -9566,6 +9908,8 @@ pub struct PinOut {
     /// The document whose entry the pin replaced.
     pub replaced_in: String,
 }
+
+impl Sealed for PinOut {}
 
 impl Unknowns for PinOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -9603,6 +9947,8 @@ pub struct PlannedWrite {
     pub rows: Vec<SlotRow>,
 }
 
+impl Sealed for PlannedWrite {}
+
 impl Unknowns for PlannedWrite {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "tag", &self.tag);
@@ -9632,6 +9978,8 @@ pub struct Platform {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variant: Option<String>,
 }
+
+impl Sealed for Platform {}
 
 impl Unknowns for Platform {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -9705,6 +10053,8 @@ pub struct PolicyReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blob_cache_dir: Option<AbsolutePath>,
 }
+
+impl Sealed for PolicyReport {}
 
 impl Unknowns for PolicyReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -9794,6 +10144,8 @@ impl<'de> Deserialize<'de> for PriorReport {
     }
 }
 
+impl Sealed for PriorReport {}
+
 impl Unknowns for PriorReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
@@ -9816,6 +10168,8 @@ pub struct PriorStatus {
     pub intact: bool,
 }
 
+impl Sealed for PriorStatus {}
+
 impl Unknowns for PriorStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "key", &self.key);
@@ -9832,6 +10186,8 @@ pub struct ProfileEntry {
     /// What this run did to the profile's managed block.
     pub status: ProfileOutcomeKind,
 }
+
+impl Sealed for ProfileEntry {}
 
 impl Unknowns for ProfileEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -9899,6 +10255,8 @@ impl<'de> Deserialize<'de> for ProfileOutcomeKind {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for ProfileOutcomeKind {}
 
 impl Unknowns for ProfileOutcomeKind {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -9976,6 +10334,8 @@ impl<'de> Deserialize<'de> for PruneAction {
     }
 }
 
+impl Sealed for PruneAction {}
+
 impl Unknowns for PruneAction {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -9993,6 +10353,8 @@ pub struct PruneIndexReport {
     /// sha256 of the root bytes as served.
     pub root_digest: Digest,
 }
+
+impl Sealed for PruneIndexReport {}
 
 impl Unknowns for PruneIndexReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -10019,6 +10381,8 @@ pub struct PruneOutcome {
     /// One row per selected tag, in processing order.
     pub tags: Vec<PruneTag>,
 }
+
+impl Sealed for PruneOutcome {}
 
 impl Unknowns for PruneOutcome {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -10094,6 +10458,8 @@ impl<'de> Deserialize<'de> for PruneReason {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for PruneReason {}
 
 impl Unknowns for PruneReason {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -10179,6 +10545,8 @@ impl<'de> Deserialize<'de> for PruneSelection {
     }
 }
 
+impl Sealed for PruneSelection {}
+
 impl Unknowns for PruneSelection {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
@@ -10213,6 +10581,8 @@ pub struct PruneTag {
     pub reason: Option<PruneReason>,
 }
 
+impl Sealed for PruneTag {}
+
 impl Unknowns for PruneTag {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "tag", &self.tag);
@@ -10229,6 +10599,8 @@ pub struct PullDryRun {
     /// One entry per locked tool, in lock-file order.
     pub items: Vec<DryRunEntry>,
 }
+
+impl Sealed for PullDryRun {}
 
 impl Unknowns for PullDryRun {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -10287,6 +10659,8 @@ impl<'de> Deserialize<'de> for PullStatus {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for PullStatus {}
 
 impl Unknowns for PullStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -10352,6 +10726,8 @@ impl<'de> Deserialize<'de> for PushCredentialKind {
     }
 }
 
+impl Sealed for PushCredentialKind {}
+
 impl Unknowns for PushCredentialKind {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -10415,6 +10791,8 @@ impl<'de> Deserialize<'de> for PushKind {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for PushKind {}
 
 impl Unknowns for PushKind {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -10488,6 +10866,8 @@ pub struct PushReport {
     pub signature: Option<SignatureReport>,
 }
 
+impl Sealed for PushReport {}
+
 impl Unknowns for PushReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -10558,6 +10938,8 @@ impl<'de> Deserialize<'de> for PushStatus {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for PushStatus {}
 
 impl Unknowns for PushStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -10768,6 +11150,8 @@ impl<'de> Deserialize<'de> for Reason {
     }
 }
 
+impl Sealed for Reason {}
+
 impl Unknowns for Reason {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
@@ -10827,6 +11211,8 @@ pub struct RefusedEntry {
     pub detail: String,
 }
 
+impl Sealed for RefusedEntry {}
+
 impl Unknowns for RefusedEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -10852,6 +11238,8 @@ pub struct RegenerateEntry {
     pub removed: Vec<String>,
 }
 
+impl Sealed for RegenerateEntry {}
+
 impl Unknowns for RegenerateEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "registry", &self.registry);
@@ -10870,6 +11258,8 @@ pub struct RegenerateReport {
     pub items: Vec<RegenerateEntry>,
 }
 
+impl Sealed for RegenerateReport {}
+
 impl Unknowns for RegenerateReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "items", &self.items);
@@ -10887,6 +11277,8 @@ pub struct Removed {
     /// One entry per package, in request order.
     pub items: Vec<RemovedEntry>,
 }
+
+impl Sealed for Removed {}
 
 impl Unknowns for Removed {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -10912,6 +11304,8 @@ pub struct RemovedEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
 }
+
+impl Sealed for RemovedEntry {}
 
 impl Unknowns for RemovedEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -10979,6 +11373,8 @@ impl<'de> Deserialize<'de> for RemovedStatus {
     }
 }
 
+impl Sealed for RemovedStatus {}
+
 impl Unknowns for RemovedStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -11004,6 +11400,8 @@ pub struct RepairEntry {
     pub tags: Vec<String>,
 }
 
+impl Sealed for RepairEntry {}
+
 impl Unknowns for RepairEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "status", &self.status);
@@ -11023,6 +11421,8 @@ pub struct RepairOutcome {
     /// What the write did.
     pub result: WriteOutcome,
 }
+
+impl Sealed for RepairOutcome {}
 
 impl Unknowns for RepairOutcome {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -11087,6 +11487,8 @@ impl<'de> Deserialize<'de> for RepairStatus {
     }
 }
 
+impl Sealed for RepairStatus {}
+
 impl Unknowns for RepairStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -11105,6 +11507,8 @@ pub struct ReplayCounts {
     pub launch_identity_count: i64,
 }
 
+impl Sealed for ReplayCounts {}
+
 impl Unknowns for ReplayCounts {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "env_count", &self.env_count);
@@ -11121,6 +11525,8 @@ pub struct RepositoryConflictOut {
     /// Every digest it resolved to.
     pub digests: Vec<Digest>,
 }
+
+impl Sealed for RepositoryConflictOut {}
 
 impl Unknowns for RepositoryConflictOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -11141,6 +11547,8 @@ pub struct RequiresChanged {
     pub to: Option<String>,
 }
 
+impl Sealed for RequiresChanged {}
+
 impl Unknowns for RequiresChanged {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "from", &self.from);
@@ -11159,6 +11567,8 @@ pub struct Resolution {
     /// The blobs walked, in order: index when there is one, manifest, config.
     pub chain: Vec<ChainOut>,
 }
+
+impl Sealed for Resolution {}
 
 impl Unknowns for Resolution {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -11188,6 +11598,8 @@ pub struct RuleOut {
     /// Companion packages the rule adds.
     pub packages: Vec<String>,
 }
+
+impl Sealed for RuleOut {}
 
 impl Unknowns for RuleOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -11261,6 +11673,8 @@ impl<'de> Deserialize<'de> for RuleOutcome {
     }
 }
 
+impl Sealed for RuleOutcome {}
+
 impl Unknowns for RuleOutcome {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -11296,6 +11710,8 @@ pub struct RuleSetOut {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }
+
+impl Sealed for RuleSetOut {}
 
 impl Unknowns for RuleSetOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -11366,6 +11782,8 @@ impl<'de> Deserialize<'de> for RuleSetStatus {
     }
 }
 
+impl Sealed for RuleSetStatus {}
+
 impl Unknowns for RuleSetStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -11392,6 +11810,8 @@ pub struct RuleSetWhyOut {
     pub rules: Vec<RuleOut>,
 }
 
+impl Sealed for RuleSetWhyOut {}
+
 impl Unknowns for RuleSetWhyOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "source", &self.source);
@@ -11417,6 +11837,8 @@ pub struct RunSummary {
     /// `true` iff stdout or stderr hit the capture cap.
     pub truncated: bool,
 }
+
+impl Sealed for RunSummary {}
 
 impl Unknowns for RunSummary {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -11466,6 +11888,8 @@ pub struct SbomEntry {
     pub summary: Option<SbomSummaryOut>,
 }
 
+impl Sealed for SbomEntry {}
+
 impl Unknowns for SbomEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -11498,6 +11922,8 @@ pub struct SbomListingReport {
     pub refused: Vec<RefusedEntry>,
 }
 
+impl Sealed for SbomListingReport {}
+
 impl Unknowns for SbomListingReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "status", &self.status);
@@ -11523,6 +11949,8 @@ pub struct SbomSummaryOut {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top_level_component: Option<String>,
 }
+
+impl Sealed for SbomSummaryOut {}
 
 impl Unknowns for SbomSummaryOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -11585,6 +12013,8 @@ impl<'de> Deserialize<'de> for ScopeId {
     }
 }
 
+impl Sealed for ScopeId {}
+
 impl Unknowns for ScopeId {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -11644,6 +12074,8 @@ impl<'de> Deserialize<'de> for ScopeIdReport {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for ScopeIdReport {}
 
 impl Unknowns for ScopeIdReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -11710,6 +12142,8 @@ impl<'de> Deserialize<'de> for ScopeReport {
     }
 }
 
+impl Sealed for ScopeReport {}
+
 impl Unknowns for ScopeReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
@@ -11735,6 +12169,8 @@ pub struct ScriptRunReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<RunSummary>,
 }
+
+impl Sealed for ScriptRunReport {}
 
 impl Unknowns for ScriptRunReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -11812,6 +12248,8 @@ impl<'de> Deserialize<'de> for ScriptStatus {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for ScriptStatus {}
 
 impl Unknowns for ScriptStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -11923,6 +12361,8 @@ impl<'de> Deserialize<'de> for SelectionReport {
     }
 }
 
+impl Sealed for SelectionReport {}
+
 impl Unknowns for SelectionReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
@@ -11981,6 +12421,8 @@ pub struct SelfSetupData {
     /// Result of persisting `OCX_EXTRA_CA_CERTS` into `config.toml`.
     pub extra_ca_certs: ExtraCaCertsEntry,
 }
+
+impl Sealed for SelfSetupData {}
 
 impl Unknowns for SelfSetupData {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -12054,6 +12496,8 @@ impl<'de> Deserialize<'de> for SelfSetupStatus {
     }
 }
 
+impl Sealed for SelfSetupStatus {}
+
 impl Unknowns for SelfSetupStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -12082,6 +12526,8 @@ pub struct SelfUpdateData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handoff: Option<HandoffFailure>,
 }
+
+impl Sealed for SelfUpdateData {}
 
 impl Unknowns for SelfUpdateData {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -12153,6 +12599,8 @@ impl<'de> Deserialize<'de> for SelfUpdateStatus {
     }
 }
 
+impl Sealed for SelfUpdateStatus {}
+
 impl Unknowns for SelfUpdateStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -12170,6 +12618,8 @@ pub struct SessionPathEntry {
     /// What this run did to the store.
     pub status: SessionPathOutcomeKind,
 }
+
+impl Sealed for SessionPathEntry {}
 
 impl Unknowns for SessionPathEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -12246,6 +12696,8 @@ impl<'de> Deserialize<'de> for SessionPathOutcomeKind {
     }
 }
 
+impl Sealed for SessionPathOutcomeKind {}
+
 impl Unknowns for SessionPathOutcomeKind {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -12263,6 +12715,8 @@ pub struct ShadowedOut {
     /// The layer reference or tier name that set the shadowed value.
     pub set_by: String,
 }
+
+impl Sealed for ShadowedOut {}
 
 impl Unknowns for ShadowedOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -12334,6 +12788,8 @@ pub struct ShellStateReport {
     pub notes: Vec<Note>,
 }
 
+impl Sealed for ShellStateReport {}
+
 impl Unknowns for ShellStateReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "ocx_home", &self.ocx_home);
@@ -12395,6 +12851,8 @@ pub struct SignatureEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transparency_log_index: Option<i64>,
 }
+
+impl Sealed for SignatureEntry {}
 
 impl Unknowns for SignatureEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -12466,6 +12924,8 @@ impl<'de> Deserialize<'de> for SignatureFormat {
     }
 }
 
+impl Sealed for SignatureFormat {}
+
 impl Unknowns for SignatureFormat {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -12492,6 +12952,8 @@ pub struct SignatureLegReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
+
+impl Sealed for SignatureLegReport {}
 
 impl Unknowns for SignatureLegReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -12538,6 +13000,8 @@ pub struct SignatureReport {
     pub transparency_log_index: Option<i64>,
 }
 
+impl Sealed for SignatureReport {}
+
 impl Unknowns for SignatureReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -12561,6 +13025,8 @@ pub struct SignatureReportSweep {
     /// One row per swept tag, in the order the tags were given.
     pub items: Vec<SignatureReportSweptTag>,
 }
+
+impl Sealed for SignatureReportSweep {}
 
 impl Unknowns for SignatureReportSweep {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -12596,6 +13062,8 @@ pub struct SignatureReportSweptTag {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
+
+impl Sealed for SignatureReportSweptTag {}
 
 impl Unknowns for SignatureReportSweptTag {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -12634,6 +13102,8 @@ pub struct SignedPlatformReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
+
+impl Sealed for SignedPlatformReport {}
 
 impl Unknowns for SignedPlatformReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -12710,6 +13180,8 @@ impl<'de> Deserialize<'de> for SkipReason {
     }
 }
 
+impl Sealed for SkipReason {}
+
 impl Unknowns for SkipReason {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -12732,6 +13204,8 @@ pub struct SkippedBinding {
     /// Why the tag did not move.
     pub reason: SkipReason,
 }
+
+impl Sealed for SkippedBinding {}
 
 impl Unknowns for SkippedBinding {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -12768,6 +13242,8 @@ pub struct SlotRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_source: Option<PackageVersion>,
 }
+
+impl Sealed for SlotRow {}
 
 impl Unknowns for SlotRow {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -12849,6 +13325,8 @@ impl<'de> Deserialize<'de> for SlotStatus {
     }
 }
 
+impl Sealed for SlotStatus {}
+
 impl Unknowns for SlotStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -12868,6 +13346,8 @@ pub struct SourceLocation {
     /// 1-indexed column.
     pub column: i64,
 }
+
+impl Sealed for SourceLocation {}
 
 impl Unknowns for SourceLocation {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -12892,6 +13372,8 @@ pub struct StatusReport {
     pub package_settings: BTreeMap<String, PackageSettingsOut>,
 }
 
+impl Sealed for StatusReport {}
+
 impl Unknowns for StatusReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "project", &self.project);
@@ -12914,6 +13396,8 @@ pub struct SuccessorOut {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 }
+
+impl Sealed for SuccessorOut {}
 
 impl Unknowns for SuccessorOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -12979,6 +13463,8 @@ impl<'de> Deserialize<'de> for SuccessorStatus {
     }
 }
 
+impl Sealed for SuccessorStatus {}
+
 impl Unknowns for SuccessorStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -12996,6 +13482,8 @@ pub struct SupersededBase {
     /// The successor the base names.
     pub successor: String,
 }
+
+impl Sealed for SupersededBase {}
 
 impl Unknowns for SupersededBase {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -13026,6 +13514,8 @@ pub struct SurfaceOut {
     pub binaries_complete: bool,
 }
 
+impl Sealed for SurfaceOut {}
+
 impl Unknowns for SurfaceOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "binaries", &self.binaries);
@@ -13047,6 +13537,8 @@ pub struct SurfacesOut {
     /// surfaces (public crosses both axes).
     pub private: SurfaceOut,
 }
+
+impl Sealed for SurfacesOut {}
 
 impl Unknowns for SurfacesOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -13115,6 +13607,8 @@ impl<'de> Deserialize<'de> for SweptStatus {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for SweptStatus {}
 
 impl Unknowns for SweptStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -13186,6 +13680,8 @@ impl<'de> Deserialize<'de> for TagStatus {
     }
 }
 
+impl Sealed for TagStatus {}
+
 impl Unknowns for TagStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -13208,6 +13704,8 @@ pub struct TagUpgrade {
     pub to_tag: String,
 }
 
+impl Sealed for TagUpgrade {}
+
 impl Unknowns for TagUpgrade {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "name", &self.name);
@@ -13225,6 +13723,8 @@ pub struct Tags {
     /// entry.
     pub items: Vec<TagsEntry>,
 }
+
+impl Sealed for Tags {}
 
 impl Unknowns for Tags {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -13255,6 +13755,8 @@ pub struct TagsEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variants: Option<Vec<String>>,
 }
+
+impl Sealed for TagsEntry {}
 
 impl Unknowns for TagsEntry {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -13324,6 +13826,8 @@ impl<'de> Deserialize<'de> for Tool {
     }
 }
 
+impl Sealed for Tool {}
+
 impl Unknowns for Tool {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -13345,6 +13849,8 @@ pub struct ToolStatus {
     pub platform_digests: Option<BTreeMap<String, Digest>>,
 }
 
+impl Sealed for ToolStatus {}
+
 impl Unknowns for ToolStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "declared", &self.declared);
@@ -13359,6 +13865,8 @@ pub struct TracePath {
     /// The packages on the path as declared, root first.
     pub identifiers: Vec<PackageRef>,
 }
+
+impl Sealed for TracePath {}
 
 impl Unknowns for TracePath {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -13417,6 +13925,8 @@ impl<'de> Deserialize<'de> for Transport {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for Transport {}
 
 impl Unknowns for Transport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -13481,6 +13991,8 @@ impl<'de> Deserialize<'de> for TruncationReport {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for TruncationReport {}
 
 impl Unknowns for TruncationReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -13600,6 +14112,8 @@ impl<'de> Deserialize<'de> for Unrepairable {
     }
 }
 
+impl Sealed for Unrepairable {}
+
 impl Unknowns for Unrepairable {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
@@ -13635,6 +14149,8 @@ pub struct UnsupportedRuleOut {
     pub detail: String,
 }
 
+impl Sealed for UnsupportedRuleOut {}
+
 impl Unknowns for UnsupportedRuleOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "name", &self.name);
@@ -13652,6 +14168,8 @@ pub struct UpdateCheckData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identifier: Option<PackageRef>,
 }
+
+impl Sealed for UpdateCheckData {}
 
 impl Unknowns for UpdateCheckData {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -13681,6 +14199,8 @@ pub struct UpdateLayerOut {
     pub message: Option<String>,
 }
 
+impl Sealed for UpdateLayerOut {}
+
 impl Unknowns for UpdateLayerOut {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "reference", &self.reference);
@@ -13708,6 +14228,8 @@ pub struct UpdateReport {
     pub metadata_changed: bool,
 }
 
+impl Sealed for UpdateReport {}
+
 impl Unknowns for UpdateReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "changes", &self.changes);
@@ -13729,6 +14251,8 @@ pub struct UpgradeReport {
     /// What the re-lock moved in `ocx.lock`.
     pub lock: UpdateReport,
 }
+
+impl Sealed for UpgradeReport {}
 
 impl Unknowns for UpgradeReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -13794,6 +14318,8 @@ impl<'de> Deserialize<'de> for ValueKindReport {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for ValueKindReport {}
 
 impl Unknowns for ValueKindReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -14011,6 +14537,8 @@ impl<'de> Deserialize<'de> for Var {
     }
 }
 
+impl Sealed for Var {}
+
 impl Unknowns for Var {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
@@ -14113,6 +14641,8 @@ impl<'de> Deserialize<'de> for VarVisibility {
     }
 }
 
+impl Sealed for VarVisibility {}
+
 impl Unknowns for VarVisibility {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -14173,6 +14703,8 @@ impl<'de> Deserialize<'de> for VendorContentWord {
     }
 }
 
+impl Sealed for VendorContentWord {}
+
 impl Unknowns for VendorContentWord {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -14203,6 +14735,8 @@ pub struct VendorReport {
     pub written_bytes: ByteSize,
 }
 
+impl Sealed for VendorReport {}
+
 impl Unknowns for VendorReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "ocx_version", &self.ocx_version);
@@ -14227,6 +14761,8 @@ pub struct VendoredPackageRow {
     /// The digest of `pinned_identifier`.
     pub digest: Digest,
 }
+
+impl Sealed for VendoredPackageRow {}
 
 impl Unknowns for VendoredPackageRow {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -14299,6 +14835,8 @@ pub struct VerboseShellState {
     pub notes: Vec<Note>,
 }
 
+impl Sealed for VerboseShellState {}
+
 impl Unknowns for VerboseShellState {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "ocx_home", &self.ocx_home);
@@ -14349,6 +14887,8 @@ pub struct VerboseUpdateReport {
     pub metadata_changed: bool,
 }
 
+impl Sealed for VerboseUpdateReport {}
+
 impl Unknowns for VerboseUpdateReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "changes", &self.changes);
@@ -14370,6 +14910,8 @@ pub struct VerboseUpgradeReport {
     /// What the re-lock moved in `ocx.lock`.
     pub lock: UpdateReport,
 }
+
+impl Sealed for VerboseUpgradeReport {}
 
 impl Unknowns for VerboseUpgradeReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -14404,6 +14946,8 @@ pub struct VerboseVersionData {
     /// The machine-interface versions this binary speaks.
     pub contract: ContractVersions,
 }
+
+impl Sealed for VerboseVersionData {}
 
 impl Unknowns for VerboseVersionData {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -14444,6 +14988,8 @@ pub struct VerificationReport {
     pub signatures: Vec<SignatureEntry>,
 }
 
+impl Sealed for VerificationReport {}
+
 impl Unknowns for VerificationReport {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -14481,6 +15027,8 @@ pub struct VersionData {
     /// The machine-interface versions this binary speaks.
     pub contract: ContractVersions,
 }
+
+impl Sealed for VersionData {}
 
 impl Unknowns for VersionData {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -14555,6 +15103,8 @@ impl<'de> Deserialize<'de> for Visibility {
     }
 }
 
+impl Sealed for Visibility {}
+
 impl Unknowns for Visibility {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         if matches!(self, Self::Unknown(_)) {
@@ -14579,6 +15129,8 @@ pub struct WarmedPath {
     pub kind: PathKind,
 }
 
+impl Sealed for WarmedPath {}
+
 impl Unknowns for WarmedPath {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         field(pointer, out, "identifier", &self.identifier);
@@ -14599,6 +15151,8 @@ pub struct WarmedPaths {
     /// written to stderr.
     pub advisories: Vec<LazyAdvisoryReport>,
 }
+
+impl Sealed for WarmedPaths {}
 
 impl Unknowns for WarmedPaths {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -14623,6 +15177,8 @@ pub struct WatchMember {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modified_at: Option<Timestamp>,
 }
+
+impl Sealed for WatchMember {}
 
 impl Unknowns for WatchMember {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
@@ -14779,6 +15335,8 @@ impl<'de> Deserialize<'de> for WriteOutcome {
     }
 }
 
+impl Sealed for WriteOutcome {}
+
 impl Unknowns for WriteOutcome {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {
         match self {
@@ -14860,6 +15418,8 @@ impl<'de> Deserialize<'de> for WriteStatus {
         Ok(Self::from_value(String::deserialize(deserializer)?))
     }
 }
+
+impl Sealed for WriteStatus {}
 
 impl Unknowns for WriteStatus {
     fn collect_unknowns(&self, pointer: &mut String, out: &mut Vec<String>) {

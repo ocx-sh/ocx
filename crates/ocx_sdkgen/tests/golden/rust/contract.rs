@@ -249,8 +249,9 @@ fn lookup(table: &[(&str, u32)], key: &str) -> u32 {
         .map_or(0, |(_, version)| *version)
 }
 
-/// A decoded report root, for callers that pick the root by name at run time.
-pub trait Decoded {
+/// A decoded report root, for callers that pick the root by name at run time. Sealed through [`Unknowns`]: only the
+/// generated report types are one.
+pub trait Decoded: Unknowns {
     /// The report as JSON again: every unset optional field absent, every enum value as sent.
     ///
     /// # Errors
