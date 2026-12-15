@@ -22,7 +22,7 @@ bazel_dep(name = "llvm", version = "0.8.25")
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "rules_shell", version = "0.8.0")
 bazel_dep(name = "buildifier_prebuilt", version = "8.5.1.4")
-bazel_dep(name = "rules_ocx", version = "0.5.0")
+bazel_dep(name = "rules_ocx", version = "0.5.1")
 
 # ---------------------------------------------------------------------------
 # Rust toolchain
@@ -153,5 +153,14 @@ ocx.project(
     name = "tools",
     ocx_lock = "//:ocx.lock",
     ocx_toml = "//:ocx.toml",
+)
+
+# `ocx.lock` is lock version 4, which ocx 0.6.6 and newer read. rules_ocx 0.5.1 bootstraps
+# ocx 0.6.5 by default, which refuses it, so the bootstrap is pinned to the version the CI
+# workflows install. The manifest snapshot lists that version; the one rules_ocx ships stops
+# at 0.6.5. Drop this call once a rules_ocx release defaults to ocx 0.6.6 or newer.
+ocx.download(
+    dist_manifest = "//bazel/dist:dist.json",
+    version = "0.6.8",
 )
 use_repo(ocx, "tools")
