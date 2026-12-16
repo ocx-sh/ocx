@@ -22,6 +22,7 @@ Pick the system you want to connect to OCX, and open the page that shows the sho
 - [Docker][p-docker] covers the official image and baking a toolchain into your own.
 - [Use OCX with Bazel][p-bazel] lists what `rules_ocx` asks of OCX.
 - [Use OCX with Python][p-python] drives OCX from Python and ships a locked Python application.
+- [Use OCX with Rust][p-rust] drives OCX from Rust through typed commands and reports.
 - [Read OCX output from a script][p-scripts-and-json] parses JSON, exit codes and the error document.
 
 ## Work behind a proxy {#integration-network}
@@ -30,7 +31,7 @@ Pick the system you want to connect to OCX, and open the page that shows the sho
 
 ## Other integrations {#integration-more}
 
-Project documentation lives on separate sites: [rules_ocx (Bazel)][p-integrations-bazel], [ocx-sdk (Python)][p-integrations-python], [CMake][p-integrations-cmake] and the [Dev Container Feature][p-integrations-devcontainer].
+Project documentation lives on separate sites: [rules_ocx (Bazel)][p-integrations-bazel], [ocx-sdk (Python)][p-integrations-python], [ocx-sdk (Rust)][p-integrations-rust], [CMake][p-integrations-cmake] and the [Dev Container Feature][p-integrations-devcontainer].
 
 <!-- pages -->
 [p-github-actions]: ./github-actions.mdx
@@ -42,9 +43,11 @@ Project documentation lives on separate sites: [rules_ocx (Bazel)][p-integration
 [p-docker]: ./docker.mdx
 [p-bazel]: ./bazel.mdx
 [p-python]: ./python.mdx
+[p-rust]: ./rust.mdx
 [p-scripts-and-json]: ./scripts-and-json.mdx
 [p-proxy-and-ca]: ./proxy-and-ca.mdx
 [p-integrations-bazel]: /integrations/bazel/
 [p-integrations-python]: /integrations/python/
+[p-integrations-rust]: /integrations/rust/
 [p-integrations-cmake]: /integrations/cmake/
 [p-integrations-devcontainer]: /integrations/devcontainer/
