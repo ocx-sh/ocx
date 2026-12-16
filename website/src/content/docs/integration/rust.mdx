@@ -1,0 +1,50 @@
+---
+title: "Use OCX with Rust"
+description: "Drive OCX from Rust code with the ocx-sdk crate: typed commands and reports, retry, and an optional download of the OCX binary."
+---
+{/* doc_type: how-to */}
+{/* doc_tier: integration */}
+
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro';
+
+This page shows how Rust code calls OCX through the `ocx-sdk` crate. Use it where a build tool, a test suite or a service needs a pinned tool and a typed result.
+
+## Drive OCX from Rust \{#rust-sdk\}
+
+[`ocx-sdk`][ocx-sdk-rust] is a typed Rust client for the `ocx` CLI. It has one method per command, argument structs, decoded reports and one error type. It needs Rust 1.88 or later and `ocx` 0.7.0 or later. The default build depends on `serde` and `serde_json` only.
+
+The crate is not on crates.io yet. Add it from git:
+
+<ShellSession>
+
+```sh
+cargo add --git https://github.com/ocx-sh/ocx-sdk-rust ocx-sdk
+```
+
+</ShellSession>
+
+A call needs two steps. `Ocx::discover()` finds an installed `ocx`: the path in `OCX_BINARY_PIN` first, then the first `ocx` on `PATH`. A command method, such as `package_pull`, runs the command and returns its decoded report or an `Error`.
+
+The `bootstrap` feature adds a download of `ocx` itself. `bootstrap::ensure` downloads a release, checks its digest and caches it, so a machine without `ocx` still works. The feature builds a TLS stack and needs a C compiler.
+
+The SDK documentation has the full guides:
+
+- [Run your first pinned tool][sdk-quickstart] is a first working call, step by step.
+- [Reproduce a toolchain in CI][sdk-ci] pins `ocx` and fails when `ocx.lock` drifts from `ocx.toml`.
+- [Handle errors and retry][sdk-errors] branches on a failure and retries only what `ocx` marks as retryable.
+- [Provide an OCX binary][sdk-bootstrap] covers pinning, mirrors and hardened environments.
+- [Configure a session][sdk-session] sets offline and frozen mode and registry credentials for the child process.
+
+The SDK shells out to the CLI, so every setting in this section applies to it as well. [Run OCX unattended in a pipeline][p-unattended-ci] lists the variables, and [Read OCX output from a script][p-scripts-and-json] describes the JSON it decodes.
+
+{/* external */}
+[ocx-sdk-rust]: https://github.com/ocx-sh/ocx-sdk-rust
+[sdk-quickstart]: /integrations/rust/guide/quickstart/
+[sdk-ci]: /integrations/rust/guide/reproducible-ci/
+[sdk-errors]: /integrations/rust/guide/errors-and-retry/
+[sdk-bootstrap]: /integrations/rust/guide/bootstrap/
+[sdk-session]: /integrations/rust/guide/session-config/
+
+{/* pages */}
+[p-unattended-ci]: ./unattended-ci.mdx
+[p-scripts-and-json]: ./scripts-and-json.mdx
