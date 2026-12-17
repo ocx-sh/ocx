@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use std::time::Duration;
 
-use ocx_sdk_consumer::{Error, ExecArgs, Limits, Ocx, PackagePushArgs, contract};
+use ocx_sdk_consumer::{Error, ExecArgs, Limits, Ocx, PackageCreateArgs, PackagePushArgs, contract};
 use serde_json::json;
 
 /// The fake child, found from this crate's manifest directory; under Bazel that is a path below the runfiles root.
@@ -182,6 +182,58 @@ mod removed_env {
         );
         assert!(shown.contains(r#""MY_KEY", "<removed>""#), "{shown}");
         assert!(!shown.contains("hunter2"), "{shown}");
+    }
+}
+
+mod stderr_handler {
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+
+    type Seen = Arc<Mutex<Vec<(&'static str, String)>>>;
+
+    fn watched(ocx: Ocx) -> (Ocx, Seen) {
+        let seen = Seen::default();
+        let sink = Arc::clone(&seen);
+        let ocx = ocx.with_stderr_handler(move |command, bytes| {
+            let text = String::from_utf8_lossy(bytes).into_owned();
+            sink.lock().expect("no test panics holding it").push((command, text));
+        });
+        (ocx, seen)
+    }
+
+    #[test]
+    fn a_command_that_succeeds_reports_its_warnings() {
+        let (ocx, seen) = watched(fake().with_env("FAKE_STDERR", "warning: careful"));
+        ocx.package_create(&PackageCreateArgs::new("bundle"))
+            .expect("the fake child exits 0");
+        assert_eq!(
+            *seen.lock().expect("lock"),
+            [("package create", "warning: careful".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_command_that_fails_reports_too() {
+        let (ocx, seen) = watched(fake().with_env("FAKE_STDERR", "boom").with_env("FAKE_EXIT", "3"));
+        ocx.package_push(&PackagePushArgs::new())
+            .expect_err("the fake child exits 3");
+        assert_eq!(*seen.lock().expect("lock"), [("package push", "boom".to_owned())]);
+    }
+
+    #[test]
+    fn a_silent_command_reports_nothing() {
+        let (ocx, seen) = watched(fake());
+        ocx.package_create(&PackageCreateArgs::new("bundle"))
+            .expect("the fake child exits 0");
+        assert!(seen.lock().expect("lock").is_empty());
+    }
+
+    /// A lost auto trait is a breaking change of the published crate.
+    #[test]
+    fn the_client_keeps_its_auto_traits() {
+        fn check<T: Send + Sync + std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+        check::<Ocx>();
     }
 }
 
