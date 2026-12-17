@@ -280,7 +280,7 @@ mod child_environment {
             pair("ocx_binary_pin", "/other/ocx"),
             pair("HOME", "/home/a"),
         ];
-        let caller = vec![pair("OCX_HOME", "/chosen")];
+        let caller = vec![(OsString::from("OCX_HOME"), Some(OsString::from("/chosen")))];
         let child = sdk::spawn::child_environment(parent, &caller, std::path::Path::new("/the/ocx"));
         assert_eq!(
             child,
@@ -293,6 +293,17 @@ mod child_environment {
                 pair("OCX_BINARY_PIN", "/the/ocx"),
             ]
         );
+    }
+
+    #[test]
+    fn a_caller_entry_matches_other_letter_cases_on_windows_only() {
+        for value in [None, Some(OsString::from("chosen"))] {
+            let parent = vec![pair("Ocx_Identity_Token", "ambient")];
+            let caller = vec![(OsString::from("OCX_IDENTITY_TOKEN"), value)];
+            let child = sdk::spawn::child_environment(parent, &caller, std::path::Path::new("/the/ocx"));
+            let kept = child.contains(&pair("Ocx_Identity_Token", "ambient"));
+            assert_eq!(kept, !cfg!(windows), "{child:?}");
+        }
     }
 }
 

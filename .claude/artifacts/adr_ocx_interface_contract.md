@@ -405,12 +405,14 @@ What the gate checks for variables today (`compat.rs`, `Grammar::env`, against `
 | Rule | Spec |
 |---|---|
 | Inherited `OCX_*` and `__OCX_*` | Passed through unchanged, like every other parent variable. The caller is responsible for its environment; an explicit `ocx exec` composes what it was asked for whatever `__OCX_ENV_STATE` it inherits (D-45, superseding the strip of D-02) |
-| Caller pairs | Applied after the parent. A caller key replaces a parent entry of exactly the same key |
+| Caller pairs | Applied after the parent. A caller key replaces a parent entry of the same key; an entry without a value removes it (amendment 2026-12-17) |
 | `OCX_BINARY_PIN` | The only public `OCX_*` the SDK writes: the absolute path of the binary it runs, written last, replacing an inherited or caller entry of that name in any letter case (a Windows `ocx_binary_pin` is replaced, never duplicated), never empty |
 | Everything else | Inherited unchanged, in the parent's order, nothing removed |
 | Reading received narrowing | Optional: an SDK may parse the frozen header grammar of the state without decoding its payload |
 
 **Amendment 2026-11-07 (D-45, supersedes the strip of D-02/D-43).** The SDK removes nothing from the caller's environment; the table above is the amended rule, and `inherited_ocx_variables_pass_through` replaces the former strip case in the fixture.
+
+**Amendment 2026-12-17 (explicit removal).** The SDK still removes nothing by itself, but its caller can: a caller entry without a value (`null` in the fixture, `Ocx::without_env` in the Rust SDK) removes the parent's variable of that name. `OCX_BINARY_PIN` is written last all the same, so it cannot be removed. Names compare exactly, on Windows in any letter case, for a removal and a replacement alike. Reason: a program that resolves its signing identity itself, as `ocx-mirror` does, must keep an ambient `OCX_IDENTITY_TOKEN` or `OCX_KEY_PASSWORD` from `ocx`, and setting the variable to an empty value leaves the meaning of "empty" to the reader.
 
 The fixture is `crates/ocx_schema/contract/conformance/spawn/cases.json` (parent environment, caller pairs, binary, expected child environment, compared without regard to order). It has no `expect.json`, so the report corpus walk skips it (D-14). The generated Rust spawner is run over every case by `crates/ocx_sdkgen/tests/spawn_conformance.rs`; a sibling SDK implements the same table and runs the same file.
 

@@ -138,6 +138,53 @@ mod secret_env {
     }
 }
 
+mod removed_env {
+    use super::*;
+
+    /// The child's environment, one `NAME=value` per line.
+    fn printed(ocx: Ocx) -> Vec<String> {
+        let done = ocx
+            .with_env("FAKE_MODE", "env")
+            .exec(&ExecArgs::new(["anything"]))
+            .expect("the fake child exits 0");
+        String::from_utf8(done.stdout)
+            .expect("utf-8")
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn a_later_removal_drops_the_callers_own_value_and_a_later_value_comes_back() {
+        const OWN: &str = "MY_SETTING";
+        let removed = fake().with_env(OWN, "1").without_env(OWN);
+        assert!(
+            !printed(removed.clone())
+                .iter()
+                .any(|line| line.starts_with("MY_SETTING="))
+        );
+        assert!(printed(removed.with_env(OWN, "2")).contains(&"MY_SETTING=2".to_owned()));
+    }
+
+    #[test]
+    fn an_inherited_variable_is_gone_from_the_child() {
+        // The test process has a PATH, and `sh` finds `env` without one: it falls back to a built-in path.
+        let has_path = |ocx| printed(ocx).iter().any(|line| line.starts_with("PATH="));
+        assert!(has_path(fake()), "the child inherits it by default");
+        assert!(!has_path(fake().without_env("PATH")));
+    }
+
+    #[test]
+    fn debug_names_a_removed_variable_and_drops_the_value_it_had() {
+        let shown = format!(
+            "{:?}",
+            fake().with_secret_env("MY_KEY", "hunter2").without_env("MY_KEY")
+        );
+        assert!(shown.contains(r#""MY_KEY", "<removed>""#), "{shown}");
+        assert!(!shown.contains("hunter2"), "{shown}");
+    }
+}
+
 mod limits_that_overflow_the_clock {
     use super::*;
 
