@@ -284,7 +284,8 @@ pub struct Handshake {
 pub struct Ocx {
     binary: PathBuf,
     globals: GlobalOptions,
-    environment: Vec<(OsString, OsString)>,
+    /// The caller's variables; one without a value is removed from what the child inherits.
+    environment: Vec<(OsString, Option<OsString>)>,
     /// Names in `environment` whose value `Debug` hides, whatever the name is.
     redacted: BTreeSet<OsString>,
     limits: Limits,
@@ -299,14 +300,12 @@ impl std::fmt::Debug for Ocx {
             .iter()
             .map(|(key, value)| {
                 let secret = self.redacted.contains(key) || key.to_str().is_some_and(env::is_secret);
-                (
-                    key,
-                    if secret {
-                        OsString::from("<redacted>")
-                    } else {
-                        value.clone()
-                    },
-                )
+                let shown = match value {
+                    None => OsString::from("<removed>"),
+                    Some(_) if secret => OsString::from("<redacted>"),
+                    Some(value) => value.clone(),
+                };
+                (key, shown)
             })
             .collect();
         formatter
@@ -361,7 +360,7 @@ impl Ocx {
     /// a secret under any other name.
     #[must_use]
     pub fn with_env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
-        self.set_env(key.into(), value.into(), false);
+        self.set_env(key.into(), Some(value.into()), false);
         self
     }
 
@@ -369,12 +368,23 @@ impl Ocx {
     /// the name is, and the child still gets the real value. A later `with_env` for the same name clears the mark.
     #[must_use]
     pub fn with_secret_env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
-        self.set_env(key.into(), value.into(), true);
+        self.set_env(key.into(), Some(value.into()), true);
+        self
+    }
+
+    /// Removes a variable from what every child inherits, such as a credential of this process that `ocx` must not
+    /// use. The last call for a name wins, so a later [`Ocx::with_env`] sets it again. On Windows the name matches in
+    /// any letter case.
+    ///
+    /// `OCX_BINARY_PIN` cannot be removed: every child gets the path of the binary this client runs.
+    #[must_use]
+    pub fn without_env(mut self, key: impl Into<OsString>) -> Self {
+        self.set_env(key.into(), None, false);
         self
     }
 
     /// One entry per name: the last write wins, value and mark together.
-    fn set_env(&mut self, key: OsString, value: OsString, secret: bool) {
+    fn set_env(&mut self, key: OsString, value: Option<OsString>, secret: bool) {
         self.environment.retain(|(existing, _)| *existing != key);
         if secret {
             self.redacted.insert(key.clone());

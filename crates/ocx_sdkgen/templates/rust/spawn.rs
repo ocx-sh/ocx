@@ -4,7 +4,7 @@
 //! Runs one `ocx` process: the caller's environment plus the binary pin, no shell, bounded output, a deadline and
 //! cancellation, ending the whole process tree when a call is cut short.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -40,24 +40,35 @@ pub(crate) fn parent_environment() -> Vec<(OsString, OsString)> {
     std::env::vars_os().collect()
 }
 
-/// `parent` as it is, then `caller`'s pairs, then `OCX_BINARY_PIN` naming `binary`.
+/// `parent` as it is, then `caller`'s entries, then `OCX_BINARY_PIN` naming `binary`.
 ///
-/// Nothing is removed from the parent: the caller sets up its own environment. A caller key replaces the parent
-/// entry of exactly the same key. The pin is written last and replaces an entry of that name in any letter case,
-/// so a Windows `ocx_binary_pin` never rides along beside it.
+/// Only the caller removes anything: an entry with a value replaces the parent's variable of that name, one without a
+/// value removes it. The pin is written last and replaces an entry of that name in any letter case, so a Windows
+/// `ocx_binary_pin` never rides along beside it.
 pub(crate) fn child_environment(
     parent: impl IntoIterator<Item = (OsString, OsString)>,
-    caller: &[(OsString, OsString)],
+    caller: &[(OsString, Option<OsString>)],
     binary: &Path,
 ) -> Vec<(OsString, OsString)> {
     let mut environment: Vec<_> = parent.into_iter().collect();
     for (key, value) in caller {
-        environment.retain(|(existing, _)| existing != key);
-        environment.push((key.clone(), value.clone()));
+        environment.retain(|(existing, _)| !same_variable(existing, key));
+        if let Some(value) = value {
+            environment.push((key.clone(), value.clone()));
+        }
     }
     environment.retain(|(key, _)| !key.eq_ignore_ascii_case("OCX_BINARY_PIN"));
     environment.push((OsString::from("OCX_BINARY_PIN"), binary.as_os_str().to_owned()));
     environment
+}
+
+/// Whether two names are one variable: Windows ignores their letter case, so a removal has to as well.
+fn same_variable(left: &OsStr, right: &OsStr) -> bool {
+    if cfg!(windows) {
+        left.eq_ignore_ascii_case(right)
+    } else {
+        left == right
+    }
 }
 
 /// Runs `binary` with `invocation` and the given environment, waiting for it under `limits` and `cancel`.

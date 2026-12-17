@@ -1,5 +1,5 @@
 {
-  "description": "What a generated SDK passes to the ocx it spawns. The SDK strips nothing: the child is the parent environment, then the caller's pairs (a caller key replaces the parent entry of exactly the same key), then OCX_BINARY_PIN written last, replacing any entry of that name in any letter case. Each case: parent (the SDK process environment), caller (pairs the caller passed explicitly), binary (the absolute path the SDK runs), child (the expected child environment, compared without regard to order). Pairs are [key, value]. Spec: adr_ocx_interface_contract.md, SDK contract, spawn amendment of 2026-11-07 and its D-45 amendment.",
+  "description": "What a generated SDK passes to the ocx it spawns. The SDK strips nothing by itself: the child is the parent environment, then the caller's pairs (a caller key replaces the parent entry of the same key, and a null value removes it), then OCX_BINARY_PIN written last, replacing any entry of that name in any letter case. Each case: parent (the SDK process environment), caller (pairs the caller passed explicitly), binary (the absolute path the SDK runs), child (the expected child environment, compared without regard to order). Pairs are [key, value]; only a caller pair may hold null. Keys compare exactly, on Windows in any letter case. Spec: adr_ocx_interface_contract.md, SDK contract, spawn amendment of 2026-11-07 and its amendments of 2026-11-07 (D-45) and 2026-12-17.",
   "cases": [
     {
       "name": "plain_parent_is_inherited_and_pin_is_added",
@@ -126,6 +126,20 @@
       "name": "pin_is_the_sdk_binary_whatever_the_parent_or_caller_say",
       "parent": [["OCX_BINARY_PIN", "/somewhere/else/ocx"]],
       "caller": [["OCX_BINARY_PIN", "/caller/ocx"]],
+      "binary": "/opt/ocx/bin/ocx",
+      "child": [["OCX_BINARY_PIN", "/opt/ocx/bin/ocx"]]
+    },
+    {
+      "name": "caller_null_removes_the_inherited_one",
+      "parent": [["PATH", "/usr/bin"], ["OCX_IDENTITY_TOKEN", "ambient"], ["OCX_IDENTITY_TOKEN_FILE", "kept"]],
+      "caller": [["OCX_IDENTITY_TOKEN", null], ["NEVER_SET", null]],
+      "binary": "/opt/ocx/bin/ocx",
+      "child": [["PATH", "/usr/bin"], ["OCX_IDENTITY_TOKEN_FILE", "kept"], ["OCX_BINARY_PIN", "/opt/ocx/bin/ocx"]]
+    },
+    {
+      "name": "caller_null_does_not_remove_the_pin",
+      "parent": [["OCX_BINARY_PIN", "/somewhere/else/ocx"]],
+      "caller": [["OCX_BINARY_PIN", null]],
       "binary": "/opt/ocx/bin/ocx",
       "child": [["OCX_BINARY_PIN", "/opt/ocx/bin/ocx"]]
     },

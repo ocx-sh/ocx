@@ -50,6 +50,21 @@ fn pairs(value: &Value) -> Vec<(OsString, OsString)> {
         .collect()
 }
 
+/// The caller's pairs, where a null value removes the variable.
+fn caller_pairs(value: &Value) -> Vec<(OsString, Option<OsString>)> {
+    value
+        .as_array()
+        .expect("a list of pairs")
+        .iter()
+        .map(|pair| {
+            let pair = pair.as_array().expect("a [key, value] pair");
+            assert_eq!(pair.len(), 2, "a pair has a key and a value");
+            let value = (!pair[1].is_null()).then(|| OsString::from(pair[1].as_str().expect("a value or null")));
+            (OsString::from(pair[0].as_str().expect("a key")), value)
+        })
+        .collect()
+}
+
 #[test]
 fn spawner_builds_the_child_environment_of_every_case() {
     let path = cases_file();
@@ -62,7 +77,7 @@ fn spawner_builds_the_child_environment_of_every_case() {
     for case in cases {
         let name = case["name"].as_str().expect("a case name");
         let binary = PathBuf::from(case["binary"].as_str().expect("a binary"));
-        let mut actual = sdk::spawn::child_environment(pairs(&case["parent"]), &pairs(&case["caller"]), &binary);
+        let mut actual = sdk::spawn::child_environment(pairs(&case["parent"]), &caller_pairs(&case["caller"]), &binary);
         let mut expected = pairs(&case["child"]);
         actual.sort();
         expected.sort();
