@@ -414,6 +414,8 @@ What the gate checks for variables today (`compat.rs`, `Grammar::env`, against `
 
 **Amendment 2026-12-17 (explicit removal).** The SDK still removes nothing by itself, but its caller can: a caller entry without a value (`null` in the fixture, `Ocx::without_env` in the Rust SDK) removes the parent's variable of that name. `OCX_BINARY_PIN` is written last all the same, so it cannot be removed. Names compare exactly, on Windows in any letter case, for a removal and a replacement alike. Reason: a program that resolves its signing identity itself, as `ocx-mirror` does, must keep an ambient `OCX_IDENTITY_TOKEN` or `OCX_KEY_PASSWORD` from `ocx`, and setting the variable to an empty value leaves the meaning of "empty" to the reader.
 
+**Amendment 2026-12-17 (stderr of a successful command).** A report does not carry the warnings a command wrote to stderr. The Rust SDK hands them to an optional handler of the client (`Ocx::with_stderr_handler`), called once per process that exited with stderr written, whatever its exit code. Return types stay as they are, so the addition breaks no caller.
+
 The fixture is `crates/ocx_schema/contract/conformance/spawn/cases.json` (parent environment, caller pairs, binary, expected child environment, compared without regard to order). It has no `expect.json`, so the report corpus walk skips it (D-14). The generated Rust spawner is run over every case by `crates/ocx_sdkgen/tests/spawn_conformance.rs`; a sibling SDK implements the same table and runs the same file.
 
 ### Don't-own assessment

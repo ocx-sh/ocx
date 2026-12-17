@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -279,6 +280,11 @@ pub struct Handshake {
     pub contract: ContractVersions,
 }
 
+/// What [`Ocx::with_stderr_handler`] installs.
+///
+/// Asserted unwind safe so that [`Ocx`] stays so: the SDK only calls the handler and keeps no state of its own in it.
+type StderrHandler = Arc<AssertUnwindSafe<Box<dyn Fn(&'static str, &[u8]) + Send + Sync>>>;
+
 /// One `ocx` binary and how to run it.
 #[derive(Clone)]
 pub struct Ocx {
@@ -290,6 +296,7 @@ pub struct Ocx {
     redacted: BTreeSet<OsString>,
     limits: Limits,
     cancel: Option<CancelToken>,
+    stderr_handler: Option<StderrHandler>,
     handshake: OnceLock<Handshake>,
 }
 
@@ -339,6 +346,7 @@ impl Ocx {
             redacted: BTreeSet::new(),
             limits: Limits::default(),
             cancel: None,
+            stderr_handler: None,
             handshake: OnceLock::new(),
         })
     }
@@ -411,6 +419,19 @@ impl Ocx {
     #[must_use]
     pub fn with_cancel(mut self, cancel: CancelToken) -> Self {
         self.cancel = Some(cancel);
+        self
+    }
+
+    /// Calls `handler` with the command's words and everything it wrote to stderr, once for each process that exits
+    /// after writing some, whatever its exit code. This is how to see the warnings of a command that succeeded: its
+    /// report does not carry them.
+    ///
+    /// The handler runs on the calling thread, before the call returns. The version check before the first command is
+    /// a process too, reported as `version`. A call that was cancelled, timed out or passed an output limit reports
+    /// nothing. The bytes are the child's own, so treat them like any log: nothing in them is redacted.
+    #[must_use]
+    pub fn with_stderr_handler(mut self, handler: impl Fn(&'static str, &[u8]) + Send + Sync + 'static) -> Self {
+        self.stderr_handler = Some(Arc::new(AssertUnwindSafe(Box::new(handler))));
         self
     }
 
@@ -514,6 +535,11 @@ impl Ocx {
             self.cancel.as_ref(),
             passthrough,
         )?;
+        if let Some(handler) = &self.stderr_handler
+            && !output.stderr.is_empty()
+        {
+            handler(command, &output.stderr);
+        }
         let Some(status) = output.status else {
             return Err(Error::Exited {
                 status: None,
