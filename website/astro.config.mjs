@@ -148,6 +148,7 @@ export default defineConfig({
             page('Read OCX output from a script', '/integration/scripts-and-json/'),
             page('Use OCX with Python', '/integration/python/'),
             page('Use OCX with Rust', '/integration/rust/'),
+            page('Use OCX with Java', '/integration/java/'),
             page('Publish packages from CI', '/integration/publisher-ci/'),
           ]),
         ]),
