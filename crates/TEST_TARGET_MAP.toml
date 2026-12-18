@@ -292,7 +292,7 @@ cases = 28
 [[target]]
 label = "//crates/ocx_sdkgen:ocx_sdkgen_test"
 crate = "ocx_sdkgen"
-cases = 75
+cases = 216
 
 [[target]]
 label = "//crates/ocx_sdkgen:spawn_conformance"
