@@ -45,7 +45,7 @@ fn binary_json(commands: &[(&str, u32)], reports: &[(&str, u32)], errors: u32) -
     }
     json!({
         "schema_version": 2,
-        "version": "0.6.4",
+        "version": "0.7.0",
         "contract": { "commands": table(commands), "reports": table(reports), "errors": errors },
     })
     .to_string()
