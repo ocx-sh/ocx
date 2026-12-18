@@ -186,13 +186,11 @@ rust_test(
     aliases = aliases(),
     crate_root = "tests/sdk_python.rs",
     data = [
+        "tests/python/pyproject.toml",
         ":golden_python",
         "//crates/ocx_cli:ocx",
         "//crates/ocx_schema:contract",
-    ] + glob([
-        "tests/python/*.py",
-        "tests/python/pyproject.toml",
-    ]),
+    ] + glob(["tests/python/*.py"]),
     edition = "2024",
     env_inherit = [
         "SDKGEN_TEST_PYTHON",
