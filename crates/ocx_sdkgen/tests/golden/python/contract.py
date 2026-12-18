@@ -27,7 +27,7 @@ __all__ = [
     "report_version",
 ]
 
-MINIMUM_OCX: Final = "0.6.4"
+MINIMUM_OCX: Final = "0.7.0"
 """The oldest `ocx` release known to publish the contract."""
 
 ERRORS: Final = 2

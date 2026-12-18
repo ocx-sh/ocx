@@ -9,7 +9,7 @@ package sh.ocx.sdk;
  */
 @Generated
 public final class Contract {
-    static final String MINIMUM_OCX = "0.6.4";
+    static final String MINIMUM_OCX = "0.7.0";
 
     private static final java.util.Map<String, Integer> commandVersions = java.util.Map.ofEntries(
             java.util.Map.entry("about", 1),

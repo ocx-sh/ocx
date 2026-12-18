@@ -23,7 +23,7 @@ use super::types::{
 use super::wire::Unknowns;
 
 /// The oldest `ocx` release known to publish the contract.
-pub const MINIMUM_OCX: &str = "0.6.4";
+pub const MINIMUM_OCX: &str = "0.7.0";
 
 /// The `schema_version` of the error document.
 pub const ERRORS: u32 = 2;

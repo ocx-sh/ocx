@@ -18,7 +18,7 @@ pub struct GeneratedFile {
 }
 
 /// The oldest `ocx` release that publishes the contract; a backend names it in its refusal error.
-pub const MINIMUM_OCX: &str = "0.6.4";
+pub const MINIMUM_OCX: &str = "0.7.0";
 
 /// Global options the SDK owns: it always asks for JSON and needs the report on stdout.
 pub const OWNED_GLOBALS: &[&str] = &["format", "json", "quiet"];

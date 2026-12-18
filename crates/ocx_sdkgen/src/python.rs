@@ -2243,7 +2243,7 @@ mod tests {
     #[test]
     fn minimum_ocx_is_the_shape_constant() {
         assert!(emitted("contract.py").contains(&format!("MINIMUM_OCX: Final = \"{MINIMUM_OCX}\"\n")));
-        assert_eq!(MINIMUM_OCX, "0.6.4");
+        assert_eq!(MINIMUM_OCX, "0.7.0");
     }
 
     #[test]
