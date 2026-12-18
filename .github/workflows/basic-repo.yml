@@ -124,6 +124,40 @@ jobs:
       - name: Compile and test the SDK consumer at the floor
         run: cargo +1.88 test -p ocx_sdk_consumer --locked
 
+  # The Python SDK golden: pyright for each platform; ruff and the tests on Linux. The tests skip the
+  # real-binary group (that one needs the Bazel-built `ocx`, run by `//crates/ocx_sdkgen:sdk_python`).
+  sdk-floor-python:
+    name: SDK floor (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      RUFF_VERSION: 0.16.6
+      PYRIGHT_VERSION: 1.1.411
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - name: Ruff check
+        run: uvx "ruff@${RUFF_VERSION}" check --config crates/ocx_sdkgen/tests/python/pyproject.toml crates/ocx_sdkgen/tests/golden/python crates/ocx_sdkgen/tests/python
+      - name: Ruff format
+        run: uvx "ruff@${RUFF_VERSION}" format --check --config crates/ocx_sdkgen/tests/python/pyproject.toml crates/ocx_sdkgen/tests/golden/python crates/ocx_sdkgen/tests/python
+      - name: Pyright
+        run: |
+          for platform in Linux Windows Darwin; do
+            uvx "pyright@${PYRIGHT_VERSION}" -p crates/ocx_sdkgen/tests/python --pythonplatform "$platform"
+          done
+      - name: Run the SDK tests
+        run: python3 -I crates/ocx_sdkgen/tests/python/run.py --exclude real_binary
+
   # The acceptance binary, built where a later job needs it: `smoke-acceptance` downloads `ocx-binary`.
   # `task rust:build` is a `bazel build` of `//crates/ocx_cli:ocx` — the binary the Bazel acceptance
   # targets run, carrying the `__testing` provenance and the `__OCX_TESTING_SELF_IMAGE` seam the

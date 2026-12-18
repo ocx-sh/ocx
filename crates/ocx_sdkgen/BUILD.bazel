@@ -50,7 +50,10 @@ rust_test(
     data = glob(
         ["tests/golden/**"],
         allow_empty = True,
-    ) + ["//crates/ocx_schema:golden"],
+    ) + [
+        ":golden_python",
+        "//crates/ocx_schema:golden",
+    ],
     rustc_env = {"CARGO_MANIFEST_DIR": "crates/ocx_sdkgen"},
     deps = all_crate_deps(normal_dev = True),
 )
@@ -111,6 +114,12 @@ filegroup(
     srcs = glob(["tests/golden/rust/**/*.rs"]),
 )
 
+# The Python golden SDK's sources, for the tests and the CI floor job that run it.
+filegroup(
+    name = "golden_python",
+    srcs = glob(["tests/golden/python/**"]),
+)
+
 # The fake child the SDK's tests spawn, for the crate that drives it from outside
 # (`//crates/ocx_sdk_consumer`).
 filegroup(
@@ -157,6 +166,38 @@ rust_test(
         "//crates/ocx_cli:ocx",
     ],
     edition = "2024",
+    rustc_env = {
+        "CARGO_MANIFEST_DIR": "crates/ocx_sdkgen",
+        "SDK_TEST_OCX_BINARY": "$(rootpath //crates/ocx_cli:ocx)",
+    },
+    version = OCX_VERSION,
+    deps = all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+# The Python golden SDK under its own tests (`tests/python/`), one Rust test per Python module. The
+# interpreter comes from `SDKGEN_TEST_PYTHON` or the inherited `PATH`; none at 3.12 or newer is a failure.
+# `SDK_TEST_OCX_BINARY` is set as for `sdk_rust`.
+rust_test(
+    name = "sdk_python",
+    srcs = ["tests/sdk_python.rs"],
+    aliases = aliases(),
+    crate_root = "tests/sdk_python.rs",
+    data = [
+        ":golden_python",
+        "//crates/ocx_cli:ocx",
+        "//crates/ocx_schema:contract",
+    ] + glob([
+        "tests/python/*.py",
+        "tests/python/pyproject.toml",
+    ]),
+    edition = "2024",
+    env_inherit = [
+        "SDKGEN_TEST_PYTHON",
+        "PATH",
+    ],
     rustc_env = {
         "CARGO_MANIFEST_DIR": "crates/ocx_sdkgen",
         "SDK_TEST_OCX_BINARY": "$(rootpath //crates/ocx_cli:ocx)",

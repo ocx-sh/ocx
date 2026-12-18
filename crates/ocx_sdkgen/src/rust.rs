@@ -17,28 +17,14 @@ use std::path::PathBuf;
 
 use crate::command_traits;
 use crate::ir::{
-    Arg, Command, EnumEntry, EnvVar, Field, Ir, Output, Scalar, Shape, TypeDef, TypeRef, ValueKind, Variant,
-    variant_name,
+    Arg, Command, EnumEntry, EnvVar, Field, Ir, Scalar, Shape, TypeDef, TypeRef, ValueKind, Variant, variant_name,
+};
+use crate::shape::{
+    ERROR_ROOT, GeneratedFile, MINIMUM_OCX, Mode, OWNED_GLOBALS, SUCCESS_STATUSES, args_name, classify, is_passthrough,
 };
 
 /// The crate root inside the output directory; every other file is a module it declares.
 pub const CRATE_ROOT: &str = "lib.rs";
-
-/// The oldest `ocx` release that publishes the contract; named in `Error::Unsupported`.
-const MINIMUM_OCX: &str = "0.6.4";
-
-/// Global options the SDK owns: it always asks for JSON and needs the report on stdout.
-const OWNED_GLOBALS: &[&str] = &["format", "json", "quiet"];
-
-/// Status enums whose known success values the SDK vouches for; every other value, known or not, is a failure.
-const SUCCESS_STATUSES: &[(&str, &[&str])] = &[
-    ("AttestationStatus", &["succeeded"]),
-    ("CapabilityStatus", &["passed"]),
-    ("ListingStatus", &["succeeded"]),
-    ("ScriptStatus", &["passed"]),
-    ("SlotStatus", &["unchanged"]),
-    ("SweptStatus", &["succeeded"]),
-];
 
 /// Names a generated type must not take: they would shadow what the emitted code refers to unqualified.
 const RESERVED_TYPES: &[&str] = &[
@@ -178,14 +164,6 @@ const RUNTIME: &str = include_str!("../templates/rust/runtime.rs");
 
 /// The widest a generated line may be before rustfmt would break it.
 const LINE_WIDTH: usize = 120;
-
-/// One emitted source file.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GeneratedFile {
-    /// Relative to the output directory.
-    pub path: PathBuf,
-    pub contents: String,
-}
 
 /// Emits every source file, sorted by path. Two runs over the same IR are byte-identical.
 pub fn generate(ir: &Ir) -> Vec<GeneratedFile> {
@@ -1188,9 +1166,6 @@ impl Generator<'_> {
     }
 }
 
-/// The root the error document is published under; its version is the error document's, not a report's.
-const ERROR_ROOT: &str = "ErrorDocument";
-
 fn env_entry(var: &EnvVar) -> String {
     let summary = var.summary.split_whitespace().collect::<Vec<_>>().join(" ");
     format!(
@@ -1215,47 +1190,6 @@ fn env_constant(var: &EnvVar) -> String {
 }
 
 // ── commands ──
-
-/// What a command function returns, decided by the output modes its grammar declares.
-enum Mode {
-    /// One report, exit 0.
-    Report(String),
-    /// The same report on success and on a non-zero exit.
-    Outcome(String),
-    /// Nothing on stdout.
-    Empty,
-    /// Anything else: the child's own output, or one of several documents; the caller decodes.
-    Raw(Vec<String>),
-}
-
-/// Whether the command hands stdio to a child program: its function is `call_passthrough` and its words are in
-/// `contract::PASSTHROUGH`.
-fn is_passthrough(command: &Command) -> bool {
-    command.outputs.contains(&Output::Passthrough)
-}
-
-fn classify(outputs: &[Output]) -> Mode {
-    let roots: BTreeSet<&str> = outputs
-        .iter()
-        .filter_map(|output| match output {
-            Output::Report(root) | Output::ReportThenFail(root) => Some(root.as_str()),
-            _ => None,
-        })
-        .collect();
-    let has_report = outputs.iter().any(|output| matches!(output, Output::Report(_)));
-    let has_failing = outputs.iter().any(|output| matches!(output, Output::ReportThenFail(_)));
-    let only_reports = outputs
-        .iter()
-        .all(|output| matches!(output, Output::Report(_) | Output::ReportThenFail(_)));
-    match (roots.len(), only_reports, has_report, has_failing) {
-        (1, true, true, false) => Mode::Report(roots.into_iter().next().unwrap_or_default().to_owned()),
-        (1, true, true, true) if outputs.len() == 2 => {
-            Mode::Outcome(roots.into_iter().next().unwrap_or_default().to_owned())
-        }
-        (0, false, _, _) if matches!(outputs, [Output::Empty]) => Mode::Empty,
-        _ => Mode::Raw(roots.into_iter().map(str::to_owned).collect()),
-    }
-}
 
 impl Generator<'_> {
     fn commands(&self) -> String {
@@ -1425,17 +1359,6 @@ fn string_list<'a>(name: &str, commands: impl Iterator<Item = &'a Command>) -> S
     }
     out.push_str("];\n");
     out
-}
-
-fn args_name(command: &Command) -> String {
-    format!(
-        "{}Args",
-        command
-            .path
-            .iter()
-            .map(|word| crate::ir::pascal(word))
-            .collect::<String>()
-    )
 }
 
 fn function_name(command: &Command) -> String {

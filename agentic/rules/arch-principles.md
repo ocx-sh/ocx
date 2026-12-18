@@ -38,7 +38,7 @@ Auto-load on every Rust file edit. Stable architectural context: the "why" behin
 | `ocx_test_support` [internal] | Unit-test fixtures and the process-env override seam | — (dev-dependency only) |
 | `ocx_cli` (pkg `ocx`) [interface] | Argv, context, commands, reports, subscriber setup, the error-to-exit-code chain walk and the foreign / CLI-local error types it classifies | every tier crate but `ocx_python` and `ocx_sdkgen` |
 | `ocx_schema` [internal] | JSON schema gen (build-only) | `ocx`, `ocx_oci`, `ocx_config`, `ocx_index`, `ocx_package`, `ocx_project`, `ocx_package_manager`, `ocx_exit`, `ocx_env` |
-| `ocx_sdkgen` [internal; the `ocx-sdkgen` CLI is an interface] | The published-document contract: the schema subset `reports`, `errors` and `cli.json` may use, and the lint that holds them to it | — (links no `ocx_*` crate) |
+| `ocx_sdkgen` [internal; the `ocx-sdkgen` CLI is an interface] | The published-document contract: the schema subset `reports`, `errors` and `cli.json` may use, and the lint that holds them to it, and the generator that turns them into the Rust and Python SDKs | — (links no `ocx_*` crate) |
 | `ocx_shim` [interface] | The one native launcher program (every OS) and its wire ABI | — |
 | (mirror tool) | Own repo [ocx-sh/ocx-mirror](https://github.com/ocx-sh/ocx-mirror) — vendors ocx as submodule | ecosystem-tier crates only |
 

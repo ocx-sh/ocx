@@ -1143,6 +1143,7 @@ const RAW_ENV_RESIDUE: &[(&str, usize)] = &[
     ("crates/ocx_launch/tests/lookup.rs", 1),
     ("crates/ocx_sdkgen/templates/rust/spawn.rs", 1),
     ("crates/ocx_sdkgen/tests/golden/rust/spawn.rs", 1),
+    ("crates/ocx_sdkgen/tests/sdk_python.rs", 1),
     ("crates/ocx_shim/src/direct.rs", 6),
     ("crates/ocx_test_support/tests/workspace_structure.rs", 1),
 ];

@@ -826,6 +826,10 @@ mod firewall_tests {
             "the generated SDK spawns the caller's `ocx`, never runs inside ocx",
         ),
         (
+            "ocx_sdkgen/tests/sdk_python.rs",
+            "the test runs the host's Python over the generated Python SDK, never runs inside ocx",
+        ),
+        (
             "ocx_sdkgen/tests/sdk_rust.rs",
             "the generated SDK spawns the caller's `ocx`, never runs inside ocx",
         ),

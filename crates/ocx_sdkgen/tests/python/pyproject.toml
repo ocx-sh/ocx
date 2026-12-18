@@ -1,0 +1,33 @@
+# Lint and type settings for the Python SDK golden and its harness. The ruff tables are this
+# repository's `ocx-sdk-python` tables, verbatim, so the generated package meets the bar of a hand-written one.
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+    "ANN", # flake8-annotations (public-API annotations)
+    "RUF", # ruff-specific
+    "D",   # pydocstyle
+]
+ignore = ["ANN401"] # allow Any in narrow cases
+extend-ignore = ["D105", "D107"] # magic methods + __init__ (merged into class doc)
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.pyright]
+include = ["../golden/python", "."]
+strict = ["../golden/python"]
+stubPath = "typings"
+# The stubs alias the golden under the name run.py loads it as, so there is no second source to resolve.
+reportMissingModuleSource = "none"
+extraPaths = ["../golden"]
+pythonVersion = "3.12"
