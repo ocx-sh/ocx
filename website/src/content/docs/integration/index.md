@@ -23,6 +23,7 @@ Pick the system you want to connect to OCX, and open the page that shows the sho
 - [Use OCX with Bazel][p-bazel] lists what `rules_ocx` asks of OCX.
 - [Use OCX with Python][p-python] drives OCX from Python and ships a locked Python application.
 - [Use OCX with Rust][p-rust] drives OCX from Rust through typed commands and reports.
+- [Use OCX with Java][p-java] drives OCX from Java, Kotlin or Groovy through typed commands and reports.
 - [Read OCX output from a script][p-scripts-and-json] parses JSON, exit codes and the error document.
 
 ## Work behind a proxy {#integration-network}
@@ -44,6 +45,7 @@ Project documentation lives on separate sites: [rules_ocx (Bazel)][p-integration
 [p-bazel]: ./bazel.mdx
 [p-python]: ./python.mdx
 [p-rust]: ./rust.mdx
+[p-java]: ./java.mdx
 [p-scripts-and-json]: ./scripts-and-json.mdx
 [p-proxy-and-ca]: ./proxy-and-ca.mdx
 [p-integrations-bazel]: /integrations/bazel/

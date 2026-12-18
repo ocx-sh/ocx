@@ -1,0 +1,95 @@
+---
+title: "Use OCX with Java"
+description: "Drive OCX from Java, Kotlin or Groovy code with the ocx-sdk library: typed commands and reports, session settings, retry, and an optional download of the OCX binary."
+---
+{/* doc_type: how-to */}
+{/* doc_tier: integration */}
+
+import ShellSession from '@ocx-sh/theme/components/ShellSession.astro';
+
+This page shows how Java code calls OCX through the `ocx-sdk` library. Use it where a build tool, a test suite or a service needs a pinned tool and a typed result.
+
+## Drive OCX from Java \{#java-sdk\}
+
+[`ocx-sdk`][ocx-sdk-java] is a typed Java client for the `ocx` CLI. It has one method per command, argument classes, decoded reports and one exception family. It needs Java 17 or later and `ocx` 0.7.0 or later. It refuses a binary below 0.7.0 before it runs a command. Its coordinates are `sh.ocx:ocx-sdk`, and its only dependency is the JSpecify annotations.
+
+Kotlin and Groovy callers use the same classes.
+
+The first release is not published yet. Until it is, build it from source into your local Maven repository:
+
+<ShellSession>
+
+```sh
+git clone https://github.com/ocx-sh/ocx-sdk-java
+cd ocx-sdk-java
+ocx exec -- task setup
+ocx exec -- task gradle:run -- :ocx-sdk:publishToMavenLocal
+```
+
+</ShellSession>
+
+Then add the dependency, with `mavenLocal()` before `mavenCentral()`:
+
+```kotlin title="build.gradle.kts"
+repositories {
+    mavenLocal()
+    mavenCentral()
+}
+
+dependencies {
+    implementation("sh.ocx:ocx-sdk:0.1.0")
+}
+```
+
+A call needs three steps. `Provision.ensure` in `sh.ocx.sdk.provision` returns a binary that works. `Session` in `sh.ocx.sdk.session` sets the environment of the child process by name, and `applyTo` returns a client with those settings. A command method, such as `packagePull`, runs the command and returns its decoded report. `RetryPolicy` in `sh.ocx.sdk.retry` wraps a call and retries it.
+
+```java title="Main.java"
+import java.nio.file.Path;
+import java.util.List;
+import sh.ocx.sdk.Ocx;
+import sh.ocx.sdk.OcxFailedException;
+import sh.ocx.sdk.PackagePullArgs;
+import sh.ocx.sdk.PublicEnv;
+import sh.ocx.sdk.provision.Provision;
+import sh.ocx.sdk.provision.ProvisionOptions;
+import sh.ocx.sdk.retry.RetryPolicy;
+import sh.ocx.sdk.session.Session;
+import sh.ocx.sdk.types.ExitCode;
+
+public final class Main {
+    public static void main(String[] args) {
+        String home = Path.of("build", "ocx-home").toAbsolutePath().toString();
+        Ocx ocx =
+                Session.empty()
+                        .withVar(PublicEnv.OCX_HOME, home)
+                        .applyTo(Provision.ensure(ProvisionOptions.defaults()).toOcx());
+        try {
+            var pulled =
+                    RetryPolicy.defaults()
+                            .call(() -> ocx.packagePull(new PackagePullArgs(List.of("ocx.sh/shellcheck/shellcheck:0.11"))));
+            System.out.println(pulled);
+        } catch (OcxFailedException e) {
+            if (ExitCode.NOT_FOUND.equals(e.getExitCode())) {
+                System.err.println("no such package");
+            } else {
+                throw e;
+            }
+        }
+    }
+}
+```
+
+Provisioning adopts an `ocx` you already have: the binary you name, then `OCX_BINARY_PIN`, then the first `ocx` on `PATH`, then the SDK cache. It downloads only when you call `Provision.ensure` or `Provision.download`. A download checks the sha256 digest and uses https only. `Provision.discover` never opens a connection.
+
+Branch on a failure by its exit code and detail, never by its message. `OcxFailedException` gives them as `getExitCode()` and `getDetail()`, and keeps values it does not know. `RetryPolicy` retries only an error that `ocx` marks as retryable. It does not retry a command that changes state unless you allow it, and it never retries a child process that `exec` runs.
+
+A Gradle plugin with the id `sh.ocx` is in development. It will load `ocx` tools in a Gradle build. It has no release yet.
+
+The SDK shells out to the CLI, so the variables in [Run OCX unattended in a pipeline][p-unattended-ci] apply to it as well. [Read OCX output from a script][p-scripts-and-json] describes the JSON it decodes.
+
+{/* external */}
+[ocx-sdk-java]: https://github.com/ocx-sh/ocx-sdk-java
+
+{/* pages */}
+[p-unattended-ci]: ./unattended-ci.mdx
+[p-scripts-and-json]: ./scripts-and-json.mdx
