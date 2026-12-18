@@ -21,6 +21,7 @@ use crate::ir::{
 };
 use crate::shape::{
     ERROR_ROOT, GeneratedFile, MINIMUM_OCX, Mode, OWNED_GLOBALS, SUCCESS_STATUSES, args_name, classify, is_passthrough,
+    is_required,
 };
 
 /// The crate root inside the output directory; every other file is a module it declares.
@@ -1404,8 +1405,6 @@ fn call_expression(method: &str, arguments: &[String]) -> String {
 /// An arguments struct: private fields, `new` taking the required ones, a `with_` setter per optional one, and the
 /// `push` that appends them to an argv. `Default` is derived only when nothing is required.
 fn options_struct(name: &str, summary: &str, args: &[&Arg]) -> String {
-    // A switch is a `bool` that is simply off when left out, so it is never a constructor parameter.
-    let is_required = |arg: &Arg| arg.required && arg.value != ValueKind::Switch;
     let derive = if args.iter().any(|arg| is_required(arg)) {
         "Clone, Debug, PartialEq"
     } else {

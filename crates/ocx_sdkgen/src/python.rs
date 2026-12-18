@@ -17,6 +17,7 @@ use crate::ir::{
 };
 use crate::shape::{
     ERROR_ROOT, GeneratedFile, MINIMUM_OCX, Mode, OWNED_GLOBALS, SUCCESS_STATUSES, args_name, classify, is_passthrough,
+    is_required,
 };
 
 const CRATE_ROOT: &str = "__init__.py";
@@ -1517,11 +1518,6 @@ fn exit_class_names(ir: &Ir) -> Vec<String> {
 }
 
 // ── commands.py ──
-
-/// A constructor parameter of an arguments class. A switch is `bool` that is simply off when left out, so never one.
-fn is_required(arg: &Arg) -> bool {
-    arg.required && arg.value != ValueKind::Switch
-}
 
 /// Whether the argument is a flag whose value goes on stdin.
 fn is_secret(arg: &Arg) -> bool {

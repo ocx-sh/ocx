@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use crate::ir::{Command, Output};
+use crate::ir::{Arg, Command, Output, ValueKind};
 
 /// One emitted source file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +77,12 @@ pub fn classify(outputs: &[Output]) -> Mode {
     }
 }
 
+/// Whether a caller must supply the argument: a switch is a boolean that is simply off when left out, so it is never
+/// required.
+pub fn is_required(arg: &Arg) -> bool {
+    arg.required && arg.value != ValueKind::Switch
+}
+
 /// The name of a command's arguments type: its path in Pascal case plus `Args`.
 pub fn args_name(command: &Command) -> String {
     format!(
@@ -138,6 +144,17 @@ mod tests {
         for command in &ir.commands {
             let expected: String = command.path.iter().map(|word| ir::pascal(word)).collect();
             assert_eq!(args_name(command), format!("{expected}Args"));
+        }
+    }
+
+    #[test]
+    fn a_switch_is_never_required() {
+        let ir = ir::load(&ir::tests::documents()).expect("the goldens load");
+        let args: Vec<_> = ir.commands.iter().flat_map(|command| &command.args).collect();
+        assert!(args.iter().any(|arg| arg.required && arg.value != ValueKind::Switch));
+        for arg in args {
+            assert_eq!(is_required(arg), arg.required && arg.value != ValueKind::Switch);
+            assert!(!(arg.value == ValueKind::Switch && is_required(arg)));
         }
     }
 
