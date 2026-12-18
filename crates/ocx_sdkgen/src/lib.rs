@@ -77,6 +77,7 @@ macro_rules! id_enum {
 pub mod command_traits;
 pub mod compat;
 pub mod ir;
+pub mod java;
 pub mod lint;
 pub mod python;
 pub mod rust;
@@ -159,6 +160,7 @@ pub enum ReadError {
 pub enum Lang {
     Rust,
     Python,
+    Java,
 }
 
 /// Why an SDK could not be generated.
@@ -168,6 +170,9 @@ pub enum GenerateError {
     Ir(#[from] ir::IrError),
     #[error(transparent)]
     Names(#[from] python::NameError),
+    /// The Java backend refused the contract: a name collision, an exceeded budget or a missing template type.
+    #[error("cannot generate the SDK: {reason}")]
+    Backend { reason: String },
     #[error("cannot write {path}: {source}", path = path.display())]
     Write {
         path: std::path::PathBuf,
@@ -188,6 +193,7 @@ pub fn generate_sdk(lang: Lang, documents: &Documents, out: &Path) -> Result<(),
             python::check(&ir)?;
             python::generate(&ir)
         }
+        Lang::Java => java::generate(&ir).map_err(|reason| GenerateError::Backend { reason })?,
     };
     write_files(out, &files)
 }
@@ -261,6 +267,11 @@ mod tests {
     }
 
     #[test]
+    fn the_java_sdk_written_to_disk_is_the_committed_golden() {
+        assert_written_is_golden(Lang::Java, "java");
+    }
+
+    #[test]
     fn write_files_creates_nested_directories() {
         let out = tempfile::tempdir().expect("temp dir");
         let file = GeneratedFile {
@@ -286,8 +297,30 @@ mod tests {
     }
 
     #[test]
+    fn a_java_backend_error_is_a_failed_run_with_the_reason() {
+        let failed = GenerateError::Backend {
+            reason: "two files differ only by case".to_owned(),
+        };
+        assert_eq!(
+            failed.to_string(),
+            "cannot generate the SDK: two files differ only by case"
+        );
+    }
+
+    #[test]
+    fn the_java_backend_writes_the_whole_sdk_to_disk() {
+        let out = tempfile::tempdir().expect("temp dir");
+        generate_sdk(Lang::Java, &ir::tests::documents(), out.path()).expect("the Java backend runs");
+        let written = names(out.path());
+        assert_eq!(written.len(), 415);
+        assert!(written.contains("sh/ocx/sdk/Ocx.java"));
+        assert!(written.contains("sh/ocx/sdk/json/Json.java"));
+        assert!(written.contains("sh/ocx/sdk/types/Model.java"));
+    }
+
+    #[test]
     fn an_output_path_that_cannot_be_a_directory_names_itself_in_the_error() {
-        for lang in [Lang::Rust, Lang::Python] {
+        for lang in [Lang::Rust, Lang::Python, Lang::Java] {
             let out = tempfile::NamedTempFile::new().expect("temp file");
             let failed = generate_sdk(lang, &ir::tests::documents(), out.path()).expect_err("a file is no directory");
             assert!(
