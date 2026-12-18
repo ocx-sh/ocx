@@ -23,6 +23,7 @@ public final class Ocx {
     private final Limits limits;
     private final @Nullable CancelToken cancel;
     private final @Nullable StderrHandler stderrHandler;
+    private final java.nio.file.@Nullable Path workingDir;
     private final java.util.concurrent.atomic.AtomicReference<@Nullable Handshake> handshake;
 
     Ocx(java.nio.file.Path binary, Launcher launcher) {
@@ -33,6 +34,7 @@ public final class Ocx {
                 java.util.List.of(),
                 java.util.Set.of(),
                 Limits.defaults(),
+                null,
                 null,
                 null,
                 new java.util.concurrent.atomic.AtomicReference<>());
@@ -47,6 +49,7 @@ public final class Ocx {
             Limits limits,
             @Nullable CancelToken cancel,
             @Nullable StderrHandler stderrHandler,
+            java.nio.file.@Nullable Path workingDir,
             java.util.concurrent.atomic.AtomicReference<@Nullable Handshake> handshake) {
         this.binary = binary;
         this.launcher = launcher;
@@ -56,6 +59,7 @@ public final class Ocx {
         this.limits = limits;
         this.cancel = cancel;
         this.stderrHandler = stderrHandler;
+        this.workingDir = workingDir;
         this.handshake = handshake;
     }
 
@@ -210,6 +214,7 @@ public final class Ocx {
                 limits,
                 cancel,
                 stderrHandler,
+                workingDir,
                 handshake);
     }
 
@@ -258,7 +263,7 @@ public final class Ocx {
      */
     public Ocx withGlobals(GlobalOptions globals) {
         return new Ocx(
-                binary, launcher, globals, environment, redacted, limits, cancel, stderrHandler, handshake);
+                binary, launcher, globals, environment, redacted, limits, cancel, stderrHandler, workingDir, handshake);
     }
 
     /**
@@ -269,7 +274,7 @@ public final class Ocx {
      */
     public Ocx withLimits(Limits limits) {
         return new Ocx(
-                binary, launcher, globals, environment, redacted, limits, cancel, stderrHandler, handshake);
+                binary, launcher, globals, environment, redacted, limits, cancel, stderrHandler, workingDir, handshake);
     }
 
     /**
@@ -280,7 +285,7 @@ public final class Ocx {
      */
     public Ocx withCancel(CancelToken token) {
         return new Ocx(
-                binary, launcher, globals, environment, redacted, limits, token, stderrHandler, handshake);
+                binary, launcher, globals, environment, redacted, limits, token, stderrHandler, workingDir, handshake);
     }
 
     /**
@@ -294,7 +299,31 @@ public final class Ocx {
      * @return a copy that reports to it
      */
     public Ocx withStderrHandler(StderrHandler handler) {
-        return new Ocx(binary, launcher, globals, environment, redacted, limits, cancel, handler, handshake);
+        return new Ocx(binary, launcher, globals, environment, redacted, limits, cancel, handler, workingDir, handshake);
+    }
+
+    /**
+     * Runs every child in <code>directory</code>, which is the working directory of <code>ocx</code> and of the
+     * tool it runs. It does not change which <code>ocx.toml</code> is used when the project is given explicitly.
+     * A relative path is made absolute now, against the working directory of this JVM, and nothing is checked
+     * until a child starts. Without this call a child inherits the working directory of this JVM.
+     *
+     * @param directory the working directory of every child
+     * @return a copy that starts its children there
+     * @throws OcxSpawnException when a child starts and the directory does not exist or is not a directory
+     */
+    public Ocx withWorkingDir(java.nio.file.Path directory) {
+        return new Ocx(
+                binary,
+                launcher,
+                globals,
+                environment,
+                redacted,
+                limits,
+                cancel,
+                stderrHandler,
+                directory.toAbsolutePath(),
+                handshake);
     }
 
     /**
@@ -415,10 +444,19 @@ public final class Ocx {
         return ChildEnvironment.build(ChildEnvironment.parent(), environment, binary, WINDOWS);
     }
 
+    /** The launcher of every child: the one given, started in the working directory when one is set. */
+    private Launcher childLauncher() {
+        java.nio.file.Path directory = workingDir;
+        if (directory == null) {
+            return launcher;
+        }
+        return (argv, env, stdinPipe) -> launcher.start(argv, env, stdinPipe, directory);
+    }
+
     private Raw execute(String command, Argv argv) {
         Argv.Invocation invocation = argv.finish();
         Raw done = Spawn.run(
-                launcher,
+                childLauncher(),
                 commandLine(invocation),
                 childEnvironment(),
                 invocation.stdin(),
@@ -512,7 +550,7 @@ public final class Ocx {
                             + " one of them");
         }
         return Spawn.stream(
-                launcher, commandLine(invocation), childEnvironment(), secret, stdio, limits, cancel, command);
+                childLauncher(), commandLine(invocation), childEnvironment(), secret, stdio, limits, cancel, command);
     }
 
     /** The error a non-zero exit becomes: the error document when stdout is one, the bare exit otherwise. */

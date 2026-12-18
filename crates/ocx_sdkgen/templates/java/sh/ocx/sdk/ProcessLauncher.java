@@ -3,6 +3,8 @@
 
 package sh.ocx.sdk;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The launcher of a real call, and the only place that builds a {@link ProcessBuilder}.
  *
@@ -22,7 +24,20 @@ final class ProcessLauncher implements Launcher {
             java.util.List<java.util.Map.Entry<String, String>> environment,
             boolean stdinPipe)
             throws java.io.IOException {
+        return start(argv, environment, stdinPipe, null);
+    }
+
+    @Override
+    public Process start(
+            java.util.List<String> argv,
+            java.util.List<java.util.Map.Entry<String, String>> environment,
+            boolean stdinPipe,
+            java.nio.file.@Nullable Path directory)
+            throws java.io.IOException {
         ProcessBuilder builder = new ProcessBuilder(argv);
+        if (directory != null) {
+            builder.directory(directory.toFile());
+        }
         java.util.Map<String, String> target = builder.environment();
         java.util.Set<String> wanted = new java.util.HashSet<>();
         for (java.util.Map.Entry<String, String> pair : environment) {

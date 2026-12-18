@@ -157,10 +157,13 @@
 //!   static List<Map.Entry<String, String>> parent()          the one `System.getenv()` read of the layer
 //! Launcher.java      Process start(List<String> argv, List<Map.Entry<String, String>> environment,
 //!                                  boolean stdinPipe) throws IOException
-//! ProcessLauncher.java   ProcessLauncher()     implements Launcher
+//!                    default Process start(argv, environment, stdinPipe, Path directory) throws IOException
+//!                                  refuses unless the launcher overrides it
+//! ProcessLauncher.java   ProcessLauncher()     implements Launcher; the directory is `ProcessBuilder.directory`
 //!
 //! Ocx.java, called by the spliced command methods
 //!   Ocx(Path binary, Launcher launcher)                        public static Ocx of(Path), discover()
+//!   public Ocx withWorkingDir(Path directory)   the working directory of every child; absolute at the call
 //!   Argv argv(String... words)                         starts with the globals, then the words
 //!   <T extends Model> T call(String command, Root<T> root, Argv argv)
 //!   <T extends Model> Outcome<T> callOutcome(String command, Root<T> root, Argv argv)

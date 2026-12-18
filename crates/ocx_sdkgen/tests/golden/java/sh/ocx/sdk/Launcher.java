@@ -26,4 +26,24 @@ interface Launcher {
             java.util.List<java.util.Map.Entry<String, String>> environment,
             boolean stdinPipe)
             throws java.io.IOException;
+
+    /**
+     * Starts a process like {@link #start(java.util.List, java.util.List, boolean)} in the given directory. A
+     * launcher that cannot start a child elsewhere keeps this default, which refuses.
+     *
+     * @param argv the binary, then its arguments
+     * @param environment every variable the child sees, in order
+     * @param stdinPipe whether the child's standard input is a pipe; otherwise it reads end of file at once
+     * @param directory the working directory of the child
+     * @return the started process, with stdout and stderr as pipes
+     * @throws java.io.IOException when the process cannot start, or the directory is not a directory
+     */
+    default Process start(
+            java.util.List<String> argv,
+            java.util.List<java.util.Map.Entry<String, String>> environment,
+            boolean stdinPipe,
+            java.nio.file.Path directory)
+            throws java.io.IOException {
+        throw new java.io.IOException("this launcher cannot set a working directory");
+    }
 }
