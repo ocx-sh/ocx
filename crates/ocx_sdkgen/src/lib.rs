@@ -10,6 +10,7 @@
 use std::path::Path;
 
 use serde_json::Value;
+use shape::GeneratedFile;
 
 /// An id enum whose variant name is its published id: `ALL`, `id()`, `title()`, ordering by id and a `Deserialize`
 /// that refuses an id outside the set, so an unknown id in a TOML table fails at parse.
@@ -188,6 +189,11 @@ pub fn generate_sdk(lang: Lang, documents: &Documents, out: &Path) -> Result<(),
             python::generate(&ir)
         }
     };
+    write_files(out, &files)
+}
+
+/// Writes every file under `out`, creating `out` and each file's parent directory; a file not in `files` is left alone.
+fn write_files(out: &Path, files: &[GeneratedFile]) -> Result<(), GenerateError> {
     let failed = |path: &Path, source| GenerateError::Write {
         path: path.to_owned(),
         source,
@@ -195,7 +201,10 @@ pub fn generate_sdk(lang: Lang, documents: &Documents, out: &Path) -> Result<(),
     std::fs::create_dir_all(out).map_err(|source| failed(out, source))?;
     for file in files {
         let path = out.join(&file.path);
-        std::fs::write(&path, file.contents).map_err(|source| failed(&path, source))?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|source| failed(parent, source))?;
+        }
+        std::fs::write(&path, &file.contents).map_err(|source| failed(&path, source))?;
     }
     Ok(())
 }
@@ -206,17 +215,23 @@ mod tests {
 
     use super::*;
 
+    /// Every file under `directory`, as `/`-joined paths relative to it, so Windows and Unix agree.
     fn names(directory: &Path) -> BTreeSet<String> {
-        std::fs::read_dir(directory)
-            .expect("a readable directory")
-            .map(|entry| {
-                entry
-                    .expect("a readable entry")
-                    .file_name()
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .collect()
+        fn walk(root: &Path, directory: &Path, found: &mut BTreeSet<String>) {
+            for entry in std::fs::read_dir(directory).expect("a readable directory") {
+                let path = entry.expect("a readable entry").path();
+                if path.is_dir() {
+                    walk(root, &path, found);
+                } else {
+                    let relative = path.strip_prefix(root).expect("below the root");
+                    let parts: Vec<_> = relative.iter().map(|part| part.to_string_lossy()).collect();
+                    found.insert(parts.join("/"));
+                }
+            }
+        }
+        let mut found = BTreeSet::new();
+        walk(directory, directory, &mut found);
+        found
     }
 
     fn assert_written_is_golden(lang: Lang, golden: &str) {
@@ -243,6 +258,31 @@ mod tests {
     #[test]
     fn the_python_sdk_written_to_disk_is_the_committed_golden() {
         assert_written_is_golden(Lang::Python, "python");
+    }
+
+    #[test]
+    fn write_files_creates_nested_directories() {
+        let out = tempfile::tempdir().expect("temp dir");
+        let file = GeneratedFile {
+            path: "a/b/c.txt".into(),
+            contents: "nested".to_owned(),
+        };
+        write_files(out.path(), &[file]).expect("a nested file is written");
+        assert_eq!(
+            std::fs::read_to_string(out.path().join("a/b/c.txt")).expect("read back"),
+            "nested"
+        );
+    }
+
+    #[test]
+    fn names_lists_nested_files_recursively() {
+        let root = tempfile::tempdir().expect("temp dir");
+        std::fs::create_dir_all(root.path().join("a/b")).expect("directories");
+        std::fs::write(root.path().join("top.txt"), "").expect("file");
+        std::fs::write(root.path().join("a/mid.txt"), "").expect("file");
+        std::fs::write(root.path().join("a/b/deep.txt"), "").expect("file");
+        let expected: BTreeSet<String> = ["top.txt", "a/mid.txt", "a/b/deep.txt"].map(str::to_owned).into();
+        assert_eq!(names(root.path()), expected);
     }
 
     #[test]
