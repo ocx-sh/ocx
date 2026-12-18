@@ -7,9 +7,10 @@ package sh.ocx.sdk;
 /**
  * Ends a child process and the processes it started.
  *
- * <p>The JDK starts no process group, so the tree is the child's descendants as {@link ProcessHandle} lists them
- * while the child lives. The snapshot is refreshed during the wait and only loses a process that has died, so it
- * survives the child's exit.
+ * <p>The JDK starts no process group, so the tree is walked from the child's handle through {@link
+ * ProcessHandle#children()}, breadth first. The snapshot only loses a process that has died, so it survives the
+ * child's exit. The walk avoids {@link ProcessHandle#descendants()}: once the root has exited, that call takes any
+ * process with the root's parent id, and Windows reuses ids. This JVM and its ancestors are never listed.
  */
 final class ProcessTree {
 
@@ -38,9 +39,12 @@ final class ProcessTree {
     /**
      * Adds the child's current descendants to the snapshot while the child lives, and drops the dead ones.
      *
-     * <p>A listed process that is still alive stays even when {@link ProcessHandle#descendants()} no longer lists
-     * it: a child that has exited but is not yet reaped still reports alive while its children are already
-     * reparented, so the list is empty in that window.
+     * <p>A listed process that is still alive stays even when the walk no longer reaches it: a child that has exited
+     * but is not yet reaped still reports alive while its children are already reparented. The walk goes into the
+     * children of a handle only while that handle's own {@link ProcessHandle#isAlive()} holds, because that check
+     * compares the recorded start time, so a handle whose id now belongs to another process proves nothing. A
+     * process of this JVM or of its ancestors is skipped with its subtree, and a handle is walked once per refresh.
+     * A parent precedes its children in the snapshot.
      */
     void refresh() {
         if (process.isAlive()) {
@@ -50,7 +54,21 @@ final class ProcessTree {
                     merged.add(known);
                 }
             }
-            process.descendants().forEach(merged::add);
+            java.util.Set<ProcessHandle> walked = new java.util.HashSet<>();
+            java.util.ArrayDeque<ProcessHandle> queue = new java.util.ArrayDeque<>();
+            queue.add(process.toHandle());
+            while (!queue.isEmpty()) {
+                ProcessHandle handle = queue.poll();
+                if (!walked.add(handle) || !handle.isAlive()) {
+                    continue;
+                }
+                for (ProcessHandle child : (Iterable<ProcessHandle>) handle.children()::iterator) {
+                    if (!Own.PROCESSES.contains(child)) {
+                        merged.add(child);
+                        queue.add(child);
+                    }
+                }
+            }
             snapshot = new java.util.ArrayList<>(merged);
         }
     }
@@ -126,5 +144,22 @@ final class ProcessTree {
             }
         }
         return interrupted;
+    }
+
+    /** This JVM and its ancestors, which the tree never lists: ending one of them would end the caller. */
+    private static final class Own {
+        private static final java.util.Set<ProcessHandle> PROCESSES = collect();
+
+        private Own() {}
+
+        private static java.util.Set<ProcessHandle> collect() {
+            java.util.Set<ProcessHandle> found = new java.util.HashSet<>();
+            java.util.Optional<ProcessHandle> next = java.util.Optional.of(ProcessHandle.current());
+            // The bound stops a parent chain that loops after an id was reused.
+            for (int depth = 0; depth < 256 && next.isPresent() && found.add(next.get()); depth++) {
+                next = next.get().parent();
+            }
+            return java.util.Set.copyOf(found);
+        }
     }
 }
