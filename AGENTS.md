@@ -79,7 +79,7 @@ Lint tooling setup (one-off): first `ocx pull` (or `task`) materializes symlinks
 - interface: `ocx_exit` (`ExitCode`, `error.detail` slug, classification traits)
 - internal: `ocx_exit_derive`, `ocx_store`, `ocx_shell`, `ocx_project`, `ocx_package_manager`, `ocx_announce`, `ocx_telemetry`, `ocx_script` (Starlark host API and the `patch.v2` matcher vocabulary), `ocx_setup`, `ocx_test_support` (dev-dependency only)
 - ecosystem: `ocx_env`, `ocx_util`, `ocx_launch`, `ocx_console`, `ocx_oci`, `ocx_trust`, `ocx_sign`, `ocx_config`, `ocx_index`, `ocx_package`, `ocx_python`
-- `ocx_sdkgen` [internal; its CLI is an interface]: published-document contract (schema subset for `reports`, `errors`, `cli.json`, and its lint)
+- `ocx_sdkgen` [internal; its CLI is an interface]: published-document contract (schema subset for `reports`, `errors`, `cli.json`, and its lint) and the generator that turns it into an SDK per language
 
 Three are not tier crates: `ocx_cli` [interface] is the application layer (argv, context, commands, reports, and the error-to-exit-code chain walk plus the foreign and CLI-local error types it classifies, pkg `ocx`); `ocx_schema` [internal] generates JSON Schema at build time; `ocx_shim` [interface] is the Windows `.exe` launcher and its wire ABI.
 

@@ -77,7 +77,9 @@ pub mod command_traits;
 pub mod compat;
 pub mod ir;
 pub mod lint;
+pub mod python;
 pub mod rust;
+pub mod shape;
 pub mod subset;
 pub mod versions;
 
@@ -155,6 +157,7 @@ pub enum ReadError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Lang {
     Rust,
+    Python,
 }
 
 /// Why an SDK could not be generated.
@@ -162,6 +165,8 @@ pub enum Lang {
 pub enum GenerateError {
     #[error(transparent)]
     Ir(#[from] ir::IrError),
+    #[error(transparent)]
+    Names(#[from] python::NameError),
     #[error("cannot write {path}: {source}", path = path.display())]
     Write {
         path: std::path::PathBuf,
@@ -178,6 +183,10 @@ pub fn generate_sdk(lang: Lang, documents: &Documents, out: &Path) -> Result<(),
     let ir = ir::load(documents)?;
     let files = match lang {
         Lang::Rust => rust::generate(&ir),
+        Lang::Python => {
+            python::check(&ir)?;
+            python::generate(&ir)
+        }
     };
     let failed = |path: &Path, source| GenerateError::Write {
         path: path.to_owned(),
@@ -210,11 +219,10 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn the_sdk_written_to_disk_is_the_committed_golden() {
+    fn assert_written_is_golden(lang: Lang, golden: &str) {
         let out = tempfile::tempdir().expect("temp dir");
-        generate_sdk(Lang::Rust, &ir::tests::documents(), out.path()).expect("the goldens generate");
-        let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/rust");
+        generate_sdk(lang, &ir::tests::documents(), out.path()).expect("the goldens generate");
+        let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(golden);
         let written = names(out.path());
         assert!(!written.is_empty(), "nothing was written");
         assert_eq!(written, names(&golden));
@@ -228,12 +236,24 @@ mod tests {
     }
 
     #[test]
+    fn the_rust_sdk_written_to_disk_is_the_committed_golden() {
+        assert_written_is_golden(Lang::Rust, "rust");
+    }
+
+    #[test]
+    fn the_python_sdk_written_to_disk_is_the_committed_golden() {
+        assert_written_is_golden(Lang::Python, "python");
+    }
+
+    #[test]
     fn an_output_path_that_cannot_be_a_directory_names_itself_in_the_error() {
-        let out = tempfile::NamedTempFile::new().expect("temp file");
-        let failed = generate_sdk(Lang::Rust, &ir::tests::documents(), out.path()).expect_err("a file is no directory");
-        assert!(
-            matches!(&failed, GenerateError::Write { path, .. } if path == out.path()),
-            "{failed:?}"
-        );
+        for lang in [Lang::Rust, Lang::Python] {
+            let out = tempfile::NamedTempFile::new().expect("temp file");
+            let failed = generate_sdk(lang, &ir::tests::documents(), out.path()).expect_err("a file is no directory");
+            assert!(
+                matches!(&failed, GenerateError::Write { path, .. } if path == out.path()),
+                "{lang:?}: {failed:?}"
+            );
+        }
     }
 }

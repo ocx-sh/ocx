@@ -3,7 +3,7 @@ lock_version = 1
 declaration_hash_version = 1
 declaration_hash = "sha256:c2199bdde3de3f81c606580c2d78aaff5759bca5994bfb72bb0f1b839a186f5b"
 generated_by = "grim 0.17.2"
-generated_at = "2026-12-15T04:08:21Z"
+generated_at = "2026-12-18T00:08:52Z"
 
 [[skill]]
 name = "assess"
@@ -453,7 +453,7 @@ id = "./ux-quality-reference:0"
 [[rule]]
 name = "arch-principles"
 path = "./agentic/rules/arch-principles.md"
-hash = "sha256:6219ef4811961d799270ae88150b217b19b39493ab53be4c8c5e616018255f69"
+hash = "sha256:4ec2d7db6e9de2129ed5a0a030725185ce535f5c4a58fccf677f4ca893df6137"
 
 [[rule]]
 name = "bazel-quality"

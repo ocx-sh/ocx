@@ -305,6 +305,11 @@ crate = "ocx_sdkgen"
 cases = 37
 
 [[target]]
+label = "//crates/ocx_sdkgen:sdk_python"
+crate = "ocx_sdkgen"
+cases = 8
+
+[[target]]
 label = "//crates/ocx_setup:ocx_setup_test"
 crate = "ocx_setup"
 cases = 225
