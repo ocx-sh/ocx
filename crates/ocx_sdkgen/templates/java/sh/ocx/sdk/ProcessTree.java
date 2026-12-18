@@ -7,7 +7,8 @@ package sh.ocx.sdk;
  * Ends a child process and the processes it started.
  *
  * <p>The JDK starts no process group, so the tree is the child's descendants as {@link ProcessHandle} lists them
- * while the child lives. The snapshot is refreshed during the wait, so the latest one survives the child's exit.
+ * while the child lives. The snapshot is refreshed during the wait and only loses a process that has died, so it
+ * survives the child's exit.
  */
 final class ProcessTree {
 
@@ -33,10 +34,23 @@ final class ProcessTree {
         this.stream = stream;
     }
 
-    /** Replaces the snapshot with the child's current descendants while the child lives. */
+    /**
+     * Adds the child's current descendants to the snapshot while the child lives, and drops the dead ones.
+     *
+     * <p>A listed process that is still alive stays even when {@link ProcessHandle#descendants()} no longer lists
+     * it: a child that has exited but is not yet reaped still reports alive while its children are already
+     * reparented, so the list is empty in that window.
+     */
     void refresh() {
         if (process.isAlive()) {
-            snapshot = process.descendants().collect(java.util.stream.Collectors.toList());
+            java.util.Set<ProcessHandle> merged = new java.util.LinkedHashSet<>();
+            for (ProcessHandle known : snapshot) {
+                if (known.isAlive()) {
+                    merged.add(known);
+                }
+            }
+            process.descendants().forEach(merged::add);
+            snapshot = new java.util.ArrayList<>(merged);
         }
     }
 
@@ -90,18 +104,9 @@ final class ProcessTree {
     private boolean killRounds() {
         boolean interrupted = false;
         for (int round = 0; round < ROUNDS; round++) {
-            java.util.List<ProcessHandle> targets = new java.util.ArrayList<>(snapshot);
-            if (process.isAlive()) {
-                // descendants() lists a parent before its children, so reversing the list kills the deepest first.
-                java.util.List<ProcessHandle> fresh =
-                        process.descendants().collect(java.util.stream.Collectors.toList());
-                for (ProcessHandle handle : fresh) {
-                    if (!targets.contains(handle)) {
-                        targets.add(handle);
-                    }
-                }
-                snapshot = targets;
-            }
+            refresh();
+            // The snapshot lists a parent before its children, so reversing it kills the deepest first.
+            java.util.List<ProcessHandle> targets = snapshot;
             for (int index = targets.size() - 1; index >= 0; index--) {
                 targets.get(index).destroyForcibly();
             }
