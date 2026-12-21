@@ -817,6 +817,30 @@ mod fake_child {
         (result, started.elapsed(), directory)
     }
 
+    /// A long-running child started on another thread must not inherit a finished call's pipes. Only a platform that
+    /// opens a pipe and marks it close-on-exec in two steps (macOS) can fail this.
+    #[test]
+    fn a_long_call_on_another_thread_does_not_hold_the_output_of_a_finished_one() {
+        let directory = TempDir::new().expect("temp dir");
+        let (ocx, _) = client(&directory);
+        let ocx = ocx.with_env("FAKE_MODE", "env").with_limits(sdk::Limits {
+            cancel_grace: Duration::ZERO,
+            ..Default::default()
+        });
+        std::thread::scope(|scope| {
+            let long: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| timed_call("sleep", false, Duration::from_millis(1500), Duration::ZERO)))
+                .collect();
+            let mut finished = 0;
+            while long.iter().any(|call| !call.is_finished()) {
+                let done = ocx.call_raw("exec", &[], sdk::wire::Argv::new());
+                assert!(done.is_ok(), "{done:?}");
+                finished += 1;
+            }
+            assert!(finished > 0, "no call ran beside the long ones");
+        });
+    }
+
     #[test]
     fn a_call_past_its_timeout_returns_timed_out_and_the_child_is_gone() {
         let timeout = Duration::from_secs(1);

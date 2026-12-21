@@ -21,6 +21,11 @@ const POLL: Duration = Duration::from_millis(5);
 /// The least time the pipes get to drain after ocx exited, so a zero `cancel_grace` cannot fail a finished run.
 const DRAIN_FLOOR: Duration = Duration::from_secs(1);
 
+/// Held while a child is spawned: macOS cannot open a pipe that is close-on-exec from the start, so a child spawned
+/// on another thread in between would inherit it and hold this call's output open.
+#[cfg(unix)]
+static SPAWNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// What one run produced.
 #[derive(Debug)]
 pub(crate) struct Output {
@@ -318,6 +323,7 @@ impl Tree {
         if isolate {
             command.process_group(0);
         }
+        let _spawning = SPAWNING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         Ok((command.spawn()?, Self { group: isolate }))
     }
 
