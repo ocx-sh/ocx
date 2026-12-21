@@ -426,7 +426,7 @@ The fixture is `crates/ocx_schema/contract/conformance/spawn/cases.json` (parent
 | Registry differ (codes, slugs) | Own: no tool models it |
 | Schema differ | Own over the allowlisted subset. The oasdiff adapter was re-checked at phase-2 entry and rejected (§ Go/no-go outcome (c)) |
 | Lint walker | Own: vocabulary rules need a walker |
-| Generator | Command layer: own (domain). Rust types: own, Option D (§ Go/no-go outcome (b), (d)). Other languages: decided per SDK plan. Backends emit external syntax, so each keeps golden output and is compiled and integration-tested in its SDK's CI |
+| Generator | Command layer: own (domain). It reads `overrides` to lower a switch pair to one optional boolean (two plain switches, the second named `no-<long>`, each listing the other in `overrides`), and `require_equals` with `num_args` to find a flag that may be sent without a value (`require_equals`, `num_args` of 0 to 1, neither required nor repeatable), so a change to one of these `cli.json` fields changes a generated SDK. Rust types: own, Option D (§ Go/no-go outcome (b), (d)). Other languages: decided per SDK plan. Backends emit external syntax, so each keeps golden output and is compiled and integration-tested in its SDK's CI |
 | JSON, schema generation, clap parsing | Delegate: `serde_json`, `schemars`, `clap` |
 
 ### Zero-dependency exceptions
