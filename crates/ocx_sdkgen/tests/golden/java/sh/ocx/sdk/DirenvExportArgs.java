@@ -13,28 +13,25 @@ import org.jspecify.annotations.Nullable;
 public final class DirenvExportArgs {
     private final java.util.List<String> groups;
     private final java.util.List<String> env;
-    private final boolean pull;
-    private final boolean noPull;
-    private final @Nullable String lazyMode;
+    private final @Nullable Boolean pull;
+    private final @Nullable LazyModeChoice lazyMode;
 
     /**
      * Every argument unset.
      */
     public DirenvExportArgs() {
-        this(java.util.List.of(), java.util.List.of(), false, false, null);
+        this(java.util.List.of(), java.util.List.of(), null, null);
     }
 
     private DirenvExportArgs(
             java.util.List<String> groups,
             java.util.List<String> env,
-            boolean pull,
-            boolean noPull,
-            @Nullable String lazyMode
+            @Nullable Boolean pull,
+            @Nullable LazyModeChoice lazyMode
     ) {
         this.groups = groups;
         this.env = env;
         this.pull = pull;
-        this.noPull = noPull;
         this.lazyMode = lazyMode;
     }
 
@@ -46,7 +43,6 @@ public final class DirenvExportArgs {
                 java.util.List.copyOf(value),
                 this.env,
                 this.pull,
-                this.noPull,
                 this.lazyMode
         );
     }
@@ -60,41 +56,36 @@ public final class DirenvExportArgs {
                 this.groups,
                 java.util.List.copyOf(value),
                 this.pull,
-                this.noPull,
                 this.lazyMode
         );
     }
 
     /**
-     * Materialize resolved packages into the object store, installing on a local miss
+     * Materialize resolved packages into the object store, installing on a local miss.
+     * <code>true</code> passes <code>--pull</code>. <code>false</code> passes
+     * <code>--no-pull</code>. Skip materialization; resolve against local state only.
+     * Materialization is deferred to <code>ocx pull</code> or the first <code>ocx exec</code> /
+     * direnv hit. <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public DirenvExportArgs withPull(boolean value) {
-        return new DirenvExportArgs(this.groups, this.env, value, this.noPull, this.lazyMode);
-    }
-
-    /**
-     * Skip materialization; resolve against local state only. Materialization is deferred to
-     * <code>ocx pull</code> or the first <code>ocx exec</code> / direnv hit
-     */
-    public DirenvExportArgs withNoPull(boolean value) {
-        return new DirenvExportArgs(this.groups, this.env, this.pull, value, this.lazyMode);
+        return new DirenvExportArgs(this.groups, this.env, value, this.lazyMode);
     }
 
     /**
      * Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]
      */
-    public DirenvExportArgs withLazyMode(String value) {
-        return new DirenvExportArgs(this.groups, this.env, this.pull, this.noPull, value);
+    public DirenvExportArgs withLazyMode(LazyModeChoice value) {
+        return new DirenvExportArgs(this.groups, this.env, this.pull, value);
     }
 
     void push(Argv argv) {
         argv.flag("group", this.groups, Argv.Presence.OPTIONAL, java.util.List.of());
         argv.flag("env", this.env, Argv.Presence.OPTIONAL, java.util.List.of());
-        argv.switchFlag("pull", this.pull);
-        argv.switchFlag("no-pull", this.noPull);
+        argv.switchFlag("pull", this.pull != null && this.pull);
+        argv.switchFlag("no-pull", this.pull != null && !this.pull);
         argv.flag(
                 "lazy-mode",
-                this.lazyMode == null ? java.util.List.of() : java.util.List.of(this.lazyMode),
+                this.lazyMode == null ? java.util.List.of() : java.util.List.of(this.lazyMode.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("never", "always")
         );

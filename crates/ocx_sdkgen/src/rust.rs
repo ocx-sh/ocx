@@ -20,8 +20,8 @@ use crate::ir::{
     Arg, Command, EnumEntry, EnvVar, Field, Ir, Scalar, Shape, TypeDef, TypeRef, ValueKind, Variant, variant_name,
 };
 use crate::shape::{
-    ERROR_ROOT, GeneratedFile, MINIMUM_OCX, Mode, OWNED_GLOBALS, SUCCESS_STATUSES, args_name, classify, is_passthrough,
-    is_required,
+    ChoiceType, ERROR_ROOT, GeneratedFile, MINIMUM_OCX, Mode, OWNED_GLOBALS, SUCCESS_STATUSES, args_name,
+    choice_type_of, choice_types, classify, is_passthrough, is_required, pair_doc, sentence,
 };
 
 /// The crate root inside the output directory; every other file is a module it declares.
@@ -822,6 +822,17 @@ fn reaches(edges: &BTreeMap<&str, Vec<&str>>, from: &str, to: &str) -> bool {
 /// The most doc lines an item gets; longer descriptions keep their leading sentences.
 const DOC_LINES: usize = 4;
 
+/// The doc of an argument: its help, or for a switch pair the help plus what each of the three states passes. A pair
+/// doc is written whole, as in the other SDKs: a capped help would end mid-thought in front of the three sentences,
+/// and the same holds for the negative help.
+fn arg_doc(arg: &Arg, indent: usize) -> String {
+    if arg.negative.is_none() {
+        return doc(&arg.help, indent);
+    }
+    let text = pair_doc(arg, "true", "false", "None").join(" ");
+    doc_lines(&rustdoc_text(&text), indent, None)
+}
+
 /// The first paragraph of `text` as `///` lines at `indent`, wrapped, escaped for rustdoc and capped.
 fn doc(text: &str, indent: usize) -> String {
     let paragraph = text
@@ -829,26 +840,37 @@ fn doc(text: &str, indent: usize) -> String {
         .map(str::trim)
         .find(|paragraph| !paragraph.is_empty())
         .unwrap_or_default();
-    let flat = paragraph
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .replace("```", "`")
-        .replace('[', "\\[")
-        .replace(']', "\\]");
-    let flat = backtick_identifiers(&flat);
+    doc_lines(&rustdoc_text(paragraph), indent, Some(DOC_LINES))
+}
+
+/// `flat` as wrapped `///` lines at `indent`; with a `cap`, a longer text keeps its leading sentences. Empty text gives
+/// no lines.
+fn doc_lines(flat: &str, indent: usize, cap: Option<usize>) -> String {
     if flat.is_empty() {
         return String::new();
     }
     let width = 100usize.saturating_sub(indent + 4).max(40);
-    let lines = wrap(&flat, width);
-    let lines = if lines.len() > DOC_LINES {
-        wrap(&leading_sentences(&flat, width * DOC_LINES), width)
-    } else {
-        lines
-    };
+    let mut lines = wrap(flat, width);
+    if let Some(cap) = cap
+        && lines.len() > cap
+    {
+        lines = wrap(&leading_sentences(flat, width * cap), width);
+    }
     let pad = " ".repeat(indent);
     lines.into_iter().map(|line| format!("{pad}/// {line}\n")).collect()
+}
+
+/// `text` on one line, escaped for rustdoc, with code-like words in backticks.
+fn rustdoc_text(text: &str) -> String {
+    let flat = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace("```", "`")
+        .replace("~~~", "~")
+        .replace('[', "\\[")
+        .replace(']', "\\]");
+    backtick_identifiers(&flat)
 }
 
 /// Whether `word` reads as code to `clippy::doc_markdown`: a path, a snake_case or SCREAMING_CASE name, a file name or
@@ -1200,11 +1222,18 @@ impl Generator<'_> {
             .iter()
             .filter(|arg| !OWNED_GLOBALS.contains(&arg.id.as_str()))
             .collect();
-        let mut body = options_struct(
+        let mut body = String::new();
+        let types = choice_types(self.ir);
+        for choice in &types {
+            body.push_str(&choice_enum(choice));
+            body.push('\n');
+        }
+        body.push_str(&options_struct(
             "GlobalOptions",
             "The options `ocx` takes before its subcommand. The SDK sets `--format` itself and never passes `--quiet`.",
             &globals,
-        );
+            &types,
+        ));
         for command in &self.ir.commands {
             if !command.args.is_empty() {
                 body.push('\n');
@@ -1213,6 +1242,7 @@ impl Generator<'_> {
                     &args_name(command),
                     &format!("The arguments of `ocx {}`.", command.path.join(" ")),
                     &args,
+                    &types,
                 ));
             }
         }
@@ -1404,7 +1434,7 @@ fn call_expression(method: &str, arguments: &[String]) -> String {
 
 /// An arguments struct: private fields, `new` taking the required ones, a `with_` setter per optional one, and the
 /// `push` that appends them to an argv. `Default` is derived only when nothing is required.
-fn options_struct(name: &str, summary: &str, args: &[&Arg]) -> String {
+fn options_struct(name: &str, summary: &str, args: &[&Arg], types: &[ChoiceType]) -> String {
     let derive = if args.iter().any(|arg| is_required(arg)) {
         "Clone, Debug, PartialEq"
     } else {
@@ -1412,7 +1442,7 @@ fn options_struct(name: &str, summary: &str, args: &[&Arg]) -> String {
     };
     let mut out = doc(summary, 0);
     out.push_str(&format!("#[derive({derive})]\n"));
-    if args.iter().filter(|arg| bind(arg).0 == "bool").count() > MAX_BOOLS {
+    if args.iter().filter(|arg| bind(arg, types).0 == "bool").count() > MAX_BOOLS {
         out.push_str("#[allow(clippy::struct_excessive_bools, reason = \"one field per command-line switch\")]\n");
     }
     out.push_str(&format!("pub struct {name} {{\n"));
@@ -1422,7 +1452,7 @@ fn options_struct(name: &str, summary: &str, args: &[&Arg]) -> String {
     let mut inits = Vec::new();
     let mut setters = String::new();
     for arg in args {
-        let (ty, push) = bind(arg);
+        let (ty, push) = bind(arg, types);
         // Clap reads a `--`-terminated positional up to the `--`; without it the next positional is swallowed too.
         if arg.long.is_none() && !arg.after_terminator {
             if after_terminated {
@@ -1431,11 +1461,15 @@ fn options_struct(name: &str, summary: &str, args: &[&Arg]) -> String {
             after_terminated = arg.terminated;
         }
         let field = ident(&arg.id);
-        out.push_str(&doc(&arg.help, 4));
+        let typed = choice_type_of(types, arg).is_some();
+        out.push_str(&arg_doc(arg, 4));
+        if ty.starts_with("Option<Option<") {
+            out.push_str("    #[allow(clippy::option_option, reason = \"unset, flag alone and flag with a value\")]\n");
+        }
         out.push_str(&format!("    {field}: {ty},\n"));
         pushes.push_str(&push);
         if is_required(arg) {
-            let (param_ty, value) = convert(&ty, &field, 12);
+            let (param_ty, value) = convert(&ty, &field, 12, typed);
             params.push(format!("{field}: {param_ty}"));
             inits.push(if value == field {
                 field
@@ -1444,8 +1478,8 @@ fn options_struct(name: &str, summary: &str, args: &[&Arg]) -> String {
             });
         } else {
             inits.push(format!("{field}: {}", default_value(&ty)));
-            let (param_ty, value) = convert(&ty, "value", 8);
-            let help = doc(&arg.help, 4);
+            let (param_ty, value) = convert(&ty, "value", 8, typed);
+            let help = arg_doc(arg, 4);
             setters.push('\n');
             setters.push_str(&if help.is_empty() {
                 format!("    /// Sets `{}`.\n", arg.id)
@@ -1459,6 +1493,22 @@ fn options_struct(name: &str, summary: &str, args: &[&Arg]) -> String {
                 "Self",
             ));
             setters.push_str(&format!("        self.{field} = {value};\n        self\n    }}\n"));
+            if arg.bare {
+                let long = arg.long.as_deref().unwrap_or(&arg.id);
+                let help = if arg.help.trim().is_empty() {
+                    String::new()
+                } else {
+                    format!(" {}", sentence(&arg.help))
+                };
+                let bare_doc = doc(
+                    &format!("Passes `--{long}` with no value, replacing any value set before.{help}"),
+                    4,
+                );
+                setters.push_str(&format!(
+                    "\n{bare_doc}    #[must_use]\n    pub fn {}(mut self) -> Self {{\n        self.{field} = Some(None);\n        self\n    }}\n",
+                    ident(&format!("with_{}_bare", arg.id))
+                ));
+            }
         }
     }
     out.push_str("}\n\n");
@@ -1497,20 +1547,22 @@ fn default_value(ty: &str) -> String {
     }
 }
 
-/// The wider a method chain may be before rustfmt breaks it one call per line.
-const CHAIN_WIDTH: usize = 60;
+/// The wider a method chain may be before rustfmt breaks it one call per line. rustfmt's `chain_width` defaults to 60 %
+/// of `max_width`, and the repository's `rustfmt.toml` sets `max_width = 120`.
+const CHAIN_WIDTH: usize = 72;
 
 /// The parameter type that builds a field of type `ty`, and the expression that turns the parameter `name` into the
-/// field, on a line indented `indent` spaces. Owned strings and paths come in as `impl Into<_>`, lists as an
-/// `IntoIterator` of the same, and `bool`, `i64` and `Secret` as themselves; an `Option` field takes its inner type.
-fn convert(ty: &str, name: &str, indent: usize) -> (String, String) {
+/// field, on a line indented `indent` spaces. `typed` is whether the argument takes a generated choice enum. Owned
+/// strings and paths come in as `impl Into<_>`, lists as an `IntoIterator` of the same, and `bool`, `i64` and `Secret`
+/// as themselves; an `Option` field takes its inner type.
+fn convert(ty: &str, name: &str, indent: usize, typed: bool) -> (String, String) {
     if let Some(inner) = ty.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
-        let (param, value) = convert(inner, name, indent);
+        let (param, value) = convert(inner, name, indent, typed);
         return (param, format!("Some({value})"));
     }
     if let Some(item) = ty.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
-        let (param, map) = if item == "i64" {
-            ("impl IntoIterator<Item = i64>".to_owned(), "")
+        let (param, map) = if item == "i64" || typed {
+            (format!("impl IntoIterator<Item = {item}>"), "")
         } else {
             (
                 format!("impl IntoIterator<Item = impl Into<{item}>>"),
@@ -1536,24 +1588,42 @@ fn convert(ty: &str, name: &str, indent: usize) -> (String, String) {
     }
 }
 
+/// `base` followed by `calls`, one call per line (indented `indent` spaces) when the chain is wider than rustfmt keeps
+/// on a line.
+fn method_chain(base: &str, calls: &[&str], indent: usize) -> String {
+    let flat = format!("{base}{}", calls.concat());
+    if flat.len() <= CHAIN_WIDTH {
+        return flat;
+    }
+    let pad = " ".repeat(indent);
+    let broken: String = calls.iter().map(|call| format!("\n{pad}{call}")).collect();
+    format!("{base}{broken}")
+}
+
 /// The field type of an argument and the statement that pushes it.
-fn bind(arg: &Arg) -> (String, String) {
+fn bind(arg: &Arg, types: &[ChoiceType]) -> (String, String) {
     let field = format!("self.{}", ident(&arg.id));
     let presence = if arg.required {
         "Presence::Required"
     } else {
         "Presence::Optional"
     };
-    let base = match &arg.value {
-        ValueKind::Switch => "bool",
-        ValueKind::Path => "PathBuf",
-        ValueKind::Integer => "i64",
-        ValueKind::String | ValueKind::Identifier | ValueKind::Platform | ValueKind::Choice(_) => "String",
+    let choice = choice_type_of(types, arg).map(|choice| choice.name.as_str());
+    let base = match (&arg.value, choice) {
+        (ValueKind::Switch, _) => "bool",
+        (ValueKind::Path, _) => "PathBuf",
+        (ValueKind::Integer, _) => "i64",
+        (ValueKind::Choice(_), Some(name)) => name,
+        (ValueKind::Choice(_) | ValueKind::String | ValueKind::Identifier | ValueKind::Platform, _) => "String",
     };
     let integer = arg.value == ValueKind::Integer;
+    // Wire text of a typed value: the enum's `as_str`.
+    let as_str = choice.map(|name| format!(".map({name}::as_str)"));
     let (ty, values) = if arg.multiple {
         let values = if integer {
-            format!("{field}.iter().map(ToString::to_string)")
+            method_chain(&field, &[".iter()", ".map(ToString::to_string)"], 16)
+        } else if let Some(map) = &as_str {
+            method_chain(&field, &[".iter()", ".copied()", map], 16)
         } else {
             format!("&{field}")
         };
@@ -1561,23 +1631,54 @@ fn bind(arg: &Arg) -> (String, String) {
     } else if arg.required {
         let values = if integer {
             format!("[{field}.to_string()]")
+        } else if choice.is_some() {
+            format!("[{field}.as_str()]")
         } else {
             format!("[&{field}]")
         };
         (base.to_owned(), values)
     } else {
         let values = if integer {
-            format!("{field}.map(|number| number.to_string())")
+            method_chain(&field, &[".map(|number| number.to_string())"], 16)
+        } else if let Some(map) = &as_str {
+            method_chain(&field, &[map], 16)
         } else {
             format!("&{field}")
         };
         (format!("Option<{base}>"), values)
     };
+    if let (true, Some(long)) = (arg.bare, &arg.long) {
+        // `Some(None)` is the flag alone, `Some(Some(v))` is `--long=v`; the last setter call decides.
+        let values = if integer {
+            method_chain(&field, &[".iter()", ".flatten()", ".map(ToString::to_string)"], 16)
+        } else if let Some(map) = &as_str {
+            method_chain(&field, &[".iter()", ".flatten()", ".copied()", map], 16)
+        } else {
+            method_chain(&field, &[".iter()", ".flatten()"], 16)
+        };
+        let choices = match &arg.value {
+            ValueKind::Choice(choices) => choice_array(choices),
+            _ => "&[]".to_owned(),
+        };
+        return (
+            format!("Option<Option<{base}>>"),
+            push_statement("switch", &[format!("{long:?}"), format!("{field} == Some(None)")])
+                + &push_statement("flag", &[format!("{long:?}"), values, presence.to_owned(), choices]),
+        );
+    }
     let statement = match (&arg.value, &arg.long) {
         (ValueKind::Switch, Some(long)) if arg.stdin_secret => {
             return (
                 "Option<Secret>".to_owned(),
                 push_statement("secret", &[format!("{long:?}"), format!("{field}.as_ref()")]),
+            );
+        }
+        (ValueKind::Switch, Some(long)) if arg.negative.is_some() => {
+            let negative = arg.negative.as_ref().map_or("", |negative| negative.long.as_str());
+            return (
+                "Option<bool>".to_owned(),
+                push_statement("switch", &[format!("{long:?}"), format!("{field} == Some(true)")])
+                    + &push_statement("switch", &[format!("{negative:?}"), format!("{field} == Some(false)")]),
             );
         }
         (ValueKind::Switch, Some(long)) => {
@@ -1608,6 +1709,35 @@ fn bind(arg: &Arg) -> (String, String) {
     (ty, statement)
 }
 
+/// The enum of one choice flag id: a variant per accepted value, and the wire text each one sends.
+fn choice_enum(choice: &ChoiceType) -> String {
+    let summary = match &choice.long {
+        Some(long) => format!("The values `--{long}` accepts."),
+        None => "The values a choice argument accepts.".to_owned(),
+    };
+    let mut out = doc(&summary, 0);
+    let _ = write!(
+        out,
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\n#[non_exhaustive]\npub enum {} {{\n",
+        choice.name
+    );
+    for value in &choice.values {
+        out.push_str(&doc(&format!("The `{value}` value."), 4));
+        let _ = writeln!(out, "    {},", variant_name(value));
+    }
+    out.push_str("}\n\n");
+    let _ = writeln!(
+        out,
+        "impl {} {{\n    /// The text `ocx` reads.\n    #[must_use]\n    pub fn as_str(self) -> &'static str {{\n        match self {{",
+        choice.name
+    );
+    for value in &choice.values {
+        let _ = writeln!(out, "            Self::{} => {value:?},", variant_name(value));
+    }
+    out.push_str("        }\n    }\n}\n");
+    out
+}
+
 /// A choice list as an array expression, one choice per line when it is wider than rustfmt keeps on a line.
 fn choice_array(choices: &[String]) -> String {
     let quoted: Vec<String> = choices.iter().map(|choice| format!("{choice:?}")).collect();
@@ -1625,7 +1755,10 @@ fn choice_array(choices: &[String]) -> String {
 
 fn push_statement(method: &str, arguments: &[String]) -> String {
     let joined = arguments.join(", ");
-    if joined.len() <= FN_PARAMS_WIDTH && 8 + "argv.".len() + method.len() + joined.len() + 3 <= LINE_WIDTH {
+    if !joined.contains('\n')
+        && joined.len() <= FN_PARAMS_WIDTH
+        && 8 + "argv.".len() + method.len() + joined.len() + 3 <= LINE_WIDTH
+    {
         return format!("        argv.{method}({joined});\n");
     }
     let mut out = format!("        argv.{method}(\n");
@@ -1762,6 +1895,8 @@ mod tests {
             terminated,
             allow_hyphen_values: false,
             stdin_secret: false,
+            negative: None,
+            bare: false,
             help: String::new(),
         }
     }
@@ -1773,7 +1908,7 @@ mod tests {
             positional("second", 2, true, false),
             positional("third", 3, false, false),
         );
-        let emitted = options_struct("XArgs", "", &[&first, &second, &third]);
+        let emitted = options_struct("XArgs", "", &[&first, &second, &third], &[]);
         let calls: Vec<_> = emitted
             .lines()
             .filter_map(|line| line.trim().strip_prefix("argv."))
@@ -1784,8 +1919,340 @@ mod tests {
             ["positional", "terminator", "positional", "terminator", "positional"]
         );
         let tail_operand = positional("rest", 2, false, true);
-        let emitted = options_struct("YArgs", "", &[&first, &tail_operand]);
+        let emitted = options_struct("YArgs", "", &[&first, &tail_operand], &[]);
         assert!(!emitted.contains("terminator"), "{emitted}");
+    }
+
+    fn pair(id: &str, help: &str, negative_help: &str) -> Arg {
+        let mut arg = flag(id, ValueKind::Switch, false, false, help);
+        arg.negative = Some(crate::ir::Negative {
+            long: format!("no-{}", id.replace('_', "-")),
+            help: negative_help.to_owned(),
+        });
+        arg
+    }
+
+    #[test]
+    fn a_pair_is_one_optional_boolean_with_one_setter() {
+        let pull = pair("pull", "Pulls the packages.", "Skips the pull.");
+        let emitted = options_struct("XArgs", "", &[&pull], &[]);
+        let flat = emitted.replace("\n    /// ", " ");
+        assert!(emitted.contains("    pull: Option<bool>,\n"), "{emitted}");
+        assert_eq!(emitted.matches("Option<bool>").count(), 1, "{emitted}");
+        assert_eq!(emitted.matches("pub fn with_").count(), 1, "{emitted}");
+        assert!(!emitted.contains("with_no_pull"), "{emitted}");
+        assert_eq!(emitted.matches("argv.switch(\"").count(), 2, "{emitted}");
+        assert!(
+            emitted.contains("pub fn with_pull(mut self, value: bool) -> Self {\n        self.pull = Some(value);"),
+            "{emitted}"
+        );
+        assert!(
+            emitted.contains("argv.switch(\"pull\", self.pull == Some(true));"),
+            "{emitted}"
+        );
+        assert!(
+            emitted.contains("argv.switch(\"no-pull\", self.pull == Some(false));"),
+            "{emitted}"
+        );
+        assert!(flat.contains("`true` passes `--pull`."), "{emitted}");
+        assert!(
+            emitted.contains("`false` passes `--no-pull`. Skips the pull."),
+            "{emitted}"
+        );
+        assert!(
+            flat.contains("`None` passes neither flag and leaves the choice to ocx."),
+            "{emitted}"
+        );
+    }
+
+    #[test]
+    fn a_pair_doc_ends_a_help_without_a_final_period_before_the_next_sentence() {
+        let pull = pair("pull", "Pulls the packages", "Skips the pull");
+        let flat = options_struct("XArgs", "", &[&pull], &[]).replace("\n    /// ", " ");
+        assert!(flat.contains("Pulls the packages. `true` passes `--pull`."), "{flat}");
+        assert!(flat.contains("`false` passes `--no-pull`. Skips the pull."), "{flat}");
+    }
+
+    #[test]
+    fn a_pair_doc_is_written_whole_however_long_its_helps_are() {
+        let help = format!("Pulls {}packages.", "many ".repeat(80));
+        let negative = format!("Skips {}pulls.", "all ".repeat(80));
+        let pull = pair("pull", &help, &negative);
+        let flat = options_struct("XArgs", "", &[&pull], &[]).replace("\n    /// ", " ");
+        assert_eq!(flat.matches(&help).count(), 2, "{flat}");
+        assert_eq!(flat.matches(&negative).count(), 2, "{flat}");
+        assert_eq!(flat.matches("`true` passes `--pull`.").count(), 2, "{flat}");
+        assert_eq!(flat.matches("`false` passes `--no-pull`.").count(), 2, "{flat}");
+        assert_eq!(flat.matches(UNSET_SENTENCE).count(), 2, "{flat}");
+        assert!(!flat.contains("..."), "{flat}");
+    }
+
+    #[test]
+    fn a_plain_doc_is_still_capped_to_its_leading_sentences() {
+        let long = "Pulls the packages. ".repeat(30);
+        let written = doc(&long, 4);
+        assert_eq!(written.lines().count(), DOC_LINES, "{written}");
+        assert!(written.ends_with("packages.\n"), "{written}");
+    }
+
+    const UNSET_SENTENCE: &str = "`None` passes neither flag and leaves the choice to ocx.";
+
+    #[test]
+    fn every_pair_doc_of_the_contract_holds_all_three_state_sentences() {
+        let commands = emitted("commands.rs").replace("\n    /// ", " ");
+        for (sentence, expected) in [
+            ("`true` passes `--", 90),
+            ("`false` passes `--no-", 90),
+            (UNSET_SENTENCE, 90),
+        ] {
+            assert_eq!(commands.matches(sentence).count(), expected, "{sentence}");
+        }
+        let ir = contract();
+        let pairs: Vec<&Arg> = ir
+            .globals
+            .iter()
+            .chain(ir.commands.iter().flat_map(|command| command.args.iter()))
+            .filter(|arg| arg.negative.is_some() && !OWNED_GLOBALS.contains(&arg.id.as_str()))
+            .collect();
+        assert!(!pairs.is_empty(), "the contract has pairs");
+        for arg in pairs {
+            let negative = arg.negative.as_ref().expect("a pair");
+            for help in [&arg.help, &negative.help].into_iter().filter(|help| !help.is_empty()) {
+                let whole = rustdoc_text(&sentence(help));
+                assert!(
+                    commands.contains(&whole),
+                    "the doc of `{}` lost part of {whole:?}",
+                    arg.id
+                );
+            }
+        }
+    }
+
+    fn choice_flag(id: &str, multiple: bool) -> Arg {
+        let values = vec!["a".to_owned(), "b".to_owned()];
+        flag(id, ValueKind::Choice(values), false, multiple, "Picks one.")
+    }
+
+    fn types_of(args: &[&Arg]) -> Vec<ChoiceType> {
+        args.iter()
+            .filter_map(|arg| match &arg.value {
+                ValueKind::Choice(values) => Some(ChoiceType {
+                    name: crate::shape::choice_name(&arg.id),
+                    long: arg.long.clone(),
+                    values: values.clone(),
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_repeatable_choice_flag_is_a_list_of_its_enum() {
+        let mode = choice_flag("mode", true);
+        let emitted = options_struct("XArgs", "", &[&mode], &types_of(&[&mode]));
+        assert!(emitted.contains("    mode: Vec<ModeChoice>,\n"), "{emitted}");
+        assert!(
+            emitted.contains("pub fn with_mode(mut self, value: impl IntoIterator<Item = ModeChoice>) -> Self {"),
+            "{emitted}"
+        );
+        assert!(
+            emitted.contains("self.mode.iter().copied().map(ModeChoice::as_str)"),
+            "{emitted}"
+        );
+    }
+
+    #[test]
+    fn a_bare_flag_takes_an_integer_or_a_choice_as_its_value() {
+        let mut jobs = flag("jobs", ValueKind::Integer, false, false, "Parallelism.");
+        jobs.bare = true;
+        let emitted = options_struct("XArgs", "", &[&jobs], &[]);
+        assert!(emitted.contains("    jobs: Option<Option<i64>>,\n"), "{emitted}");
+        assert!(emitted.contains("self.jobs = Some(Some(value));"), "{emitted}");
+        assert!(
+            emitted.contains("self.jobs.iter().flatten().map(ToString::to_string)"),
+            "{emitted}"
+        );
+        let mut mode = choice_flag("mode", false);
+        mode.bare = true;
+        let emitted = options_struct("XArgs", "", &[&mode], &types_of(&[&mode]));
+        assert!(emitted.contains("    mode: Option<Option<ModeChoice>>,\n"), "{emitted}");
+        assert!(
+            emitted.contains("self.mode.iter().flatten().copied().map(ModeChoice::as_str)"),
+            "{emitted}"
+        );
+    }
+
+    #[test]
+    fn a_method_chain_breaks_one_call_per_line_only_when_it_is_wide() {
+        let calls = [
+            ".iter()",
+            ".flatten()",
+            ".copied()",
+            ".map(BuildTimestampChoice::as_str)",
+        ];
+        assert_eq!(
+            method_chain("self.ci", &calls, 16),
+            "self.ci.iter().flatten().copied().map(BuildTimestampChoice::as_str)"
+        );
+        assert_eq!(
+            method_chain("self.build_timestamp", &calls, 16),
+            "self.build_timestamp\n                .iter()\n                .flatten()\n                .copied()\n                .map(BuildTimestampChoice::as_str)"
+        );
+    }
+
+    #[test]
+    fn a_chain_breaks_only_past_the_chain_width() {
+        // 60 % of the repository's `max_width = 120`, as `CHAIN_WIDTH` documents. rustfmt itself confirms the width:
+        // `cargo fmt --check` reads the generated golden, which `ocx_sdk_consumer` compiles through `#[path]`.
+        const RUSTFMT_CHAIN_WIDTH: usize = 72;
+        let calls = [".iter()", ".flatten()"];
+        let tail = calls.concat().len();
+        let at = "x".repeat(RUSTFMT_CHAIN_WIDTH - tail);
+        assert_eq!(method_chain(&at, &calls, 16), format!("{at}.iter().flatten()"));
+        let over = "x".repeat(RUSTFMT_CHAIN_WIDTH - tail + 1);
+        assert_eq!(
+            method_chain(&over, &calls, 16),
+            format!("{over}\n                .iter()\n                .flatten()")
+        );
+        let tail = ".into_iter().collect()".len();
+        let at = "x".repeat(RUSTFMT_CHAIN_WIDTH - tail);
+        assert_eq!(
+            convert("Vec<i64>", &at, 8, false).1,
+            format!("{at}.into_iter().collect()")
+        );
+        let over = "x".repeat(RUSTFMT_CHAIN_WIDTH - tail + 1);
+        assert_eq!(
+            convert("Vec<i64>", &over, 8, false).1,
+            format!("{over}\n            .into_iter()\n            .collect()")
+        );
+    }
+
+    #[test]
+    fn a_long_chain_in_a_push_is_one_call_per_line_and_the_call_is_vertical() {
+        let mut long = choice_flag("build_timestamp", false);
+        long.bare = true;
+        let emitted = options_struct("XArgs", "", &[&long], &types_of(&[&long]));
+        assert!(
+            emitted.contains(
+                "            self.build_timestamp\n                .iter()\n                .flatten()\n                .copied()\n                .map(BuildTimestampChoice::as_str),\n"
+            ),
+            "{emitted}"
+        );
+    }
+
+    #[test]
+    fn a_choice_enum_names_its_flag_and_documents_a_value_on_one_line() {
+        let choice = ChoiceType {
+            name: "CiChoice".to_owned(),
+            long: Some("ci".to_owned()),
+            values: vec!["github".to_owned(), "x\nfn injected() {}".to_owned()],
+        };
+        let emitted = choice_enum(&choice);
+        assert!(
+            emitted.starts_with("/// The values `--ci` accepts.\n#[derive("),
+            "{emitted}"
+        );
+        assert!(
+            emitted.contains("    /// The `github` value.\n    Github,"),
+            "{emitted}"
+        );
+        assert!(
+            emitted.contains("    /// The `x fn injected() {}` value.\n"),
+            "{emitted}"
+        );
+        assert!(
+            emitted.lines().all(|line| !line.starts_with("fn injected")),
+            "{emitted}"
+        );
+        let generic = choice_enum(&ChoiceType { long: None, ..choice });
+        assert!(
+            generic.starts_with("/// The values a choice argument accepts.\n"),
+            "{generic}"
+        );
+    }
+
+    #[test]
+    fn every_choice_enum_of_the_contract_has_its_own_doc() {
+        let types = choice_types(&contract());
+        let docs: BTreeSet<String> = types
+            .iter()
+            .map(|choice| choice_enum(choice).lines().next().unwrap_or_default().to_owned())
+            .collect();
+        assert_eq!(docs.len(), types.len(), "{docs:?}");
+    }
+
+    #[test]
+    fn a_bare_setter_doc_ends_a_help_without_a_period() {
+        let mut ci = flag("ci", ValueKind::String, false, false, "Names the CI system");
+        ci.bare = true;
+        let emitted = options_struct("XArgs", "", &[&ci], &[]);
+        assert!(
+            emitted.contains("replacing any value set before. Names the CI system.\n"),
+            "{emitted}"
+        );
+    }
+
+    #[test]
+    fn a_bare_setter_says_what_it_passes_and_repeats_the_help() {
+        let mut ci = flag("ci", ValueKind::String, false, false, "Names the CI system.");
+        ci.bare = true;
+        let emitted = options_struct("XArgs", "", &[&ci], &[]);
+        assert!(
+            emitted.contains(
+                "    /// Passes `--ci` with no value, replacing any value set before. Names the CI system.\n    #[must_use]\n    pub fn with_ci_bare("
+            ),
+            "{emitted}"
+        );
+    }
+
+    #[test]
+    fn the_bools_allowance_counts_only_the_plain_bool_fields() {
+        let allow = "#[allow(clippy::struct_excessive_bools";
+        let (a, b, c, d) = (
+            flag("a", ValueKind::Switch, false, false, ""),
+            flag("b", ValueKind::Switch, false, false, ""),
+            flag("c", ValueKind::Switch, false, false, ""),
+            flag("d", ValueKind::Switch, false, false, ""),
+        );
+        let (p, q) = (pair("p", "", ""), pair("q", "", ""));
+        let few = options_struct("XArgs", "", &[&a, &b, &c, &p, &q], &[]);
+        assert!(!few.contains(allow), "pairs are not plain bools: {few}");
+        let many = options_struct("XArgs", "", &[&a, &b, &c, &d, &p], &[]);
+        assert!(many.contains(allow), "{many}");
+    }
+
+    /// End to end over the real documents: it goes red when the lowering stops folding a `--x`/`--no-x` pair into one
+    /// argument, or when the emitter writes a setter for `Arg.negative` or drops its push.
+    #[test]
+    fn no_struct_has_a_setter_for_a_negative_side() {
+        let ir = contract();
+        let pairs: Vec<&Arg> = ir
+            .globals
+            .iter()
+            .chain(ir.commands.iter().flat_map(|command| command.args.iter()))
+            .filter(|arg| arg.negative.is_some())
+            .collect();
+        assert_eq!(pairs.len(), 45);
+        let commands = emitted("commands.rs");
+        for arg in pairs {
+            let long = &arg.negative.as_ref().expect("a pair").long;
+            let setter = format!("pub fn with_{}(", long.replace('-', "_"));
+            assert!(!commands.contains(&setter), "{setter}");
+            let push = format!("argv.switch({long:?}, self.{} == Some(false));", ident(&arg.id));
+            assert!(commands.contains(&push), "{push}");
+        }
+    }
+
+    #[test]
+    fn a_lone_negative_switch_is_unchanged() {
+        let lone = flag("no_tty", ValueKind::Switch, false, false, "No terminal.");
+        let emitted = options_struct("XArgs", "", &[&lone], &[]);
+        assert!(emitted.contains("    no_tty: bool,\n"), "{emitted}");
+        assert!(
+            emitted.contains("pub fn with_no_tty(mut self, value: bool) -> Self {"),
+            "{emitted}"
+        );
+        assert!(emitted.contains("argv.switch(\"no-tty\", self.no_tty);"), "{emitted}");
     }
 
     fn flag(id: &str, value: ValueKind, required: bool, multiple: bool, help: &str) -> Arg {
@@ -1800,8 +2267,58 @@ mod tests {
             terminated: false,
             allow_hyphen_values: false,
             stdin_secret: false,
+            negative: None,
+            bare: false,
             help: help.to_owned(),
         }
+    }
+
+    fn bare_flag(id: &str) -> Arg {
+        let mut arg = flag(id, ValueKind::String, false, false, "");
+        arg.bare = true;
+        arg
+    }
+
+    #[test]
+    fn a_bare_flag_has_a_second_setter() {
+        let emitted: String = generate(&contract()).into_iter().map(|file| file.contents).collect();
+        assert_eq!(emitted.matches("_bare(mut self) -> Self {").count(), 7, "{emitted}");
+        let one = options_struct("XArgs", "", &[&bare_flag("ci")], &[]);
+        assert!(
+            one.contains(
+                "    ci: Option<Option<String>>,
+"
+            ),
+            "{one}"
+        );
+        assert!(
+            one.contains("pub fn with_ci_bare(mut self) -> Self {\n        self.ci = Some(None);\n        self\n    }"),
+            "{one}"
+        );
+        assert!(one.contains("self.ci = Some(Some(value.into()));"), "{one}");
+        assert!(one.contains("argv.switch(\"ci\", self.ci == Some(None));"), "{one}");
+        assert!(one.contains("self.ci.iter().flatten()"), "{one}");
+        assert!(
+            one.contains(
+                "#[allow(clippy::option_option, reason = \"unset, flag alone and flag with a value\")]\n    ci: "
+            ),
+            "{one}"
+        );
+    }
+
+    #[test]
+    fn a_bare_flag_with_no_help_gets_only_the_passes_sentence() {
+        let one = options_struct("XArgs", "", &[&bare_flag("ci")], &[]);
+        assert!(
+            one.contains("    /// Passes `--ci` with no value, replacing any value set before.\n    #[must_use]\n"),
+            "{one}"
+        );
+    }
+
+    #[test]
+    fn a_code_fence_in_a_help_never_opens_a_rustdoc_code_block() {
+        let text = rustdoc_text("Before.\n~~~\nfn x() {}\n```\nafter");
+        assert!(!text.contains("~~~") && !text.contains("```"), "{text}");
     }
 
     #[test]
@@ -1858,7 +2375,8 @@ mod tests {
         let commands = emitted("commands.rs");
         let functions = commands.matches("    pub fn ").count()
             - commands.matches("    pub fn with_").count()
-            - commands.matches("    pub fn new(").count();
+            - commands.matches("    pub fn new(").count()
+            - commands.matches("    pub fn as_str(").count();
         assert_eq!(commands.matches("    /// # Errors\n").count(), functions);
     }
 
@@ -1870,7 +2388,7 @@ mod tests {
         let jobs = flag("jobs", ValueKind::Integer, false, false, "Parallelism.");
         let dir = flag("dir", ValueKind::Path, false, true, "Search directories.");
         let all = flag("all", ValueKind::Switch, false, false, "Everything.");
-        let emitted = options_struct("XArgs", "", &[&packages, &platform, &tag, &jobs, &dir, &all]);
+        let emitted = options_struct("XArgs", "", &[&packages, &platform, &tag, &jobs, &dir, &all], &[]);
         assert!(
             !emitted.contains("pub packages") && !emitted.contains("pub platform"),
             "{emitted}"
@@ -1905,7 +2423,7 @@ mod tests {
     #[test]
     fn a_struct_without_required_arguments_derives_default_and_has_a_bare_new() {
         let all = flag("all", ValueKind::Switch, false, false, "Everything.");
-        let emitted = options_struct("XArgs", "", &[&all]);
+        let emitted = options_struct("XArgs", "", &[&all], &[]);
         assert!(
             emitted.contains("#[derive(Clone, Debug, Default, PartialEq)]"),
             "{emitted}"
@@ -1935,6 +2453,75 @@ mod tests {
         assert!(commands.contains("pub fn with_config(mut self, value: impl Into<PathBuf>) -> Self {"));
         assert!(commands.contains("pub fn with_offline(mut self, value: bool) -> Self {"));
         assert!(commands.contains("pub fn with_jobs(mut self, value: i64) -> Self {"));
+    }
+
+    #[test]
+    fn a_choice_setter_takes_its_enum() {
+        let ir = contract();
+        let commands = emitted("commands.rs");
+        let optional_choices: Vec<&str> = ir
+            .globals
+            .iter()
+            .chain(ir.commands.iter().flat_map(|command| command.args.iter()))
+            .filter(|arg| {
+                matches!(arg.value, ValueKind::Choice(_))
+                    && !OWNED_GLOBALS.contains(&arg.id.as_str())
+                    && !is_required(arg)
+            })
+            .map(|arg| arg.id.as_str())
+            .collect();
+        assert!(!optional_choices.is_empty(), "the contract has optional choice flags");
+        let mut seen = 0;
+        for id in &optional_choices {
+            let prefix = format!("pub fn {}(", ident(&format!("with_{id}")));
+            let lines: Vec<&str> = commands
+                .lines()
+                .filter(|line| line.trim_start().starts_with(&prefix))
+                .collect();
+            assert!(!lines.is_empty(), "no setter for {id}");
+            for line in lines {
+                seen += 1;
+                assert!(!line.contains("impl Into<String>"), "{line}");
+                assert!(line.contains(&crate::shape::choice_name(id)), "{line}");
+            }
+        }
+        assert!(
+            seen >= optional_choices.len(),
+            "{seen} setters read for {} flags",
+            optional_choices.len()
+        );
+    }
+
+    #[test]
+    fn one_enum_per_choice_type() {
+        let commands = emitted("commands.rs");
+        let types = crate::shape::choice_types(&contract());
+        assert_eq!(types.len(), 16);
+        for choice in &types {
+            let head = format!(
+                "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\n#[non_exhaustive]\npub enum {} {{\n",
+                choice.name
+            );
+            let (_, rest) = commands
+                .split_once(&head)
+                .unwrap_or_else(|| panic!("{} is not emitted", choice.name));
+            let body = rest.split_once("\n}\n").expect("the enum closes").0;
+            for value in &choice.values {
+                assert!(body.contains(&format!("    {},", variant_name(value))), "{body}");
+            }
+            assert!(
+                commands.contains(&format!("impl {} {{", choice.name))
+                    && commands.contains("pub fn as_str(self) -> &'static str"),
+                "{} has no as_str",
+                choice.name
+            );
+        }
+        let timestamp = types
+            .iter()
+            .find(|choice| choice.name == "BuildTimestampChoice")
+            .expect("BuildTimestampChoice exists");
+        assert!(timestamp.values.iter().any(|value| value == "none"));
+        assert!(commands.contains("pub enum BuildTimestampChoice {"));
     }
 
     fn emitted(name: &str) -> String {
@@ -2301,26 +2888,46 @@ mod tests {
             })
             .count();
         assert_eq!(allows, 1, "the environment read in spawn.rs is the one allowed lint");
-        // The emitted files carry two more, each on one item: a table that passes the line limit and a struct that
-        // mirrors command-line switches or a flag-per-field document. Neither is a module or crate attribute.
-        for file in files
-            .iter()
-            .filter(|file| !["runtime.rs", "spawn.rs", "wire.rs"].contains(&file.path.to_str().unwrap_or_default()))
-        {
-            for line in file
-                .contents
-                .lines()
-                .filter(|line| line.trim_start().starts_with("#[allow("))
-            {
-                let line = line.trim_start();
+        // Every attribute sits on one item and names exactly one lint, then its reason. The emitted files carry
+        // tables past the line limit, structs that mirror command-line switches or a flag-per-field document, a bare
+        // flag's three-state field, the environment read and the process-kill calls.
+        const LINTS: [&str; 6] = [
+            "clippy::too_many_lines",
+            "clippy::struct_excessive_bools",
+            "clippy::option_option",
+            "clippy::disallowed_methods",
+            "dead_code",
+            "unsafe_code",
+        ];
+        let mut seen = BTreeSet::new();
+        for file in &files {
+            assert!(
+                !file.contents.contains("#![allow("),
+                "{}: a crate or module `allow`",
+                file.path.display()
+            );
+            for part in file.contents.split("#[allow(").skip(1) {
+                let attribute = part.split(")]").next().unwrap_or_default();
+                let attribute = attribute.split_whitespace().collect::<Vec<_>>().join(" ");
+                let (lint, reason) = attribute.split_once(", ").unwrap_or((attribute.as_str(), ""));
                 assert!(
-                    line.starts_with("#[allow(clippy::too_many_lines,")
-                        || line.starts_with("#[allow(clippy::struct_excessive_bools,"),
-                    "{}: an unlisted `allow`: {line}",
+                    LINTS.contains(&lint),
+                    "{}: an unlisted `allow`: {attribute}",
                     file.path.display()
                 );
+                assert!(
+                    reason.starts_with("reason = \""),
+                    "{}: an `allow` of `{lint}` with no reason, or with a second lint: {attribute}",
+                    file.path.display()
+                );
+                seen.insert(lint.to_owned());
             }
         }
+        assert_eq!(
+            seen.len(),
+            LINTS.len(),
+            "a kind of `allow` the generator no longer writes: {seen:?}"
+        );
         for file in &files {
             assert!(
                 !file.contents.contains("#[expect(") && !file.contents.contains("#![expect("),

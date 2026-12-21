@@ -17,10 +17,12 @@ public final class PackageEnvArgs {
     private final boolean candidate;
     private final boolean current;
     private final java.nio.file.@Nullable Path link;
-    private final @Nullable String lazyMode;
+    private final @Nullable LazyModeChoice lazyMode;
     private final java.util.List<String> packages;
-    private final @Nullable String shell;
-    private final @Nullable String ci;
+    private final @Nullable ShellChoice shell;
+    private final boolean shellBare;
+    private final @Nullable CiChoice ci;
+    private final boolean ciBare;
     private final java.nio.file.@Nullable Path exportFile;
     private final boolean showPatches;
 
@@ -38,7 +40,9 @@ public final class PackageEnvArgs {
                 null,
                 java.util.List.copyOf(packages),
                 null,
+                false,
                 null,
+                false,
                 null,
                 false
         );
@@ -51,10 +55,12 @@ public final class PackageEnvArgs {
             boolean candidate,
             boolean current,
             java.nio.file.@Nullable Path link,
-            @Nullable String lazyMode,
+            @Nullable LazyModeChoice lazyMode,
             java.util.List<String> packages,
-            @Nullable String shell,
-            @Nullable String ci,
+            @Nullable ShellChoice shell,
+            boolean shellBare,
+            @Nullable CiChoice ci,
+            boolean ciBare,
             java.nio.file.@Nullable Path exportFile,
             boolean showPatches
     ) {
@@ -67,7 +73,9 @@ public final class PackageEnvArgs {
         this.lazyMode = lazyMode;
         this.packages = packages;
         this.shell = shell;
+        this.shellBare = shellBare;
         this.ci = ci;
+        this.ciBare = ciBare;
         this.exportFile = exportFile;
         this.showPatches = showPatches;
     }
@@ -87,7 +95,9 @@ public final class PackageEnvArgs {
                 this.lazyMode,
                 this.packages,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.showPatches
         );
@@ -108,7 +118,9 @@ public final class PackageEnvArgs {
                 this.lazyMode,
                 this.packages,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.showPatches
         );
@@ -128,7 +140,9 @@ public final class PackageEnvArgs {
                 this.lazyMode,
                 this.packages,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.showPatches
         );
@@ -149,7 +163,9 @@ public final class PackageEnvArgs {
                 this.lazyMode,
                 this.packages,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.showPatches
         );
@@ -170,7 +186,9 @@ public final class PackageEnvArgs {
                 this.lazyMode,
                 this.packages,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.showPatches
         );
@@ -191,7 +209,9 @@ public final class PackageEnvArgs {
                 this.lazyMode,
                 this.packages,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.showPatches
         );
@@ -200,7 +220,7 @@ public final class PackageEnvArgs {
     /**
      * Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]
      */
-    public PackageEnvArgs withLazyMode(String value) {
+    public PackageEnvArgs withLazyMode(LazyModeChoice value) {
         return new PackageEnvArgs(
                 this.selfView,
                 this.env,
@@ -211,7 +231,9 @@ public final class PackageEnvArgs {
                 value,
                 this.packages,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.showPatches
         );
@@ -221,7 +243,7 @@ public final class PackageEnvArgs {
      * Target shell for eval-safe export lines. A bare <code>--shell</code> autodetects it from
      * <code>$SHELL</code> or the parent process and exits 64 when undetectable
      */
-    public PackageEnvArgs withShell(String value) {
+    public PackageEnvArgs withShell(ShellChoice value) {
         return new PackageEnvArgs(
                 this.selfView,
                 this.env,
@@ -232,7 +254,33 @@ public final class PackageEnvArgs {
                 this.lazyMode,
                 this.packages,
                 value,
+                false,
                 this.ci,
+                this.ciBare,
+                this.exportFile,
+                this.showPatches
+        );
+    }
+
+    /**
+     * Passes <code>--shell</code> with no value, replacing any value set before. Target shell for
+     * eval-safe export lines. A bare <code>--shell</code> autodetects it from <code>$SHELL</code>
+     * or the parent process and exits 64 when undetectable.
+     */
+    public PackageEnvArgs withShell() {
+        return new PackageEnvArgs(
+                this.selfView,
+                this.env,
+                this.platform,
+                this.candidate,
+                this.current,
+                this.link,
+                this.lazyMode,
+                this.packages,
+                null,
+                true,
+                this.ci,
+                this.ciBare,
                 this.exportFile,
                 this.showPatches
         );
@@ -242,7 +290,7 @@ public final class PackageEnvArgs {
      * Write the composed environment into a CI system's persistence channel. Bare <code>--ci</code>
      * autodetects the provider and exits 64 when none is found
      */
-    public PackageEnvArgs withCi(String value) {
+    public PackageEnvArgs withCi(CiChoice value) {
         return new PackageEnvArgs(
                 this.selfView,
                 this.env,
@@ -253,7 +301,33 @@ public final class PackageEnvArgs {
                 this.lazyMode,
                 this.packages,
                 this.shell,
+                this.shellBare,
                 value,
+                false,
+                this.exportFile,
+                this.showPatches
+        );
+    }
+
+    /**
+     * Passes <code>--ci</code> with no value, replacing any value set before. Write the composed
+     * environment into a CI system's persistence channel. Bare <code>--ci</code> autodetects the
+     * provider and exits 64 when none is found.
+     */
+    public PackageEnvArgs withCi() {
+        return new PackageEnvArgs(
+                this.selfView,
+                this.env,
+                this.platform,
+                this.candidate,
+                this.current,
+                this.link,
+                this.lazyMode,
+                this.packages,
+                this.shell,
+                this.shellBare,
+                null,
+                true,
                 this.exportFile,
                 this.showPatches
         );
@@ -273,7 +347,9 @@ public final class PackageEnvArgs {
                 this.lazyMode,
                 this.packages,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 value,
                 this.showPatches
         );
@@ -293,7 +369,9 @@ public final class PackageEnvArgs {
                 this.lazyMode,
                 this.packages,
                 this.shell,
+                this.shellBare,
                 this.ci,
+                this.ciBare,
                 this.exportFile,
                 value
         );
@@ -318,20 +396,22 @@ public final class PackageEnvArgs {
         );
         argv.flag(
                 "lazy-mode",
-                this.lazyMode == null ? java.util.List.of() : java.util.List.of(this.lazyMode),
+                this.lazyMode == null ? java.util.List.of() : java.util.List.of(this.lazyMode.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("never", "always")
         );
         argv.positional("packages", this.packages, Argv.Presence.REQUIRED, Argv.Hyphen.REFUSE);
+        argv.switchFlag("shell", this.shellBare);
         argv.flag(
                 "shell",
-                this.shell == null ? java.util.List.of() : java.util.List.of(this.shell),
+                this.shell == null ? java.util.List.of() : java.util.List.of(this.shell.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("ash", "ksh", "dash", "bash", "elvish", "fish", "batch", "powershell", "zsh", "nushell")
         );
+        argv.switchFlag("ci", this.ciBare);
         argv.flag(
                 "ci",
-                this.ci == null ? java.util.List.of() : java.util.List.of(this.ci),
+                this.ci == null ? java.util.List.of() : java.util.List.of(this.ci.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("github", "gitlab")
         );

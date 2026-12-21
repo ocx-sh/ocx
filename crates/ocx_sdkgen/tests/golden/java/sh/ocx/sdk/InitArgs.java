@@ -4,43 +4,39 @@
 
 package sh.ocx.sdk;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The arguments of <code>ocx init</code>.
  */
 @Generated
 public final class InitArgs {
-    private final boolean consent;
-    private final boolean noConsent;
+    private final @Nullable Boolean consent;
 
     /**
      * Every argument unset.
      */
     public InitArgs() {
-        this(false, false);
+        this(null);
     }
 
-    private InitArgs(boolean consent, boolean noConsent) {
+    private InitArgs(@Nullable Boolean consent) {
         this.consent = consent;
-        this.noConsent = noConsent;
     }
 
     /**
-     * Record a consent stamp (the default unless OCX_NO_CONSENT is set)
+     * Record a consent stamp (the default unless OCX_NO_CONSENT is set). <code>true</code> passes
+     * <code>--consent</code>. <code>false</code> passes <code>--no-consent</code>. Run without
+     * consenting to this project's shell activation [env: OCX_NO_CONSENT]. <code>unset</code>
+     * passes neither flag and leaves the choice to ocx.
      */
     public InitArgs withConsent(boolean value) {
-        return new InitArgs(value, this.noConsent);
-    }
-
-    /**
-     * Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]
-     */
-    public InitArgs withNoConsent(boolean value) {
-        return new InitArgs(this.consent, value);
+        return new InitArgs(value);
     }
 
     void push(Argv argv) {
-        argv.switchFlag("consent", this.consent);
-        argv.switchFlag("no-consent", this.noConsent);
+        argv.switchFlag("consent", this.consent != null && this.consent);
+        argv.switchFlag("no-consent", this.consent != null && !this.consent);
     }
 
     @Override

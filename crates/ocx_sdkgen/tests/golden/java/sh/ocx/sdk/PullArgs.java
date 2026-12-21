@@ -14,25 +14,23 @@ public final class PullArgs {
     private final boolean dryRun;
     private final java.util.List<String> groups;
     private final @Nullable String platform;
-    private final @Nullable String lazyMode;
-    private final boolean consent;
-    private final boolean noConsent;
+    private final @Nullable LazyModeChoice lazyMode;
+    private final @Nullable Boolean consent;
     private final java.util.List<String> names;
 
     /**
      * Every argument unset.
      */
     public PullArgs() {
-        this(false, java.util.List.of(), null, null, false, false, java.util.List.of());
+        this(false, java.util.List.of(), null, null, null, java.util.List.of());
     }
 
     private PullArgs(
             boolean dryRun,
             java.util.List<String> groups,
             @Nullable String platform,
-            @Nullable String lazyMode,
-            boolean consent,
-            boolean noConsent,
+            @Nullable LazyModeChoice lazyMode,
+            @Nullable Boolean consent,
             java.util.List<String> names
     ) {
         this.dryRun = dryRun;
@@ -40,7 +38,6 @@ public final class PullArgs {
         this.platform = platform;
         this.lazyMode = lazyMode;
         this.consent = consent;
-        this.noConsent = noConsent;
         this.names = names;
     }
 
@@ -54,7 +51,6 @@ public final class PullArgs {
                 this.platform,
                 this.lazyMode,
                 this.consent,
-                this.noConsent,
                 this.names
         );
     }
@@ -69,7 +65,6 @@ public final class PullArgs {
                 this.platform,
                 this.lazyMode,
                 this.consent,
-                this.noConsent,
                 this.names
         );
     }
@@ -84,7 +79,6 @@ public final class PullArgs {
                 value,
                 this.lazyMode,
                 this.consent,
-                this.noConsent,
                 this.names
         );
     }
@@ -92,20 +86,22 @@ public final class PullArgs {
     /**
      * Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]
      */
-    public PullArgs withLazyMode(String value) {
+    public PullArgs withLazyMode(LazyModeChoice value) {
         return new PullArgs(
                 this.dryRun,
                 this.groups,
                 this.platform,
                 value,
                 this.consent,
-                this.noConsent,
                 this.names
         );
     }
 
     /**
-     * Record a consent stamp (the default unless OCX_NO_CONSENT is set)
+     * Record a consent stamp (the default unless OCX_NO_CONSENT is set). <code>true</code> passes
+     * <code>--consent</code>. <code>false</code> passes <code>--no-consent</code>. Run without
+     * consenting to this project's shell activation [env: OCX_NO_CONSENT]. <code>unset</code>
+     * passes neither flag and leaves the choice to ocx.
      */
     public PullArgs withConsent(boolean value) {
         return new PullArgs(
@@ -113,22 +109,6 @@ public final class PullArgs {
                 this.groups,
                 this.platform,
                 this.lazyMode,
-                value,
-                this.noConsent,
-                this.names
-        );
-    }
-
-    /**
-     * Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]
-     */
-    public PullArgs withNoConsent(boolean value) {
-        return new PullArgs(
-                this.dryRun,
-                this.groups,
-                this.platform,
-                this.lazyMode,
-                this.consent,
                 value,
                 this.names
         );
@@ -144,7 +124,6 @@ public final class PullArgs {
                 this.platform,
                 this.lazyMode,
                 this.consent,
-                this.noConsent,
                 java.util.List.copyOf(value)
         );
     }
@@ -160,12 +139,12 @@ public final class PullArgs {
         );
         argv.flag(
                 "lazy-mode",
-                this.lazyMode == null ? java.util.List.of() : java.util.List.of(this.lazyMode),
+                this.lazyMode == null ? java.util.List.of() : java.util.List.of(this.lazyMode.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("never", "always")
         );
-        argv.switchFlag("consent", this.consent);
-        argv.switchFlag("no-consent", this.noConsent);
+        argv.switchFlag("consent", this.consent != null && this.consent);
+        argv.switchFlag("no-consent", this.consent != null && !this.consent);
         argv.positional("names", this.names, Argv.Presence.OPTIONAL, Argv.Hyphen.REFUSE);
     }
 

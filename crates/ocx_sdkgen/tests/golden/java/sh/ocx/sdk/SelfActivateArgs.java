@@ -11,99 +11,80 @@ import org.jspecify.annotations.Nullable;
  */
 @Generated
 public final class SelfActivateArgs {
-    private final @Nullable String shell;
-    private final boolean completion;
-    private final boolean noCompletion;
-    private final boolean hook;
-    private final boolean noHook;
+    private final @Nullable ShellChoice shell;
+    private final boolean shellBare;
+    private final @Nullable Boolean completion;
+    private final @Nullable Boolean hook;
 
     /**
      * Every argument unset.
      */
     public SelfActivateArgs() {
-        this(null, false, false, false, false);
+        this(null, false, null, null);
     }
 
     private SelfActivateArgs(
-            @Nullable String shell,
-            boolean completion,
-            boolean noCompletion,
-            boolean hook,
-            boolean noHook
+            @Nullable ShellChoice shell,
+            boolean shellBare,
+            @Nullable Boolean completion,
+            @Nullable Boolean hook
     ) {
         this.shell = shell;
+        this.shellBare = shellBare;
         this.completion = completion;
-        this.noCompletion = noCompletion;
         this.hook = hook;
-        this.noHook = noHook;
     }
 
     /**
      * Target shell for activation output (<code>sh</code> is <code>dash</code>, <code>pwsh</code>
      * is <code>powershell</code>, <code>nu</code> is <code>nushell</code>)
      */
-    public SelfActivateArgs withShell(String value) {
-        return new SelfActivateArgs(
-                value,
-                this.completion,
-                this.noCompletion,
-                this.hook,
-                this.noHook
-        );
+    public SelfActivateArgs withShell(ShellChoice value) {
+        return new SelfActivateArgs(value, false, this.completion, this.hook);
+    }
+
+    /**
+     * Passes <code>--shell</code> with no value, replacing any value set before. Target shell for
+     * activation output (<code>sh</code> is <code>dash</code>, <code>pwsh</code> is
+     * <code>powershell</code>, <code>nu</code> is <code>nushell</code>).
+     */
+    public SelfActivateArgs withShell() {
+        return new SelfActivateArgs(null, true, this.completion, this.hook);
     }
 
     /**
      * Force shell-completion injection on, regardless of session interactivity [config:
-     * shell.completions]
+     * shell.completions]. <code>true</code> passes <code>--completion</code>. <code>false</code>
+     * passes <code>--no-completion</code>. Force shell-completion injection off [env:
+     * OCX_NO_COMPLETION] [config: shell.completions]. <code>unset</code> passes neither flag and
+     * leaves the choice to ocx.
      */
     public SelfActivateArgs withCompletion(boolean value) {
-        return new SelfActivateArgs(this.shell, value, this.noCompletion, this.hook, this.noHook);
+        return new SelfActivateArgs(this.shell, this.shellBare, value, this.hook);
     }
 
     /**
-     * Force shell-completion injection off [env: OCX_NO_COMPLETION] [config: shell.completions]
-     */
-    public SelfActivateArgs withNoCompletion(boolean value) {
-        return new SelfActivateArgs(this.shell, this.completion, value, this.hook, this.noHook);
-    }
-
-    /**
-     * Force the per-prompt hook on, regardless of session interactivity [config: shell.hook]
+     * Force the per-prompt hook on, regardless of session interactivity [config: shell.hook].
+     * <code>true</code> passes <code>--hook</code>. <code>false</code> passes
+     * <code>--no-hook</code>. Force the per-prompt hook off [env: OCX_NO_HOOK] [config:
+     * shell.hook]. <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public SelfActivateArgs withHook(boolean value) {
-        return new SelfActivateArgs(
-                this.shell,
-                this.completion,
-                this.noCompletion,
-                value,
-                this.noHook
-        );
-    }
-
-    /**
-     * Force the per-prompt hook off [env: OCX_NO_HOOK] [config: shell.hook]
-     */
-    public SelfActivateArgs withNoHook(boolean value) {
-        return new SelfActivateArgs(
-                this.shell,
-                this.completion,
-                this.noCompletion,
-                this.hook,
-                value
-        );
+        return new SelfActivateArgs(this.shell, this.shellBare, this.completion, value);
     }
 
     void push(Argv argv) {
+        argv.switchFlag("shell", this.shellBare);
         argv.flag(
                 "shell",
-                this.shell == null ? java.util.List.of() : java.util.List.of(this.shell),
+                this.shell == null ? java.util.List.of() : java.util.List.of(this.shell.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("ash", "ksh", "dash", "bash", "elvish", "fish", "batch", "powershell", "zsh", "nushell")
         );
-        argv.switchFlag("completion", this.completion);
-        argv.switchFlag("no-completion", this.noCompletion);
-        argv.switchFlag("hook", this.hook);
-        argv.switchFlag("no-hook", this.noHook);
+        argv.switchFlag("completion", this.completion != null && this.completion);
+        argv.switchFlag("no-completion", this.completion != null && !this.completion);
+        argv.switchFlag("hook", this.hook != null && this.hook);
+        argv.switchFlag("no-hook", this.hook != null && !this.hook);
     }
 
     @Override

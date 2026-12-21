@@ -15,7 +15,7 @@ public final class PackageWhichArgs {
     private final boolean candidate;
     private final boolean current;
     private final java.nio.file.@Nullable Path link;
-    private final @Nullable String lazyMode;
+    private final @Nullable LazyModeChoice lazyMode;
     private final java.util.List<String> packages;
 
     /**
@@ -30,7 +30,7 @@ public final class PackageWhichArgs {
             boolean candidate,
             boolean current,
             java.nio.file.@Nullable Path link,
-            @Nullable String lazyMode,
+            @Nullable LazyModeChoice lazyMode,
             java.util.List<String> packages
     ) {
         this.platform = platform;
@@ -103,7 +103,7 @@ public final class PackageWhichArgs {
     /**
      * Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]
      */
-    public PackageWhichArgs withLazyMode(String value) {
+    public PackageWhichArgs withLazyMode(LazyModeChoice value) {
         return new PackageWhichArgs(
                 this.platform,
                 this.candidate,
@@ -131,7 +131,7 @@ public final class PackageWhichArgs {
         );
         argv.flag(
                 "lazy-mode",
-                this.lazyMode == null ? java.util.List.of() : java.util.List.of(this.lazyMode),
+                this.lazyMode == null ? java.util.List.of() : java.util.List.of(this.lazyMode.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("never", "always")
         );

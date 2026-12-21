@@ -8,6 +8,7 @@ The generated client: one method per `ocx` command, and the arguments each takes
 
 from collections.abc import Sequence
 from dataclasses import KW_ONLY, dataclass
+from typing import Literal
 
 from . import types
 from .runtime import (
@@ -25,7 +26,12 @@ from .wire import (
 
 __all__ = [
     "AddArgs",
+    "BuildTimestampChoice",
+    "CiAnnotationsChoice",
+    "CiChoice",
     "CleanArgs",
+    "ColorChoice",
+    "CompressionLevelChoice",
     "ConfigPushArgs",
     "ConfigSetupArgs",
     "ConfigTestArgs",
@@ -37,7 +43,9 @@ __all__ = [
     "EnvArgs",
     "ExecArgs",
     "ExportArgs",
+    "ForgeChoice",
     "GlobalOptions",
+    "HardlinkModeChoice",
     "ImportArgs",
     "IndexCatalogArgs",
     "IndexListArgs",
@@ -49,7 +57,11 @@ __all__ = [
     "InspectArgs",
     "LauncherExecArgs",
     "LauncherShimArgs",
+    "LazyModeChoice",
+    "LazyReportChoice",
+    "LinkModeChoice",
     "LockArgs",
+    "LogLevelChoice",
     "LoginArgs",
     "LogoutArgs",
     "Ocx",
@@ -94,15 +106,53 @@ __all__ = [
     "SelfUpdateArgs",
     "ShellAllowArgs",
     "ShellArgs",
+    "ShellChoice",
     "ShellCompletionArgs",
     "ShellRevokeArgs",
     "ShellStateArgs",
+    "SignatureFormatChoice",
     "StatusArgs",
+    "SymlinkModeChoice",
+    "ToolchainActivateChoice",
+    "TransportChoice",
     "UpdateArgs",
     "UpgradeArgs",
     "VendorArgs",
     "VersionArgs",
 ]
+
+# The values `--build-timestamp` accepts.
+type BuildTimestampChoice = Literal["datetime", "date", "none"]
+# The values `--ci-annotations` accepts.
+type CiAnnotationsChoice = Literal["github", "gitlab"]
+# The values `--ci` accepts.
+type CiChoice = Literal["github", "gitlab"]
+# The values `--color` accepts.
+type ColorChoice = Literal["auto", "always", "never"]
+# The values `--compression-level` accepts.
+type CompressionLevelChoice = Literal["fast", "best", "default"]
+# The values `--forge` accepts.
+type ForgeChoice = Literal["github", "gitlab"]
+# The values `--hardlink-mode` accepts.
+type HardlinkModeChoice = Literal["keep", "copy", "skip"]
+# The values `--lazy-mode` accepts.
+type LazyModeChoice = Literal["never", "always"]
+# The values `--lazy-report` accepts.
+type LazyReportChoice = Literal["silent", "progress"]
+# The values `--link-mode` accepts.
+type LinkModeChoice = Literal["keep", "copy", "skip"]
+# The values `--log-level` accepts.
+type LogLevelChoice = Literal["trace", "debug", "info", "warn", "error", "off"]
+# The values `--shell` accepts.
+type ShellChoice = Literal["ash", "ksh", "dash", "bash", "elvish", "fish", "batch", "powershell", "zsh", "nushell"]
+# The values `--signature-format` accepts.
+type SignatureFormatChoice = Literal["bundle", "simplesigning", "both"]
+# The values `--symlink-mode` accepts.
+type SymlinkModeChoice = Literal["keep", "copy", "skip"]
+# The values `--toolchain-activate` accepts.
+type ToolchainActivateChoice = Literal["env", "bin", "none"]
+# The values `--transport` accepts.
+type TransportChoice = Literal["api", "git"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -139,9 +189,9 @@ class GlobalOptions:
     """Directory where blobs fetched from a registry are kept for later runs [env: OCX_BLOB_CACHE_DIR] [config:
     blobs.cache_dir]
     """
-    log_level: str | None = None
+    log_level: LogLevelChoice | None = None
     """The log level to use [env: OCX_LOG_LEVEL]"""
-    color: str | None = None
+    color: ColorChoice | None = None
     """When to use ANSI colors in output"""
 
     def push(self, argv: Argv) -> None:
@@ -176,26 +226,26 @@ class AddArgs:
     _: KW_ONLY
     group: str | None = None
     """Named group to add the bindings to. Defaults to the implicit `[tools]` table when omitted"""
-    pull: bool = False
-    """Materialize resolved packages into the object store, installing on a local miss"""
-    no_pull: bool = False
-    """Skip materialization; resolve against local state only. Materialization is deferred to `ocx pull` or the first
-    `ocx exec` / direnv hit
+    pull: bool | None = None
+    """Materialize resolved packages into the object store, installing on a local miss. `True` passes `--pull`. `False`
+    passes `--no-pull`. Skip materialization; resolve against local state only. Materialization is deferred to `ocx
+    pull` or the first `ocx exec` / direnv hit. `None` passes neither flag and leaves the choice to ocx.
     """
-    purge: bool = False
-    """Also delete each package this command unlinks, when nothing else references it"""
-    no_purge: bool = False
-    """Leave unlinked packages on disk for `ocx clean`. The default"""
+    purge: bool | None = None
+    """Also delete each package this command unlinks, when nothing else references it. `True` passes `--purge`. `False`
+    passes `--no-purge`. Leave unlinked packages on disk for `ocx clean`. The default. `None` passes neither flag and
+    leaves the choice to ocx.
+    """
     platform: str | None = None
     """Target platform to resolve packages against"""
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
         argv.flag("group", () if self.group is None else (self.group,), Presence.OPTIONAL)
-        argv.switch("pull", self.pull)
-        argv.switch("no-pull", self.no_pull)
-        argv.switch("purge", self.purge)
-        argv.switch("no-purge", self.no_purge)
+        argv.switch("pull", self.pull is True)
+        argv.switch("no-pull", self.pull is False)
+        argv.switch("purge", self.purge is True)
+        argv.switch("no-purge", self.purge is False)
         argv.flag("platform", () if self.platform is None else (self.platform,), Presence.OPTIONAL)
         argv.positional("identifiers", self.identifiers, Presence.REQUIRED, Hyphen.REFUSE)
 
@@ -244,16 +294,17 @@ class ConfigPushArgs:
     """Read the OIDC identity token from stdin (second precedence)"""
     no_tty: bool = False
     """Suppress the interactive browser OAuth fallback (CI / headless)"""
-    signature_format: str | None = None
+    signature_format: SignatureFormatChoice | None = None
     """Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one;
     `attest` with no signing identity refuses it (exit 64)
     """
     key: str | None = None
     """Sign or verify with a key pair instead of keyless Sigstore"""
-    rekor_upload: bool = False
-    """Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]"""
-    no_rekor_upload: bool = False
-    """Skip the Rekor entry [config: sigstore.{name}.rekor_upload]"""
+    rekor_upload: bool | None = None
+    """Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]. `True` passes
+    `--rekor-upload`. `False` passes `--no-rekor-upload`. Skip the Rekor entry [config:
+    sigstore.{name}.rekor_upload]. `None` passes neither flag and leaves the choice to ocx.
+    """
     platform: str | None = None
     """Platform entry written into the package index. Defaults to `any`"""
 
@@ -280,8 +331,8 @@ class ConfigPushArgs:
             ("bundle", "simplesigning", "both"),
         )
         argv.flag("key", () if self.key is None else (self.key,), Presence.OPTIONAL)
-        argv.switch("rekor-upload", self.rekor_upload)
-        argv.switch("no-rekor-upload", self.no_rekor_upload)
+        argv.switch("rekor-upload", self.rekor_upload is True)
+        argv.switch("no-rekor-upload", self.rekor_upload is False)
         argv.flag("platform", () if self.platform is None else (self.platform,), Presence.OPTIONAL)
         argv.positional("config", [self.config], Presence.REQUIRED, Hyphen.REFUSE)
 
@@ -378,21 +429,20 @@ class DirenvExportArgs:
     """Restrict to the named group(s)"""
     env: Sequence[str] = ()
     """Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64"""
-    pull: bool = False
-    """Materialize resolved packages into the object store, installing on a local miss"""
-    no_pull: bool = False
-    """Skip materialization; resolve against local state only. Materialization is deferred to `ocx pull` or the first
-    `ocx exec` / direnv hit
+    pull: bool | None = None
+    """Materialize resolved packages into the object store, installing on a local miss. `True` passes `--pull`. `False`
+    passes `--no-pull`. Skip materialization; resolve against local state only. Materialization is deferred to `ocx
+    pull` or the first `ocx exec` / direnv hit. `None` passes neither flag and leaves the choice to ocx.
     """
-    lazy_mode: str | None = None
+    lazy_mode: LazyModeChoice | None = None
     """Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]"""
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
         argv.flag("group", self.groups, Presence.OPTIONAL)
         argv.flag("env", self.env, Presence.OPTIONAL)
-        argv.switch("pull", self.pull)
-        argv.switch("no-pull", self.no_pull)
+        argv.switch("pull", self.pull is True)
+        argv.switch("no-pull", self.pull is False)
         argv.flag(
             "lazy-mode",
             () if self.lazy_mode is None else (self.lazy_mode,),
@@ -423,32 +473,32 @@ class EnvArgs:
     """Restrict to the named group(s)"""
     env: Sequence[str] = ()
     """Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64"""
-    shell: str | None = None
+    shell: ShellChoice | Literal[True] | None = None
     """Target shell for eval-safe export lines. A bare `--shell` autodetects it from `$SHELL` or the parent process and
-    exits 64 when undetectable
+    exits 64 when undetectable. `True` passes `--shell` with no value.
     """
-    ci: str | None = None
+    ci: CiChoice | Literal[True] | None = None
     """Write the composed environment into a CI system's persistence channel. Bare `--ci` autodetects the provider and
-    exits 64 when none is found
+    exits 64 when none is found. `True` passes `--ci` with no value.
     """
     export_file: StrPath | None = None
     """Write the GitLab export to this file instead of stdout"""
     platform: str | None = None
     """Target platform to resolve packages against"""
-    pull: bool = False
-    """Materialize resolved packages into the object store, installing on a local miss"""
-    no_pull: bool = False
-    """Skip materialization; resolve against local state only. Materialization is deferred to `ocx pull` or the first
-    `ocx exec` / direnv hit
+    pull: bool | None = None
+    """Materialize resolved packages into the object store, installing on a local miss. `True` passes `--pull`. `False`
+    passes `--no-pull`. Skip materialization; resolve against local state only. Materialization is deferred to `ocx
+    pull` or the first `ocx exec` / direnv hit. `None` passes neither flag and leaves the choice to ocx.
     """
     with_: Sequence[str] = ()
     """Add a package that `ocx.toml` does not pin to the composed environment"""
-    lazy_mode: str | None = None
+    lazy_mode: LazyModeChoice | None = None
     """Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]"""
-    pinned: bool = False
-    """Compose digest paths instead of the toolchain links"""
-    no_pinned: bool = False
-    """Compose through the toolchain links instead of digest paths"""
+    pinned: bool | None = None
+    """Compose digest paths instead of the toolchain links. `True` passes `--pinned`. `False` passes `--no-pinned`.
+    Compose through the toolchain links instead of digest paths. `None` passes neither flag and leaves the choice to
+    ocx.
+    """
     show_patches: bool = False
     """Annotate each entry with its origin package or companion identifier"""
 
@@ -458,15 +508,22 @@ class EnvArgs:
         argv.flag("env", self.env, Presence.OPTIONAL)
         argv.flag(
             "shell",
-            () if self.shell is None else (self.shell,),
+            () if self.shell is None or self.shell is True else (self.shell,),
             Presence.OPTIONAL,
             ("ash", "ksh", "dash", "bash", "elvish", "fish", "batch", "powershell", "zsh", "nushell"),
         )
-        argv.flag("ci", () if self.ci is None else (self.ci,), Presence.OPTIONAL, ("github", "gitlab"))
+        argv.switch("shell", self.shell is True)
+        argv.flag(
+            "ci",
+            () if self.ci is None or self.ci is True else (self.ci,),
+            Presence.OPTIONAL,
+            ("github", "gitlab"),
+        )
+        argv.switch("ci", self.ci is True)
         argv.flag("export-file", () if self.export_file is None else (self.export_file,), Presence.OPTIONAL)
         argv.flag("platform", () if self.platform is None else (self.platform,), Presence.OPTIONAL)
-        argv.switch("pull", self.pull)
-        argv.switch("no-pull", self.no_pull)
+        argv.switch("pull", self.pull is True)
+        argv.switch("no-pull", self.pull is False)
         argv.flag("with", self.with_, Presence.OPTIONAL)
         argv.flag(
             "lazy-mode",
@@ -474,8 +531,8 @@ class EnvArgs:
             Presence.OPTIONAL,
             ("never", "always"),
         )
-        argv.switch("pinned", self.pinned)
-        argv.switch("no-pinned", self.no_pinned)
+        argv.switch("pinned", self.pinned is True)
+        argv.switch("no-pinned", self.pinned is False)
         argv.switch("show-patches", self.show_patches)
 
 
@@ -496,12 +553,13 @@ class ExecArgs:
     """Start the child from an empty environment holding only the composed variables (plus `SystemRoot` on Windows)"""
     env: Sequence[str] = ()
     """Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64"""
-    lazy_mode: str | None = None
+    lazy_mode: LazyModeChoice | None = None
     """Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]"""
-    pinned: bool = False
-    """Compose digest paths instead of the toolchain links"""
-    no_pinned: bool = False
-    """Compose through the toolchain links instead of digest paths"""
+    pinned: bool | None = None
+    """Compose digest paths instead of the toolchain links. `True` passes `--pinned`. `False` passes `--no-pinned`.
+    Compose through the toolchain links instead of digest paths. `None` passes neither flag and leaves the choice to
+    ocx.
+    """
     dir: StrPath | None = None
     """Directory to write this invocation's execution record into [env: OCX_RECORDS_DIR] [config: records.dir]"""
     name: str | None = None
@@ -509,10 +567,11 @@ class ExecArgs:
     """
     with_: Sequence[str] = ()
     """Add a package that `ocx.toml` does not pin to the composed environment"""
-    consent: bool = False
-    """Record a consent stamp (the default unless OCX_NO_CONSENT is set)"""
-    no_consent: bool = False
-    """Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]"""
+    consent: bool | None = None
+    """Record a consent stamp (the default unless OCX_NO_CONSENT is set). `True` passes `--consent`. `False` passes
+    `--no-consent`. Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]. `None` passes
+    neither flag and leaves the choice to ocx.
+    """
     names: Sequence[str] = ()
     """Binding names to compose into the child env. Each name must resolve unambiguously inside the selected scope. Only
     the named tools are resolved to a host leaf, so an unrelated tool in scope that ships no leaf for this host does
@@ -531,13 +590,13 @@ class ExecArgs:
             Presence.OPTIONAL,
             ("never", "always"),
         )
-        argv.switch("pinned", self.pinned)
-        argv.switch("no-pinned", self.no_pinned)
+        argv.switch("pinned", self.pinned is True)
+        argv.switch("no-pinned", self.pinned is False)
         argv.flag("records-dir", () if self.dir is None else (self.dir,), Presence.OPTIONAL)
         argv.flag("records-name", () if self.name is None else (self.name,), Presence.OPTIONAL)
         argv.flag("with", self.with_, Presence.OPTIONAL)
-        argv.switch("consent", self.consent)
-        argv.switch("no-consent", self.no_consent)
+        argv.switch("consent", self.consent is True)
+        argv.switch("no-consent", self.consent is False)
         argv.positional("names", self.names, Presence.OPTIONAL, Hyphen.REFUSE)
         argv.operand("argv", self.argv, Presence.REQUIRED)
 
@@ -555,10 +614,11 @@ class ExportArgs:
     """Restrict to the named group(s)"""
     platforms: Sequence[str] = ()
     """Export only this platform; repeat for several. Defaults to every platform the lock records"""
-    referrers: bool = False
-    """Carry the signatures, SBOMs and attestations of each exported manifest (default)"""
-    no_referrers: bool = False
-    """Leave the signatures, SBOMs and attestations out; an offline import cannot verify them"""
+    referrers: bool | None = None
+    """Carry the signatures, SBOMs and attestations of each exported manifest (default). `True` passes `--referrers`.
+    `False` passes `--no-referrers`. Leave the signatures, SBOMs and attestations out; an offline import cannot
+    verify them. `None` passes neither flag and leaves the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
@@ -566,8 +626,8 @@ class ExportArgs:
         argv.switch("archive", self.archive)
         argv.flag("group", self.groups, Presence.OPTIONAL)
         argv.flag("platform", self.platforms, Presence.OPTIONAL)
-        argv.switch("referrers", self.referrers)
-        argv.switch("no-referrers", self.no_referrers)
+        argv.switch("referrers", self.referrers is True)
+        argv.switch("no-referrers", self.referrers is False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -599,17 +659,18 @@ class IndexCatalogArgs:
     """List tags for each repository in the catalog"""
     registries: Sequence[str] = ()
     """Registries to list repositories from (defaults to OCX_DEFAULT_REGISTRY)"""
-    verify: bool = False
-    """Check the signed index catalog even when `OCX_NO_VERIFY` is set"""
-    no_verify: bool = False
-    """Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]"""
+    verify: bool | None = None
+    """Check the signed index catalog even when `OCX_NO_VERIFY` is set. `True` passes `--verify`. `False` passes
+    `--no-verify`. Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]. `None` passes neither flag
+    and leaves the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
         argv.switch("with-tags", self.with_tags)
         argv.positional("registries", self.registries, Presence.OPTIONAL, Hyphen.REFUSE)
-        argv.switch("verify", self.verify)
-        argv.switch("no-verify", self.no_verify)
+        argv.switch("verify", self.verify is True)
+        argv.switch("no-verify", self.verify is False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -625,18 +686,19 @@ class IndexListArgs:
     """
     variants: bool = False
     """Lists unique variant names found in the tags"""
-    verify: bool = False
-    """Check the signed index catalog even when `OCX_NO_VERIFY` is set"""
-    no_verify: bool = False
-    """Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]"""
+    verify: bool | None = None
+    """Check the signed index catalog even when `OCX_NO_VERIFY` is set. `True` passes `--verify`. `False` passes
+    `--no-verify`. Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]. `None` passes neither flag
+    and leaves the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
         argv.switch("platforms", self.platforms)
         argv.switch("variants", self.variants)
         argv.positional("packages", self.packages, Presence.REQUIRED, Hyphen.REFUSE)
-        argv.switch("verify", self.verify)
-        argv.switch("no-verify", self.no_verify)
+        argv.switch("verify", self.verify is True)
+        argv.switch("no-verify", self.verify is False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -674,10 +736,11 @@ class IndexSignArgs:
     """Suppress the interactive browser OAuth fallback (CI / headless)"""
     key: str | None = None
     """Sign or verify with a key pair instead of keyless Sigstore"""
-    rekor_upload: bool = False
-    """Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]"""
-    no_rekor_upload: bool = False
-    """Skip the Rekor entry [config: sigstore.{name}.rekor_upload]"""
+    rekor_upload: bool | None = None
+    """Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]. `True` passes
+    `--rekor-upload`. `False` passes `--no-rekor-upload`. Skip the Rekor entry [config:
+    sigstore.{name}.rekor_upload]. `None` passes neither flag and leaves the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
@@ -693,8 +756,8 @@ class IndexSignArgs:
         argv.secret("identity-token-stdin", self.identity_token_stdin)
         argv.switch("no-tty", self.no_tty)
         argv.flag("key", () if self.key is None else (self.key,), Presence.OPTIONAL)
-        argv.switch("rekor-upload", self.rekor_upload)
-        argv.switch("no-rekor-upload", self.no_rekor_upload)
+        argv.switch("rekor-upload", self.rekor_upload is True)
+        argv.switch("no-rekor-upload", self.rekor_upload is False)
         argv.positional("index_dir", [self.index_dir], Presence.REQUIRED, Hyphen.REFUSE)
 
 
@@ -709,17 +772,18 @@ class IndexSyncArgs:
     """Print the packages this would refresh and refresh none; nothing is written, not even `config.json`, and no
     `[patches]` sync runs
     """
-    verify: bool = False
-    """Check the signed index catalog even when `OCX_NO_VERIFY` is set"""
-    no_verify: bool = False
-    """Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]"""
+    verify: bool | None = None
+    """Check the signed index catalog even when `OCX_NO_VERIFY` is set. `True` passes `--verify`. `False` passes
+    `--no-verify`. Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]. `None` passes neither flag
+    and leaves the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
         argv.positional("registries", self.registries, Presence.REQUIRED, Hyphen.REFUSE)
         argv.switch("dry-run", self.dry_run)
-        argv.switch("verify", self.verify)
-        argv.switch("no-verify", self.no_verify)
+        argv.switch("verify", self.verify is True)
+        argv.switch("no-verify", self.verify is False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -729,31 +793,33 @@ class IndexUpdateArgs:
     packages: Sequence[str]
     """Packages to refresh; a bare name resolves against the default registry"""
     _: KW_ONLY
-    verify: bool = False
-    """Check the signed index catalog even when `OCX_NO_VERIFY` is set"""
-    no_verify: bool = False
-    """Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]"""
+    verify: bool | None = None
+    """Check the signed index catalog even when `OCX_NO_VERIFY` is set. `True` passes `--verify`. `False` passes
+    `--no-verify`. Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]. `None` passes neither flag
+    and leaves the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
         argv.positional("packages", self.packages, Presence.REQUIRED, Hyphen.REFUSE)
-        argv.switch("verify", self.verify)
-        argv.switch("no-verify", self.no_verify)
+        argv.switch("verify", self.verify is True)
+        argv.switch("no-verify", self.verify is False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class InitArgs:
     """The arguments of `ocx init`."""
 
-    consent: bool = False
-    """Record a consent stamp (the default unless OCX_NO_CONSENT is set)"""
-    no_consent: bool = False
-    """Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]"""
+    consent: bool | None = None
+    """Record a consent stamp (the default unless OCX_NO_CONSENT is set). `True` passes `--consent`. `False` passes
+    `--no-consent`. Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]. `None` passes
+    neither flag and leaves the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
-        argv.switch("consent", self.consent)
-        argv.switch("no-consent", self.no_consent)
+        argv.switch("consent", self.consent is True)
+        argv.switch("no-consent", self.consent is False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -811,7 +877,7 @@ class LauncherShimArgs:
     tool's declared names was invoked
     """
     _: KW_ONLY
-    lazy_report: str | None = None
+    lazy_report: LazyReportChoice | None = None
     """Show progress while a deferred package downloads on first use [env: OCX_LAZY_REPORT]"""
 
     def push(self, argv: Argv) -> None:
@@ -832,26 +898,26 @@ class LockArgs:
 
     check: bool = False
     """Verify `ocx.lock` is current relative to `ocx.toml` and exit"""
-    pull: bool = False
-    """Materialize resolved packages into the object store, installing on a local miss"""
-    no_pull: bool = False
-    """Skip materialization; resolve against local state only. Materialization is deferred to `ocx pull` or the first
-    `ocx exec` / direnv hit
+    pull: bool | None = None
+    """Materialize resolved packages into the object store, installing on a local miss. `True` passes `--pull`. `False`
+    passes `--no-pull`. Skip materialization; resolve against local state only. Materialization is deferred to `ocx
+    pull` or the first `ocx exec` / direnv hit. `None` passes neither flag and leaves the choice to ocx.
     """
-    purge: bool = False
-    """Also delete each package this command unlinks, when nothing else references it"""
-    no_purge: bool = False
-    """Leave unlinked packages on disk for `ocx clean`. The default"""
+    purge: bool | None = None
+    """Also delete each package this command unlinks, when nothing else references it. `True` passes `--purge`. `False`
+    passes `--no-purge`. Leave unlinked packages on disk for `ocx clean`. The default. `None` passes neither flag and
+    leaves the choice to ocx.
+    """
     platform: str | None = None
     """Target platform to resolve packages against"""
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
         argv.switch("check", self.check)
-        argv.switch("pull", self.pull)
-        argv.switch("no-pull", self.no_pull)
-        argv.switch("purge", self.purge)
-        argv.switch("no-purge", self.no_purge)
+        argv.switch("pull", self.pull is True)
+        argv.switch("no-pull", self.pull is False)
+        argv.switch("purge", self.purge is True)
+        argv.switch("no-purge", self.purge is False)
         argv.flag("platform", () if self.platform is None else (self.platform,), Presence.OPTIONAL)
 
 
@@ -867,10 +933,11 @@ class LoginArgs:
     """Allow plaintext fallback to `~/.docker/config.json` `auths` when no native helper is configured. Default: refuse,
     exit `ConfigError(78)` with install hint
     """
-    probe: bool = False
-    """Probe the registry with the credentials before storing them (default)"""
-    no_probe: bool = False
-    """Store the credentials without probing the registry"""
+    probe: bool | None = None
+    """Probe the registry with the credentials before storing them (default). `True` passes `--probe`. `False` passes
+    `--no-probe`. Store the credentials without probing the registry. `None` passes neither flag and leaves the
+    choice to ocx.
+    """
     registry: str | None = None
     """Registry hostname (e.g. `ghcr.io`, `registry.example.com`). Optional - falls back to `OCX_DEFAULT_REGISTRY`"""
 
@@ -879,8 +946,8 @@ class LoginArgs:
         argv.flag("username", () if self.username is None else (self.username,), Presence.OPTIONAL)
         argv.secret("password-stdin", self.password_stdin)
         argv.switch("allow-insecure-store", self.allow_insecure_store)
-        argv.switch("probe", self.probe)
-        argv.switch("no-probe", self.no_probe)
+        argv.switch("probe", self.probe is True)
+        argv.switch("no-probe", self.probe is False)
         argv.positional(
             "registry",
             () if self.registry is None else (self.registry,),
@@ -932,9 +999,9 @@ class PackageAnnounceArgs:
     """Mark the tags this run adds as removable without review"""
     index_repo: str | None = None
     """Index repository the request targets, as `[HOST/]NAMESPACE/PROJECT`"""
-    forge: str | None = None
+    forge: ForgeChoice | None = None
     """Which forge hosts the index repository"""
-    transport: str | None = None
+    transport: TransportChoice | None = None
     """How the request is written"""
     fork: str | None = None
     """Open (or update) the request from this fork, as `[HOST/]NAMESPACE/PROJECT`"""
@@ -995,16 +1062,17 @@ class PackageAttestArgs:
     """Suppress the interactive browser OAuth fallback (CI / headless)"""
     no_cache: bool = False
     """Bypass the referrers-capability cache for this invocation"""
-    signature_format: str | None = None
+    signature_format: SignatureFormatChoice | None = None
     """Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one;
     `attest` with no signing identity refuses it (exit 64)
     """
     key: str | None = None
     """Sign or verify with a key pair instead of keyless Sigstore"""
-    rekor_upload: bool = False
-    """Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]"""
-    no_rekor_upload: bool = False
-    """Skip the Rekor entry [config: sigstore.{name}.rekor_upload]"""
+    rekor_upload: bool | None = None
+    """Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]. `True` passes
+    `--rekor-upload`. `False` passes `--no-rekor-upload`. Skip the Rekor entry [config:
+    sigstore.{name}.rekor_upload]. `None` passes neither flag and leaves the choice to ocx.
+    """
     tags: Sequence[str] = ()
     """Tags to sweep. Repeatable, and accepts a comma-separated list"""
     tags_file: StrPath | None = None
@@ -1032,8 +1100,8 @@ class PackageAttestArgs:
             ("bundle", "simplesigning", "both"),
         )
         argv.flag("key", () if self.key is None else (self.key,), Presence.OPTIONAL)
-        argv.switch("rekor-upload", self.rekor_upload)
-        argv.switch("no-rekor-upload", self.no_rekor_upload)
+        argv.switch("rekor-upload", self.rekor_upload is True)
+        argv.switch("no-rekor-upload", self.rekor_upload is False)
         argv.flag("tags", self.tags, Presence.OPTIONAL)
         argv.flag("tags-file", () if self.tags_file is None else (self.tags_file,), Presence.OPTIONAL)
         argv.positional("identifier", [self.identifier], Presence.REQUIRED, Hyphen.REFUSE)
@@ -1085,9 +1153,9 @@ class PackageClaimArgs:
     _: KW_ONLY
     index_repo: str | None = None
     """Index repository the request targets, as `[HOST/]NAMESPACE/PROJECT`"""
-    forge: str | None = None
+    forge: ForgeChoice | None = None
     """Which forge hosts the index repository"""
-    transport: str | None = None
+    transport: TransportChoice | None = None
     """How the request is written"""
     fork: str | None = None
     """Open (or update) the request from this fork, as `[HOST/]NAMESPACE/PROJECT`"""
@@ -1142,14 +1210,15 @@ class PackageCopyArgs:
     """Platform to copy. Repeatable"""
     cascade: bool = False
     """Recompute the rolling tags (`1.4`, `1`, `latest`) at the target"""
-    keep_tag: bool = False
-    """Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default)"""
-    no_keep_tag: bool = False
-    """Skip the keep tag"""
-    referrers: bool = False
-    """Carry the signatures, SBOMs and attestations anchored to each manifest (default)"""
-    no_referrers: bool = False
-    """Leave the signatures, SBOMs and attestations behind"""
+    keep_tag: bool | None = None
+    """Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default). `True` passes `--keep-tag`.
+    `False` passes `--no-keep-tag`. Skip the keep tag. `None` passes neither flag and leaves the choice to ocx.
+    """
+    referrers: bool | None = None
+    """Carry the signatures, SBOMs and attestations anchored to each manifest (default). `True` passes `--referrers`.
+    `False` passes `--no-referrers`. Leave the signatures, SBOMs and attestations behind. `None` passes neither flag
+    and leaves the choice to ocx.
+    """
     with_description: bool = False
     """Also copy the repository description (`__ocx.desc`): README and logo"""
     annotation: Sequence[str] = ()
@@ -1165,10 +1234,10 @@ class PackageCopyArgs:
         argv.flag("identifier", () if self.identifier is None else (self.identifier,), Presence.OPTIONAL)
         argv.flag("platform", self.platform, Presence.OPTIONAL)
         argv.switch("cascade", self.cascade)
-        argv.switch("keep-tag", self.keep_tag)
-        argv.switch("no-keep-tag", self.no_keep_tag)
-        argv.switch("referrers", self.referrers)
-        argv.switch("no-referrers", self.no_referrers)
+        argv.switch("keep-tag", self.keep_tag is True)
+        argv.switch("no-keep-tag", self.keep_tag is False)
+        argv.switch("referrers", self.referrers is True)
+        argv.switch("no-referrers", self.referrers is False)
         argv.switch("with-description", self.with_description)
         argv.flag("annotation", self.annotation, Presence.OPTIONAL)
         argv.switch("dry-run", self.dry_run)
@@ -1192,16 +1261,16 @@ class PackageCreateArgs:
     """Force overwrite of output file if it already exists"""
     metadata: StrPath | None = None
     """Path to a `metadata.json` file to validate, resolve, and write alongside the output bundle"""
-    compression_level: str | None = None
+    compression_level: CompressionLevelChoice | None = None
     """Compression level to use for the package bundle"""
     threads: int | None = None
     """Number of compression threads (0 = auto-detect, 1 = single-threaded)"""
-    bin_scan: bool = False
+    bin_scan: bool | None = None
     """Scan the content tree for executables the package puts on `PATH`, verifying a declared `binaries` claim or
-    filling an absent one
+    filling an absent one. `True` passes `--bin-scan`. `False` passes `--no-bin-scan`. Skip the executable scan; the
+    `binaries` field passes through unchanged, whether declared or absent. `None` passes neither flag and leaves the
+    choice to ocx.
     """
-    no_bin_scan: bool = False
-    """Skip the executable scan; the `binaries` field passes through unchanged, whether declared or absent"""
     no_libc_lint: bool = False
     """Skip the libc check on the packaged binaries"""
     extract: bool = False
@@ -1224,8 +1293,8 @@ class PackageCreateArgs:
             ("fast", "best", "default"),
         )
         argv.flag("threads", () if self.threads is None else (str(self.threads),), Presence.OPTIONAL)
-        argv.switch("bin-scan", self.bin_scan)
-        argv.switch("no-bin-scan", self.no_bin_scan)
+        argv.switch("bin-scan", self.bin_scan is True)
+        argv.switch("no-bin-scan", self.bin_scan is False)
         argv.switch("no-libc-lint", self.no_libc_lint)
         argv.switch("extract", self.extract)
         argv.flag(
@@ -1354,15 +1423,15 @@ class PackageEnvArgs:
     """Resolve the content path via the current-selected symlink (`~/.ocx/symlinks/<registry>/<repo>/current`)"""
     link: StrPath | None = None
     """Resolve the content path via a link written by `ocx package install --link <PATH>`"""
-    lazy_mode: str | None = None
+    lazy_mode: LazyModeChoice | None = None
     """Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]"""
-    shell: str | None = None
+    shell: ShellChoice | Literal[True] | None = None
     """Target shell for eval-safe export lines. A bare `--shell` autodetects it from `$SHELL` or the parent process and
-    exits 64 when undetectable
+    exits 64 when undetectable. `True` passes `--shell` with no value.
     """
-    ci: str | None = None
+    ci: CiChoice | Literal[True] | None = None
     """Write the composed environment into a CI system's persistence channel. Bare `--ci` autodetects the provider and
-    exits 64 when none is found
+    exits 64 when none is found. `True` passes `--ci` with no value.
     """
     export_file: StrPath | None = None
     """Write the GitLab export to this file instead of stdout"""
@@ -1386,11 +1455,18 @@ class PackageEnvArgs:
         argv.positional("packages", self.packages, Presence.REQUIRED, Hyphen.REFUSE)
         argv.flag(
             "shell",
-            () if self.shell is None else (self.shell,),
+            () if self.shell is None or self.shell is True else (self.shell,),
             Presence.OPTIONAL,
             ("ash", "ksh", "dash", "bash", "elvish", "fish", "batch", "powershell", "zsh", "nushell"),
         )
-        argv.flag("ci", () if self.ci is None else (self.ci,), Presence.OPTIONAL, ("github", "gitlab"))
+        argv.switch("shell", self.shell is True)
+        argv.flag(
+            "ci",
+            () if self.ci is None or self.ci is True else (self.ci,),
+            Presence.OPTIONAL,
+            ("github", "gitlab"),
+        )
+        argv.switch("ci", self.ci is True)
         argv.flag("export-file", () if self.export_file is None else (self.export_file,), Presence.OPTIONAL)
         argv.switch("show-patches", self.show_patches)
 
@@ -1427,7 +1503,7 @@ class PackageExecArgs:
     """Resolve the content path via the current-selected symlink (`~/.ocx/symlinks/<registry>/<repo>/current`)"""
     link: StrPath | None = None
     """Resolve the content path via a link written by `ocx package install --link <PATH>`"""
-    lazy_mode: str | None = None
+    lazy_mode: LazyModeChoice | None = None
     """Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]"""
     dir: StrPath | None = None
     """Directory to write this invocation's execution record into [env: OCX_RECORDS_DIR] [config: records.dir]"""
@@ -1471,18 +1547,19 @@ class PackageExportArgs:
     """Write one archive file instead of a directory"""
     platforms: Sequence[str] = ()
     """Export only this platform; repeat for several. Defaults to every platform the package publishes"""
-    referrers: bool = False
-    """Carry the signatures, SBOMs and attestations of each exported manifest (default)"""
-    no_referrers: bool = False
-    """Leave the signatures, SBOMs and attestations out; an offline import cannot verify them"""
+    referrers: bool | None = None
+    """Carry the signatures, SBOMs and attestations of each exported manifest (default). `True` passes `--referrers`.
+    `False` passes `--no-referrers`. Leave the signatures, SBOMs and attestations out; an offline import cannot
+    verify them. `None` passes neither flag and leaves the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
         argv.flag("output", [self.output], Presence.REQUIRED)
         argv.switch("archive", self.archive)
         argv.flag("platform", self.platforms, Presence.OPTIONAL)
-        argv.switch("referrers", self.referrers)
-        argv.switch("no-referrers", self.no_referrers)
+        argv.switch("referrers", self.referrers is True)
+        argv.switch("no-referrers", self.referrers is False)
         argv.positional("packages", self.packages, Presence.REQUIRED, Hyphen.REFUSE)
 
 
@@ -1552,18 +1629,19 @@ class PackageInstallArgs:
     """
     platform: str | None = None
     """Target platform to resolve packages against"""
-    verify: bool = False
-    """Verify the package's Sigstore signature before installing (default)"""
-    no_verify: bool = False
-    """Skip Sigstore signature verification [env: OCX_NO_VERIFY]"""
+    verify: bool | None = None
+    """Verify the package's Sigstore signature before installing (default). `True` passes `--verify`. `False` passes
+    `--no-verify`. Skip Sigstore signature verification [env: OCX_NO_VERIFY]. `None` passes neither flag and leaves
+    the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
         argv.switch("select", self.select)
         argv.flag("link", () if self.link is None else (self.link,), Presence.OPTIONAL)
         argv.flag("platform", () if self.platform is None else (self.platform,), Presence.OPTIONAL)
-        argv.switch("verify", self.verify)
-        argv.switch("no-verify", self.no_verify)
+        argv.switch("verify", self.verify is True)
+        argv.switch("no-verify", self.verify is False)
         argv.positional("packages", self.packages, Presence.REQUIRED, Hyphen.REFUSE)
 
 
@@ -1588,7 +1666,7 @@ class PackagePruneArgs:
     when the run then fails partway, never on a dry run. A forced delete of a tag the index does not list writes
     nothing
     """
-    forge: str | None = None
+    forge: ForgeChoice | None = None
     """Delete through this forge's package API, for a registry that has no tag DELETE (`github`)"""
     dry_run: bool = False
     """Run the safeguard and report; delete nothing, write nothing"""
@@ -1616,16 +1694,17 @@ class PackagePullArgs:
     _: KW_ONLY
     platform: str | None = None
     """Target platform to resolve packages against"""
-    verify: bool = False
-    """Verify the package's Sigstore signature before installing (default)"""
-    no_verify: bool = False
-    """Skip Sigstore signature verification [env: OCX_NO_VERIFY]"""
+    verify: bool | None = None
+    """Verify the package's Sigstore signature before installing (default). `True` passes `--verify`. `False` passes
+    `--no-verify`. Skip Sigstore signature verification [env: OCX_NO_VERIFY]. `None` passes neither flag and leaves
+    the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
         argv.flag("platform", () if self.platform is None else (self.platform,), Presence.OPTIONAL)
-        argv.switch("verify", self.verify)
-        argv.switch("no-verify", self.no_verify)
+        argv.switch("verify", self.verify is True)
+        argv.switch("no-verify", self.verify is False)
         argv.positional("packages", self.packages, Presence.REQUIRED, Hyphen.REFUSE)
 
 
@@ -1637,10 +1716,8 @@ class PackagePushArgs:
     """Will cascade rolling releases, ie. pushing 1.2.3 will also update 1.2, 1, etc"""
     default: bool = False
     """Let the pushed tag's variant also own the un-prefixed version track"""
-    no_keep_tag: bool = False
-    """Skip the keep tag"""
-    build_timestamp: str | None = None
-    """Append a UTC build-metadata segment to the published tag"""
+    build_timestamp: BuildTimestampChoice | Literal[True] | None = None
+    """Append a UTC build-metadata segment to the published tag. `True` passes `--build-timestamp` with no value."""
     metadata: StrPath | None = None
     """Path to the package metadata JSON file. Defaults to a sibling of the first file layer (e.g. `pkg.tar.gz` ->
     `pkg-metadata.json`). Required when no file layers are provided
@@ -1649,8 +1726,8 @@ class PackagePushArgs:
     """Record an OCI annotation on the platform manifests and the published image index. Repeatable"""
     no_default_annotations: bool = False
     """Skip the annotations a push writes on the platform manifest by default"""
-    ci_annotations: str | None = None
-    """Stamp OCI annotations from the CI environment"""
+    ci_annotations: CiAnnotationsChoice | Literal[True] | None = None
+    """Stamp OCI annotations from the CI environment. `True` passes `--ci-annotations` with no value."""
     tags_file: StrPath | None = None
     """After a successful push, append the pushed tag and any cascade tags to this file, one per line (creating it if
     absent), so `ocx package announce --tags-file` can pick them up
@@ -1663,16 +1740,17 @@ class PackagePushArgs:
     """Fulcio CA endpoint (the keyless certificate issuer)"""
     rekor_url: str | None = None
     """Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url]"""
-    signature_format: str | None = None
+    signature_format: SignatureFormatChoice | None = None
     """Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one;
     `attest` with no signing identity refuses it (exit 64)
     """
     key: str | None = None
     """Sign or verify with a key pair instead of keyless Sigstore"""
-    rekor_upload: bool = False
-    """Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]"""
-    no_rekor_upload: bool = False
-    """Skip the Rekor entry [config: sigstore.{name}.rekor_upload]"""
+    rekor_upload: bool | None = None
+    """Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]. `True` passes
+    `--rekor-upload`. `False` passes `--no-rekor-upload`. Skip the Rekor entry [config:
+    sigstore.{name}.rekor_upload]. `None` passes neither flag and leaves the choice to ocx.
+    """
     platform: str | None = None
     """Target platform (e.g. `linux/amd64`, or `any` for platform-agnostic content)"""
     identifier: str | None = None
@@ -1681,29 +1759,32 @@ class PackagePushArgs:
     """Layers to push, in order (base layer first, top layer last)"""
     layers_from: StrPath | None = None
     """Read more layers from a file, or from stdin with `-`"""
-    keep_tag: bool = False
-    """Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default)"""
+    keep_tag: bool | None = None
+    """Write a `__ocx.keep.sha256-<hex>` tag for each platform manifest published (default). `True` passes `--keep-tag`.
+    `False` passes `--no-keep-tag`. Skip the keep tag. `None` passes neither flag and leaves the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
         argv.switch("cascade", self.cascade)
         argv.switch("default", self.default)
-        argv.switch("no-keep-tag", self.no_keep_tag)
         argv.flag(
             "build-timestamp",
-            () if self.build_timestamp is None else (self.build_timestamp,),
+            () if self.build_timestamp is None or self.build_timestamp is True else (self.build_timestamp,),
             Presence.OPTIONAL,
             ("datetime", "date", "none"),
         )
+        argv.switch("build-timestamp", self.build_timestamp is True)
         argv.flag("metadata", () if self.metadata is None else (self.metadata,), Presence.OPTIONAL)
         argv.flag("annotation", self.annotation, Presence.OPTIONAL)
         argv.switch("no-default-annotations", self.no_default_annotations)
         argv.flag(
             "ci-annotations",
-            () if self.ci_annotations is None else (self.ci_annotations,),
+            () if self.ci_annotations is None or self.ci_annotations is True else (self.ci_annotations,),
             Presence.OPTIONAL,
             ("github", "gitlab"),
         )
+        argv.switch("ci-annotations", self.ci_annotations is True)
         argv.flag("tags-file", () if self.tags_file is None else (self.tags_file,), Presence.OPTIONAL)
         argv.flag("sbom", () if self.sbom is None else (self.sbom,), Presence.OPTIONAL)
         argv.switch("sign", self.sign)
@@ -1716,13 +1797,14 @@ class PackagePushArgs:
             ("bundle", "simplesigning", "both"),
         )
         argv.flag("key", () if self.key is None else (self.key,), Presence.OPTIONAL)
-        argv.switch("rekor-upload", self.rekor_upload)
-        argv.switch("no-rekor-upload", self.no_rekor_upload)
+        argv.switch("rekor-upload", self.rekor_upload is True)
+        argv.switch("no-rekor-upload", self.rekor_upload is False)
         argv.flag("platform", () if self.platform is None else (self.platform,), Presence.OPTIONAL)
         argv.flag("identifier", () if self.identifier is None else (self.identifier,), Presence.OPTIONAL)
         argv.positional("layers", self.layers, Presence.OPTIONAL, Hyphen.REFUSE)
         argv.flag("layers-from", () if self.layers_from is None else (self.layers_from,), Presence.OPTIONAL)
-        argv.switch("keep-tag", self.keep_tag)
+        argv.switch("keep-tag", self.keep_tag is True)
+        argv.switch("no-keep-tag", self.keep_tag is False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1761,10 +1843,11 @@ class PackageSbomArgs:
     """Expected certificate OIDC issuer (exact match)"""
     sigstore: str | None = None
     """Sigstore instance the signer used, named by the host of its Fulcio (`host[:port]`)"""
-    dependencies: bool = False
-    """Cover the named package and every package in its dependency closure"""
-    no_dependencies: bool = False
-    """Cover the named package alone"""
+    dependencies: bool | None = None
+    """Cover the named package and every package in its dependency closure. `True` passes `--dependencies`. `False`
+    passes `--no-dependencies`. Cover the named package alone. `None` passes neither flag and leaves the choice to
+    ocx.
+    """
     key: str | None = None
     """Sign or verify with a key pair instead of keyless Sigstore"""
     trusted_root: StrPath | None = None
@@ -1776,13 +1859,12 @@ class PackageSbomArgs:
     """Rekor transparency-log endpoint [config: sigstore.{name}.rekor_url]"""
     no_cache: bool = False
     """Bypass the referrers-capability cache for this invocation"""
-    verify: bool = False
-    """Require a verified signature; refuse unsigned attachments"""
-    no_verify: bool = False
-    """List documents without verifying anything; `--output` still writes the document, with one stderr warning naming
-    the referrer digest [env: OCX_NO_VERIFY]
+    verify: bool | None = None
+    """Require a verified signature; refuse unsigned attachments. `True` passes `--verify`. `False` passes
+    `--no-verify`. List documents without verifying anything; `--output` still writes the document, with one stderr
+    warning naming the referrer digest [env: OCX_NO_VERIFY]. `None` passes neither flag and leaves the choice to ocx.
     """
-    signature_format: str | None = None
+    signature_format: SignatureFormatChoice | None = None
     """Signature wire format to accept: bundle or simplesigning"""
 
     def push(self, argv: Argv) -> None:
@@ -1802,8 +1884,8 @@ class PackageSbomArgs:
             Presence.OPTIONAL,
         )
         argv.flag("sigstore", () if self.sigstore is None else (self.sigstore,), Presence.OPTIONAL)
-        argv.switch("dependencies", self.dependencies)
-        argv.switch("no-dependencies", self.no_dependencies)
+        argv.switch("dependencies", self.dependencies is True)
+        argv.switch("no-dependencies", self.dependencies is False)
         argv.flag("key", () if self.key is None else (self.key,), Presence.OPTIONAL)
         argv.flag(
             "sigstore-trusted-root",
@@ -1812,8 +1894,8 @@ class PackageSbomArgs:
         )
         argv.flag("rekor-url", () if self.rekor_url is None else (self.rekor_url,), Presence.OPTIONAL)
         argv.switch("no-cache", self.no_cache)
-        argv.switch("verify", self.verify)
-        argv.switch("no-verify", self.no_verify)
+        argv.switch("verify", self.verify is True)
+        argv.switch("no-verify", self.verify is False)
         argv.positional("identifier", [self.identifier], Presence.REQUIRED, Hyphen.REFUSE)
         argv.flag(
             "signature-format",
@@ -1860,16 +1942,17 @@ class PackageSignArgs:
     """Suppress the interactive browser OAuth fallback (CI / headless)"""
     no_cache: bool = False
     """Bypass the referrers-capability cache for this invocation"""
-    signature_format: str | None = None
+    signature_format: SignatureFormatChoice | None = None
     """Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one;
     `attest` with no signing identity refuses it (exit 64)
     """
     key: str | None = None
     """Sign or verify with a key pair instead of keyless Sigstore"""
-    rekor_upload: bool = False
-    """Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]"""
-    no_rekor_upload: bool = False
-    """Skip the Rekor entry [config: sigstore.{name}.rekor_upload]"""
+    rekor_upload: bool | None = None
+    """Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]. `True` passes
+    `--rekor-upload`. `False` passes `--no-rekor-upload`. Skip the Rekor entry [config:
+    sigstore.{name}.rekor_upload]. `None` passes neither flag and leaves the choice to ocx.
+    """
     tags: Sequence[str] = ()
     """Tags to sweep. Repeatable, and accepts a comma-separated list"""
     tags_file: StrPath | None = None
@@ -1895,8 +1978,8 @@ class PackageSignArgs:
             ("bundle", "simplesigning", "both"),
         )
         argv.flag("key", () if self.key is None else (self.key,), Presence.OPTIONAL)
-        argv.switch("rekor-upload", self.rekor_upload)
-        argv.switch("no-rekor-upload", self.no_rekor_upload)
+        argv.switch("rekor-upload", self.rekor_upload is True)
+        argv.switch("no-rekor-upload", self.rekor_upload is False)
         argv.flag("tags", self.tags, Presence.OPTIONAL)
         argv.flag("tags-file", () if self.tags_file is None else (self.tags_file,), Presence.OPTIONAL)
         argv.positional("identifier", [self.identifier], Presence.REQUIRED, Hyphen.REFUSE)
@@ -1986,16 +2069,17 @@ class PackageUninstallArgs:
     _: KW_ONLY
     deselect: bool = False
     """Also remove the current symlink (equivalent to also running `ocx package deselect`)"""
-    purge: bool = False
-    """Also delete each package this command unlinks, when nothing else references it"""
-    no_purge: bool = False
-    """Leave unlinked packages on disk for `ocx clean`. The default"""
+    purge: bool | None = None
+    """Also delete each package this command unlinks, when nothing else references it. `True` passes `--purge`. `False`
+    passes `--no-purge`. Leave unlinked packages on disk for `ocx clean`. The default. `None` passes neither flag and
+    leaves the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
         argv.switch("deselect", self.deselect)
-        argv.switch("purge", self.purge)
-        argv.switch("no-purge", self.no_purge)
+        argv.switch("purge", self.purge is True)
+        argv.switch("no-purge", self.purge is False)
         argv.positional("packages", self.packages, Presence.REQUIRED, Hyphen.REFUSE)
 
 
@@ -2012,16 +2096,17 @@ class PackageVendorArgs:
     """Target platform to resolve packages against"""
     manifest_only: bool = False
     """Write `manifest.json` only: no package content and no launcher"""
-    link_mode: str | None = None
+    link_mode: LinkModeChoice | None = None
     """How links are written: keep, copy or skip. Default: keep"""
-    symlink_mode: str | None = None
+    symlink_mode: SymlinkModeChoice | None = None
     """Mode for symbolic links; overrides `--link-mode`"""
-    hardlink_mode: str | None = None
+    hardlink_mode: HardlinkModeChoice | None = None
     """Mode for hard links; overrides `--link-mode`"""
-    vendor_patches: bool = False
-    """Apply site patches to the vendored packages [env: OCX_VENDOR_PATCHES]"""
-    no_vendor_patches: bool = False
-    """Write the packages as published, without site patches"""
+    vendor_patches: bool | None = None
+    """Apply site patches to the vendored packages [env: OCX_VENDOR_PATCHES]. `True` passes `--vendor-patches`. `False`
+    passes `--no-vendor-patches`. Write the packages as published, without site patches. `None` passes neither flag
+    and leaves the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
@@ -2046,8 +2131,8 @@ class PackageVendorArgs:
             Presence.OPTIONAL,
             ("keep", "copy", "skip"),
         )
-        argv.switch("vendor-patches", self.vendor_patches)
-        argv.switch("no-vendor-patches", self.no_vendor_patches)
+        argv.switch("vendor-patches", self.vendor_patches is True)
+        argv.switch("no-vendor-patches", self.vendor_patches is False)
         argv.positional("packages", self.packages, Presence.REQUIRED, Hyphen.REFUSE)
 
 
@@ -2083,7 +2168,7 @@ class PackageVerifyArgs:
     path or a file:// one. A file over 1 MiB or unreadable exits 74 [env: OCX_SIGSTORE_TRUSTED_ROOT] [config:
     sigstore.{name}.trusted_root]
     """
-    signature_format: str | None = None
+    signature_format: SignatureFormatChoice | None = None
     """Signature wire format to accept: bundle or simplesigning"""
 
     def push(self, argv: Argv) -> None:
@@ -2137,7 +2222,7 @@ class PackageWhichArgs:
     """Resolve the content path via the current-selected symlink (`~/.ocx/symlinks/<registry>/<repo>/current`)"""
     link: StrPath | None = None
     """Resolve the content path via a link written by `ocx package install --link <PATH>`"""
-    lazy_mode: str | None = None
+    lazy_mode: LazyModeChoice | None = None
     """Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]"""
 
     def push(self, argv: Argv) -> None:
@@ -2205,16 +2290,17 @@ class PatchPushArgs:
     """Read the OIDC identity token from stdin (second precedence)"""
     no_tty: bool = False
     """Suppress the interactive browser OAuth fallback (CI / headless)"""
-    signature_format: str | None = None
+    signature_format: SignatureFormatChoice | None = None
     """Signature wire format: bundle (default), simplesigning, or both. A sidecar appends a layer, never replacing one;
     `attest` with no signing identity refuses it (exit 64)
     """
     key: str | None = None
     """Sign or verify with a key pair instead of keyless Sigstore"""
-    rekor_upload: bool = False
-    """Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]"""
-    no_rekor_upload: bool = False
-    """Skip the Rekor entry [config: sigstore.{name}.rekor_upload]"""
+    rekor_upload: bool | None = None
+    """Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]. `True` passes
+    `--rekor-upload`. `False` passes `--no-rekor-upload`. Skip the Rekor entry [config:
+    sigstore.{name}.rekor_upload]. `None` passes neither flag and leaves the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
@@ -2237,8 +2323,8 @@ class PatchPushArgs:
             ("bundle", "simplesigning", "both"),
         )
         argv.flag("key", () if self.key is None else (self.key,), Presence.OPTIONAL)
-        argv.switch("rekor-upload", self.rekor_upload)
-        argv.switch("no-rekor-upload", self.no_rekor_upload)
+        argv.switch("rekor-upload", self.rekor_upload is True)
+        argv.switch("no-rekor-upload", self.rekor_upload is False)
         argv.positional("rules", [self.rules], Presence.REQUIRED, Hyphen.REFUSE)
 
 
@@ -2338,12 +2424,13 @@ class PullArgs:
     """Restrict to the named group(s)"""
     platform: str | None = None
     """Target platform to resolve packages against"""
-    lazy_mode: str | None = None
+    lazy_mode: LazyModeChoice | None = None
     """Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]"""
-    consent: bool = False
-    """Record a consent stamp (the default unless OCX_NO_CONSENT is set)"""
-    no_consent: bool = False
-    """Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]"""
+    consent: bool | None = None
+    """Record a consent stamp (the default unless OCX_NO_CONSENT is set). `True` passes `--consent`. `False` passes
+    `--no-consent`. Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]. `None` passes
+    neither flag and leaves the choice to ocx.
+    """
     names: Sequence[str] = ()
     """Pull only these bindings, from within the selected groups"""
 
@@ -2358,8 +2445,8 @@ class PullArgs:
             Presence.OPTIONAL,
             ("never", "always"),
         )
-        argv.switch("consent", self.consent)
-        argv.switch("no-consent", self.no_consent)
+        argv.switch("consent", self.consent is True)
+        argv.switch("no-consent", self.consent is False)
         argv.positional("names", self.names, Presence.OPTIONAL, Hyphen.REFUSE)
 
 
@@ -2375,63 +2462,70 @@ class RemoveArgs:
     target `[group.ci]`. Without this flag, all groups are searched; if the binding appears in more than one group an
     error is returned
     """
-    purge: bool = False
-    """Also delete each package this command unlinks, when nothing else references it"""
-    no_purge: bool = False
-    """Leave unlinked packages on disk for `ocx clean`. The default"""
+    purge: bool | None = None
+    """Also delete each package this command unlinks, when nothing else references it. `True` passes `--purge`. `False`
+    passes `--no-purge`. Leave unlinked packages on disk for `ocx clean`. The default. `None` passes neither flag and
+    leaves the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
         argv.positional("identifiers", self.identifiers, Presence.REQUIRED, Hyphen.REFUSE)
         argv.flag("group", () if self.group is None else (self.group,), Presence.OPTIONAL)
-        argv.switch("purge", self.purge)
-        argv.switch("no-purge", self.no_purge)
+        argv.switch("purge", self.purge is True)
+        argv.switch("no-purge", self.purge is False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SelfActivateArgs:
     """The arguments of `ocx self activate`."""
 
-    shell: str | None = None
-    """Target shell for activation output (`sh` is `dash`, `pwsh` is `powershell`, `nu` is `nushell`)"""
-    completion: bool = False
-    """Force shell-completion injection on, regardless of session interactivity [config: shell.completions]"""
-    no_completion: bool = False
-    """Force shell-completion injection off [env: OCX_NO_COMPLETION] [config: shell.completions]"""
-    hook: bool = False
-    """Force the per-prompt hook on, regardless of session interactivity [config: shell.hook]"""
-    no_hook: bool = False
-    """Force the per-prompt hook off [env: OCX_NO_HOOK] [config: shell.hook]"""
+    shell: ShellChoice | Literal[True] | None = None
+    """Target shell for activation output (`sh` is `dash`, `pwsh` is `powershell`, `nu` is `nushell`). `True` passes
+    `--shell` with no value.
+    """
+    completion: bool | None = None
+    """Force shell-completion injection on, regardless of session interactivity [config: shell.completions]. `True`
+    passes `--completion`. `False` passes `--no-completion`. Force shell-completion injection off [env:
+    OCX_NO_COMPLETION] [config: shell.completions]. `None` passes neither flag and leaves the choice to ocx.
+    """
+    hook: bool | None = None
+    """Force the per-prompt hook on, regardless of session interactivity [config: shell.hook]. `True` passes `--hook`.
+    `False` passes `--no-hook`. Force the per-prompt hook off [env: OCX_NO_HOOK] [config: shell.hook]. `None` passes
+    neither flag and leaves the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
         argv.flag(
             "shell",
-            () if self.shell is None else (self.shell,),
+            () if self.shell is None or self.shell is True else (self.shell,),
             Presence.OPTIONAL,
             ("ash", "ksh", "dash", "bash", "elvish", "fish", "batch", "powershell", "zsh", "nushell"),
         )
-        argv.switch("completion", self.completion)
-        argv.switch("no-completion", self.no_completion)
-        argv.switch("hook", self.hook)
-        argv.switch("no-hook", self.no_hook)
+        argv.switch("shell", self.shell is True)
+        argv.switch("completion", self.completion is True)
+        argv.switch("no-completion", self.completion is False)
+        argv.switch("hook", self.hook is True)
+        argv.switch("no-hook", self.hook is False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SelfSetupArgs:
     """The arguments of `ocx self setup`."""
 
-    hook: bool = False
-    """Turn the per-prompt shell hook on: writes `[shell] hook = true` [config: shell.hook]"""
-    no_hook: bool = False
-    """Turn the per-prompt shell hook off: writes `[shell] hook = false` [env: OCX_NO_HOOK] [config: shell.hook]"""
-    completion: bool = False
-    """Turn shell completions on: writes `[shell] completions = true` [config: shell.completions]"""
-    no_completion: bool = False
-    """Turn shell completions off: writes `[shell] completions = false` [env: OCX_NO_COMPLETION] [config:
-    shell.completions]
+    hook: bool | None = None
+    """Turn the per-prompt shell hook on: writes `[shell] hook = true` [config: shell.hook]. `True` passes `--hook`.
+    `False` passes `--no-hook`. Turn the per-prompt shell hook off: writes `[shell] hook = false` [env: OCX_NO_HOOK]
+    [config: shell.hook]. `None` passes neither flag and leaves the choice to ocx.
     """
-    toolchain_activate: str | None = None
+    completion: bool | None = None
+    """Turn shell completions on: writes `[shell] completions = true` [config: shell.completions]. `True` passes
+    `--completion`. `False` passes `--no-completion`. Turn shell completions off: writes `[shell] completions =
+    false` [env: OCX_NO_COMPLETION] [config: shell.completions]. `None` passes neither flag and leaves the choice to
+    ocx.
+    """
+    toolchain_activate: ToolchainActivateChoice | None = None
     """Record how a toolchain reaches PATH: writes `activate` to `$OCX_HOME/ocx.toml` [env: OCX_TOOLCHAIN_ACTIVATE]"""
     version: str | None = None
     """Version to install: tag, `sha256:<hex>`, or `tag@sha256:<hex>`"""
@@ -2454,10 +2548,10 @@ class SelfSetupArgs:
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
-        argv.switch("hook", self.hook)
-        argv.switch("no-hook", self.no_hook)
-        argv.switch("completion", self.completion)
-        argv.switch("no-completion", self.no_completion)
+        argv.switch("hook", self.hook is True)
+        argv.switch("no-hook", self.hook is False)
+        argv.switch("completion", self.completion is True)
+        argv.switch("no-completion", self.completion is False)
         argv.flag(
             "toolchain-activate",
             () if self.toolchain_activate is None else (self.toolchain_activate,),
@@ -2493,18 +2587,20 @@ class ShellArgs:
     """Restrict to the named group(s)"""
     env: Sequence[str] = ()
     """Set an environment variable, or pass one by name. An unset NAME adds nothing; a TYPE without a value exits 64"""
-    pinned: bool = False
-    """Compose digest paths instead of the toolchain links"""
-    no_pinned: bool = False
-    """Compose through the toolchain links instead of digest paths"""
+    pinned: bool | None = None
+    """Compose digest paths instead of the toolchain links. `True` passes `--pinned`. `False` passes `--no-pinned`.
+    Compose through the toolchain links instead of digest paths. `None` passes neither flag and leaves the choice to
+    ocx.
+    """
     isolate: bool = False
     """Remove every value OCX applied to the calling environment before composing"""
     clean: bool = False
     """Start the child from an empty environment holding only the composed variables (plus `SystemRoot` on Windows)"""
-    consent: bool = False
-    """Record a consent stamp (the default unless OCX_NO_CONSENT is set)"""
-    no_consent: bool = False
-    """Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]"""
+    consent: bool | None = None
+    """Record a consent stamp (the default unless OCX_NO_CONSENT is set). `True` passes `--consent`. `False` passes
+    `--no-consent`. Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]. `None` passes
+    neither flag and leaves the choice to ocx.
+    """
     with_: Sequence[str] = ()
     """Add a package that `ocx.toml` does not pin to the composed environment"""
 
@@ -2512,12 +2608,12 @@ class ShellArgs:
         """Appends the arguments to `argv`."""
         argv.flag("group", self.groups, Presence.OPTIONAL)
         argv.flag("env", self.env, Presence.OPTIONAL)
-        argv.switch("pinned", self.pinned)
-        argv.switch("no-pinned", self.no_pinned)
+        argv.switch("pinned", self.pinned is True)
+        argv.switch("no-pinned", self.pinned is False)
         argv.switch("isolate", self.isolate)
         argv.switch("clean", self.clean)
-        argv.switch("consent", self.consent)
-        argv.switch("no-consent", self.no_consent)
+        argv.switch("consent", self.consent is True)
+        argv.switch("no-consent", self.consent is False)
         argv.flag("with", self.with_, Presence.OPTIONAL)
 
 
@@ -2539,7 +2635,7 @@ class ShellCompletionArgs:
 
     if_enabled: bool = False
     """Print nothing when completions are switched off for this session"""
-    shell: str | None = None
+    shell: ShellChoice | None = None
     """The shell to generate the completions for: bash, elvish, fish, powershell or zsh. Omitted, it is detected from
     the parent shell
     """
@@ -2599,16 +2695,16 @@ class UpdateArgs:
     """Verify the candidate lock would match the predecessor and exit; exits 88 when a pin would change"""
     verbose: bool = False
     """List the bindings that did not move as well as the ones that did"""
-    pull: bool = False
-    """Materialize resolved packages into the object store, installing on a local miss"""
-    no_pull: bool = False
-    """Skip materialization; resolve against local state only. Materialization is deferred to `ocx pull` or the first
-    `ocx exec` / direnv hit
+    pull: bool | None = None
+    """Materialize resolved packages into the object store, installing on a local miss. `True` passes `--pull`. `False`
+    passes `--no-pull`. Skip materialization; resolve against local state only. Materialization is deferred to `ocx
+    pull` or the first `ocx exec` / direnv hit. `None` passes neither flag and leaves the choice to ocx.
     """
-    purge: bool = False
-    """Also delete each package this command unlinks, when nothing else references it"""
-    no_purge: bool = False
-    """Leave unlinked packages on disk for `ocx clean`. The default"""
+    purge: bool | None = None
+    """Also delete each package this command unlinks, when nothing else references it. `True` passes `--purge`. `False`
+    passes `--no-purge`. Leave unlinked packages on disk for `ocx clean`. The default. `None` passes neither flag and
+    leaves the choice to ocx.
+    """
     platform: str | None = None
     """Target platform to resolve packages against"""
     groups: Sequence[str] = ()
@@ -2620,10 +2716,10 @@ class UpdateArgs:
         """Appends the arguments to `argv`."""
         argv.switch("check", self.check)
         argv.switch("verbose", self.verbose)
-        argv.switch("pull", self.pull)
-        argv.switch("no-pull", self.no_pull)
-        argv.switch("purge", self.purge)
-        argv.switch("no-purge", self.no_purge)
+        argv.switch("pull", self.pull is True)
+        argv.switch("no-pull", self.pull is False)
+        argv.switch("purge", self.purge is True)
+        argv.switch("no-purge", self.purge is False)
         argv.flag("platform", () if self.platform is None else (self.platform,), Presence.OPTIONAL)
         argv.flag("group", self.groups, Presence.OPTIONAL)
         argv.positional("names", self.names, Presence.OPTIONAL, Hyphen.REFUSE)
@@ -2643,10 +2739,11 @@ class UpgradeArgs:
     """Upgrade every binding in the named group(s); leave the rest"""
     names: Sequence[str] = ()
     """Binding names to upgrade; leave every other binding as declared"""
-    purge: bool = False
-    """Also delete each package this command unlinks, when nothing else references it"""
-    no_purge: bool = False
-    """Leave unlinked packages on disk for `ocx clean`. The default"""
+    purge: bool | None = None
+    """Also delete each package this command unlinks, when nothing else references it. `True` passes `--purge`. `False`
+    passes `--no-purge`. Leave unlinked packages on disk for `ocx clean`. The default. `None` passes neither flag and
+    leaves the choice to ocx.
+    """
 
     def push(self, argv: Argv) -> None:
         """Appends the arguments to `argv`."""
@@ -2655,8 +2752,8 @@ class UpgradeArgs:
         argv.switch("verbose", self.verbose)
         argv.flag("group", self.groups, Presence.OPTIONAL)
         argv.positional("names", self.names, Presence.OPTIONAL, Hyphen.REFUSE)
-        argv.switch("purge", self.purge)
-        argv.switch("no-purge", self.no_purge)
+        argv.switch("purge", self.purge is True)
+        argv.switch("no-purge", self.purge is False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2672,16 +2769,17 @@ class VendorArgs:
     """Restrict to the named group(s)"""
     manifest_only: bool = False
     """Write `manifest.json` only: no package content and no launcher"""
-    link_mode: str | None = None
+    link_mode: LinkModeChoice | None = None
     """How links are written: keep, copy or skip. Default: keep"""
-    symlink_mode: str | None = None
+    symlink_mode: SymlinkModeChoice | None = None
     """Mode for symbolic links; overrides `--link-mode`"""
-    hardlink_mode: str | None = None
+    hardlink_mode: HardlinkModeChoice | None = None
     """Mode for hard links; overrides `--link-mode`"""
-    vendor_patches: bool = False
-    """Apply site patches to the vendored packages [env: OCX_VENDOR_PATCHES]"""
-    no_vendor_patches: bool = False
-    """Write the packages as published, without site patches"""
+    vendor_patches: bool | None = None
+    """Apply site patches to the vendored packages [env: OCX_VENDOR_PATCHES]. `True` passes `--vendor-patches`. `False`
+    passes `--no-vendor-patches`. Write the packages as published, without site patches. `None` passes neither flag
+    and leaves the choice to ocx.
+    """
     names: Sequence[str] = ()
     """Tool names to vendor; every tool of the selected groups when omitted"""
 
@@ -2709,8 +2807,8 @@ class VendorArgs:
             Presence.OPTIONAL,
             ("keep", "copy", "skip"),
         )
-        argv.switch("vendor-patches", self.vendor_patches)
-        argv.switch("no-vendor-patches", self.no_vendor_patches)
+        argv.switch("vendor-patches", self.vendor_patches is True)
+        argv.switch("no-vendor-patches", self.vendor_patches is False)
         argv.positional("names", self.names, Presence.OPTIONAL, Hyphen.REFUSE)
 
 

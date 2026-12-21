@@ -35,10 +35,19 @@
 ///
 /// ```compile_fail,E0451
 /// use ocx_sdk_consumer::PackagePullArgs;
-/// let _ = PackagePullArgs { platform: None, verify: false, no_verify: false, packages: vec![] };
+/// let _ = PackagePullArgs { platform: None, verify: None, packages: vec![] };
 /// ```
 #[cfg(doctest)]
 struct ArgumentStructLiteral;
+
+/// A choice setter takes the generated enum, never a string, so a misspelt value does not compile.
+///
+/// ```compile_fail,E0308
+/// use ocx_sdk_consumer::EnvArgs;
+/// let _ = EnvArgs::new().with_lazy_mode("never");
+/// ```
+#[cfg(doctest)]
+struct AStringIsNotAChoiceValue;
 
 /// No struct literal of a report, so a new report field is not a break.
 ///

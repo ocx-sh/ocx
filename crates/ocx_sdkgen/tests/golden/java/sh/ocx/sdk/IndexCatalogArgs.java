@@ -4,6 +4,8 @@
 
 package sh.ocx.sdk;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The arguments of <code>ocx index catalog</code>.
  */
@@ -11,66 +13,54 @@ package sh.ocx.sdk;
 public final class IndexCatalogArgs {
     private final boolean withTags;
     private final java.util.List<String> registries;
-    private final boolean verify;
-    private final boolean noVerify;
+    private final @Nullable Boolean verify;
 
     /**
      * Every argument unset.
      */
     public IndexCatalogArgs() {
-        this(false, java.util.List.of(), false, false);
+        this(false, java.util.List.of(), null);
     }
 
     private IndexCatalogArgs(
             boolean withTags,
             java.util.List<String> registries,
-            boolean verify,
-            boolean noVerify
+            @Nullable Boolean verify
     ) {
         this.withTags = withTags;
         this.registries = registries;
         this.verify = verify;
-        this.noVerify = noVerify;
     }
 
     /**
      * List tags for each repository in the catalog
      */
     public IndexCatalogArgs withWithTags(boolean value) {
-        return new IndexCatalogArgs(value, this.registries, this.verify, this.noVerify);
+        return new IndexCatalogArgs(value, this.registries, this.verify);
     }
 
     /**
      * Registries to list repositories from (defaults to OCX_DEFAULT_REGISTRY)
      */
     public IndexCatalogArgs withRegistries(java.util.List<String> value) {
-        return new IndexCatalogArgs(
-                this.withTags,
-                java.util.List.copyOf(value),
-                this.verify,
-                this.noVerify
-        );
+        return new IndexCatalogArgs(this.withTags, java.util.List.copyOf(value), this.verify);
     }
 
     /**
-     * Check the signed index catalog even when <code>OCX_NO_VERIFY</code> is set
+     * Check the signed index catalog even when <code>OCX_NO_VERIFY</code> is set. <code>true</code>
+     * passes <code>--verify</code>. <code>false</code> passes <code>--no-verify</code>. Skip the
+     * signed index catalog check for this run [env: OCX_NO_VERIFY]. <code>unset</code> passes
+     * neither flag and leaves the choice to ocx.
      */
     public IndexCatalogArgs withVerify(boolean value) {
-        return new IndexCatalogArgs(this.withTags, this.registries, value, this.noVerify);
-    }
-
-    /**
-     * Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]
-     */
-    public IndexCatalogArgs withNoVerify(boolean value) {
-        return new IndexCatalogArgs(this.withTags, this.registries, this.verify, value);
+        return new IndexCatalogArgs(this.withTags, this.registries, value);
     }
 
     void push(Argv argv) {
         argv.switchFlag("with-tags", this.withTags);
         argv.positional("registries", this.registries, Argv.Presence.OPTIONAL, Argv.Hyphen.REFUSE);
-        argv.switchFlag("verify", this.verify);
-        argv.switchFlag("no-verify", this.noVerify);
+        argv.switchFlag("verify", this.verify != null && this.verify);
+        argv.switchFlag("no-verify", this.verify != null && !this.verify);
     }
 
     @Override

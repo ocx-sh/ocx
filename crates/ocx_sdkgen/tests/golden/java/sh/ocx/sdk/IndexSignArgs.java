@@ -19,15 +19,14 @@ public final class IndexSignArgs {
     private final @Nullable Secret identityTokenStdin;
     private final boolean noTty;
     private final @Nullable String key;
-    private final boolean rekorUpload;
-    private final boolean noRekorUpload;
+    private final @Nullable Boolean rekorUpload;
     private final java.nio.file.Path indexDir;
 
     /**
      * The required arguments, every other one unset.
      */
     public IndexSignArgs(String registry, java.nio.file.Path indexDir) {
-        this(registry, null, null, null, null, null, false, null, false, false, indexDir);
+        this(registry, null, null, null, null, null, false, null, null, indexDir);
     }
 
     private IndexSignArgs(
@@ -39,8 +38,7 @@ public final class IndexSignArgs {
             @Nullable Secret identityTokenStdin,
             boolean noTty,
             @Nullable String key,
-            boolean rekorUpload,
-            boolean noRekorUpload,
+            @Nullable Boolean rekorUpload,
             java.nio.file.Path indexDir
     ) {
         this.registry = registry;
@@ -52,7 +50,6 @@ public final class IndexSignArgs {
         this.noTty = noTty;
         this.key = key;
         this.rekorUpload = rekorUpload;
-        this.noRekorUpload = noRekorUpload;
         this.indexDir = indexDir;
     }
 
@@ -70,7 +67,6 @@ public final class IndexSignArgs {
                 this.noTty,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.indexDir
         );
     }
@@ -89,7 +85,6 @@ public final class IndexSignArgs {
                 this.noTty,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.indexDir
         );
     }
@@ -108,7 +103,6 @@ public final class IndexSignArgs {
                 this.noTty,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.indexDir
         );
     }
@@ -127,7 +121,6 @@ public final class IndexSignArgs {
                 this.noTty,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.indexDir
         );
     }
@@ -146,7 +139,6 @@ public final class IndexSignArgs {
                 this.noTty,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.indexDir
         );
     }
@@ -165,7 +157,6 @@ public final class IndexSignArgs {
                 value,
                 this.key,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.indexDir
         );
     }
@@ -184,13 +175,15 @@ public final class IndexSignArgs {
                 this.noTty,
                 value,
                 this.rekorUpload,
-                this.noRekorUpload,
                 this.indexDir
         );
     }
 
     /**
-     * Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload]
+     * Record the signature in the Rekor transparency log [config: sigstore.{name}.rekor_upload].
+     * <code>true</code> passes <code>--rekor-upload</code>. <code>false</code> passes
+     * <code>--no-rekor-upload</code>. Skip the Rekor entry [config: sigstore.{name}.rekor_upload].
+     * <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public IndexSignArgs withRekorUpload(boolean value) {
         return new IndexSignArgs(
@@ -202,26 +195,6 @@ public final class IndexSignArgs {
                 this.identityTokenStdin,
                 this.noTty,
                 this.key,
-                value,
-                this.noRekorUpload,
-                this.indexDir
-        );
-    }
-
-    /**
-     * Skip the Rekor entry [config: sigstore.{name}.rekor_upload]
-     */
-    public IndexSignArgs withNoRekorUpload(boolean value) {
-        return new IndexSignArgs(
-                this.registry,
-                this.expiresIn,
-                this.fulcioUrl,
-                this.rekorUrl,
-                this.identityTokenFile,
-                this.identityTokenStdin,
-                this.noTty,
-                this.key,
-                this.rekorUpload,
                 value,
                 this.indexDir
         );
@@ -266,8 +239,8 @@ public final class IndexSignArgs {
                 Argv.Presence.OPTIONAL,
                 java.util.List.of()
         );
-        argv.switchFlag("rekor-upload", this.rekorUpload);
-        argv.switchFlag("no-rekor-upload", this.noRekorUpload);
+        argv.switchFlag("rekor-upload", this.rekorUpload != null && this.rekorUpload);
+        argv.switchFlag("no-rekor-upload", this.rekorUpload != null && !this.rekorUpload);
         argv.positional(
                 "index_dir",
                 java.util.List.of(this.indexDir.toString()),

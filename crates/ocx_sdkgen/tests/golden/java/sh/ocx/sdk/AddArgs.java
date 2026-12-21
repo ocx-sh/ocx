@@ -12,10 +12,8 @@ import org.jspecify.annotations.Nullable;
 @Generated
 public final class AddArgs {
     private final @Nullable String group;
-    private final boolean pull;
-    private final boolean noPull;
-    private final boolean purge;
-    private final boolean noPurge;
+    private final @Nullable Boolean pull;
+    private final @Nullable Boolean purge;
     private final @Nullable String platform;
     private final java.util.List<String> identifiers;
 
@@ -23,23 +21,19 @@ public final class AddArgs {
      * The required arguments, every other one unset.
      */
     public AddArgs(java.util.List<String> identifiers) {
-        this(null, false, false, false, false, null, java.util.List.copyOf(identifiers));
+        this(null, null, null, null, java.util.List.copyOf(identifiers));
     }
 
     private AddArgs(
             @Nullable String group,
-            boolean pull,
-            boolean noPull,
-            boolean purge,
-            boolean noPurge,
+            @Nullable Boolean pull,
+            @Nullable Boolean purge,
             @Nullable String platform,
             java.util.List<String> identifiers
     ) {
         this.group = group;
         this.pull = pull;
-        this.noPull = noPull;
         this.purge = purge;
-        this.noPurge = noPurge;
         this.platform = platform;
         this.identifiers = identifiers;
     }
@@ -49,91 +43,35 @@ public final class AddArgs {
      * omitted
      */
     public AddArgs withGroup(String value) {
-        return new AddArgs(
-                value,
-                this.pull,
-                this.noPull,
-                this.purge,
-                this.noPurge,
-                this.platform,
-                this.identifiers
-        );
+        return new AddArgs(value, this.pull, this.purge, this.platform, this.identifiers);
     }
 
     /**
-     * Materialize resolved packages into the object store, installing on a local miss
+     * Materialize resolved packages into the object store, installing on a local miss.
+     * <code>true</code> passes <code>--pull</code>. <code>false</code> passes
+     * <code>--no-pull</code>. Skip materialization; resolve against local state only.
+     * Materialization is deferred to <code>ocx pull</code> or the first <code>ocx exec</code> /
+     * direnv hit. <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public AddArgs withPull(boolean value) {
-        return new AddArgs(
-                this.group,
-                value,
-                this.noPull,
-                this.purge,
-                this.noPurge,
-                this.platform,
-                this.identifiers
-        );
+        return new AddArgs(this.group, value, this.purge, this.platform, this.identifiers);
     }
 
     /**
-     * Skip materialization; resolve against local state only. Materialization is deferred to
-     * <code>ocx pull</code> or the first <code>ocx exec</code> / direnv hit
-     */
-    public AddArgs withNoPull(boolean value) {
-        return new AddArgs(
-                this.group,
-                this.pull,
-                value,
-                this.purge,
-                this.noPurge,
-                this.platform,
-                this.identifiers
-        );
-    }
-
-    /**
-     * Also delete each package this command unlinks, when nothing else references it
+     * Also delete each package this command unlinks, when nothing else references it.
+     * <code>true</code> passes <code>--purge</code>. <code>false</code> passes
+     * <code>--no-purge</code>. Leave unlinked packages on disk for <code>ocx clean</code>. The
+     * default. <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public AddArgs withPurge(boolean value) {
-        return new AddArgs(
-                this.group,
-                this.pull,
-                this.noPull,
-                value,
-                this.noPurge,
-                this.platform,
-                this.identifiers
-        );
-    }
-
-    /**
-     * Leave unlinked packages on disk for <code>ocx clean</code>. The default
-     */
-    public AddArgs withNoPurge(boolean value) {
-        return new AddArgs(
-                this.group,
-                this.pull,
-                this.noPull,
-                this.purge,
-                value,
-                this.platform,
-                this.identifiers
-        );
+        return new AddArgs(this.group, this.pull, value, this.platform, this.identifiers);
     }
 
     /**
      * Target platform to resolve packages against
      */
     public AddArgs withPlatform(String value) {
-        return new AddArgs(
-                this.group,
-                this.pull,
-                this.noPull,
-                this.purge,
-                this.noPurge,
-                value,
-                this.identifiers
-        );
+        return new AddArgs(this.group, this.pull, this.purge, value, this.identifiers);
     }
 
     void push(Argv argv) {
@@ -143,10 +81,10 @@ public final class AddArgs {
                 Argv.Presence.OPTIONAL,
                 java.util.List.of()
         );
-        argv.switchFlag("pull", this.pull);
-        argv.switchFlag("no-pull", this.noPull);
-        argv.switchFlag("purge", this.purge);
-        argv.switchFlag("no-purge", this.noPurge);
+        argv.switchFlag("pull", this.pull != null && this.pull);
+        argv.switchFlag("no-pull", this.pull != null && !this.pull);
+        argv.switchFlag("purge", this.purge != null && this.purge);
+        argv.switchFlag("no-purge", this.purge != null && !this.purge);
         argv.flag(
                 "platform",
                 this.platform == null ? java.util.List.of() : java.util.List.of(this.platform),

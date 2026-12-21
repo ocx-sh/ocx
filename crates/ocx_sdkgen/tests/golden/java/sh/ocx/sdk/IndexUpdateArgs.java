@@ -4,46 +4,42 @@
 
 package sh.ocx.sdk;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The arguments of <code>ocx index update</code>.
  */
 @Generated
 public final class IndexUpdateArgs {
     private final java.util.List<String> packages;
-    private final boolean verify;
-    private final boolean noVerify;
+    private final @Nullable Boolean verify;
 
     /**
      * The required arguments, every other one unset.
      */
     public IndexUpdateArgs(java.util.List<String> packages) {
-        this(java.util.List.copyOf(packages), false, false);
+        this(java.util.List.copyOf(packages), null);
     }
 
-    private IndexUpdateArgs(java.util.List<String> packages, boolean verify, boolean noVerify) {
+    private IndexUpdateArgs(java.util.List<String> packages, @Nullable Boolean verify) {
         this.packages = packages;
         this.verify = verify;
-        this.noVerify = noVerify;
     }
 
     /**
-     * Check the signed index catalog even when <code>OCX_NO_VERIFY</code> is set
+     * Check the signed index catalog even when <code>OCX_NO_VERIFY</code> is set. <code>true</code>
+     * passes <code>--verify</code>. <code>false</code> passes <code>--no-verify</code>. Skip the
+     * signed index catalog check for this run [env: OCX_NO_VERIFY]. <code>unset</code> passes
+     * neither flag and leaves the choice to ocx.
      */
     public IndexUpdateArgs withVerify(boolean value) {
-        return new IndexUpdateArgs(this.packages, value, this.noVerify);
-    }
-
-    /**
-     * Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]
-     */
-    public IndexUpdateArgs withNoVerify(boolean value) {
-        return new IndexUpdateArgs(this.packages, this.verify, value);
+        return new IndexUpdateArgs(this.packages, value);
     }
 
     void push(Argv argv) {
         argv.positional("packages", this.packages, Argv.Presence.REQUIRED, Argv.Hyphen.REFUSE);
-        argv.switchFlag("verify", this.verify);
-        argv.switchFlag("no-verify", this.noVerify);
+        argv.switchFlag("verify", this.verify != null && this.verify);
+        argv.switchFlag("no-verify", this.verify != null && !this.verify);
     }
 
     @Override

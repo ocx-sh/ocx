@@ -4,6 +4,8 @@
 
 package sh.ocx.sdk;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The arguments of <code>ocx export</code>.
  */
@@ -13,14 +15,13 @@ public final class ExportArgs {
     private final boolean archive;
     private final java.util.List<String> groups;
     private final java.util.List<String> platforms;
-    private final boolean referrers;
-    private final boolean noReferrers;
+    private final @Nullable Boolean referrers;
 
     /**
      * The required arguments, every other one unset.
      */
     public ExportArgs(java.nio.file.Path output) {
-        this(output, false, java.util.List.of(), java.util.List.of(), false, false);
+        this(output, false, java.util.List.of(), java.util.List.of(), null);
     }
 
     private ExportArgs(
@@ -28,29 +29,20 @@ public final class ExportArgs {
             boolean archive,
             java.util.List<String> groups,
             java.util.List<String> platforms,
-            boolean referrers,
-            boolean noReferrers
+            @Nullable Boolean referrers
     ) {
         this.output = output;
         this.archive = archive;
         this.groups = groups;
         this.platforms = platforms;
         this.referrers = referrers;
-        this.noReferrers = noReferrers;
     }
 
     /**
      * Write one archive file instead of a directory
      */
     public ExportArgs withArchive(boolean value) {
-        return new ExportArgs(
-                this.output,
-                value,
-                this.groups,
-                this.platforms,
-                this.referrers,
-                this.noReferrers
-        );
+        return new ExportArgs(this.output, value, this.groups, this.platforms, this.referrers);
     }
 
     /**
@@ -62,8 +54,7 @@ public final class ExportArgs {
                 this.archive,
                 java.util.List.copyOf(value),
                 this.platforms,
-                this.referrers,
-                this.noReferrers
+                this.referrers
         );
     }
 
@@ -76,37 +67,19 @@ public final class ExportArgs {
                 this.archive,
                 this.groups,
                 java.util.List.copyOf(value),
-                this.referrers,
-                this.noReferrers
+                this.referrers
         );
     }
 
     /**
-     * Carry the signatures, SBOMs and attestations of each exported manifest (default)
+     * Carry the signatures, SBOMs and attestations of each exported manifest (default).
+     * <code>true</code> passes <code>--referrers</code>. <code>false</code> passes
+     * <code>--no-referrers</code>. Leave the signatures, SBOMs and attestations out; an offline
+     * import cannot verify them. <code>unset</code> passes neither flag and leaves the choice to
+     * ocx.
      */
     public ExportArgs withReferrers(boolean value) {
-        return new ExportArgs(
-                this.output,
-                this.archive,
-                this.groups,
-                this.platforms,
-                value,
-                this.noReferrers
-        );
-    }
-
-    /**
-     * Leave the signatures, SBOMs and attestations out; an offline import cannot verify them
-     */
-    public ExportArgs withNoReferrers(boolean value) {
-        return new ExportArgs(
-                this.output,
-                this.archive,
-                this.groups,
-                this.platforms,
-                this.referrers,
-                value
-        );
+        return new ExportArgs(this.output, this.archive, this.groups, this.platforms, value);
     }
 
     void push(Argv argv) {
@@ -119,8 +92,8 @@ public final class ExportArgs {
         argv.switchFlag("archive", this.archive);
         argv.flag("group", this.groups, Argv.Presence.OPTIONAL, java.util.List.of());
         argv.flag("platform", this.platforms, Argv.Presence.OPTIONAL, java.util.List.of());
-        argv.switchFlag("referrers", this.referrers);
-        argv.switchFlag("no-referrers", this.noReferrers);
+        argv.switchFlag("referrers", this.referrers != null && this.referrers);
+        argv.switchFlag("no-referrers", this.referrers != null && !this.referrers);
     }
 
     @Override

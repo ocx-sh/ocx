@@ -11,11 +11,9 @@ import org.jspecify.annotations.Nullable;
  */
 @Generated
 public final class SelfSetupArgs {
-    private final boolean hook;
-    private final boolean noHook;
-    private final boolean completion;
-    private final boolean noCompletion;
-    private final @Nullable String toolchainActivate;
+    private final @Nullable Boolean hook;
+    private final @Nullable Boolean completion;
+    private final @Nullable ToolchainActivateChoice toolchainActivate;
     private final @Nullable String version;
     private final boolean noModifyPath;
     private final java.util.List<java.nio.file.Path> profile;
@@ -28,28 +26,13 @@ public final class SelfSetupArgs {
      * Every argument unset.
      */
     public SelfSetupArgs() {
-        this(
-                false,
-                false,
-                false,
-                false,
-                null,
-                null,
-                false,
-                java.util.List.of(),
-                false,
-                false,
-                false,
-                null
-        );
+        this(null, null, null, null, false, java.util.List.of(), false, false, false, null);
     }
 
     private SelfSetupArgs(
-            boolean hook,
-            boolean noHook,
-            boolean completion,
-            boolean noCompletion,
-            @Nullable String toolchainActivate,
+            @Nullable Boolean hook,
+            @Nullable Boolean completion,
+            @Nullable ToolchainActivateChoice toolchainActivate,
             @Nullable String version,
             boolean noModifyPath,
             java.util.List<java.nio.file.Path> profile,
@@ -59,9 +42,7 @@ public final class SelfSetupArgs {
             @Nullable String managedConfig
     ) {
         this.hook = hook;
-        this.noHook = noHook;
         this.completion = completion;
-        this.noCompletion = noCompletion;
         this.toolchainActivate = toolchainActivate;
         this.version = version;
         this.noModifyPath = noModifyPath;
@@ -74,35 +55,15 @@ public final class SelfSetupArgs {
 
     /**
      * Turn the per-prompt shell hook on: writes <code>[shell] hook = true</code> [config:
-     * shell.hook]
+     * shell.hook]. <code>true</code> passes <code>--hook</code>. <code>false</code> passes
+     * <code>--no-hook</code>. Turn the per-prompt shell hook off: writes <code>[shell] hook =
+     * false</code> [env: OCX_NO_HOOK] [config: shell.hook]. <code>unset</code> passes neither flag
+     * and leaves the choice to ocx.
      */
     public SelfSetupArgs withHook(boolean value) {
         return new SelfSetupArgs(
                 value,
-                this.noHook,
                 this.completion,
-                this.noCompletion,
-                this.toolchainActivate,
-                this.version,
-                this.noModifyPath,
-                this.profile,
-                this.noProfile,
-                this.dryRun,
-                this.force,
-                this.managedConfig
-        );
-    }
-
-    /**
-     * Turn the per-prompt shell hook off: writes <code>[shell] hook = false</code> [env:
-     * OCX_NO_HOOK] [config: shell.hook]
-     */
-    public SelfSetupArgs withNoHook(boolean value) {
-        return new SelfSetupArgs(
-                this.hook,
-                value,
-                this.completion,
-                this.noCompletion,
                 this.toolchainActivate,
                 this.version,
                 this.noModifyPath,
@@ -116,34 +77,14 @@ public final class SelfSetupArgs {
 
     /**
      * Turn shell completions on: writes <code>[shell] completions = true</code> [config:
-     * shell.completions]
+     * shell.completions]. <code>true</code> passes <code>--completion</code>. <code>false</code>
+     * passes <code>--no-completion</code>. Turn shell completions off: writes <code>[shell]
+     * completions = false</code> [env: OCX_NO_COMPLETION] [config: shell.completions].
+     * <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public SelfSetupArgs withCompletion(boolean value) {
         return new SelfSetupArgs(
                 this.hook,
-                this.noHook,
-                value,
-                this.noCompletion,
-                this.toolchainActivate,
-                this.version,
-                this.noModifyPath,
-                this.profile,
-                this.noProfile,
-                this.dryRun,
-                this.force,
-                this.managedConfig
-        );
-    }
-
-    /**
-     * Turn shell completions off: writes <code>[shell] completions = false</code> [env:
-     * OCX_NO_COMPLETION] [config: shell.completions]
-     */
-    public SelfSetupArgs withNoCompletion(boolean value) {
-        return new SelfSetupArgs(
-                this.hook,
-                this.noHook,
-                this.completion,
                 value,
                 this.toolchainActivate,
                 this.version,
@@ -160,12 +101,10 @@ public final class SelfSetupArgs {
      * Record how a toolchain reaches PATH: writes <code>activate</code> to
      * <code>$OCX_HOME/ocx.toml</code> [env: OCX_TOOLCHAIN_ACTIVATE]
      */
-    public SelfSetupArgs withToolchainActivate(String value) {
+    public SelfSetupArgs withToolchainActivate(ToolchainActivateChoice value) {
         return new SelfSetupArgs(
                 this.hook,
-                this.noHook,
                 this.completion,
-                this.noCompletion,
                 value,
                 this.version,
                 this.noModifyPath,
@@ -184,9 +123,7 @@ public final class SelfSetupArgs {
     public SelfSetupArgs withVersion(String value) {
         return new SelfSetupArgs(
                 this.hook,
-                this.noHook,
                 this.completion,
-                this.noCompletion,
                 this.toolchainActivate,
                 value,
                 this.noModifyPath,
@@ -205,9 +142,7 @@ public final class SelfSetupArgs {
     public SelfSetupArgs withNoModifyPath(boolean value) {
         return new SelfSetupArgs(
                 this.hook,
-                this.noHook,
                 this.completion,
-                this.noCompletion,
                 this.toolchainActivate,
                 this.version,
                 value,
@@ -225,9 +160,7 @@ public final class SelfSetupArgs {
     public SelfSetupArgs withProfile(java.util.List<java.nio.file.Path> value) {
         return new SelfSetupArgs(
                 this.hook,
-                this.noHook,
                 this.completion,
-                this.noCompletion,
                 this.toolchainActivate,
                 this.version,
                 this.noModifyPath,
@@ -245,9 +178,7 @@ public final class SelfSetupArgs {
     public SelfSetupArgs withNoProfile(boolean value) {
         return new SelfSetupArgs(
                 this.hook,
-                this.noHook,
                 this.completion,
-                this.noCompletion,
                 this.toolchainActivate,
                 this.version,
                 this.noModifyPath,
@@ -265,9 +196,7 @@ public final class SelfSetupArgs {
     public SelfSetupArgs withDryRun(boolean value) {
         return new SelfSetupArgs(
                 this.hook,
-                this.noHook,
                 this.completion,
-                this.noCompletion,
                 this.toolchainActivate,
                 this.version,
                 this.noModifyPath,
@@ -285,9 +214,7 @@ public final class SelfSetupArgs {
     public SelfSetupArgs withForce(boolean value) {
         return new SelfSetupArgs(
                 this.hook,
-                this.noHook,
                 this.completion,
-                this.noCompletion,
                 this.toolchainActivate,
                 this.version,
                 this.noModifyPath,
@@ -306,9 +233,7 @@ public final class SelfSetupArgs {
     public SelfSetupArgs withManagedConfig(String value) {
         return new SelfSetupArgs(
                 this.hook,
-                this.noHook,
                 this.completion,
-                this.noCompletion,
                 this.toolchainActivate,
                 this.version,
                 this.noModifyPath,
@@ -321,13 +246,13 @@ public final class SelfSetupArgs {
     }
 
     void push(Argv argv) {
-        argv.switchFlag("hook", this.hook);
-        argv.switchFlag("no-hook", this.noHook);
-        argv.switchFlag("completion", this.completion);
-        argv.switchFlag("no-completion", this.noCompletion);
+        argv.switchFlag("hook", this.hook != null && this.hook);
+        argv.switchFlag("no-hook", this.hook != null && !this.hook);
+        argv.switchFlag("completion", this.completion != null && this.completion);
+        argv.switchFlag("no-completion", this.completion != null && !this.completion);
         argv.flag(
                 "toolchain-activate",
-                this.toolchainActivate == null ? java.util.List.of() : java.util.List.of(this.toolchainActivate),
+                this.toolchainActivate == null ? java.util.List.of() : java.util.List.of(this.toolchainActivate.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("env", "bin", "none")
         );

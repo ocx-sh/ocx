@@ -12,32 +12,26 @@ import org.jspecify.annotations.Nullable;
 @Generated
 public final class LockArgs {
     private final boolean check;
-    private final boolean pull;
-    private final boolean noPull;
-    private final boolean purge;
-    private final boolean noPurge;
+    private final @Nullable Boolean pull;
+    private final @Nullable Boolean purge;
     private final @Nullable String platform;
 
     /**
      * Every argument unset.
      */
     public LockArgs() {
-        this(false, false, false, false, false, null);
+        this(false, null, null, null);
     }
 
     private LockArgs(
             boolean check,
-            boolean pull,
-            boolean noPull,
-            boolean purge,
-            boolean noPurge,
+            @Nullable Boolean pull,
+            @Nullable Boolean purge,
             @Nullable String platform
     ) {
         this.check = check;
         this.pull = pull;
-        this.noPull = noPull;
         this.purge = purge;
-        this.noPurge = noPurge;
         this.platform = platform;
     }
 
@@ -45,58 +39,43 @@ public final class LockArgs {
      * Verify <code>ocx.lock</code> is current relative to <code>ocx.toml</code> and exit
      */
     public LockArgs withCheck(boolean value) {
-        return new LockArgs(value, this.pull, this.noPull, this.purge, this.noPurge, this.platform);
+        return new LockArgs(value, this.pull, this.purge, this.platform);
     }
 
     /**
-     * Materialize resolved packages into the object store, installing on a local miss
+     * Materialize resolved packages into the object store, installing on a local miss.
+     * <code>true</code> passes <code>--pull</code>. <code>false</code> passes
+     * <code>--no-pull</code>. Skip materialization; resolve against local state only.
+     * Materialization is deferred to <code>ocx pull</code> or the first <code>ocx exec</code> /
+     * direnv hit. <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public LockArgs withPull(boolean value) {
-        return new LockArgs(
-                this.check,
-                value,
-                this.noPull,
-                this.purge,
-                this.noPurge,
-                this.platform
-        );
+        return new LockArgs(this.check, value, this.purge, this.platform);
     }
 
     /**
-     * Skip materialization; resolve against local state only. Materialization is deferred to
-     * <code>ocx pull</code> or the first <code>ocx exec</code> / direnv hit
-     */
-    public LockArgs withNoPull(boolean value) {
-        return new LockArgs(this.check, this.pull, value, this.purge, this.noPurge, this.platform);
-    }
-
-    /**
-     * Also delete each package this command unlinks, when nothing else references it
+     * Also delete each package this command unlinks, when nothing else references it.
+     * <code>true</code> passes <code>--purge</code>. <code>false</code> passes
+     * <code>--no-purge</code>. Leave unlinked packages on disk for <code>ocx clean</code>. The
+     * default. <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public LockArgs withPurge(boolean value) {
-        return new LockArgs(this.check, this.pull, this.noPull, value, this.noPurge, this.platform);
-    }
-
-    /**
-     * Leave unlinked packages on disk for <code>ocx clean</code>. The default
-     */
-    public LockArgs withNoPurge(boolean value) {
-        return new LockArgs(this.check, this.pull, this.noPull, this.purge, value, this.platform);
+        return new LockArgs(this.check, this.pull, value, this.platform);
     }
 
     /**
      * Target platform to resolve packages against
      */
     public LockArgs withPlatform(String value) {
-        return new LockArgs(this.check, this.pull, this.noPull, this.purge, this.noPurge, value);
+        return new LockArgs(this.check, this.pull, this.purge, value);
     }
 
     void push(Argv argv) {
         argv.switchFlag("check", this.check);
-        argv.switchFlag("pull", this.pull);
-        argv.switchFlag("no-pull", this.noPull);
-        argv.switchFlag("purge", this.purge);
-        argv.switchFlag("no-purge", this.noPurge);
+        argv.switchFlag("pull", this.pull != null && this.pull);
+        argv.switchFlag("no-pull", this.pull != null && !this.pull);
+        argv.switchFlag("purge", this.purge != null && this.purge);
+        argv.switchFlag("no-purge", this.purge != null && !this.purge);
         argv.flag(
                 "platform",
                 this.platform == null ? java.util.List.of() : java.util.List.of(this.platform),

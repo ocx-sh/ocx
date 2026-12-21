@@ -105,6 +105,19 @@ mod argv_and_refusals {
     }
 
     #[test]
+    fn a_choice_setter_sends_the_wire_value() {
+        let mut argv = sdk::wire::Argv::new();
+        sdk::DirenvExportArgs::new()
+            .with_lazy_mode(sdk::LazyModeChoice::Never)
+            .push(&mut argv);
+        assert_eq!(
+            argv.finish().expect("a typed choice builds").arguments,
+            ["--lazy-mode=never"].map(OsString::from)
+        );
+        assert_eq!(sdk::LazyModeChoice::Never.as_str(), "never");
+    }
+
+    #[test]
     fn a_repeatable_flag_sends_every_value_as_its_own_occurrence() {
         let mut argv = sdk::wire::Argv::new();
         sdk::ExecArgs::new(["true"])
@@ -125,6 +138,47 @@ mod argv_and_refusals {
             pull.finish().expect("builds").arguments,
             ["--group=ci"].map(OsString::from)
         );
+    }
+
+    #[test]
+    fn the_bare_setter_sends_the_flag_alone() {
+        let sent = |args: sdk::EnvArgs| {
+            let mut argv = sdk::wire::Argv::new();
+            args.push(&mut argv);
+            argv.finish().expect("builds").arguments
+        };
+        let bare = sent(sdk::EnvArgs::new().with_ci_bare());
+        assert!(bare.contains(&OsString::from("--ci")), "{bare:?}");
+        assert!(
+            !bare.iter().any(|word| word.to_string_lossy().starts_with("--ci=")),
+            "{bare:?}"
+        );
+        let valued = sent(sdk::EnvArgs::new().with_ci_bare().with_ci(sdk::CiChoice::Github));
+        assert!(valued.contains(&OsString::from("--ci=github")), "{valued:?}");
+        assert!(!valued.contains(&OsString::from("--ci")), "{valued:?}");
+        let last = sent(sdk::EnvArgs::new().with_ci(sdk::CiChoice::Github).with_ci_bare());
+        assert!(last.contains(&OsString::from("--ci")), "{last:?}");
+        assert!(
+            !sent(sdk::EnvArgs::new())
+                .iter()
+                .any(|word| word.to_string_lossy().starts_with("--ci"))
+        );
+    }
+
+    #[test]
+    fn a_pair_sends_the_flag_its_negative_or_nothing() {
+        let sent = |args: sdk::AddArgs| {
+            let mut argv = sdk::wire::Argv::new();
+            args.push(&mut argv);
+            argv.finish().expect("builds").arguments
+        };
+        let has = |arguments: &[OsString], flag: &str| arguments.contains(&OsString::from(flag));
+        let unset = sent(sdk::AddArgs::new(["cmake:3"]));
+        assert!(!has(&unset, "--pull") && !has(&unset, "--no-pull"), "{unset:?}");
+        let on = sent(sdk::AddArgs::new(["cmake:3"]).with_pull(true));
+        assert!(has(&on, "--pull") && !has(&on, "--no-pull"), "{on:?}");
+        let off = sent(sdk::AddArgs::new(["cmake:3"]).with_pull(false));
+        assert!(has(&off, "--no-pull") && !has(&off, "--pull"), "{off:?}");
     }
 
     #[test]

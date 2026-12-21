@@ -20,7 +20,7 @@ public final class PackageExecArgs {
     private final boolean candidate;
     private final boolean current;
     private final java.nio.file.@Nullable Path link;
-    private final @Nullable String lazyMode;
+    private final @Nullable LazyModeChoice lazyMode;
     private final java.nio.file.@Nullable Path dir;
     private final @Nullable String name;
     private final java.util.List<String> packages;
@@ -58,7 +58,7 @@ public final class PackageExecArgs {
             boolean candidate,
             boolean current,
             java.nio.file.@Nullable Path link,
-            @Nullable String lazyMode,
+            @Nullable LazyModeChoice lazyMode,
             java.nio.file.@Nullable Path dir,
             @Nullable String name,
             java.util.List<String> packages,
@@ -288,7 +288,7 @@ public final class PackageExecArgs {
     /**
      * Control when a package's content downloads: now, or on first use [env: OCX_LAZY_MODE]
      */
-    public PackageExecArgs withLazyMode(String value) {
+    public PackageExecArgs withLazyMode(LazyModeChoice value) {
         return new PackageExecArgs(
                 this.isolate,
                 this.clean,
@@ -375,7 +375,7 @@ public final class PackageExecArgs {
         );
         argv.flag(
                 "lazy-mode",
-                this.lazyMode == null ? java.util.List.of() : java.util.List.of(this.lazyMode),
+                this.lazyMode == null ? java.util.List.of() : java.util.List.of(this.lazyMode.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("never", "always")
         );

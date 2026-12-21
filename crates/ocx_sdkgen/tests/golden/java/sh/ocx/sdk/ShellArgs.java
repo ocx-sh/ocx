@@ -4,6 +4,8 @@
 
 package sh.ocx.sdk;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The arguments of <code>ocx shell</code>.
  */
@@ -11,12 +13,10 @@ package sh.ocx.sdk;
 public final class ShellArgs {
     private final java.util.List<String> groups;
     private final java.util.List<String> env;
-    private final boolean pinned;
-    private final boolean noPinned;
+    private final @Nullable Boolean pinned;
     private final boolean isolate;
     private final boolean clean;
-    private final boolean consent;
-    private final boolean noConsent;
+    private final @Nullable Boolean consent;
     private final java.util.List<String> with;
 
     /**
@@ -26,12 +26,10 @@ public final class ShellArgs {
         this(
                 java.util.List.of(),
                 java.util.List.of(),
+                null,
                 false,
                 false,
-                false,
-                false,
-                false,
-                false,
+                null,
                 java.util.List.of()
         );
     }
@@ -39,22 +37,18 @@ public final class ShellArgs {
     private ShellArgs(
             java.util.List<String> groups,
             java.util.List<String> env,
-            boolean pinned,
-            boolean noPinned,
+            @Nullable Boolean pinned,
             boolean isolate,
             boolean clean,
-            boolean consent,
-            boolean noConsent,
+            @Nullable Boolean consent,
             java.util.List<String> with
     ) {
         this.groups = groups;
         this.env = env;
         this.pinned = pinned;
-        this.noPinned = noPinned;
         this.isolate = isolate;
         this.clean = clean;
         this.consent = consent;
-        this.noConsent = noConsent;
         this.with = with;
     }
 
@@ -66,11 +60,9 @@ public final class ShellArgs {
                 java.util.List.copyOf(value),
                 this.env,
                 this.pinned,
-                this.noPinned,
                 this.isolate,
                 this.clean,
                 this.consent,
-                this.noConsent,
                 this.with
         );
     }
@@ -84,45 +76,27 @@ public final class ShellArgs {
                 this.groups,
                 java.util.List.copyOf(value),
                 this.pinned,
-                this.noPinned,
                 this.isolate,
                 this.clean,
                 this.consent,
-                this.noConsent,
                 this.with
         );
     }
 
     /**
-     * Compose digest paths instead of the toolchain links
+     * Compose digest paths instead of the toolchain links. <code>true</code> passes
+     * <code>--pinned</code>. <code>false</code> passes <code>--no-pinned</code>. Compose through
+     * the toolchain links instead of digest paths. <code>unset</code> passes neither flag and
+     * leaves the choice to ocx.
      */
     public ShellArgs withPinned(boolean value) {
         return new ShellArgs(
                 this.groups,
                 this.env,
                 value,
-                this.noPinned,
                 this.isolate,
                 this.clean,
                 this.consent,
-                this.noConsent,
-                this.with
-        );
-    }
-
-    /**
-     * Compose through the toolchain links instead of digest paths
-     */
-    public ShellArgs withNoPinned(boolean value) {
-        return new ShellArgs(
-                this.groups,
-                this.env,
-                this.pinned,
-                value,
-                this.isolate,
-                this.clean,
-                this.consent,
-                this.noConsent,
                 this.with
         );
     }
@@ -135,11 +109,9 @@ public final class ShellArgs {
                 this.groups,
                 this.env,
                 this.pinned,
-                this.noPinned,
                 value,
                 this.clean,
                 this.consent,
-                this.noConsent,
                 this.with
         );
     }
@@ -153,44 +125,26 @@ public final class ShellArgs {
                 this.groups,
                 this.env,
                 this.pinned,
-                this.noPinned,
                 this.isolate,
                 value,
                 this.consent,
-                this.noConsent,
                 this.with
         );
     }
 
     /**
-     * Record a consent stamp (the default unless OCX_NO_CONSENT is set)
+     * Record a consent stamp (the default unless OCX_NO_CONSENT is set). <code>true</code> passes
+     * <code>--consent</code>. <code>false</code> passes <code>--no-consent</code>. Run without
+     * consenting to this project's shell activation [env: OCX_NO_CONSENT]. <code>unset</code>
+     * passes neither flag and leaves the choice to ocx.
      */
     public ShellArgs withConsent(boolean value) {
         return new ShellArgs(
                 this.groups,
                 this.env,
                 this.pinned,
-                this.noPinned,
                 this.isolate,
                 this.clean,
-                value,
-                this.noConsent,
-                this.with
-        );
-    }
-
-    /**
-     * Run without consenting to this project's shell activation [env: OCX_NO_CONSENT]
-     */
-    public ShellArgs withNoConsent(boolean value) {
-        return new ShellArgs(
-                this.groups,
-                this.env,
-                this.pinned,
-                this.noPinned,
-                this.isolate,
-                this.clean,
-                this.consent,
                 value,
                 this.with
         );
@@ -204,11 +158,9 @@ public final class ShellArgs {
                 this.groups,
                 this.env,
                 this.pinned,
-                this.noPinned,
                 this.isolate,
                 this.clean,
                 this.consent,
-                this.noConsent,
                 java.util.List.copyOf(value)
         );
     }
@@ -216,12 +168,12 @@ public final class ShellArgs {
     void push(Argv argv) {
         argv.flag("group", this.groups, Argv.Presence.OPTIONAL, java.util.List.of());
         argv.flag("env", this.env, Argv.Presence.OPTIONAL, java.util.List.of());
-        argv.switchFlag("pinned", this.pinned);
-        argv.switchFlag("no-pinned", this.noPinned);
+        argv.switchFlag("pinned", this.pinned != null && this.pinned);
+        argv.switchFlag("no-pinned", this.pinned != null && !this.pinned);
         argv.switchFlag("isolate", this.isolate);
         argv.switchFlag("clean", this.clean);
-        argv.switchFlag("consent", this.consent);
-        argv.switchFlag("no-consent", this.noConsent);
+        argv.switchFlag("consent", this.consent != null && this.consent);
+        argv.switchFlag("no-consent", this.consent != null && !this.consent);
         argv.flag("with", this.with, Argv.Presence.OPTIONAL, java.util.List.of());
     }
 

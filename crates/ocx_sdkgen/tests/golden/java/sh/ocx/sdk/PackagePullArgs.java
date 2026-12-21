@@ -12,26 +12,23 @@ import org.jspecify.annotations.Nullable;
 @Generated
 public final class PackagePullArgs {
     private final @Nullable String platform;
-    private final boolean verify;
-    private final boolean noVerify;
+    private final @Nullable Boolean verify;
     private final java.util.List<String> packages;
 
     /**
      * The required arguments, every other one unset.
      */
     public PackagePullArgs(java.util.List<String> packages) {
-        this(null, false, false, java.util.List.copyOf(packages));
+        this(null, null, java.util.List.copyOf(packages));
     }
 
     private PackagePullArgs(
             @Nullable String platform,
-            boolean verify,
-            boolean noVerify,
+            @Nullable Boolean verify,
             java.util.List<String> packages
     ) {
         this.platform = platform;
         this.verify = verify;
-        this.noVerify = noVerify;
         this.packages = packages;
     }
 
@@ -39,21 +36,17 @@ public final class PackagePullArgs {
      * Target platform to resolve packages against
      */
     public PackagePullArgs withPlatform(String value) {
-        return new PackagePullArgs(value, this.verify, this.noVerify, this.packages);
+        return new PackagePullArgs(value, this.verify, this.packages);
     }
 
     /**
-     * Verify the package's Sigstore signature before installing (default)
+     * Verify the package's Sigstore signature before installing (default). <code>true</code> passes
+     * <code>--verify</code>. <code>false</code> passes <code>--no-verify</code>. Skip Sigstore
+     * signature verification [env: OCX_NO_VERIFY]. <code>unset</code> passes neither flag and
+     * leaves the choice to ocx.
      */
     public PackagePullArgs withVerify(boolean value) {
-        return new PackagePullArgs(this.platform, value, this.noVerify, this.packages);
-    }
-
-    /**
-     * Skip Sigstore signature verification [env: OCX_NO_VERIFY]
-     */
-    public PackagePullArgs withNoVerify(boolean value) {
-        return new PackagePullArgs(this.platform, this.verify, value, this.packages);
+        return new PackagePullArgs(this.platform, value, this.packages);
     }
 
     void push(Argv argv) {
@@ -63,8 +56,8 @@ public final class PackagePullArgs {
                 Argv.Presence.OPTIONAL,
                 java.util.List.of()
         );
-        argv.switchFlag("verify", this.verify);
-        argv.switchFlag("no-verify", this.noVerify);
+        argv.switchFlag("verify", this.verify != null && this.verify);
+        argv.switchFlag("no-verify", this.verify != null && !this.verify);
         argv.positional("packages", this.packages, Argv.Presence.REQUIRED, Argv.Hyphen.REFUSE);
     }
 

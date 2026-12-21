@@ -16,8 +16,8 @@ use crate::ir::{
     Arg, Command, EnumEntry, Field, Ir, Scalar, Shape, TypeDef, TypeRef, ValueKind, Variant, variant_name,
 };
 use crate::shape::{
-    ERROR_ROOT, GeneratedFile, MINIMUM_OCX, Mode, OWNED_GLOBALS, SUCCESS_STATUSES, args_name, classify, is_passthrough,
-    is_required,
+    ChoiceType, ERROR_ROOT, GeneratedFile, MINIMUM_OCX, Mode, OWNED_GLOBALS, SUCCESS_STATUSES, args_name,
+    choice_type_of, choice_types, classify, is_passthrough, is_required, pair_doc,
 };
 
 const CRATE_ROOT: &str = "__init__.py";
@@ -257,9 +257,10 @@ fn unique<'a>(
 
 /// Emits every source file, sorted by path. Two runs over the same IR are byte-identical.
 pub fn generate(ir: &Ir) -> Vec<GeneratedFile> {
+    let types = choice_types(ir);
     let mut files = vec![
-        file(CRATE_ROOT, root(ir)),
-        file("commands.py", commands(ir)),
+        file(CRATE_ROOT, root(ir, &types)),
+        file("commands.py", commands(ir, &types)),
         file("contract.py", contract(ir)),
         file("env.py", env(ir)),
         file("exit.py", exit(ir)),
@@ -325,7 +326,8 @@ pub fn method_name(path: &[String]) -> String {
     }
 }
 
-/// The order isort and `RUF022` give names: `SCREAMING_CASE`, then `CamelCase`, then the rest, each alphabetical.
+/// The order `RUF022` gives the names of an `__all__`: `SCREAMING_CASE`, then `CamelCase`, then the rest, each
+/// alphabetical by code point.
 fn export_order(name: &str) -> (u8, &str) {
     let constant = name.len() > 1
         && name
@@ -335,22 +337,28 @@ fn export_order(name: &str) -> (u8, &str) {
     (if constant { 0 } else { u8::from(!class) + 1 }, name)
 }
 
+/// The order isort gives the names of one import: the same groups as [`export_order`], but case-insensitive within
+/// a group (`LoginArgs` before `LogLevelChoice`).
+fn import_order(name: &str) -> (u8, String) {
+    (export_order(name).0, name.to_lowercase())
+}
+
 /// `__init__.py`: one relative import per module in [`EXPORTS`] and the `__all__` list of every name they bring in.
-fn root(ir: &Ir) -> String {
+fn root(ir: &Ir, types: &[ChoiceType]) -> String {
     let classes = exit_class_names(ir);
     let mut modules: Vec<(&str, Vec<&str>)> = EXPORTS
         .iter()
         .map(|(name, exports)| (*name, exports.to_vec()))
         .collect();
     modules.push(("exit", classes.iter().map(String::as_str).collect()));
-    let command_names = command_exports(ir);
+    let command_names = command_exports(ir, types);
     modules.push(("commands", command_names.iter().map(String::as_str).collect()));
     modules.sort_by_key(|(name, _)| *name);
     let mut imports = String::new();
     let mut all: Vec<&str> = Vec::new();
     for (name, exports) in &modules {
         let mut exports = exports.clone();
-        exports.sort_by_key(|export| export_order(export));
+        exports.sort_by_key(|export| import_order(export));
         imports.push_str(&format!("from .{name} import (\n"));
         for export in &exports {
             imports.push_str(&format!("    {export},\n"));
@@ -646,7 +654,7 @@ fn tokens(text: &str) -> BTreeSet<&str> {
 /// `names` as the sorted, parenthesised, one-per-line list ruff leaves alone.
 fn list_lines(names: &[&str], indent: usize) -> String {
     let mut sorted = names.to_vec();
-    sorted.sort_by_key(|name| export_order(name));
+    sorted.sort_by_key(|name| import_order(name));
     let pad = " ".repeat(indent);
     sorted.iter().map(|name| format!("{pad}{name},\n")).collect()
 }
@@ -1525,29 +1533,85 @@ fn is_secret(arg: &Arg) -> bool {
 }
 
 /// The Python type of one value of the argument.
-fn value_type(arg: &Arg) -> &'static str {
+fn value_type(arg: &Arg, types: &[ChoiceType]) -> String {
     match arg.value {
-        ValueKind::Switch => "bool",
-        ValueKind::Path => "StrPath",
-        ValueKind::Integer => "int",
-        ValueKind::String | ValueKind::Identifier | ValueKind::Platform | ValueKind::Choice(_) => "str",
+        ValueKind::Switch => "bool".to_owned(),
+        ValueKind::Path => "StrPath".to_owned(),
+        ValueKind::Integer => "int".to_owned(),
+        ValueKind::String | ValueKind::Identifier | ValueKind::Platform => "str".to_owned(),
+        ValueKind::Choice(_) => {
+            choice_type_of(types, arg).map_or_else(|| "str".to_owned(), |choice| choice.name.clone())
+        }
     }
 }
 
+/// Whether the field of `arg` is annotated `Literal[True]`: a bare form on a plain value. A secret and a switch take
+/// the earlier arms of [`field_type`] and never name `Literal`.
+fn writes_literal_true(arg: &Arg) -> bool {
+    arg.bare && !is_secret(arg) && arg.value != ValueKind::Switch
+}
+
 /// The annotation of the field that holds the argument, and its default (empty when the field is required).
-fn field_type(arg: &Arg) -> (String, &'static str) {
-    let base = value_type(arg);
+fn field_type(arg: &Arg, types: &[ChoiceType]) -> (String, &'static str) {
+    let base = value_type(arg, types);
     if is_secret(arg) {
         ("Secret | None".to_owned(), "None")
+    } else if arg.value == ValueKind::Switch && arg.negative.is_some() {
+        ("bool | None".to_owned(), "None")
     } else if arg.value == ValueKind::Switch {
         ("bool".to_owned(), "False")
+    } else if writes_literal_true(arg) {
+        (format!("{base} | Literal[True] | None"), "None")
     } else if arg.multiple {
         (format!("Sequence[{base}]"), if is_required(arg) { "" } else { "()" })
     } else if is_required(arg) {
-        (base.to_owned(), "")
+        (base, "")
     } else {
         (format!("{base} | None"), "None")
     }
+}
+
+/// The doc of the field that holds the argument: a pair spells out what each of its three states sends, a bare-capable
+/// flag what `True` sends.
+fn field_doc(arg: &Arg) -> String {
+    if arg.negative.is_some() {
+        pair_doc(arg, "True", "False", "None").join(" ")
+    } else if let (true, Some(long)) = (arg.bare, arg.long.as_deref()) {
+        let help = arg.help.trim();
+        let passes = format!("`True` passes `--{long}` with no value.");
+        if help.is_empty() {
+            passes
+        } else {
+            format!("{} {passes}", crate::shape::sentence(help))
+        }
+    } else {
+        arg.help.clone()
+    }
+}
+
+/// `type Name = Literal["a", "b"]` under a comment naming the flag, one value per line when it would pass [`WIDTH`], as
+/// ruff breaks it.
+fn choice_alias(choice: &ChoiceType) -> String {
+    let name = &choice.name;
+    let mut out = match &choice.long {
+        Some(long) => {
+            let long = long.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!("# The values `--{long}` accepts.\n")
+        }
+        None => "# The values a choice argument accepts.\n".to_owned(),
+    };
+    let words: Vec<String> = choice.values.iter().map(|value| py_str(value)).collect();
+    let single = format!("type {name} = Literal[{}]\n", words.join(", "));
+    if single.chars().count() <= WIDTH {
+        out.push_str(&single);
+        return out;
+    }
+    let _ = writeln!(out, "type {name} = Literal[");
+    for word in &words {
+        let _ = writeln!(out, "    {word},");
+    }
+    out.push_str("]\n");
+    out
 }
 
 /// The expression that lists the values the argument holds, as `Argv.flag`, `positional` and `operand` take them.
@@ -1563,6 +1627,8 @@ fn values_of(arg: &Arg) -> String {
         if integer { format!("map(str, {field})") } else { field }
     } else if arg.required {
         format!("[{one}]")
+    } else if arg.bare {
+        format!("() if {field} is None or {field} is True else ({one},)")
     } else {
         format!("() if {field} is None else ({one},)")
     }
@@ -1590,6 +1656,11 @@ fn bind(arg: &Arg) -> String {
     };
     let id = py_str(&arg.id);
     match (&arg.value, &arg.long) {
+        (ValueKind::Switch, Some(long)) if arg.negative.is_some() => {
+            let negative = arg.negative.as_ref().map_or("", |negative| negative.long.as_str());
+            call(8, "argv.switch", &[py_str(long), format!("{field} is True")], "")
+                + &call(8, "argv.switch", &[py_str(negative), format!("{field} is False")], "")
+        }
         (ValueKind::Switch, Some(long)) if arg.stdin_secret => call(8, "argv.secret", &[py_str(long), field], ""),
         (ValueKind::Switch, Some(long)) => call(8, "argv.switch", &[py_str(long), field], ""),
         (value, Some(long)) => {
@@ -1597,7 +1668,12 @@ fn bind(arg: &Arg) -> String {
             if let ValueKind::Choice(choices) = value {
                 arguments.push(tuple_of(choices));
             }
-            call(8, "argv.flag", &arguments, "")
+            let flag = call(8, "argv.flag", &arguments, "");
+            if arg.bare {
+                flag + &call(8, "argv.switch", &[py_str(long), format!("{field} is True")], "")
+            } else {
+                flag
+            }
         }
         (_, None) if arg.after_terminator => call(8, "argv.operand", &[id, values_of(arg), presence.to_owned()], ""),
         (_, None) => {
@@ -1625,6 +1701,7 @@ struct Needs {
     path: bool,
     hyphen: bool,
     presence: bool,
+    bare: bool,
 }
 
 impl Needs {
@@ -1637,13 +1714,14 @@ impl Needs {
             self.path |= arg.value == ValueKind::Path;
             self.hyphen |= arg.long.is_none() && !arg.after_terminator;
             self.presence |= arg.value != ValueKind::Switch;
+            self.bare |= writes_literal_true(arg);
         }
     }
 }
 
 /// One arguments class: the required arguments as constructor parameters in contract order, then the optional ones as
 /// keyword-only fields, and `push`, which appends them to an argv as `rust.rs` `options_struct` does.
-fn args_class(name: &str, summary: &str, args: &[&Arg]) -> String {
+fn args_class(name: &str, summary: &str, args: &[&Arg], types: &[ChoiceType]) -> String {
     let required: Vec<&&Arg> = args.iter().filter(|arg| is_required(arg)).collect();
     let optional: Vec<&&Arg> = args.iter().filter(|arg| !is_required(arg)).collect();
     let keyword = if required.is_empty() { ", kw_only=True" } else { "" };
@@ -1651,16 +1729,16 @@ fn args_class(name: &str, summary: &str, args: &[&Arg]) -> String {
     out.push_str(&docstring(summary, 4, true));
     out.push('\n');
     for arg in &required {
-        let _ = writeln!(out, "    {}: {}", ident(&arg.id), field_type(arg).0);
+        let _ = writeln!(out, "    {}: {}", ident(&arg.id), field_type(arg, types).0);
         out.push_str(&docstring(&arg.help, 4, false));
     }
     if !required.is_empty() && !optional.is_empty() {
         out.push_str("    _: KW_ONLY\n");
     }
     for arg in &optional {
-        let (annotation, default) = field_type(arg);
+        let (annotation, default) = field_type(arg, types);
         let _ = writeln!(out, "    {}: {annotation} = {default}", ident(&arg.id));
-        out.push_str(&docstring(&arg.help, 4, false));
+        out.push_str(&docstring(&field_doc(arg), 4, false));
     }
     out.push_str("\n    def push(self, argv: Argv) -> None:\n        \"\"\"Appends the arguments to `argv`.\"\"\"\n");
     let mut after_terminated = false;
@@ -1687,9 +1765,11 @@ fn owned_free_globals(ir: &Ir) -> Vec<&Arg> {
         .collect()
 }
 
-/// The names `commands.py` exports: the global options, the client and the arguments class of each command.
-fn command_exports(ir: &Ir) -> Vec<String> {
+/// The names `commands.py` exports: the global options, the client, the choice aliases and the arguments class of
+/// each command.
+fn command_exports(ir: &Ir, types: &[ChoiceType]) -> Vec<String> {
     let mut names = vec!["GlobalOptions".to_owned(), "Ocx".to_owned()];
+    names.extend(types.iter().map(|choice| choice.name.clone()));
     names.extend(
         ir.commands
             .iter()
@@ -1786,7 +1866,7 @@ fn command_method(ir: &Ir, command: &Command) -> String {
     out
 }
 
-fn commands(ir: &Ir) -> String {
+fn commands(ir: &Ir, types: &[ChoiceType]) -> String {
     let globals = owned_free_globals(ir);
     let mut needs = Needs::default();
     needs.of(&globals);
@@ -1794,6 +1874,7 @@ fn commands(ir: &Ir) -> String {
         "GlobalOptions",
         "The options `ocx` takes before its subcommand. The SDK sets `--format` itself and never passes `--quiet`.",
         &globals,
+        types,
     )];
     for command in ir.commands.iter().filter(|command| !command.args.is_empty()) {
         let args: Vec<&Arg> = command.args.iter().collect();
@@ -1802,6 +1883,7 @@ fn commands(ir: &Ir) -> String {
             &args_name(command),
             &format!("The arguments of `ocx {}`.", command.path.join(" ")),
             &args,
+            types,
         ));
     }
     let modes: Vec<Mode> = ir.commands.iter().map(|command| classify(&command.outputs)).collect();
@@ -1823,10 +1905,14 @@ fn commands(ir: &Ir) -> String {
         head.push_str("from collections.abc import Sequence\n");
     }
     head.push_str(if needs.kw_only {
-        "from dataclasses import KW_ONLY, dataclass\n\n"
+        "from dataclasses import KW_ONLY, dataclass\n"
     } else {
-        "from dataclasses import dataclass\n\n"
+        "from dataclasses import dataclass\n"
     });
+    if needs.bare || !types.is_empty() {
+        head.push_str("from typing import Literal\n");
+    }
+    head.push('\n');
     if typed {
         head.push_str("from . import types\n");
     }
@@ -1837,7 +1923,11 @@ fn commands(ir: &Ir) -> String {
         list_lines(&wire, 4)
     );
     let mut body = head;
-    body.push_str(&all_list(&command_exports(ir)));
+    body.push_str(&all_list(&command_exports(ir, types)));
+    body.push('\n');
+    for choice in types {
+        body.push_str(&choice_alias(choice));
+    }
     body.push_str("\n\n");
     body.push_str(&classes.join("\n\n"));
     body.push_str(
@@ -2003,6 +2093,36 @@ mod tests {
     }
 
     #[test]
+    fn a_choice_field_is_typed_with_its_alias() {
+        let commands = emitted("commands.py");
+        assert!(
+            commands.contains("    lazy_mode: LazyModeChoice | None = None\n"),
+            "{commands}"
+        );
+        assert!(commands.contains("\ntype LazyModeChoice = Literal[\"never\", \"always\"]\n"));
+        assert!(commands.contains("from typing import Literal\n"));
+        assert!(!commands.contains("lazy_mode: str"));
+    }
+
+    #[test]
+    fn the_aliases_are_exported() {
+        let ir = contract_ir();
+        let types = crate::shape::choice_types(&ir);
+        assert_eq!(types.len(), 16);
+        let files = generate(&ir);
+        let root = &files[0].contents;
+        let commands = emitted("commands.py");
+        for choice in &types {
+            assert!(
+                root.contains(&format!("    {},\n", choice.name)),
+                "{} is not exported",
+                choice.name
+            );
+            assert!(commands.contains(&format!("type {} = Literal[", choice.name)));
+        }
+    }
+
+    #[test]
     fn the_root_lists_each_export_once_in_ruff_order() {
         let files = generate(&contract_ir());
         let root = &files[0].contents;
@@ -2015,7 +2135,7 @@ mod tests {
         let ir = contract_ir();
         let exported: usize = EXPORTS.iter().map(|(_, names)| names.len()).sum::<usize>()
             + exit_class_names(&ir).len()
-            + command_exports(&ir).len();
+            + command_exports(&ir, &choice_types(&ir)).len();
         assert_eq!(listed.len(), exported);
         let mut ordered = listed.clone();
         ordered.sort_by_key(|name| export_order(name));
@@ -2315,9 +2435,244 @@ mod tests {
         block[..block.find("    def push").expect("a push method")].to_owned()
     }
 
+    /// Every argument that carries a negative side, in the contract.
+    fn pairs(ir: &Ir) -> Vec<&Arg> {
+        ir.globals
+            .iter()
+            .chain(ir.commands.iter().flat_map(|command| &command.args))
+            .filter(|arg| arg.negative.is_some())
+            .collect()
+    }
+
+    #[test]
+    fn a_pair_is_one_optional_boolean_field() {
+        let mut pull = arg("pull");
+        pull.value = ValueKind::Switch;
+        pull.help = "Install on a local miss.".to_owned();
+        pull.negative = Some(crate::ir::Negative {
+            long: "no-pull".to_owned(),
+            help: "Resolve locally only.".to_owned(),
+        });
+        assert_eq!(field_type(&pull, &[]), ("bool | None".to_owned(), "None"));
+        let class = args_class("PullArgs", "The arguments.", &[&pull], &[]);
+        let flat = class.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(class.contains("    pull: bool | None = None\n"), "{class}");
+        assert!(flat.contains("`True` passes `--pull`."), "{class}");
+        assert!(
+            flat.contains("`False` passes `--no-pull`. Resolve locally only."),
+            "{class}"
+        );
+        assert!(
+            flat.contains("`None` passes neither flag and leaves the choice to ocx."),
+            "{class}"
+        );
+        assert!(class.contains("argv.switch(\"pull\", self.pull is True)"), "{class}");
+        assert!(
+            class.contains("argv.switch(\"no-pull\", self.pull is False)"),
+            "{class}"
+        );
+        assert!(!class.contains("no_pull"), "{class}");
+    }
+
+    /// End to end over the real documents: it goes red when the lowering stops folding a `--x`/`--no-x` pair into one
+    /// argument, or when the emitter writes a member for `Arg.negative`.
+    #[test]
+    fn no_class_has_a_field_for_a_negative_side() {
+        let ir = contract_ir();
+        let commands = emitted("commands.py");
+        let found = pairs(&ir);
+        assert_eq!(found.len(), 45, "the contract has 45 pairs");
+        for arg in found {
+            let negative = arg.negative.as_ref().expect("a pair");
+            let field = ident(&negative.long);
+            assert!(
+                !commands.contains(&format!("\n    {field}: ")),
+                "{field} is a field of a negative side"
+            );
+            assert!(
+                !commands.contains(&format!("self.{field}")),
+                "{field} is read by a push"
+            );
+            assert!(
+                commands.contains(&format!("\n    {}: bool | None = None\n", ident(&arg.id))),
+                "{} is not a tri-state field",
+                arg.id
+            );
+        }
+    }
+
+    #[test]
+    fn a_bare_flag_field_accepts_true() {
+        let mut ci = arg("ci");
+        ci.bare = true;
+        assert_eq!(field_type(&ci, &[]), ("str | Literal[True] | None".to_owned(), "None"));
+        let class = args_class("EnvArgs", "The arguments.", &[&ci], &[]);
+        assert!(class.contains("    ci: str | Literal[True] | None = None\n"), "{class}");
+        assert!(
+            class.contains("() if self.ci is None or self.ci is True else (self.ci,)"),
+            "{class}"
+        );
+        assert!(class.contains("argv.switch(\"ci\", self.ci is True)"), "{class}");
+        let plain = arg("ci");
+        assert_eq!(field_type(&plain, &[]), ("str | None".to_owned(), "None"));
+        assert!(!bind(&plain).contains("argv.switch"), "{}", bind(&plain));
+    }
+
+    fn choice_arg(id: &str) -> Arg {
+        let mut choice = arg(id);
+        choice.value = ValueKind::Choice(vec!["a".to_owned(), "b".to_owned()]);
+        choice
+    }
+
+    fn type_of(arg: &Arg) -> Vec<ChoiceType> {
+        vec![ChoiceType {
+            name: crate::shape::choice_name(&arg.id),
+            long: arg.long.clone(),
+            values: vec!["a".to_owned(), "b".to_owned()],
+        }]
+    }
+
+    #[test]
+    fn a_repeatable_choice_field_is_a_sequence_of_its_alias() {
+        let mut mode = choice_arg("mode");
+        mode.multiple = true;
+        let types = type_of(&mode);
+        assert_eq!(field_type(&mode, &types), ("Sequence[ModeChoice]".to_owned(), "()"));
+        let class = args_class("XArgs", "The arguments.", &[&mode], &types);
+        assert!(class.contains("    mode: Sequence[ModeChoice] = ()\n"), "{class}");
+    }
+
+    #[test]
+    fn a_bare_field_says_how_the_bare_form_is_sent() {
+        let mut ci = arg("ci");
+        ci.bare = true;
+        ci.help = "Names the CI system".to_owned();
+        assert_eq!(
+            field_doc(&ci),
+            "Names the CI system. `True` passes `--ci` with no value."
+        );
+        ci.help = "Names the CI system.".to_owned();
+        assert_eq!(
+            field_doc(&ci),
+            "Names the CI system. `True` passes `--ci` with no value."
+        );
+        ci.help = String::new();
+        assert_eq!(field_doc(&ci), "`True` passes `--ci` with no value.");
+        ci.help = "Names the CI system.".to_owned();
+        ci.long = None;
+        assert_eq!(field_doc(&ci), "Names the CI system.");
+    }
+
+    #[test]
+    fn a_choice_without_an_emitted_type_is_a_string() {
+        let mode = choice_arg("mode");
+        assert_eq!(value_type(&mode, &[]), "str");
+    }
+
+    #[test]
+    fn a_long_name_with_a_newline_stays_on_one_comment_line() {
+        let choice = ChoiceType {
+            name: "ModeChoice".to_owned(),
+            long: Some("mo\nde\r\n  x".to_owned()),
+            values: vec!["a".to_owned()],
+        };
+        let alias = choice_alias(&choice);
+        assert_eq!(
+            alias.lines().next(),
+            Some("# The values `--mo de x` accepts."),
+            "{alias}"
+        );
+        assert!(alias.lines().skip(1).all(|line| !line.starts_with("de")), "{alias}");
+    }
+
+    #[test]
+    fn a_pair_doc_breaks_the_sentence_after_a_help_without_a_period() {
+        let mut pull = arg("pull");
+        pull.value = ValueKind::Switch;
+        pull.help = "Install on a local miss".to_owned();
+        pull.negative = Some(crate::ir::Negative {
+            long: "no-pull".to_owned(),
+            help: String::new(),
+        });
+        let doc = field_doc(&pull);
+        assert!(
+            doc.starts_with("Install on a local miss. `True` passes `--pull`."),
+            "{doc}"
+        );
+        assert!(!doc.contains(".."), "{doc}");
+    }
+
+    #[test]
+    fn an_alias_is_commented_with_its_flag() {
+        let mode = choice_arg("mode");
+        let alias = choice_alias(&type_of(&mode)[0]);
+        assert_eq!(
+            alias,
+            "# The values `--mode` accepts.\ntype ModeChoice = Literal[\"a\", \"b\"]\n"
+        );
+        let anonymous = ChoiceType {
+            long: None,
+            ..type_of(&mode).remove(0)
+        };
+        assert!(choice_alias(&anonymous).starts_with("# The values a choice argument accepts.\ntype "));
+    }
+
+    #[test]
+    fn literal_is_imported_only_when_a_choice_alias_or_a_bare_field_needs_it() {
+        let mut ir = contract_ir();
+        ir.globals.clear();
+        ir.commands.clear();
+        let none = commands(&ir, &[]);
+        assert!(!none.contains("Literal"), "{none}");
+        let mut ci = arg("ci");
+        ci.bare = true;
+        ir.globals.push(ci.clone());
+        assert!(commands(&ir, &[]).contains("from typing import Literal\n"));
+        ir.globals.clear();
+        let mode = choice_arg("mode");
+        assert!(commands(&ir, &type_of(&mode)).contains("from typing import Literal\n"));
+
+        let mut own = contract_ir();
+        own.globals.clear();
+        own.commands.retain(|command| command.path == ["env"]);
+        own.commands[0].args = vec![ci.clone()];
+        assert!(commands(&own, &[]).contains("from typing import Literal\n"));
+        own.commands[0].args[0].bare = false;
+        assert!(!commands(&own, &[]).contains("Literal"));
+        let mut flag = ci;
+        flag.value = ValueKind::Switch;
+        own.commands[0].args = vec![flag];
+        assert!(
+            !commands(&own, &[]).contains("Literal"),
+            "a bare switch has no Literal field"
+        );
+    }
+
+    #[test]
+    fn the_import_block_sorts_case_insensitively_while_all_keeps_code_point_order() {
+        let root = emitted("__init__.py");
+        let imports = &root[..root.find("__all__").expect("an __all__")];
+        let first = imports.find("    LoginArgs,\n").expect("LoginArgs imported");
+        let second = imports.find("    LogLevelChoice,\n").expect("LogLevelChoice imported");
+        assert!(first < second, "{imports}");
+        let all = &root[root.find("__all__").expect("an __all__")..];
+        let first = all.find("    \"LogLevelChoice\",\n").expect("LogLevelChoice listed");
+        let second = all.find("    \"LoginArgs\",\n").expect("LoginArgs listed");
+        assert!(first < second, "{all}");
+    }
+
+    #[test]
+    fn a_lone_negative_switch_is_unchanged() {
+        let mut tty = arg("no-tty");
+        tty.value = ValueKind::Switch;
+        assert_eq!(field_type(&tty, &[]), ("bool".to_owned(), "False"));
+        assert_eq!(bind(&tty), "        argv.switch(\"no-tty\", self.no_tty)\n");
+    }
+
     #[test]
     fn required_arguments_come_before_kw_only() {
         let ir = contract_ir();
+        let types = choice_types(&ir);
         let commands = emitted("commands.py");
         let mut classes = vec![("GlobalOptions".to_owned(), owned_free_globals(&ir))];
         classes.extend(
@@ -2331,7 +2686,7 @@ mod tests {
             let block = args_block(&commands, &name);
             let marker = block.find("    _: KW_ONLY\n");
             let position = |arg: &Arg| {
-                let (annotation, default) = field_type(arg);
+                let (annotation, default) = field_type(arg, &types);
                 let line = if default.is_empty() {
                     format!("\n    {}: {annotation}\n", ident(&arg.id))
                 } else {
@@ -2481,6 +2836,8 @@ mod tests {
             terminated: false,
             allow_hyphen_values: false,
             stdin_secret: false,
+            negative: None,
+            bare: false,
             help: String::new(),
         }
     }

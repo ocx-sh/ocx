@@ -19,8 +19,11 @@ from unittest import mock
 import harness  # registered by run.py
 from helpers import SKIP_WINDOWS, client, temp_directory
 from ocx_sdk_golden import (
+    AddArgs,
     BinaryNotFoundError,
     DecodeError,
+    DirenvExportArgs,
+    EnvArgs,
     ExecArgs,
     InvalidArgumentError,
     LoginArgs,
@@ -28,8 +31,10 @@ from ocx_sdk_golden import (
     OcxError,
     PackageExecArgs,
     PackageInstallArgs,
+    PackageSignArgs,
     PullArgs,
     Secret,
+    SelfSetupArgs,
     contract,
     env,
     runtime,
@@ -101,6 +106,54 @@ class ArgvBuilder(unittest.TestCase):
         """An empty flag value is sent and an absent one is not."""
         self.assertEqual(build(PackageInstallArgs(["cmake:3"], platform="")), ["--platform=", "cmake:3"])
         self.assertEqual(build(PackageInstallArgs(["cmake:3"])), ["cmake:3"])
+
+    def test_a_pair_sends_the_flag_its_negative_or_nothing(self) -> None:
+        """A pair sends the flag for true, its negative for false and neither for unset."""
+        self.assertEqual(build(AddArgs(["cmake:3"], pull=True)), ["--pull", "cmake:3"])
+        self.assertEqual(build(AddArgs(["cmake:3"], pull=False)), ["--no-pull", "cmake:3"])
+        self.assertEqual(build(AddArgs(["cmake:3"])), ["cmake:3"])
+
+    def test_true_sends_an_optional_value_flag_bare(self) -> None:
+        """`True` sends a flag whose value is optional alone, a value sends it with `=`, `None` sends nothing."""
+        self.assertEqual(build(EnvArgs(ci=True)), ["--ci"])
+        self.assertEqual(build(EnvArgs(ci="github")), ["--ci=github"])
+        self.assertEqual(build(EnvArgs()), [])
+        with self.assertRaises(TypeError):
+            build(EnvArgs(ci=False))  # type: ignore[arg-type]
+
+    def test_a_bare_flag_refuses_an_empty_string_and_a_value_outside_its_set(self) -> None:
+        """A bare-capable choice flag keeps the accepted-values check for a value that is sent."""
+        self.assertEqual(refusal_of(EnvArgs(ci="")), "ci")  # type: ignore[arg-type]
+        self.assertEqual(refusal_of(EnvArgs(ci="x")), "ci")  # type: ignore[arg-type]
+
+    def test_self_setup_keeps_its_boolean_and_its_path_field(self) -> None:
+        """`--no-profile` stays one boolean and `--profile` one repeatable path flag."""
+        self.assertEqual(build(SelfSetupArgs(no_profile=True)), ["--no-profile"])
+        self.assertEqual(build(SelfSetupArgs(profile=["a", "b"])), ["--profile=a", "--profile=b"])
+        self.assertEqual(build(SelfSetupArgs()), [])
+
+    def test_the_negative_field_is_gone(self) -> None:
+        """The negative side of a pair is no keyword of the arguments class."""
+        with self.assertRaises(TypeError):
+            AddArgs(["cmake:3"], no_pull=True)  # type: ignore[call-arg]
+
+    def test_a_choice_outside_the_set_is_refused(self) -> None:
+        """A choice value outside the accepted set is refused at run time, whatever the annotation says."""
+        self.assertEqual(refusal_of(DirenvExportArgs(lazy_mode="sometimes")), "lazy-mode")  # type: ignore[arg-type]
+        self.assertEqual(build(DirenvExportArgs(lazy_mode="never")), ["--lazy-mode=never"])
+
+    def test_a_choice_alias_is_exported_and_names_its_values(self) -> None:
+        """Each choice type is an exported alias whose members are the accepted values."""
+        import ocx_sdk_golden
+
+        alias = ocx_sdk_golden.LazyModeChoice
+        self.assertEqual(alias.__value__.__args__, ("never", "always"))
+        self.assertIn("LazyModeChoice", vars(ocx_sdk_golden)["__all__"])
+
+    def test_a_lone_negative_switch_is_unchanged(self) -> None:
+        """A `--no-X` switch without a positive twin stays one boolean."""
+        self.assertEqual(build(PackageSignArgs("cmake:3", no_tty=True)).count("--no-tty"), 1)
+        self.assertNotIn("--no-tty", build(PackageSignArgs("cmake:3")))
 
     def test_an_empty_command_word_passes_and_an_empty_identifier_is_refused(self) -> None:
         """An empty command word passes and an empty identifier is refused."""

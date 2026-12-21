@@ -159,6 +159,18 @@ pub struct Arg {
     pub allow_hyphen_values: bool,
     /// Sent on stdin, never in argv.
     pub stdin_secret: bool,
+    /// The `--no-<long>` switch that undoes this switch, folded in so a backend sees one tri-state argument.
+    pub negative: Option<Negative>,
+    /// An optional-value flag spelled `--long[=value]`: bare it passes no value, with a value it passes `--long=value`.
+    pub bare: bool,
+    pub help: String,
+}
+
+/// The negative side of a switch pair.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Negative {
+    /// The long name of the negative switch, such as `no-pull`.
+    pub long: String,
     pub help: String,
 }
 
@@ -253,6 +265,150 @@ pub fn variant_name(value: &str) -> String {
     }
 }
 
+/// Global options the SDK owns: it always asks for JSON and needs the report on stdout.
+pub const OWNED_GLOBALS: &[&str] = &["format", "json", "quiet"];
+
+/// One closed set of values a choice flag takes, shared by every flag with the same id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChoiceType {
+    /// The type's name, see [`choice_name`].
+    pub name: String,
+    /// The flag's long name without dashes (`ci` for `--ci`), for a generated doc to name the flag; `None` for a
+    /// positional.
+    pub long: Option<String>,
+    /// The visible values, in document order.
+    pub values: Vec<String>,
+}
+
+/// The name of the type of the choice flag `id`: its Pascal-cased id plus `Choice`.
+pub fn choice_name(id: &str) -> String {
+    format!("{}Choice", pascal(id))
+}
+
+/// Every SDK-visible choice argument (a command's own and every global the SDK does not own) with its values and the
+/// place it sits at, globals first.
+fn choice_sites(ir: &Ir) -> impl Iterator<Item = (&Arg, &[String], String)> {
+    let globals = ir.globals.iter().map(|arg| (arg, "<global>".to_owned()));
+    let own = ir
+        .commands
+        .iter()
+        .flat_map(|command| command.args.iter().map(move |arg| (arg, command.path.join(" "))));
+    globals.chain(own).filter_map(|(arg, site)| match &arg.value {
+        ValueKind::Choice(values) if !OWNED_GLOBALS.contains(&arg.id.as_str()) => Some((arg, values.as_slice(), site)),
+        _ => None,
+    })
+}
+
+/// One type per id of an SDK-visible choice argument, sorted by name.
+///
+/// [`load`] has already refused an id with two different value sets, so a lowered [`Ir`] has one set per id; for an
+/// [`Ir`] built any other way the first site's set wins.
+pub fn choice_types(ir: &Ir) -> Vec<ChoiceType> {
+    let mut found: BTreeMap<&str, (&Arg, &[String])> = BTreeMap::new();
+    for (arg, values, _) in choice_sites(ir) {
+        found.entry(arg.id.as_str()).or_insert((arg, values));
+    }
+    let mut types: Vec<ChoiceType> = found
+        .into_iter()
+        .map(|(id, (arg, values))| ChoiceType {
+            name: choice_name(id),
+            long: arg.long.clone(),
+            values: values.to_vec(),
+        })
+        .collect();
+    types.sort_by(|a, b| a.name.cmp(&b.name));
+    types
+}
+
+/// The type `arg` takes, or `None` when it is not a choice or is one of the [`OWNED_GLOBALS`], which have no type.
+pub fn choice_type_of<'a>(types: &'a [ChoiceType], arg: &Arg) -> Option<&'a ChoiceType> {
+    if !matches!(arg.value, ValueKind::Choice(_)) {
+        return None;
+    }
+    let name = choice_name(&arg.id);
+    types.iter().find(|choice| choice.name == name)
+}
+
+/// Refuses one choice id with two different value sets, naming the id and the second site.
+fn check_choice_sets(ir: &Ir) -> Result<(), IrError> {
+    let mut found: BTreeMap<&str, &[String]> = BTreeMap::new();
+    for (arg, values, site) in choice_sites(ir) {
+        match found.get(arg.id.as_str()) {
+            Some(known) if *known != values => {
+                return Err(malformed(
+                    format!("/root/{site}/args/{}", arg.id),
+                    format!("choice flag `{}` has a second, different set of values", arg.id),
+                ));
+            }
+            Some(_) => {}
+            None => {
+                found.insert(&arg.id, values);
+            }
+        }
+    }
+    check_variant_names(ir)
+}
+
+/// Refuses a choice set whose values cannot each become their own enum variant: a value with no variant name, one
+/// that names `Self` (a Rust keyword), or two that share one.
+fn check_variant_names(ir: &Ir) -> Result<(), IrError> {
+    let mut checked: BTreeSet<&str> = BTreeSet::new();
+    for (arg, values, site) in choice_sites(ir) {
+        if !checked.insert(arg.id.as_str()) {
+            continue;
+        }
+        let pointer = format!("/root/{site}/args/{}", arg.id);
+        let mut seen: BTreeMap<String, &str> = BTreeMap::new();
+        for value in values {
+            let name = variant_name(value);
+            if name.is_empty() || name == "Self" {
+                return Err(malformed(
+                    pointer,
+                    format!(
+                        "choice flag `{}` has the value `{value}`, which has no usable variant name",
+                        arg.id
+                    ),
+                ));
+            }
+            if let Some(first) = seen.insert(name, value) {
+                return Err(malformed(
+                    pointer,
+                    format!(
+                        "choice flag `{}` has the values `{first}` and `{value}`, which get the same variant name",
+                        arg.id
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a bare argument `x` beside an argument `x_bare` in one scope: the generated setter and field of the bare
+/// form are named `x_bare`.
+fn check_bare_setters(ir: &Ir) -> Result<(), IrError> {
+    let scopes = std::iter::once(("/root".to_owned(), ir.globals.as_slice())).chain(
+        ir.commands
+            .iter()
+            .map(|command| (format!("/root/{}", command.path.join("/")), command.args.as_slice())),
+    );
+    for (pointer, args) in scopes {
+        for arg in args.iter().filter(|arg| arg.bare) {
+            let clash = format!("{}_bare", arg.id);
+            if args.iter().any(|other| other.id == clash) {
+                return Err(malformed(
+                    format!("{pointer}/args/{clash}"),
+                    format!(
+                        "argument `{clash}` clashes with the bare form of `{}`, which the SDK names `{clash}`",
+                        arg.id
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Lowers the three documents into the IR.
 ///
 /// # Errors
@@ -268,7 +424,7 @@ pub fn load(documents: &Documents) -> Result<Ir, IrError> {
     let categories = registry(&types, "ErrorCategory")?;
     let details = registry(&types, "ErrorDetail")?;
     let cli = lower_cli(&documents.cli, &roots)?;
-    Ok(Ir {
+    let ir = Ir {
         types,
         roots,
         globals: cli.globals,
@@ -278,7 +434,10 @@ pub fn load(documents: &Documents) -> Result<Ir, IrError> {
         details,
         env: cli.env,
         versions,
-    })
+    };
+    check_choice_sets(&ir)?;
+    check_bare_setters(&ir)?;
+    Ok(ir)
 }
 
 struct Lowering<'a> {
@@ -734,11 +893,17 @@ struct ArgNode {
     #[serde(default)]
     stdin_secret: bool,
     #[serde(default)]
+    overrides: Vec<String>,
+    #[serde(default)]
+    require_equals: bool,
+    #[serde(default)]
     help: String,
 }
 
 #[derive(Deserialize)]
 struct Arity {
+    #[serde(default)]
+    min: Option<u32>,
     #[serde(default)]
     max: Option<u32>,
 }
@@ -810,7 +975,20 @@ fn lower_cli(cli: &Value, roots: &[Root]) -> Result<Lowered, IrError> {
 /// The visible arguments of one node, each with its `global` flag; hidden and deprecated ones are not exposed.
 fn arguments(nodes: &[ArgNode], pointer: &str) -> Result<Vec<(bool, Arg)>, IrError> {
     let mut args = Vec::new();
-    for node in nodes.iter().filter(|node| !node.hidden && node.deprecated.is_none()) {
+    let visible: Vec<&ArgNode> = nodes
+        .iter()
+        .filter(|node| !node.hidden && node.deprecated.is_none())
+        .collect();
+    let negatives: BTreeSet<&str> = visible
+        .iter()
+        .filter_map(|node| negative_of(node, &visible))
+        .map(|negative| negative.id.as_str())
+        .collect();
+    for node in visible
+        .iter()
+        .copied()
+        .filter(|node| !negatives.contains(node.id.as_str()))
+    {
         let at = format!("{pointer}/args/{}", node.id);
         if node.long.is_none() == node.position.is_none() {
             return Err(malformed(
@@ -834,14 +1012,26 @@ fn arguments(nodes: &[ArgNode], pointer: &str) -> Result<Vec<(bool, Arg)>, IrErr
             ),
         };
         let terminated = node.value_terminator.is_some();
+        let multiple =
+            !matches!(value, ValueKind::Switch) && (node.repeatable || node.num_args.max.is_none_or(|max| max > 1));
+        let bare = !matches!(value, ValueKind::Switch)
+            && !node.required
+            && !multiple
+            && node.num_args.min == Some(0)
+            && node.num_args.max == Some(1)
+            && node.require_equals;
         args.push((
             node.global,
             Arg {
+                negative: negative_of(node, &visible).map(|negative| Negative {
+                    long: negative.long.clone().unwrap_or_default(),
+                    help: negative.help.trim().to_owned(),
+                }),
+                bare,
                 id: node.id.clone(),
                 long: node.long.clone(),
                 position: node.position,
-                multiple: !matches!(value, ValueKind::Switch)
-                    && (node.repeatable || node.num_args.max.is_none_or(|max| max > 1)),
+                multiple,
                 value,
                 required: node.required,
                 after_terminator: node.last,
@@ -853,6 +1043,22 @@ fn arguments(nodes: &[ArgNode], pointer: &str) -> Result<Vec<(bool, Arg)>, IrErr
         ));
     }
     Ok(args)
+}
+
+/// The `--no-<long>` switch that undoes `positive`, when both are plain visible switches that name each other in
+/// `overrides`; any other couple stays two arguments.
+fn negative_of<'a>(positive: &ArgNode, visible: &[&'a ArgNode]) -> Option<&'a ArgNode> {
+    let plain = |node: &ArgNode| matches!(node.value, ValueNode::Switch) && !node.stdin_secret;
+    let long = positive.long.as_deref()?;
+    if !plain(positive) {
+        return None;
+    }
+    visible.iter().copied().find(|candidate| {
+        plain(candidate)
+            && candidate.long.as_deref() == Some(format!("no-{long}").as_str())
+            && positive.overrides.contains(&candidate.id)
+            && candidate.overrides.contains(&positive.id)
+    })
 }
 
 fn collect_commands(
@@ -944,6 +1150,25 @@ pub(crate) mod tests {
             errors: golden("errors"),
             cli: golden("cli"),
             vendor_manifest: None,
+        }
+    }
+
+    /// A plain flag with no help, for a test that fills in what it needs.
+    pub(crate) fn bare_arg(id: &str) -> Arg {
+        Arg {
+            id: id.to_owned(),
+            long: Some(id.to_owned()),
+            position: None,
+            value: ValueKind::Switch,
+            required: false,
+            multiple: false,
+            after_terminator: false,
+            terminated: false,
+            allow_hyphen_values: false,
+            stdin_secret: false,
+            negative: None,
+            bare: false,
+            help: String::new(),
         }
     }
 
@@ -1155,5 +1380,367 @@ pub(crate) mod tests {
         let mut documents = documents();
         documents.errors["$defs"]["PackageRef"]["description"] = json!("another meaning");
         assert!(matches!(load(&documents), Err(IrError::Malformed { pointer, .. }) if pointer == "/$defs/PackageRef"));
+    }
+
+    /// The goldens with `edit` applied to the `cli.json` root.
+    fn documents_with_cli(edit: impl FnOnce(&mut Value)) -> Documents {
+        let mut documents = documents();
+        edit(documents.cli.get_mut("root").expect("a root"));
+        documents
+    }
+
+    fn switch(id: &str, long: &str, overrides: &[&str]) -> Value {
+        json!({
+            "id": id, "long": long, "value": {"type": "switch"}, "num_args": {"min": 0, "max": 0},
+            "overrides": overrides, "help": format!("help of {id}"),
+        })
+    }
+
+    fn command_args<'a>(ir: &'a Ir, path: &[&str]) -> &'a [Arg] {
+        &ir.commands
+            .iter()
+            .find(|command| command.path == path)
+            .unwrap_or_else(|| panic!("no command {path:?}"))
+            .args
+    }
+
+    fn raw_nodes(root: &Value) -> Vec<&Value> {
+        let mut nodes = vec![root];
+        for child in root["commands"].as_array().into_iter().flatten() {
+            nodes.extend(raw_nodes(child));
+        }
+        nodes
+    }
+
+    fn node_path(node: &Value) -> Vec<&str> {
+        node["path"]
+            .as_array()
+            .expect("a path")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect()
+    }
+
+    fn raw_args(node: &Value) -> Vec<&Value> {
+        node["args"].as_array().into_iter().flatten().collect()
+    }
+
+    #[test]
+    fn a_switch_pair_lowers_to_one_argument_with_its_negative() {
+        let documents = documents_with_cli(|root| {
+            root["args"].as_array_mut().expect("args").extend([
+                switch("zpull", "zpull", &["no_zpull"]),
+                switch("no_zpull", "no-zpull", &["zpull"]),
+            ]);
+        });
+        let ir = load(&documents).expect("lowers");
+        let globals: Vec<_> = ir.globals.iter().filter(|arg| arg.id.contains("zpull")).collect();
+        assert_eq!(globals.len(), 1, "one argument for the pair: {globals:?}");
+        let negative = globals[0].negative.as_ref().expect("a negative");
+        assert_eq!((globals[0].id.as_str(), negative.long.as_str()), ("zpull", "no-zpull"));
+        assert_eq!(negative.help, "help of no_zpull");
+    }
+
+    /// Each edge of the rule keeps both arguments; a lone `--no-X` has no negative.
+    #[test]
+    fn a_couple_outside_the_pair_rule_stays_two_arguments() {
+        let mut hidden = switch("no_h", "no-h", &["h"]);
+        hidden["hidden"] = json!(true);
+        let mut secret = switch("no_s", "no-s", &["s"]);
+        secret["stdin_secret"] = json!(true);
+        let mut value_flag = switch("profile", "profile", &["no_profile"]);
+        value_flag["value"] = json!({"type": "path"});
+        value_flag["num_args"] = json!({"min": 1, "max": 1});
+        let documents = documents_with_cli(|root| {
+            root["args"].as_array_mut().expect("args").extend([
+                switch("a", "a", &["no_a"]),
+                switch("no_a", "no-a", &[]),
+                switch("b", "b", &[]),
+                switch("no_b", "no-b", &["b"]),
+                switch("h", "h", &["no_h"]),
+                hidden,
+                switch("s", "s", &["no_s"]),
+                secret,
+                value_flag,
+                switch("no_profile", "no-profile", &["profile"]),
+                switch("no_tty_alone", "no-tty-alone", &[]),
+            ]);
+        });
+        let ir = load(&documents).expect("lowers");
+        for id in [
+            "a",
+            "no_a",
+            "b",
+            "no_b",
+            "h",
+            "s",
+            "no_s",
+            "profile",
+            "no_profile",
+            "no_tty_alone",
+        ] {
+            let arg = ir
+                .globals
+                .iter()
+                .find(|arg| arg.id == id)
+                .unwrap_or_else(|| panic!("{id} was folded"));
+            assert!(arg.negative.is_none(), "{id}");
+        }
+        assert!(
+            ir.globals.iter().all(|arg| arg.id != "no_h"),
+            "a hidden argument is not exposed"
+        );
+    }
+
+    /// The 45 pairs of the goldens, every negative side gone.
+    #[test]
+    fn every_golden_pair_is_lowered_and_no_negative_side_is_left() {
+        let documents = documents();
+        let ir = load(&documents).expect("lowers");
+        let nodes = raw_nodes(&documents.cli["root"]);
+        assert!(nodes.len() >= 88, "{} command nodes read", nodes.len());
+        let mut pairs = 0;
+        for node in nodes {
+            let visible: Vec<_> = raw_args(node)
+                .into_iter()
+                .filter(|arg| arg["hidden"] != json!(true) && arg.get("deprecated").is_none_or(Value::is_null))
+                .collect();
+            for positive in &visible {
+                let Some(long) = positive["long"].as_str() else {
+                    continue;
+                };
+                let negative = visible.iter().find(|candidate| {
+                    candidate["long"].as_str() == Some(format!("no-{long}").as_str())
+                        && positive["value"]["type"] == "switch"
+                        && candidate["value"]["type"] == "switch"
+                        && candidate["stdin_secret"] != json!(true)
+                        && positive["stdin_secret"] != json!(true)
+                        && positive["overrides"]
+                            .as_array()
+                            .is_some_and(|ids| ids.contains(&candidate["id"]))
+                        && candidate["overrides"]
+                            .as_array()
+                            .is_some_and(|ids| ids.contains(&positive["id"]))
+                });
+                let Some(negative) = negative else { continue };
+                pairs += 1;
+                let path = node_path(node);
+                let lowered = command_args(&ir, &path);
+                let arg = lowered
+                    .iter()
+                    .find(|arg| arg.id == positive["id"])
+                    .expect("the positive side");
+                assert_eq!(
+                    arg.negative.as_ref().map(|n| n.long.as_str()),
+                    negative["long"].as_str()
+                );
+                assert!(
+                    lowered.iter().all(|arg| arg.id != negative["id"]),
+                    "{path:?} keeps {}",
+                    negative["id"]
+                );
+            }
+        }
+        assert_eq!(pairs, 45);
+    }
+
+    #[test]
+    fn an_optional_value_flag_is_marked_bare() {
+        let ir = load(&documents()).expect("lowers");
+        let sites: [(&[&str], &str); 7] = [
+            (&["env"], "shell"),
+            (&["env"], "ci"),
+            (&["package", "env"], "shell"),
+            (&["package", "env"], "ci"),
+            (&["package", "push"], "build_timestamp"),
+            (&["package", "push"], "ci_annotations"),
+            (&["self", "activate"], "shell"),
+        ];
+        for (path, id) in sites {
+            let arg = command_args(&ir, path)
+                .iter()
+                .find(|arg| arg.id == id)
+                .expect("the flag");
+            assert!(arg.bare, "{path:?} {id}");
+        }
+        let bare: usize = ir
+            .commands
+            .iter()
+            .flat_map(|command| &command.args)
+            .filter(|arg| arg.bare)
+            .count();
+        assert!(bare >= 7);
+        assert!(
+            ir.commands
+                .iter()
+                .flat_map(|command| &command.args)
+                .all(|arg| !arg.bare || arg.value != ValueKind::Switch)
+        );
+        let documents = documents_with_cli(|root| {
+            let mut plain = switch("zlevel", "zlevel", &[]);
+            plain["value"] = json!({"type": "string"});
+            plain["num_args"] = json!({"min": 0, "max": 1});
+            let mut equals = plain.clone();
+            equals["id"] = json!("zequals");
+            equals["long"] = json!("zequals");
+            equals["require_equals"] = json!(true);
+            root["args"].as_array_mut().expect("args").extend([plain, equals]);
+        });
+        let ir = load(&documents).expect("lowers");
+        let flag = |id: &str| ir.globals.iter().find(|arg| arg.id == id).expect("the flag").bare;
+        assert!(!flag("zlevel"), "the same arity without require_equals is not bare");
+        assert!(flag("zequals"));
+    }
+
+    /// A deprecated or hidden side is not exposed, so the other side is never folded with it.
+    #[test]
+    fn a_deprecated_negative_or_a_hidden_positive_does_not_fold() {
+        let mut deprecated = switch("no_dp", "no-dp", &["dp"]);
+        deprecated["deprecated"] = json!({"since": "0.7.0"});
+        let mut hidden = switch("hp", "hp", &["no_hp"]);
+        hidden["hidden"] = json!(true);
+        let documents = documents_with_cli(|root| {
+            root["args"].as_array_mut().expect("args").extend([
+                switch("dp", "dp", &["no_dp"]),
+                deprecated,
+                hidden,
+                switch("no_hp", "no-hp", &["hp"]),
+            ]);
+        });
+        let ir = load(&documents).expect("lowers");
+        let global = |id: &str| ir.globals.iter().find(|arg| arg.id == id);
+        assert!(global("dp").expect("the positive").negative.is_none());
+        assert!(global("no_dp").is_none());
+        assert!(global("hp").is_none());
+        assert!(global("no_hp").expect("the negative stays").negative.is_none());
+    }
+
+    /// Only a single optional value spelled `--long[=value]` is bare.
+    #[test]
+    fn a_repeatable_or_required_optional_value_flag_is_not_bare() {
+        let flag = |id: &str| {
+            let mut node = switch(id, id, &[]);
+            node["value"] = json!({"type": "string"});
+            node["num_args"] = json!({"min": 0, "max": 1});
+            node["require_equals"] = json!(true);
+            node
+        };
+        let mut repeatable = flag("zrepeat");
+        repeatable["repeatable"] = json!(true);
+        let mut required = flag("zrequired");
+        required["required"] = json!(true);
+        let documents = documents_with_cli(|root| {
+            root["args"]
+                .as_array_mut()
+                .expect("args")
+                .extend([flag("zbare"), repeatable, required]);
+        });
+        let ir = load(&documents).expect("lowers");
+        let bare = |id: &str| ir.globals.iter().find(|arg| arg.id == id).expect("the flag").bare;
+        assert!(bare("zbare"));
+        assert!(!bare("zrepeat"));
+        assert!(!bare("zrequired"));
+    }
+
+    /// The bare form of `x` is named `x_bare`.
+    #[test]
+    fn a_bare_argument_beside_its_bare_setter_name_is_refused() {
+        let bare = |id: &str| {
+            let mut node = switch(id, id, &[]);
+            node["value"] = json!({"type": "string"});
+            node["num_args"] = json!({"min": 0, "max": 1});
+            node["require_equals"] = json!(true);
+            node
+        };
+        let globals = documents_with_cli(|root| {
+            root["args"]
+                .as_array_mut()
+                .expect("args")
+                .extend([bare("zlevel"), switch("zlevel_bare", "zlevel-bare", &[])]);
+        });
+        let error = load(&globals).expect_err("a clash").to_string();
+        assert!(error.contains("zlevel_bare") && error.contains("zlevel"), "{error}");
+
+        let own = documents_with_cli(|root| {
+            let exec = root["commands"]
+                .as_array_mut()
+                .expect("commands")
+                .iter_mut()
+                .find(|c| c["path"] == json!(["exec"]))
+                .expect("exec");
+            exec["args"]
+                .as_array_mut()
+                .expect("args")
+                .extend([bare("zlevel"), switch("zlevel_bare", "zlevel-bare", &[])]);
+        });
+        let error = load(&own).expect_err("a clash in a command").to_string();
+        assert!(error.contains("exec") && error.contains("zlevel_bare"), "{error}");
+
+        let apart = documents_with_cli(|root| {
+            root["args"].as_array_mut().expect("args").extend([bare("zlevel")]);
+        });
+        assert!(load(&apart).is_ok(), "a bare argument alone is fine");
+    }
+
+    /// A global choice flag `zmode` over `values`, for the variant-name checks.
+    fn choice_flag(values: &[&str]) -> Value {
+        json!({
+            "id": "zmode", "long": "zmode", "value": {
+                "type": "choice",
+                "choices": values.iter().map(|value| json!({"value": value})).collect::<Vec<_>>(),
+            },
+            "num_args": {"min": 1, "max": 1}, "help": "help of zmode",
+        })
+    }
+
+    #[test]
+    fn two_choice_values_with_one_variant_name_are_refused() {
+        let clash = documents_with_cli(|root| {
+            root["args"]
+                .as_array_mut()
+                .expect("args")
+                .push(choice_flag(&["a-b", "a_b"]));
+        });
+        let error = load(&clash).expect_err("a clash").to_string();
+        assert!(
+            error.contains("zmode") && error.contains("`a-b`") && error.contains("`a_b`"),
+            "{error}"
+        );
+
+        let apart = documents_with_cli(|root| {
+            root["args"]
+                .as_array_mut()
+                .expect("args")
+                .push(choice_flag(&["a-b", "a-c"]));
+        });
+        assert!(load(&apart).is_ok(), "distinct variant names load");
+    }
+
+    #[test]
+    fn a_choice_value_without_a_usable_variant_name_is_refused() {
+        for value in ["-", "self"] {
+            let documents = documents_with_cli(|root| {
+                root["args"].as_array_mut().expect("args").push(choice_flag(&[value]));
+            });
+            let error = load(&documents).expect_err("no variant name").to_string();
+            assert!(
+                error.contains("zmode") && error.contains(&format!("`{value}`")),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn choice_types_never_fail_on_an_ir_that_skipped_the_load_check() {
+        let mut ir = load(&documents()).expect("lowers");
+        let choice = |values: &[&str]| {
+            let mut arg = tests::bare_arg("zmode");
+            arg.value = ValueKind::Choice(values.iter().map(|value| (*value).to_owned()).collect());
+            arg
+        };
+        ir.globals.extend([choice(&["a", "b"]), choice(&["a", "c"])]);
+        let types = choice_types(&ir);
+        let zmode = types.iter().find(|choice| choice.name == "ZmodeChoice").expect("zmode");
+        assert_eq!(zmode.values, ["a", "b"], "the first site wins");
     }
 }

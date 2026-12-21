@@ -18,16 +18,14 @@ public final class PackageSbomArgs {
     private final @Nullable String certificateIdentity;
     private final @Nullable String certificateOidcIssuer;
     private final @Nullable String sigstore;
-    private final boolean dependencies;
-    private final boolean noDependencies;
+    private final @Nullable Boolean dependencies;
     private final @Nullable String key;
     private final java.nio.file.@Nullable Path trustedRoot;
     private final @Nullable String rekorUrl;
     private final boolean noCache;
-    private final boolean verify;
-    private final boolean noVerify;
+    private final @Nullable Boolean verify;
     private final String identifier;
-    private final @Nullable String signatureFormat;
+    private final @Nullable SignatureFormatChoice signatureFormat;
 
     /**
      * The required arguments, every other one unset.
@@ -41,14 +39,12 @@ public final class PackageSbomArgs {
                 null,
                 null,
                 null,
-                false,
-                false,
                 null,
                 null,
                 null,
+                null,
                 false,
-                false,
-                false,
+                null,
                 identifier,
                 null
         );
@@ -62,16 +58,14 @@ public final class PackageSbomArgs {
             @Nullable String certificateIdentity,
             @Nullable String certificateOidcIssuer,
             @Nullable String sigstore,
-            boolean dependencies,
-            boolean noDependencies,
+            @Nullable Boolean dependencies,
             @Nullable String key,
             java.nio.file.@Nullable Path trustedRoot,
             @Nullable String rekorUrl,
             boolean noCache,
-            boolean verify,
-            boolean noVerify,
+            @Nullable Boolean verify,
             String identifier,
-            @Nullable String signatureFormat
+            @Nullable SignatureFormatChoice signatureFormat
     ) {
         this.platform = platform;
         this.output = output;
@@ -81,13 +75,11 @@ public final class PackageSbomArgs {
         this.certificateOidcIssuer = certificateOidcIssuer;
         this.sigstore = sigstore;
         this.dependencies = dependencies;
-        this.noDependencies = noDependencies;
         this.key = key;
         this.trustedRoot = trustedRoot;
         this.rekorUrl = rekorUrl;
         this.noCache = noCache;
         this.verify = verify;
-        this.noVerify = noVerify;
         this.identifier = identifier;
         this.signatureFormat = signatureFormat;
     }
@@ -105,13 +97,11 @@ public final class PackageSbomArgs {
                 this.certificateOidcIssuer,
                 this.sigstore,
                 this.dependencies,
-                this.noDependencies,
                 this.key,
                 this.trustedRoot,
                 this.rekorUrl,
                 this.noCache,
                 this.verify,
-                this.noVerify,
                 this.identifier,
                 this.signatureFormat
         );
@@ -132,13 +122,11 @@ public final class PackageSbomArgs {
                 this.certificateOidcIssuer,
                 this.sigstore,
                 this.dependencies,
-                this.noDependencies,
                 this.key,
                 this.trustedRoot,
                 this.rekorUrl,
                 this.noCache,
                 this.verify,
-                this.noVerify,
                 this.identifier,
                 this.signatureFormat
         );
@@ -157,13 +145,11 @@ public final class PackageSbomArgs {
                 this.certificateOidcIssuer,
                 this.sigstore,
                 this.dependencies,
-                this.noDependencies,
                 this.key,
                 this.trustedRoot,
                 this.rekorUrl,
                 this.noCache,
                 this.verify,
-                this.noVerify,
                 this.identifier,
                 this.signatureFormat
         );
@@ -182,13 +168,11 @@ public final class PackageSbomArgs {
                 this.certificateOidcIssuer,
                 this.sigstore,
                 this.dependencies,
-                this.noDependencies,
                 this.key,
                 this.trustedRoot,
                 this.rekorUrl,
                 this.noCache,
                 this.verify,
-                this.noVerify,
                 this.identifier,
                 this.signatureFormat
         );
@@ -207,13 +191,11 @@ public final class PackageSbomArgs {
                 this.certificateOidcIssuer,
                 this.sigstore,
                 this.dependencies,
-                this.noDependencies,
                 this.key,
                 this.trustedRoot,
                 this.rekorUrl,
                 this.noCache,
                 this.verify,
-                this.noVerify,
                 this.identifier,
                 this.signatureFormat
         );
@@ -232,13 +214,11 @@ public final class PackageSbomArgs {
                 value,
                 this.sigstore,
                 this.dependencies,
-                this.noDependencies,
                 this.key,
                 this.trustedRoot,
                 this.rekorUrl,
                 this.noCache,
                 this.verify,
-                this.noVerify,
                 this.identifier,
                 this.signatureFormat
         );
@@ -257,20 +237,20 @@ public final class PackageSbomArgs {
                 this.certificateOidcIssuer,
                 value,
                 this.dependencies,
-                this.noDependencies,
                 this.key,
                 this.trustedRoot,
                 this.rekorUrl,
                 this.noCache,
                 this.verify,
-                this.noVerify,
                 this.identifier,
                 this.signatureFormat
         );
     }
 
     /**
-     * Cover the named package and every package in its dependency closure
+     * Cover the named package and every package in its dependency closure. <code>true</code> passes
+     * <code>--dependencies</code>. <code>false</code> passes <code>--no-dependencies</code>. Cover
+     * the named package alone. <code>unset</code> passes neither flag and leaves the choice to ocx.
      */
     public PackageSbomArgs withDependencies(boolean value) {
         return new PackageSbomArgs(
@@ -282,38 +262,11 @@ public final class PackageSbomArgs {
                 this.certificateOidcIssuer,
                 this.sigstore,
                 value,
-                this.noDependencies,
                 this.key,
                 this.trustedRoot,
                 this.rekorUrl,
                 this.noCache,
                 this.verify,
-                this.noVerify,
-                this.identifier,
-                this.signatureFormat
-        );
-    }
-
-    /**
-     * Cover the named package alone
-     */
-    public PackageSbomArgs withNoDependencies(boolean value) {
-        return new PackageSbomArgs(
-                this.platform,
-                this.output,
-                this.summary,
-                this.predicateType,
-                this.certificateIdentity,
-                this.certificateOidcIssuer,
-                this.sigstore,
-                this.dependencies,
-                value,
-                this.key,
-                this.trustedRoot,
-                this.rekorUrl,
-                this.noCache,
-                this.verify,
-                this.noVerify,
                 this.identifier,
                 this.signatureFormat
         );
@@ -332,13 +285,11 @@ public final class PackageSbomArgs {
                 this.certificateOidcIssuer,
                 this.sigstore,
                 this.dependencies,
-                this.noDependencies,
                 value,
                 this.trustedRoot,
                 this.rekorUrl,
                 this.noCache,
                 this.verify,
-                this.noVerify,
                 this.identifier,
                 this.signatureFormat
         );
@@ -359,13 +310,11 @@ public final class PackageSbomArgs {
                 this.certificateOidcIssuer,
                 this.sigstore,
                 this.dependencies,
-                this.noDependencies,
                 this.key,
                 value,
                 this.rekorUrl,
                 this.noCache,
                 this.verify,
-                this.noVerify,
                 this.identifier,
                 this.signatureFormat
         );
@@ -384,13 +333,11 @@ public final class PackageSbomArgs {
                 this.certificateOidcIssuer,
                 this.sigstore,
                 this.dependencies,
-                this.noDependencies,
                 this.key,
                 this.trustedRoot,
                 value,
                 this.noCache,
                 this.verify,
-                this.noVerify,
                 this.identifier,
                 this.signatureFormat
         );
@@ -409,20 +356,22 @@ public final class PackageSbomArgs {
                 this.certificateOidcIssuer,
                 this.sigstore,
                 this.dependencies,
-                this.noDependencies,
                 this.key,
                 this.trustedRoot,
                 this.rekorUrl,
                 value,
                 this.verify,
-                this.noVerify,
                 this.identifier,
                 this.signatureFormat
         );
     }
 
     /**
-     * Require a verified signature; refuse unsigned attachments
+     * Require a verified signature; refuse unsigned attachments. <code>true</code> passes
+     * <code>--verify</code>. <code>false</code> passes <code>--no-verify</code>. List documents
+     * without verifying anything; <code>--output</code> still writes the document, with one stderr
+     * warning naming the referrer digest [env: OCX_NO_VERIFY]. <code>unset</code> passes neither
+     * flag and leaves the choice to ocx.
      */
     public PackageSbomArgs withVerify(boolean value) {
         return new PackageSbomArgs(
@@ -434,38 +383,10 @@ public final class PackageSbomArgs {
                 this.certificateOidcIssuer,
                 this.sigstore,
                 this.dependencies,
-                this.noDependencies,
                 this.key,
                 this.trustedRoot,
                 this.rekorUrl,
                 this.noCache,
-                value,
-                this.noVerify,
-                this.identifier,
-                this.signatureFormat
-        );
-    }
-
-    /**
-     * List documents without verifying anything; <code>--output</code> still writes the document,
-     * with one stderr warning naming the referrer digest [env: OCX_NO_VERIFY]
-     */
-    public PackageSbomArgs withNoVerify(boolean value) {
-        return new PackageSbomArgs(
-                this.platform,
-                this.output,
-                this.summary,
-                this.predicateType,
-                this.certificateIdentity,
-                this.certificateOidcIssuer,
-                this.sigstore,
-                this.dependencies,
-                this.noDependencies,
-                this.key,
-                this.trustedRoot,
-                this.rekorUrl,
-                this.noCache,
-                this.verify,
                 value,
                 this.identifier,
                 this.signatureFormat
@@ -475,7 +396,7 @@ public final class PackageSbomArgs {
     /**
      * Signature wire format to accept: bundle or simplesigning
      */
-    public PackageSbomArgs withSignatureFormat(String value) {
+    public PackageSbomArgs withSignatureFormat(SignatureFormatChoice value) {
         return new PackageSbomArgs(
                 this.platform,
                 this.output,
@@ -485,13 +406,11 @@ public final class PackageSbomArgs {
                 this.certificateOidcIssuer,
                 this.sigstore,
                 this.dependencies,
-                this.noDependencies,
                 this.key,
                 this.trustedRoot,
                 this.rekorUrl,
                 this.noCache,
                 this.verify,
-                this.noVerify,
                 this.identifier,
                 value
         );
@@ -535,8 +454,8 @@ public final class PackageSbomArgs {
                 Argv.Presence.OPTIONAL,
                 java.util.List.of()
         );
-        argv.switchFlag("dependencies", this.dependencies);
-        argv.switchFlag("no-dependencies", this.noDependencies);
+        argv.switchFlag("dependencies", this.dependencies != null && this.dependencies);
+        argv.switchFlag("no-dependencies", this.dependencies != null && !this.dependencies);
         argv.flag(
                 "key",
                 this.key == null ? java.util.List.of() : java.util.List.of(this.key),
@@ -556,8 +475,8 @@ public final class PackageSbomArgs {
                 java.util.List.of()
         );
         argv.switchFlag("no-cache", this.noCache);
-        argv.switchFlag("verify", this.verify);
-        argv.switchFlag("no-verify", this.noVerify);
+        argv.switchFlag("verify", this.verify != null && this.verify);
+        argv.switchFlag("no-verify", this.verify != null && !this.verify);
         argv.positional(
                 "identifier",
                 java.util.List.of(this.identifier),
@@ -566,7 +485,7 @@ public final class PackageSbomArgs {
         );
         argv.flag(
                 "signature-format",
-                this.signatureFormat == null ? java.util.List.of() : java.util.List.of(this.signatureFormat),
+                this.signatureFormat == null ? java.util.List.of() : java.util.List.of(this.signatureFormat.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("bundle", "simplesigning", "both")
         );

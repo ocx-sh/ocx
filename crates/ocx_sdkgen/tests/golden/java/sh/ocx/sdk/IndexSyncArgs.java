@@ -4,6 +4,8 @@
 
 package sh.ocx.sdk;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The arguments of <code>ocx index sync</code>.
  */
@@ -11,26 +13,23 @@ package sh.ocx.sdk;
 public final class IndexSyncArgs {
     private final java.util.List<String> registries;
     private final boolean dryRun;
-    private final boolean verify;
-    private final boolean noVerify;
+    private final @Nullable Boolean verify;
 
     /**
      * The required arguments, every other one unset.
      */
     public IndexSyncArgs(java.util.List<String> registries) {
-        this(java.util.List.copyOf(registries), false, false, false);
+        this(java.util.List.copyOf(registries), false, null);
     }
 
     private IndexSyncArgs(
             java.util.List<String> registries,
             boolean dryRun,
-            boolean verify,
-            boolean noVerify
+            @Nullable Boolean verify
     ) {
         this.registries = registries;
         this.dryRun = dryRun;
         this.verify = verify;
-        this.noVerify = noVerify;
     }
 
     /**
@@ -38,28 +37,24 @@ public final class IndexSyncArgs {
      * <code>config.json</code>, and no <code>[patches]</code> sync runs
      */
     public IndexSyncArgs withDryRun(boolean value) {
-        return new IndexSyncArgs(this.registries, value, this.verify, this.noVerify);
+        return new IndexSyncArgs(this.registries, value, this.verify);
     }
 
     /**
-     * Check the signed index catalog even when <code>OCX_NO_VERIFY</code> is set
+     * Check the signed index catalog even when <code>OCX_NO_VERIFY</code> is set. <code>true</code>
+     * passes <code>--verify</code>. <code>false</code> passes <code>--no-verify</code>. Skip the
+     * signed index catalog check for this run [env: OCX_NO_VERIFY]. <code>unset</code> passes
+     * neither flag and leaves the choice to ocx.
      */
     public IndexSyncArgs withVerify(boolean value) {
-        return new IndexSyncArgs(this.registries, this.dryRun, value, this.noVerify);
-    }
-
-    /**
-     * Skip the signed index catalog check for this run [env: OCX_NO_VERIFY]
-     */
-    public IndexSyncArgs withNoVerify(boolean value) {
-        return new IndexSyncArgs(this.registries, this.dryRun, this.verify, value);
+        return new IndexSyncArgs(this.registries, this.dryRun, value);
     }
 
     void push(Argv argv) {
         argv.positional("registries", this.registries, Argv.Presence.REQUIRED, Argv.Hyphen.REFUSE);
         argv.switchFlag("dry-run", this.dryRun);
-        argv.switchFlag("verify", this.verify);
-        argv.switchFlag("no-verify", this.noVerify);
+        argv.switchFlag("verify", this.verify != null && this.verify);
+        argv.switchFlag("no-verify", this.verify != null && !this.verify);
     }
 
     @Override

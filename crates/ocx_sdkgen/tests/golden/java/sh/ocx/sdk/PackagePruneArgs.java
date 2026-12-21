@@ -15,7 +15,7 @@ public final class PackagePruneArgs {
     private final @Nullable Long keepBuilds;
     private final boolean force;
     private final java.nio.file.@Nullable Path tagsFile;
-    private final @Nullable String forge;
+    private final @Nullable ForgeChoice forge;
     private final boolean dryRun;
     private final String package_;
     private final java.util.List<String> tags;
@@ -32,7 +32,7 @@ public final class PackagePruneArgs {
             @Nullable Long keepBuilds,
             boolean force,
             java.nio.file.@Nullable Path tagsFile,
-            @Nullable String forge,
+            @Nullable ForgeChoice forge,
             boolean dryRun,
             String package_,
             java.util.List<String> tags
@@ -119,7 +119,7 @@ public final class PackagePruneArgs {
      * Delete through this forge's package API, for a registry that has no tag DELETE
      * (<code>github</code>)
      */
-    public PackagePruneArgs withForge(String value) {
+    public PackagePruneArgs withForge(ForgeChoice value) {
         return new PackagePruneArgs(
                 this.prerelease,
                 this.keepBuilds,
@@ -186,7 +186,7 @@ public final class PackagePruneArgs {
         );
         argv.flag(
                 "forge",
-                this.forge == null ? java.util.List.of() : java.util.List.of(this.forge),
+                this.forge == null ? java.util.List.of() : java.util.List.of(this.forge.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("github", "gitlab")
         );

@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
 @Generated
 public final class ShellCompletionArgs {
     private final boolean ifEnabled;
-    private final @Nullable String shell;
+    private final @Nullable ShellChoice shell;
 
     /**
      * Every argument unset.
@@ -21,7 +21,7 @@ public final class ShellCompletionArgs {
         this(false, null);
     }
 
-    private ShellCompletionArgs(boolean ifEnabled, @Nullable String shell) {
+    private ShellCompletionArgs(boolean ifEnabled, @Nullable ShellChoice shell) {
         this.ifEnabled = ifEnabled;
         this.shell = shell;
     }
@@ -37,7 +37,7 @@ public final class ShellCompletionArgs {
      * The shell to generate the completions for: bash, elvish, fish, powershell or zsh. Omitted, it
      * is detected from the parent shell
      */
-    public ShellCompletionArgs withShell(String value) {
+    public ShellCompletionArgs withShell(ShellChoice value) {
         return new ShellCompletionArgs(this.ifEnabled, value);
     }
 
@@ -45,7 +45,7 @@ public final class ShellCompletionArgs {
         argv.switchFlag("if-enabled", this.ifEnabled);
         argv.flag(
                 "shell",
-                this.shell == null ? java.util.List.of() : java.util.List.of(this.shell),
+                this.shell == null ? java.util.List.of() : java.util.List.of(this.shell.value()),
                 Argv.Presence.OPTIONAL,
                 java.util.List.of("ash", "ksh", "dash", "bash", "elvish", "fish", "batch", "powershell", "zsh", "nushell")
         );
