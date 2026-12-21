@@ -118,9 +118,62 @@ Copy the whole directory with `cp -r`, `rsync` or `tar`. Nothing inside refers t
 
 Under Bazel the launcher also looks beside its own runfiles tree. A launcher accepts a candidate tree only when every package directory its record names exists under it, so it never picks another set's tree. Where Bazel builds no runfiles tree, the launcher reads the runfiles manifest instead. Windows therefore needs no `--enable_runfiles` flag. A launcher that finds neither a tree nor a manifest exits 78 and names the candidates it rejected.
 
+## Bake in site patches \{#vendor-patches\}
+
+A site may [patch][explain-patches] packages. A companion package adds a certificate path, a license server or an endpoint to the environment of a matching package. [`ocx exec`][cmd-exec] applies those patches when it runs. A vendored tree never runs OCX, so by default it carries none. Its bytes are those of a run on a host with no patches.
+
+A vendor run applies them on request. The run bakes what `ocx exec` would apply for the target platform: it places the companion packages in the tree, and each launcher's environment carries their entries.
+
+<ShellSession>
+
+```sh
+ocx vendor -o /work/tools --vendor-patches jq
+OCX_VENDOR_PATCHES=1 ocx vendor -o /work/tools jq
+OCX_VENDOR_PATCHES=1 ocx vendor -o /work/tools --no-vendor-patches jq
+```
+
+</ShellSession>
+
+The first line opts in with the flag. The second opts in with [`OCX_VENDOR_PATCHES`][env-vendor-patches]. The third turns it off again, because `--no-vendor-patches` wins over the variable. Both commands, `ocx vendor` and `ocx package vendor`, take the switch. The variable has no effect on any other command.
+
+The choice is made once, when the tree is written. A vendored tree never evaluates a rule when it runs, so moving it to another host or a remote executor changes nothing.
+
+A run with the switch on and no matching patch writes the same bytes as a run without it. With a match, the manifest lists the companions applied to each package in `patches` of its [row][ref-manifest-packages]. Each companion has a row of its own in `vendor.packages`. A companion row has no `entrypoints_dir`. A package of its closure has one when `ocx exec` puts its entry points on `PATH`. The report-side `packages` at the top level lists no companions.
+
+Every launcher of the tree, entry-point launchers included, carries the patch environment. The stdout report equals that of a run without the switch, except that `written_bytes` counts the bytes written. [`ocx patch freeze`][cmd-patch-freeze] is unchanged.
+
+### Failures \{#vendor-patches-failures\}
+
+Under `ocx exec`, a rule that cannot be applied may be skipped, depending on its [mode][explain-patches-modes]. A vendor run has no such skip. With the switch on, it fails when:
+
+- a matched companion has no build for the target platform, which exits 79 (`package_not_found`)
+- a matched rule cannot be evaluated, which exits 65
+- a patch descriptor cannot be fetched or validated
+
+This holds in every mode: `strict`, `required` and `optional`. The error names the cause, and other causes keep their own exit code. The output directory stays as it was before the run: an absent target stays absent and an empty one stays empty.
+
+With `--offline`, a companion in the store, or one that can be assembled from cached layers, is applied. An absent one fails the run with exit 81 (`offline_mode`). A patch descriptor that was never fetched fails the run the same way, because the tree cannot tell an unpatched package from one whose descriptor is unknown. A descriptor recorded as absent counts as an answer.
+
+### Limits \{#vendor-patches-limits\}
+
+`--manifest-only` ignores the switch. It writes the same bytes with the switch on or off, resolves no patch and fetches no companion.
+
+A vendor run still does not apply the project's `[env]` table, with or without patches. A package that a project marks `no-patches = true` gets none, as under `ocx exec`, unless the system tier requires a patch. Only `ocx vendor` reads that key. `ocx package vendor` reads no `ocx.toml` and excludes nothing.
+
+### Bazel \{#vendor-patches-bazel\}
+
+For local use, [Bazel][bazel] needs nothing more: on a machine whose configuration names the patch sources, a build gets the patched tree. A [remote cache][bazel-remote-cache] shared by developers and CI is different. Every client must vendor the same tree, so all of them need one managed config address and one switch. The repository's checked-in `.bazelrc` can carry both:
+
+```text title=".bazelrc"
+common --repo_env=OCX_VENDOR_PATCHES=1
+common --repo_env=OCX_MANAGED_CONFIG=registry.example/ocx/config/build:1
+```
+
+A managed config synced with `ocx config update` applies only while `OCX_MANAGED_CONFIG` is set, so the variable must reach the fetch. `rules_ocx` syncs the managed config before it vendors, unless `OCX_NO_CONFIG` is set. Bazel does not fetch a repository again when the address stays the same, even if a tag behind it moves. Use a versioned or digest-pinned address. [Use OCX with Bazel][integration-bazel] covers the rest of the Bazel side.
+
 ## Plan without downloading \{#vendor-manifest-only\}
 
-`--manifest-only` writes only `manifest.json`, without the `vendor` object. It downloads manifests and configs and no layer. It applies the same trust, yank and `allow_unverified` checks as a full run and fails with the same exit code.
+`--manifest-only` writes only `manifest.json`, without the `vendor` object, and ignores the [patch switch](#vendor-patches-limits). It downloads manifests and configs and no layer. It applies the same trust, yank and `allow_unverified` checks as a full run and fails with the same exit code.
 
 <ShellSession>
 
@@ -167,7 +220,7 @@ A launcher starts a program whose path is 260 characters or longer. A working di
 | 64 | `vendor_output_not_empty` | `-o` exists and is not an empty directory |
 | 65 | `vendor_path_unrepresentable` | A launcher or link target breaks the [path rules][ref-manifest-paths], a symlink dangles or leaves its package, two digests share a `<HEX16>`, or a tool name ends in `.launch` |
 | 78 | existing resolution slug | `ocx vendor`: a binding has no build for `-p` at the locked version; the message names the platform |
-| 79 | existing resolution slug | `ocx package vendor`: an identifier has no build for `-p`, refused before any download |
+| 79 | existing resolution slug | `ocx package vendor`: an identifier has no build for `-p`, refused before any download. With patches on, a matched companion with no build for `-p` also exits 79 (`package_not_found`) |
 
 All other exit codes follow the [exit code reference][ref-exit-codes].
 
@@ -175,15 +228,24 @@ All other exit codes follow the [exit code reference][ref-exit-codes].
 
 {/* external */}
 [bazel]: https://bazel.build/
+[bazel-remote-cache]: https://bazel.build/remote/caching
 
 {/* commands */}
 [cmd-vendor]: ../reference/command-line/commands.md#vendor
 [cmd-package-vendor]: ../reference/command-line/package-publishing.md#package-vendor
 [cmd-exec]: ../reference/command-line/commands.md#exec
 [cmd-package-install]: ../reference/command-line/package-consuming.md#package-install
+[cmd-patch-freeze]: ../reference/command-line/patch.md#patch-freeze
+
+{/* environment */}
+[env-vendor-patches]: ../reference/environment.md#ocx-vendor-patches
 
 {/* internal */}
 [ref-manifest]: ../reference/vendor-manifest.md
 [ref-manifest-paths]: ../reference/vendor-manifest.md#vendor-manifest-paths
+[ref-manifest-packages]: ../reference/vendor-manifest.md#vendor-manifest-packages
 [ref-manifest-links]: ../reference/vendor-manifest.md#vendor-manifest-link-modes
 [ref-exit-codes]: ../reference/exit-codes.md
+[explain-patches]: ../explanation/patches.mdx
+[explain-patches-modes]: ../explanation/patches.mdx#patches-modes
+[integration-bazel]: ../integration/bazel.mdx

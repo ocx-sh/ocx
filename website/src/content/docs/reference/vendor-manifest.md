@@ -46,7 +46,7 @@ The manifest reports them so a consumer can see what `ocx exec` would add. A `pa
 | Field | Type | Description |
 |---|---|---|
 | `link_modes` | object | The link modes applied: `symlink` and `hardlink`, each `keep`, `copy` or `skip`. |
-| `packages` | object[] | One row per package of the closure. |
+| `packages` | object[] | One row per package of the closure. With [site patches][guide-vendor-patches] baked in, it also holds one row per applied companion and per package of a companion's closure. |
 | `launchers` | object[] | One row per name on the interface surface. |
 
 ### Packages {#vendor-manifest-packages}
@@ -61,6 +61,7 @@ The manifest reports them so a consumer can see what `ocx exec` would add. A `pa
 | `entrypoints_dir` | string, optional | `<package_dir>/e`, the package's entry-point launchers. Omitted when the package has none. |
 | `symlinks` | `{path, link_target}`[], sorted by `path` | Every symlink of the content. `link_target` is the link text. |
 | `hardlinks` | `{files}`[], sorted | One row per file with two or more names. `files` lists every name, sorted. |
+| `patches` | `{identifier, pinned_identifier, digest}`[], optional | The site-patch companions applied to this package. Omitted when none applied. |
 
 Both lists are written in every link mode, including `skip`, so a consumer can recreate the links it asked not to receive.
 
@@ -141,4 +142,5 @@ The `vendor` object and the top-level fields of `ocx vendor -o out -p linux/amd6
 
 <!-- internal -->
 [guide-vendor]: ../guides/vendor.mdx
+[guide-vendor-patches]: ../guides/vendor.mdx#vendor-patches
 [exit-codes]: ./exit-codes.md
